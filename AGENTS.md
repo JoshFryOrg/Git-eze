@@ -95,6 +95,8 @@ lines.
 **Running and checking** (full text in `rulebook/project-and-stack.md`)
 - **The gates**: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. CI runs them on
   Windows, macOS and Linux.
+- **App runs use throwaway data**: set `RUSTYGIT_CONFIG_DIR` and `RUSTYGIT_CACHE_DIR` under the scratchpad; a
+  leak into the real data is removed at once and the maintainer told (`rulebook/project-and-stack.md`).
 - **Verified means** the gates are green AND a UI change has been run and looked at. Say what was run and what was
   not. A run over 30 minutes is asked for first.
 - Never silence a clippy lint to pass; an `#[allow]` is a last resort with its reason beside it, approved by the

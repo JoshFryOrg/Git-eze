@@ -67,7 +67,7 @@ pub fn normalize(email: &str) -> String {
 }
 
 pub fn cache_dir() -> Option<PathBuf> {
-    directories::ProjectDirs::from("", "", "RustyGit").map(|d| d.cache_dir().join("avatars"))
+    crate::app::settings::cache_dir().map(|d| d.join("avatars"))
 }
 
 /// Resolves and downloads one author's picture. Blocking: run it off the UI thread.

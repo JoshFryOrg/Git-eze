@@ -33,6 +33,13 @@ Written by agents and can be wrong: the maintainer is the authority.
   that claims something works; CI (`.github/workflows/ci.yml`) runs them on Windows, macOS and Linux for every
   push to a non-main branch and every PR. Reason: one gate everywhere means a green CI is the same claim as a green
   local run.
+- **An agent's app run never touches the user's real settings** (maintainer's request, 2026-12-14, after phase 6
+  testing put scratch repos into the real recent list): every agent's app run sets `RUSTYGIT_CONFIG_DIR` and
+  `RUSTYGIT_CACHE_DIR` to a throwaway folder under the scratchpad, and never reads or writes the OS config dir's
+  `RustyGit` folder. Both are read once at start (`app::settings::{config_dir, cache_dir}`).
+- **If testing ever leaks into the maintainer's real RustyGit data** (settings, recent list, avatar cache), the
+  leaked entries are removed straight away and the maintainer told; everything else in the file is left as it
+  was. Standing answer: always remove (maintainer, 2026-12-14).
 - **A UI change is also run and looked at**: screenshots of the real window, sent input by posted window messages
   (never the user's real mouse). Not run means said so.
 - Never silence a clippy lint to pass: an `#[allow]` is a last resort, one lint, with its reason beside it, and the

@@ -25,7 +25,7 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | Mode::User | A user action: may take locks, and lets a credential helper show its own prompt. | Not a privilege level. |
 | repo | A local git repository opened through `git::repo::Repo` (typed reads; writes in `git::ops`). | Not a GitHub repository, which is `owner/name` from `Repo::github_repo`. |
 | avatar (UI: author picture) | An author's picture from `src/avatar/`: GitHub noreply, then `gh api`, then Gravatar; initials otherwise. Off with `no_avatars`. | Not a GitHub login or account. |
-| settings | `app::settings::Settings`, TOML in the OS config dir (`git_path`, `gh_path`, `no_avatars`, `theme`, `recent`, `pull_mode`, `fetch_interval_minutes`). | Not git config, which the app never writes. |
+| settings | `app::settings::Settings`, TOML in the OS config dir (or `RUSTYGIT_CONFIG_DIR`) (`git_path`, `gh_path`, `no_avatars`, `theme`, `recent`, `pull_mode`, `fetch_interval_minutes`). | Not git config, which the app never writes. |
 | theme | Dark (default) or light, `ThemeChoice`, applied through `gpui_kit::component::Theme`. | Not a per-view colour choice: views read colours from the theme. |
 | workspace | `ui::workspace::Workspace`, the window's root view holding the open repo, graph, diff, detail pane and log. | Not a Cargo workspace (this is one package). |
 | reference client | The desktop Git client the maintainer has used for years and asked the app to feel familiar to. Never named in this repo. | Not a source of code, look or branding. |

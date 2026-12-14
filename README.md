@@ -17,6 +17,10 @@ Needs Rust (stable, via [rustup](https://rustup.rs)) and `git` 2.35 or newer on 
 cargo run --release -- path/to/repo
 ```
 
+Settings and the recent list live in the OS config folder, author pictures in the OS cache folder. Set
+`RUSTYGIT_CONFIG_DIR` and `RUSTYGIT_CACHE_DIR` to use other folders (a test run, or trying the app without
+touching your own settings).
+
 Keys: `Ctrl+O` open, `F5` or `Ctrl+R` refresh, `Ctrl+`` ` command log, `↑`/`↓` or `j`/`k` move through the graph.
 
 ## Status

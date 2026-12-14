@@ -27,6 +27,45 @@ pub struct Settings {
     pub fetch_interval_minutes: u32,
 }
 
+/// Overrides the settings folder, so a test run or an agent's run of the app never touches the user's real
+/// settings and recent list.
+pub const CONFIG_DIR_ENV: &str = "RUSTYGIT_CONFIG_DIR";
+/// Overrides the cache folder (author pictures), for the same reason.
+pub const CACHE_DIR_ENV: &str = "RUSTYGIT_CACHE_DIR";
+
+/// An override from the environment wins over the OS default; an empty value counts as unset.
+pub fn dir_with_override(
+    value: Option<std::ffi::OsString>,
+    default: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    match value {
+        Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
+        _ => default(),
+    }
+}
+
+/// The settings folder: `RUSTYGIT_CONFIG_DIR`, else the OS config dir. Read once per run.
+pub fn config_dir() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        dir_with_override(std::env::var_os(CONFIG_DIR_ENV), || {
+            directories::ProjectDirs::from("", "", "RustyGit").map(|d| d.config_dir().to_path_buf())
+        })
+    })
+    .clone()
+}
+
+/// The cache folder: `RUSTYGIT_CACHE_DIR`, else the OS cache dir. Read once per run.
+pub fn cache_dir() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        dir_with_override(std::env::var_os(CACHE_DIR_ENV), || {
+            directories::ProjectDirs::from("", "", "RustyGit").map(|d| d.cache_dir().to_path_buf())
+        })
+    })
+    .clone()
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ThemeChoice {
@@ -54,8 +93,7 @@ impl Settings {
     }
 
     pub fn file() -> Option<PathBuf> {
-        directories::ProjectDirs::from("", "", "RustyGit")
-            .map(|d| d.config_dir().join("settings.toml"))
+        config_dir().map(|d| d.join("settings.toml"))
     }
 
     pub fn load() -> Self {
@@ -115,6 +153,24 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn env_override_wins_and_empty_is_unset() {
+        let default = || Some(PathBuf::from("/os/default"));
+        assert_eq!(
+            dir_with_override(Some("/scratch/cfg".into()), default),
+            Some(PathBuf::from("/scratch/cfg"))
+        );
+        assert_eq!(
+            dir_with_override(Some("".into()), default),
+            Some(PathBuf::from("/os/default"))
+        );
+        assert_eq!(
+            dir_with_override(None, default),
+            Some(PathBuf::from("/os/default"))
+        );
+        assert_eq!(dir_with_override(None, || None), None);
     }
 
     #[test]
