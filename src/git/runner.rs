@@ -50,8 +50,6 @@ pub enum Mode {
     /// A read the app starts by itself: takes no optional locks, never prompts.
     #[default]
     Background,
-    /// Used from phase 5 on, by every write the user starts.
-    #[allow(dead_code)]
     /// A user action: may take locks and lets a credential helper show its own prompt.
     User,
 }

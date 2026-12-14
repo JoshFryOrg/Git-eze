@@ -2,6 +2,8 @@
 
 pub mod diff;
 pub mod log;
+pub mod ops;
+pub mod patch;
 pub mod refs;
 pub mod repo;
 pub mod runner;

@@ -160,6 +160,26 @@ pub(crate) mod testutil {
     pub fn init(dir: &Path) {
         git(dir, &["init", "-q", "-b", "main"]);
     }
+
+    /// A `Repo` for the app's own write operations, fenced from the user's git config: a fixed
+    /// identity, no system or global config (so no signing, hooks path or autocrlf of theirs).
+    pub fn user_repo(dir: &Path) -> super::Repo {
+        let mut repo =
+            super::Repo::open(Path::new("git"), dir, &super::CommandLog::default()).unwrap();
+        let empty = dir.parent().unwrap_or(dir).join("empty-gitconfig");
+        std::fs::write(&empty, "").unwrap();
+        for (k, v) in [
+            ("GIT_CONFIG_NOSYSTEM", "1".to_string()),
+            ("GIT_CONFIG_GLOBAL", empty.to_string_lossy().into_owned()),
+            ("GIT_AUTHOR_NAME", "Test".into()),
+            ("GIT_AUTHOR_EMAIL", "t@example.com".into()),
+            ("GIT_COMMITTER_NAME", "Test".into()),
+            ("GIT_COMMITTER_EMAIL", "t@example.com".into()),
+        ] {
+            repo.git.env.push((k.into(), v.into()));
+        }
+        repo
+    }
 }
 
 #[cfg(test)]
