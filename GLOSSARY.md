@@ -25,8 +25,14 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | Mode::User | A user action: may take locks, and lets a credential helper show its own prompt. | Not a privilege level. |
 | repo | A local git repository opened through `git::repo::Repo` (typed reads; writes in `git::ops`). | Not a GitHub repository, which is `owner/name` from `Repo::github_repo`. |
 | avatar (UI: author picture) | An author's picture from `src/avatar/`: GitHub noreply, then `gh api`, then Gravatar; initials otherwise. Off with `no_avatars`. | Not a GitHub login or account. |
-| settings | `app::settings::Settings`, TOML in the OS config dir (`git_path`, `gh_path`, `no_avatars`, `theme`, `recent`). | Not git config, which the app never writes. |
+| settings | `app::settings::Settings`, TOML in the OS config dir (`git_path`, `gh_path`, `no_avatars`, `theme`, `recent`, `pull_mode`, `fetch_interval_minutes`). | Not git config, which the app never writes. |
 | theme | Dark (default) or light, `ThemeChoice`, applied through `gpui_kit::component::Theme`. | Not a per-view colour choice: views read colours from the theme. |
 | workspace | `ui::workspace::Workspace`, the window's root view holding the open repo, graph, diff, detail pane and log. | Not a Cargo workspace (this is one package). |
 | reference client | The desktop Git client the maintainer has used for years and asked the app to feel familiar to. Never named in this repo. | Not a source of code, look or branding. |
 | gate | The three checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. | Not a CI-only check: it is run locally first. |
+| upstream | The remote branch a local branch tracks (`Ref::upstream`, set by Push or Set upstream). | Not the remote itself. |
+| ahead / behind (UI: ↑n ↓n) | Commits on a branch not on its upstream, and the reverse (`Ref::ahead`, `Ref::behind`); "gone" when the upstream was deleted. | Not a count against the default branch. |
+| pull mode | How Pull integrates: `PullMode::{FfIfPossible, FfOnly, Rebase}` (UI: Fast-forward if possible, Fast-forward only, Rebase), remembered in settings. | Not merge or rebase from the sidebar (phase 7). |
+| long command | A network command run with `Runner::run_streaming`: progress banner with git's last `--progress` line and Cancel (`runner::Progress`). | Not a background read; the user started it. |
+| background fetch | The optional timer fetch (`fetch_interval_minutes`, 0 = off), `Mode::Background`. | Not the toolbar's Fetch, which is a user action. |
+| prompt | `Workspace::prompt`: a dialog with text inputs (branch name, tag, URL). | Not a git or credential prompt, which the app never shows itself. |

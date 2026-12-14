@@ -17,6 +17,10 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   client reaches for them (left panel sections, centre graph with a work-in-progress row, right panel for the
   selected commit or working tree, toolbar across the top, right-click menus), with the app's own name, colours,
   icons and artwork. Nothing is copied.
+- **Simple and usable** (maintainer's direction, 2026-12-14): every action where a user expects it (right-click,
+  toolbar, shortcut); one confirm for anything destructive, naming the thing; errors in plain words (git's own
+  stderr in the error banner) with the next step offered; no settings needed for common work; progress with
+  Cancel for anything slow (`Workspace::run_long`). Each phase's proof runs the action cold, without docs.
 - **Consistency**: the same job uses the same component, word and behaviour everywhere; a pattern used twice
   becomes one shared function.
 - **Keyboard**: every action reachable without a mouse; shortcuts bound in `ui::workspace::bind_keys`.

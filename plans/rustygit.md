@@ -1,7 +1,7 @@
 # RustyGit: a desktop Git client in Rust
 
-status: phases 1-5 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
-phase 5 on `phase/5-staging`. Next: phase 6 (branches, tags, remotes). The phase list was widened on 2026-12-14 to cover the features of
+status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
+phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`. Next: phase 7 (history operations). The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, PR into `main`.
 supersedes: nothing.
@@ -59,6 +59,11 @@ one `git status --porcelain=v2 -z` per refresh) and parsing only machine formats
   Branch names are checked with `git check-ref-format --branch` before use.
 - **Destructive actions confirm** (hard reset, discard, force push uses `--force-with-lease` only, delete
   unmerged branch).
+- **Everything should feel really simple and usable** (maintainer's direction, 2026-12-14): every action is
+  reachable where a user expects it (right-click, toolbar, shortcut); one clear confirm for anything destructive,
+  naming the thing; plain-words errors with the next step offered (retry, open terminal, show output); no settings
+  needed for common work, sensible defaults; progress for anything slow. Each phase's proof includes a short "is it
+  simple" check: run the action cold, with no docs.
 - **Long operations never block the UI**: every command runs on a worker; the UI shows progress and can cancel
   (kill the child) where Git allows.
 
@@ -122,7 +127,8 @@ Built in phase 12b (below), not before; the dependency is not added yet.
 | 3. Commit graph | done | same branch |
 | 4. Diffs, author pictures, file tree, commit menu | done | branch `phase/4-diffs` |
 | 5. Staging and committing | done | branch `phase/5-staging` |
-| 6-14 | not started | |
+| 6. Branches, tags, remotes | done | branch `phase/6-branches` |
+| 7-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -195,7 +201,53 @@ Phase 5, what landed and what diverged:
   `.claude/settings.json` (auto memory off, no hooks yet: open question `decisions/standard-adoption.md` D1),
   `.gitattributes`/`.editorconfig` (LF) and a PR template into `main`. Read the map in `AGENTS.md` before phase 6.
 
-Handover for phase 6 (branches, tags, remotes): writes go through `Workspace::run_write` (background, then
+Phase 6, what landed and what diverged:
+- `src/git/branch_ops.rs`: checkout (a remote branch becomes a local tracking branch, or switches to the local
+  one of the same name), detached checkout, create (at HEAD or a commit, optionally switching), rename, delete
+  (`-d`; `is_unmerged_error` lets the UI ask a second time before `-D`), delete on a remote, set upstream,
+  lightweight and annotated tags (message through `-F <file>`), push tag, `fetch --all --prune`, pull in three
+  modes (`PullMode`, remembered as `pull_mode` in settings; `is_diverged_error` gives a plain-words message for
+  ff-only), push (`push_branch`, force only as `--force-with-lease`) and clone. Names are checked with
+  `git check-ref-format` before use. `Repo::push` from phase 5 is replaced by `push_branch`.
+- `Runner::run_streaming` + `runner::Progress`: long commands keep git's last `--progress` line (split on `\r`
+  and `\n`) for the banner, and Cancel kills the child (`GitError::Cancelled`). Logged like any command. Hook
+  output (pre-push) arrives on the same stderr, so it shows in the banner while running and in the error banner
+  when a hook fails.
+- Ahead/behind and "gone" come from `for-each-ref %(upstream:track,nobracket)` (`refs::parse_track`, fixture
+  tests); remote branches are grouped by `git remote` names (`refs::split_remote`, longest match, so a remote
+  named `up/stream` works).
+- UI in `src/ui/workspace/branches.rs` (child module like `staging.rs`): left panel (Local with ahead/behind,
+  Remote per remote, Tags) with right-click menus and double-click checkout; toolbar Fetch, Pull (dropdown with
+  the three modes, the remembered one checked), Push (dropdown with "Force push (with lease)…", confirmed),
+  Branch, Clone…; commit menu gains create branch/tag/annotated tag here and confirmed detached checkout. Text
+  input goes through `Workspace::prompt` (an alert dialog with inputs). Writes go through `run_write`, network
+  commands through `run_long` (progress banner + Cancel); `run_write_with` hands a value to the success
+  callback (the unmerged-delete second confirm). Errors now show in one banner above the panes (git's own
+  stderr, with Dismiss) instead of only above the commit box.
+- Background fetch: `fetch_interval_minutes` in settings, default 0 (off); `Mode::Background`, skipped while a
+  user command runs, then a refresh.
+- 62 tests (9 new: parsers, streaming, and branch/tag/remote ops in temp repos with a bare remote).
+- Verified in the running app on a throwaway repo (screenshots in the session scratchpad `s6_*.png`):
+  double-click checkout, branch menu, unmerged delete asking twice, Branch prompt then Push setting
+  `-u origin`, ff-only pull on a diverged branch showing the plain-words error with ↑1 ↓1, Pull → Rebase,
+  force-push confirm, annotated tag from the commit menu (`git cat-file -p` checked), Fetch picking up a new
+  remote branch, double-click creating a tracking branch, Push tag, Clone… with live progress ("Receiving
+  objects: 3% (3002/100051)") then opening the clone. Each checked with git in a terminal.
+- **Not done / not verified**: Cancel pressed in the app (the clone finished first; cancel is covered by a unit
+  test only, and on Windows it kills `git` itself, not helpers it spawned such as `git-remote-https`, which then
+  exit on the broken pipe); background fetch by eye (off by default); light theme; edit remote URLs, prune
+  merged branches, compare two branches and a separate incoming-commits badge (the toolbar's ↑/↓ shows it):
+  carried to phase 7 or 11. Clearing a text field cannot be done by posted messages (no Ctrl+A), so the Clone
+  folder was edited with posted Delete keys.
+
+Handover for phase 7 (history operations): reuse `run_write` / `run_write_with` / `run_long`, `confirm` and
+`prompt`; menu items that call a workspace method with an argument are built by `commit_action` (commit menu)
+and the `item` closures in `branches.rs`. The checkout/create-here items of phase 7's list already exist.
+**Do not bake in a single window**: multi-window (phase 13b) makes the app state per repo (keyed by path, one
+watcher per repo) with views per window, so new state that belongs to the repo (refs, status, in-progress
+operations) should live on `RepoState`, not on `Workspace`.
+
+Handover for phase 6 (kept for reference): writes go through `Workspace::run_write` (background, then
 `refresh_soon`, which queues a refresh if one is running) and confirmations through `Workspace::confirm`; reuse
 both. Push in `Repo::push` has no progress or cancel yet: phase 6's streamed progress should replace it. The
 sidebar is still plain text in `render_sidebar`.
@@ -362,6 +414,16 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
    message (warning when it is already pushed), squash a range, drop; merge and rebase from the sidebar; stash
    (with or without untracked) and the stash list; export a commit as a patch and apply a patch; take files from
    another branch; in-progress banners with continue/abort and the sequencer's state.
+7b. **Git hooks, made visible** (maintainer's request, 2026-12-14; placed after 7 because it reuses phase 6's
+   streamed progress and phase 7's banners). Hooks run because the user's git runs them (pre-commit,
+   commit-msg, pre-push, post-checkout...), including hook managers that install into `.git/hooks` or
+   `core.hooksPath` (Husky, lefthook, pre-commit). Hook output streams live in the operation's progress banner; a
+   failing hook shows which hook failed and its full output in plain words, with "Retry" and "Skip hooks and
+   retry" (commit and push only, confirmed). A read-only hooks list per repo (from `git rev-parse --git-path
+   hooks` and `core.hooksPath`) shows what will run. No prompt hangs: hooks get no TTY (stdin is null) and
+   background commands set `GIT_TERMINAL_PROMPT=0`, which stops git's own credential prompt but not a hook that
+   reads stdin, so a hook waiting on input ends at EOF. Proof: temp repo with failing and passing pre-commit,
+   commit-msg and pre-push hooks, output captured.
 8. **Interactive rebase.** Todo list editor (reorder by drag or keys, pick/squash/fixup/reword/edit/drop);
    the todo is fully prepared before starting, then `git rebase -i <base>` runs with `GIT_SEQUENCE_EDITOR` set to
    the app binary in a helper mode (`rustygit --sequence-editor <prepared-todo>`, which copies the prepared todo
@@ -383,9 +445,24 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
     author and file; first-parent and merges-only modes; hidden private refs (setting); compare any two revisions
     or a revision with the working tree; browse the tree at any commit; blame (shaded by age, jump to the commit);
     file history.
-12. **Worktrees, submodules, LFS.** Worktree list, open a branch in a new worktree, remove (keeping the branch);
-    submodule summary and inline diffs; LFS status in diffs; bare repositories (actions that need a work tree
-    marked).
+12. **Worktrees, submodules, LFS.**
+    - **Worktrees, first-class** (maintainer's request, 2026-12-14): a WORKTREES section in the left panel (path,
+      branch, dirty/clean, locked, prunable); graph labels mark branches checked out in another worktree; switch
+      the window to another worktree, or open it in a new window; "Create worktree from" on branch and commit
+      menus (new or existing branch, folder picker, opens after); each worktree's own WIP row and status; remove
+      (confirm, keeps the branch; force when dirty, with a second confirm), lock/unlock, prune; checking out a
+      branch held by another worktree explains why and offers to switch there. Proof: temp repos with linked
+      worktrees.
+    - Submodule summary and inline diffs; bare repositories (actions that need a work tree marked).
+    - **Git LFS, full** (maintainer's request, 2026-12-14), through the user's `git lfs` via `Runner`: detect LFS
+      use (`.gitattributes` `filter=lfs`) and whether git-lfs is installed, with a clear banner and how to
+      install when missing; `git lfs install` for the repo when needed (asked); LFS objects fetched on pull and
+      checkout with progress; "Track with LFS" / "Stop tracking" on the file and extension menus (`git lfs
+      track`, `.gitattributes` staged); LFS files shown as their real content in diffs (image preview for
+      images), not pointer text, with an "LFS" badge; file locking (Lock/Unlock in the file menu, locked-by in
+      lists, a push blocked by someone else's lock explained); storage use (`git lfs ls-files`, prune) on a repo
+      settings page. Proof: tests where git-lfs is installed, skipped with a clear message where not (said so in
+      CI).
 12b. **Folder views with josh** (maintainer's answer D5, 2026-12-14). Built-in `josh-core`: "Open folder as its
     own repo" (a filtered view with full history; commit there and push back through the user's git), combined
     views of several folders, "Split folder into a new repo", folder-scoped history. Private refs under
@@ -395,10 +472,21 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
     keyboard-first navigation between graph, files and diff, with a shortcut sheet; back and forward; settings
     page; light, dark and follow-the-OS themes; fonts and interface scale; diff search, word-level highlights,
     collapse to changed lines, image diffs.
+13b. **Multiple windows** (maintainer's request, 2026-12-14). File > New Window (Ctrl/Cmd+Shift+N); "Open in new
+    window" for a repo, a recent repo and a worktree; drag a tab out to a new window and back; opening a repo that
+    is already open focuses that window or tab instead of a second copy; each window has its own tabs, selection
+    and layout; repo state, file watcher, git work and the avatar cache are shared per repo across windows (one
+    watcher per repo, refreshes reach every window showing it); session restore reopens every window with its
+    position, size and tabs; closing the last window quits on Windows and Linux, stays running on macOS. Proof:
+    two windows on one repo update together after a commit in either.
 14. **Release.** Packaging (`cargo dist` or similar) and signing for Windows, macOS and Linux. Delete this plan;
     move durable facts into `AGENTS.md` and skills.
 
 Phases 4 and 6 can run in parallel after 3; 10 any time after 2; 8 needs 7; 11-13 after 7.
+
+**Order of work** (2026-12-14): multi-window (13b) shapes the app state: repos keyed by path, each with its
+state and watcher, and views per window. Phase 13 (tabs, session restore) must not assume one window, and every
+phase before it keeps repo state on `RepoState` rather than the window's `Workspace`.
 
 ## Familiarity (maintainer's direction, 2026-12-14)
 
@@ -432,14 +520,17 @@ checklist for local and GitHub features. Its source is AGPLv3: ideas only, no co
 | Commit graph, paging, scrollbar, middle-click scroll | 3 (done) |
 | Diffs unified/split with syntax colours, file tree, author pictures, commit copy menu | 4 (done) |
 | Stage/unstage/discard file, hunk, line; amend; commit & push; .gitignore from menu; skip hooks | 5 |
-| Branch/tag/remote management, pull modes, force-with-lease, prune, background fetch, clone | 6 |
+| Branch/tag/remote management, pull modes, force-with-lease, prune, background fetch, clone | 6 (done; remote URL editing, prune merged, compare branches moved to 7/11) |
 | Commit menu writes (checkout, branch/tag here, reset, revert, cherry-pick, reword, squash, drop), stash, patches | 7 |
 | Interactive rebase, autosquash | 8 |
 | Conflict resolution | 9 |
 | Pull requests, checks, issues, GitHub links, clickable ids and URLs | 10 |
 | Search, filters, history modes, compare revisions, browse at commit, blame, file history | 11 |
-| Worktrees, submodules, LFS status, bare repos | 12 |
+| Git hooks shown: live output, failing hook named, retry / skip hooks, hooks list | 7b |
+| Worktrees first-class (panel section, create from menus, switch, remove/lock/prune), submodules, bare repos | 12 |
+| Git LFS full: detect and install, track/untrack, real content in diffs, locking, storage | 12 |
 | Tabs, palette, keyboard navigation, themes, scaling, diff search and word highlights, image diffs | 13 |
+| Multiple windows: new window, open in new window, tab drag-out, shared per-repo state, session restore | 13b |
 | Out of scope for now: built-in editor and terminal, git-annex, Markdown/Mermaid previews, permalinks to forges other than GitHub, cloud patches | - |
 
 ## Test steps the maintainer can run

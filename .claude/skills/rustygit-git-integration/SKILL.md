@@ -26,15 +26,16 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 
 | Guarantee | Where |
 | --- | --- |
-| One spawn point, every command logged | `git::runner::Runner::{run, run_with_input, run_accepting}`, `CommandLog`, `LogEntry` |
+| One spawn point, every command logged | `git::runner::Runner::{run, run_with_input, run_accepting, run_streaming}`, `CommandLog`, `LogEntry` |
+| Progress and cancel for long commands | `Runner::run_streaming` + `runner::Progress` (last `--progress` line, `cancel()` kills the child, `GitError::Cancelled`) |
 | Pasteable command in the log | `git::runner::display_command` (POSIX quoting) |
 | No locks or prompts for background reads | `Runner::command`: `Mode::Background` sets `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0` |
 | Untranslated output | `Runner::command` sets `LC_ALL=C`, `LANG=C` |
 | No console window flashing on Windows | `Runner::command`: `CREATE_NO_WINDOW` |
 | Exit codes that are not failures | `Runner::run_accepting` (e.g. `git diff --no-index` exits 1) |
 | Typed reads | `git::repo::Repo` (`status`, `refs`, `log_page`, `commit_files`, `patch`, `git_path`, `github_repo`) |
-| Typed writes, all `Mode::User` | `git::ops` (`stage`, `unstage`, `discard`, `apply`, `commit`, `push`, `add_to_gitignore`) |
-| Parsers, pure | `status.rs` (porcelain v2 -z), `log.rs` (`--format` with separators), `refs.rs`, `diff.rs` (`diff-tree -z`), `patch.rs` (unified diff) |
+| Typed writes, all `Mode::User` | `git::ops` (`stage`, `unstage`, `discard`, `apply`, `commit`, `add_to_gitignore`); `git::branch_ops` (checkout, branches, tags, upstream, `fetch_all`, `pull` with `PullMode`, `push_branch`, `clone`) |
+| Parsers, pure | `status.rs` (porcelain v2 -z), `log.rs` (`--format` with separators), `refs.rs` (incl. `parse_track`, `split_remote`), `diff.rs` (`diff-tree -z`), `patch.rs` (unified diff) |
 | Lane layout, pure | `graph::Layout::row` producing `graph::Row` |
 | Test repos | `git::repo::testutil::{init, user_repo, git}` |
 
@@ -61,6 +62,15 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 - **`git commit-graph write`** speeds a large repo's first page about five-fold (measured 2026-12-14); the app shows
   a banner suggesting it and never runs it, because it writes into `.git`.
 
+- **Unmerged delete and diverged pull are recognised from stderr** (`branch_ops::is_unmerged_error`,
+  `is_diverged_error`), which is stable because the runner sets `LC_ALL=C`. The UI turns the first into a
+  second confirm and the second into a plain-words message.
+- **A remote name can contain `/`**: split remote branches with `refs::split_remote` against `Repo::remotes`,
+  never at the first slash.
+- **Cancel kills `git` only**: on Windows its helpers (`git-remote-https`, `index-pack`) are not in a job
+  object and exit on the broken pipe; a cancelled clone may leave a partial folder, which git removes itself
+  when it is killed cleanly but not always.
+
 ## Adding a git operation (workflow)
 
 1. Find the machine format (`-z`, `--porcelain=v2`, `--format=%x00...`, `--json`). If only human output exists, ask.
@@ -68,7 +78,8 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 3. Add the typed method on `Repo` (read, `Mode::Background`) or in `git::ops` (write, `Mode::User`), args as a
    vector, paths after `--`.
 4. Test it against a `testutil` temp repo.
-5. Call it from the UI through `cx.background_spawn` (reads) or `Workspace::run_write` (writes).
+5. Call it from the UI through `cx.background_spawn` (reads), `Workspace::run_write` (writes) or
+   `Workspace::run_long` (network: progress banner and Cancel).
 
 ## Deliberately not done
 

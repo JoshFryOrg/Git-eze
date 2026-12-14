@@ -23,7 +23,9 @@ the command log, the diff entity, the commit box and transient UI state. Renderi
 `render_toolbar`, `render_welcome`, `render_repo`, `render_sidebar`, `render_graph` / `render_graph_row`,
 `render_diff`, `render_detail`, `render_log`. Staging lives in the child module `ui::workspace::staging`
 (`render_working_tree`, `render_hunk_bar`, `render_commit_box`, `run_write`, `confirm`, `refresh_soon`,
-`on_diff_event`), sharing the struct. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
+`on_diff_event`), sharing the struct. Branches, tags and remotes live in `ui::workspace::branches`
+(`render_sidebar`, `render_remote_buttons`, `render_banners`, `run_long`, `prompt`, the branch/remote/tag row
+menus, background fetch, clone). The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 
 Layout follows the maintainer's familiarity direction (plan, "Familiarity"): left panel sections, centre graph with
@@ -38,10 +40,18 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
 - **Background work**: `cx.spawn_in(window, async move |this, cx| { cx.background_spawn(...).await; this.update_in(...) })`.
   Writes use `Workspace::run_write(window, cx, f, on_ok)`: sets `busy`, runs `f(&Repo)` off the thread, records
   `op_error`, calls `refresh_soon` (which queues behind a running refresh) and reopens a working-tree diff.
+- **Long commands**: `Workspace::run_long(label, ...)` shows the progress banner (git's last `--progress` line,
+  Cancel) and runs through `run_write`; one at a time. `run_write_with` hands a success value to its callback
+  (used for the unmerged-delete second confirm). Errors go to `op_error`, shown in the banner above the panes.
+- **Text prompts**: `Workspace::prompt(title, fields, ok, on_ok)` opens an alert dialog with one input per field
+  and gives `on_ok` the trimmed values.
 - **Confirmations**: `Workspace::confirm` opens `window.open_alert_dialog` with a danger OK button; every destructive
   action uses it.
 - **Context menus**: `.context_menu(...)` from `gpui_kit::component::menu::ContextMenuExt` with `PopupMenuItem`s, on
-  commit rows and file rows.
+  commit rows, file rows and branch/remote/tag rows. An item that calls a workspace method holds a
+  `WeakEntity<Workspace>` (`commit_action`). Toolbar dropdowns use `DropdownButton` with `.dropdown_menu`;
+  `PopupMenuItem::checked` marks the remembered choice.
+- **Double-click**: `on_click` with `ClickEvent::click_count() == 2` (branch rows).
 - **Actions and keys**: `actions!(...)` in `workspace.rs`, bound in `bind_keys` with a `MOD!()` macro (cmd on macOS,
   ctrl elsewhere); graph keys use the `"Graph"` key context.
 - **Middle-click autoscroll**: `ui::autoscroll::AutoScroll`, started and stopped in `render_graph`'s middle-button
