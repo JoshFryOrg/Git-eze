@@ -17,8 +17,18 @@ pub struct Settings {
     /// Turn off author pictures (fetched from GitHub or Gravatar; Gravatar is sent a hash of the
     /// author's email).
     pub no_avatars: bool,
+    /// `theme = "dark"` (the default) or `"light"`.
+    pub theme: ThemeChoice,
     /// Most recent first.
     pub recent: Vec<PathBuf>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeChoice {
+    #[default]
+    Dark,
+    Light,
 }
 
 impl Settings {
@@ -104,12 +114,20 @@ mod tests {
     }
 
     #[test]
+    fn theme_defaults_to_dark_and_reads_light() {
+        assert_eq!(Settings::default().theme, ThemeChoice::Dark);
+        let s: Settings = toml::from_str("theme = \"light\"").unwrap();
+        assert_eq!(s.theme, ThemeChoice::Light);
+    }
+
+    #[test]
     fn round_trips_and_survives_garbage() {
         let tmp = tempfile::tempdir().unwrap();
         let f = tmp.path().join("sub/settings.toml");
         let mut s = Settings::default();
         s.touch_recent(Path::new("/a b"));
         s.git_path = Some("/opt/git".into());
+        s.theme = ThemeChoice::Light;
         s.save_to(&f).unwrap();
         assert_eq!(Settings::load_from(&f), s);
         std::fs::write(&f, "this is = = not toml").unwrap();

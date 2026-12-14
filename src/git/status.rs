@@ -100,6 +100,28 @@ impl Status {
     pub fn unstaged(&self) -> impl Iterator<Item = &FileEntry> {
         self.files.iter().filter(|f| f.is_unstaged())
     }
+
+    /// Changed files as (modified, added, deleted), one count per file, for the working-tree row.
+    pub fn counts(&self) -> (usize, usize, usize) {
+        let (mut m, mut a, mut d) = (0, 0, 0);
+        for f in &self.files {
+            match f.state {
+                FileState::Ignored => {}
+                FileState::Untracked => a += 1,
+                FileState::Tracked { index, worktree } => {
+                    if index == Change::Deleted || worktree == Change::Deleted {
+                        d += 1;
+                    } else if index == Change::Added {
+                        a += 1;
+                    } else {
+                        m += 1;
+                    }
+                }
+                FileState::Conflicted { .. } => m += 1,
+            }
+        }
+        (m, a, d)
+    }
 }
 
 /// The arguments that produce what [`parse`] reads.
@@ -270,6 +292,7 @@ mod tests {
         assert_eq!(s.files.len(), 6);
         assert_eq!(s.files[0].path, "src/has space.rs");
         assert!(s.files[0].is_staged() && !s.files[0].is_unstaged());
+        assert_eq!(s.counts(), (4, 1, 0), "ignored files are not counted");
         assert_eq!(s.files[1].path, "-leading-dash");
         assert!(!s.files[1].is_staged() && s.files[1].is_unstaged());
         assert_eq!(s.files[2].path, "new näme.txt");

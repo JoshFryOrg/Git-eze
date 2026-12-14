@@ -10,8 +10,12 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use gpui_kit::component::diff::{Diff, DiffFile, DiffMode, DiffState};
+use gpui_kit::component::diff::{Diff, DiffEvent, DiffFile, DiffMode, DiffState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+
+mod staging;
+
+use staging::{CommitBox, ListKind};
 
 use super::autoscroll::{self, AutoScroll};
 use super::graph_view::graph_cell;
@@ -35,7 +39,11 @@ actions!(
         ToggleLog,
         SelectNext,
         SelectPrev,
-        StopAutoScroll
+        StopAutoScroll,
+        CommitStaged,
+        StageAllAndCommit,
+        StageAll,
+        UnstageAll
     ]
 );
 
@@ -71,6 +79,12 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new("up", SelectPrev, Some("Graph")),
         KeyBinding::new("k", SelectPrev, Some("Graph")),
         KeyBinding::new("escape", StopAutoScroll, None),
+        // Inside the message inputs Ctrl+Enter is taken by the input and handled through its
+        // event; this binding covers the rest of the window.
+        KeyBinding::new(concat!(MOD!(), "-enter"), CommitStaged, None),
+        KeyBinding::new(concat!(MOD!(), "-shift-enter"), StageAllAndCommit, None),
+        KeyBinding::new(concat!(MOD!(), "-shift-s"), StageAll, None),
+        KeyBinding::new(concat!(MOD!(), "-shift-u"), UnstageAll, None),
     ]);
 }
 
@@ -94,6 +108,23 @@ pub struct Workspace {
     diff_error: Option<String>,
     /// File lists show folders (true) or full paths (false).
     tree_view: bool,
+    /// The open diff's patch, parsed for hunk and line staging (working-tree diffs).
+    diff_patch: Option<crate::git::patch::FilePatch>,
+    _diff_events: Subscription,
+    commit_box: CommitBox,
+    /// A write is running.
+    busy: bool,
+    /// The last write's error, shown above the commit box.
+    op_error: Option<String>,
+    /// A refresh was asked for while one was running.
+    refresh_pending: bool,
+    /// The file row under the pointer: (list id, row key).
+    hovered_row: Option<(&'static str, usize)>,
+    /// The diff's line selection, kept here because any click (a hunk-bar button included)
+    /// clears the diff's own copy.
+    line_selection: Option<gpui_kit::component::diff::DiffLineRange>,
+    /// The pointer is over the hunk bar: a selection clear now comes from pressing its buttons.
+    over_hunk_bar: bool,
 }
 
 impl Workspace {
@@ -103,6 +134,13 @@ impl Workspace {
         let git_version = check_git(&settings.git(), &log).map_err(|e| e.to_string());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
+        let diff = cx.new(|cx| DiffState::new([], cx));
+        // Re-render when the line selection changes, so the line buttons follow it.
+        let diff_events = cx.subscribe(&diff, |this: &mut Self, _, ev: &DiffEvent, cx| {
+            this.on_diff_event(ev);
+            cx.notify();
+        });
+        let commit_box = Self::new_commit_box(window, cx);
         let mut this = Self {
             focus,
             settings,
@@ -117,10 +155,19 @@ impl Workspace {
             autoscroll: None,
             _autoscroll_task: None,
             avatars: Avatars::default(),
-            diff: cx.new(|cx| DiffState::new([], cx)),
+            diff,
             diff_open: None,
             diff_error: None,
             tree_view: false,
+            diff_patch: None,
+            _diff_events: diff_events,
+            commit_box,
+            busy: false,
+            op_error: None,
+            refresh_pending: false,
+            hovered_row: None,
+            line_selection: None,
+            over_hunk_bar: false,
         };
         if let Some(path) = initial {
             this.open(path, cx);
@@ -190,6 +237,9 @@ impl Workspace {
                         }
                         Err(e) => state.error = Some(e.to_string()),
                     }
+                }
+                if std::mem::take(&mut this.refresh_pending) {
+                    this.refresh(cx);
                 }
                 cx.notify();
             });
@@ -372,9 +422,15 @@ impl Workspace {
             return;
         };
         let repo = state.repo.clone();
+        // A reload of the same file keeps what is shown until the new patch arrives.
+        let reload = self.diff_open.as_ref() == Some(&source);
         self.diff_open = Some(source.clone());
         self.diff_error = None;
-        self.diff.update(cx, |d, cx| d.set_files([], cx));
+        self.line_selection = None;
+        if !reload {
+            self.diff_patch = None;
+            self.diff.update(cx, |d, cx| d.set_files([], cx));
+        }
         cx.spawn(async move |this, cx| {
             let wanted = source.clone();
             let patch = cx
@@ -384,9 +440,14 @@ impl Workspace {
                 if this.diff_open.as_ref() != Some(&wanted) {
                     return; // Another file was opened meanwhile.
                 }
-                match patch.map(|p| DiffFile::parse(&p).map_err(|e| e.to_string())) {
-                    Ok(Ok(files)) => this.diff.update(cx, |d, cx| d.set_files(files, cx)),
-                    Ok(Err(e)) => this.diff_error = Some(e),
+                match patch {
+                    Ok(text) => {
+                        this.diff_patch = staging::parse_patch(&text);
+                        match DiffFile::parse(&text) {
+                            Ok(files) => this.diff.update(cx, |d, cx| d.set_files(files, cx)),
+                            Err(e) => this.diff_error = Some(e.to_string()),
+                        }
+                    }
                     Err(e) => this.diff_error = Some(e.to_string()),
                 }
                 cx.notify();
@@ -398,6 +459,8 @@ impl Workspace {
 
     fn close_diff(&mut self, cx: &mut Context<Self>) {
         if self.diff_open.take().is_some() {
+            self.diff_patch = None;
+            self.line_selection = None;
             self.diff.update(cx, |d, cx| d.set_files([], cx));
             cx.notify();
         }
@@ -493,6 +556,10 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::on_toggle_log))
             .on_action(cx.listener(Self::on_stop_autoscroll))
+            .on_action(cx.listener(Self::on_commit))
+            .on_action(cx.listener(Self::on_stage_and_commit))
+            .on_action(cx.listener(Self::on_stage_all))
+            .on_action(cx.listener(Self::on_unstage_all))
             // While autoscrolling, the pointer is followed anywhere in the window, and any button
             // press stops it (the middle button's own toggle is handled on the graph).
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
@@ -861,19 +928,9 @@ impl Workspace {
                 this.select(selection, cx);
             }));
         if ix == 0 {
-            let changes = state.status.as_ref().map_or(0, |s| s.files.len());
             return base
-                .pl_3()
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(s::WORKING_TREE),
-                )
-                .child(
-                    div()
-                        .text_color(theme.muted_foreground)
-                        .child(format!("{changes} changed")),
-                )
+                .pl(px(6.))
+                .children(self.wip_row_content(cx))
                 .into_any_element();
         }
         let commit = &state.commits[ix - 1];
@@ -997,6 +1054,7 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| this.close_diff(cx))),
                     ),
             )
+            .children(self.render_hunk_bar(cx))
             .child(
                 div().flex_1().min_h_0().child(match &self.diff_error {
                     Some(e) => div()
@@ -1018,11 +1076,13 @@ impl Workspace {
     fn file_rows(
         &self,
         id: &'static str,
+        kind: ListKind,
         entries: Vec<(String, String, PatchSource)>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let open = self.diff_open.clone();
+        let hovered = self.hovered_row;
         let row = |key: usize,
                    depth: usize,
                    badge: String,
@@ -1030,9 +1090,22 @@ impl Workspace {
                    source: PatchSource,
                    cx: &mut Context<Self>| {
             let active = open.as_ref() == Some(&source);
+            let path = match &source {
+                PatchSource::Commit { file, .. } => file.path.clone(),
+                PatchSource::Unstaged { path }
+                | PatchSource::Staged { path }
+                | PatchSource::Untracked { path } => path.clone(),
+            };
+            let action = if hovered == Some((id, key)) {
+                self.row_action(kind, path.clone(), key, cx)
+            } else {
+                None
+            };
+            let menu = self.file_menu(kind, path, cx);
             div()
                 .id((id, key))
                 .flex()
+                .items_center()
                 .gap_2()
                 .px_1()
                 .pl(px(4. + depth as f32 * 14.))
@@ -1048,8 +1121,18 @@ impl Workspace {
                         .text_color(badge_color(&badge, &theme))
                         .child(badge),
                 )
-                .child(div().min_w_0().truncate().child(label))
+                .child(div().flex_1().min_w_0().truncate().child(label))
+                .children(action)
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    if *over {
+                        this.hovered_row = Some((id, key));
+                    } else if this.hovered_row == Some((id, key)) {
+                        this.hovered_row = None;
+                    }
+                    cx.notify();
+                }))
                 .on_click(cx.listener(move |this, _, _, cx| this.open_diff(source.clone(), cx)))
+                .context_menu(menu)
                 .into_any_element()
         };
         if !self.tree_view {
@@ -1144,7 +1227,7 @@ impl Workspace {
                 };
                 let loading = !matches!(&state.commit_files, Some((cid, _)) if *cid == c.id);
                 let count = files.len();
-                let rows = self.file_rows("cfile", files, cx);
+                let rows = self.file_rows("cfile", ListKind::Commit, files, cx);
                 pane.child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
@@ -1219,76 +1302,15 @@ impl Workspace {
                 .children(rows)
                 .into_any_element()
             }
-            None => {
-                let Some(st) = &state.status else {
-                    return pane.child(s::LOADING).into_any_element();
-                };
-                if st
-                    .files
-                    .iter()
-                    .all(|f| matches!(f.state, FileState::Ignored))
-                {
-                    return pane
-                        .child(div().text_color(theme.muted_foreground).child(s::CLEAN))
-                        .into_any_element();
-                }
-                let conflicted: Vec<(String, String, PatchSource)> = st
-                    .files
-                    .iter()
-                    .filter(|f| matches!(f.state, FileState::Conflicted { .. }))
-                    .map(|f| {
-                        (
-                            "U".into(),
-                            f.path.clone(),
-                            PatchSource::Unstaged {
-                                path: f.path.clone(),
-                            },
-                        )
-                    })
-                    .collect();
-                let staged: Vec<(String, String, PatchSource)> = st
-                    .staged()
-                    .map(|f| {
-                        (
-                            badge(f, true),
-                            f.path.clone(),
-                            PatchSource::Staged {
-                                path: f.path.clone(),
-                            },
-                        )
-                    })
-                    .collect();
-                let unstaged: Vec<(String, String, PatchSource)> = st
-                    .unstaged()
-                    .filter(|f| !matches!(f.state, FileState::Conflicted { .. }))
-                    .map(|f| {
-                        let src = if matches!(f.state, FileState::Untracked) {
-                            PatchSource::Untracked {
-                                path: f.path.clone(),
-                            }
-                        } else {
-                            PatchSource::Unstaged {
-                                path: f.path.clone(),
-                            }
-                        };
-                        (badge(f, false), f.path.clone(), src)
-                    })
-                    .collect();
-                let (nc, ns, nu) = (conflicted.len(), staged.len(), unstaged.len());
-                let conflicted = self.file_rows("conflicted", conflicted, cx);
-                let staged = self.file_rows("staged", staged, cx);
-                let unstaged = self.file_rows("unstaged", unstaged, cx);
-                pane.child(div().flex().justify_end().child(self.view_toggle(cx)))
-                    .when(nc > 0, |p| {
-                        p.child(heading(format!("{} ({nc})", s::CONFLICTED)))
-                            .children(conflicted)
-                    })
-                    .child(heading(format!("{} ({ns})", s::STAGED)))
-                    .children(staged)
-                    .child(heading(format!("{} ({nu})", s::UNSTAGED)))
-                    .children(unstaged)
-                    .into_any_element()
-            }
+            None => div()
+                .id("detail")
+                .w(px(360.))
+                .flex_none()
+                .h_full()
+                .border_l_1()
+                .border_color(theme.border)
+                .child(self.render_working_tree(cx))
+                .into_any_element(),
         }
     }
 

@@ -1,0 +1,1044 @@
+//! The working-tree side of the window: staged and unstaged lists with their buttons and menus,
+//! hunk and line staging from the diff, and the commit box. Every write runs off the UI thread and
+//! is followed by a refresh.
+
+use std::path::PathBuf;
+use std::rc::Rc;
+
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::checkbox::Checkbox;
+use gpui_kit::component::diff::{DiffLineRange, DiffSide};
+use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
+use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::{Disableable as _, Sizable as _};
+
+use super::*;
+use crate::git::ops::{self, ApplyTo, CommitOptions, IgnoreKind};
+use crate::git::patch::{Direction, FilePatch, PatchError, Side};
+use crate::git::repo::Repo;
+
+/// Which list a file row belongs to.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ListKind {
+    Commit,
+    Unstaged,
+    Staged,
+    Conflicted,
+}
+
+/// What a hunk or line button does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum HunkAction {
+    Stage,
+    Unstage,
+    Discard,
+}
+
+impl HunkAction {
+    fn direction(self) -> Direction {
+        match self {
+            HunkAction::Stage => Direction::Forward,
+            HunkAction::Unstage | HunkAction::Discard => Direction::Reverse,
+        }
+    }
+    fn target(self) -> ApplyTo {
+        match self {
+            HunkAction::Stage => ApplyTo::Index,
+            HunkAction::Unstage => ApplyTo::IndexReverse,
+            HunkAction::Discard => ApplyTo::WorktreeReverse,
+        }
+    }
+}
+
+/// The summary and description inputs and the commit options.
+pub(super) struct CommitBox {
+    pub summary: Entity<InputState>,
+    pub description: Entity<TextareaState>,
+    pub amend: bool,
+    pub skip_hooks: bool,
+    _subscriptions: Vec<Subscription>,
+}
+
+/// Summary lengths above this are shown as a warning (the common 72-column convention).
+const SUMMARY_SOFT_LIMIT: usize = 72;
+
+type Then = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
+
+impl Workspace {
+    pub(super) fn new_commit_box(window: &mut Window, cx: &mut Context<Self>) -> CommitBox {
+        let summary = cx.new(|cx| InputState::new(window, cx).placeholder(s::SUMMARY));
+        let description = cx.new(|cx| {
+            TextareaState::new(window, cx)
+                .auto_grow(3, 10)
+                .placeholder(s::DESCRIPTION)
+        });
+        let on_event =
+            |this: &mut Self, ev: &InputEvent, window: &mut Window, cx: &mut Context<Self>| {
+                match ev {
+                    InputEvent::Change => cx.notify(),
+                    // Ctrl+Enter inside an input is taken by the input itself; it arrives here.
+                    InputEvent::PressEnter {
+                        secondary: true, ..
+                    } => this.commit(false, false, window, cx),
+                    _ => {}
+                }
+            };
+        let subs = vec![
+            cx.subscribe_in(&summary, window, move |this, _, ev: &InputEvent, w, cx| {
+                on_event(this, ev, w, cx)
+            }),
+            cx.subscribe_in(
+                &description,
+                window,
+                move |this, _, ev: &InputEvent, w, cx| on_event(this, ev, w, cx),
+            ),
+        ];
+        CommitBox {
+            summary,
+            description,
+            amend: false,
+            skip_hooks: false,
+            _subscriptions: subs,
+        }
+    }
+
+    /// Runs a write in the background, then refreshes; `on_ok` runs after a success.
+    fn run_write(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo) -> Result<(), String> + Send + 'static,
+        on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        self.busy = true;
+        self.op_error = None;
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let result = cx.background_spawn(async move { f(&repo) }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.busy = false;
+                // Rows move after a write; the pointer's row is found again on its next move.
+                this.hovered_row = None;
+                match result {
+                    Ok(()) => on_ok(this, window, cx),
+                    Err(e) => this.op_error = Some(e),
+                }
+                this.refresh_soon(cx);
+                if let Some(src) = this.diff_open.clone()
+                    && !matches!(src, PatchSource::Commit { .. })
+                {
+                    this.open_diff(src, cx);
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Refreshes now, or right after the refresh already running.
+    pub(super) fn refresh_soon(&mut self, cx: &mut Context<Self>) {
+        if self.repo.as_ref().is_some_and(|s| s.refreshing) {
+            self.refresh_pending = true;
+        } else {
+            self.refresh(cx);
+        }
+    }
+
+    /// A confirm dialog; `on_ok` runs when the user agrees.
+    fn confirm(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        title: &'static str,
+        description: String,
+        ok: &'static str,
+        on_ok: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let weak = cx.entity().downgrade();
+        let on_ok: Then = Rc::new(on_ok);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (weak, on_ok) = (weak.clone(), on_ok.clone());
+            alert
+                .title(title)
+                .description(description.clone())
+                .confirm()
+                .ok_text(ok)
+                .ok_variant(ButtonVariant::Danger)
+                .cancel_text(s::CANCEL)
+                .on_ok(move |_, window, cx| {
+                    let _ = weak.update(cx, |this, cx| on_ok(this, window, cx));
+                    true
+                })
+        });
+    }
+
+    /// Checks `paths` for conflict markers off the UI thread, asks before going on if any has
+    /// them, then runs `then`.
+    fn with_marker_check(
+        &mut self,
+        paths: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let marked: Vec<String> = cx
+                .background_spawn(async move {
+                    paths
+                        .into_iter()
+                        .filter(|p| {
+                            repo.read_worktree_file(p)
+                                .is_some_and(|t| ops::has_conflict_markers(&t))
+                        })
+                        .collect()
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if marked.is_empty() {
+                    then(this, window, cx);
+                } else {
+                    let desc = format!("{}\n{}", s::CONFLICT_DESC, marked.join("\n"));
+                    this.confirm(window, cx, s::CONFLICT_TITLE, desc, s::STAGE_ANYWAY, then);
+                }
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn stage_paths(
+        &mut self,
+        paths: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let p = paths.clone();
+        self.with_marker_check(paths, window, cx, move |this, window, cx| {
+            let p = p.clone();
+            this.run_write(
+                window,
+                cx,
+                move |r| r.stage(&p).map_err(|e| e.to_string()),
+                |_, _, _| {},
+            );
+        });
+    }
+
+    fn unstage_paths(&mut self, paths: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_write(
+            window,
+            cx,
+            move |r| r.unstage(&paths).map_err(|e| e.to_string()),
+            |_, _, _| {},
+        );
+    }
+
+    fn unstaged_paths(&self) -> Vec<String> {
+        self.repo
+            .as_ref()
+            .and_then(|s| s.status.as_ref())
+            .map(|st| st.unstaged().map(|f| f.path.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    pub(super) fn stage_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = self.unstaged_paths();
+        if paths.is_empty() {
+            return;
+        }
+        self.with_marker_check(paths, window, cx, |this, window, cx| {
+            this.run_write(
+                window,
+                cx,
+                |r| r.stage_all().map_err(|e| e.to_string()),
+                |_, _, _| {},
+            );
+        });
+    }
+
+    pub(super) fn unstage_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_write(
+            window,
+            cx,
+            |r| r.unstage_all().map_err(|e| e.to_string()),
+            |_, _, _| {},
+        );
+    }
+
+    fn discard_file(
+        &mut self,
+        entry: FileEntry,
+        staged: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let desc = format!("{}\n\n{}", entry.path, s::DISCARD_FILE);
+        self.confirm(
+            window,
+            cx,
+            s::DISCARD_TITLE,
+            desc,
+            s::DISCARD,
+            move |this, window, cx| {
+                let e = entry.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.discard(&e, staged).map_err(|e| e.to_string()),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    fn ignore(&mut self, pattern: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_write(
+            window,
+            cx,
+            move |r| r.add_to_gitignore(&pattern).map_err(|e| e.to_string()),
+            |_, _, _| {},
+        );
+    }
+
+    /// The patch for the lines selected in the diff, or why there is none.
+    pub(super) fn on_diff_event(&mut self, ev: &DiffEvent) {
+        match ev {
+            DiffEvent::SelectionStarted(r) | DiffEvent::SelectionEnded(r) => {
+                self.line_selection = Some(r.clone())
+            }
+            DiffEvent::SelectionChanged(Some(r)) => self.line_selection = Some(r.clone()),
+            DiffEvent::SelectionChanged(None) if !self.over_hunk_bar => self.line_selection = None,
+            _ => {}
+        }
+    }
+
+    fn selection_patch(&self, action: HunkAction) -> Result<String, PatchError> {
+        self.patch_for_range(action, self.line_selection.clone())
+    }
+
+    fn patch_for_range(
+        &self,
+        action: HunkAction,
+        range: Option<DiffLineRange>,
+    ) -> Result<String, PatchError> {
+        let fp = self.diff_patch.as_ref().ok_or(PatchError::Empty)?;
+        let range = range.ok_or(PatchError::NothingSelected)?;
+        let side = |s: DiffSide| match s {
+            DiffSide::Original => Side::Old,
+            DiffSide::Modified => Side::New,
+        };
+        let lines = fp.lines_between(
+            (side(range.side()), range.start()),
+            (side(range.end_side()), range.end()),
+        );
+        fp.select(&lines, action.direction())
+    }
+
+    fn apply_patch(
+        &mut self,
+        patch: String,
+        action: HunkAction,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let run = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let patch = patch.clone();
+            this.run_write(
+                window,
+                cx,
+                move |r| r.apply(&patch, action.target()).map_err(|e| e.to_string()),
+                |this, _, cx| {
+                    this.line_selection = None;
+                    this.diff.update(cx, |d, cx| d.set_selected_lines(None, cx));
+                },
+            );
+        };
+        if action == HunkAction::Discard {
+            self.confirm(
+                window,
+                cx,
+                s::DISCARD_HUNK_TITLE,
+                s::DISCARD_HUNK.to_string(),
+                s::DISCARD,
+                run,
+            );
+        } else {
+            run(self, window, cx);
+        }
+    }
+
+    fn set_amend(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.commit_box.amend = on;
+        cx.notify();
+        let empty = self.commit_box.summary.read(cx).value().trim().is_empty();
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        if !on || !empty || state.commits.is_empty() {
+            return;
+        }
+        let repo = state.repo.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let msg = cx
+                .background_spawn(async move { repo.last_message() })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match msg {
+                Ok(m) => {
+                    let (summary, body) = split_message(&m);
+                    this.commit_box
+                        .summary
+                        .update(cx, |i, cx| i.set_value(summary, window, cx));
+                    this.commit_box
+                        .description
+                        .update(cx, |i, cx| i.set_value(body, window, cx));
+                    cx.notify();
+                }
+                Err(e) => {
+                    this.op_error = Some(e.to_string());
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Commits the staged changes (or everything, with `stage_all`), then pushes if asked.
+    pub(super) fn commit(
+        &mut self,
+        stage_all: bool,
+        push: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.busy {
+            return;
+        }
+        let Some(st) = self.repo.as_ref().and_then(|s| s.status.clone()) else {
+            return;
+        };
+        let summary = self.commit_box.summary.read(cx).value().trim().to_string();
+        let body = self
+            .commit_box
+            .description
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        if summary.is_empty() {
+            self.op_error = Some(s::NEED_SUMMARY.into());
+            cx.notify();
+            return;
+        }
+        let amend = self.commit_box.amend;
+        if !stage_all && !amend && st.staged().next().is_none() {
+            self.op_error = Some(s::NOTHING_STAGED.into());
+            cx.notify();
+            return;
+        }
+        let message = if body.is_empty() {
+            summary
+        } else {
+            format!("{summary}\n\n{body}")
+        };
+        let opts = CommitOptions {
+            amend,
+            skip_hooks: self.commit_box.skip_hooks,
+        };
+        let has_upstream = st.branch.upstream.is_some();
+        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let message = message.clone();
+            this.run_write(
+                window,
+                cx,
+                move |r| {
+                    if stage_all {
+                        r.stage_all().map_err(|e| e.to_string())?;
+                    }
+                    r.commit(&message, opts).map_err(|e| e.to_string())?;
+                    if push {
+                        r.push(has_upstream).map_err(|e| e.to_string())?;
+                    }
+                    Ok(())
+                },
+                |this, window, cx| {
+                    this.commit_box.amend = false;
+                    this.commit_box
+                        .summary
+                        .update(cx, |i, cx| i.set_value("", window, cx));
+                    this.commit_box
+                        .description
+                        .update(cx, |i, cx| i.set_value("", window, cx));
+                },
+            );
+        };
+        if stage_all {
+            self.with_marker_check(self.unstaged_paths(), window, cx, go);
+        } else {
+            go(self, window, cx);
+        }
+    }
+
+    pub(super) fn on_commit(
+        &mut self,
+        _: &CommitStaged,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit(false, false, window, cx);
+    }
+
+    pub(super) fn on_stage_and_commit(
+        &mut self,
+        _: &StageAllAndCommit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.commit(true, false, window, cx);
+    }
+
+    pub(super) fn on_stage_all(
+        &mut self,
+        _: &StageAll,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.stage_all(window, cx);
+    }
+
+    pub(super) fn on_unstage_all(
+        &mut self,
+        _: &UnstageAll,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.unstage_all(window, cx);
+    }
+
+    /// The Stage / Unstage button shown on a hovered row.
+    pub(super) fn row_action(
+        &self,
+        kind: ListKind,
+        path: String,
+        key: usize,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let (label, stage) = match kind {
+            ListKind::Unstaged | ListKind::Conflicted => (s::STAGE, true),
+            ListKind::Staged => (s::UNSTAGE, false),
+            ListKind::Commit => return None,
+        };
+        Some(
+            Button::new(("row-action", key))
+                .label(label)
+                .xsmall()
+                .disabled(self.busy)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    if stage {
+                        this.stage_paths(vec![path.clone()], window, cx);
+                    } else {
+                        this.unstage_paths(vec![path.clone()], window, cx);
+                    }
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// The right-click menu on a file row.
+    pub(super) fn file_menu(
+        &self,
+        kind: ListKind,
+        path: String,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+        let weak = cx.entity().downgrade();
+        let state = self.repo.as_ref().expect("repo open");
+        let root: PathBuf = state.repo.root.clone();
+        let entry = state
+            .status
+            .as_ref()
+            .and_then(|st| st.files.iter().find(|f| f.path == path).cloned());
+        move |menu, _, _| {
+            let mut menu = menu;
+            let item = |label: &'static str, f: Then| {
+                let weak = weak.clone();
+                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let f = f.clone();
+                    let _ = weak.update(cx, |this, cx| f(this, window, cx));
+                })
+            };
+            if let Some(entry) = entry.clone()
+                && kind != ListKind::Commit
+            {
+                let p = entry.path.clone();
+                if kind == ListKind::Staged {
+                    menu = menu.item(item(
+                        s::UNSTAGE,
+                        Rc::new(move |this, w, cx| this.unstage_paths(vec![p.clone()], w, cx)),
+                    ));
+                } else {
+                    menu = menu.item(item(
+                        s::STAGE,
+                        Rc::new(move |this, w, cx| this.stage_paths(vec![p.clone()], w, cx)),
+                    ));
+                }
+                if kind != ListKind::Conflicted {
+                    let e = entry.clone();
+                    let staged = kind == ListKind::Staged;
+                    menu = menu.item(item(
+                        s::DISCARD,
+                        Rc::new(move |this, w, cx| this.discard_file(e.clone(), staged, w, cx)),
+                    ));
+                }
+                if kind == ListKind::Unstaged {
+                    menu = menu.separator();
+                    for (k, pattern) in ops::ignore_choices(&entry.path) {
+                        let label = match k {
+                            IgnoreKind::File => s::IGNORE_FILE,
+                            IgnoreKind::Folder => s::IGNORE_FOLDER,
+                            IgnoreKind::Extension => s::IGNORE_EXT,
+                        };
+                        menu = menu.item(item(
+                            label,
+                            Rc::new(move |this, w, cx| this.ignore(pattern.clone(), w, cx)),
+                        ));
+                    }
+                }
+                menu = menu.separator();
+            }
+            let full = root.join(&path);
+            let text = path.clone();
+            menu = menu.item(PopupMenuItem::new(s::COPY_PATH).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+            }));
+            let f = full.clone();
+            menu = menu.item(PopupMenuItem::new(s::OPEN_FILE).on_click(move |_, _, _| {
+                if let Err(e) = ops::open_with_os(&f) {
+                    tracing::warn!("could not open {}: {e}", f.display());
+                }
+            }));
+            menu.item(
+                PopupMenuItem::new(s::SHOW_IN_FOLDER).on_click(move |_, _, _| {
+                    if let Err(e) = ops::show_in_folder(&full) {
+                        tracing::warn!("could not show {}: {e}", full.display());
+                    }
+                }),
+            )
+        }
+    }
+
+    /// Hunk and line buttons above a working-tree diff.
+    pub(super) fn render_hunk_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = cx.theme().clone();
+        let source = self.diff_open.as_ref()?;
+        let actions: &[HunkAction] = match source {
+            PatchSource::Unstaged { .. } => &[HunkAction::Stage, HunkAction::Discard],
+            PatchSource::Untracked { .. } => &[HunkAction::Stage],
+            PatchSource::Staged { .. } => &[HunkAction::Unstage],
+            PatchSource::Commit { .. } => return None,
+        };
+        let fp = self.diff_patch.as_ref()?;
+        let label = |a: HunkAction, lines: bool| match (a, lines) {
+            (HunkAction::Stage, false) => s::STAGE_HUNK,
+            (HunkAction::Unstage, false) => s::UNSTAGE_HUNK,
+            (HunkAction::Discard, false) => s::DISCARD_HUNK_BTN,
+            (HunkAction::Stage, true) => s::STAGE_LINES,
+            (HunkAction::Unstage, true) => s::UNSTAGE_LINES,
+            (HunkAction::Discard, true) => s::DISCARD_LINES,
+        };
+        let mut bar = div()
+            .id("hunk-bar")
+            .on_hover(cx.listener(|this, over: &bool, _, _| this.over_hunk_bar = *over))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .px_3()
+            .py_1()
+            .max_h(px(140.))
+            .overflow_y_scroll()
+            .border_b_1()
+            .border_color(theme.border);
+        let selection: Vec<(HunkAction, Result<String, PatchError>)> = actions
+            .iter()
+            .map(|&a| (a, self.selection_patch(a)))
+            .collect();
+        let mut sel_row = div().flex().items_center().gap_2();
+        let mut any_ok = false;
+        for (a, patch) in selection {
+            let ok = patch.is_ok();
+            any_ok |= ok;
+            sel_row = sel_row.child(
+                Button::new(SharedString::from(format!("sel-{a:?}")))
+                    .label(label(a, true))
+                    .xsmall()
+                    .when(a == HunkAction::Discard, |b| b.danger())
+                    .disabled(!ok || self.busy)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Ok(p) = this.selection_patch(a) {
+                            this.apply_patch(p, a, window, cx);
+                        }
+                    })),
+            );
+        }
+        let reason = match self.selection_patch(actions[0]) {
+            Err(PatchError::NothingSelected) | Ok(_) if !any_ok => {
+                Some(s::SELECT_LINES_HINT.to_string())
+            }
+            Err(e) if !any_ok => Some(e.to_string()),
+            _ => None,
+        };
+        sel_row = sel_row.when_some(reason, |d, r| {
+            d.child(div().text_xs().text_color(theme.muted_foreground).child(r))
+        });
+        bar = bar.child(sel_row);
+        for (ix, h) in fp.hunks.iter().enumerate() {
+            let mut row = div().flex().items_center().gap_2().child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(format!(
+                        "@@ -{},{} +{},{} @@{}",
+                        h.old_start, h.old_count, h.new_start, h.new_count, h.section
+                    )),
+            );
+            for &a in actions {
+                row = row.child(
+                    Button::new(SharedString::from(format!("hunk-{a:?}-{ix}")))
+                        .label(label(a, false))
+                        .xsmall()
+                        .when(a == HunkAction::Discard, |b| b.danger())
+                        .disabled(self.busy)
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if let Some(p) = this.diff_patch.as_ref().and_then(|f| f.hunk_patch(ix))
+                            {
+                                this.apply_patch(p, a, window, cx);
+                            }
+                        })),
+                );
+            }
+            bar = bar.child(row);
+        }
+        Some(bar.into_any_element())
+    }
+
+    /// The right pane for the working tree: the two lists and the commit box.
+    pub(super) fn render_working_tree(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let Some(st) = &state.status else {
+            return div().p_3().child(s::LOADING).into_any_element();
+        };
+        let heading = |t: String| {
+            div()
+                .flex_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(t)
+        };
+        let conflicted: Vec<(String, String, PatchSource)> = st
+            .files
+            .iter()
+            .filter(|f| matches!(f.state, FileState::Conflicted { .. }))
+            .map(|f| {
+                (
+                    "U".into(),
+                    f.path.clone(),
+                    PatchSource::Unstaged {
+                        path: f.path.clone(),
+                    },
+                )
+            })
+            .collect();
+        let staged: Vec<(String, String, PatchSource)> = st
+            .staged()
+            .map(|f| {
+                (
+                    badge(f, true),
+                    f.path.clone(),
+                    PatchSource::Staged {
+                        path: f.path.clone(),
+                    },
+                )
+            })
+            .collect();
+        let unstaged: Vec<(String, String, PatchSource)> = st
+            .unstaged()
+            .filter(|f| !matches!(f.state, FileState::Conflicted { .. }))
+            .map(|f| {
+                let src = if matches!(f.state, FileState::Untracked) {
+                    PatchSource::Untracked {
+                        path: f.path.clone(),
+                    }
+                } else {
+                    PatchSource::Unstaged {
+                        path: f.path.clone(),
+                    }
+                };
+                (badge(f, false), f.path.clone(), src)
+            })
+            .collect();
+        let clean = st
+            .files
+            .iter()
+            .all(|f| matches!(f.state, FileState::Ignored));
+        let (nc, ns, nu) = (conflicted.len(), staged.len(), unstaged.len());
+        let conflicted = self.file_rows("conflicted", ListKind::Conflicted, conflicted, cx);
+        let staged = self.file_rows("staged", ListKind::Staged, staged, cx);
+        let unstaged = self.file_rows("unstaged", ListKind::Unstaged, unstaged, cx);
+        let lists = div()
+            .id("wt-lists")
+            .flex_1()
+            .min_h_0()
+            .overflow_y_scroll()
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().flex().justify_end().child(self.view_toggle(cx)))
+            .when(clean, |p| {
+                p.child(div().text_color(theme.muted_foreground).child(s::CLEAN))
+            })
+            .when(nc > 0, |p| {
+                p.child(heading(format!("{} ({nc})", s::CONFLICTED)))
+                    .children(conflicted)
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .pt_2()
+                    .child(heading(format!("{} ({nu})", s::UNSTAGED_FILES)))
+                    .child(
+                        Button::new("stage-all")
+                            .label(s::STAGE_ALL)
+                            .xsmall()
+                            .disabled(nu + nc == 0 || self.busy)
+                            .on_click(cx.listener(|this, _, w, cx| this.stage_all(w, cx))),
+                    ),
+            )
+            .children(unstaged)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .pt_3()
+                    .child(heading(format!("{} ({ns})", s::STAGED_FILES)))
+                    .child(
+                        Button::new("unstage-all")
+                            .label(s::UNSTAGE_ALL)
+                            .xsmall()
+                            .disabled(ns == 0 || self.busy)
+                            .on_click(cx.listener(|this, _, w, cx| this.unstage_all(w, cx))),
+                    ),
+            )
+            .children(staged);
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(lists)
+            .child(self.render_commit_box(cx))
+            .into_any_element()
+    }
+
+    fn render_commit_box(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let b = &self.commit_box;
+        let len = b.summary.read(cx).value().chars().count();
+        let amend = b.amend;
+        let busy = self.busy;
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .border_t_1()
+            .border_color(theme.border)
+            .when_some(self.op_error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .id("op-error")
+                        .max_h(px(90.))
+                        .overflow_y_scroll()
+                        .text_xs()
+                        .text_color(theme.danger)
+                        .child(e),
+                )
+            })
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(s::COMMIT_MESSAGE),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(if len > SUMMARY_SOFT_LIMIT {
+                                theme.warning
+                            } else {
+                                theme.muted_foreground
+                            })
+                            .child(len.to_string()),
+                    ),
+            )
+            .child(Input::new(&b.summary))
+            .child(Textarea::new(&b.description))
+            .child(
+                Checkbox::new("amend")
+                    .label(s::AMEND)
+                    .checked(amend)
+                    .on_click(
+                        cx.listener(|this, checked: &bool, w, cx| this.set_amend(*checked, w, cx)),
+                    ),
+            )
+            .child(
+                Checkbox::new("skip-hooks")
+                    .label(s::SKIP_HOOKS)
+                    .checked(b.skip_hooks)
+                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                        this.commit_box.skip_hooks = *checked;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("commit")
+                    .primary()
+                    .w_full()
+                    .label(if busy {
+                        s::WORKING
+                    } else if amend {
+                        s::AMEND_BTN
+                    } else {
+                        s::COMMIT_BTN
+                    })
+                    .disabled(busy)
+                    .on_click(cx.listener(|this, _, w, cx| this.commit(false, false, w, cx))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(
+                        Button::new("stage-commit")
+                            .flex_1()
+                            .label(s::STAGE_AND_COMMIT)
+                            .small()
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|this, _, w, cx| this.commit(true, false, w, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("commit-push")
+                            .flex_1()
+                            .label(s::COMMIT_AND_PUSH)
+                            .small()
+                            .disabled(busy)
+                            .on_click(
+                                cx.listener(|this, _, w, cx| this.commit(false, true, w, cx)),
+                            ),
+                    ),
+            )
+    }
+
+    /// The working-tree row at the top of the graph: the summary being typed (or a placeholder)
+    /// and counts of modified, added and deleted files.
+    pub(super) fn wip_row_content(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let typed = self.commit_box.summary.read(cx).value().trim().to_string();
+        let (m, a, d) = state.status.as_ref().map_or((0, 0, 0), |s| s.counts());
+        let count = |sym: &str, n: usize, color: Hsla| {
+            div()
+                .flex_none()
+                .text_xs()
+                .text_color(color)
+                .child(format!("{sym}{n}"))
+                .into_any_element()
+        };
+        let mut out = vec![
+            div()
+                .flex_none()
+                .size(px(10.))
+                .rounded_full()
+                .border_2()
+                .border_color(theme.muted_foreground)
+                .into_any_element(),
+            if typed.is_empty() {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .italic()
+                    .text_color(theme.muted_foreground)
+                    .child(s::WIP)
+                    .into_any_element()
+            } else {
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(typed)
+                    .into_any_element()
+            },
+        ];
+        if m > 0 {
+            out.push(count("✎ ", m, theme.warning));
+        }
+        if a > 0 {
+            out.push(count("+ ", a, theme.success));
+        }
+        if d > 0 {
+            out.push(count("− ", d, theme.danger));
+        }
+        out
+    }
+}
+
+/// Splits a commit message into its summary line and the body after the blank line.
+pub(super) fn split_message(m: &str) -> (String, String) {
+    match m.split_once('\n') {
+        Some((first, rest)) => (first.trim().to_string(), rest.trim().to_string()),
+        None => (m.trim().to_string(), String::new()),
+    }
+}
+
+/// Parses the patch text the diff view shows, for hunk and line staging.
+pub(super) fn parse_patch(text: &str) -> Option<FilePatch> {
+    FilePatch::parse(text).ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::split_message;
+
+    #[test]
+    fn splits_summary_and_body() {
+        assert_eq!(split_message("one"), ("one".into(), String::new()));
+        assert_eq!(
+            split_message("sum\n\nbody line\n\nmore"),
+            ("sum".into(), "body line\n\nmore".into())
+        );
+    }
+}
