@@ -1,7 +1,8 @@
 # RustyGit: a desktop Git client in Rust
 
-status: phases 1-3 built on branch `phase/1-skeleton` (2026-12-14), awaiting the maintainer's look before phase 4
-(D4: stop after phase 3 to check the GPUI direction). See "Progress" below.
+status: phases 1-4 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`.
+Next: phase 5 (staging and committing). The phase list was widened on 2026-12-14 to cover the features of
+the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, PR into `main`.
 supersedes: nothing.
 
@@ -87,7 +88,8 @@ its own commit, with the app run after. Source: https://github.com/longbridge/gp
 | 1. Skeleton | done | branch `phase/1-skeleton` |
 | 2. Open repo + status | done | same branch |
 | 3. Commit graph | done | same branch |
-| 4-11 | not started | |
+| 4. Diffs, author pictures, file tree, commit menu | done | branch `phase/4-diffs` |
+| 5-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -114,7 +116,27 @@ What diverged from the plan, for the next agent:
   and posted window messages, never the real mouse. **Not yet run**: CI on macOS/Linux (no PR pushed), and
   smooth scrolling feel across 100k rows by hand.
 
-Handover for phase 4 (diffs): diff text arrives via `git diff`/`git show` through `Runner` in `Mode::Background`;
+Phase 4, what landed and what diverged:
+- Diffs use `gpui_kit::component::diff` (`DiffState`, `Diff`, `DiffFile::parse`) fed with patch text from
+  `Repo::patch(&PatchSource)`; syntax colours come from the `syntect` feature of `gpui-kit`. The diff replaces the
+  graph in the centre (header: path, Unified / Split, Close); selecting another row closes it.
+- Commit files: `git diff-tree --name-status -z -M --root -m --first-parent` (`git::diff`); untracked files diff
+  through `git diff --no-index -- /dev/null <path>`, which exits 1, accepted via `Runner::run_accepting`.
+- **Author pictures (maintainer's request, 2026-12-14)**: `src/avatar/`. Order: GitHub noreply address, then
+  `gh api repos/<o>/<r>/commits/<sha>` for the author's `avatar_url` (GitHub origins only), then Gravatar with
+  `d=404`; initials on a name-picked colour otherwise. Cached in the OS cache dir; misses remembered 7 days;
+  `no_avatars = true` turns it off. This changed the "no network of our own" rule in `AGENTS.md` (pictures only).
+- Path / Tree toggle for every file list (`app::file_tree`), and a right-click menu on commit rows with the copy
+  actions; the write actions in that menu land with phases 6-7.
+- Verified by screenshots: pictures fetched through `gh` on this repo, commit file list, diff with highlighting in
+  both modes, tree view, context menu. 38 tests.
+
+Handover for phase 5 (staging): the working-tree lists are built in `Workspace::render_detail` from
+`Status::staged()` / `unstaged()`; each row already knows its `PatchSource`. Hunk and line staging should build a
+patch from the `DiffFile` the diff view holds (it exposes `selected_lines()`) and apply it with
+`git apply --cached` through `Runner::run_with_input` in `Mode::User`.
+
+Handover (kept from phase 3): diff text arrives via `git diff`/`git show` through `Runner` in `Mode::Background`;
 `gpui-kit` has a `syntect` feature and a `component::diff` module worth reading before writing a diff view.
 The detail pane is `Workspace::render_detail` in `src/ui/workspace.rs`.
 
@@ -257,12 +279,20 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
    Proof: layout fixtures; scroll test on a 100k-commit generated repo stays responsive (record the timing and
    date).
 4. **Diffs.** `diff.rs`, unified and split views, syntax highlighting (`syntect`), file and commit diffs.
-5. **Staging and committing.** Stage/unstage/discard file, hunk, line via `git apply`; commit, amend, sign-off
-   follows user config. Proof: temp-repo tests for each, including CRLF files.
-6. **Branches, tags, remotes.** Create/checkout/rename/delete, fetch/pull/push with streamed progress and
-   cancel; `--force-with-lease` only.
-7. **Merge, rebase, cherry-pick, revert, reset, stash.** With in-progress state banners (merge/rebase in
-   progress, continue/abort).
+5. **Staging and committing.** Stage/unstage/discard file, hunk, line via `git apply` (from the diff view's
+   gutter and selection, keyboard too); discard a hunk; commit, amend, Commit & Push; sign-off and signing follow
+   user config; warn before staging a file that still has conflict markers; add untracked files, folders or
+   extensions to `.gitignore` from the file menu; skip hooks for one commit on request. Proof: temp-repo tests for
+   each, including CRLF files.
+6. **Branches, tags, remotes.** Create/checkout/rename/delete branches and tags (lightweight and annotated);
+   right-click menus on branches and tags; fetch, pull (merge, rebase, fast-forward only), push with streamed
+   progress and cancel; `--force-with-lease` only; set upstream, edit remote URLs, prune merged branches;
+   background fetch with an incoming-commits badge; clone with cancellable progress; compare two branches.
+7. **History operations.** The write half of the commit right-click menu: checkout, create branch or tag here,
+   reset (soft/mixed/hard), revert (a merge keeps its mainline parent), cherry-pick one or several, edit a commit
+   message (warning when it is already pushed), squash a range, drop; merge and rebase from the sidebar; stash
+   (with or without untracked) and the stash list; export a commit as a patch and apply a patch; take files from
+   another branch; in-progress banners with continue/abort and the sequencer's state.
 8. **Interactive rebase.** Todo list editor (reorder by drag or keys, pick/squash/fixup/reword/edit/drop);
    the todo is fully prepared before starting, then `git rebase -i <base>` runs with `GIT_SEQUENCE_EDITOR` set to
    the app binary in a helper mode (`rustygit --sequence-editor <prepared-todo>`, which copies the prepared todo
@@ -277,11 +307,44 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
 9. **Conflicts.** Conflicted file list (`git status` unmerged entries), ours/theirs per file (`git checkout
    --ours|--theirs -- <path>` then `git add`), per hunk by editing conflict markers in the working file, mark
    resolved, continue. Proof: temp-repo tests for each, including a delete/modify conflict.
-10. **GitHub via `gh`.** `github/` PR list/view/checkout/create, checks, issues, auth-state panel.
-11. **Polish and release.** Keyboard map and help overlay, settings page, themes (light/dark), packaging
-    (`cargo dist` or similar) for the 3 OSes. Delete this plan; move durable facts into `AGENTS.md`/skills.
+10. **GitHub via `gh`.** `github/`: pull requests (list, view, check out, create; "start a pull request" from
+    a branch's menu), checks and review state, issues; copy a link to a commit, file or branch on GitHub;
+    clickable commit ids and URLs in messages; the auth-state panel.
+11. **History power.** Search by message, author or id (case, whole word, regex); filters by branch, remote,
+    author and file; first-parent and merges-only modes; hidden private refs (setting); compare any two revisions
+    or a revision with the working tree; browse the tree at any commit; blame (shaded by age, jump to the commit);
+    file history.
+12. **Worktrees, submodules, LFS.** Worktree list, open a branch in a new worktree, remove (keeping the branch);
+    submodule summary and inline diffs; LFS status in diffs; bare repositories (actions that need a work tree
+    marked).
+13. **Workflow and polish.** Repository tabs, pinned and recent repos, session restore; command palette;
+    keyboard-first navigation between graph, files and diff, with a shortcut sheet; back and forward; settings
+    page; light, dark and follow-the-OS themes; fonts and interface scale; diff search, word-level highlights,
+    collapse to changed lines, image diffs.
+14. **Release.** Packaging (`cargo dist` or similar) and signing for Windows, macOS and Linux. Delete this plan;
+    move durable facts into `AGENTS.md` and skills.
 
-Phases 4 and 6 can run in parallel after 3; 10 can run in parallel any time after 2; 8 needs 7.
+Phases 4 and 6 can run in parallel after 3; 10 any time after 2; 8 needs 7; 11-13 after 7.
+
+## Feature map (2026-12-14)
+
+The maintainer named the reference client as the goal and the AGPL reference client's feature list as a
+checklist for local and GitHub features. Its source is AGPLv3: ideas only, no code. Where each lands:
+
+| Feature | Phase |
+| --- | --- |
+| Commit graph, paging, scrollbar, middle-click scroll | 3 (done) |
+| Diffs unified/split with syntax colours, file tree, author pictures, commit copy menu | 4 (done) |
+| Stage/unstage/discard file, hunk, line; amend; commit & push; .gitignore from menu; skip hooks | 5 |
+| Branch/tag/remote management, pull modes, force-with-lease, prune, background fetch, clone | 6 |
+| Commit menu writes (checkout, branch/tag here, reset, revert, cherry-pick, reword, squash, drop), stash, patches | 7 |
+| Interactive rebase, autosquash | 8 |
+| Conflict resolution | 9 |
+| Pull requests, checks, issues, GitHub links, clickable ids and URLs | 10 |
+| Search, filters, history modes, compare revisions, browse at commit, blame, file history | 11 |
+| Worktrees, submodules, LFS status, bare repos | 12 |
+| Tabs, palette, keyboard navigation, themes, scaling, diff search and word highlights, image diffs | 13 |
+| Out of scope for now: built-in editor and terminal, git-annex, Markdown/Mermaid previews, permalinks to forges other than GitHub, cloud patches | - |
 
 ## Test steps the maintainer can run
 

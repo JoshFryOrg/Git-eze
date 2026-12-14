@@ -22,3 +22,7 @@ Keys: `Ctrl+O` open, `F5` or `Ctrl+R` refresh, `Ctrl+`` ` command log, `â†‘`/`â†
 ## Status
 
 Under construction; see [plans/rustygit.md](plans/rustygit.md).
+
+## License
+
+MIT, see [LICENSE](LICENSE).

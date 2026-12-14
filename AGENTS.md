@@ -5,8 +5,14 @@ authority. Work in flight: [plans/rustygit.md](plans/rustygit.md); tracking per 
 
 ## Non-negotiables
 
-- **No login, no tokens, no network of our own.** Git work runs the user's `git`; GitHub work runs the user's
-  `gh`. Nothing reads or stores a credential.
+- **No login, no tokens.** Git work runs the user's `git`; GitHub work runs the user's `gh`. Nothing reads or
+  stores a credential. **The app's only network of its own is author pictures** (maintainer's request,
+  2026-12-14): public images over HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`,
+  `github.com/<login>.png`) or Gravatar (sent a SHA-256 of the email), cached on disk, and off when
+  `no_avatars = true` in settings. Anything else that needs the network goes through `git` or `gh`.
+- **MIT licensed, our own code only.** Code under a copyleft licence (AGPL and the like) is
+read for ideas only, never copied or translated. Other clients are a reference for features and workflow, never
+for look or branding.
 - **Commands are argument vectors**, never shell strings. User text goes in as an argument or a file
   (`git commit -F`); paths come after `--`.
 - **Parse machine formats only** (`-z`, `--porcelain=v2`, `--format` with separators, `gh --json`). Each parser is
@@ -23,9 +29,10 @@ authority. Work in flight: [plans/rustygit.md](plans/rustygit.md); tracking per 
 | Path | What |
 | --- | --- |
 | `src/main.rs` | Starts GPUI, opens the window. |
-| `src/git/` | `runner.rs` (spawning, log), one parser per format (`status.rs`, `log.rs`, `refs.rs`), `repo.rs` (typed reads). |
+| `src/git/` | `runner.rs` (spawning, log), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`), `repo.rs` (typed reads). |
 | `src/graph/` | Pure lane layout, paged. |
-| `src/app/` | Settings (TOML in the OS config dir), per-repo state, time formatting. |
+| `src/avatar/` | Author pictures: GitHub noreply, then `gh api` commit author, then Gravatar; disk cache. |
+| `src/app/` | Settings (TOML in the OS config dir), per-repo state, file tree layout, time formatting. |
 | `src/ui/` | Views. All user-visible words in `ui/strings.rs`. |
 
 ## Gates

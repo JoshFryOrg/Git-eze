@@ -2,4 +2,4 @@
 
 | Plan | State | Next step | Open decisions |
 | --- | --- | --- | --- |
-| [rustygit](rustygit.md) | Phases 1-3 built (branch `phase/1-skeleton`) | Maintainer checks the app, then phase 4: diffs | none |
+| [rustygit](rustygit.md) | Phases 1-4 built (`phase/1-skeleton`, `phase/4-diffs`) | Phase 5: staging and committing | none |
