@@ -1,7 +1,7 @@
 # RustyGit: a desktop Git client in Rust
 
-status: ready to build; reviewed 2026-12-14 (findings applied, see "Review 2026-12-14"). Next: phase 1, which first
-needs the build prerequisites below on the maintainer's machine.
+status: phases 1-3 built on branch `phase/1-skeleton` (2026-12-14), awaiting the maintainer's look before phase 4
+(D4: stop after phase 3 to check the GPUI direction). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, PR into `main`.
 supersedes: nothing.
 
@@ -65,12 +65,12 @@ one `git status --porcelain=v2 -z` per refresh) and parsing only machine formats
 
 ### D1. Which GUI toolkit? status: applied
 
-**Answer:** GPUI (Zed's GPU-accelerated UI framework). Applied as: `gpui` from the Zed repository as a git
-dependency pinned to a commit `rev`, plus `gpui-component` (longbridge, 60+ desktop widgets: virtual lists,
-docks, inputs, themes) also pinned by `rev`, since its README installs both from git. Third-party crates.io
-repackagings (`gpui-box`, `gpui-kit`, `gpui-x`) were seen and not chosen: they lag upstream and add a middleman.
-GPUI is pre-1.0, so the pin is moved deliberately, in its own commit, with the app built and run after.
-Sources (checked 2026-12-14): https://github.com/longbridge/gpui-component, https://docs.rs/crate/gpui-component/0.5.1
+**Answer:** GPUI (Zed's GPU-accelerated UI framework). Applied as the single crates.io dependency
+`gpui-kit = "1.0"` (longbridge's own crate, published 2026-12-14, which re-exports `gpui` 0.3.0 from crates.io and
+`gpui-component` as `gpui_kit::component`). *Corrected during phase 1:* the plan first said git-pinned `gpui` and
+called `gpui-kit` a third-party middleman; both were wrong by build day (`gpui` is on crates.io, and `gpui-kit`
+is the official longbridge wrapper its examples use). GPUI is pre-1.0, so the version is moved deliberately, in
+its own commit, with the app run after. Source: https://github.com/longbridge/gpui-component (checked 2026-12-14).
 
 ### D2. Interactive rebase in v1? status: applied
 
@@ -79,6 +79,44 @@ Sources (checked 2026-12-14): https://github.com/longbridge/gpui-component, http
 ### D3. Which forges? status: applied
 
 **Answer:** GitHub via `gh` only. Applied: no `Forge` trait; `src/github/` calls `gh` directly.
+
+## Progress
+
+| Phase | State | Where |
+| --- | --- | --- |
+| 1. Skeleton | done | branch `phase/1-skeleton` |
+| 2. Open repo + status | done | same branch |
+| 3. Commit graph | done | same branch |
+| 4-11 | not started | |
+
+What diverged from the plan, for the next agent:
+- **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
+  reviewed together. Phase 4 starts a new branch from it.
+- **Toolchain installed on the maintainer's machine** (2026-12-14): rustup (stable 1.100.1, MSVC) via winget, and
+  VS 2022 Build Tools with the VC tools workload. `cargo` lives in `~/.cargo/bin` (not yet on PATH in Git Bash:
+  `export PATH="$HOME/.cargo/bin:$PATH"`).
+- **The graph walks `--branches --remotes --tags HEAD`, not `--all`**: `--all` also walked private refs such as
+  T3 Code's `refs/t3/...` checkpoints, filling the graph with unrelated commits. HEAD is dropped and retried when
+  unborn (`Repo::log_page`); revisions end with `--` so a file named `HEAD` is never a revision.
+- **Commit-graph suggestion**: measured 2026-12-14 on a generated 100k-commit repo with merges: a 1,000-commit page
+  takes ~0.65 s without a commit-graph file and ~0.13 s with one. Above 400 ms with no file, the graph shows a
+  banner offering `git commit-graph write --reachable` (copy button); the app never runs it.
+- **Added at the maintainer's request mid-phase**: a scrollbar on the graph (`ScrollableElement::vertical_scrollbar`)
+  and browser-style middle-click autoscroll (`src/ui/autoscroll.rs`: middle-click drops an anchor, distance sets
+  speed, middle-click / any click / Escape stops).
+- **Lane layout rule**: when a commit's first parent is already awaited in a lane to the right, that lane is pulled
+  into the commit's column, so the line that started first keeps the lower lane (`graph::Layout::row`).
+- **Tests and temp repos**: the maintainer's home folder is itself a git repo, so a temp dir is "inside a repo".
+  Tests that need "not a repo" set `GIT_CEILING_DIRECTORIES` through `Runner::env`.
+- **Proof run**: fmt, clippy `-D warnings`, 26 tests green; the app run on this repo and on the 100k repo, checked
+  by screenshot: graph and labels match `git log --graph`, watcher picks up a new and a deleted file within 2 s,
+  autoscroll and scrollbar work, the banner shows. Screenshots and test input go to the window by `PrintWindow`
+  and posted window messages, never the real mouse. **Not yet run**: CI on macOS/Linux (no PR pushed), and
+  smooth scrolling feel across 100k rows by hand.
+
+Handover for phase 4 (diffs): diff text arrives via `git diff`/`git show` through `Runner` in `Mode::Background`;
+`gpui-kit` has a `syntect` feature and a `component::diff` module worth reading before writing a diff view.
+The detail pane is `Workspace::render_detail` in `src/ui/workspace.rs`.
 
 ## Review 2026-12-14
 
