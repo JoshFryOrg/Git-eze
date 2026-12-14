@@ -10,12 +10,18 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use gpui_kit::component::diff::{Diff, DiffFile, DiffMode, DiffState};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+
 use super::autoscroll::{self, AutoScroll};
 use super::graph_view::graph_cell;
 use super::strings as s;
+use crate::app::file_tree::{self, TreeRow};
 use crate::app::repo_view::{PAGE, RepoState, Selection};
 use crate::app::settings::Settings;
 use crate::app::time;
+use crate::avatar::{self, Avatar, Avatars, Lookup};
+use crate::git::diff::{ChangedFile, PatchSource};
 use crate::git::refs::RefKind;
 use crate::git::repo::{Repo, check_git};
 use crate::git::status::{FileEntry, FileState};
@@ -81,6 +87,13 @@ pub struct Workspace {
     _watch_task: Option<Task<()>>,
     autoscroll: Option<AutoScroll>,
     _autoscroll_task: Option<Task<()>>,
+    avatars: Avatars,
+    /// The diff shown in place of the graph, and where it came from.
+    diff: Entity<DiffState>,
+    diff_open: Option<PatchSource>,
+    diff_error: Option<String>,
+    /// File lists show folders (true) or full paths (false).
+    tree_view: bool,
 }
 
 impl Workspace {
@@ -103,6 +116,11 @@ impl Workspace {
             _watch_task: None,
             autoscroll: None,
             _autoscroll_task: None,
+            avatars: Avatars::default(),
+            diff: cx.new(|cx| DiffState::new([], cx)),
+            diff_open: None,
+            diff_error: None,
+            tree_view: false,
         };
         if let Some(path) = initial {
             this.open(path, cx);
@@ -145,18 +163,20 @@ impl Workspace {
                 .background_spawn(async move {
                     let status = repo.status()?;
                     let refs = repo.refs()?;
+                    let github = repo.github_repo();
                     let started = std::time::Instant::now();
                     let commits = repo.log_page(0, PAGE)?;
                     let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
-                    Ok::<_, GitError>((status, refs, commits, slow))
+                    Ok::<_, GitError>((status, refs, commits, slow, github))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
                     match result {
-                        Ok((status, refs, commits, slow)) => {
+                        Ok((status, refs, commits, slow, github)) => {
                             state.suggest_commit_graph = slow;
+                            state.github_repo = github;
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
                             state.set_refs(refs);
@@ -306,6 +326,119 @@ impl Workspace {
         self.stop_autoscroll(cx);
     }
 
+    /// Changes the selected row: closes any open diff and loads the commit's files.
+    fn select(&mut self, selection: Selection, cx: &mut Context<Self>) {
+        self.close_diff(cx);
+        let Some(state) = self.repo.as_mut() else {
+            return;
+        };
+        state.selection = selection;
+        let Some(commit) = state.selected_commit() else {
+            cx.notify();
+            return;
+        };
+        let id = commit.id.clone();
+        if state.commit_files.as_ref().is_some_and(|(c, _)| *c == id) {
+            cx.notify();
+            return;
+        }
+        state.commit_files = None;
+        let repo = state.repo.clone();
+        cx.spawn(async move |this, cx| {
+            let files = {
+                let id = id.clone();
+                cx.background_spawn(async move { repo.commit_files(&id) })
+                    .await
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut()
+                    && state.selected_commit().is_some_and(|c| c.id == id)
+                {
+                    match files {
+                        Ok(f) => state.commit_files = Some((id, f)),
+                        Err(e) => state.error = Some(e.to_string()),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Shows one file's diff in place of the graph.
+    fn open_diff(&mut self, source: PatchSource, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        self.diff_open = Some(source.clone());
+        self.diff_error = None;
+        self.diff.update(cx, |d, cx| d.set_files([], cx));
+        cx.spawn(async move |this, cx| {
+            let wanted = source.clone();
+            let patch = cx
+                .background_spawn(async move { repo.patch(&source) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.diff_open.as_ref() != Some(&wanted) {
+                    return; // Another file was opened meanwhile.
+                }
+                match patch.map(|p| DiffFile::parse(&p).map_err(|e| e.to_string())) {
+                    Ok(Ok(files)) => this.diff.update(cx, |d, cx| d.set_files(files, cx)),
+                    Ok(Err(e)) => this.diff_error = Some(e),
+                    Err(e) => this.diff_error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn close_diff(&mut self, cx: &mut Context<Self>) {
+        if self.diff_open.take().is_some() {
+            self.diff.update(cx, |d, cx| d.set_files([], cx));
+            cx.notify();
+        }
+    }
+
+    /// Starts fetching pictures for authors not seen yet (visible rows only).
+    fn request_avatars(&mut self, wanted: Vec<(String, String)>, cx: &mut Context<Self>) {
+        if self.settings.no_avatars {
+            return;
+        }
+        let Some(dir) = avatar::cache_dir() else {
+            return;
+        };
+        let github_repo = self.repo.as_ref().and_then(|s| s.github_repo.clone());
+        let gh = self
+            .repo
+            .as_ref()
+            .map(|s| crate::git::Runner::new(self.settings.gh(), &s.repo.root, self.log.clone()));
+        for (email, commit) in wanted {
+            if !self.avatars.begin(&email) {
+                continue;
+            }
+            let lookup = Lookup {
+                email,
+                commit,
+                github_repo: github_repo.clone(),
+            };
+            let (avatars, gh, dir) = (self.avatars.clone(), gh.clone(), dir.clone());
+            cx.spawn(async move |this, cx| {
+                let result = {
+                    let lookup = lookup.clone();
+                    cx.background_spawn(async move { avatar::resolve(&lookup, gh.as_ref(), &dir) })
+                        .await
+                };
+                avatars.finish(&lookup.email, result);
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
+    }
+
     fn on_refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
         self.refresh(cx);
     }
@@ -326,13 +459,14 @@ impl Workspace {
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
         if let Some(state) = self.repo.as_mut() {
             state.move_selection(delta);
-            let ix = match state.selection {
+            let selection = state.selection;
+            let ix = match selection {
                 Selection::WorkingTree => 0,
                 Selection::Commit(i) => i + 1,
             };
             self.graph_scroll
                 .scroll_to_item(ix, ScrollStrategy::Nearest);
-            cx.notify();
+            self.select(selection, cx);
         }
     }
 }
@@ -537,7 +671,11 @@ impl Workspace {
             .size_full()
             .flex()
             .child(self.render_sidebar(cx))
-            .child(self.render_graph(window, cx))
+            .child(if self.diff_open.is_some() {
+                self.render_diff(cx).into_any_element()
+            } else {
+                self.render_graph(window, cx).into_any_element()
+            })
             .child(self.render_detail(cx))
     }
 
@@ -662,6 +800,18 @@ impl Workspace {
                                     if near_end {
                                         this.load_more(cx);
                                     }
+                                    let wanted: Vec<(String, String)> = this
+                                        .repo
+                                        .as_ref()
+                                        .map(|s| {
+                                            let end = range.end.min(s.commits.len() + 1);
+                                            (range.start.max(1)..end)
+                                                .map(|ix| &s.commits[ix - 1])
+                                                .map(|c| (c.author_email.clone(), c.id.clone()))
+                                                .collect()
+                                        })
+                                        .unwrap_or_default();
+                                    this.request_avatars(wanted, cx);
                                     range
                                         .map(|ix| this.render_graph_row(ix, cx))
                                         .collect::<Vec<_>>()
@@ -703,14 +853,12 @@ impl Workspace {
             .when(selected, |d| d.bg(theme.list_active))
             .when(!selected, |d| d.hover(|s| s.bg(theme.list_hover)))
             .on_click(cx.listener(move |this, _, _, cx| {
-                if let Some(state) = this.repo.as_mut() {
-                    state.selection = if ix == 0 {
-                        Selection::WorkingTree
-                    } else {
-                        Selection::Commit(ix - 1)
-                    };
-                    cx.notify();
-                }
+                let selection = if ix == 0 {
+                    Selection::WorkingTree
+                } else {
+                    Selection::Commit(ix - 1)
+                };
+                this.select(selection, cx);
             }));
         if ix == 0 {
             let changes = state.status.as_ref().map_or(0, |s| s.files.len());
@@ -736,7 +884,14 @@ impl Workspace {
             .cloned()
             .unwrap_or_default();
         let now = time::now();
-        base.child(graph_cell(row, theme))
+        let face = avatar_face(
+            self.avatars.get(&commit.author_email),
+            &commit.author_name,
+            px(18.),
+            theme,
+        );
+        let menu = commit_menu(commit.id.clone(), commit.subject.clone());
+        base.child(graph_cell(row, theme, face))
             .children(labels.into_iter().map(|r| {
                 let color = match r.kind {
                     RefKind::Branch => theme.success,
@@ -785,15 +940,172 @@ impl Workspace {
                     .text_color(theme.muted_foreground)
                     .child(commit.id[..8].to_string()),
             )
+            .context_menu(menu)
             .into_any_element()
     }
 
+    fn render_diff(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let source = self.diff_open.clone().expect("diff open");
+        let split = self.diff.read(cx).mode() == DiffMode::Split;
+        let empty = self.diff.read(cx).files().is_empty();
+        let label = match &source {
+            PatchSource::Commit { file, .. } => file.path.clone(),
+            PatchSource::Staged { path } => format!("{path} ({})", s::STAGED),
+            PatchSource::Unstaged { path } | PatchSource::Untracked { path } => {
+                format!("{path} ({})", s::UNSTAGED)
+            }
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .flex()
+            .flex_col()
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .h(px(36.))
+                    .border_b_1()
+                    .border_color(theme.border)
+                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(
+                        Button::new("diff-unified")
+                            .label(s::UNIFIED)
+                            .when(!split, |b| b.primary())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.diff
+                                    .update(cx, |d, cx| d.set_mode(DiffMode::Unified, cx))
+                            })),
+                    )
+                    .child(
+                        Button::new("diff-split")
+                            .label(s::SPLIT)
+                            .when(split, |b| b.primary())
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.diff
+                                    .update(cx, |d, cx| d.set_mode(DiffMode::Split, cx))
+                            })),
+                    )
+                    .child(
+                        Button::new("diff-close")
+                            .label(s::CLOSE)
+                            .on_click(cx.listener(|this, _, _, cx| this.close_diff(cx))),
+                    ),
+            )
+            .child(
+                div().flex_1().min_h_0().child(match &self.diff_error {
+                    Some(e) => div()
+                        .p_3()
+                        .text_color(theme.danger)
+                        .child(e.clone())
+                        .into_any_element(),
+                    None if empty => div()
+                        .p_3()
+                        .text_color(theme.muted_foreground)
+                        .child(s::NO_DIFF)
+                        .into_any_element(),
+                    None => Diff::new(&self.diff).line_number(true).into_any_element(),
+                }),
+            )
+    }
+
+    /// A clickable file list, as paths or as a folder tree. Each entry: (badge, path, source).
+    fn file_rows(
+        &self,
+        id: &'static str,
+        entries: Vec<(String, String, PatchSource)>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let theme = cx.theme().clone();
+        let open = self.diff_open.clone();
+        let row = |key: usize,
+                   depth: usize,
+                   badge: String,
+                   label: String,
+                   source: PatchSource,
+                   cx: &mut Context<Self>| {
+            let active = open.as_ref() == Some(&source);
+            div()
+                .id((id, key))
+                .flex()
+                .gap_2()
+                .px_1()
+                .pl(px(4. + depth as f32 * 14.))
+                .rounded_sm()
+                .cursor_pointer()
+                .when(active, |d| d.bg(theme.list_active))
+                .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
+                .child(
+                    div()
+                        .w(px(14.))
+                        .flex_none()
+                        .font_family(theme.mono_font_family.clone())
+                        .text_color(badge_color(&badge, &theme))
+                        .child(badge),
+                )
+                .child(div().min_w_0().truncate().child(label))
+                .on_click(cx.listener(move |this, _, _, cx| this.open_diff(source.clone(), cx)))
+                .into_any_element()
+        };
+        if !self.tree_view {
+            return entries
+                .into_iter()
+                .enumerate()
+                .map(|(i, (b, p, src))| row(i, 0, b, p, src, cx))
+                .collect();
+        }
+        file_tree::build(entries.iter().map(|(_, p, _)| p.as_str()))
+            .into_iter()
+            .enumerate()
+            .map(|(key, r)| match r {
+                TreeRow::Folder { depth, name } => div()
+                    .pl(px(4. + depth as f32 * 14.))
+                    .text_color(theme.muted_foreground)
+                    .child(format!("▾ {name}"))
+                    .into_any_element(),
+                TreeRow::File { depth, name, index } => {
+                    let (b, _, src) = entries[index].clone();
+                    row(key, depth, b, name, src, cx)
+                }
+            })
+            .collect()
+    }
+
+    fn view_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .gap_1()
+            .child(
+                Button::new("path-view")
+                    .label(s::PATH_VIEW)
+                    .when(!self.tree_view, |b| b.primary())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.tree_view = false;
+                        cx.notify();
+                    })),
+            )
+            .child(
+                Button::new("tree-view")
+                    .label(s::TREE_VIEW)
+                    .when(self.tree_view, |b| b.primary())
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.tree_view = true;
+                        cx.notify();
+                    })),
+            )
+    }
+
     fn render_detail(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
+        let theme = cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
         let pane = div()
             .id("detail")
-            .w(px(340.))
+            .w(px(360.))
             .flex_none()
             .h_full()
             .overflow_y_scroll()
@@ -803,35 +1115,89 @@ impl Workspace {
             .gap_2()
             .border_l_1()
             .border_color(theme.border);
+        let heading = |t: String| {
+            div()
+                .pt_2()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(t)
+        };
         match state.selected_commit() {
             Some(c) => {
                 let id = c.id.clone();
-                let field = |k: &'static str, v: String| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(div().text_xs().text_color(theme.muted_foreground).child(k))
-                        .child(div().child(v))
+                let files: Vec<(String, String, PatchSource)> = match &state.commit_files {
+                    Some((cid, files)) if *cid == c.id => files
+                        .iter()
+                        .map(|f: &ChangedFile| {
+                            (
+                                f.status.to_string(),
+                                f.path.clone(),
+                                PatchSource::Commit {
+                                    id: c.id.clone(),
+                                    file: f.clone(),
+                                },
+                            )
+                        })
+                        .collect(),
+                    _ => Vec::new(),
                 };
+                let loading = !matches!(&state.commit_files, Some((cid, _)) if *cid == c.id);
+                let count = files.len();
+                let rows = self.file_rows("cfile", files, cx);
                 pane.child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(c.subject.clone()),
                 )
-                .child(field(s::COMMIT, c.id.clone()))
-                .child(field(
-                    s::AUTHOR,
-                    format!("{} <{}>", c.author_name, c.author_email),
-                ))
-                .child(field(s::DATE, time::relative(c.author_time, time::now())))
-                .child(field(
-                    s::PARENTS,
-                    c.parents
-                        .iter()
-                        .map(|p| p[..8].to_string())
-                        .collect::<Vec<_>>()
-                        .join(", "),
-                ))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(avatar_face(
+                            self.avatars.get(&c.author_email),
+                            &c.author_name,
+                            px(36.),
+                            &theme,
+                        ))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .child(div().truncate().child(c.author_name.clone()))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .truncate()
+                                        .text_color(theme.muted_foreground)
+                                        .child(format!(
+                                            "{} · {}",
+                                            c.author_email,
+                                            time::relative(c.author_time, time::now())
+                                        )),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .font_family(theme.mono_font_family.clone())
+                        .child(format!("{} {}", s::COMMIT, &c.id[..8]))
+                        .child(format!(
+                            "{} {}",
+                            s::PARENTS,
+                            c.parents
+                                .iter()
+                                .map(|p| p[..8].to_string())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        )),
+                )
                 .child(
                     Button::new("copy-sha")
                         .label(s::COPY_SHA)
@@ -839,6 +1205,18 @@ impl Workspace {
                             cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
                         }),
                 )
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .justify_between()
+                        .child(heading(format!("{} ({count})", s::CHANGED_FILES)))
+                        .child(self.view_toggle(cx)),
+                )
+                .when(loading, |p| {
+                    p.child(div().text_color(theme.muted_foreground).child(s::LOADING))
+                })
+                .children(rows)
                 .into_any_element()
             }
             None => {
@@ -854,49 +1232,62 @@ impl Workspace {
                         .child(div().text_color(theme.muted_foreground).child(s::CLEAN))
                         .into_any_element();
                 }
-                let conflicted: Vec<&FileEntry> = st
+                let conflicted: Vec<(String, String, PatchSource)> = st
                     .files
                     .iter()
                     .filter(|f| matches!(f.state, FileState::Conflicted { .. }))
-                    .collect();
-                let list = |title: &'static str, files: Vec<&FileEntry>, staged: bool| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .pt_2()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.muted_foreground)
-                                .child(format!("{title} ({})", files.len())),
+                    .map(|f| {
+                        (
+                            "U".into(),
+                            f.path.clone(),
+                            PatchSource::Unstaged {
+                                path: f.path.clone(),
+                            },
                         )
-                        .children(files.into_iter().map(|f| {
-                            div()
-                                .flex()
-                                .gap_2()
-                                .child(
-                                    div()
-                                        .w(px(14.))
-                                        .flex_none()
-                                        .font_family(theme.mono_font_family.clone())
-                                        .child(badge(f, staged)),
-                                )
-                                .child(div().truncate().child(f.path.clone()))
-                        }))
-                };
-                pane.when(!conflicted.is_empty(), |p| {
-                    p.child(list(s::CONFLICTED, conflicted, false))
-                })
-                .child(list(s::STAGED, st.staged().collect(), true))
-                .child(list(
-                    s::UNSTAGED,
-                    st.unstaged()
-                        .filter(|f| !matches!(f.state, FileState::Conflicted { .. }))
-                        .collect(),
-                    false,
-                ))
-                .into_any_element()
+                    })
+                    .collect();
+                let staged: Vec<(String, String, PatchSource)> = st
+                    .staged()
+                    .map(|f| {
+                        (
+                            badge(f, true),
+                            f.path.clone(),
+                            PatchSource::Staged {
+                                path: f.path.clone(),
+                            },
+                        )
+                    })
+                    .collect();
+                let unstaged: Vec<(String, String, PatchSource)> = st
+                    .unstaged()
+                    .filter(|f| !matches!(f.state, FileState::Conflicted { .. }))
+                    .map(|f| {
+                        let src = if matches!(f.state, FileState::Untracked) {
+                            PatchSource::Untracked {
+                                path: f.path.clone(),
+                            }
+                        } else {
+                            PatchSource::Unstaged {
+                                path: f.path.clone(),
+                            }
+                        };
+                        (badge(f, false), f.path.clone(), src)
+                    })
+                    .collect();
+                let (nc, ns, nu) = (conflicted.len(), staged.len(), unstaged.len());
+                let conflicted = self.file_rows("conflicted", conflicted, cx);
+                let staged = self.file_rows("staged", staged, cx);
+                let unstaged = self.file_rows("unstaged", unstaged, cx);
+                pane.child(div().flex().justify_end().child(self.view_toggle(cx)))
+                    .when(nc > 0, |p| {
+                        p.child(heading(format!("{} ({nc})", s::CONFLICTED)))
+                            .children(conflicted)
+                    })
+                    .child(heading(format!("{} ({ns})", s::STAGED)))
+                    .children(staged)
+                    .child(heading(format!("{} ({nu})", s::UNSTAGED)))
+                    .children(unstaged)
+                    .into_any_element()
             }
         }
     }
@@ -1003,5 +1394,84 @@ fn badge(f: &FileEntry, staged: bool) -> String {
         FileState::Untracked => "?".into(),
         FileState::Ignored => "!".into(),
         FileState::Conflicted { .. } => "U".into(),
+    }
+}
+
+/// An author picture, or their initials on a colour picked from their name while it loads or
+/// when they have none.
+pub fn avatar_face(
+    avatar: Option<Avatar>,
+    name: &str,
+    size: Pixels,
+    theme: &gpui_kit::component::Theme,
+) -> AnyElement {
+    if let Some(Avatar::Image(path)) = avatar {
+        return img(path)
+            .size(size)
+            .flex_none()
+            .rounded_full()
+            .into_any_element();
+    }
+    let palette = [
+        theme.chart_1,
+        theme.chart_2,
+        theme.chart_3,
+        theme.chart_4,
+        theme.chart_5,
+    ];
+    let pick = name
+        .bytes()
+        .fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize));
+    div()
+        .size(size)
+        .flex_none()
+        .rounded_full()
+        .bg(palette[pick % palette.len()])
+        .text_color(gpui_kit::white())
+        .text_size(size * 0.45)
+        .font_weight(FontWeight::SEMIBOLD)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(avatar::initials(name))
+        .into_any_element()
+}
+
+/// The right-click menu on a commit row. Actions that change the repository arrive with the
+/// branch and history phases (6 and 7).
+fn commit_menu(
+    id: String,
+    subject: String,
+) -> impl Fn(
+    gpui_kit::component::menu::PopupMenu,
+    &mut Window,
+    &mut Context<gpui_kit::component::menu::PopupMenu>,
+) -> gpui_kit::component::menu::PopupMenu
++ 'static {
+    move |menu, _, _| {
+        let (full, short, subj) = (id.clone(), id[..8].to_string(), subject.clone());
+        menu.item(PopupMenuItem::new(s::COPY_SHA).on_click(move |_, _, cx| {
+            cx.write_to_clipboard(ClipboardItem::new_string(full.clone()))
+        }))
+        .item(
+            PopupMenuItem::new(s::COPY_SHORT_SHA).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(short.clone()))
+            }),
+        )
+        .item(
+            PopupMenuItem::new(s::COPY_SUBJECT).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(subj.clone()))
+            }),
+        )
+    }
+}
+
+fn badge_color(badge: &str, theme: &gpui_kit::component::Theme) -> Hsla {
+    match badge {
+        "A" | "?" => theme.success,
+        "D" => theme.danger,
+        "U" => theme.warning,
+        "R" | "C" => theme.info,
+        _ => theme.foreground,
     }
 }

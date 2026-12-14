@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::git::diff::ChangedFile;
 use crate::git::log::Commit;
 use crate::git::refs::{Ref, RefKind};
 use crate::git::repo::Repo;
@@ -35,6 +36,10 @@ pub struct RepoState {
     pub suggest_commit_graph: bool,
     pub selection: Selection,
     pub error: Option<String>,
+    /// `owner/repo` when origin is on GitHub (for author pictures and, later, pull requests).
+    pub github_repo: Option<String>,
+    /// The selected commit's changed files, once loaded: (commit id, files).
+    pub commit_files: Option<(String, Vec<ChangedFile>)>,
 }
 
 impl RepoState {
@@ -53,6 +58,8 @@ impl RepoState {
             suggest_commit_graph: false,
             selection: Selection::WorkingTree,
             error: None,
+            github_repo: None,
+            commit_files: None,
         }
     }
 
