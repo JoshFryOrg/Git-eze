@@ -120,6 +120,24 @@ first open slow on large repos; editing refs or the index by hand risks lock rac
 breaks on newer ref formats (reftable, worktrees). Rules amended in `AGENTS.md` and `rulebook/git-integration.md`.
 Built in phase 12b (below), not before; the dependency is not added yet.
 
+### D6. When a commit is stopped by a hook, should the banner name the exact hook that failed?
+
+status: open
+
+**Evidence:** git reports a failed pre-commit or commit-msg hook only through the hook's own output and exit
+code; it does not say which hook stopped the commit. Phase 7b's banner names the commit hooks the repo has
+(`hooks::blocking_hooks`, test `hooks_pass_fail_and_are_skipped_with_output_captured`).
+
+- **A. Name the installed commit hooks (recommended, as built).** Example: "The commit was stopped by a hook
+  (pre-commit, commit-msg)." with the output below. Drawback: with both installed, the user reads the output to
+  see which one it was.
+- **B. Find the exact hook with git's trace output.** Example: "The commit was stopped by commit-msg." Drawback:
+  every commit runs with tracing on and the app parses trace text, which is not a stable machine format.
+
+**Recommendation:** A, because the output already says what went wrong and it needs no unstable parsing.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
