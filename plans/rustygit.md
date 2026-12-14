@@ -83,7 +83,7 @@ its own commit, with the app run after. Source: https://github.com/longbridge/gp
 
 ### D5. How should RustyGit use josh (Rust Innovation Lab, history filtering)?
 
-status: open
+status: answered
 
 **Evidence:** josh shows one folder (or a combination of folders) of a repo as a repo of its own with full history,
 and writes changes back. MIT, joined the Rust Innovation Lab 2026-10-01, latest release r26.12.04, builds on Windows.
@@ -98,7 +98,20 @@ https://github.com/josh-project/josh.git` (github.com/josh-project/josh, josh-pr
 
 **Recommendation:** A, because it matches `gh`, every command shows in the command log and nothing touches `.git`.
 
-**Answer:**
+**Answer:** "If it'd add benefit, then we should use it within our app" and "i.e., if it'd benefit all users and
+we can use it as standard, then compile it into the app and use it" (maintainer, 2026-12-14).
+
+**Applied as:** option B, scoped. `josh-core` (gix-based, MIT; confirm the crates.io licence field, shown as
+"non-standard", against the repo's LICENSE before adding it) is compiled in ONLY for filtered history views: "Open
+folder as its own repo", combined folder views, "Split folder into a new repo" and folder-scoped history. Everyday
+git stays on the user's `git`. Every josh operation is logged in the `CommandLog`. RustyGit never edits git's
+pointers or staging area itself (refs, HEAD, index, config); those change only through the user's git. `josh-core`
+may add objects to the user's object store and keep its own private refs under `refs/josh/`, which never show as
+branches and which the app can clear. Reason: objects are content-addressed and append-only, so adding them cannot
+damage existing data and git's own gc removes unreferenced ones; a separate copy would double disk use and make the
+first open slow on large repos; editing refs or the index by hand risks lock races with the user's terminal and
+breaks on newer ref formats (reftable, worktrees). Rules amended in `AGENTS.md` and `rulebook/git-integration.md`.
+Built in phase 12b (below), not before; the dependency is not added yet.
 
 ## Progress
 
@@ -373,6 +386,11 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
 12. **Worktrees, submodules, LFS.** Worktree list, open a branch in a new worktree, remove (keeping the branch);
     submodule summary and inline diffs; LFS status in diffs; bare repositories (actions that need a work tree
     marked).
+12b. **Folder views with josh** (maintainer's answer D5, 2026-12-14). Built-in `josh-core`: "Open folder as its
+    own repo" (a filtered view with full history; commit there and push back through the user's git), combined
+    views of several folders, "Split folder into a new repo", folder-scoped history. Private refs under
+    `refs/josh/` only, cleared from the app; every josh operation in the command log. Proof: temp-repo tests for
+    each, including a round trip of a commit made in the filtered view.
 13. **Workflow and polish.** Repository tabs, pinned and recent repos, session restore; command palette;
     keyboard-first navigation between graph, files and diff, with a shortcut sheet; back and forward; settings
     page; light, dark and follow-the-OS themes; fonts and interface scale; diff search, word-level highlights,

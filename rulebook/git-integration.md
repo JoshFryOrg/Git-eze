@@ -17,9 +17,18 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Background reads use `Mode::Background`** (`GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`). Only user
   actions use `Mode::User`. Reason: a plain `git status` refreshes the index and takes `index.lock`, colliding with
   the user's own terminal and retriggering the file watcher in a loop (plan review, 2026-12-14).
-- **Never write `.git` directly.** The app writes only what the equivalent `git` command writes. In-progress state
-  (merge, rebase, cherry-pick) is found with `git rev-parse --git-path` (`Repo::git_path`), never a `.git/` path.
-  Reason: `.git` is a file in worktrees and submodules.
+- **RustyGit never edits git's pointers or staging area itself** (refs, HEAD, index, config); those change only
+  through the user's `git`. The built-in `josh-core` may add objects to the user's object store and keep its own
+  private refs under `refs/josh/`, which never show as branches and which the app can clear (maintainer's decision,
+  2026-12-14). In-progress state (merge, rebase, cherry-pick) is found with `git rev-parse --git-path`
+  (`Repo::git_path`), never a `.git/` path. Reason: objects are content-addressed and append-only, so adding them
+  cannot damage existing data, and unreferenced ones are removed by git's own gc; a separate copy would double disk
+  use and make the first open slow on the large repos josh is most useful for; editing refs or the index by hand
+  risks lock races with the user's terminal and breaks on newer ref formats (reftable, worktrees). `.git` is also a
+  file in worktrees and submodules.
+- **Filtered history views are the one exception to "git work runs the user's git"** (maintainer's decision,
+  2026-12-14): they use the built-in `josh-core`, and every josh operation is logged as an entry in the
+  `CommandLog`. Results reach the user's branches and remotes only through the user's `git`.
 - **Destructive actions confirm** (hard reset, discard, delete an unmerged branch); force push is
   `--force-with-lease` only.
 - **The graph walks `--branches --remotes --tags HEAD`, not `--all`.** Reason: `--all` also walks private refs
