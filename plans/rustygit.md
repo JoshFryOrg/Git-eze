@@ -81,6 +81,25 @@ its own commit, with the app run after. Source: https://github.com/longbridge/gp
 
 **Answer:** GitHub via `gh` only. Applied: no `Forge` trait; `src/github/` calls `gh` directly.
 
+### D5. How should RustyGit use josh (Rust Innovation Lab, history filtering)?
+
+status: open
+
+**Evidence:** josh shows one folder (or a combination of folders) of a repo as a repo of its own with full history,
+and writes changes back. MIT, joined the Rust Innovation Lab 2026-10-01, latest release r26.12.04, builds on Windows.
+Library `josh-core` 26.8.28 (on `gix`, not libgit2); CLI `cargo install josh-cli --locked --git
+https://github.com/josh-project/josh.git` (github.com/josh-project/josh, josh-project.dev/docs, crates.io).
+
+- **A. Use the user's `josh` CLI when installed, like `gh` (recommended).** Example: right-click `frontend/` and
+  pick "Open folder as its own repo" to see only its history and commit there. Drawback: needs josh installed.
+- **B. Build `josh-core` into the app.** Example: the same, with nothing to install. Drawback: breaks "git work
+  runs the user's git", bypasses the command log, a second git engine in the binary.
+- **C. Not in v1.** Example: no josh features until after release. Drawback: loses a monorepo feature.
+
+**Recommendation:** A, because it matches `gh`, every command shows in the command log and nothing touches `.git`.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
