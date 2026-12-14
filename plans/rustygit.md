@@ -192,6 +192,21 @@ section names neither (`plans/rustygit.md`, "Familiarity"). Phase 11 built "Show
 
 **Answer:**
 
+### D10. The josh library can't be installed as published; how should folder views go ahead?
+
+status: open
+
+**Evidence:** `cargo add josh-core` (26.8.28, the latest, published 2026-08-31) fails: it needs `gix` ^0.86, whose `gix-protocol` 0.64 needs `bisync` ^0.3, and every `bisync` version on crates.io is yanked (crates.io API, checked 2026-12-14). It builds only with josh's own bundled lock file. The older 26.7.19 uses libgit2 (C code). Both use `sled` 0.34.7, unreleased since 2021. Licence checked: plain MIT in the published crate; the tree has no GPL/AGPL, no libgit2, no OpenSSL.
+
+- **A. Wait for an upstream josh release on a newer `gix` (recommended).** Example: folder views are parked and land once `cargo add josh-core` works. Drawback: no folder views until josh moves, on an unknown timeline.
+- **B. Copy josh's bundled lock entries so the yanked crate is accepted.** Example: folder views are built now on 26.8.28. Drawback: `cargo update` and Dependabot hit the same error, and we ship a crate its author withdrew.
+- **C. Use the older 26.7.19 on libgit2.** Example: it installs today. Drawback: a C git engine in the binary and native build steps on all three CI systems.
+- **D. Use the user's installed `josh` program, like `gh`.** Example: folder views work where josh is installed and are greyed out with a reason where not. Drawback: users have to install josh.
+
+**Recommendation:** A, because B and C each ship something the dependency rules keep out.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
@@ -208,7 +223,8 @@ section names neither (`plans/rustygit.md`, "Familiarity"). Phase 11 built "Show
 | 10. GitHub via `gh` | built; running-app check owed (see "Owed visual checks") | branch `phase/10-github` |
 | 11. History power (search, filters, file history, blame, compare) | built; running-app check owed (see "Owed visual checks") | branch `phase/11-explore` |
 | 12. Worktrees, submodules, LFS, bare repositories | built; running-app check owed (see "Owed visual checks") | branch `phase/12-worktrees` |
-| 12b-14 | not started | |
+| 12b. Folder views with josh | parked (D10) | |
+| 13-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
