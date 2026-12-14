@@ -25,6 +25,8 @@ pub struct RepoState {
     pub status: Option<Status>,
     pub refs: Vec<Ref>,
     pub refs_by_target: Arc<HashMap<String, Vec<Ref>>>,
+    /// Configured remote names (`git remote`), to group remote branches in the left panel.
+    pub remotes: Vec<String>,
     pub commits: Vec<Commit>,
     pub rows: Vec<Row>,
     layout: Layout,
@@ -49,6 +51,7 @@ impl RepoState {
             status: None,
             refs: Vec::new(),
             refs_by_target: Arc::default(),
+            remotes: Vec::new(),
             commits: Vec::new(),
             rows: Vec::new(),
             layout: Layout::new(),

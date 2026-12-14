@@ -1,4 +1,5 @@
-//! Typed write operations the user starts: stage, unstage, discard, apply a patch, commit, push.
+//! Typed write operations the user starts: stage, unstage, discard, apply a patch, commit (push is
+//! in `branch_ops`).
 //! Every one runs in `Mode::User` through the repository's `Runner`; paths always follow `--`, and a
 //! commit message goes through a file (`git commit -F`), never an argument.
 
@@ -128,30 +129,6 @@ impl Repo {
         Ok(String::from_utf8_lossy(&out).trim_end().to_string())
     }
 
-    /// Pushes the current branch; with no upstream yet, sets one on the first remote (`origin`
-    /// when there is one).
-    pub fn push(&self, has_upstream: bool) -> Result<(), GitError> {
-        if has_upstream {
-            return self.write(strs(&["push"]));
-        }
-        let out = self.git.run(["remote"], Mode::Background)?;
-        let remotes: Vec<String> = String::from_utf8_lossy(&out)
-            .lines()
-            .map(str::to_string)
-            .collect();
-        let remote = remotes
-            .iter()
-            .find(|r| *r == "origin")
-            .or(remotes.first())
-            .ok_or_else(|| GitError::Other("this repository has no remote to push to".into()))?;
-        self.write(vec![
-            "push".into(),
-            "-u".into(),
-            remote.clone(),
-            "HEAD".into(),
-        ])
-    }
-
     /// Reads a working-tree file (for the conflict-marker check).
     pub fn read_worktree_file(&self, path: &str) -> Option<String> {
         std::fs::read(self.root.join(path))
@@ -232,12 +209,12 @@ pub fn has_conflict_markers(text: &str) -> bool {
 }
 
 /// A commit message in the OS temp dir, removed when dropped.
-struct MessageFile {
-    path: PathBuf,
+pub(super) struct MessageFile {
+    pub(super) path: PathBuf,
 }
 
 impl MessageFile {
-    fn new(message: &str) -> std::io::Result<Self> {
+    pub(super) fn new(message: &str) -> std::io::Result<Self> {
         static N: AtomicU64 = AtomicU64::new(0);
         let name = format!(
             "rustygit-message-{}-{}.txt",
@@ -483,9 +460,12 @@ mod tests {
         )
         .unwrap();
 
-        assert!(repo.push(false).is_err(), "no remote yet");
+        assert!(
+            repo.push_branch(false, false, &Default::default()).is_err(),
+            "no remote yet"
+        );
         git(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
-        repo.push(false).unwrap();
+        repo.push_branch(false, false, &Default::default()).unwrap();
         assert_eq!(
             git(&remote, &["log", "-1", "--format=%s", "main"]).trim(),
             "skipped"
@@ -494,7 +474,7 @@ mod tests {
         std::fs::write(dir.join("f"), "3\n").unwrap();
         repo.stage_all().unwrap();
         repo.commit("third", CommitOptions::default()).unwrap();
-        repo.push(true).unwrap();
+        repo.push_branch(true, false, &Default::default()).unwrap();
         assert_eq!(
             git(&remote, &["log", "-1", "--format=%s", "main"]).trim(),
             "third"

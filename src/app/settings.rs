@@ -21,6 +21,10 @@ pub struct Settings {
     pub theme: ThemeChoice,
     /// Most recent first.
     pub recent: Vec<PathBuf>,
+    /// How Pull integrates the upstream: `"ff-if-possible"` (default), `"ff-only"` or `"rebase"`.
+    pub pull_mode: crate::git::branch_ops::PullMode,
+    /// Minutes between background fetches of every remote; `0` (the default) turns it off.
+    pub fetch_interval_minutes: u32,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]

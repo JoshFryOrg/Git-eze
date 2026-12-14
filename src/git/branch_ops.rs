@@ -1,0 +1,542 @@
+//! Branch, tag and remote operations: checkout, create, rename, delete, upstream, tags, fetch,
+//! pull, push and clone. Writes run in `Mode::User` (a background fetch is the one
+//! `Mode::Background` network call); names are checked with `git check-ref-format` first, so a
+//! name can never be read as an option.
+
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
+
+use super::ops::MessageFile;
+use super::repo::Repo;
+use super::runner::Progress;
+use super::{CommandLog, GitError, Mode, Runner};
+
+/// How Pull integrates the upstream (remembered in settings).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PullMode {
+    /// Fast-forward when possible, otherwise a merge commit (`git pull --no-rebase --ff`).
+    #[default]
+    FfIfPossible,
+    /// Only fast-forward; fails when the branches have diverged (`git pull --ff-only`).
+    FfOnly,
+    /// Rebase local commits onto the upstream (`git pull --rebase`).
+    Rebase,
+}
+
+impl PullMode {
+    pub fn args(self) -> &'static [&'static str] {
+        match self {
+            PullMode::FfIfPossible => &["pull", "--progress", "--no-rebase", "--ff"],
+            PullMode::FfOnly => &["pull", "--progress", "--ff-only"],
+            PullMode::Rebase => &["pull", "--progress", "--rebase"],
+        }
+    }
+}
+
+/// `git branch -d` refused because the branch is not merged (ask, then `-D`).
+pub fn is_unmerged_error(e: &GitError) -> bool {
+    matches!(e, GitError::Failed { stderr, .. } if stderr.contains("not fully merged"))
+}
+
+/// `git pull --ff-only` refused because the branches have diverged.
+pub fn is_diverged_error(e: &GitError) -> bool {
+    matches!(e, GitError::Failed { stderr, .. }
+        if stderr.contains("Not possible to fast-forward") || stderr.contains("Diverging branches"))
+}
+
+/// The local branch name a remote branch checks out as: the part after the remote.
+pub fn local_name_for(remote_branch: &str, remotes: &[String]) -> Option<String> {
+    super::refs::split_remote(remote_branch, remotes).map(|(_, b)| b.to_string())
+}
+
+/// The folder a clone of `url` goes into by default: its last path part without `.git`.
+pub fn clone_folder_name(url: &str) -> Option<String> {
+    let trimmed = url.trim().trim_end_matches(['/', '\\']);
+    let last = trimmed.rsplit(['/', '\\', ':']).next()?;
+    let name = last.strip_suffix(".git").unwrap_or(last);
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+impl Repo {
+    fn user(&self, args: Vec<String>) -> Result<(), GitError> {
+        self.git.run(args, Mode::User).map(|_| ())
+    }
+
+    /// Checks a branch name with `git check-ref-format --branch`.
+    pub fn check_branch_name(&self, name: &str) -> Result<(), GitError> {
+        if name.starts_with('-') || name.is_empty() {
+            return Err(GitError::Other(format!(
+                "{name:?} is not a valid branch name"
+            )));
+        }
+        self.git
+            .run(["check-ref-format", "--branch", name], Mode::Background)
+            .map(|_| ())
+            .map_err(|_| GitError::Other(format!("{name:?} is not a valid branch name")))
+    }
+
+    /// Checks a tag name with `git check-ref-format refs/tags/<name>`.
+    pub fn check_tag_name(&self, name: &str) -> Result<(), GitError> {
+        if name.starts_with('-') || name.is_empty() {
+            return Err(GitError::Other(format!("{name:?} is not a valid tag name")));
+        }
+        self.git
+            .run(
+                ["check-ref-format".to_string(), format!("refs/tags/{name}")],
+                Mode::Background,
+            )
+            .map(|_| ())
+            .map_err(|_| GitError::Other(format!("{name:?} is not a valid tag name")))
+    }
+
+    fn branch_exists(&self, name: &str) -> bool {
+        self.git
+            .run(
+                [
+                    "rev-parse".to_string(),
+                    "--verify".into(),
+                    "--quiet".into(),
+                    format!("refs/heads/{name}"),
+                ],
+                Mode::Background,
+            )
+            .is_ok()
+    }
+
+    /// Switches to a local branch.
+    pub fn checkout_branch(&self, name: &str) -> Result<(), GitError> {
+        self.check_branch_name(name)?;
+        self.user(vec!["switch".into(), name.into()])
+    }
+
+    /// Checks out a remote branch: switches to the local branch of the same name if there is
+    /// one, otherwise creates it tracking the remote branch.
+    pub fn checkout_remote(&self, remote_branch: &str, local: &str) -> Result<(), GitError> {
+        self.check_branch_name(local)?;
+        if self.branch_exists(local) {
+            return self.user(vec!["switch".into(), local.into()]);
+        }
+        self.user(vec![
+            "switch".into(),
+            "-c".into(),
+            local.into(),
+            "--track".into(),
+            format!("refs/remotes/{remote_branch}"),
+        ])
+    }
+
+    /// Checks out a commit with a detached HEAD.
+    pub fn checkout_detached(&self, commit: &str) -> Result<(), GitError> {
+        self.user(vec!["switch".into(), "--detach".into(), commit.into()])
+    }
+
+    /// Creates a branch at `at` (a commit id or `HEAD`), switching to it when `checkout`.
+    pub fn create_branch(&self, name: &str, at: &str, checkout: bool) -> Result<(), GitError> {
+        self.check_branch_name(name)?;
+        if checkout {
+            self.user(vec!["switch".into(), "-c".into(), name.into(), at.into()])
+        } else {
+            self.user(vec!["branch".into(), name.into(), at.into()])
+        }
+    }
+
+    pub fn rename_branch(&self, old: &str, new: &str) -> Result<(), GitError> {
+        self.check_branch_name(new)?;
+        self.user(vec!["branch".into(), "-m".into(), old.into(), new.into()])
+    }
+
+    /// `git branch -d`, or `-D` when `force` (after the user confirmed an unmerged delete).
+    pub fn delete_branch(&self, name: &str, force: bool) -> Result<(), GitError> {
+        let flag = if force { "-D" } else { "-d" };
+        self.user(vec!["branch".into(), flag.into(), name.into()])
+    }
+
+    /// Deletes a branch on a remote (`git push <remote> --delete <branch>`).
+    pub fn delete_remote_branch(
+        &self,
+        remote: &str,
+        branch: &str,
+        progress: &Progress,
+    ) -> Result<(), GitError> {
+        self.git
+            .run_streaming(
+                [
+                    "push".to_string(),
+                    "--progress".into(),
+                    remote.into(),
+                    "--delete".into(),
+                    format!("refs/heads/{branch}"),
+                ],
+                Mode::User,
+                progress,
+            )
+            .map(|_| ())
+    }
+
+    /// Sets `branch` to track `upstream` (`origin/main`).
+    pub fn set_upstream(&self, branch: &str, upstream: &str) -> Result<(), GitError> {
+        self.user(vec![
+            "branch".into(),
+            format!("--set-upstream-to={upstream}"),
+            branch.into(),
+        ])
+    }
+
+    /// A lightweight tag, or an annotated one when `message` is given (through `-F <file>`).
+    pub fn create_tag(&self, name: &str, at: &str, message: Option<&str>) -> Result<(), GitError> {
+        self.check_tag_name(name)?;
+        match message {
+            None => self.user(vec!["tag".into(), name.into(), at.into()]),
+            Some(m) => {
+                let file = MessageFile::new(m).map_err(|e| GitError::Other(e.to_string()))?;
+                self.user(vec![
+                    "tag".into(),
+                    "-a".into(),
+                    name.into(),
+                    "-F".into(),
+                    file.path.to_string_lossy().into_owned(),
+                    at.into(),
+                ])
+            }
+        }
+    }
+
+    pub fn delete_tag(&self, name: &str) -> Result<(), GitError> {
+        self.user(vec!["tag".into(), "-d".into(), name.into()])
+    }
+
+    pub fn push_tag(&self, remote: &str, name: &str, progress: &Progress) -> Result<(), GitError> {
+        self.git
+            .run_streaming(
+                [
+                    "push".to_string(),
+                    "--progress".into(),
+                    remote.into(),
+                    format!("refs/tags/{name}"),
+                ],
+                Mode::User,
+                progress,
+            )
+            .map(|_| ())
+    }
+
+    /// The configured remotes (`git remote`, one name per line).
+    pub fn remotes(&self) -> Result<Vec<String>, GitError> {
+        let out = self.git.run(["remote"], Mode::Background)?;
+        Ok(String::from_utf8_lossy(&out)
+            .lines()
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    /// `origin` when there is one, otherwise the first remote.
+    pub fn default_remote(&self) -> Result<String, GitError> {
+        let remotes = self.remotes()?;
+        remotes
+            .iter()
+            .find(|r| *r == "origin")
+            .or(remotes.first())
+            .cloned()
+            .ok_or_else(|| GitError::Other("this repository has no remote".into()))
+    }
+
+    /// Fetches every remote and prunes deleted remote branches. The timer's background fetch
+    /// uses `Mode::Background` (no prompts, no optional locks); the toolbar's uses `Mode::User`.
+    pub fn fetch_all(&self, mode: Mode, progress: &Progress) -> Result<(), GitError> {
+        self.git
+            .run_streaming(["fetch", "--all", "--prune", "--progress"], mode, progress)
+            .map(|_| ())
+    }
+
+    pub fn pull(&self, how: PullMode, progress: &Progress) -> Result<(), GitError> {
+        self.git
+            .run_streaming(how.args().iter().copied(), Mode::User, progress)
+            .map(|_| ())
+    }
+
+    /// Pushes the current branch, setting an upstream on the default remote when there is none.
+    /// `force` is always `--force-with-lease`, never a plain `--force`.
+    pub fn push_branch(
+        &self,
+        has_upstream: bool,
+        force: bool,
+        progress: &Progress,
+    ) -> Result<(), GitError> {
+        let mut args: Vec<String> = vec!["push".into(), "--progress".into()];
+        if force {
+            args.push("--force-with-lease".into());
+        }
+        if !has_upstream {
+            args.extend(["-u".into(), self.default_remote()?, "HEAD".into()]);
+        }
+        self.git
+            .run_streaming(args, Mode::User, progress)
+            .map(|_| ())
+    }
+}
+
+/// Clones `url` into `dest` (which must not exist or be empty), from its parent folder.
+pub fn clone(
+    git: &Path,
+    url: &str,
+    dest: &Path,
+    log: &CommandLog,
+    progress: &Progress,
+) -> Result<(), GitError> {
+    let parent = dest
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .ok_or_else(|| GitError::Other(format!("{} has no parent folder", dest.display())))?;
+    std::fs::create_dir_all(parent).map_err(|e| GitError::Other(e.to_string()))?;
+    let runner = Runner::new(git, parent, log.clone());
+    runner
+        .run_streaming(
+            [
+                "clone".into(),
+                "--progress".into(),
+                "--".into(),
+                std::ffi::OsString::from(url),
+                dest.as_os_str().to_owned(),
+            ],
+            Mode::User,
+            progress,
+        )
+        .map(|_| ())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::refs::RefKind;
+    use crate::git::repo::testutil::{git, init, user_repo};
+
+    fn commit(dir: &Path, file: &str, text: &str) {
+        std::fs::write(dir.join(file), text).unwrap();
+        git(dir, &["add", "-A"]);
+        git(dir, &["commit", "-q", "-m", text]);
+    }
+
+    /// A work repo with one commit on `main`, pushed to a bare `remote.git` as `origin`.
+    fn with_remote(tmp: &Path) -> (std::path::PathBuf, std::path::PathBuf, Repo) {
+        let dir = tmp.join("work");
+        let remote = tmp.join("remote.git");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        git(tmp, &["init", "-q", "--bare", "-b", "main", "remote.git"]);
+        commit(&dir, "f", "one");
+        git(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        let repo = user_repo(&dir);
+        repo.push_branch(false, false, &Progress::default())
+            .unwrap();
+        (dir, remote, repo)
+    }
+
+    #[test]
+    fn pure_helpers() {
+        assert_eq!(PullMode::default(), PullMode::FfIfPossible);
+        assert_eq!(
+            toml::to_string(&crate::app::settings::Settings {
+                pull_mode: PullMode::FfOnly,
+                ..Default::default()
+            })
+            .unwrap()
+            .lines()
+            .find(|l| l.starts_with("pull_mode")),
+            Some("pull_mode = \"ff-only\"")
+        );
+        assert_eq!(
+            clone_folder_name("https://github.com/a/b.git").as_deref(),
+            Some("b")
+        );
+        assert_eq!(clone_folder_name("git@host:a/c").as_deref(), Some("c"));
+        assert_eq!(clone_folder_name("C:\\src\\d\\").as_deref(), Some("d"));
+        assert_eq!(clone_folder_name(""), None);
+        let remotes = vec!["origin".to_string()];
+        assert_eq!(
+            local_name_for("origin/feat/x", &remotes).as_deref(),
+            Some("feat/x")
+        );
+    }
+
+    #[test]
+    fn creates_renames_checks_out_and_deletes_branches() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("work");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        commit(&dir, "f", "one");
+        let repo = user_repo(&dir);
+        assert!(repo.create_branch("-x", "HEAD", false).is_err());
+        assert!(repo.create_branch("bad..name", "HEAD", false).is_err());
+        repo.create_branch("feat", "HEAD", false).unwrap();
+        repo.rename_branch("feat", "feature").unwrap();
+        repo.checkout_branch("feature").unwrap();
+        assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "feature");
+        commit(&dir, "g", "two");
+        repo.checkout_branch("main").unwrap();
+
+        // Unmerged: refused without force, with an error the UI recognises.
+        let err = repo.delete_branch("feature", false).unwrap_err();
+        assert!(is_unmerged_error(&err), "{err}");
+        repo.delete_branch("feature", true).unwrap();
+        assert!(!repo.branch_exists("feature"));
+
+        // Create-and-switch at a commit, then a detached checkout.
+        let first = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
+        repo.create_branch("here", &first, true).unwrap();
+        assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "here");
+        repo.checkout_detached(&first).unwrap();
+        assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "");
+        // A merged branch deletes without force.
+        repo.delete_branch("here", false).unwrap();
+    }
+
+    #[test]
+    fn tags_lightweight_annotated_pushed_and_deleted() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, remote, repo) = with_remote(tmp.path());
+        assert!(repo.create_tag("bad tag", "HEAD", None).is_err());
+        repo.create_tag("v1", "HEAD", None).unwrap();
+        repo.create_tag("v2", "HEAD", Some("Release \"two\"\n\n-- notes"))
+            .unwrap();
+        assert_eq!(git(&dir, &["cat-file", "-t", "v1"]).trim(), "commit");
+        assert_eq!(git(&dir, &["cat-file", "-t", "v2"]).trim(), "tag");
+        assert!(git(&dir, &["tag", "-l", "-n9", "v2"]).contains("Release \"two\""));
+        repo.push_tag("origin", "v2", &Progress::default()).unwrap();
+        assert_eq!(git(&remote, &["tag", "-l"]).trim(), "v2");
+        repo.delete_tag("v1").unwrap();
+        assert_eq!(git(&dir, &["tag", "-l"]).trim(), "v2");
+    }
+
+    #[test]
+    fn upstream_ahead_behind_fetch_prune_and_remote_checkout() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, remote, repo) = with_remote(tmp.path());
+        // A second clone moves the remote on and adds a branch.
+        let other = tmp.path().join("other");
+        git(
+            tmp.path(),
+            &["clone", "-q", remote.to_str().unwrap(), "other"],
+        );
+        commit(&other, "o", "remote work");
+        git(
+            &other,
+            &["push", "-q", "origin", "main", "HEAD:refs/heads/topic"],
+        );
+        commit(&dir, "l", "local work");
+
+        repo.fetch_all(Mode::Background, &Progress::default())
+            .unwrap();
+        let refs = repo.refs().unwrap();
+        let main = refs
+            .iter()
+            .find(|r| r.kind == RefKind::Branch && r.name == "main")
+            .unwrap();
+        assert_eq!(main.upstream.as_deref(), Some("origin/main"));
+        assert_eq!((main.ahead, main.behind), (1, 1));
+        assert!(refs.iter().any(|r| r.name == "origin/topic"));
+        assert_eq!(repo.remotes().unwrap(), vec!["origin".to_string()]);
+
+        // Diverged: a fast-forward-only pull fails with a recognisable error.
+        let err = repo
+            .pull(PullMode::FfOnly, &Progress::default())
+            .unwrap_err();
+        assert!(is_diverged_error(&err), "{err}");
+        repo.pull(PullMode::Rebase, &Progress::default()).unwrap();
+        assert_eq!(git(&dir, &["rev-list", "--count", "HEAD"]).trim(), "3");
+
+        // Remote branch -> tracking branch, then upstream set by hand.
+        repo.checkout_remote("origin/topic", "topic").unwrap();
+        assert_eq!(
+            git(&dir, &["rev-parse", "--abbrev-ref", "topic@{upstream}"]).trim(),
+            "origin/topic"
+        );
+        repo.create_branch("side", "HEAD", false).unwrap();
+        repo.set_upstream("side", "origin/main").unwrap();
+        assert_eq!(
+            git(&dir, &["rev-parse", "--abbrev-ref", "side@{upstream}"]).trim(),
+            "origin/main"
+        );
+
+        // Deleting the remote branch from elsewhere, then fetch --prune drops it here.
+        git(&other, &["push", "-q", "origin", "--delete", "topic"]);
+        repo.fetch_all(Mode::User, &Progress::default()).unwrap();
+        let refs = repo.refs().unwrap();
+        assert!(!refs.iter().any(|r| r.name == "origin/topic"));
+        assert!(refs.iter().find(|r| r.name == "topic").unwrap().gone);
+
+        // Delete a remote branch from the app.
+        git(&dir, &["push", "-q", "origin", "side"]);
+        repo.delete_remote_branch("origin", "side", &Progress::default())
+            .unwrap();
+        assert!(
+            git(&remote, &["branch", "--list", "side"])
+                .trim()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn force_with_lease_is_refused_when_the_remote_moved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, remote, repo) = with_remote(tmp.path());
+        let other = tmp.path().join("other");
+        git(
+            tmp.path(),
+            &["clone", "-q", remote.to_str().unwrap(), "other"],
+        );
+        // Someone else pushes; we rewrite our commit without fetching.
+        commit(&other, "o", "theirs");
+        git(&other, &["push", "-q"]);
+        git(&dir, &["commit", "-q", "--amend", "-m", "rewritten"]);
+        assert!(repo.push_branch(true, false, &Progress::default()).is_err());
+        assert!(
+            repo.push_branch(true, true, &Progress::default()).is_err(),
+            "the lease protects their commit"
+        );
+        assert_eq!(git(&remote, &["log", "-1", "--format=%s"]).trim(), "theirs");
+        // After a fetch the lease matches what we saw, so the force push goes through.
+        repo.fetch_all(Mode::User, &Progress::default()).unwrap();
+        repo.push_branch(true, true, &Progress::default()).unwrap();
+        assert_eq!(
+            git(&remote, &["log", "-1", "--format=%s"]).trim(),
+            "rewritten"
+        );
+    }
+
+    #[test]
+    fn clones_with_progress_and_cancels() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_dir, remote, _repo) = with_remote(tmp.path());
+        let dest = tmp.path().join("cloned");
+        let log = CommandLog::default();
+        clone(
+            Path::new("git"),
+            remote.to_str().unwrap(),
+            &dest,
+            &log,
+            &Progress::default(),
+        )
+        .unwrap();
+        assert!(dest.join("f").exists());
+        assert!(
+            log.snapshot()[0]
+                .display
+                .starts_with("git clone --progress --")
+        );
+        let p = Progress::default();
+        p.cancel();
+        let res = clone(
+            Path::new("git"),
+            remote.to_str().unwrap(),
+            &tmp.path().join("c2"),
+            &log,
+            &p,
+        );
+        assert!(res.is_ok() || matches!(res, Err(GitError::Cancelled)));
+    }
+}

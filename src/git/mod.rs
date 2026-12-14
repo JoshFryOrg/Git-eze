@@ -1,5 +1,6 @@
 //! Everything Git, done by running the user's own `git` binary and parsing its machine formats.
 
+pub mod branch_ops;
 pub mod diff;
 pub mod log;
 pub mod ops;
@@ -32,6 +33,8 @@ pub enum GitError {
     },
     #[error("could not read {what} output: {detail}")]
     Parse { what: &'static str, detail: String },
+    #[error("cancelled")]
+    Cancelled,
     #[error("{0}")]
     Other(String),
 }

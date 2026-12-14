@@ -1,0 +1,890 @@
+//! Branches, tags and remotes: the left panel with its menus, the toolbar's Fetch / Pull / Push /
+//! Branch / Clone, text prompts, the progress banner for long commands and the background fetch.
+//! Every write goes through `run_write` (or `run_long` for network commands), so the graph, refs
+//! and status are read again after it.
+
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::{ButtonVariant, DropdownButton};
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::{Disableable as _, Sizable as _};
+
+use super::*;
+use crate::git::branch_ops::{self, PullMode};
+use crate::git::refs::{Ref, split_remote};
+use crate::git::runner::Progress;
+use crate::git::{GitError, Mode};
+
+/// The text shown for a failed git command: git's own stderr when there is one.
+pub(super) fn error_text(e: &GitError) -> String {
+    match e {
+        GitError::Failed { stderr, .. } if !stderr.is_empty() => stderr.clone(),
+        GitError::Cancelled => s::CANCELLED.to_string(),
+        other => other.to_string(),
+    }
+}
+
+type Menu = PopupMenu;
+
+impl Workspace {
+    /// Runs a network command (fetch, pull, push, clone-like) with the progress banner and a
+    /// Cancel button, then refreshes.
+    pub(super) fn run_long(
+        &mut self,
+        label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo, &Progress) -> Result<(), GitError> + Send + 'static,
+    ) {
+        if self.progress.is_some() {
+            return; // One long command at a time.
+        }
+        let p = self.start_progress(label, cx);
+        self.run_write(
+            window,
+            cx,
+            move |r| f(r, &p).map_err(|e| error_text(&e)),
+            |_, _, _| {},
+        );
+    }
+
+    /// Shows the progress banner and repaints it while the command runs.
+    fn start_progress(&mut self, label: &'static str, cx: &mut Context<Self>) -> Progress {
+        let p = Progress::default();
+        self.progress = Some((label, p.clone()));
+        self._progress_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                let alive = this.update(cx, |this, cx| {
+                    cx.notify();
+                    this.progress.is_some()
+                });
+                if !matches!(alive, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+        cx.notify();
+        p
+    }
+
+    /// A dialog with one text input per field: (label, initial value). `on_ok` gets the values.
+    pub(super) fn prompt(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        title: &'static str,
+        fields: Vec<(&'static str, String)>,
+        ok: &'static str,
+        on_ok: impl Fn(&mut Self, Vec<String>, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let inputs: Vec<(&'static str, Entity<InputState>)> = fields
+            .into_iter()
+            .map(|(label, init)| {
+                let input = cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(label)
+                        .default_value(init)
+                });
+                (label, input)
+            })
+            .collect();
+        let first = inputs.first().map(|(_, i)| i.clone());
+        let weak = cx.entity().downgrade();
+        let on_ok = std::rc::Rc::new(on_ok);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (weak, on_ok, values) = (weak.clone(), on_ok.clone(), inputs.clone());
+            alert
+                .title(title)
+                .children(inputs.iter().map(|(label, input)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .w_full()
+                        .child(div().text_xs().child(*label))
+                        .child(Input::new(input))
+                }))
+                .confirm()
+                .ok_text(ok)
+                .ok_variant(ButtonVariant::Primary)
+                .cancel_text(s::CANCEL)
+                .on_ok(move |_, window, cx| {
+                    let vals: Vec<String> = values
+                        .iter()
+                        .map(|(_, i)| i.read(cx).value().trim().to_string())
+                        .collect();
+                    let _ = weak.update(cx, |this, cx| on_ok(this, vals, window, cx));
+                    true
+                })
+        });
+        if let Some(first) = first {
+            first.update(cx, |i, cx| i.focus(window, cx));
+        }
+    }
+
+    // ---- Actions -------------------------------------------------------------------------
+
+    pub(super) fn create_branch_at(
+        &mut self,
+        at: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.prompt(
+            window,
+            cx,
+            s::CREATE_BRANCH_TITLE,
+            vec![(s::BRANCH_NAME, String::new())],
+            s::CREATE_BRANCH,
+            move |this, v, window, cx| {
+                let (name, at) = (v[0].clone(), at.clone());
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| {
+                        r.create_branch(&name, &at, true)
+                            .map_err(|e| error_text(&e))
+                    },
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    pub(super) fn create_tag_at(
+        &mut self,
+        at: String,
+        annotated: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut fields = vec![(s::TAG_NAME, String::new())];
+        if annotated {
+            fields.push((s::TAG_MESSAGE, String::new()));
+        }
+        self.prompt(
+            window,
+            cx,
+            if annotated {
+                s::CREATE_ANNOTATED_TAG_TITLE
+            } else {
+                s::CREATE_TAG_TITLE
+            },
+            fields,
+            s::CREATE_TAG,
+            move |this, v, window, cx| {
+                let name = v[0].clone();
+                let message = v.get(1).cloned().filter(|m| !m.is_empty());
+                let at = at.clone();
+                if annotated && message.is_none() {
+                    this.op_error = Some(s::NEED_TAG_MESSAGE.into());
+                    cx.notify();
+                    return;
+                }
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| {
+                        r.create_tag(&name, &at, message.as_deref())
+                            .map_err(|e| error_text(&e))
+                    },
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    pub(super) fn checkout_local(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_write(
+            window,
+            cx,
+            move |r| r.checkout_branch(&name).map_err(|e| error_text(&e)),
+            |_, _, _| {},
+        );
+    }
+
+    fn checkout_remote(
+        &mut self,
+        remote_branch: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let remotes = self.remotes();
+        let Some(local) = branch_ops::local_name_for(&remote_branch, &remotes) else {
+            return;
+        };
+        self.run_write(
+            window,
+            cx,
+            move |r| {
+                r.checkout_remote(&remote_branch, &local)
+                    .map_err(|e| error_text(&e))
+            },
+            |_, _, _| {},
+        );
+    }
+
+    pub(super) fn checkout_commit(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.confirm(
+            window,
+            cx,
+            s::DETACH_TITLE,
+            format!("{} {}", s::DETACH_DESC, &id[..id.len().min(8)]),
+            s::CHECKOUT,
+            move |this, window, cx| {
+                let id = id.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.checkout_detached(&id).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    fn rename_branch(&mut self, old: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt(
+            window,
+            cx,
+            s::RENAME_BRANCH_TITLE,
+            vec![(s::BRANCH_NAME, old.clone())],
+            s::RENAME,
+            move |this, v, window, cx| {
+                let (old, new) = (old.clone(), v[0].clone());
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.rename_branch(&old, &new).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    /// Asks, deletes with `-d`, and when git says the branch is not merged asks again before `-D`.
+    fn delete_branch(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm(
+            window,
+            cx,
+            s::DELETE_BRANCH_TITLE,
+            format!("{} {name}", s::DELETE_BRANCH_DESC),
+            s::DELETE,
+            move |this, window, cx| {
+                let n = name.clone();
+                this.run_write_with(
+                    window,
+                    cx,
+                    move |r| match r.delete_branch(&n, false) {
+                        Ok(()) => Ok(false),
+                        Err(e) if branch_ops::is_unmerged_error(&e) => Ok(true),
+                        Err(e) => Err(error_text(&e)),
+                    },
+                    {
+                        let name = name.clone();
+                        move |this, unmerged, window, cx| {
+                            if unmerged {
+                                this.force_delete_branch(name, window, cx);
+                            }
+                        }
+                    },
+                );
+            },
+        );
+    }
+
+    fn force_delete_branch(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm(
+            window,
+            cx,
+            s::FORCE_DELETE_TITLE,
+            format!("{name}: {}", s::FORCE_DELETE_DESC),
+            s::FORCE_DELETE,
+            move |this, window, cx| {
+                let name = name.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.delete_branch(&name, true).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    fn delete_remote_branch(
+        &mut self,
+        remote_branch: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let remotes = self.remotes();
+        let Some((remote, branch)) =
+            split_remote(&remote_branch, &remotes).map(|(r, b)| (r.to_string(), b.to_string()))
+        else {
+            return;
+        };
+        self.confirm(
+            window,
+            cx,
+            s::DELETE_REMOTE_BRANCH_TITLE,
+            format!("{} {remote_branch}", s::DELETE_REMOTE_BRANCH_DESC),
+            s::DELETE,
+            move |this, window, cx| {
+                let (remote, branch) = (remote.clone(), branch.clone());
+                this.run_long(s::DELETING_REMOTE_BRANCH, window, cx, move |r, p| {
+                    r.delete_remote_branch(&remote, &branch, p)
+                });
+            },
+        );
+    }
+
+    fn set_upstream(&mut self, branch: String, window: &mut Window, cx: &mut Context<Self>) {
+        let remotes = self.remotes();
+        let guess = remotes
+            .iter()
+            .find(|r| *r == "origin")
+            .or(remotes.first())
+            .map(|r| format!("{r}/{branch}"))
+            .unwrap_or_default();
+        self.prompt(
+            window,
+            cx,
+            s::SET_UPSTREAM_TITLE,
+            vec![(s::UPSTREAM_NAME, guess)],
+            s::SET_UPSTREAM,
+            move |this, v, window, cx| {
+                let (branch, up) = (branch.clone(), v[0].clone());
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.set_upstream(&branch, &up).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    fn delete_tag(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm(
+            window,
+            cx,
+            s::DELETE_TAG_TITLE,
+            format!("{} {name}", s::DELETE_TAG_DESC),
+            s::DELETE,
+            move |this, window, cx| {
+                let name = name.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.delete_tag(&name).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    fn push_tag(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_long(s::PUSHING, window, cx, move |r, p| {
+            let remote = r.default_remote()?;
+            r.push_tag(&remote, &name, p)
+        });
+    }
+
+    pub(super) fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_long(s::FETCHING, window, cx, |r, p| r.fetch_all(Mode::User, p));
+    }
+
+    pub(super) fn pull(&mut self, mode: PullMode, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.pull_mode != mode {
+            self.settings.pull_mode = mode;
+            self.settings.save();
+        }
+        self.run_long(s::PULLING, window, cx, move |r, p| {
+            r.pull(mode, p).map_err(|e| {
+                if branch_ops::is_diverged_error(&e) {
+                    GitError::Other(s::PULL_DIVERGED.into())
+                } else {
+                    e
+                }
+            })
+        });
+    }
+
+    pub(super) fn push(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let has_upstream = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.status.as_ref())
+            .is_some_and(|s| s.branch.upstream.is_some());
+        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.run_long(s::PUSHING, window, cx, move |r, p| {
+                r.push_branch(has_upstream, force, p)
+            });
+        };
+        if force {
+            self.confirm(
+                window,
+                cx,
+                s::FORCE_PUSH_TITLE,
+                s::FORCE_PUSH_DESC.to_string(),
+                s::FORCE_PUSH,
+                go,
+            );
+        } else {
+            go(self, window, cx);
+        }
+    }
+
+    pub(super) fn clone_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let base = directories::UserDirs::new()
+            .map(|d| d.home_dir().to_path_buf())
+            .unwrap_or_default();
+        self.prompt(
+            window,
+            cx,
+            s::CLONE_TITLE,
+            vec![
+                (s::CLONE_URL, String::new()),
+                (s::CLONE_FOLDER, base.display().to_string()),
+            ],
+            s::CLONE,
+            move |this, v, window, cx| {
+                let url = v[0].clone();
+                let mut dest = PathBuf::from(&v[1]);
+                if url.is_empty() {
+                    this.open_error = Some(s::NEED_URL.into());
+                    this.op_error = this.open_error.clone();
+                    cx.notify();
+                    return;
+                }
+                // A folder that exists and is not empty gets the repository's name added.
+                if dest.read_dir().is_ok_and(|mut d| d.next().is_some())
+                    && let Some(name) = branch_ops::clone_folder_name(&url)
+                {
+                    dest = dest.join(name);
+                }
+                this.start_clone(url, dest, window, cx);
+            },
+        );
+    }
+
+    fn start_clone(
+        &mut self,
+        url: String,
+        dest: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.progress.is_some() {
+            return;
+        }
+        let p = self.start_progress(s::CLONING, cx);
+        let (git, log) = (self.settings.git(), self.log.clone());
+        self.busy = true;
+        self.op_error = None;
+        self.open_error = None;
+        cx.spawn_in(window, async move |this, cx| {
+            let target = dest.clone();
+            let result = cx
+                .background_spawn(async move { branch_ops::clone(&git, &url, &target, &log, &p) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.progress = None;
+                match result {
+                    Ok(()) => this.open(dest, cx),
+                    Err(e) => {
+                        let text = error_text(&e);
+                        this.open_error = Some(text.clone());
+                        this.op_error = Some(text);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Restarts the background fetch timer for the open repo (off when the interval is 0).
+    pub(super) fn schedule_background_fetch(&mut self, cx: &mut Context<Self>) {
+        let minutes = self.settings.fetch_interval_minutes;
+        if minutes == 0 {
+            self._fetch_task = None;
+            return;
+        }
+        self._fetch_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(u64::from(minutes) * 60))
+                    .await;
+                let repo = this.update(cx, |this, _| {
+                    // Skip a round while the user's own command is running.
+                    if this.busy || this.progress.is_some() {
+                        None
+                    } else {
+                        this.repo.as_ref().map(|s| s.repo.clone())
+                    }
+                });
+                let Ok(repo) = repo else { break };
+                let Some(repo) = repo else { continue };
+                let result = cx
+                    .background_spawn(async move {
+                        repo.fetch_all(Mode::Background, &Progress::default())
+                    })
+                    .await;
+                if let Err(e) = &result {
+                    tracing::info!("background fetch failed: {e}");
+                }
+                if this.update(cx, |this, cx| this.refresh_soon(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn remotes(&self) -> Vec<String> {
+        self.repo
+            .as_ref()
+            .map(|s| s.remotes.clone())
+            .unwrap_or_default()
+    }
+
+    // ---- Rendering -----------------------------------------------------------------------
+
+    /// Fetch, Pull (with its mode menu), Push (force-with-lease only from its menu), Branch.
+    pub(super) fn render_remote_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.busy || self.progress.is_some();
+        let mode = self.settings.pull_mode;
+        let weak = cx.entity().downgrade();
+        let weak2 = weak.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                Button::new("fetch")
+                    .label(s::FETCH)
+                    .disabled(busy)
+                    .on_click(cx.listener(|this, _, w, cx| this.fetch(w, cx))),
+            )
+            .child(
+                DropdownButton::new("pull")
+                    .button(
+                        Button::new("pull-main")
+                            .label(s::PULL)
+                            .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx))),
+                    )
+                    .disabled(busy)
+                    .dropdown_menu(move |menu: Menu, _, _| {
+                        let mut menu = menu;
+                        for (m, label) in [
+                            (PullMode::FfIfPossible, s::PULL_FF),
+                            (PullMode::FfOnly, s::PULL_FF_ONLY),
+                            (PullMode::Rebase, s::PULL_REBASE),
+                        ] {
+                            let weak = weak.clone();
+                            menu =
+                                menu.item(PopupMenuItem::new(label).checked(m == mode).on_click(
+                                    move |_, window, cx| {
+                                        let _ =
+                                            weak.update(cx, |this, cx| this.pull(m, window, cx));
+                                    },
+                                ));
+                        }
+                        menu
+                    }),
+            )
+            .child(
+                DropdownButton::new("push")
+                    .button(
+                        Button::new("push-main")
+                            .label(s::PUSH)
+                            .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx))),
+                    )
+                    .disabled(busy)
+                    .dropdown_menu(move |menu: Menu, _, _| {
+                        let (a, b) = (weak2.clone(), weak2.clone());
+                        menu.item(PopupMenuItem::new(s::PUSH).on_click(move |_, window, cx| {
+                            let _ = a.update(cx, |this, cx| this.push(false, window, cx));
+                        }))
+                        .item(
+                            PopupMenuItem::new(s::FORCE_PUSH_MENU).on_click(
+                                move |_, window, cx| {
+                                    let _ = b.update(cx, |this, cx| this.push(true, window, cx));
+                                },
+                            ),
+                        )
+                    }),
+            )
+            .child(
+                Button::new("branch")
+                    .label(s::BRANCH)
+                    .disabled(busy)
+                    .on_click(
+                        cx.listener(|this, _, w, cx| this.create_branch_at("HEAD".into(), w, cx)),
+                    ),
+            )
+    }
+
+    /// The running command's name, git's last progress line and Cancel; or the last error.
+    pub(super) fn render_banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .flex_none()
+            .when_some(self.progress.as_ref(), |d, (label, p)| {
+                let p = p.clone();
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_3()
+                        .px_3()
+                        .py_1()
+                        .bg(theme.info.opacity(0.15))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(*label))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme.muted_foreground)
+                                .child(p.line()),
+                        )
+                        .child(
+                            Button::new("cancel-op")
+                                .small()
+                                .label(s::CANCEL)
+                                .on_click(move |_, _, _| p.cancel()),
+                        ),
+                )
+            })
+            .when_some(self.op_error.clone(), |d, e| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_3()
+                        .px_3()
+                        .py_1()
+                        .bg(theme.danger.opacity(0.15))
+                        .child(
+                            div()
+                                .id("op-error")
+                                .flex_1()
+                                .min_w_0()
+                                .max_h(px(110.))
+                                .overflow_y_scroll()
+                                .child(e),
+                        )
+                        .child(
+                            Button::new("dismiss-error")
+                                .small()
+                                .label(s::DISMISS)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.op_error = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
+    }
+
+    /// The left panel: local branches with ahead/behind, each remote with its branches, tags.
+    pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let header = |title: String| {
+            div()
+                .pt_3()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(title)
+        };
+        let branches: Vec<Ref> = state.refs_of(RefKind::Branch).cloned().collect();
+        let remote_refs: Vec<Ref> = state.refs_of(RefKind::Remote).cloned().collect();
+        let tags: Vec<Ref> = state.refs_of(RefKind::Tag).cloned().collect();
+        let mut panel = div()
+            .id("sidebar")
+            .w(px(240.))
+            .flex_none()
+            .h_full()
+            .overflow_y_scroll()
+            .px_2()
+            .border_r_1()
+            .border_color(theme.sidebar_border)
+            .bg(theme.sidebar)
+            .child(header(format!("{} ({})", s::LOCAL, branches.len())));
+        for (i, r) in branches.into_iter().enumerate() {
+            panel = panel.child(self.branch_row(i, r, cx));
+        }
+        panel = panel.child(header(format!("{} ({})", s::REMOTE, state.remotes.len())));
+        for remote in &state.remotes {
+            panel = panel.child(
+                div()
+                    .px_2()
+                    .pt_1()
+                    .text_color(theme.muted_foreground)
+                    .child(remote.clone()),
+            );
+            for (i, r) in remote_refs.iter().enumerate().filter(|(_, r)| {
+                split_remote(&r.name, &state.remotes).is_some_and(|(rm, _)| rm == remote)
+            }) {
+                panel = panel.child(self.remote_row(i, r.clone(), remote.len(), cx));
+            }
+        }
+        panel = panel.child(header(format!("{} ({})", s::TAGS, tags.len())));
+        for (i, r) in tags.into_iter().enumerate() {
+            panel = panel.child(self.tag_row(i, r, cx));
+        }
+        panel
+    }
+
+    fn row_base(&self, id: (&'static str, usize), cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = cx.theme();
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .rounded_sm()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.list_hover))
+    }
+
+    fn branch_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let track = if r.gone {
+            s::GONE.to_string()
+        } else {
+            let mut t = String::new();
+            if r.ahead > 0 {
+                t.push_str(&format!("↑{}", r.ahead));
+            }
+            if r.behind > 0 {
+                t.push_str(&format!(" ↓{}", r.behind));
+            }
+            t.trim().to_string()
+        };
+        let name = r.name.clone();
+        let menu_name = r.name.clone();
+        let is_head = r.is_head;
+        let weak = cx.entity().downgrade();
+        self.row_base(("branch", ix), cx)
+            .when(is_head, |d| d.font_weight(FontWeight::BOLD))
+            .child(div().flex_1().min_w_0().truncate().child(if is_head {
+                format!("● {}", r.name)
+            } else {
+                r.name.clone()
+            }))
+            .when(!track.is_empty(), |d| {
+                d.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(track))
+            })
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                if e.click_count() == 2 && !is_head {
+                    this.checkout_local(name.clone(), w, cx);
+                }
+            }))
+            .context_menu(move |menu: Menu, _, _| {
+                let n = menu_name.clone();
+                let item = |label: &'static str, f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
+                    let (weak, n) = (weak.clone(), n.clone());
+                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let _ = weak.update(cx, |this, cx| f(this, n.clone(), window, cx));
+                    })
+                };
+                menu.item(item(s::CHECKOUT, Workspace::checkout_local).disabled(is_head))
+                    .item(item(s::CREATE_BRANCH_HERE, Workspace::create_branch_at))
+                    .item(item(s::CREATE_TAG_HERE, |t, n, w, c| t.create_tag_at(n, false, w, c)))
+                    .item(item(s::CREATE_ANNOTATED_TAG_HERE, |t, n, w, c| t.create_tag_at(n, true, w, c)))
+                    .separator()
+                    .item(item(s::SET_UPSTREAM_MENU, Workspace::set_upstream))
+                    .item(item(s::RENAME_MENU, Workspace::rename_branch))
+                    .item(item(s::DELETE_BRANCH_MENU, Workspace::delete_branch).disabled(is_head))
+                    .separator()
+                    .item(item(s::COPY_BRANCH_NAME, |_, n, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(n))
+                    }))
+            })
+    }
+
+    fn remote_row(
+        &self,
+        ix: usize,
+        r: Ref,
+        remote_len: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let short = r.name.get(remote_len + 1..).unwrap_or(&r.name).to_string();
+        let name = r.name.clone();
+        let menu_name = r.name.clone();
+        let weak = cx.entity().downgrade();
+        self.row_base(("remote", ix), cx)
+            .pl_4()
+            .child(div().flex_1().min_w_0().truncate().child(short))
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                if e.click_count() == 2 {
+                    this.checkout_remote(name.clone(), w, cx);
+                }
+            }))
+            .context_menu(move |menu: Menu, _, _| {
+                let n = menu_name.clone();
+                let item = |label: &'static str, f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
+                    let (weak, n) = (weak.clone(), n.clone());
+                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let _ = weak.update(cx, |this, cx| f(this, n.clone(), window, cx));
+                    })
+                };
+                menu.item(item(s::CHECKOUT_TRACKING, Workspace::checkout_remote))
+                    .item(item(s::CREATE_BRANCH_HERE, Workspace::create_branch_at))
+                    .separator()
+                    .item(item(s::DELETE_REMOTE_BRANCH_MENU, Workspace::delete_remote_branch))
+                    .separator()
+                    .item(item(s::COPY_BRANCH_NAME, |_, n, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(n))
+                    }))
+            })
+    }
+
+    fn tag_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
+        let menu_name = r.name.clone();
+        let target = r.target.clone();
+        let weak = cx.entity().downgrade();
+        self.row_base(("tag", ix), cx)
+            .child(div().flex_1().min_w_0().truncate().child(r.name.clone()))
+            .context_menu(move |menu: Menu, _, _| {
+                let n = menu_name.clone();
+                let item = |label: &'static str, arg: String, f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
+                    let weak = weak.clone();
+                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let _ = weak.update(cx, |this, cx| f(this, arg.clone(), window, cx));
+                    })
+                };
+                menu.item(item(s::CHECKOUT_DETACHED, target.clone(), Workspace::checkout_commit))
+                    .item(item(s::CREATE_BRANCH_HERE, target.clone(), Workspace::create_branch_at))
+                    .separator()
+                    .item(item(s::PUSH_TAG, n.clone(), Workspace::push_tag))
+                    .item(item(s::DELETE_TAG_MENU, n.clone(), Workspace::delete_tag))
+                    .separator()
+                    .item(item(s::COPY_TAG_NAME, n.clone(), |_, n, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(n))
+                    }))
+            })
+    }
+}

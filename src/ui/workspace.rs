@@ -13,6 +13,7 @@ use gpui_kit::*;
 use gpui_kit::component::diff::{Diff, DiffEvent, DiffFile, DiffMode, DiffState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
 
+mod branches;
 mod staging;
 
 use staging::{CommitBox, ListKind};
@@ -125,6 +126,11 @@ pub struct Workspace {
     line_selection: Option<gpui_kit::component::diff::DiffLineRange>,
     /// The pointer is over the hunk bar: a selection clear now comes from pressing its buttons.
     over_hunk_bar: bool,
+    /// The long command running now (fetch, pull, push, clone) and its progress.
+    progress: Option<(&'static str, crate::git::runner::Progress)>,
+    _progress_task: Option<Task<()>>,
+    /// The background fetch timer (none when the interval setting is 0).
+    _fetch_task: Option<Task<()>>,
 }
 
 impl Workspace {
@@ -168,6 +174,9 @@ impl Workspace {
             hovered_row: None,
             line_selection: None,
             over_hunk_bar: false,
+            progress: None,
+            _progress_task: None,
+            _fetch_task: None,
         };
         if let Some(path) = initial {
             this.open(path, cx);
@@ -184,6 +193,7 @@ impl Workspace {
                 self.watch(&repo.root, cx);
                 self.repo = Some(RepoState::new(repo));
                 self.refresh(cx);
+                self.schedule_background_fetch(cx);
             }
             Err(e) => {
                 self.open_error = Some(match e {
@@ -210,23 +220,25 @@ impl Workspace {
                 .background_spawn(async move {
                     let status = repo.status()?;
                     let refs = repo.refs()?;
+                    let remotes = repo.remotes()?;
                     let github = repo.github_repo();
                     let started = std::time::Instant::now();
                     let commits = repo.log_page(0, PAGE)?;
                     let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
-                    Ok::<_, GitError>((status, refs, commits, slow, github))
+                    Ok::<_, GitError>((status, refs, remotes, commits, slow, github))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
                     match result {
-                        Ok((status, refs, commits, slow, github)) => {
+                        Ok((status, refs, remotes, commits, slow, github)) => {
                             state.suggest_commit_graph = slow;
                             state.github_repo = github;
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
                             state.set_refs(refs);
+                            state.remotes = remotes;
                             state.reset_graph(commits);
                             if let Some(id) = keep
                                 && let Some(i) = state.commits.iter().position(|c| c.id == id)
@@ -640,7 +652,15 @@ impl Workspace {
             .bg(theme.title_bar)
             .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
             .children(branch.map(|b| div().text_color(theme.muted_foreground).child(b)))
+            .when(self.repo.is_some(), |d| {
+                d.child(self.render_remote_buttons(cx))
+            })
             .child(div().flex_1())
+            .child(
+                Button::new("clone")
+                    .label(s::CLONE_MENU)
+                    .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
+            )
             .child(
                 Button::new("open")
                     .label(s::OPEN_REPO)
@@ -737,57 +757,21 @@ impl Workspace {
         div()
             .size_full()
             .flex()
-            .child(self.render_sidebar(cx))
-            .child(if self.diff_open.is_some() {
-                self.render_diff(cx).into_any_element()
-            } else {
-                self.render_graph(window, cx).into_any_element()
-            })
-            .child(self.render_detail(cx))
-    }
-
-    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let state = self.repo.as_ref().expect("repo open");
-        let section = |title: &'static str, kind: RefKind| {
-            let names: Vec<(String, bool)> = state
-                .refs_of(kind)
-                .map(|r| (r.name.clone(), r.is_head))
-                .collect();
-            div()
-                .flex()
-                .flex_col()
-                .gap_0p5()
-                .child(
-                    div()
-                        .pt_3()
-                        .pb_1()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.muted_foreground)
-                        .child(format!("{title} ({})", names.len())),
-                )
-                .children(names.into_iter().map(|(n, head)| {
-                    div()
-                        .px_2()
-                        .truncate()
-                        .when(head, |d| d.font_weight(FontWeight::BOLD))
-                        .child(if head { format!("● {n}") } else { n })
-                }))
-        };
-        div()
-            .id("sidebar")
-            .w(px(220.))
-            .flex_none()
-            .h_full()
-            .overflow_y_scroll()
-            .px_2()
-            .border_r_1()
-            .border_color(theme.sidebar_border)
-            .bg(theme.sidebar)
-            .child(section(s::BRANCHES, RefKind::Branch))
-            .child(section(s::REMOTES, RefKind::Remote))
-            .child(section(s::TAGS, RefKind::Tag))
+            .flex_col()
+            .child(self.render_banners(cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .child(self.render_sidebar(cx))
+                    .child(if self.diff_open.is_some() {
+                        self.render_diff(cx).into_any_element()
+                    } else {
+                        self.render_graph(window, cx).into_any_element()
+                    })
+                    .child(self.render_detail(cx)),
+            )
     }
 
     fn render_graph(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -947,7 +931,11 @@ impl Workspace {
             px(18.),
             theme,
         );
-        let menu = commit_menu(commit.id.clone(), commit.subject.clone());
+        let menu = commit_menu(
+            cx.entity().downgrade(),
+            commit.id.clone(),
+            commit.subject.clone(),
+        );
         base.child(graph_cell(row, theme, face))
             .children(labels.into_iter().map(|r| {
                 let color = match r.kind {
@@ -1462,6 +1450,7 @@ pub fn avatar_face(
 /// The right-click menu on a commit row. Actions that change the repository arrive with the
 /// branch and history phases (6 and 7).
 fn commit_menu(
+    weak: WeakEntity<Workspace>,
     id: String,
     subject: String,
 ) -> impl Fn(
@@ -1485,7 +1474,45 @@ fn commit_menu(
                 cx.write_to_clipboard(ClipboardItem::new_string(subj.clone()))
             }),
         )
+        .separator()
+        .item(commit_action(
+            &weak,
+            s::CREATE_BRANCH_HERE,
+            &id,
+            Workspace::create_branch_at,
+        ))
+        .item(commit_action(
+            &weak,
+            s::CREATE_TAG_HERE,
+            &id,
+            |t, id, w, cx| t.create_tag_at(id, false, w, cx),
+        ))
+        .item(commit_action(
+            &weak,
+            s::CREATE_ANNOTATED_TAG_HERE,
+            &id,
+            |t, id, w, cx| t.create_tag_at(id, true, w, cx),
+        ))
+        .item(commit_action(
+            &weak,
+            s::CHECKOUT_DETACHED,
+            &id,
+            Workspace::checkout_commit,
+        ))
     }
+}
+
+/// A commit-menu item that calls a workspace action with the commit id.
+fn commit_action(
+    weak: &WeakEntity<Workspace>,
+    label: &'static str,
+    id: &str,
+    f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>),
+) -> PopupMenuItem {
+    let (weak, id) = (weak.clone(), id.to_string());
+    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        let _ = weak.update(cx, |this, cx| f(this, id.clone(), window, cx));
+    })
 }
 
 fn badge_color(badge: &str, theme: &gpui_kit::component::Theme) -> Hsla {

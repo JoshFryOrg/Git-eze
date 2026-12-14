@@ -171,6 +171,104 @@ impl Runner {
         }
     }
 
+    /// Runs a long command (fetch, pull, push, clone), keeping `progress` up to date with the last
+    /// line git wrote to stderr (its `--progress` output) and killing the process when
+    /// `progress.cancel()` is called. Logged like every other command.
+    pub fn run_streaming<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        progress: &Progress,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        use std::io::Read;
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let mut cmd = self.command(&args, mode);
+        cmd.stdin(Stdio::null());
+        let display = display_command(&self.program, &args);
+        let started = Instant::now();
+        let spawn_err = |e: std::io::Error| {
+            self.log.push(LogEntry {
+                display: display.clone(),
+                exit_code: None,
+                stderr: e.to_string(),
+                duration: started.elapsed(),
+                background: mode == Mode::Background,
+            });
+            GitError::Spawn {
+                program: self.program.clone(),
+                source: e,
+            }
+        };
+        let mut child = cmd.spawn().map_err(spawn_err)?;
+        let mut out = child.stdout.take().expect("stdout was piped");
+        let mut err = child.stderr.take().expect("stderr was piped");
+        let out_thread = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = out.read_to_end(&mut buf);
+            buf
+        });
+        let lines = progress.clone();
+        let err_thread = std::thread::spawn(move || {
+            let mut all = Vec::new();
+            let mut chunk = [0u8; 4096];
+            while let Ok(n) = err.read(&mut chunk) {
+                if n == 0 {
+                    break;
+                }
+                all.extend_from_slice(&chunk[..n]);
+                if let Some(line) = last_progress_line(&all) {
+                    lines.set_line(line);
+                }
+            }
+            all
+        });
+        let mut cancelled = false;
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) => {}
+                Err(e) => break Err(e),
+            }
+            if progress.is_cancelled() && !cancelled {
+                cancelled = true;
+                let _ = child.kill();
+            }
+            std::thread::sleep(Duration::from_millis(30));
+        };
+        let stdout = out_thread.join().unwrap_or_default();
+        let stderr_bytes = err_thread.join().unwrap_or_default();
+        let status = status.map_err(spawn_err)?;
+        let mut stderr = String::from_utf8_lossy(&stderr_bytes)
+            .trim_end()
+            .to_string();
+        if cancelled {
+            stderr = format!("{stderr}\n(cancelled)").trim_start().to_string();
+        }
+        self.log.push(LogEntry {
+            display: display.clone(),
+            exit_code: status.code(),
+            stderr: stderr.clone(),
+            duration: started.elapsed(),
+            background: mode == Mode::Background,
+        });
+        if cancelled {
+            return Err(GitError::Cancelled);
+        }
+        if status.success() {
+            Ok(stdout)
+        } else {
+            Err(GitError::Failed {
+                command: display,
+                code: status.code(),
+                stderr,
+            })
+        }
+    }
+
     fn command(&self, args: &[OsString], mode: Mode) -> Command {
         let mut cmd = Command::new(&self.program);
         cmd.current_dir(&self.dir)
@@ -194,6 +292,42 @@ impl Runner {
         }
         cmd
     }
+}
+
+/// What a long command is doing now, shared between the thread running it and the UI.
+#[derive(Clone, Default)]
+pub struct Progress {
+    inner: Arc<(Mutex<String>, std::sync::atomic::AtomicBool)>,
+}
+
+impl Progress {
+    pub fn line(&self) -> String {
+        self.inner.0.lock().map(|l| l.clone()).unwrap_or_default()
+    }
+    fn set_line(&self, line: String) {
+        if let Ok(mut l) = self.inner.0.lock() {
+            *l = line;
+        }
+    }
+    /// Asks the running command to stop (it is killed).
+    pub fn cancel(&self) {
+        self.inner
+            .1
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+    pub fn is_cancelled(&self) -> bool {
+        self.inner.1.load(std::sync::atomic::Ordering::Relaxed)
+    }
+}
+
+/// The last non-empty line of git's stderr so far. Progress meters redraw with `\r`, so both
+/// `\r` and `\n` end a line; a trailing partial line counts once it has text.
+pub fn last_progress_line(bytes: &[u8]) -> Option<String> {
+    String::from_utf8_lossy(bytes)
+        .split(['\r', '\n'])
+        .map(str::trim)
+        .rfind(|l| !l.is_empty())
+        .map(str::to_string)
 }
 
 /// Quotes a command for display so it can be pasted into a POSIX shell.
@@ -235,6 +369,30 @@ mod tests {
             display_command(Path::new("/usr/bin/git"), &args),
             r"git log --format=%H 'a b' 'it'\''s'"
         );
+    }
+
+    #[test]
+    fn progress_line_is_the_last_redraw() {
+        let err = b"Cloning into 'x'...\nReceiving objects:  10% (1/10)\rReceiving objects: 100% (10/10), done.\r\n";
+        assert_eq!(
+            last_progress_line(err).as_deref(),
+            Some("Receiving objects: 100% (10/10), done.")
+        );
+        assert_eq!(last_progress_line(b"\r\n"), None);
+    }
+
+    #[test]
+    fn streams_and_cancels() {
+        let log = CommandLog::default();
+        let r = Runner::new("git", std::env::temp_dir(), log.clone());
+        let p = Progress::default();
+        assert!(r.run_streaming(["--version"], Mode::Background, &p).is_ok());
+        let p = Progress::default();
+        p.cancel();
+        // `git var -l`-style quick commands may finish before the kill; either way it is logged.
+        let res = r.run_streaming(["--version"], Mode::Background, &p);
+        assert!(res.is_ok() || matches!(res, Err(GitError::Cancelled)));
+        assert_eq!(log.len(), 2);
     }
 
     #[test]

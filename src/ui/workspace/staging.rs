@@ -104,12 +104,27 @@ impl Workspace {
     }
 
     /// Runs a write in the background, then refreshes; `on_ok` runs after a success.
-    fn run_write(
+    pub(super) fn run_write(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(&Repo) -> Result<(), String> + Send + 'static,
         on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        self.run_write_with(window, cx, f, move |this, (), window, cx| {
+            on_ok(this, window, cx)
+        });
+    }
+
+    /// As `run_write`, handing a success value to `on_ok` (a delete that needs a second
+    /// confirmation, for example). An error is shown in the banner; the progress banner of a
+    /// long command is cleared either way.
+    pub(super) fn run_write_with<T: Send + 'static>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo) -> Result<T, String> + Send + 'static,
+        on_ok: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let Some(state) = self.repo.as_ref() else {
             return;
@@ -122,10 +137,11 @@ impl Workspace {
             let result = cx.background_spawn(async move { f(&repo) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
+                this.progress = None;
                 // Rows move after a write; the pointer's row is found again on its next move.
                 this.hovered_row = None;
                 match result {
-                    Ok(()) => on_ok(this, window, cx),
+                    Ok(v) => on_ok(this, v, window, cx),
                     Err(e) => this.op_error = Some(e),
                 }
                 this.refresh_soon(cx);
@@ -150,7 +166,7 @@ impl Workspace {
     }
 
     /// A confirm dialog; `on_ok` runs when the user agrees.
-    fn confirm(
+    pub(super) fn confirm(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -464,7 +480,8 @@ impl Workspace {
                     }
                     r.commit(&message, opts).map_err(|e| e.to_string())?;
                     if push {
-                        r.push(has_upstream).map_err(|e| e.to_string())?;
+                        r.push_branch(has_upstream, false, &Default::default())
+                            .map_err(|e| super::branches::error_text(&e))?;
                     }
                     Ok(())
                 },
@@ -868,17 +885,6 @@ impl Workspace {
             .p_3()
             .border_t_1()
             .border_color(theme.border)
-            .when_some(self.op_error.clone(), |d, e| {
-                d.child(
-                    div()
-                        .id("op-error")
-                        .max_h(px(90.))
-                        .overflow_y_scroll()
-                        .text_xs()
-                        .text_color(theme.danger)
-                        .child(e),
-                )
-            })
             .child(
                 div()
                     .flex()
