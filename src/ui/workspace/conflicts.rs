@@ -1,0 +1,849 @@
+//! The conflict editor, shown in place of the graph for one file in conflict: ours and theirs side
+//! by side (each named), the result below it (editable for UTF-8 text), per-conflict Take ours /
+//! Take theirs / Take both, next and previous, whole-file choices, the user's merge tool, and a
+//! plain-words card for the cases that are not text (deleted on one side, binary, submodule,
+//! renames). Every write goes through `run_write`; the file's bytes are kept as read, so line
+//! endings and encoding survive (`git::conflict::{Doc, apply_edit}`).
+
+use std::ops::Range;
+use std::rc::Rc;
+use std::sync::Arc;
+
+use gpui_kit::component::input::{
+    Editor, EditorState, InputEvent, LineDecoration, LineDecorationCollection,
+    LineDecorationProvider, Position,
+};
+use gpui_kit::component::{Disableable as _, Sizable as _};
+
+use super::branches::error_text;
+use super::*;
+use crate::git::GitError;
+use crate::git::conflict::{self, Choice, Conflict, ConflictKind, Doc, Region, Side, View};
+use crate::git::history::InProgress;
+use crate::git::repo::Repo;
+
+/// A resolving write for one path, shared by the buttons that offer it.
+type ResolveFn = Arc<dyn Fn(&Repo, &str) -> Result<(), GitError> + Send + Sync>;
+
+/// The open conflict. Per window, so it lives on the `Workspace`.
+pub(super) struct ConflictEditor {
+    pub(super) path: String,
+    /// `None` while loading.
+    conflict: Option<Conflict>,
+    /// The result's bytes: the working file as read, with the user's choices and edits applied.
+    master: Vec<u8>,
+    /// The result is UTF-8 text the user can type in.
+    editable: bool,
+    ours_name: String,
+    theirs_name: String,
+    current: usize,
+    ours_view: Entity<EditorState>,
+    theirs_view: Entity<EditorState>,
+    result: Entity<EditorState>,
+    rows: LineDecorationCollection,
+    error: Option<String>,
+    _sub: Subscription,
+}
+
+/// Colours the rows of each conflict in the result.
+struct ConflictRows(Vec<(Range<usize>, Region)>);
+
+impl LineDecorationProvider for ConflictRows {
+    fn line_decorations(&self, rows: Range<usize>, cx: &App) -> Vec<LineDecoration> {
+        let theme = cx.theme();
+        let mut out = Vec::new();
+        for (range, region) in &self.0 {
+            let color = match region {
+                Region::Marker => theme.warning.opacity(0.25),
+                Region::Ours => theme.success.opacity(0.12),
+                Region::Base => theme.muted_foreground.opacity(0.12),
+                Region::Theirs => theme.info.opacity(0.12),
+            };
+            for row in range.start.max(rows.start)..range.end.min(rows.end) {
+                out.push(LineDecoration::new(row).with_background(color));
+            }
+        }
+        out
+    }
+}
+
+/// The two sides' names for the person resolving: during a rebase "ours" is the branch being
+/// rebased onto and "theirs" is the user's own commit, the reverse of a merge.
+pub(super) fn side_names(
+    op: Option<InProgress>,
+    branch: Option<&str>,
+    theirs_label: Option<&str>,
+) -> (String, String) {
+    fn label(l: Option<&str>) -> Option<&str> {
+        l.filter(|l| !l.is_empty() && *l != "HEAD")
+    }
+    match op {
+        Some(InProgress::Rebase) => (
+            s::REBASE_OURS.to_string(),
+            match label(theirs_label) {
+                Some(l) => format!("{} {l}", s::REBASE_THEIRS),
+                None => s::REBASE_THEIRS.to_string(),
+            },
+        ),
+        _ => {
+            let ours = match branch {
+                Some(b) => format!("{b} ({})", s::CURRENT_BRANCH),
+                None => s::CURRENT_BRANCH.to_string(),
+            };
+            let theirs = match (op, label(theirs_label)) {
+                (_, Some(l)) if l != "Stashed changes" => l.to_string(),
+                (None, _) => s::STASH_THEIRS.to_string(),
+                _ => s::INCOMING.to_string(),
+            };
+            (ours, theirs)
+        }
+    }
+}
+
+fn language_of(path: &str) -> String {
+    std::path::Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
+}
+
+fn new_view(path: &str, readonly: bool, window: &mut Window, cx: &mut App) -> Entity<EditorState> {
+    let lang = language_of(path);
+    cx.new(|cx| {
+        let mut st = EditorState::new(window, cx).language(lang);
+        st.set_readonly(readonly, cx);
+        st
+    })
+}
+
+impl Workspace {
+    /// The first file in conflict other than `except`.
+    pub(super) fn next_conflicted(&self, except: Option<&str>) -> Option<String> {
+        let st = self.repo.as_ref()?.status.as_ref()?;
+        st.files
+            .iter()
+            .filter(|f| matches!(f.state, FileState::Conflicted { .. }))
+            .map(|f| f.path.clone())
+            .find(|p| Some(p.as_str()) != except)
+    }
+
+    /// Opens the conflict editor on `path` (in place of the graph).
+    pub(super) fn open_conflict(
+        &mut self,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(repo) = self.repo.as_ref().map(|s| s.repo.clone()) else {
+            return;
+        };
+        self.close_diff(cx);
+        let result = new_view(&path, false, window, cx);
+        let rows = result.update(cx, |st, cx| {
+            st.create_line_decorations_collection(Rc::new(ConflictRows(Vec::new())), cx)
+        });
+        let sub = cx.subscribe_in(&result, window, |this, _, ev: &InputEvent, _, cx| {
+            if matches!(ev, InputEvent::Change) {
+                this.on_result_edited(cx);
+            }
+        });
+        self.conflict = Some(ConflictEditor {
+            path: path.clone(),
+            conflict: None,
+            master: Vec::new(),
+            editable: false,
+            ours_name: String::new(),
+            theirs_name: String::new(),
+            current: 0,
+            ours_view: new_view(&path, true, window, cx),
+            theirs_view: new_view(&path, true, window, cx),
+            result,
+            rows,
+            error: None,
+            _sub: sub,
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let p = path.clone();
+            let read = cx.background_spawn(async move { repo.conflict(&p) }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let op = this.repo.as_ref().and_then(|s| s.in_progress);
+                let branch = this
+                    .repo
+                    .as_ref()
+                    .and_then(|s| s.status.as_ref())
+                    .and_then(|st| st.branch.head.clone());
+                let Some(ed) = this.conflict.as_mut().filter(|e| e.path == path) else {
+                    return;
+                };
+                match read {
+                    Ok(c) => {
+                        let bytes = c.worktree.clone().unwrap_or_default();
+                        let doc = Doc::parse(&bytes, c.marker_size);
+                        let first = doc.hunks().next();
+                        let (ours, theirs) = side_names(
+                            op,
+                            branch.as_deref(),
+                            first.map(|h| h.theirs_label.as_str()),
+                        );
+                        ed.ours_name = ours;
+                        ed.theirs_name = theirs;
+                        ed.editable =
+                            c.kind == ConflictKind::Text && conflict::to_display(&bytes).is_some();
+                        ed.master = bytes;
+                        ed.conflict = Some(c);
+                        this.show_master(window, cx);
+                        this.go_to_conflict(0, window, cx);
+                    }
+                    Err(e) => ed.error = Some(e.to_string()),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    pub(super) fn close_conflict(&mut self, cx: &mut Context<Self>) {
+        if self.conflict.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    fn doc(&self) -> Option<Doc> {
+        let ed = self.conflict.as_ref()?;
+        Some(Doc::parse(&ed.master, ed.conflict.as_ref()?.marker_size))
+    }
+
+    /// Puts the result's bytes into the three panes and colours the conflicts.
+    fn show_master(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc() else {
+            return;
+        };
+        let Some(ed) = self.conflict.as_ref() else {
+            return;
+        };
+        let text = |b: Vec<u8>| {
+            conflict::to_display(&b)
+                .unwrap_or_else(|| String::from_utf8_lossy(&b).replace("\r\n", "\n"))
+        };
+        let (ours, theirs, merged) = (
+            text(doc.render_as(View::Ours)),
+            text(doc.render_as(View::Theirs)),
+            text(ed.master.clone()),
+        );
+        ed.ours_view
+            .update(cx, |v, cx| v.set_value(ours, window, cx));
+        ed.theirs_view
+            .update(cx, |v, cx| v.set_value(theirs, window, cx));
+        let editable = ed.editable;
+        ed.result.update(cx, |v, cx| {
+            v.set_value(merged, window, cx);
+            v.set_readonly(!editable, cx);
+        });
+        ed.rows
+            .set_provider(Rc::new(ConflictRows(doc.regions())), cx);
+    }
+
+    /// A hand edit in the result: the bytes follow it, untouched lines kept exactly.
+    fn on_result_edited(&mut self, cx: &mut Context<Self>) {
+        let Some(ed) = self.conflict.as_mut() else {
+            return;
+        };
+        if !ed.editable {
+            return;
+        }
+        let text = ed.result.read(cx).value();
+        ed.master = conflict::apply_edit(&ed.master, &text);
+        if let Some(doc) = self.doc() {
+            let ed = self.conflict.as_mut().expect("open");
+            ed.current = ed.current.min(doc.conflicts().saturating_sub(1));
+            ed.rows
+                .set_provider(Rc::new(ConflictRows(doc.regions())), cx);
+        }
+        cx.notify();
+    }
+
+    /// Scrolls every pane to conflict `ix`.
+    fn go_to_conflict(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc() else {
+            return;
+        };
+        let n = doc.conflicts();
+        let Some(ed) = self.conflict.as_mut() else {
+            return;
+        };
+        if n == 0 {
+            ed.current = 0;
+            cx.notify();
+            return;
+        }
+        ed.current = ix.min(n - 1);
+        let at = |v: View| Position::new(doc.starts(v)[ed.current] as u32, 0);
+        let (o, t, m) = (at(View::Ours), at(View::Theirs), at(View::Merged));
+        ed.ours_view
+            .update(cx, |v, cx| v.set_cursor_position(o, window, cx));
+        ed.theirs_view
+            .update(cx, |v, cx| v.set_cursor_position(t, window, cx));
+        ed.result
+            .update(cx, |v, cx| v.set_cursor_position(m, window, cx));
+        cx.notify();
+    }
+
+    fn step_conflict(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let n = self.doc().map_or(0, |d| d.conflicts());
+        let Some(ed) = self.conflict.as_ref() else {
+            return;
+        };
+        if n == 0 {
+            return;
+        }
+        let ix = (ed.current as isize + delta).rem_euclid(n as isize) as usize;
+        self.go_to_conflict(ix, window, cx);
+    }
+
+    /// Resolves the current conflict, then shows the next one.
+    fn take(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(mut doc) = self.doc() else {
+            return;
+        };
+        let Some(ed) = self.conflict.as_mut() else {
+            return;
+        };
+        let ix = ed.current;
+        doc.resolve(ix, choice);
+        ed.master = doc.render();
+        self.show_master(window, cx);
+        self.go_to_conflict(ix, window, cx);
+    }
+
+    /// Runs a resolving write for the open file, remembers it as resolved here (so it can be put
+    /// back in conflict before Continue), then opens the next file in conflict, if any.
+    fn resolve_with(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo, &str) -> Result<(), GitError> + Send + 'static,
+    ) {
+        let Some(path) = self.conflict.as_ref().map(|e| e.path.clone()) else {
+            return;
+        };
+        self.resolve_path(path, window, cx, f);
+    }
+
+    pub(super) fn resolve_path(
+        &mut self,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo, &str) -> Result<(), GitError> + Send + 'static,
+    ) {
+        let p = path.clone();
+        self.run_write(
+            window,
+            cx,
+            move |r| f(r, &p).map_err(|e| error_text(&e)),
+            move |this, window, cx| {
+                if let Some(state) = this.repo.as_mut()
+                    && !state.resolved.contains(&path)
+                {
+                    state.resolved.push(path.clone());
+                }
+                let was_open = this.conflict.as_ref().is_some_and(|e| e.path == path);
+                if was_open {
+                    match this.next_conflicted(Some(&path)) {
+                        Some(next) => this.open_conflict(next, window, cx),
+                        None => this.close_conflict(cx),
+                    }
+                }
+            },
+        );
+    }
+
+    fn save_result(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc() else {
+            return;
+        };
+        let bytes = doc.render();
+        if doc.conflicts() == 0 {
+            self.resolve_with(window, cx, move |r, p| r.save_resolution(p, &bytes, true));
+            return;
+        }
+        self.confirm_as(
+            window,
+            cx,
+            gpui_kit::component::button::ButtonVariant::Primary,
+            (s::MARKERS_LEFT_TITLE, s::SAVE_ANYWAY),
+            s::MARKERS_LEFT_DESC.to_string(),
+            move |this, window, cx| {
+                let Some(path) = this.conflict.as_ref().map(|e| e.path.clone()) else {
+                    return;
+                };
+                let bytes = bytes.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| {
+                        r.save_resolution(&path, &bytes, false)
+                            .map_err(|e| error_text(&e))
+                    },
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    /// Puts a file resolved here back in conflict, after a confirm.
+    pub(super) fn reopen_conflict(
+        &mut self,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let desc = format!("{path}\n\n{}", s::REOPEN_DESC);
+        self.confirm(
+            window,
+            cx,
+            s::REOPEN_TITLE,
+            desc,
+            s::REOPEN_OK,
+            move |this, window, cx| {
+                let p = path.clone();
+                let q = path.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.reopen_conflict(&p).map_err(|e| error_text(&e)),
+                    move |this, window, cx| {
+                        if let Some(state) = this.repo.as_mut() {
+                            state.resolved.retain(|x| *x != q);
+                        }
+                        this.open_conflict(q.clone(), window, cx);
+                    },
+                );
+            },
+        );
+    }
+
+    pub(super) fn run_merge_tool(
+        &mut self,
+        path: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(tool) = self.repo.as_ref().and_then(|s| s.merge_tool.clone()) else {
+            return;
+        };
+        self.resolve_path(path, window, cx, move |r, p| r.run_merge_tool(p, &tool));
+    }
+
+    /// The editor in place of the graph.
+    pub(super) fn render_conflict(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let busy = self.busy || self.progress.is_some();
+        let tool = self.repo.as_ref().and_then(|s| s.merge_tool.clone());
+        let doc = self.doc();
+        let Some(ed) = self.conflict.as_ref() else {
+            return div().into_any_element();
+        };
+        let path = ed.path.clone();
+        let header = div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                clip("conflict-path", path.clone())
+                    .flex_1()
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .when_some(tool, |d, _| {
+                let p = path.clone();
+                d.child(
+                    Button::new("merge-tool")
+                        .small()
+                        .label(s::OPEN_MERGE_TOOL)
+                        .tooltip(s::MERGE_TOOL_TIP)
+                        .disabled(busy)
+                        .on_click(
+                            cx.listener(move |t, _, w, cx| t.run_merge_tool(p.clone(), w, cx)),
+                        ),
+                )
+            })
+            .child(
+                Button::new("conflict-close")
+                    .small()
+                    .label(s::CLOSE)
+                    .on_click(cx.listener(|t, _, _, cx| t.close_conflict(cx))),
+            );
+        let body = match (&ed.error, &ed.conflict) {
+            (Some(e), _) => div()
+                .p_3()
+                .text_color(theme.danger)
+                .child(e.clone())
+                .into_any_element(),
+            (None, None) => div()
+                .p_3()
+                .text_color(theme.muted_foreground)
+                .child(s::LOADING)
+                .into_any_element(),
+            (None, Some(c)) if c.kind == ConflictKind::Text => {
+                self.render_text_conflict(doc.unwrap_or_default(), busy, cx)
+            }
+            (None, Some(c)) => self.render_special(c, busy, cx),
+        };
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(div().flex_1().min_h_0().flex().flex_col().child(body))
+            .into_any_element()
+    }
+
+    fn render_text_conflict(&self, doc: Doc, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let ed = self.conflict.as_ref().expect("open");
+        let n = doc.conflicts();
+        let left = match n {
+            0 => s::NO_CONFLICTS_LEFT.to_string(),
+            1 => s::CONFLICTS_LEFT_ONE.to_string(),
+            n => format!("{n} {}", s::CONFLICTS_LEFT_MANY),
+        };
+        let has_base = doc.hunks().any(|h| h.base.is_some());
+        let pane = |id: &'static str, title: String, view: &Entity<EditorState>| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(
+                    clip(id, title)
+                        .px_2()
+                        .py_1()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground),
+                )
+                .child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .child(Editor::new(view).h_full().readonly(true)),
+                )
+        };
+        let sides = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .gap_1()
+            .px_2()
+            .child(pane(
+                "ours-title",
+                format!("{}: {}", s::OURS, ed.ours_name),
+                &ed.ours_view,
+            ))
+            .child(pane(
+                "theirs-title",
+                format!("{}: {}", s::THEIRS, ed.theirs_name),
+                &ed.theirs_view,
+            ));
+        let btn = |id: &'static str, label: &'static str, c: Choice| {
+            Button::new(id)
+                .xsmall()
+                .label(label)
+                .disabled(busy || n == 0)
+                .on_click(cx.listener(move |t, _, w, cx| t.take(c, w, cx)))
+        };
+        let path = ed.path.clone();
+        let (p1, p2) = (path.clone(), path.clone());
+        let bar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_t_1()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex_none()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if n == 0 { theme.success } else { theme.warning })
+                    .child(left),
+            )
+            .when(n > 0, |d| {
+                d.child(div().flex_none().text_xs().child(format!(
+                    "{} {} {} {n}",
+                    s::CONFLICT_WORD,
+                    ed.current + 1,
+                    s::CONFLICT_N_OF
+                )))
+            })
+            .child(
+                Button::new("conflict-prev")
+                    .xsmall()
+                    .label(s::PREV_CONFLICT)
+                    .disabled(n < 2)
+                    .on_click(cx.listener(|t, _, w, cx| t.step_conflict(-1, w, cx))),
+            )
+            .child(
+                Button::new("conflict-next")
+                    .xsmall()
+                    .label(s::NEXT_CONFLICT)
+                    .disabled(n < 2)
+                    .on_click(cx.listener(|t, _, w, cx| t.step_conflict(1, w, cx))),
+            )
+            .child(btn("take-ours", s::TAKE_OURS, Choice::Ours))
+            .child(btn("take-theirs", s::TAKE_THEIRS, Choice::Theirs))
+            .child(btn(
+                "take-both-ours",
+                s::TAKE_BOTH_OURS_FIRST,
+                Choice::OursThenTheirs,
+            ))
+            .child(btn(
+                "take-both-theirs",
+                s::TAKE_BOTH_THEIRS_FIRST,
+                Choice::TheirsThenOurs,
+            ));
+        let result_title = if ed.editable {
+            s::RESULT_EDITABLE
+        } else {
+            s::RESULT_READONLY
+        };
+        let footer = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .border_t_1()
+            .border_color(theme.border)
+            .child(
+                Button::new("save-resolved")
+                    .small()
+                    .primary()
+                    .label(s::SAVE_RESOLVED)
+                    .disabled(busy)
+                    .on_click(cx.listener(|t, _, w, cx| t.save_result(w, cx))),
+            )
+            .child(
+                Button::new("take-ours-file")
+                    .small()
+                    .label(s::TAKE_OURS_FILE)
+                    .tooltip(s::TAKE_FILE_TIP)
+                    .disabled(busy)
+                    .on_click(cx.listener(move |t, _, w, cx| {
+                        t.resolve_path(p1.clone(), w, cx, |r, p| r.take_side(p, Side::Ours))
+                    })),
+            )
+            .child(
+                Button::new("take-theirs-file")
+                    .small()
+                    .label(s::TAKE_THEIRS_FILE)
+                    .tooltip(s::TAKE_FILE_TIP)
+                    .disabled(busy)
+                    .on_click(cx.listener(move |t, _, w, cx| {
+                        t.resolve_path(p2.clone(), w, cx, |r, p| r.take_side(p, Side::Theirs))
+                    })),
+            );
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(sides)
+            .child(bar)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_3()
+                    .pt_1()
+                    .child(
+                        clip("result-title", result_title)
+                            .flex_1()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground),
+                    )
+                    .when(has_base, |d| {
+                        d.child(
+                            clip("base-note", s::BASE_SHOWN)
+                                .flex_shrink(1.)
+                                .text_xs()
+                                .text_color(theme.muted_foreground),
+                        )
+                    }),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .px_2()
+                    .child(Editor::new(&ed.result).h_full().readonly(!ed.editable)),
+            )
+            .child(footer)
+            .into_any_element()
+    }
+
+    /// The card for a conflict that is not about lines of text.
+    fn render_special(&self, c: &Conflict, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let ed = self.conflict.as_ref().expect("open");
+        let path = ed.path.clone();
+        let short = |e: &Option<conflict::StageEntry>| {
+            e.as_ref()
+                .map(|e| e.oid[..e.oid.len().min(10)].to_string())
+                .unwrap_or_default()
+        };
+        let what = match c.kind {
+            ConflictKind::DeletedByUs => s::DELETED_BY_US,
+            ConflictKind::DeletedByThem => s::DELETED_BY_THEM,
+            ConflictKind::AddedByUs => s::ADDED_BY_US,
+            ConflictKind::AddedByThem => s::ADDED_BY_THEM,
+            ConflictKind::BothDeleted => s::BOTH_DELETED,
+            ConflictKind::Binary => s::BINARY_CONFLICT,
+            ConflictKind::Submodule => s::SUBMODULE_CONFLICT,
+            ConflictKind::Text => "",
+        };
+        let mut buttons: Vec<AnyElement> = Vec::new();
+        let mut add = |id: &'static str, label: String, primary: bool, act: ResolveFn| {
+            let p = path.clone();
+            buttons.push(
+                Button::new(id)
+                    .small()
+                    .label(label)
+                    .when(primary, |b| b.primary())
+                    .disabled(busy)
+                    .on_click(cx.listener(move |t, _, w, cx| {
+                        let act = act.clone();
+                        t.resolve_path(p.clone(), w, cx, move |r, p| act(r, p))
+                    }))
+                    .into_any_element(),
+            );
+        };
+        let keep = |r: &Repo, p: &str| r.keep_file(p);
+        let delete = |r: &Repo, p: &str| r.delete_file(p);
+        let ours = |r: &Repo, p: &str| r.take_side(p, Side::Ours);
+        let theirs = |r: &Repo, p: &str| r.take_side(p, Side::Theirs);
+        let u = &c.unmerged;
+        match c.kind {
+            ConflictKind::DeletedByUs
+            | ConflictKind::DeletedByThem
+            | ConflictKind::AddedByUs
+            | ConflictKind::AddedByThem => {
+                add("keep-file", s::KEEP_FILE.into(), true, Arc::new(keep));
+                add(
+                    "delete-file",
+                    s::DELETE_FILE.into(),
+                    false,
+                    Arc::new(delete),
+                );
+            }
+            ConflictKind::BothDeleted => {
+                add(
+                    "delete-file",
+                    s::CONFIRM_DELETED.into(),
+                    true,
+                    Arc::new(delete),
+                );
+            }
+            ConflictKind::Binary | ConflictKind::Text => {
+                add(
+                    "take-ours-file",
+                    format!("{} ({})", s::TAKE_OURS_FILE, ed.ours_name),
+                    false,
+                    Arc::new(ours),
+                );
+                add(
+                    "take-theirs-file",
+                    format!("{} ({})", s::TAKE_THEIRS_FILE, ed.theirs_name),
+                    false,
+                    Arc::new(theirs),
+                );
+            }
+            ConflictKind::Submodule => {
+                for (id, label, side) in [
+                    ("sub-ours", s::TAKE_OURS_COMMIT, &u.ours),
+                    ("sub-theirs", s::TAKE_THEIRS_COMMIT, &u.theirs),
+                ] {
+                    if let Some(e) = side {
+                        let oid = e.oid.clone();
+                        add(
+                            id,
+                            format!("{label} {}", short(side)),
+                            false,
+                            Arc::new(move |r: &Repo, p: &str| r.take_submodule(p, &oid)),
+                        );
+                    }
+                }
+                if u.ours.is_none() || u.theirs.is_none() {
+                    add(
+                        "delete-file",
+                        s::DELETE_FILE.into(),
+                        false,
+                        Arc::new(delete),
+                    );
+                }
+            }
+        }
+        let names = div()
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .child(clip(
+                "special-ours",
+                format!("{}: {} {}", s::OURS, ed.ours_name, short(&u.ours)),
+            ))
+            .child(clip(
+                "special-theirs",
+                format!("{}: {} {}", s::THEIRS, ed.theirs_name, short(&u.theirs)),
+            ));
+        div()
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(div().child(format!("{path} {what}")))
+            .child(names)
+            .when(c.kind == ConflictKind::Submodule, |d| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(s::SUBMODULE_NOTE),
+                )
+            })
+            .child(div().flex().flex_wrap().gap_2().children(buttons))
+            .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{InProgress, s, side_names};
+
+    #[test]
+    fn names_the_sides_for_each_operation() {
+        let (o, t) = side_names(Some(InProgress::Merge), Some("main"), Some("feature"));
+        assert_eq!(
+            (o.as_str(), t.as_str()),
+            ("main (current branch)", "feature")
+        );
+        let (o, t) = side_names(Some(InProgress::Rebase), None, Some("abc1234 (add x)"));
+        assert_eq!(o, s::REBASE_OURS);
+        assert_eq!(t, "your commit abc1234 (add x)");
+        let (_, t) = side_names(None, Some("main"), Some("Stashed changes"));
+        assert_eq!(t, s::STASH_THEIRS);
+        let (o, t) = side_names(Some(InProgress::CherryPick), None, None);
+        assert_eq!((o.as_str(), t.as_str()), (s::CURRENT_BRANCH, s::INCOMING));
+    }
+}

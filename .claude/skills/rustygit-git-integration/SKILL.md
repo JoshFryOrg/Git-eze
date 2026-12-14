@@ -36,6 +36,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Typed reads | `git::repo::Repo` (`status`, `refs`, `log_page`, `commit_files`, `patch`, `git_path`, `github_repo`) |
 | Typed writes, all `Mode::User` | `git::ops` (`stage`, `unstage`, `discard`, `apply`, `commit_streamed`, `add_to_gitignore`); `git::branch_ops` (checkout, branches, tags, upstream, `fetch_all`, `pull` with `PullMode`, `push_branch_with`, `clone`); `git::rebase` (`interactive_rebase`); `git::history` (`reset` with `ResetMode`, `revert`, `cherry_pick`, `reword_head`, `drop_commit`, `merge`, `rebase_onto`, `continue_op` / `skip_op` / `abort_op`, `create_patch`, `apply_patch_file`); `git::stash` (`stash_push`, `stash_apply`, `stash_pop`, `stash_drop`); `git::reflog::run_undo` |
 | Interactive rebase | `git::rebase`: `build` / `render` / `parse_todo` (pure), `Repo::rebase_range` (refuses merges, a base off the branch, nothing to do), `Repo::interactive_rebase` with `GIT_SEQUENCE_EDITOR` = our binary's `--sequence-editor` helper (`helper_main`, called first in `main`); `rebase::shortcuts` for reword / move / squash |
+| Conflicts | `git::conflict`: `parse_unmerged` (`ls-files -u -z`), `classify`, `Doc::parse` / `render` / `resolve` (bytes, round trip exact), `apply_edit` (hand edits keep untouched lines' bytes), `Repo::{conflict, save_resolution, take_side, keep_file, delete_file, take_submodule, reopen_conflict, merge_tool, run_merge_tool}` |
 | In-progress operation | `Repo::in_progress` (`history::in_progress_from`, pure) over `git rev-parse --git-path` markers |
 | Undo / redo plan, pure | `git::reflog::{parse, plan}` (`Plan`, `Action::{Soft, Keep, Restore, Checkout}`, `NoUndo`); push guard `Repo::undo_unpushes` |
 | Stashes in the graph | `Repo::graph_page` walks the stash commits as extra tips; `log::hide_stash_internals` drops their index/untracked commits and cuts each stash to its base; `RepoState::listed` is the next `--skip` |
@@ -101,6 +102,19 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
   `cargo test --bin rustygit` on a clean tree fails those tests with a message saying so.
 - **Onto another branch** lists `branch...HEAD --cherry-pick --right-only`, the same commits git's own todo would,
   so commits the branch already has are not picked twice.
+
+- **Conflict files are bytes, not strings.** Parse markers on the raw file so CRLF, mixed endings and other
+  encodings survive; only the resolved hunks change. The editor shows `\r\n` as `\n`, so a hand edit is mapped
+  back with `conflict::apply_edit`, never by writing the editor's text. A file that is not UTF-8 is resolved by
+  the buttons only.
+- **Markers are exactly `conflict-marker-size` long** (default 7, `check-attr`); git lengthens them when the file
+  already contains marker-like lines, and a longer or shorter run is text.
+- **During a rebase, ours is the branch being rebased onto** and theirs is the user's commit: name the panes for
+  the operation (`ui::workspace::conflicts::side_names`), never "ours = mine".
+- **`git checkout -m -- <path>`** puts a resolved path back in conflict from the resolve-undo record; its markers
+  are labelled `ours` / `theirs`, not the branch names.
+- **`git mergetool` waits for the tool**: only offered when `merge.tool` is set, run with `--no-prompt` in
+  `Mode::User`; a terminal-only tool has no terminal here and fails or exits at once.
 
 ## Adding a git operation (workflow)
 

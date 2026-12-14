@@ -14,6 +14,7 @@ use gpui_kit::component::diff::{Diff, DiffEvent, DiffFile, DiffMode, DiffState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 
 mod branches;
+mod conflicts;
 mod history;
 mod staging;
 
@@ -161,6 +162,8 @@ pub struct Workspace {
     /// Commits marked with Ctrl+click or Shift+click in the graph (for cherry-pick and squash of
     /// several).
     marked: Vec<String>,
+    /// The conflict editor, shown in place of the graph while open.
+    conflict: Option<conflicts::ConflictEditor>,
 }
 
 impl Workspace {
@@ -212,6 +215,7 @@ impl Workspace {
             hook_failure: None,
             rebase: None,
             marked: Vec::new(),
+            conflict: None,
         };
         if let Some(path) = initial {
             this.open(path, cx);
@@ -490,6 +494,7 @@ impl Workspace {
     /// Changes the selected row: closes any open diff and loads the commit's files.
     fn select(&mut self, selection: Selection, cx: &mut Context<Self>) {
         self.close_diff(cx);
+        self.close_conflict(cx);
         let Some(state) = self.repo.as_mut() else {
             return;
         };
@@ -927,6 +932,8 @@ impl Workspace {
                     .child(self.render_sidebar(cx))
                     .child(if self.rebase.is_some() {
                         self.render_rebase(cx)
+                    } else if self.conflict.is_some() {
+                        self.render_conflict(cx)
                     } else if self.diff_open.is_some() {
                         self.render_diff(cx).into_any_element()
                     } else {
@@ -1400,7 +1407,14 @@ impl Workspace {
                     }
                     cx.notify();
                 }))
-                .on_click(cx.listener(move |this, _, _, cx| this.open_diff(source.clone(), cx)))
+                .on_click(
+                    cx.listener(move |this, _, window, cx| match (&source, kind) {
+                        (PatchSource::Unstaged { path }, ListKind::Conflicted) => {
+                            this.open_conflict(path.clone(), window, cx)
+                        }
+                        _ => this.open_diff(source.clone(), cx),
+                    }),
+                )
                 .context_menu(menu)
                 .into_any_element()
         };

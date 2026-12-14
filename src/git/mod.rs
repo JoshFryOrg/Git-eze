@@ -1,6 +1,7 @@
 //! Everything Git, done by running the user's own `git` binary and parsing its machine formats.
 
 pub mod branch_ops;
+pub mod conflict;
 pub mod diff;
 pub mod history;
 pub mod hooks;

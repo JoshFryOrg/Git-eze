@@ -33,7 +33,11 @@ and retry"). Interactive rebase lives in `ui::workspace::rebase`: `RebaseEditor`
 replaces the graph while open (`render_rebase`), with rows newest first, an action dropdown, drag (`on_drag` /
 `on_drop` with `DraggedRow`), keys in the `"Rebase"` key context (Up/Down, Alt+Up/Down, P R E S F D,
 Ctrl+Enter, Escape) and a message box for a reword or a squash group; the commit menu's rebase items come from
-`commit_rebase_items`. Ctrl/Shift+click marks graph rows (`Workspace::marked`, `mark`) for cherry-pick and
+`commit_rebase_items`. Conflicts live in `ui::workspace::conflicts`: `ConflictEditor` (on `Workspace`, per window) replaces the graph
+(`render_conflict`) with ours and theirs `EditorState` panes, the editable result with conflict rows coloured
+by a `LineDecorationProvider`, the hunk bar and the save footer; other kinds get a card (`render_special`).
+Resolving goes through `resolve_path`, which records the path on `RepoState::resolved` and opens the next
+conflicted file. Ctrl/Shift+click marks graph rows (`Workspace::marked`, `mark`) for cherry-pick and
 squash of several. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 

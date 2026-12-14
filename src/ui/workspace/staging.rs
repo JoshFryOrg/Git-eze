@@ -648,6 +648,20 @@ impl Workspace {
         key: usize,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        if kind == ListKind::Conflicted {
+            return Some(
+                Button::new(("row-action", key))
+                    .label(s::RESOLVE)
+                    .xsmall()
+                    .primary()
+                    .disabled(self.busy)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        cx.stop_propagation();
+                        this.open_conflict(path.clone(), window, cx);
+                    }))
+                    .into_any_element(),
+            );
+        }
         let (label, stage) = match kind {
             ListKind::Unstaged | ListKind::Conflicted => (s::STAGE, true),
             ListKind::Staged => (s::UNSTAGE, false),
@@ -684,6 +698,7 @@ impl Workspace {
             .status
             .as_ref()
             .and_then(|st| st.files.iter().find(|f| f.path == path).cloned());
+        let has_tool = state.merge_tool.is_some();
         move |menu, _, _| {
             let mut menu = menu;
             let item = |label: &'static str, f: Then| {
@@ -697,7 +712,40 @@ impl Workspace {
                 && kind != ListKind::Commit
             {
                 let p = entry.path.clone();
-                if kind == ListKind::Staged {
+                if kind == ListKind::Conflicted {
+                    let (a, b, c, d) = (p.clone(), p.clone(), p.clone(), p.clone());
+                    menu = menu
+                        .item(item(
+                            s::RESOLVE,
+                            Rc::new(move |this, w, cx| this.open_conflict(a.clone(), w, cx)),
+                        ))
+                        .item(item(
+                            s::TAKE_OURS_FILE,
+                            Rc::new(move |this, w, cx| {
+                                this.resolve_path(b.clone(), w, cx, |r, p| {
+                                    r.take_side(p, crate::git::conflict::Side::Ours)
+                                })
+                            }),
+                        ))
+                        .item(item(
+                            s::TAKE_THEIRS_FILE,
+                            Rc::new(move |this, w, cx| {
+                                this.resolve_path(c.clone(), w, cx, |r, p| {
+                                    r.take_side(p, crate::git::conflict::Side::Theirs)
+                                })
+                            }),
+                        ));
+                    if has_tool {
+                        menu = menu.item(item(
+                            s::OPEN_MERGE_TOOL,
+                            Rc::new(move |this, w, cx| this.run_merge_tool(d.clone(), w, cx)),
+                        ));
+                    }
+                    menu = menu.item(item(
+                        s::MARK_RESOLVED,
+                        Rc::new(move |this, w, cx| this.stage_paths(vec![p.clone()], w, cx)),
+                    ));
+                } else if kind == ListKind::Staged {
                     menu = menu.item(item(
                         s::UNSTAGE,
                         Rc::new(move |this, w, cx| this.unstage_paths(vec![p.clone()], w, cx)),
@@ -913,6 +961,7 @@ impl Workspace {
             .iter()
             .all(|f| matches!(f.state, FileState::Ignored));
         let (nc, ns, nu) = (conflicted.len(), staged.len(), unstaged.len());
+        let resolved = self.resolved_rows(cx);
         let conflicted = self.file_rows("conflicted", ListKind::Conflicted, conflicted, cx);
         let staged = self.file_rows("staged", ListKind::Staged, staged, cx);
         let unstaged = self.file_rows("unstaged", ListKind::Unstaged, unstaged, cx);
@@ -932,6 +981,14 @@ impl Workspace {
             .when(nc > 0, |p| {
                 p.child(heading(format!("{} ({nc})", s::CONFLICTED)))
                     .children(conflicted)
+            })
+            .when(!resolved.is_empty(), |p| {
+                p.child(heading(format!(
+                    "{} ({})",
+                    s::RESOLVED_HERE,
+                    resolved.len()
+                )))
+                .children(resolved)
             })
             .child(
                 div()
@@ -970,6 +1027,43 @@ impl Workspace {
             .child(lists)
             .child(self.render_commit_box(cx))
             .into_any_element()
+    }
+
+    /// Files resolved here while conflicts are open, each with "Put back in conflict…".
+    fn resolved_rows(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        state
+            .resolved
+            .iter()
+            .enumerate()
+            .map(|(i, path)| {
+                let p = path.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_1()
+                    .child(
+                        div()
+                            .w(px(14.))
+                            .flex_none()
+                            .text_color(theme.success)
+                            .child("✓"),
+                    )
+                    .child(clip(SharedString::from(format!("resolved-{i}")), path.clone()).flex_1())
+                    .child(
+                        Button::new(("reopen", i))
+                            .xsmall()
+                            .label(s::REOPEN_CONFLICT)
+                            .disabled(self.busy)
+                            .on_click(cx.listener(move |this, _, w, cx| {
+                                this.reopen_conflict(p.clone(), w, cx)
+                            })),
+                    )
+                    .into_any_element()
+            })
+            .collect()
     }
 
     fn render_commit_box(&self, cx: &mut Context<Self>) -> impl IntoElement {

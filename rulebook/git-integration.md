@@ -39,6 +39,7 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   refuses a range with merges (no `--rebase-merges`), asks before rewriting pushed commits, and stashes
   uncommitted work (`--autostash`) after saying so. Reason: `GIT_EDITOR` is called per reword with nothing that
   identifies the commit (plan review, 2026-12-14), and `sh` splits an unquoted Windows path with spaces.
+- **Conflicts are resolved on the file's bytes** (phase 9): markers are parsed from the raw file (`git::conflict::Doc`), only the hunks the user resolves change, and a hand edit keeps every untouched line's bytes (`conflict::apply_edit`), so line endings and encodings survive. Resolutions are recorded only through git (`add`, `rm`, `checkout --ours|--theirs`, `update-index --cacheinfo` for a submodule) and undone with `checkout -m`, confirmed. Reason: rewriting a whole file would change line endings the user never touched and show as noise in the merge commit.
 - **Undo never takes back a push** (maintainer's direction, phase 7): Undo is driven by HEAD's reflog
   (`git::reflog::plan`) and refuses when HEAD is on a remote and the undo would take it off the branch. Undo and
   redo run with `GIT_REFLOG_ACTION=rustygit undo|redo` so the next undo steps over them; they never discard work

@@ -48,11 +48,11 @@ that makes one wrong updates it in the same commit.
 | Path | What |
 | --- | --- |
 | `src/main.rs` | Starts GPUI, applies the theme, opens the window. |
-| `src/git/` | `runner.rs` (spawning, `Mode`, `CommandLog`), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`, `patch.rs`), `repo.rs` (typed reads, `testutil`), `ops.rs` and `branch_ops.rs` (typed writes), `history.rs` (reset, revert, cherry-pick, drop, patches, in-progress operations), `reflog.rs` (undo/redo), `stash.rs`, `hooks.rs`, `rebase.rs` (interactive rebase; the binary is its own sequence editor, `--sequence-editor`). |
+| `src/git/` | `runner.rs` (spawning, `Mode`, `CommandLog`), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`, `patch.rs`), `repo.rs` (typed reads, `testutil`), `ops.rs` and `branch_ops.rs` (typed writes), `history.rs` (reset, revert, cherry-pick, drop, patches, in-progress operations), `reflog.rs` (undo/redo), `stash.rs`, `hooks.rs`, `rebase.rs` (interactive rebase; the binary is its own sequence editor, `--sequence-editor`), `conflict.rs` (unmerged stages, conflict markers as bytes, resolutions). |
 | `src/graph/` | Pure lane layout, paged. |
 | `src/avatar/` | Author pictures: GitHub noreply, then `gh api` commit author, then Gravatar; disk cache. |
 | `src/app/` | Settings (TOML in the OS config dir), per-repo state, file tree layout, time formatting. |
-| `src/ui/` | Views (`workspace.rs`, `workspace/{staging,branches,history}.rs`, `graph_view.rs`, `autoscroll.rs`). All user-visible words in `ui/strings.rs`. |
+| `src/ui/` | Views (`workspace.rs`, `workspace/{staging,branches,history,rebase,conflicts}.rs`, `graph_view.rs`, `autoscroll.rs`). All user-visible words in `ui/strings.rs`. |
 
 ## Non-negotiables
 

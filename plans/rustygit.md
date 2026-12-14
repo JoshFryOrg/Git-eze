@@ -2,7 +2,7 @@
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`. Next: phase 9 (conflicts). The phase list was widened on 2026-12-14 to cover the features of
+`phase/8-rebase`; phase 9 on `phase/9-conflicts`. Next: phase 10 (GitHub via `gh`). The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -167,7 +167,8 @@ cover changing the clicked commit itself.
 | 6. Branches, tags, remotes | done | branch `phase/6-branches` |
 | 7. History operations, 7b. Hooks made visible | built; running-app check owed (see below) | branch `phase/7-history` |
 | 8. Interactive rebase (+ phase 7's deferrals) | built; running-app check owed (see "Owed visual checks") | branch `phase/8-rebase` |
-| 9-14 | not started | |
+| 9. Conflicts | built; running-app check owed (see "Owed visual checks") | branch `phase/9-conflicts` |
+| 10-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -393,8 +394,66 @@ Phase 8, what landed and what diverged:
     Move up / down; Ctrl+click and Shift+click marking, then cherry-pick and squash of the marked rows; undo of a
     whole interactive rebase from the toolbar.
   - A release build (Windows GUI subsystem) as the sequence editor: only debug builds were run by git here.
+  - phase 9: on a throwaway repo, a merge, a rebase, a cherry-pick and a stash pop each stopped on conflicts:
+    the "N files need you" banner and Resolve; the conflicted list first with Resolve on hover and its menu; the
+    editor at a narrow and a wide window in both themes (names on the panes clip, buttons wrap, conflict rows
+    coloured); Next / Previous moving all three panes; each Take button and a hand edit, then Save, checked with
+    `git diff` / `git ls-files -u`; Save with markers left (the question); a CRLF file and a file with a diff3
+    base; the cards for deleted-by-us / -them, binary, rename/rename and a submodule; "Put back in conflict…";
+    Continue after the last file; "Open in merge tool" with a GUI tool configured.
 
-Handover for phase 9 (conflicts): a rebase or cherry-pick stopped on conflicts shows the paused-operation banner
+Phase 9, what landed and what diverged:
+- `src/git/conflict.rs`: `parse_unmerged` (`git ls-files -u -z`, stages 1/2/3 per path), `classify` into
+  `ConflictKind::{Text, Binary, DeletedByUs, DeletedByThem, AddedByUs, AddedByThem, BothDeleted, Submodule}`
+  (binary = a NUL in the first 8000 bytes of either side, or a symlink), `parse_marker_size` (`check-attr -z
+  conflict-marker-size`), and the marker parser `Doc::parse` working on bytes: plain text and `Hunk`s (ours,
+  optional diff3 / zdiff3 base, theirs, labels, the raw bytes, the marker lines' ending). `render` gives the
+  input back byte for byte; `resolve(ix, Choice)` swaps one hunk for ours, theirs or both (either order, a line
+  break added in the file's ending when a side lacks one). A marker of another length, a marker inside a side, and
+  an unclosed conflict are text. Hand edits go through `apply_edit`, which keeps the bytes of every line before and
+  after the edited block (mixed endings survive) and writes edited lines with the file's usual ending; a file that
+  is not UTF-8 is resolved by the buttons only. Writes: `save_resolution` (write the file, `git add` when no
+  markers are left), `take_side` (`checkout --ours|--theirs` + add), `keep_file`, `delete_file` (`rm`),
+  `take_submodule` (`update-index --cacheinfo 160000,<commit>,<path>`), `reopen_conflict` (`checkout -m`),
+  `merge_tool` / `run_merge_tool` (`mergetool --tool=<merge.tool> --no-prompt -- <path>`).
+- UI in `src/ui/workspace/conflicts.rs`: `ConflictEditor` (per window, on `Workspace`) replaces the graph. Ours
+  and theirs side by side, each named (`side_names`: in a merge, cherry-pick or revert ours is the current branch
+  and theirs the marker's label; in a rebase ours is "the branch you are rebasing onto" and theirs "your commit
+  <label>"; after a stash pop theirs is "stashed changes"), the result below (gpui-kit `EditorState`, editable,
+  conflict rows coloured by a `LineDecorationProvider`), a bar with "N conflicts left", Conflict i of n,
+  Previous / Next (all three panes move), Take ours / Take theirs / Take both (ours first, theirs first), and a
+  footer with "Save and mark resolved" (asks first if markers remain, then saves without marking), "Use our whole
+  file", "Use their whole file". Other kinds get a card in plain words with their choices (keep / delete, pick a
+  side, confirm deleted, pick a submodule commit). "Open in merge tool" appears only when `merge.tool` is set.
+  After a resolution the next conflicted file opens by itself.
+- The staging panel lists conflicted files first with a Resolve button on hover and a menu (Resolve, use either
+  whole file, merge tool, Mark resolved); files resolved in the app are listed under "Resolved" with "Put back in
+  conflict…" (confirmed) until the operation ends (`RepoState::resolved`). The paused-operation banner says "N
+  files need you" with Resolve; when everything is resolved it says so and Continue is the next step. A stash pop
+  with conflicts (no paused operation) gets its own banner with Resolve.
+- **Diverged**: whole-file "take ours / theirs" uses git (`checkout --ours`), so it takes that side's whole file,
+  dropping the other side's non-conflicting changes to it; the per-hunk buttons keep them. There is no in-editor
+  "all hunks ours" button: the hunk buttons and the whole-file buttons cover it. `git checkout -m` labels the
+  restored markers "ours" / "theirs" rather than the branch names; the panes keep the names worked out when the
+  file was first opened.
+- Tests: 111 (17 new): ls-files parser and classification, marker size, hunk parsing and exact round trip,
+  ours / theirs / both in both orders with exact bytes, diff3 and zdiff3 bases, text that only looks like markers
+  (longer markers, nested, unclosed, a custom marker size), CRLF kept and joined, hand edits on a mixed-ending
+  file; in temp repos: a CRLF merge resolved by hunk and continued, a rebase resolved and continued, take a side
+  then `checkout -m` brings the markers back, modify/delete in both directions (keep and delete), binary, a
+  rename/rename, a submodule conflict, merge tool configured or not; side naming per operation.
+- **Not verified in the running app** (2026-12-14): the Windows session is still disconnected (`query user`:
+  Disc) and the first screenshot was black (`p9/s9_00.png` in the session scratchpad), so the phase 7 and 8 checks
+  stay owed and phase 9's are added below. The release build was launched once with scratch
+  `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
+
+Handover for phase 10 (GitHub via `gh`): conflicts need nothing from phase 10. New per-repo state goes on
+`RepoState` (as `resolved` and `merge_tool` did). `history::read_state` is where cheap per-refresh reads live; a
+`gh` read belongs in its own background task so a slow `gh` never delays the status refresh. The centre pane
+switches between the rebase editor, the conflict editor, a diff and the graph in `render_repo`; a pull-request
+view would be one more branch there.
+
+Handover for phase 9 (conflicts, kept for reference): a rebase or cherry-pick stopped on conflicts shows the paused-operation banner
 (`render_history_banners`) with the count of conflicted files and Continue disabled until none are left; phase 9
 adds the conflicted-file list and ours / theirs from it. `Repo::continue_op` keeps git's message (`GIT_EDITOR=true`),
 which is what an interactive rebase needs too; the rebase's later `exec` amend lines read message files from the

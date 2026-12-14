@@ -66,6 +66,11 @@ pub struct RepoState {
     pub hooks: Hooks,
     /// The selected commit compared with the working tree, once loaded: (commit id, files).
     pub compare: Option<(String, Vec<ChangedFile>)>,
+    /// Files resolved in the app while conflicts are open, which can be put back in conflict
+    /// until the operation is continued.
+    pub resolved: Vec<String>,
+    /// The merge tool set in git config (`merge.tool`), if any.
+    pub merge_tool: Option<String>,
 }
 
 /// An undo that can be redone: carrying out `action` puts HEAD back where it was, as long as HEAD
@@ -107,6 +112,8 @@ impl RepoState {
             redo: Vec::new(),
             hooks: Hooks::default(),
             compare: None,
+            resolved: Vec::new(),
+            merge_tool: None,
         }
     }
 

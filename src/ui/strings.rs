@@ -198,14 +198,13 @@ pub const MERGE_INTO_CURRENT: &str = "Merge into current branch";
 pub const REBASE_CURRENT_ONTO: &str = "Rebase current branch onto this";
 pub const MERGING: &str = "Merging…";
 pub const REBASING: &str = "Rebasing…";
-pub const STOPPED_FOR_CONFLICTS: &str = "Stopped for conflicts. Resolve the files marked U, stage them, then press Continue; or press Abort to go back to where you were.";
+pub const STOPPED_FOR_CONFLICTS: &str = "Stopped for conflicts. Press Resolve to go through each file in conflict, then press Continue; or press Abort to go back to where you were.";
 pub const IN_PROGRESS_MERGE: &str = "A merge is in progress.";
 pub const IN_PROGRESS_CHERRY_PICK: &str = "A cherry-pick is in progress.";
 pub const IN_PROGRESS_REVERT: &str = "A revert is in progress.";
 pub const IN_PROGRESS_REBASE: &str = "A rebase is in progress.";
 pub const IN_PROGRESS_REBASE_STOPPED: &str = "The rebase stopped here so you can change this commit (amend it, or add commits), then press Continue.";
 pub const IN_PROGRESS_AM: &str = "Applying a patch is in progress.";
-pub const CONFLICTED_FILES: &str = "conflicted files";
 pub const CONTINUE: &str = "Continue";
 pub const SKIP: &str = "Skip this commit";
 pub const ABORT: &str = "Abort";
@@ -234,7 +233,7 @@ pub const STASH_DROP: &str = "Delete stash…";
 pub const STASH_DROP_TITLE: &str = "Delete stash?";
 pub const STASH_DROP_DESC: &str = "Its changes are thrown away. Stash:";
 pub const STASH_VIEW: &str = "Show stash changes";
-pub const STASH_CONFLICT: &str = "The stash was applied with conflicts and kept. Resolve the files marked U, stage them, then delete the stash when done.";
+pub const STASH_CONFLICT: &str = "The stash was applied with conflicts and kept. Press Resolve to go through each file in conflict, then delete the stash when done.";
 pub const COPY_STASH_NAME: &str = "Copy stash name";
 pub const HOOKS: &str = "Hooks";
 pub const HOOKS_TIP: &str = "Git runs these hooks from";
@@ -296,3 +295,67 @@ pub const REBASE_CONFIRM_TITLE: &str = "Rewrite these commits?";
 pub const REBASE_CONFIRM_OK: &str = "Rewrite";
 pub const REBASE_IN_PROGRESS: &str =
     "A merge, rebase or cherry-pick is already in progress. Finish or abort it first.";
+
+// ---- Conflicts ----
+pub const NEED_YOU_ONE: &str = "1 file needs you.";
+pub const NEED_YOU_MANY: &str = "files need you.";
+pub const ALL_RESOLVED: &str =
+    "Every conflict is resolved. Press Continue to finish, or Abort to go back.";
+pub const STASH_CONFLICTS: &str = "The stash was applied with conflicts.";
+pub const RESOLVE_NEXT: &str = "Resolve";
+pub const RESOLVE: &str = "Resolve";
+pub const RESOLVED_HERE: &str = "Resolved";
+pub const REOPEN_CONFLICT: &str = "Put back in conflict…";
+pub const REOPEN_TITLE: &str = "Put this file back in conflict?";
+pub const REOPEN_DESC: &str = "The file goes back to its conflict markers, and what you chose for it is replaced. Nothing else changes.";
+pub const REOPEN_OK: &str = "Put back in conflict";
+pub const MARK_RESOLVED: &str = "Mark resolved";
+pub const CONFLICTS_LEFT_ONE: &str = "1 conflict left";
+pub const CONFLICTS_LEFT_MANY: &str = "conflicts left";
+pub const NO_CONFLICTS_LEFT: &str = "No conflicts left";
+pub const PREV_CONFLICT: &str = "↑ Previous";
+pub const NEXT_CONFLICT: &str = "↓ Next";
+pub const CONFLICT_N_OF: &str = "of";
+pub const CONFLICT_WORD: &str = "Conflict";
+pub const TAKE_OURS: &str = "Take ours";
+pub const TAKE_THEIRS: &str = "Take theirs";
+pub const TAKE_BOTH_OURS_FIRST: &str = "Take both (ours first)";
+pub const TAKE_BOTH_THEIRS_FIRST: &str = "Take both (theirs first)";
+pub const TAKE_OURS_FILE: &str = "Use our whole file";
+pub const TAKE_THEIRS_FILE: &str = "Use their whole file";
+pub const TAKE_FILE_TIP: &str =
+    "Replaces the whole file with that side's version and marks it resolved.";
+pub const OPEN_MERGE_TOOL: &str = "Open in merge tool";
+pub const MERGE_TOOL_TIP: &str = "Opens git mergetool with the tool set in your git config";
+pub const SAVE_RESOLVED: &str = "Save and mark resolved";
+pub const MARKERS_LEFT_TITLE: &str = "Conflict markers are still in this file";
+pub const MARKERS_LEFT_DESC: &str = "Some conflicts are not resolved yet (lines starting <<<<<<<, ======= or >>>>>>>). Save the file as it is and leave it in conflict?";
+pub const SAVE_ANYWAY: &str = "Save, still in conflict";
+pub const OURS: &str = "Ours";
+pub const THEIRS: &str = "Theirs";
+pub const RESULT_EDITABLE: &str = "Result (you can type here)";
+pub const RESULT_READONLY: &str =
+    "Result (this file is not UTF-8 text, so it is changed only by the buttons above)";
+pub const BASE_SHOWN: &str = "The common ancestor is shown between ||||||| and =======.";
+pub const CURRENT_BRANCH: &str = "current branch";
+pub const REBASE_OURS: &str = "the branch you are rebasing onto";
+pub const REBASE_THEIRS: &str = "your commit";
+pub const STASH_THEIRS: &str = "stashed changes";
+pub const INCOMING: &str = "incoming changes";
+pub const DELETED_BY_US: &str =
+    "was deleted on our side and changed on theirs. Keep their changed file, or delete it?";
+pub const DELETED_BY_THEM: &str =
+    "was deleted on their side and changed on ours. Keep our changed file, or delete it?";
+pub const ADDED_BY_US: &str = "exists only on our side. This usually means the file was renamed on one side and changed or renamed differently on the other. Keep it, or delete it?";
+pub const ADDED_BY_THEM: &str = "exists only on their side. This usually means the file was renamed on one side and changed or renamed differently on the other. Keep it, or delete it?";
+pub const BOTH_DELETED: &str = "was removed on both sides (each side renamed it to something different; the new names are in the list). Confirm it is deleted.";
+pub const BINARY_CONFLICT: &str =
+    "is a binary file, so it cannot be merged line by line. Pick the side to keep.";
+pub const SUBMODULE_CONFLICT: &str =
+    "is a submodule that points at a different commit on each side. Pick the commit to keep.";
+pub const KEEP_FILE: &str = "Keep the file";
+pub const DELETE_FILE: &str = "Delete the file";
+pub const CONFIRM_DELETED: &str = "Confirm deleted";
+pub const TAKE_OURS_COMMIT: &str = "Use our commit";
+pub const TAKE_THEIRS_COMMIT: &str = "Use their commit";
+pub const SUBMODULE_NOTE: &str = "The submodule's own folder is not changed; run git submodule update afterwards if you need it checked out.";

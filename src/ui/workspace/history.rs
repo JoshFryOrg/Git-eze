@@ -36,6 +36,7 @@ pub(super) struct HistoryRead {
     undo: Result<Plan, NoUndo>,
     undo_pushed: bool,
     hooks: Hooks,
+    merge_tool: Option<String>,
 }
 
 pub(super) fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
@@ -49,6 +50,7 @@ pub(super) fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
         undo,
         undo_pushed,
         hooks: repo.hooks().unwrap_or_default(),
+        merge_tool: repo.merge_tool().unwrap_or_default(),
     })
 }
 
@@ -58,6 +60,23 @@ impl HistoryRead {
         state.undo = self.undo;
         state.undo_pushed = self.undo_pushed;
         state.hooks = self.hooks;
+        state.merge_tool = self.merge_tool;
+        // Resolutions can be put back in conflict only while conflicts are being worked on.
+        let conflicted = state.status.as_ref().is_some_and(|st| {
+            st.files
+                .iter()
+                .any(|f| matches!(f.state, crate::git::status::FileState::Conflicted { .. }))
+        });
+        if state.in_progress.is_none() && !conflicted {
+            state.resolved.clear();
+        } else if let Some(st) = state.status.as_ref() {
+            state.resolved.retain(|p| {
+                !st.files.iter().any(|f| {
+                    &f.path == p
+                        && matches!(f.state, crate::git::status::FileState::Conflicted { .. })
+                })
+            });
+        }
     }
 }
 
@@ -906,19 +925,60 @@ impl Workspace {
                 .count()
         });
         let busy = self.busy || self.progress.is_some();
+        let resolved_some = state.is_some_and(|s| !s.resolved.is_empty());
+        let need_you = match conflicts {
+            0 => String::new(),
+            1 => s::NEED_YOU_ONE.to_string(),
+            n => format!("{n} {}", s::NEED_YOU_MANY),
+        };
+        let resolve_btn = |cx: &mut Context<Self>| {
+            Button::new("op-resolve")
+                .small()
+                .primary()
+                .label(s::RESOLVE_NEXT)
+                .disabled(busy)
+                .on_click(cx.listener(|t, _, w, cx| {
+                    if let Some(p) = t.next_conflicted(None) {
+                        t.open_conflict(p, w, cx);
+                    }
+                }))
+        };
         div()
             .flex_none()
+            .when(op.is_none() && conflicts > 0, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .bg(theme.warning.opacity(0.15))
+                        .child(
+                            clip(
+                                "stash-conflicts",
+                                format!("{} {need_you}", s::STASH_CONFLICTS),
+                            )
+                            .flex_1(),
+                        )
+                        .child(resolve_btn(cx)),
+                )
+            })
             .when_some(op, |d, op| {
                 let text = match op {
                     InProgress::Merge => s::IN_PROGRESS_MERGE,
                     InProgress::CherryPick => s::IN_PROGRESS_CHERRY_PICK,
                     InProgress::Revert => s::IN_PROGRESS_REVERT,
-                    InProgress::Rebase if conflicts == 0 => s::IN_PROGRESS_REBASE_STOPPED,
+                    InProgress::Rebase if conflicts == 0 && !resolved_some => {
+                        s::IN_PROGRESS_REBASE_STOPPED
+                    }
                     InProgress::Rebase => s::IN_PROGRESS_REBASE,
                     InProgress::Am => s::IN_PROGRESS_AM,
                 };
                 let text = if conflicts > 0 {
-                    format!("{text} {conflicts} {}.", s::CONFLICTED_FILES)
+                    format!("{text} {need_you}")
+                } else if resolved_some {
+                    format!("{text} {}", s::ALL_RESOLVED)
                 } else {
                     text.to_string()
                 };
@@ -931,6 +991,7 @@ impl Workspace {
                         .py_1()
                         .bg(theme.warning.opacity(0.15))
                         .child(clip("in-progress", text).flex_1())
+                        .when(conflicts > 0, |d| d.child(resolve_btn(cx)))
                         .child(
                             Button::new("op-continue")
                                 .small()
