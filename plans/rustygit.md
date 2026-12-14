@@ -1,6 +1,7 @@
 # RustyGit: a desktop Git client in Rust
 
-status: ready to build; no open decisions. Next: phase 1.
+status: ready to build; reviewed 2026-12-14 (findings applied, see "Review 2026-12-14"). Next: phase 1, which first
+needs the build prerequisites below on the maintainer's machine.
 branch: one branch per phase, `phase/<n>-<name>`, PR into `main`.
 supersedes: nothing.
 
@@ -79,9 +80,35 @@ Sources (checked 2026-12-14): https://github.com/longbridge/gpui-component, http
 
 **Answer:** GitHub via `gh` only. Applied: no `Forge` trait; `src/github/` calls `gh` directly.
 
+## Review 2026-12-14
+
+A critical read of this plan against the code it will call (git 2.56, gh 2.103 on the maintainer's machine)
+found these, all now fixed in the sections named:
+
+1. **Background reads would take `index.lock`.** A plain `git status` refreshes the index and can collide with
+   the user's own `git` and retrigger the watcher in a loop. Fixed: `GIT_OPTIONAL_LOCKS=0` (`src/git/`).
+2. **Reword through `GIT_EDITOR` could not work reliably**: git calls the editor once per reworded commit with
+   nothing that says which commit. Fixed: `exec git commit --amend --file=...` after each `pick` (phase 8).
+3. **`GIT_SEQUENCE_EDITOR` is run through `sh`**: an unquoted Windows exe path with spaces breaks. Fixed:
+   quoting rule written into phase 8.
+4. **Discard missed untracked and newly added files.** Fixed (`src/git/`).
+5. **In-progress state by `.git/` path breaks in worktrees.** Fixed: `git rev-parse --git-path`.
+6. **Test step used `gh auth logout`**, changing the real login. Fixed: a bad `gh` path in settings.
+7. **No build toolchain on the machine** (no Rust, no MSVC build tools). Recorded under Orientation; installing
+   them is the first step of phase 1 and the maintainer's to approve.
+8. **`--topo-order` first-page cost** on large repos without a commit-graph. Fixed: measured in phase 3; the app
+   suggests, never runs, `git commit-graph write`.
+9. **Conflict phase named no mechanism.** Fixed (phase 9).
+
 ## Orientation
 
 - The repo is empty apart from `README.md` (commit `a05db24`). No Rust code, no CI, no `AGENTS.md` yet.
+- Build prerequisites, checked on the maintainer's Windows machine 2026-12-14: `git 2.56.0.windows.2` and
+  `gh 2.103.3` (logged in) are present; **`cargo`/`rustc` are not installed, and no Visual Studio C++ build tools
+  were found** (`vswhere.exe` absent). GPUI on Windows needs the MSVC Rust toolchain (`rustup`, target
+  `x86_64-pc-windows-msvc`) and the VS Build Tools "Desktop development with C++" workload with a Windows SDK.
+  macOS needs Xcode (Metal); Linux needs the Vulkan, X11/Wayland and xkbcommon dev packages listed in Zed's
+  Linux build docs.
 - Machine formats to rely on (stable, documented in `git help`): `git status --porcelain=v2 -z --branch`,
   `git log --format=<NUL-separated fields> --topo-order` with `%H %P %an %ae %at %s %D`, `git for-each-ref
   --format`, `git diff --patch -z`/`--numstat`, `git stash list --format`, progress on stderr with `--progress`.
@@ -116,8 +143,11 @@ secret is stored. Logging via `tracing` to a rotating file in the OS data dir.
 
 - `runner.rs`: `GitRunner { repo: PathBuf, git: PathBuf }`, `run(args) -> Result<Output, GitError>`, and
   `run_streaming(args, on_progress)` for fetch/push/pull/clone. Sets `GIT_TERMINAL_PROMPT=0` only for background
-  refreshes; user-started network commands allow the credential helper's own GUI prompt. Sets `LC_ALL=C` for
-  parsed output. Every call is recorded in the command log.
+  refreshes; user-started network commands allow the credential helper's own GUI prompt. Sets `LC_ALL=C` and passes
+  `-c core.quotepath=false` for parsed output. **Every read the app starts on its own (refresh, graph, status)
+  runs with `GIT_OPTIONAL_LOCKS=0`**, so it never takes `index.lock` behind the user's terminal `git` and never
+  rewrites the index, which would also wake the watcher and loop. Every call is recorded in the command log
+  (arguments, exit code, stderr, duration; never the environment).
 - Locating the binary: `git` on `PATH`, overridable in settings; minimum version checked at start (`git
   --version`, need 2.35+ for the formats used) with a clear message if older.
 - Parsers, one per format, each pure (`&[u8] -> Result<T>`) and unit-tested from captured fixtures: `status.rs`,
@@ -126,12 +156,23 @@ secret is stored. Logging via `tracing` to a rotating file in the OS data dir.
   `cherry_pick`, `reset`, `stash_*`, `fetch`, `pull`, `push`) that build arg vectors.
 - Trap: paths with spaces, unicode and leading `-`: always pass `--` before paths and use `-z` formats.
 - Trap: on Windows, avoid a console window flashing per child (`CREATE_NO_WINDOW` creation flag).
+- In-progress state (merge, rebase, cherry-pick, revert, bisect) is found from the files `git rev-parse
+  --git-path <name>` points at (`MERGE_HEAD`, `rebase-merge/`, `rebase-apply/`, `CHERRY_PICK_HEAD`,
+  `REVERT_HEAD`), never by joining `.git/` by hand, so linked worktrees and `$GIT_DIR` work.
+- Discard covers every file state: tracked changes via `git restore --worktree --source=HEAD` (or `git apply -R`
+  for hunks), untracked files via `git clean -f -- <path>`, a newly added file via `git rm --cached` then clean.
+  Each goes through the confirm dialog.
+- Line staging builds a patch with recomputed hunk headers and applies it with `git apply --cached
+  --whitespace=nowarn`; a selection that would produce an empty or invalid patch is refused in the UI, not sent.
 
 ### `src/graph/` (lane layout)
 
 Pure function from the ordered commit list (hash, parents) to rows of lane assignments and edges. Paged: the
 layout keeps active-lane state so the next page continues it. Unit-tested on fixtures (linear, merges, octopus,
-many parallel branches, orphan roots). Rendering: GPUI `uniform_list` (virtualised) for rows, lanes painted with
+many parallel branches, orphan roots). `--topo-order` makes `git` walk the whole history before the first line
+on repos without a commit-graph file; the first page is therefore measured on the 100k fixture in phase 3, and if
+it is slow the app suggests `git commit-graph write` to the user rather than running it (it writes `.git`).
+Rendering: GPUI `uniform_list` (virtualised) for rows, lanes painted with
 GPUI paths in each row's `canvas`; only visible rows are drawn.
 
 ### `src/github/` (GitHub via `gh`)
@@ -185,10 +226,19 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
 7. **Merge, rebase, cherry-pick, revert, reset, stash.** With in-progress state banners (merge/rebase in
    progress, continue/abort).
 8. **Interactive rebase.** Todo list editor (reorder by drag or keys, pick/squash/fixup/reword/edit/drop);
-   started with `GIT_SEQUENCE_EDITOR` set to `rustygit --write-todo <file>` (the app binary writes the prepared
-   todo and exits), reword via `GIT_EDITOR` the same way; banners for `edit` stops and conflicts. Proof:
+   the todo is fully prepared before starting, then `git rebase -i <base>` runs with `GIT_SEQUENCE_EDITOR` set to
+   the app binary in a helper mode (`rustygit --sequence-editor <prepared-todo>`, which copies the prepared todo
+   over the file `git` passes and exits). Git runs that value through `sh`, so the exe path is written with
+   forward slashes and single-quoted (Windows paths with spaces). **Reword** is not done through `GIT_EDITOR`
+   (it is called once per commit with no stable key); instead the todo gets `pick <sha>` followed by
+   `exec git commit --amend --file=<msg-file>`, one message file per reworded commit. **Squash/fixup** run with
+   `GIT_EDITOR` set to the helper in accept mode (`rustygit --accept-editor`, exits 0 leaving the combined
+   message), the message having been edited in the app's list first via the same `exec` amend. Banners for
+   `edit` stops and conflicts; continue/skip/abort run with the same environment. Proof:
    temp-repo tests for each action, a mid-rebase conflict, and abort restoring the original HEAD.
-9. **Conflicts.** Conflicted file list, ours/theirs per file and hunk, mark resolved, continue.
+9. **Conflicts.** Conflicted file list (`git status` unmerged entries), ours/theirs per file (`git checkout
+   --ours|--theirs -- <path>` then `git add`), per hunk by editing conflict markers in the working file, mark
+   resolved, continue. Proof: temp-repo tests for each, including a delete/modify conflict.
 10. **GitHub via `gh`.** `github/` PR list/view/checkout/create, checks, issues, auth-state panel.
 11. **Polish and release.** Keyboard map and help overlay, settings page, themes (light/dark), packaging
     (`cargo dist` or similar) for the 3 OSes. Delete this plan; move durable facts into `AGENTS.md`/skills.
@@ -197,13 +247,15 @@ Phases 4 and 6 can run in parallel after 3; 10 can run in parallel any time afte
 
 ## Test steps the maintainer can run
 
-1. `cargo run -- C:\repos\RustyGit`: the window opens on this repo; the graph shows `a05db24` with `main`.
+1. `cargo run -- C:\repos\RustyGit`: the window opens on this repo; the graph shows the same commits, labels and
+   merges as `git log --graph --oneline --all` in a terminal.
 2. Edit `README.md`; within a second it appears as modified. Stage one line, commit; the graph shows the new
    commit and `git log -1` in a terminal agrees.
 3. Reorder and squash the last three commits in the interactive rebase view; `git log` in a terminal shows the
    new history; abort mid-way restores the original.
-4. Run `gh auth logout` (or rename `gh`): the PR panel says GitHub is unavailable and how to fix it; staging and
-   committing still work. `gh auth login` again: PRs appear without restarting.
+4. In settings, point the `gh` path at a file that does not exist: the PR panel says GitHub is unavailable and
+   how to fix it; staging and committing still work. Clear the setting: PRs appear without restarting. (Not
+   `gh auth logout`: the test must not change the real login.)
 5. Push a branch from the app over SSH or HTTPS: it uses the existing credential setup with no prompt from
    RustyGit itself.
 6. Each action above appears in the command log with the exact command; pasting it into a terminal does the
