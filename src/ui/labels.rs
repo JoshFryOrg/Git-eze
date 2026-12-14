@@ -1,0 +1,150 @@
+//! Shared bits for drawing refs and clipped text: a ref label with its "where it exists" icons, and
+//! a text cell that ends in an ellipsis and shows its full value in a tooltip.
+
+use gpui_kit::assets::IconName;
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::component::{Icon, Sizable as _, Theme};
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::strings as s;
+
+/// Each remote's picture on disk (the GitHub owner's), when loaded; others get a drawn circle.
+pub type RemotePics = std::collections::HashMap<String, std::path::PathBuf>;
+
+/// A remote's mark: its owner's picture when known, else a circle with the remote's initial.
+pub fn remote_face(remote: &str, pics: &RemotePics, size: Pixels, theme: &Theme) -> AnyElement {
+    if let Some(path) = pics.get(remote) {
+        return img(path.clone())
+            .size(size)
+            .flex_none()
+            .rounded_full()
+            .into_any_element();
+    }
+    div()
+        .flex_none()
+        .size(size)
+        .rounded_full()
+        .bg(theme.info)
+        .text_color(theme.background)
+        .text_size(size * 0.62)
+        .font_weight(FontWeight::BOLD)
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(remote_initial(remote))
+        .into_any_element()
+}
+use crate::app::ref_labels::{Label, LabelKind, Place, remote_initial};
+
+/// A text cell that never overflows its column: it clips with an ellipsis, and hovering shows the
+/// full text. The parent must give it a width (a fixed `w`, or `flex_1` with `min_w_0`).
+pub fn clip(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    let text: SharedString = text.into();
+    clip_with_tip(id, text.clone(), text)
+}
+
+/// As [`clip`], with a different tooltip.
+pub fn clip_with_tip(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    tip: impl Into<SharedString>,
+) -> Stateful<Div> {
+    let (text, tip): (SharedString, SharedString) = (text.into(), tip.into());
+    div()
+        .id(id)
+        .min_w_0()
+        .overflow_hidden()
+        .text_ellipsis()
+        .whitespace_nowrap()
+        .child(text)
+        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+}
+
+fn color(label: &Label, theme: &Theme) -> Hsla {
+    match label.kind {
+        LabelKind::Tag => theme.warning,
+        LabelKind::Branch if label.places.contains(&Place::Local) => theme.success,
+        LabelKind::Branch => theme.info,
+    }
+}
+
+/// The icons for where a ref exists: a laptop for this computer, a lettered circle per remote, a
+/// tag icon for tags, and a crossed-out cloud for a tag the remote does not have.
+pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyElement> {
+    let c = color(label, theme);
+    let mut out: Vec<AnyElement> = Vec::new();
+    if label.kind == LabelKind::Tag {
+        out.push(
+            Icon::new(IconName::Tag)
+                .xsmall()
+                .text_color(c)
+                .into_any_element(),
+        );
+    }
+    for p in &label.places {
+        match p {
+            Place::Local if label.kind == LabelKind::Branch => out.push(
+                Icon::new(IconName::Laptop)
+                    .xsmall()
+                    .text_color(c)
+                    .into_any_element(),
+            ),
+            Place::Local => {}
+            Place::Remote(r) => out.push(remote_face(r, pics, px(13.), theme)),
+        }
+    }
+    if label.local_only {
+        out.push(
+            Icon::new(IconName::CloudOff)
+                .xsmall()
+                .text_color(theme.muted_foreground)
+                .into_any_element(),
+        );
+    }
+    out
+}
+
+/// One ref label: icons, the name (clipped), and ↑/↓ counts for a local branch off its upstream.
+/// `max` bounds its width so a long name ends in an ellipsis.
+pub fn label_chip(
+    id: impl Into<ElementId>,
+    label: &Label,
+    theme: &Theme,
+    pics: &RemotePics,
+    max: Pixels,
+) -> Div {
+    let c = color(label, theme);
+    let mut counts = String::new();
+    if label.ahead > 0 {
+        counts.push_str(&format!("↑{}", label.ahead));
+    }
+    if label.behind > 0 {
+        counts.push_str(&format!("↓{}", label.behind));
+    }
+    let tip = match (label.kind == LabelKind::Tag, label.local_only) {
+        (true, true) => format!("{} ({})", label.r#ref.name, s::LOCAL_ONLY),
+        _ => label.r#ref.name.clone(),
+    };
+    div()
+        .flex()
+        .flex_none()
+        .min_w_0()
+        .max_w(max)
+        .items_center()
+        .gap_1()
+        .px_1p5()
+        .rounded_sm()
+        .text_xs()
+        .border_1()
+        .border_color(c)
+        .text_color(c)
+        .when(label.is_head, |d| {
+            d.font_weight(FontWeight::BOLD).bg(c.opacity(0.15))
+        })
+        .children(place_icons(label, theme, pics))
+        .child(clip_with_tip(id, label.text.clone(), tip))
+        .when(!counts.is_empty(), |d| {
+            d.child(div().flex_none().child(counts))
+        })
+}

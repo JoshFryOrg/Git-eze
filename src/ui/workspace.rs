@@ -20,8 +20,10 @@ use staging::{CommitBox, ListKind};
 
 use super::autoscroll::{self, AutoScroll};
 use super::graph_view::graph_cell;
+use super::labels::{RemotePics, clip, label_chip};
 use super::strings as s;
 use crate::app::file_tree::{self, TreeRow};
+use crate::app::ref_labels::{self, Label};
 use crate::app::repo_view::{PAGE, RepoState, Selection};
 use crate::app::settings::Settings;
 use crate::app::time;
@@ -31,6 +33,7 @@ use crate::git::refs::RefKind;
 use crate::git::repo::{Repo, check_git};
 use crate::git::status::{FileEntry, FileState};
 use crate::git::{CommandLog, GitError};
+use std::collections::HashMap;
 
 actions!(
     rustygit,
@@ -49,6 +52,9 @@ actions!(
 );
 
 pub const ROW_HEIGHT: f32 = 26.;
+
+/// Width of the graph's refs column.
+const REFS_WIDTH: f32 = 190.;
 
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
 /// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
@@ -126,6 +132,8 @@ pub struct Workspace {
     line_selection: Option<gpui_kit::component::diff::DiffLineRange>,
     /// The pointer is over the hunk bar: a selection clear now comes from pressing its buttons.
     over_hunk_bar: bool,
+    /// The graph row whose ref labels are expanded (the pointer is over them).
+    hovered_refs: Option<usize>,
     /// The long command running now (fetch, pull, push, clone) and its progress.
     progress: Option<(&'static str, crate::git::runner::Progress)>,
     _progress_task: Option<Task<()>>,
@@ -174,6 +182,7 @@ impl Workspace {
             hovered_row: None,
             line_selection: None,
             over_hunk_bar: false,
+            hovered_refs: None,
             progress: None,
             _progress_task: None,
             _fetch_task: None,
@@ -221,24 +230,33 @@ impl Workspace {
                     let status = repo.status()?;
                     let refs = repo.refs()?;
                     let remotes = repo.remotes()?;
+                    let owners: HashMap<String, String> = repo
+                        .remote_urls()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .filter_map(|(name, url)| {
+                            Some((name, avatar::github_owner_from_url(&url)?))
+                        })
+                        .collect();
                     let github = repo.github_repo();
                     let started = std::time::Instant::now();
                     let commits = repo.log_page(0, PAGE)?;
                     let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
-                    Ok::<_, GitError>((status, refs, remotes, commits, slow, github))
+                    Ok::<_, GitError>((status, refs, (remotes, owners), commits, slow, github))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
                     match result {
-                        Ok((status, refs, remotes, commits, slow, github)) => {
+                        Ok((status, refs, (remotes, owners), commits, slow, github)) => {
                             state.suggest_commit_graph = slow;
                             state.github_repo = github;
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
                             state.set_refs(refs);
                             state.remotes = remotes;
+                            state.remote_owners = owners;
                             state.reset_graph(commits);
                             if let Some(id) = keep
                                 && let Some(i) = state.commits.iter().position(|c| c.id == id)
@@ -250,6 +268,7 @@ impl Workspace {
                         Err(e) => state.error = Some(e.to_string()),
                     }
                 }
+                this.request_owner_pictures(cx);
                 if std::mem::take(&mut this.refresh_pending) {
                     this.refresh(cx);
                 }
@@ -514,6 +533,52 @@ impl Workspace {
         }
     }
 
+    /// Starts fetching each GitHub remote owner's picture once (cached on disk, off with
+    /// `no_avatars`).
+    fn request_owner_pictures(&mut self, cx: &mut Context<Self>) {
+        if self.settings.no_avatars {
+            return;
+        }
+        let (Some(state), Some(dir)) = (self.repo.as_ref(), avatar::cache_dir()) else {
+            return;
+        };
+        let owners: Vec<String> = state.remote_owners.values().cloned().collect();
+        for owner in owners {
+            let key = avatar::owner_key(&owner);
+            if !self.avatars.begin(&key) {
+                continue;
+            }
+            let (avatars, dir) = (self.avatars.clone(), dir.clone());
+            cx.spawn(async move |this, cx| {
+                let result = {
+                    let owner = owner.clone();
+                    cx.background_spawn(async move { avatar::resolve_owner(&owner, &dir) })
+                        .await
+                };
+                avatars.finish(&key, result);
+                let _ = this.update(cx, |_, cx| cx.notify());
+            })
+            .detach();
+        }
+    }
+
+    /// The remote pictures loaded so far, by remote name.
+    pub(super) fn remote_pics(&self) -> RemotePics {
+        let Some(state) = self.repo.as_ref() else {
+            return RemotePics::new();
+        };
+        state
+            .remote_owners
+            .iter()
+            .filter_map(
+                |(remote, owner)| match self.avatars.get(&avatar::owner_key(owner)) {
+                    Some(Avatar::Image(path)) => Some((remote.clone(), path)),
+                    _ => None,
+                },
+            )
+            .collect()
+    }
+
     fn on_refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
         self.refresh(cx);
     }
@@ -650,8 +715,19 @@ impl Workspace {
             .border_b_1()
             .border_color(theme.border)
             .bg(theme.title_bar)
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-            .children(branch.map(|b| div().text_color(theme.muted_foreground).child(b)))
+            .child(
+                clip("repo-title", title)
+                    .flex_shrink(1.)
+                    .min_w(px(48.))
+                    .max_w(px(220.))
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .children(branch.map(|b| {
+                clip("branch-title", b)
+                    .flex_shrink(1.)
+                    .max_w(px(260.))
+                    .text_color(theme.muted_foreground)
+            }))
             .when(self.repo.is_some(), |d| {
                 d.child(self.render_remote_buttons(cx))
             })
@@ -745,7 +821,7 @@ impl Workspace {
                             .rounded_md()
                             .cursor_pointer()
                             .hover(|s| s.bg(cx.theme().list_hover))
-                            .child(label)
+                            .child(clip(("recent-path", i), label))
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.open(path.clone(), cx)),
                             )
@@ -886,7 +962,7 @@ impl Workspace {
     }
 
     fn render_graph_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
+        let theme = &cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
         let selected = match state.selection {
             Selection::WorkingTree => ix == 0,
@@ -922,7 +998,14 @@ impl Workspace {
         let labels = state
             .refs_by_target
             .get(&commit.id)
-            .cloned()
+            .map(|refs| {
+                ref_labels::labels_for(
+                    refs,
+                    &state.remotes,
+                    state.default_remote().as_deref(),
+                    state.remote_tags.as_ref(),
+                )
+            })
             .unwrap_or_default();
         let now = time::now();
         let face = avatar_face(
@@ -936,49 +1019,31 @@ impl Workspace {
             commit.id.clone(),
             commit.subject.clone(),
         );
-        base.child(graph_cell(row, theme, face))
-            .children(labels.into_iter().map(|r| {
-                let color = match r.kind {
-                    RefKind::Branch => theme.success,
-                    RefKind::Remote => theme.info,
-                    RefKind::Tag => theme.warning,
-                };
-                div()
-                    .flex_none()
-                    .px_1p5()
-                    .rounded_sm()
-                    .text_xs()
-                    .border_1()
-                    .border_color(color)
-                    .text_color(color)
-                    .when(r.is_head, |d| d.font_weight(FontWeight::BOLD))
-                    .child(r.name)
-            }))
+        let refs_cell = self.render_refs_cell(ix, &labels, cx);
+        base.child(refs_cell)
+            .child(graph_cell(row, theme, face))
+            // The message keeps a floor; author and date give way first on a narrow window.
             .child(
-                div()
+                clip(("subject", ix), commit.subject.clone())
                     .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(commit.subject.clone()),
+                    .min_w(px(120.)),
             )
             .child(
-                div()
-                    .flex_none()
-                    .w(px(140.))
-                    .truncate()
-                    .text_color(theme.muted_foreground)
-                    .child(commit.author_name.clone()),
-            )
-            .child(
-                div()
-                    .flex_none()
+                clip(("author", ix), commit.author_name.clone())
+                    .flex_shrink(1.)
                     .w(px(110.))
-                    .text_color(theme.muted_foreground)
-                    .child(time::relative(commit.author_time, now)),
+                    .text_color(theme.muted_foreground),
+            )
+            .child(
+                clip(("date", ix), time::relative(commit.author_time, now))
+                    .flex_shrink(1.)
+                    .w(px(96.))
+                    .text_color(theme.muted_foreground),
             )
             .child(
                 div()
                     .flex_none()
+                    .overflow_hidden()
                     .w(px(64.))
                     .font_family(theme.mono_font_family.clone())
                     .text_xs()
@@ -986,6 +1051,108 @@ impl Workspace {
                     .child(commit.id[..8].to_string()),
             )
             .context_menu(menu)
+            .into_any_element()
+    }
+
+    /// The refs column: the most relevant label and "+N"; hovering expands it in place, above the
+    /// next columns, to list every ref with its menu (click selects, double-click checks out).
+    fn render_refs_cell(&self, ix: usize, labels: &[Label], cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let expanded = self.hovered_refs == Some(ix) && !labels.is_empty();
+        let pics = self.remote_pics();
+        let mut cell = div()
+            .id(("refs", ix))
+            .relative()
+            .flex_none()
+            .w(px(REFS_WIDTH))
+            .h_full()
+            .flex()
+            .items_center()
+            .gap_1()
+            .pl_1()
+            .overflow_hidden();
+        if let Some(first) = labels.first() {
+            cell = cell
+                .child(label_chip(
+                    ("ref-first", ix),
+                    first,
+                    &theme,
+                    &pics,
+                    px(REFS_WIDTH - 36.),
+                ))
+                .when(labels.len() > 1, |d| {
+                    d.child(
+                        div()
+                            .flex_none()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(format!("+{}", labels.len() - 1)),
+                    )
+                })
+                // Only entering expands; leaving is seen by the overlay, which covers the cell.
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    if *hovered && this.hovered_refs != Some(ix) {
+                        this.hovered_refs = Some(ix);
+                        cx.notify();
+                    }
+                }));
+        }
+        if !expanded {
+            return cell.into_any_element();
+        }
+        let weak = cx.entity().downgrade();
+        let items = labels.iter().enumerate().map(|(i, l)| {
+            let r = l.r#ref.clone();
+            div()
+                .id(SharedString::from(format!("ref-item-{ix}-{i}")))
+                .flex()
+                .rounded_sm()
+                .p_0p5()
+                .hover(|d| d.bg(theme.list_hover))
+                .child(label_chip(
+                    SharedString::from(format!("ref-chip-{ix}-{i}")),
+                    l,
+                    &theme,
+                    &pics,
+                    px(400.),
+                ))
+                .on_click(cx.listener({
+                    let r = r.clone();
+                    move |this, e: &ClickEvent, w, cx| {
+                        cx.stop_propagation();
+                        if e.click_count() == 2 {
+                            this.activate_ref(r.clone(), w, cx);
+                        } else {
+                            this.select(Selection::Commit(ix - 1), cx);
+                        }
+                    }
+                }))
+                .context_menu(branches::ref_menu(weak.clone(), r))
+        });
+        let overlay = div()
+            .id(("refs-pop", ix))
+            .absolute()
+            .top_0()
+            .left_0()
+            .min_w(px(REFS_WIDTH))
+            .max_w(px(440.))
+            .p_1()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .bg(theme.popover)
+            .border_1()
+            .border_color(theme.border)
+            .rounded_md()
+            .shadow_md()
+            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                if !*hovered {
+                    this.hovered_refs = None;
+                    cx.notify();
+                }
+            }))
+            .children(items);
+        cell.child(deferred(overlay).with_priority(1))
             .into_any_element()
     }
 
@@ -1017,7 +1184,7 @@ impl Workspace {
                     .h(px(36.))
                     .border_b_1()
                     .border_color(theme.border)
-                    .child(div().flex_1().min_w_0().truncate().child(label))
+                    .child(clip("diff-path", label).flex_1())
                     .child(
                         Button::new("diff-unified")
                             .label(s::UNIFIED)
@@ -1109,7 +1276,7 @@ impl Workspace {
                         .text_color(badge_color(&badge, &theme))
                         .child(badge),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(label))
+                .child(clip(SharedString::from(format!("{id}-label-{key}")), label).flex_1())
                 .children(action)
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                     if *over {
@@ -1217,7 +1384,10 @@ impl Workspace {
                 let count = files.len();
                 let rows = self.file_rows("cfile", ListKind::Commit, files, cx);
                 pane.child(
+                    // Wraps rather than clips: the whole subject is the point of this pane.
                     div()
+                        .min_w_0()
+                        .overflow_hidden()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(c.subject.clone()),
                 )
@@ -1237,17 +1407,18 @@ impl Workspace {
                                 .flex()
                                 .flex_col()
                                 .min_w_0()
-                                .child(div().truncate().child(c.author_name.clone()))
+                                .child(clip("detail-author", c.author_name.clone()))
                                 .child(
-                                    div()
-                                        .text_xs()
-                                        .truncate()
-                                        .text_color(theme.muted_foreground)
-                                        .child(format!(
+                                    clip(
+                                        "detail-email",
+                                        format!(
                                             "{} · {}",
                                             c.author_email,
                                             time::relative(c.author_time, time::now())
-                                        )),
+                                        ),
+                                    )
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground),
                                 ),
                         ),
                 )

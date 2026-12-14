@@ -183,6 +183,42 @@ pub fn initials(name: &str) -> String {
         .collect()
 }
 
+/// The GitHub account that owns a remote (`https://github.com/owner/repo.git` -> `owner`).
+pub fn github_owner_from_url(url: &str) -> Option<String> {
+    github_repo_from_url(url).and_then(|r| r.split('/').next().map(str::to_string))
+}
+
+/// The key a remote owner's picture is kept under in [`Avatars`] (never a valid email).
+pub fn owner_key(owner: &str) -> String {
+    format!("github-owner:{}", owner.to_lowercase())
+}
+
+/// Downloads a GitHub account's public picture (`github.com/<owner>.png`), cached on disk like
+/// author pictures, a miss remembered for a week. Blocking: run it off the UI thread.
+pub fn resolve_owner(owner: &str, dir: &Path) -> Avatar {
+    let key = hex(&Sha256::digest(owner_key(owner).as_bytes()));
+    let image = dir.join(format!("{key}.img"));
+    let miss = dir.join(format!("{key}.none"));
+    if image.exists() {
+        return Avatar::Image(image);
+    }
+    if fresh(&miss) {
+        return Avatar::None;
+    }
+    let _ = std::fs::create_dir_all(dir);
+    if let Some(bytes) = download(&owner_picture_url(owner))
+        && std::fs::write(&image, bytes).is_ok()
+    {
+        return Avatar::Image(image);
+    }
+    let _ = std::fs::write(&miss, b"");
+    Avatar::None
+}
+
+pub fn owner_picture_url(owner: &str) -> String {
+    format!("https://github.com/{owner}.png?size={SIZE}")
+}
+
 /// `owner/repo` from a GitHub remote URL (https or ssh), else `None`.
 pub fn github_repo_from_url(url: &str) -> Option<String> {
     let url = url.trim();
@@ -239,6 +275,21 @@ mod tests {
             );
         }
         assert_eq!(github_repo_from_url("https://gitlab.com/a/b.git"), None);
+        for url in [
+            "https://github.com/Octo/repo.git",
+            "https://github.com/Octo/repo",
+            "git@github.com:Octo/repo.git",
+            "ssh://git@github.com/Octo/repo.git",
+        ] {
+            assert_eq!(github_owner_from_url(url).as_deref(), Some("Octo"), "{url}");
+        }
+        assert_eq!(github_owner_from_url("git@gitlab.com:Octo/repo.git"), None);
+        assert_eq!(github_owner_from_url("C:/repos/bare.git"), None);
+        assert_eq!(
+            owner_picture_url("Octo"),
+            "https://github.com/Octo.png?size=64"
+        );
+        assert_eq!(owner_key("Octo"), "github-owner:octo");
         assert_eq!(github_repo_from_url("https://github.com/a"), None);
     }
 

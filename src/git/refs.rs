@@ -107,6 +107,17 @@ pub fn split_remote<'a>(name: &'a str, remotes: &[String]) -> Option<(&'a str, &
         .map(|r| (&name[..r.len()], &name[r.len() + 1..]))
 }
 
+/// Reads `git ls-remote --tags <remote>` (`<id>\trefs/tags/<name>`, plus `^{}` peeled lines) into
+/// the set of tag names the remote has.
+pub fn parse_ls_remote_tags(bytes: &[u8]) -> std::collections::HashSet<String> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .filter_map(|l| l.split_once('\t'))
+        .filter_map(|(_, r)| r.strip_prefix("refs/tags/"))
+        .map(|n| n.strip_suffix("^{}").unwrap_or(n).to_string())
+        .collect()
+}
+
 /// Groups refs by the commit they point at, for labelling graph rows.
 pub fn by_target(refs: &[Ref]) -> HashMap<String, Vec<Ref>> {
     let mut map: HashMap<String, Vec<Ref>> = HashMap::new();
@@ -139,6 +150,18 @@ mod tests {
         assert_eq!(r[2].target, a, "annotated tag peeled to its commit");
         assert_eq!(by_target(&r)[&a].len(), 3);
         assert_eq!((r[0].ahead, r[0].behind, r[0].gone), (2, 1, false));
+    }
+
+    #[test]
+    fn reads_ls_remote_tags() {
+        let a = "a".repeat(40);
+        let input = format!(
+            "{a}\trefs/tags/v1\n{a}\trefs/tags/v2\n{a}\trefs/tags/v2^{{}}\n{a}\trefs/heads/x\n"
+        );
+        let tags = parse_ls_remote_tags(input.as_bytes());
+        assert_eq!(tags.len(), 2);
+        assert!(tags.contains("v1") && tags.contains("v2"));
+        assert!(parse_ls_remote_tags(b"").is_empty());
     }
 
     #[test]

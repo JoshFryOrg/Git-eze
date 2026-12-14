@@ -145,3 +145,5 @@ pub const CLONE_TITLE: &str = "Clone a repository";
 pub const CLONE_URL: &str = "URL";
 pub const CLONE_FOLDER: &str = "Folder (the repository's name is added when it is not empty)";
 pub const NEED_URL: &str = "Enter the URL to clone.";
+pub const LOCAL_ONLY: &str = "local only: not on the remote";
+pub const NOT_PUSHED: &str = "not pushed";

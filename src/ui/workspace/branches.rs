@@ -36,6 +36,18 @@ impl Workspace {
         cx: &mut Context<Self>,
         f: impl FnOnce(&Repo, &Progress) -> Result<(), GitError> + Send + 'static,
     ) {
+        self.run_long_then(label, window, cx, f, |_, _, _| {});
+    }
+
+    /// As `run_long`, with `on_ok` after a success.
+    pub(super) fn run_long_then(
+        &mut self,
+        label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo, &Progress) -> Result<(), GitError> + Send + 'static,
+        on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         if self.progress.is_some() {
             return; // One long command at a time.
         }
@@ -44,7 +56,7 @@ impl Workspace {
             window,
             cx,
             move |r| f(r, &p).map_err(|e| error_text(&e)),
-            |_, _, _| {},
+            on_ok,
         );
     }
 
@@ -398,14 +410,26 @@ impl Workspace {
     }
 
     fn push_tag(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_long(s::PUSHING, window, cx, move |r, p| {
-            let remote = r.default_remote()?;
-            r.push_tag(&remote, &name, p)
-        });
+        self.run_long_then(
+            s::PUSHING,
+            window,
+            cx,
+            move |r, p| {
+                let remote = r.default_remote()?;
+                r.push_tag(&remote, &name, p)
+            },
+            |this, _, cx| this.refresh_remote_tags(cx),
+        );
     }
 
     pub(super) fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_long(s::FETCHING, window, cx, |r, p| r.fetch_all(Mode::User, p));
+        self.run_long_then(
+            s::FETCHING,
+            window,
+            cx,
+            |r, p| r.fetch_all(Mode::User, p),
+            |this, _, cx| this.refresh_remote_tags(cx),
+        );
     }
 
     pub(super) fn pull(&mut self, mode: PullMode, window: &mut Window, cx: &mut Context<Self>) {
@@ -413,15 +437,21 @@ impl Workspace {
             self.settings.pull_mode = mode;
             self.settings.save();
         }
-        self.run_long(s::PULLING, window, cx, move |r, p| {
-            r.pull(mode, p).map_err(|e| {
-                if branch_ops::is_diverged_error(&e) {
-                    GitError::Other(s::PULL_DIVERGED.into())
-                } else {
-                    e
-                }
-            })
-        });
+        self.run_long_then(
+            s::PULLING,
+            window,
+            cx,
+            move |r, p| {
+                r.pull(mode, p).map_err(|e| {
+                    if branch_ops::is_diverged_error(&e) {
+                        GitError::Other(s::PULL_DIVERGED.into())
+                    } else {
+                        e
+                    }
+                })
+            },
+            |this, _, cx| this.refresh_remote_tags(cx),
+        );
     }
 
     pub(super) fn push(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -549,7 +579,16 @@ impl Workspace {
                 if let Err(e) = &result {
                     tracing::info!("background fetch failed: {e}");
                 }
-                if this.update(cx, |this, cx| this.refresh_soon(cx)).is_err() {
+                let ok = result.is_ok();
+                if this
+                    .update(cx, |this, cx| {
+                        this.refresh_soon(cx);
+                        if ok {
+                            this.refresh_remote_tags(cx);
+                        }
+                    })
+                    .is_err()
+                {
                     break;
                 }
             }
@@ -719,6 +758,7 @@ impl Workspace {
         let branches: Vec<Ref> = state.refs_of(RefKind::Branch).cloned().collect();
         let remote_refs: Vec<Ref> = state.refs_of(RefKind::Remote).cloned().collect();
         let tags: Vec<Ref> = state.refs_of(RefKind::Tag).cloned().collect();
+        let pics = self.remote_pics();
         let mut panel = div()
             .id("sidebar")
             .w(px(240.))
@@ -737,10 +777,22 @@ impl Workspace {
         for remote in &state.remotes {
             panel = panel.child(
                 div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
                     .px_2()
                     .pt_1()
                     .text_color(theme.muted_foreground)
-                    .child(remote.clone()),
+                    .child(crate::ui::labels::remote_face(
+                        remote,
+                        &pics,
+                        px(14.),
+                        &theme,
+                    ))
+                    .child(crate::ui::labels::clip(
+                        SharedString::from(format!("remote-head-{remote}")),
+                        remote.clone(),
+                    )),
             );
             for (i, r) in remote_refs.iter().enumerate().filter(|(_, r)| {
                 split_remote(&r.name, &state.remotes).is_some_and(|(rm, _)| rm == remote)
@@ -782,46 +834,49 @@ impl Workspace {
             }
             t.trim().to_string()
         };
-        let name = r.name.clone();
-        let menu_name = r.name.clone();
+        let unpushed = crate::app::ref_labels::is_unpushed(&r);
         let is_head = r.is_head;
-        let weak = cx.entity().downgrade();
+        let text = if is_head {
+            format!("● {}", r.name)
+        } else {
+            r.name.clone()
+        };
+        let menu = ref_menu(cx.entity().downgrade(), r.clone());
+        let activate = r.clone();
         self.row_base(("branch", ix), cx)
             .when(is_head, |d| d.font_weight(FontWeight::BOLD))
-            .child(div().flex_1().min_w_0().truncate().child(if is_head {
-                format!("● {}", r.name)
-            } else {
-                r.name.clone()
-            }))
+            .child(crate::ui::labels::clip(("branch-name", ix), text).flex_1())
+            .when(unpushed, |d| {
+                d.child(
+                    div()
+                        .id(("unpushed", ix))
+                        .flex_none()
+                        .child(
+                            gpui_kit::component::Icon::new(gpui_kit::assets::IconName::CloudUpload)
+                                .xsmall()
+                                .text_color(theme.muted_foreground),
+                        )
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(s::NOT_PUSHED)
+                                .build(window, cx)
+                        }),
+                )
+            })
             .when(!track.is_empty(), |d| {
-                d.child(div().flex_none().text_xs().text_color(theme.muted_foreground).child(track))
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(track),
+                )
             })
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
-                if e.click_count() == 2 && !is_head {
-                    this.checkout_local(name.clone(), w, cx);
+                if e.click_count() == 2 {
+                    this.activate_ref(activate.clone(), w, cx);
                 }
             }))
-            .context_menu(move |menu: Menu, _, _| {
-                let n = menu_name.clone();
-                let item = |label: &'static str, f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
-                    let (weak, n) = (weak.clone(), n.clone());
-                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                        let _ = weak.update(cx, |this, cx| f(this, n.clone(), window, cx));
-                    })
-                };
-                menu.item(item(s::CHECKOUT, Workspace::checkout_local).disabled(is_head))
-                    .item(item(s::CREATE_BRANCH_HERE, Workspace::create_branch_at))
-                    .item(item(s::CREATE_TAG_HERE, |t, n, w, c| t.create_tag_at(n, false, w, c)))
-                    .item(item(s::CREATE_ANNOTATED_TAG_HERE, |t, n, w, c| t.create_tag_at(n, true, w, c)))
-                    .separator()
-                    .item(item(s::SET_UPSTREAM_MENU, Workspace::set_upstream))
-                    .item(item(s::RENAME_MENU, Workspace::rename_branch))
-                    .item(item(s::DELETE_BRANCH_MENU, Workspace::delete_branch).disabled(is_head))
-                    .separator()
-                    .item(item(s::COPY_BRANCH_NAME, |_, n, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(n))
-                    }))
-            })
+            .context_menu(menu)
     }
 
     fn remote_row(
@@ -832,59 +887,174 @@ impl Workspace {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let short = r.name.get(remote_len + 1..).unwrap_or(&r.name).to_string();
-        let name = r.name.clone();
-        let menu_name = r.name.clone();
-        let weak = cx.entity().downgrade();
+        let menu = ref_menu(cx.entity().downgrade(), r.clone());
+        let activate = r.clone();
         self.row_base(("remote", ix), cx)
             .pl_4()
-            .child(div().flex_1().min_w_0().truncate().child(short))
+            .child(crate::ui::labels::clip(("remote-name", ix), short).flex_1())
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 if e.click_count() == 2 {
-                    this.checkout_remote(name.clone(), w, cx);
+                    this.activate_ref(activate.clone(), w, cx);
                 }
             }))
-            .context_menu(move |menu: Menu, _, _| {
-                let n = menu_name.clone();
-                let item = |label: &'static str, f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
-                    let (weak, n) = (weak.clone(), n.clone());
-                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                        let _ = weak.update(cx, |this, cx| f(this, n.clone(), window, cx));
-                    })
-                };
-                menu.item(item(s::CHECKOUT_TRACKING, Workspace::checkout_remote))
-                    .item(item(s::CREATE_BRANCH_HERE, Workspace::create_branch_at))
-                    .separator()
-                    .item(item(s::DELETE_REMOTE_BRANCH_MENU, Workspace::delete_remote_branch))
-                    .separator()
-                    .item(item(s::COPY_BRANCH_NAME, |_, n, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(n))
-                    }))
-            })
+            .context_menu(menu)
     }
 
     fn tag_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
-        let menu_name = r.name.clone();
-        let target = r.target.clone();
-        let weak = cx.entity().downgrade();
+        let theme = cx.theme().clone();
+        let local_only = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.remote_tags.as_ref())
+            .is_some_and(|t| !t.contains(&r.name));
+        let menu = ref_menu(cx.entity().downgrade(), r.clone());
         self.row_base(("tag", ix), cx)
-            .child(div().flex_1().min_w_0().truncate().child(r.name.clone()))
-            .context_menu(move |menu: Menu, _, _| {
-                let n = menu_name.clone();
-                let item = |label: &'static str, arg: String, f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
-                    let weak = weak.clone();
-                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                        let _ = weak.update(cx, |this, cx| f(this, arg.clone(), window, cx));
-                    })
-                };
-                menu.item(item(s::CHECKOUT_DETACHED, target.clone(), Workspace::checkout_commit))
-                    .item(item(s::CREATE_BRANCH_HERE, target.clone(), Workspace::create_branch_at))
-                    .separator()
-                    .item(item(s::PUSH_TAG, n.clone(), Workspace::push_tag))
-                    .item(item(s::DELETE_TAG_MENU, n.clone(), Workspace::delete_tag))
-                    .separator()
-                    .item(item(s::COPY_TAG_NAME, n.clone(), |_, n, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(n))
-                    }))
+            .child(crate::ui::labels::clip(("tag-name", ix), r.name.clone()).flex_1())
+            .when(local_only, |d| {
+                d.child(
+                    div()
+                        .id(("local-only", ix))
+                        .flex_none()
+                        .child(
+                            gpui_kit::component::Icon::new(gpui_kit::assets::IconName::CloudOff)
+                                .xsmall()
+                                .text_color(theme.muted_foreground),
+                        )
+                        .tooltip(|window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(s::LOCAL_ONLY)
+                                .build(window, cx)
+                        }),
+                )
             })
+            .context_menu(menu)
+    }
+
+    /// Double-click on a ref: check out a branch (a remote one as a tracking branch); tags do
+    /// nothing, since checking one out detaches HEAD and that asks through the menu.
+    pub(super) fn activate_ref(&mut self, r: Ref, window: &mut Window, cx: &mut Context<Self>) {
+        match r.kind {
+            RefKind::Branch if !r.is_head => self.checkout_local(r.name, window, cx),
+            RefKind::Remote => self.checkout_remote(r.name, window, cx),
+            _ => {}
+        }
+    }
+
+    /// Reads which tags the default remote has (`git ls-remote --tags`, `Mode::Background`), after
+    /// a fetch, pull or tag push; never on a timer of its own.
+    pub(super) fn refresh_remote_tags(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let Some(remote) = state.default_remote() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        let root = repo.root.clone();
+        cx.spawn(async move |this, cx| {
+            let tags = cx
+                .background_spawn(async move { repo.remote_tags(&remote) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut()
+                    && state.repo.root == root
+                {
+                    match tags {
+                        Ok(t) => state.remote_tags = Some(t),
+                        Err(e) => tracing::info!("could not list remote tags: {e}"),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+/// The right-click menu for one ref, shared by the left panel and the graph's labels.
+pub(super) fn ref_menu(
+    weak: WeakEntity<Workspace>,
+    r: Ref,
+) -> impl Fn(Menu, &mut Window, &mut Context<Menu>) -> Menu + 'static {
+    move |menu: Menu, _, _| {
+        let item =
+            |label: &'static str,
+             arg: String,
+             f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
+                let weak = weak.clone();
+                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    let _ = weak.update(cx, |this, cx| f(this, arg.clone(), window, cx));
+                })
+            };
+        let copy = |label: &'static str, text: String| {
+            PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+            })
+        };
+        let n = r.name.clone();
+        match r.kind {
+            RefKind::Branch => menu
+                .item(item(s::CHECKOUT, n.clone(), Workspace::checkout_local).disabled(r.is_head))
+                .item(item(
+                    s::CREATE_BRANCH_HERE,
+                    n.clone(),
+                    Workspace::create_branch_at,
+                ))
+                .item(item(s::CREATE_TAG_HERE, n.clone(), |t, n, w, c| {
+                    t.create_tag_at(n, false, w, c)
+                }))
+                .item(item(
+                    s::CREATE_ANNOTATED_TAG_HERE,
+                    n.clone(),
+                    |t, n, w, c| t.create_tag_at(n, true, w, c),
+                ))
+                .separator()
+                .item(item(
+                    s::SET_UPSTREAM_MENU,
+                    n.clone(),
+                    Workspace::set_upstream,
+                ))
+                .item(item(s::RENAME_MENU, n.clone(), Workspace::rename_branch))
+                .item(
+                    item(s::DELETE_BRANCH_MENU, n.clone(), Workspace::delete_branch)
+                        .disabled(r.is_head),
+                )
+                .separator()
+                .item(copy(s::COPY_BRANCH_NAME, n)),
+            RefKind::Remote => menu
+                .item(item(
+                    s::CHECKOUT_TRACKING,
+                    n.clone(),
+                    Workspace::checkout_remote,
+                ))
+                .item(item(
+                    s::CREATE_BRANCH_HERE,
+                    n.clone(),
+                    Workspace::create_branch_at,
+                ))
+                .separator()
+                .item(item(
+                    s::DELETE_REMOTE_BRANCH_MENU,
+                    n.clone(),
+                    Workspace::delete_remote_branch,
+                ))
+                .separator()
+                .item(copy(s::COPY_BRANCH_NAME, n)),
+            RefKind::Tag => menu
+                .item(item(
+                    s::CHECKOUT_DETACHED,
+                    r.target.clone(),
+                    Workspace::checkout_commit,
+                ))
+                .item(item(
+                    s::CREATE_BRANCH_HERE,
+                    r.target.clone(),
+                    Workspace::create_branch_at,
+                ))
+                .separator()
+                .item(item(s::PUSH_TAG, n.clone(), Workspace::push_tag))
+                .item(item(s::DELETE_TAG_MENU, n.clone(), Workspace::delete_tag))
+                .separator()
+                .item(copy(s::COPY_TAG_NAME, n)),
+        }
     }
 }

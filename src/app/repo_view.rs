@@ -27,6 +27,10 @@ pub struct RepoState {
     pub refs_by_target: Arc<HashMap<String, Vec<Ref>>>,
     /// Configured remote names (`git remote`), to group remote branches in the left panel.
     pub remotes: Vec<String>,
+    /// The default remote's tag names, from `git ls-remote --tags` after a fetch (`None` before).
+    pub remote_tags: Option<std::collections::HashSet<String>>,
+    /// Remote name -> the GitHub account that owns it (for the remote's picture).
+    pub remote_owners: HashMap<String, String>,
     pub commits: Vec<Commit>,
     pub rows: Vec<Row>,
     layout: Layout,
@@ -52,6 +56,8 @@ impl RepoState {
             refs: Vec::new(),
             refs_by_target: Arc::default(),
             remotes: Vec::new(),
+            remote_tags: None,
+            remote_owners: HashMap::new(),
             commits: Vec::new(),
             rows: Vec::new(),
             layout: Layout::new(),
@@ -96,6 +102,15 @@ impl RepoState {
 
     pub fn refs_of(&self, kind: RefKind) -> impl Iterator<Item = &Ref> {
         self.refs.iter().filter(move |r| r.kind == kind)
+    }
+
+    /// `origin` when configured, otherwise the first remote.
+    pub fn default_remote(&self) -> Option<String> {
+        self.remotes
+            .iter()
+            .find(|r| *r == "origin")
+            .or(self.remotes.first())
+            .cloned()
     }
 
     pub fn selected_commit(&self) -> Option<&Commit> {

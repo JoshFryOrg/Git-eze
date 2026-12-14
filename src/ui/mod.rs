@@ -2,5 +2,6 @@
 
 pub mod autoscroll;
 pub mod graph_view;
+pub mod labels;
 pub mod strings;
 pub mod workspace;

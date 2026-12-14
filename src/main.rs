@@ -25,7 +25,8 @@ fn main() {
     let initial = std::env::args_os().nth(1).map(PathBuf::from);
 
     gpui_kit::application()
-        .with_assets(gpui_kit::assets::Assets)
+        // The full icon catalog: the ref labels use laptop, cloud and tag icons the default bundle lacks.
+        .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             ui::workspace::bind_keys(cx);

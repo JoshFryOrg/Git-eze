@@ -233,6 +233,27 @@ impl Repo {
             .collect())
     }
 
+    /// The tag names `remote` has (`git ls-remote --tags`), read in `Mode::Background` so it never
+    /// prompts; run after a fetch, never on a timer of its own.
+    pub fn remote_tags(&self, remote: &str) -> Result<std::collections::HashSet<String>, GitError> {
+        let out = self
+            .git
+            .run(["ls-remote", "--tags", "--", remote], Mode::Background)?;
+        Ok(super::refs::parse_ls_remote_tags(&out))
+    }
+
+    /// Each remote's fetch URL, from `git config -z --get-regexp` (`remote.<name>.url`).
+    pub fn remote_urls(&self) -> Result<Vec<(String, String)>, GitError> {
+        // Exit 1 means no remote has a URL.
+        let out = self.git.run_accepting(
+            ["config", "-z", "--get-regexp", r"^remote\..*\.url$"],
+            Mode::Background,
+            None,
+            &[0, 1],
+        )?;
+        Ok(parse_remote_urls(&out))
+    }
+
     /// `origin` when there is one, otherwise the first remote.
     pub fn default_remote(&self) -> Result<String, GitError> {
         let remotes = self.remotes()?;
@@ -277,6 +298,18 @@ impl Repo {
             .run_streaming(args, Mode::User, progress)
             .map(|_| ())
     }
+}
+
+/// Reads `git config -z --get-regexp` output (`remote.<name>.url\n<url>\0`) into (name, url).
+pub fn parse_remote_urls(bytes: &[u8]) -> Vec<(String, String)> {
+    String::from_utf8_lossy(bytes)
+        .split('\0')
+        .filter_map(|entry| entry.split_once('\n'))
+        .filter_map(|(key, url)| {
+            let name = key.strip_prefix("remote.")?.strip_suffix(".url")?;
+            Some((name.to_string(), url.to_string()))
+        })
+        .collect()
 }
 
 /// Clones `url` into `dest` (which must not exist or be empty), from its parent folder.
@@ -355,6 +388,18 @@ mod tests {
         assert_eq!(clone_folder_name("git@host:a/c").as_deref(), Some("c"));
         assert_eq!(clone_folder_name("C:\\src\\d\\").as_deref(), Some("d"));
         assert_eq!(clone_folder_name(""), None);
+        assert_eq!(
+            parse_remote_urls(
+                b"remote.origin.url\nhttps://github.com/a/b.git\0remote.my.fork.url\ngit@x:y\0"
+            ),
+            vec![
+                (
+                    "origin".to_string(),
+                    "https://github.com/a/b.git".to_string()
+                ),
+                ("my.fork".to_string(), "git@x:y".to_string())
+            ]
+        );
         let remotes = vec!["origin".to_string()];
         assert_eq!(
             local_name_for("origin/feat/x", &remotes).as_deref(),
@@ -408,6 +453,8 @@ mod tests {
         assert!(git(&dir, &["tag", "-l", "-n9", "v2"]).contains("Release \"two\""));
         repo.push_tag("origin", "v2", &Progress::default()).unwrap();
         assert_eq!(git(&remote, &["tag", "-l"]).trim(), "v2");
+        let on_remote = repo.remote_tags("origin").unwrap();
+        assert!(on_remote.contains("v2") && !on_remote.contains("v1"));
         repo.delete_tag("v1").unwrap();
         assert_eq!(git(&dir, &["tag", "-l"]).trim(), "v2");
     }
@@ -440,6 +487,7 @@ mod tests {
         assert_eq!((main.ahead, main.behind), (1, 1));
         assert!(refs.iter().any(|r| r.name == "origin/topic"));
         assert_eq!(repo.remotes().unwrap(), vec!["origin".to_string()]);
+        assert_eq!(repo.remote_urls().unwrap()[0].0, "origin");
 
         // Diverged: a fast-forward-only pull fails with a recognisable error.
         let err = repo

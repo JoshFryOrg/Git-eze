@@ -1,0 +1,209 @@
+//! The ref labels drawn on a graph row: which refs point at a commit, in the order a long-time user
+//! of the reference client expects (HEAD's branch, local branches, remote branches, tags), with a
+//! local branch and its upstream merged into one label when they sit on the same commit ("pushed and
+//! in sync"). Pure, so it is tested without a window.
+
+use std::collections::HashSet;
+
+use crate::git::refs::{Ref, RefKind, split_remote};
+
+/// Where a label's ref exists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Place {
+    /// On this computer (a local branch, or a tag).
+    Local,
+    /// On a remote, by name (`origin`).
+    Remote(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LabelKind {
+    Branch,
+    Tag,
+}
+
+/// One label on a graph row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Label {
+    pub kind: LabelKind,
+    /// The name shown: a branch or tag name, without the remote for a remote branch.
+    pub text: String,
+    /// Where it exists; a local branch merged with its upstream has both.
+    pub places: Vec<Place>,
+    /// The checked-out branch.
+    pub is_head: bool,
+    /// Shown on a local branch whose upstream is elsewhere (↑ahead ↓behind).
+    pub ahead: u32,
+    pub behind: u32,
+    /// A local branch with no upstream, or with commits not pushed yet.
+    pub unpushed: bool,
+    /// A tag the default remote does not have (only known after a fetch).
+    pub local_only: bool,
+    /// The ref the label stands for (its menu acts on this one): the local branch when merged.
+    pub r#ref: Ref,
+}
+
+/// Whether a local branch has work its remote does not.
+pub fn is_unpushed(r: &Ref) -> bool {
+    r.kind == RefKind::Branch && (r.upstream.is_none() || r.gone || r.ahead > 0)
+}
+
+/// The labels for the refs on one commit, most relevant first. `remote_tags` is the default
+/// remote's tag list when known (`None` until the first fetch).
+pub fn labels_for(
+    refs: &[Ref],
+    remotes: &[String],
+    default_remote: Option<&str>,
+    remote_tags: Option<&HashSet<String>>,
+) -> Vec<Label> {
+    let mut merged_remote: HashSet<&str> = HashSet::new();
+    let mut out = Vec::new();
+
+    let mut locals: Vec<&Ref> = refs.iter().filter(|r| r.kind == RefKind::Branch).collect();
+    locals.sort_by(|a, b| b.is_head.cmp(&a.is_head).then(a.name.cmp(&b.name)));
+    for r in locals {
+        let mut places = vec![Place::Local];
+        // The upstream on this same commit means pushed and in sync: one label, both places.
+        let in_sync = r.upstream.as_deref().and_then(|up| {
+            refs.iter()
+                .find(|o| o.kind == RefKind::Remote && o.name == up)
+                .map(|o| o.name.as_str())
+        });
+        if let Some(up) = in_sync {
+            merged_remote.insert(up);
+            if let Some((remote, _)) = split_remote(up, remotes) {
+                places.push(Place::Remote(remote.to_string()));
+            }
+        }
+        let show_counts = in_sync.is_none();
+        out.push(Label {
+            kind: LabelKind::Branch,
+            text: r.name.clone(),
+            places,
+            is_head: r.is_head,
+            ahead: if show_counts { r.ahead } else { 0 },
+            behind: if show_counts { r.behind } else { 0 },
+            unpushed: is_unpushed(r),
+            local_only: false,
+            r#ref: r.clone(),
+        });
+    }
+
+    let mut remote_refs: Vec<&Ref> = refs
+        .iter()
+        .filter(|r| r.kind == RefKind::Remote && !merged_remote.contains(r.name.as_str()))
+        .collect();
+    remote_refs.sort_by(|a, b| a.name.cmp(&b.name));
+    for r in remote_refs {
+        let (remote, short) = split_remote(&r.name, remotes)
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .unwrap_or_else(|| (String::new(), r.name.clone()));
+        out.push(Label {
+            kind: LabelKind::Branch,
+            text: short,
+            places: vec![Place::Remote(remote)],
+            is_head: false,
+            ahead: 0,
+            behind: 0,
+            unpushed: false,
+            local_only: false,
+            r#ref: r.clone(),
+        });
+    }
+
+    let mut tags: Vec<&Ref> = refs.iter().filter(|r| r.kind == RefKind::Tag).collect();
+    tags.sort_by(|a, b| a.name.cmp(&b.name));
+    for r in tags {
+        let mut places = vec![Place::Local];
+        let mut local_only = false;
+        if let (Some(known), Some(remote)) = (remote_tags, default_remote) {
+            if known.contains(&r.name) {
+                places.push(Place::Remote(remote.to_string()));
+            } else {
+                local_only = true;
+            }
+        }
+        out.push(Label {
+            kind: LabelKind::Tag,
+            text: r.name.clone(),
+            places,
+            is_head: false,
+            ahead: 0,
+            behind: 0,
+            unpushed: false,
+            local_only,
+            r#ref: r.clone(),
+        });
+    }
+    out
+}
+
+/// The upper-case initial drawn in a remote's circle (`origin` -> `O`).
+pub fn remote_initial(remote: &str) -> String {
+    remote
+        .chars()
+        .find(|c| c.is_alphanumeric())
+        .map(|c| c.to_uppercase().collect())
+        .unwrap_or_else(|| "?".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn r(kind: RefKind, name: &str, upstream: Option<&str>, ahead: u32, head: bool) -> Ref {
+        Ref {
+            kind,
+            name: name.into(),
+            target: "a".repeat(40),
+            is_head: head,
+            upstream: upstream.map(str::to_string),
+            ahead,
+            behind: 0,
+            gone: false,
+        }
+    }
+
+    #[test]
+    fn orders_head_local_remote_tag_and_merges_in_sync_upstream() {
+        let remotes = vec!["origin".to_string(), "fork".to_string()];
+        let refs = vec![
+            r(RefKind::Tag, "v1", None, 0, false),
+            r(RefKind::Remote, "fork/main", None, 0, false),
+            r(RefKind::Branch, "zeta", None, 0, false),
+            r(RefKind::Remote, "origin/main", None, 0, false),
+            r(RefKind::Branch, "main", Some("origin/main"), 0, true),
+            r(RefKind::Branch, "alpha", Some("origin/alpha"), 2, false),
+        ];
+        let tags: HashSet<String> = HashSet::new();
+        let l = labels_for(&refs, &remotes, Some("origin"), Some(&tags));
+        let names: Vec<&str> = l.iter().map(|x| x.text.as_str()).collect();
+        assert_eq!(names, ["main", "alpha", "zeta", "main", "v1"]);
+        // HEAD's branch, in sync with origin/main: one label, both places, no counts.
+        assert_eq!(l[0].places, [Place::Local, Place::Remote("origin".into())]);
+        assert!(l[0].is_head && !l[0].unpushed);
+        // alpha's upstream is elsewhere: its own place only, with counts, unpushed.
+        assert_eq!(l[1].places, [Place::Local]);
+        assert_eq!(l[1].ahead, 2);
+        assert!(l[1].unpushed);
+        assert!(l[2].unpushed, "no upstream");
+        // fork/main stays its own label with the fork's place.
+        assert_eq!(l[3].places, [Place::Remote("fork".into())]);
+        assert_eq!(l[3].r#ref.name, "fork/main");
+        // A tag the remote does not have is local only.
+        assert!(l[4].local_only);
+    }
+
+    #[test]
+    fn tags_on_the_remote_and_unknown_tag_lists() {
+        let refs = vec![r(RefKind::Tag, "v2", None, 0, false)];
+        let known: HashSet<String> = ["v2".to_string()].into();
+        let l = labels_for(&refs, &[], Some("origin"), Some(&known));
+        assert_eq!(l[0].places, [Place::Local, Place::Remote("origin".into())]);
+        assert!(!l[0].local_only);
+        let l = labels_for(&refs, &[], Some("origin"), None);
+        assert!(!l[0].local_only, "unknown until a fetch");
+        assert_eq!(remote_initial("origin"), "O");
+        assert_eq!(remote_initial("_up"), "U");
+    }
+}
