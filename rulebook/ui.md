@@ -10,8 +10,9 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   never freeze the window.
 - **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
   added later. Reason: the standard's i18n bar, adapted to a desktop app.
-- **Dark theme by default, light available** (`theme = "dark" | "light"` in settings, `ThemeChoice`), maintainer's
-  direction 2026-12-14. Colours come from the `Theme` (`cx.theme()`), never a literal colour in a view, so both
+- **Dark theme by default, light and follow-the-system available** (`theme = "dark" | "light" | "system"` in
+  settings, `ThemeChoice`), maintainer's direction 2026-12-14; fonts and interface scale come from settings
+  through `ui::app_state::apply_appearance`. Colours come from the `Theme` (`cx.theme()`), never a literal colour in a view, so both
   themes work.
 - **Familiar layout** (maintainer's direction, 2026-12-14): things sit where a long-time user of the reference
   client reaches for them (left panel sections, centre graph with a work-in-progress row, right panel for the
@@ -29,6 +30,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   initial, tag icon, a crossed cloud for a tag the remote lacks). Logic in `app::ref_labels`.
 - **Consistency**: the same job uses the same component, word and behaviour everywhere; a pattern used twice
   becomes one shared function.
-- **Keyboard**: every action reachable without a mouse; shortcuts bound in `ui::workspace::bind_keys`.
+- **Keyboard**: every action reachable without a mouse. **Every command lives in one table,
+  `ui::keymap::commands`**, which binds its keys and fills the command palette and the shortcut sheet; a test
+  refuses a key bound twice in one context. Reason: three lists drift apart (phase 13).
+- **Settings and windows are shared**: a settings change goes through `app_state::update_settings` (saved
+  write-then-rename, applied in every window); new settings fields are defaulted so an older file still loads.
+  State that belongs to a repository stays on `RepoState`; a write refreshes every tab showing that repository
+  (`Workspace::refresh_soon`).
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.

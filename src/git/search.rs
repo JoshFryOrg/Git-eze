@@ -46,11 +46,19 @@ pub struct Query {
     pub match_case: bool,
     /// Read the text as an extended regular expression rather than literally.
     pub regex: bool,
+    /// Match whole words only (message and author; git has no portable word boundary, so git
+    /// finds the text and [`keep_whole_words`] drops the rest).
+    pub whole_word: bool,
 }
 
 impl Query {
     pub fn is_empty(&self) -> bool {
         self.text.trim().is_empty()
+    }
+
+    /// Whole-word matching applies (literal message or author search).
+    pub fn words(&self) -> bool {
+        self.whole_word && !self.regex && matches!(self.field, Field::Message | Field::Author)
     }
 
     /// An id search only takes hex digits.
@@ -75,7 +83,16 @@ pub fn args(
     let mut a: Vec<String> = vec!["-c".into(), "core.quotepath=false".into(), "log".into()];
     a.extend(walk.revs(with_head, extra));
     a.extend(walk.limits());
-    a.extend(["--topo-order".into(), "--format=%H".into()]);
+    let words = q.words();
+    a.extend([
+        "--topo-order".into(),
+        if words {
+            // Id, author, message, separated by NUL; records end with RS.
+            "--format=%H%x00%an <%ae>%x00%B%x1e".into()
+        } else {
+            "--format=%H".into()
+        },
+    ]);
     let text = q.text.trim().to_string();
     let case = |a: &mut Vec<String>| {
         if !q.match_case {
@@ -130,6 +147,28 @@ pub fn args(
     a
 }
 
+/// Reads whole-word search output (`%H NUL author NUL message RS`) into the ids whose author or
+/// message holds the text as a whole word.
+pub fn keep_whole_words(bytes: &[u8], q: &Query) -> Vec<String> {
+    let text = String::from_utf8_lossy(bytes);
+    let needle = q.text.trim();
+    text.split('\x1e')
+        .filter_map(|rec| {
+            let mut parts = rec.trim_start_matches(['\n', '\r']).splitn(3, '\0');
+            let id = parts.next()?.trim();
+            let author = parts.next()?;
+            let message = parts.next().unwrap_or("");
+            let hay = if q.field == Field::Author {
+                author
+            } else {
+                message
+            };
+            (id.len() >= 40 && crate::app::find::contains_word(hay, needle, q.match_case))
+                .then(|| id.to_string())
+        })
+        .collect()
+}
+
 /// Reads `--format=%H` output into ids, keeping only those starting with `prefix` when given.
 pub fn parse_ids(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<String>, GitError> {
     let text = String::from_utf8_lossy(bytes);
@@ -178,8 +217,15 @@ impl Repo {
             }
             other => other?,
         };
-        let ids = parse_ids(&out, prefix.as_deref())?;
-        let more = q.field != Field::Id && ids.len() == PAGE;
+        let (ids, more) = if q.words() {
+            // Pages count git's matches; whole-word filtering drops some of them.
+            let raw = out.iter().filter(|b| **b == 0x1e).count();
+            (keep_whole_words(&out, q), raw == PAGE)
+        } else {
+            let ids = parse_ids(&out, prefix.as_deref())?;
+            let more = q.field != Field::Id && ids.len() == PAGE;
+            (ids, more)
+        };
         Ok((ids, more))
     }
 }
@@ -281,5 +327,26 @@ mod tests {
         assert_eq!(parse_ids(out.as_bytes(), Some("ab")).unwrap(), vec![b]);
         assert!(parse_ids(b"", None).unwrap().is_empty());
         assert!(parse_ids(b"not an id\n", None).is_err());
+    }
+
+    #[test]
+    fn whole_word_search_filters_gits_matches() {
+        let mut query = q("parser", Field::Message);
+        query.whole_word = true;
+        let a = args(&query, &Walk::default(), true, &[], 0, PAGE);
+        assert!(a.contains(&"--format=%H%x00%an <%ae>%x00%B%x1e".to_string()));
+        assert!(a.contains(&"--fixed-strings".to_string()));
+        let one = "a".repeat(40);
+        let two = "b".repeat(40);
+        let out = format!(
+            "{one}\0Ann <a@x>\0fix the parser\n\x1e\n{two}\0Bob <b@x>\0parsers galore\n\x1e\n"
+        );
+        assert_eq!(keep_whole_words(out.as_bytes(), &query), [one]);
+        query.field = Field::Author;
+        query.text = "bob".into();
+        assert_eq!(keep_whole_words(out.as_bytes(), &query), [two]);
+        // Regex and other fields ignore the switch.
+        query.regex = true;
+        assert!(!query.words());
     }
 }

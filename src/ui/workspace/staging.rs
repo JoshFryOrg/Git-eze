@@ -180,8 +180,18 @@ impl Workspace {
         .detach();
     }
 
-    /// Refreshes now, or right after the refresh already running.
+    /// Refreshes after a write here: this view now (or right after the running refresh), and
+    /// every other tab or window showing the same repository.
     pub(super) fn refresh_soon(&mut self, cx: &mut Context<Self>) {
+        self.refresh_soon_local(cx);
+        if let Some(root) = self.root() {
+            let me = self.id;
+            cx.defer(move |cx| super::app_state::repo_changed(root, Some(me), cx));
+        }
+    }
+
+    /// Refreshes this view now, or right after the refresh already running.
+    pub(crate) fn refresh_soon_local(&mut self, cx: &mut Context<Self>) {
         if self.repo.as_ref().is_some_and(|s| s.refreshing) {
             self.refresh_pending = true;
         } else {
@@ -835,7 +845,8 @@ impl Workspace {
             PatchSource::Commit { .. }
             | PatchSource::Compare { .. }
             | PatchSource::Range { .. }
-            | PatchSource::Between { .. } => {
+            | PatchSource::Between { .. }
+            | PatchSource::Blob { .. } => {
                 return None;
             }
         };

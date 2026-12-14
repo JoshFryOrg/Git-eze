@@ -616,10 +616,12 @@ impl Workspace {
             }
             _ => branch,
         };
-        let base = state
-            .github
-            .default_branch
+        // The base in settings wins; then the repository's default branch.
+        let base = self
+            .settings
+            .default_pr_base
             .clone()
+            .or_else(|| state.github.default_branch.clone())
             .unwrap_or_else(|| "main".into());
         let remote = state.default_remote();
         let local = state
@@ -650,9 +652,14 @@ impl Workspace {
                 let single = msgs.first().map(|m| m.body.clone()).unwrap_or_default();
                 let (title, body) = text::prefill(&branch, &subjects, &single);
                 let base = this
-                    .repo
-                    .as_ref()
-                    .and_then(|s| s.github.default_branch.clone())
+                    .settings
+                    .default_pr_base
+                    .clone()
+                    .or_else(|| {
+                        this.repo
+                            .as_ref()
+                            .and_then(|s| s.github.default_branch.clone())
+                    })
                     .unwrap_or_else(|| "main".into());
                 this.pr_dialog(branch, base, title, body, needs_push, remote, window, cx);
             });

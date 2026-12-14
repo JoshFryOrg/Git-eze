@@ -25,8 +25,8 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | Mode::User | A user action: may take locks, and lets a credential helper show its own prompt. | Not a privilege level. |
 | repo | A local git repository opened through `git::repo::Repo` (typed reads; writes in `git::ops`). | Not a GitHub repository, which is `owner/name` from `Repo::github_repo`. |
 | avatar (UI: author picture) | An author's picture from `src/avatar/`: GitHub noreply, then `gh api`, then Gravatar; initials otherwise. Off with `no_avatars`. | Not a GitHub login or account. |
-| settings | `app::settings::Settings`, TOML in the OS config dir (or `RUSTYGIT_CONFIG_DIR`) (`git_path`, `gh_path`, `no_avatars`, `theme`, `recent`, `pull_mode`, `fetch_interval_minutes`). | Not git config, which the app never writes. |
-| theme | Dark (default) or light, `ThemeChoice`, applied through `gpui_kit::component::Theme`. | Not a per-view colour choice: views read colours from the theme. |
+| settings | `app::settings::Settings`, TOML in the OS config dir (or `RUSTYGIT_CONFIG_DIR`) (`git_path`, `gh_path`, `no_avatars`, `theme`, `recent`, `pinned`, `pull_mode`, `fetch_interval_minutes`, `ui_font`, `mono_font`, `ui_scale`, `default_pr_base`, `show_private_refs`, `restore_session`), shared by every window (`ui::app_state`), edited on the settings page. | Not git config, which the app never writes; not repository settings. |
+| theme | Dark (default), light or follow the system, `ThemeChoice`, applied with fonts and size through `app_state::apply_appearance`. | Not a per-view colour choice: views read colours from the theme. |
 | workspace | `ui::workspace::Workspace`, the window's root view holding the open repo, graph, diff, detail pane and log. | Not a Cargo workspace (this is one package). |
 | reference client | The desktop Git client the maintainer has used for years and asked the app to feel familiar to. Never named in this repo. | Not a source of code, look or branding. |
 | gate | The three checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. | Not a CI-only check: it is run locally first. |
@@ -72,3 +72,15 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | LFS lock | A server-side lock on an LFS file (`lfs::Lock`), ours or someone else's. | Not a worktree lock (`git worktree lock`), which only stops pruning. |
 | bare repository | A repository with no working files (`Repo::bare`); opened with work-tree actions off. | Not an empty repository. |
 | repository settings (UI: Repository settings) | The page in place of the graph for one repository's LFS storage, locks and worktrees (`worktrees::RepoPage`). | Not the app's settings (`Settings`). |
+| tab | One repository (or the welcome screen) in a window's tab bar: a `Workspace` inside the window's `ui::shell::Shell`. | Not a window: a window holds several tabs. |
+| window | One OS window with its own tabs, selection and layout; listed in `AppState` and the session. | Not a repository: one repository can be in several windows. |
+| session | Every window's position, size and tabs, in `session.toml` (`app::session::Session`), reopened at start. | Not the recent list. |
+| pinned (UI: Pinned) | A repository kept at the top of the welcome screen and the switcher (`Settings::pinned`). | Not "Pin to left" in the graph (D9). |
+| repository switcher (UI: Switch repository…) | The palette listing open, pinned and recent repositories (Ctrl+Shift+O, or a click on the repository name). | Not Open…, which picks a folder. |
+| command palette | Every command by name with its keys, fuzzy-matched (`ui::keymap::commands`, `app::palette`), Ctrl+Shift+P or Ctrl+P. | Not search, which finds commits. |
+| shortcut sheet (UI: Keyboard shortcuts) | Every bound key, from the same table, F1 or Ctrl+/. | Not the palette. |
+| hub | `app::hub::Hub`: which tabs show which repository, with one file watcher per repository. | Not the command log. |
+| back / forward | The commits selected in a tab, stepped with Alt+Left / Alt+Right (`app::nav::History`). | Not undo / redo, which changes the repository. |
+| whole file (UI: Whole file / Changes only) | The diff showing every line of the file rather than the changes with three lines around them. | Not blame. |
+| first parent / merges only | Graph modes in the Filter menu: follow only a merge's first parent, or show only merge commits (`Walk`). | Not "show only this branch". |
+| browse (UI: Browse files at this commit) | A commit's whole tree listed in place of the graph, each file shown whole (`PatchSource::Blob`). | Not the commit's changed files. |

@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 const MAX_RECENT: usize = 12;
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     /// Path to `git`; `None` means `git` on `PATH`.
@@ -25,7 +25,48 @@ pub struct Settings {
     pub pull_mode: crate::git::branch_ops::PullMode,
     /// Minutes between background fetches of every remote; `0` (the default) turns it off.
     pub fetch_interval_minutes: u32,
+    /// Repositories pinned to the top of the welcome screen and the repository switcher.
+    pub pinned: Vec<PathBuf>,
+    /// The interface font; `None` keeps the theme's own.
+    pub ui_font: Option<String>,
+    /// The font for diffs and code; `None` keeps the theme's own.
+    pub mono_font: Option<String>,
+    /// Interface scale in percent (the base text size), 100 by default.
+    pub ui_scale: u32,
+    /// The base branch "Start a pull request" suggests; `None` means the repository's default.
+    pub default_pr_base: Option<String>,
+    /// Also walk refs other tools keep outside branches, remote branches and tags (off by
+    /// default: they fill the graph with unrelated commits).
+    pub show_private_refs: bool,
+    /// Reopen the windows and tabs of the last session at start (on by default).
+    pub restore_session: bool,
 }
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            git_path: None,
+            gh_path: None,
+            no_avatars: false,
+            theme: ThemeChoice::default(),
+            recent: Vec::new(),
+            pull_mode: Default::default(),
+            fetch_interval_minutes: 0,
+            pinned: Vec::new(),
+            ui_font: None,
+            mono_font: None,
+            ui_scale: DEFAULT_SCALE,
+            default_pr_base: None,
+            show_private_refs: false,
+            restore_session: true,
+        }
+    }
+}
+
+/// The interface scale bounds, in percent.
+pub const DEFAULT_SCALE: u32 = 100;
+pub const MIN_SCALE: u32 = 70;
+pub const MAX_SCALE: u32 = 200;
 
 /// Overrides the settings folder, so a test run or an agent's run of the app never touches the user's real
 /// settings and recent list.
@@ -72,6 +113,8 @@ pub enum ThemeChoice {
     #[default]
     Dark,
     Light,
+    /// Follow the operating system's light or dark appearance.
+    System,
 }
 
 impl Settings {
@@ -83,6 +126,25 @@ impl Settings {
 
     pub fn gh(&self) -> PathBuf {
         self.gh_path.clone().unwrap_or_else(|| PathBuf::from("gh"))
+    }
+
+    /// The interface scale, kept within bounds whatever the file says.
+    pub fn scale(&self) -> u32 {
+        self.ui_scale.clamp(MIN_SCALE, MAX_SCALE)
+    }
+
+    /// Pins or unpins a repository.
+    pub fn toggle_pin(&mut self, repo: &Path) {
+        if let Some(i) = self.pinned.iter().position(|p| p == repo) {
+            self.pinned.remove(i);
+        } else {
+            self.pinned.push(repo.to_path_buf());
+        }
+    }
+
+    /// Recent repositories that are not pinned, most recent first.
+    pub fn unpinned_recent(&self) -> impl Iterator<Item = &PathBuf> {
+        self.recent.iter().filter(|p| !self.pinned.contains(p))
     }
 
     /// Moves `repo` to the front of the recent list.
@@ -171,6 +233,65 @@ mod tests {
             Some(PathBuf::from("/os/default"))
         );
         assert_eq!(dir_with_override(None, || None), None);
+    }
+
+    #[test]
+    fn old_settings_files_still_load() {
+        // A file written before phase 13: none of the new keys, every old one.
+        let old = r#"
+git_path = "/usr/bin/git"
+no_avatars = true
+theme = "light"
+recent = ["/a", "/b"]
+pull_mode = "rebase"
+fetch_interval_minutes = 5
+"#;
+        let s: Settings = toml::from_str(old).unwrap();
+        assert_eq!(s.git_path, Some(PathBuf::from("/usr/bin/git")));
+        assert!(s.no_avatars);
+        assert_eq!(s.theme, ThemeChoice::Light);
+        assert_eq!(s.recent.len(), 2);
+        assert_eq!(s.fetch_interval_minutes, 5);
+        assert_eq!(s.ui_scale, DEFAULT_SCALE);
+        assert!(s.restore_session);
+        assert!(s.pinned.is_empty());
+        assert!(!s.show_private_refs);
+        // A phase 1 file with only the recent list.
+        let s: Settings = toml::from_str("recent = []").unwrap();
+        assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn new_fields_round_trip_and_scale_is_bounded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("settings.toml");
+        let mut s = Settings {
+            theme: ThemeChoice::System,
+            ui_font: Some("Inter".into()),
+            mono_font: Some("JetBrains Mono".into()),
+            ui_scale: 125,
+            default_pr_base: Some("develop".into()),
+            show_private_refs: true,
+            restore_session: false,
+            ..Default::default()
+        };
+        s.toggle_pin(Path::new("/p"));
+        s.touch_recent(Path::new("/p"));
+        s.touch_recent(Path::new("/q"));
+        s.save_to(&f).unwrap();
+        let back = Settings::load_from(&f);
+        assert_eq!(back, s);
+        assert_eq!(
+            back.unpinned_recent().collect::<Vec<_>>(),
+            [Path::new("/q")]
+        );
+        s.toggle_pin(Path::new("/p"));
+        assert!(s.pinned.is_empty());
+        s.ui_scale = 5;
+        assert_eq!(s.scale(), MIN_SCALE);
+        s.ui_scale = 900;
+        assert_eq!(s.scale(), MAX_SCALE);
+        assert!(!tmp.path().join("settings.toml.tmp").exists());
     }
 
     #[test]

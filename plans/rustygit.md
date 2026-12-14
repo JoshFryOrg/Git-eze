@@ -2,7 +2,7 @@
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`. Next: phase 12b (folder views with josh). The phase list was widened on 2026-12-14 to cover the features of
+`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b parked (D10); phase 13 and 13b on `phase/13-polish`. Next: phase 14 (release), or 12b once D10 is answered. The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -207,6 +207,19 @@ status: open
 
 **Answer:**
 
+### D11. Should every window share one copy of a repository's state, or only its watcher and refreshes?
+
+status: open
+
+**Evidence:** Phase 13b built one file watcher per repository and a shared list of every tab showing it (`app::hub::Hub`, `ui::app_state`): a commit, stage or checkout in one window refreshes every other window showing that repository. Each tab still keeps its own copy of what it read (`RepoState` on `Workspace`), because the selection, the open diff and the loaded graph pages live inside that state today (`src/app/repo_view.rs`), so two windows run their own `git status` / `git log` after a change.
+
+- **A. Keep it as built (recommended).** Example: two windows on one repository both update within a second of a commit in either; each can sit on a different commit. Drawback: after a change git is asked twice, once per window (each read is the same few commands the app already ran per refresh).
+- **B. Split `RepoState` into a shared part (status, refs, pages) and a per-window part (selection, diff), and read once.** Example: the same behaviour with one set of git reads per change. Drawback: touches every view module (about 100 places read `self.repo`), a large change with no visible difference.
+
+**Recommendation:** A, because the visible behaviour asked for (both windows update together) is there, and B costs a rewrite of every view for fewer process spawns.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
@@ -224,7 +237,8 @@ status: open
 | 11. History power (search, filters, file history, blame, compare) | built; running-app check owed (see "Owed visual checks") | branch `phase/11-explore` |
 | 12. Worktrees, submodules, LFS, bare repositories | built; running-app check owed (see "Owed visual checks") | branch `phase/12-worktrees` |
 | 12b. Folder views with josh | parked (D10) | |
-| 13-14 | not started | |
+| 13. Workflow and polish, 13b. Multiple windows | built; running-app check owed (see "Owed visual checks") | branch `phase/13-polish` |
+| 14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -496,6 +510,28 @@ Phase 8, what landed and what diverged:
     and the picture, not pointer text, in both themes; Repository settings (storage, Download LFS files with
     progress, Prune with its confirm, Read locks with a server that has none or errors). A bare repository:
     the banner, Pull / Stash / Pop disabled, the right pane's reason.
+  - phase 13 and 13b (2026-12-14: still Disc, `p13/s13_00.png` black; the release build was launched with
+    scratch `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR` on a throwaway repo, stayed up, wrote
+    `session.toml` with the window's bounds and tab, and a second start with no folder restored it): the tab
+    bar (titles clipping, ×, +, middle-click close, drag to reorder, the tab menu with Close other tabs, Move tab
+    to new window and Move tab to window: X); Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+Shift+Tab; the welcome screen's
+    Pinned and Recent lists with Pin / Unpin and the open-here / new tab / new window menu; the repository
+    switcher (click the repository name in the toolbar, or Ctrl+Shift+O); opening an already-open repository
+    bringing its tab or window forward; Ctrl+Shift+N; a worktree's "Open in new window"; two windows on one
+    repository updating together after a commit in either (and after a change in a terminal); closing one of
+    two windows then quitting and restarting (only the remaining window comes back); position and size
+    restored; the command palette (Ctrl+Shift+P and Ctrl+P: typing, arrow keys, Enter running the command,
+    Escape) and its key hints; the shortcut sheet (F1, Ctrl+/, Escape); Alt+Left / Alt+Right after selecting
+    several commits; Ctrl+1 / 2 / 3 moving between graph, files and diff, Up / Down / J / K in the file list
+    opening each file, Escape closing the diff; the settings page (each switch, Save with a bad fetch number,
+    git and gh paths, fonts, size − / + / Reset and Ctrl+= / Ctrl+- / Ctrl+0, the default pull request base in
+    "Start a pull request…", private refs appearing in the graph) in both themes and "Follow the system"
+    while the OS changes between light and dark; the diff header's Find (Ctrl+F in the diff, Enter /
+    Shift+Enter, the match tint in both themes), Words / Letters / Lines, Whole file / Changes only (the hunk
+    bar hidden in whole-file mode); an image's Before / After in a commit, unstaged, staged and new file; the
+    Filter menu's First parent only and Merge commits only (chips, the flat-list note); the search bar's W
+    (whole words) on message and author; "Browse files at this commit" and a file opened from it; a narrow
+    window (tab bar, diff header buttons, settings rows clipping).
 
 Phase 10, what landed and what diverged:
 - `src/github/`: `args.rs` builds every `gh` argument vector (always `-R owner/repo`, so gh never asks which
@@ -544,6 +580,74 @@ Phase 10, what landed and what diverged:
 - **Not verified in the running app**: the session is disconnected (first screenshot black). The exact read
   commands were run once by hand against a public repository (read-only) and parse. The debug build was launched
   with scratch `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
+
+Phase 13 and 13b, what landed and what diverged:
+- **Windows and tabs** (`src/ui/shell.rs`, `src/ui/app_state.rs`): each window's root view is a `Shell` holding
+  its tabs (one `Workspace` each) over the active one. Tabs open (+, Ctrl+T), close (×, middle-click, Ctrl+W;
+  the last becomes a welcome tab), reorder by drag, step (Ctrl+Tab / Ctrl+Shift+Tab), and have a menu: Close,
+  Close other tabs, Move tab to new window, Move tab to window: X. New Window is Ctrl/Cmd+Shift+N. The
+  `AppState` global holds the settings (shared by every window and saved write-then-rename), the open windows,
+  and `app::hub::Hub`: which tabs show which repository, keyed by folder (case and slashes normalised). One
+  file watcher per repository lives there; a change on disk refreshes every tab showing it, and a write in one
+  tab (`Workspace::refresh_soon`) refreshes the others through `app_state::repo_changed`. Opening a repository
+  that is already open (welcome screen, switcher, Open…, a worktree) brings that tab and window forward
+  (`open_view`, `focus_view`); a tab restored or moved opens its folder regardless. "Open in new window" is
+  on recent and pinned repositories and on worktrees (the phase 12 item is enabled).
+- **Session** (`app::session`): `session.toml` beside the settings, every window's position, size, maximised
+  state, tabs and active tab, written on every change; a window closing leaves it unless it is the last one,
+  so the next start reopens it. Start-up opens the folder on the command line, else the session (setting
+  `restore_session`, on by default), else a welcome window. Closing the last window quits on Windows and
+  Linux and leaves the app running on macOS.
+- **Command palette and switcher**: gpui-kit's `command::Command` with our own ranking (`app::palette`,
+  initials and runs first, every typed letter in order); Ctrl+Shift+P and Ctrl+P list every command with its
+  keys; the repository switcher (Ctrl+Shift+O, or a click on the repository name in the toolbar) lists open,
+  pinned and recent repositories. **One table** (`ui::keymap::commands`) binds the keys, fills the palette
+  and the shortcut sheet (F1, Ctrl+/); a test fails on a key bound twice in one context.
+- **Keyboard**: Ctrl+1 / 2 / 3 move focus between graph, file list and diff (each has its own focus and key
+  context: `Graph`, `Files`, `Diff`); Up / Down / J / K in the file list open the next file; Escape in the
+  diff closes it; Alt+Left / Alt+Right go back and forward through selected commits (`app::nav::History`).
+  Fetch, Pull, Push, New branch, Stash, Pop and the graph modes are palette commands without keys.
+- **Settings page** (Ctrl+, or the toolbar's Settings, also from the welcome screen): git and gh paths, author
+  pictures, theme (dark, light, follow the system), interface and code fonts, size (70-200 %, also Ctrl+= /
+  Ctrl+- / Ctrl+0), pull mode, fetch interval, default pull request base (used by "Start a pull request…"),
+  private refs in the graph, restore session. New settings fields are all defaulted: an old file loads (test).
+- **Diffs**: Find in the diff (Ctrl+F while the diff has focus; matches tinted with `span_highlights`, Enter /
+  Shift+Enter step, `app::find`); Words / Letters / Lines switch the component's own inline emphasis
+  (`DiffInlineUnit`); Whole file asks git for a million lines of context and shows everything, Changes only
+  goes back to git's three (the hunk bar is off in whole-file mode, since staging needs git's own hunks);
+  images (by extension) show Before / After side by side, read with `cat-file` into the cache folder's
+  `image-diff` (`tools::image_sides`, `load_image_side`).
+- **Moved from phase 11**: First parent only and Merge commits only in the Filter menu (`Walk::first_parent`,
+  `merges_only`; merges-only shows a flat list, first-parent keeps only the mainline parent so lanes close);
+  `show_private_refs` walks `--exclude=refs/stash --all`; whole-word search (W, message and author) finds the
+  text with git, then keeps commits where it stands as a word (`search::keep_whole_words`, since git's `-E`
+  has no portable word boundary); "Browse files at this commit" lists the commit's tree (`ls-tree -r -z`) in
+  place of the graph, each file shown whole (`PatchSource::Blob`).
+- **Diverged**: (1) Each tab keeps its own `RepoState`; the watcher, the refresh signal and the settings are
+  shared, not one `RepoState` per repository (see D11). (2) Dragging a tab out of a window is not built: GPUI
+  delivers a drag's moves only to the window it started in, so "Move tab to new window" and "Move tab to
+  window: X" stand in for drag-out and back. (3) No word-diff tokeniser of our own: gpui-kit's diff component
+  already emphasises changed words (`DiffInlineUnit::Word`), so the switch drives that and its tests are the
+  component's. (4) Collapse to changed lines is the component's context folding over a whole-file patch,
+  tested through the argument builder (`args_with_context`). (5) macOS has no app menu yet, so with every
+  window closed New Window needs the Dock; phase 14 adds the menu bar.
+- Tests: 182 (19 new): settings from a pre-phase-13 file and a phase 1 file, round trip of every new field,
+  scale bounds; session round trip of two windows and broken files made safe; hub (two spellings of one
+  folder share one entry, both views hear a change, release); palette ranking; back / forward; keymap
+  (no duplicate binding per context, distinct labels, key names); find and whole-word matching; walk modes and
+  private refs argv; whole-word search parsing; `split_z`, whole-file patch parsed by the diff component, the
+  context argument; image sides from each source and the bytes read from HEAD, index and work tree; browse
+  (tree listing, a file as a patch); theme following the OS.
+- **Not verified in the running app**: the Windows session is disconnected (`query user`: Disc) and the first
+  screenshot was black (`p13/s13_00.png`), so phases 7-12 stay owed and phase 13's are added to "Owed visual
+  checks". The release build ran with scratch config and cache folders on a throwaway repository and restored
+  its session on a second start; the real settings folder was not touched (its timestamp checked).
+
+Handover for phase 14 (release): the app starts in `ui::app_state::open_initial`; a macOS app menu
+(`cx.set_menus` with New Window, Settings, Quit) and Dock reopen belong to packaging. Settings and the session
+live in `RUSTYGIT_CONFIG_DIR` or the OS config dir; the image-diff and LFS previews in the cache dir. New
+commands go in `ui::keymap::commands` only (keys, palette and sheet follow). D10 (folder views) and D11 (shared
+repository state) are open.
 
 Phase 12, what landed and what diverged:
 - `src/git/worktree.rs`: `worktree list --porcelain -z` parser (path, HEAD, branch, bare, detached, locked with

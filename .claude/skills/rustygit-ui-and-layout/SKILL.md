@@ -16,9 +16,29 @@ updates it in the same commit. The rules are in `rulebook/ui.md`; this skill car
 uses, the workspace's shape and the traps. GPUI is pre-1.0: when an API here does not compile, check
 https://github.com/longbridge/gpui-component and update this file.
 
+## Windows, tabs and what they share
+
+Each window's root view is `ui::shell::Shell` (opened by `app_state::open_window`), holding its tabs: one
+`Workspace` per tab. `ui::app_state::AppState` (a GPUI global) holds what every window shares: the settings
+(`app_state::settings`, changed only through `update_settings`, which saves and re-applies theme, fonts and
+scale), the open windows, and `app::hub::Hub` with one file watcher per repository. A write in one tab calls
+`Workspace::refresh_soon`, which refreshes this tab and, deferred, every other tab of that repository
+(`app_state::repo_changed` calls their `refresh_soon_local`). Never update another `Workspace` from inside
+one: defer it (`cx.defer`), or the entity is borrowed twice. A `Workspace` tells its `Shell` about itself with
+`WorkspaceEvent` (`Changed`: title and session; `Duplicate`: the repository is open elsewhere and got the
+focus). The session (`app::session`) is written by `app_state::save_session` on every tab or bounds change.
+GPUI drags do not cross windows, so tabs move with "Move tab to new window" / "Move tab to window: X".
+
+Commands: `ui::keymap::commands` is the one table (label, keys, key context, action) that binds keys and fills
+the palette (gpui-kit `command::Command`, ranked by `app::palette`, `filterable(false)`) and the shortcut
+sheet. Add a command there and handle its action in `Workspace::render` (or `Shell::render` for tab and window
+commands). The graph, file list and diff each track their own focus handle with key contexts `Graph`, `Files`,
+`Diff`. The palette, sheet, settings page, Find bar, image diffs, browse and `open_repo_in` live in
+`ui::workspace::tools`.
+
 ## Workspace structure
 
-`ui::workspace::Workspace` is the window's root view. It owns the open repo (`RepoState` from `src/app/repo_view.rs`),
+`ui::workspace::Workspace` is one tab's view. It owns the open repo (`RepoState` from `src/app/repo_view.rs`),
 the command log, the diff entity, the commit box and transient UI state. Rendering is split by region:
 `render_toolbar`, `render_welcome`, `render_repo`, `render_sidebar`, `render_graph` / `render_graph_row`,
 `render_diff`, `render_detail`, `render_log`. Staging lives in the child module `ui::workspace::staging`
@@ -74,8 +94,9 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   `WeakEntity<Workspace>` (`commit_action`). Toolbar dropdowns use `DropdownButton` with `.dropdown_menu`;
   `PopupMenuItem::checked` marks the remembered choice.
 - **Double-click**: `on_click` with `ClickEvent::click_count() == 2` (branch rows).
-- **Actions and keys**: `actions!(...)` in `workspace.rs`, bound in `bind_keys` with a `MOD!()` macro (cmd on macOS,
-  ctrl elsewhere); graph keys use the `"Graph"` key context.
+- **Actions and keys**: `actions!(...)` and the `MOD!()` macro (cmd on macOS, ctrl elsewhere) in `ui::keymap`,
+  bound from `keymap::commands` by `keymap::bind`; the rebase editor's letter keys stay in `rebase.rs`
+  (`"Rebase"` context).
 - **Middle-click autoscroll**: `ui::autoscroll::AutoScroll`, started and stopped in `render_graph`'s middle-button
   handler; Escape stops it.
 - **Theme**: `cx.theme()` colours only (`muted_foreground`, `border`, `danger`, `warning`, `success`, `chart_1..5`
@@ -105,6 +126,10 @@ is occluded by the overlay, so its own hover-out would flicker). Items: click se
 `activate_ref`, right-click `branches::ref_menu` (the same menu as the left panel).
 
 ## Traps
+
+- **`use super::*` in a test module under a file that has `use gpui_kit::*` imports GPUI's own `test`
+  attribute**, which shadows the built-in one and recurses ("recursion limit reached while expanding
+  `#[test]`"). Import what the tests use by name instead.
 
 - **Single-letter keys in a key context steal typing**: the rebase list binds P R E S F D, so the message box
   sits outside the `"Rebase"` context div; keep text inputs out of any context with letter bindings.

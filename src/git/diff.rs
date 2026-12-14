@@ -89,11 +89,39 @@ pub enum PatchSource {
         to: String,
         file: ChangedFile,
     },
+    /// One file's whole content at a revision (browsing a commit's files), shown as added.
+    Blob { rev: String, path: String },
 }
 
 impl PatchSource {
     /// Arguments for the patch, and whether exit code 1 also means success (`--no-index` exits 1
     /// when the files differ).
+    /// The file the patch is about.
+    pub fn path(&self) -> &str {
+        match self {
+            PatchSource::Commit { file, .. }
+            | PatchSource::Compare { file, .. }
+            | PatchSource::Range { file, .. }
+            | PatchSource::Between { file, .. } => &file.path,
+            PatchSource::Unstaged { path }
+            | PatchSource::Staged { path }
+            | PatchSource::Untracked { path }
+            | PatchSource::Blob { path, .. } => path,
+        }
+    }
+
+    /// The patch arguments with `context` lines around each change instead of git's 3 (the
+    /// diff's "Whole file" shows everything by asking for more context than any file has).
+    pub fn args_with_context(&self, context: Option<u32>) -> (Vec<String>, bool) {
+        let (mut a, ok) = self.args();
+        if let Some(n) = context {
+            // After `-c core.quotepath=false <subcommand>`.
+            let at = a.len().min(3);
+            a.insert(at, format!("--unified={n}"));
+        }
+        (a, ok)
+    }
+
     pub fn args(&self) -> (Vec<String>, bool) {
         let mut a: Vec<String> = ["-c", "core.quotepath=false"]
             .iter()
@@ -198,6 +226,10 @@ impl PatchSource {
                     .map(|s| s.to_string()),
                 );
             }
+            // Read by `Repo::patch` with `cat-file`; shown as a wholly added file.
+            PatchSource::Blob { rev, path } => {
+                a.extend(["cat-file".into(), "blob".into(), format!("{rev}:{path}")]);
+            }
         }
         (a, one_ok)
     }
@@ -205,6 +237,36 @@ impl PatchSource {
 
 /// Git understands `/dev/null` as "no file" on every platform, Windows included.
 const NULL_FILE: &str = "/dev/null";
+
+/// Splits NUL-terminated names (`-z` output), dropping the empty tail.
+pub fn split_z(bytes: &[u8]) -> Vec<String> {
+    bytes
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .map(|p| String::from_utf8_lossy(p).into_owned())
+        .collect()
+}
+
+/// A patch showing `text` as one wholly added file, so the diff view can show a file's content
+/// (browsing a commit's files). Line endings are kept as they are.
+pub fn whole_file_patch(path: &str, text: &str) -> String {
+    let lines: Vec<&str> = text.split_inclusive('\n').collect();
+    let mut out = format!(
+        "diff --git a/{path} b/{path}\nnew file mode 100644\n--- /dev/null\n+++ b/{path}\n"
+    );
+    if lines.is_empty() {
+        return out;
+    }
+    out.push_str(&format!("@@ -0,0 +1,{} @@\n", lines.len()));
+    for l in &lines {
+        out.push('+');
+        out.push_str(l);
+    }
+    if !text.ends_with('\n') {
+        out.push_str("\n\\ No newline at end of file\n");
+    }
+    out
+}
 
 fn bad(detail: &str) -> GitError {
     GitError::Parse {
@@ -251,5 +313,38 @@ mod tests {
             args.iter().rev().take(3).collect::<Vec<_>>(),
             ["-x", NULL_FILE, "--"]
         );
+    }
+
+    #[test]
+    fn split_z_and_whole_file_patch() {
+        assert_eq!(split_z(b"a b\0dir/c\0"), ["a b", "dir/c"]);
+        assert!(split_z(b"").is_empty());
+        let p = whole_file_patch("x.txt", "one\ntwo");
+        assert!(p.contains("@@ -0,0 +1,2 @@\n+one\n+two\n\\ No newline at end of file\n"));
+        let files = gpui_kit::component::diff::DiffFile::parse(&p).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].additions(), 2);
+        assert!(whole_file_patch("e", "").ends_with("+++ b/e\n"));
+    }
+
+    #[test]
+    fn whole_file_asks_for_more_context() {
+        let src = PatchSource::Unstaged { path: "a b".into() };
+        let (a, _) = src.args_with_context(Some(100_000));
+        assert_eq!(
+            a,
+            [
+                "-c",
+                "core.quotepath=false",
+                "diff",
+                "--unified=100000",
+                "--patch",
+                "--no-color",
+                "--",
+                "a b"
+            ]
+        );
+        assert_eq!(src.args_with_context(None), src.args());
+        assert_eq!(src.path(), "a b");
     }
 }

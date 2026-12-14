@@ -1,9 +1,15 @@
-//! App-level state that is not tied to drawing: settings, one open repository, time formatting.
+//! App-level state that is not tied to drawing: settings, the session, which views show which
+//! repository, one open repository, time formatting, fuzzy matching.
 
 pub mod file_tree;
+pub mod find;
 pub mod github_state;
+pub mod hub;
 pub mod links;
+pub mod nav;
+pub mod palette;
 pub mod ref_labels;
 pub mod repo_view;
+pub mod session;
 pub mod settings;
 pub mod time;

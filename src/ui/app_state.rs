@@ -1,0 +1,351 @@
+//! What every window shares: the settings, which views show which repository (one file watcher
+//! per repository, so a change made in one window reaches every window showing it), the open
+//! windows and the session file.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::time::Duration;
+
+use gpui_kit::component::{Theme, ThemeMode};
+use gpui_kit::*;
+
+use super::shell::Shell;
+use super::workspace::Workspace;
+use crate::app::hub::{self, Hub};
+use crate::app::session::{self, Session, WindowSession};
+use crate::app::settings::{Settings, ThemeChoice};
+
+pub struct AppState {
+    pub settings: Settings,
+    hub: Hub<WeakEntity<Workspace>>,
+    watchers: HashMap<String, (notify::RecommendedWatcher, Task<()>)>,
+    /// Every open window's root view, in the order the windows were opened.
+    shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
+    /// The theme's own fonts and size, for "default" in settings and for scaling.
+    base_font: (SharedString, SharedString, Pixels),
+}
+
+impl Global for AppState {}
+
+pub fn init(cx: &mut App) {
+    let settings = Settings::load();
+    let t = Theme::global(cx);
+    let base_font = (
+        t.font_family.clone(),
+        t.mono_font_family.clone(),
+        t.font_size,
+    );
+    cx.set_global(AppState {
+        settings,
+        hub: Hub::default(),
+        watchers: HashMap::new(),
+        shells: Vec::new(),
+        base_font,
+    });
+    apply_appearance(cx);
+    // Closing the last window quits, except on macOS where apps stay running.
+    cx.on_window_closed(|cx, _| {
+        if cfg!(not(target_os = "macos")) && cx.windows().is_empty() {
+            cx.quit();
+        }
+    })
+    .detach();
+}
+
+pub fn settings(cx: &App) -> &Settings {
+    &cx.global::<AppState>().settings
+}
+
+/// Changes the settings, saves them (write then rename) and applies theme and fonts everywhere.
+pub fn update_settings(cx: &mut App, f: impl FnOnce(&mut Settings)) {
+    let state = cx.global_mut::<AppState>();
+    f(&mut state.settings);
+    state.settings.save();
+    apply_appearance(cx);
+    cx.refresh_windows();
+}
+
+/// The theme mode the settings ask for (following the OS when set to).
+pub fn wanted_mode(choice: ThemeChoice, os: WindowAppearance) -> ThemeMode {
+    match choice {
+        ThemeChoice::Dark => ThemeMode::Dark,
+        ThemeChoice::Light => ThemeMode::Light,
+        ThemeChoice::System => match os {
+            WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
+            _ => ThemeMode::Light,
+        },
+    }
+}
+
+/// Applies theme, fonts and interface scale from the settings.
+pub fn apply_appearance(cx: &mut App) {
+    let state = cx.global::<AppState>();
+    let s = state.settings.clone();
+    let (ui, mono, size) = state.base_font.clone();
+    let mode = wanted_mode(s.theme, cx.window_appearance());
+    if Theme::global(cx).mode != mode {
+        Theme::change(mode, None, cx);
+    }
+    Theme::update(cx, |t| {
+        t.font_family = s.ui_font.clone().map_or(ui.clone(), SharedString::from);
+        t.mono_font_family = s.mono_font.clone().map_or(mono.clone(), SharedString::from);
+        t.font_size = size * (s.scale() as f32 / 100.);
+    });
+}
+
+// ---- Repositories shared across windows --------------------------------------------------------
+
+/// Registers `view` as showing the repository at `root`; the first view starts its watcher.
+pub fn acquire_repo(root: &Path, view: WeakEntity<Workspace>, cx: &mut App) {
+    let first = cx.global_mut::<AppState>().hub.acquire(root, view);
+    if first && let Some(w) = start_watch(root.to_path_buf(), cx) {
+        cx.global_mut::<AppState>()
+            .watchers
+            .insert(hub::key(root), w);
+    }
+}
+
+/// Unregisters a view; the last view of a repository stops its watcher.
+pub fn release_repo(root: &Path, view: EntityId, cx: &mut App) {
+    let state = cx.global_mut::<AppState>();
+    if state.hub.release(root, |v| v.entity_id() == view) {
+        state.watchers.remove(&hub::key(root));
+    }
+}
+
+/// Another view already showing the repository at `root`, if any.
+pub fn open_view(root: &Path, except: EntityId, cx: &App) -> Option<WeakEntity<Workspace>> {
+    cx.global::<AppState>()
+        .hub
+        .views(root)
+        .into_iter()
+        .find(|v| v.entity_id() != except && v.upgrade().is_some())
+}
+
+/// Every repository open in any tab or window.
+pub fn open_repos(cx: &App) -> Vec<PathBuf> {
+    cx.global::<AppState>()
+        .hub
+        .paths()
+        .map(Path::to_path_buf)
+        .collect()
+}
+
+/// Tells every view of `root` but `except` that the repository changed (a write in one window).
+pub fn repo_changed(root: PathBuf, except: Option<EntityId>, cx: &mut App) {
+    let views = cx.global::<AppState>().hub.views(&root);
+    for v in views {
+        if Some(v.entity_id()) != except {
+            let _ = v.update(cx, |w, cx| w.refresh_soon_local(cx));
+        }
+    }
+}
+
+/// Watches the work tree and git dir; changes are debounced into one refresh of every view.
+fn start_watch(root: PathBuf, cx: &mut App) -> Option<(notify::RecommendedWatcher, Task<()>)> {
+    use notify::{RecursiveMode, Watcher};
+    let (tx, rx) = mpsc::channel::<()>();
+    let mut watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
+        if let Ok(ev) = ev
+            && ev.paths.iter().any(|p| is_interesting(p))
+        {
+            let _ = tx.send(());
+        }
+    })
+    .map_err(|e| tracing::warn!("file watching unavailable: {e}"))
+    .ok()?;
+    if let Err(e) = watcher.watch(&root, RecursiveMode::Recursive) {
+        tracing::warn!("could not watch {}: {e}", root.display());
+        return None;
+    }
+    let task = cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(250))
+                .await;
+            let mut changed = false;
+            while rx.try_recv().is_ok() {
+                changed = true;
+            }
+            if changed {
+                let root = root.clone();
+                cx.update(|cx| repo_changed(root, None, cx));
+            }
+        }
+    });
+    Some((watcher, task))
+}
+
+/// Changes inside `.git/objects` or lock files never change what is shown on their own.
+pub fn is_interesting(p: &Path) -> bool {
+    let s = p.to_string_lossy().replace('\\', "/");
+    !(s.contains("/.git/objects/") || s.ends_with(".lock") || s.contains("/.git/logs/"))
+}
+
+// ---- Windows and the session -------------------------------------------------------------------
+
+/// Opens a window with one tab per folder (a welcome tab when none).
+pub fn open_window(win: WindowSession, cx: &mut App) {
+    let window_bounds = match win.bounds {
+        Some(b) => {
+            let bounds = Bounds::new(point(px(b.x), px(b.y)), size(px(b.width), px(b.height)));
+            if win.maximized {
+                WindowBounds::Maximized(bounds)
+            } else {
+                WindowBounds::Windowed(bounds)
+            }
+        }
+        None => WindowBounds::centered(None, size(px(1280.), px(800.)), cx),
+    };
+    let options = WindowOptions {
+        window_bounds: Some(window_bounds),
+        titlebar: Some(TitlebarOptions {
+            title: Some(super::strings::APP_NAME.into()),
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+    let task = gpui_kit::open_window(options, cx, move |window, cx| {
+        cx.new(|cx| Shell::new(win.tabs, win.active, window, cx))
+    });
+    cx.spawn(async move |cx| {
+        if let Ok((handle, shell)) = task.await {
+            cx.update(|cx| {
+                cx.global_mut::<AppState>()
+                    .shells
+                    .push((handle, shell.downgrade()));
+                save_session(cx);
+            });
+        }
+    })
+    .detach();
+}
+
+/// The windows to open at start: the folder given on the command line, else the last session
+/// (when the setting allows), else one welcome window.
+pub fn open_initial(initial: Option<PathBuf>, cx: &mut App) {
+    let restore = settings(cx).restore_session;
+    let windows = match initial {
+        Some(p) => vec![WindowSession {
+            tabs: vec![p],
+            ..Default::default()
+        }],
+        None if restore => Session::load().windows,
+        None => Vec::new(),
+    };
+    if windows.is_empty() {
+        open_window(WindowSession::default(), cx);
+    }
+    for w in windows {
+        open_window(w, cx);
+    }
+}
+
+/// The other windows, for "Move tab to" menus: (handle, title).
+pub fn other_windows(this: AnyWindowHandle, cx: &App) -> Vec<(AnyWindowHandle, String)> {
+    cx.global::<AppState>()
+        .shells
+        .iter()
+        .filter(|(h, _)| *h != this)
+        .filter_map(|(h, s)| Some((*h, s.upgrade()?.read(cx).title(cx))))
+        .collect()
+}
+
+/// Adds a tab for `path` to the window `handle` and brings it forward.
+pub fn add_tab_to(handle: AnyWindowHandle, path: PathBuf, cx: &mut App) {
+    let shell = cx
+        .global::<AppState>()
+        .shells
+        .iter()
+        .find(|(h, _)| *h == handle)
+        .map(|(_, s)| s.clone());
+    if let Some(shell) = shell {
+        let _ = handle.update(cx, |_, window, cx| {
+            window.activate_window();
+            let _ = shell.update(cx, |s, cx| s.add_tab(Some(path), window, cx));
+        });
+    }
+}
+
+/// Brings forward the window and tab showing `view`. False when it is not in any window.
+pub fn focus_view(view: &WeakEntity<Workspace>, cx: &mut App) -> bool {
+    let shells = cx.global::<AppState>().shells.clone();
+    for (handle, shell) in shells {
+        let Some(shell) = shell.upgrade() else {
+            continue;
+        };
+        let Some(ix) = shell.read(cx).index_of(view.entity_id()) else {
+            continue;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            window.activate_window();
+            shell.update(cx, |s, cx| s.activate(ix, window, cx));
+        });
+        return true;
+    }
+    false
+}
+
+/// A window is closing: it leaves the session unless it is the last one (so the next start
+/// reopens it).
+pub fn window_closing(handle: AnyWindowHandle, cx: &mut App) {
+    let state = cx.global_mut::<AppState>();
+    state.shells.retain(|(_, s)| s.upgrade().is_some());
+    if state.shells.len() > 1 {
+        state.shells.retain(|(h, _)| *h != handle);
+        save_session(cx);
+    } else {
+        save_session(cx);
+        cx.global_mut::<AppState>()
+            .shells
+            .retain(|(h, _)| *h != handle);
+    }
+}
+
+/// Writes every window's position, size and tabs.
+pub fn save_session(cx: &mut App) {
+    let shells = cx.global::<AppState>().shells.clone();
+    let windows: Vec<WindowSession> = shells
+        .iter()
+        .filter_map(|(_, s)| Some(s.upgrade()?.read(cx).session(cx)))
+        .filter(|w| !w.tabs.is_empty())
+        .collect();
+    Session { windows }.save();
+}
+
+pub fn session_bounds(b: Bounds<Pixels>) -> session::Bounds {
+    session::Bounds {
+        x: f32::from(b.origin.x),
+        y: f32::from(b.origin.y),
+        width: f32::from(b.size.width),
+        height: f32::from(b.size.height),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_interesting, wanted_mode};
+    use crate::app::settings::ThemeChoice;
+    use gpui_kit::WindowAppearance;
+    use gpui_kit::component::ThemeMode;
+    use std::path::Path;
+
+    #[test]
+    fn follow_the_os_picks_its_mode() {
+        assert_eq!(
+            wanted_mode(ThemeChoice::System, WindowAppearance::Light),
+            ThemeMode::Light
+        );
+        assert_eq!(
+            wanted_mode(ThemeChoice::System, WindowAppearance::VibrantDark),
+            ThemeMode::Dark
+        );
+        assert_eq!(
+            wanted_mode(ThemeChoice::Dark, WindowAppearance::Light),
+            ThemeMode::Dark
+        );
+        assert!(!is_interesting(Path::new("/r/.git/objects/ab/cd")));
+        assert!(is_interesting(Path::new("/r/src/main.rs")));
+    }
+}

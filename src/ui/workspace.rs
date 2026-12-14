@@ -1,7 +1,6 @@
 //! The main window: welcome screen, or one repository with sidebar, graph, detail pane and command log.
 
 use std::path::PathBuf;
-use std::sync::mpsc;
 use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme;
@@ -19,12 +18,15 @@ mod explore;
 mod github;
 mod history;
 mod staging;
+mod tools;
 mod worktrees;
 
 use staging::{CommitBox, ListKind};
 
+use super::app_state;
 use super::autoscroll::{self, AutoScroll};
 use super::graph_view::graph_cell;
+use super::keymap::*;
 use super::labels::{RemotePics, clip, label_chip};
 use super::strings as s;
 use crate::app::file_tree::{self, TreeRow};
@@ -40,28 +42,6 @@ use crate::git::status::{FileEntry, FileState};
 use crate::git::{CommandLog, GitError};
 use std::collections::HashMap;
 
-actions!(
-    rustygit,
-    [
-        OpenRepo,
-        Refresh,
-        ToggleLog,
-        SelectNext,
-        SelectPrev,
-        StopAutoScroll,
-        CommitStaged,
-        StageAllAndCommit,
-        StageAll,
-        UnstageAll,
-        Undo,
-        Redo,
-        OpenSearch,
-        SearchNext,
-        SearchPrev,
-        CloseSearch
-    ]
-);
-
 /// A right-click menu's builder, boxed so a row can pick one of several.
 type MenuBuilder = Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 
@@ -75,52 +55,27 @@ const REFS_WIDTH: f32 = 190.;
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
 const COMMIT_GRAPH_CMD: &str = "git commit-graph write --reachable";
 
-/// The platform's main shortcut modifier.
-#[cfg(target_os = "macos")]
-macro_rules! MOD {
-    () => {
-        "cmd"
-    };
-}
-#[cfg(not(target_os = "macos"))]
-macro_rules! MOD {
-    () => {
-        "ctrl"
-    };
-}
-
 mod rebase;
 
 pub fn bind_keys(cx: &mut App) {
     rebase::bind_rebase_keys(cx);
-    cx.bind_keys([
-        KeyBinding::new(concat!(MOD!(), "-o"), OpenRepo, None),
-        KeyBinding::new("f5", Refresh, None),
-        KeyBinding::new(concat!(MOD!(), "-r"), Refresh, None),
-        KeyBinding::new(concat!(MOD!(), "-`"), ToggleLog, None),
-        KeyBinding::new("down", SelectNext, Some("Graph")),
-        KeyBinding::new("j", SelectNext, Some("Graph")),
-        KeyBinding::new("up", SelectPrev, Some("Graph")),
-        KeyBinding::new("k", SelectPrev, Some("Graph")),
-        KeyBinding::new("escape", StopAutoScroll, None),
-        // Inside the message inputs Ctrl+Enter is taken by the input and handled through its
-        // event; this binding covers the rest of the window.
-        KeyBinding::new(concat!(MOD!(), "-enter"), CommitStaged, None),
-        KeyBinding::new(concat!(MOD!(), "-shift-enter"), StageAllAndCommit, None),
-        KeyBinding::new(concat!(MOD!(), "-shift-s"), StageAll, None),
-        KeyBinding::new(concat!(MOD!(), "-shift-u"), UnstageAll, None),
-        // Text inputs bind their own undo, so these only act outside them.
-        KeyBinding::new(concat!(MOD!(), "-z"), Undo, None),
-        KeyBinding::new(concat!(MOD!(), "-shift-z"), Redo, None),
-        KeyBinding::new(concat!(MOD!(), "-y"), Redo, None),
-        KeyBinding::new(concat!(MOD!(), "-f"), OpenSearch, None),
-        KeyBinding::new("f3", SearchNext, None),
-        KeyBinding::new("shift-f3", SearchPrev, None),
-        KeyBinding::new("escape", CloseSearch, Some("SearchBar")),
-    ]);
+    tools::bind_tool_keys(cx);
+    super::keymap::bind(cx);
 }
 
+/// What a workspace tells the window holding it.
+pub enum WorkspaceEvent {
+    /// A repository was opened or closed here: the tab's title and the session change.
+    Changed,
+    /// The repository asked for is already open in another tab or window, which got the focus.
+    Duplicate,
+}
+
+impl EventEmitter<WorkspaceEvent> for Workspace {}
+
 pub struct Workspace {
+    /// This view's id, for the shared repository list.
+    id: EntityId,
     focus: FocusHandle,
     settings: Settings,
     log: CommandLog,
@@ -129,8 +84,6 @@ pub struct Workspace {
     open_error: Option<String>,
     show_log: bool,
     graph_scroll: UniformListScrollHandle,
-    _watcher: Option<notify::RecommendedWatcher>,
-    _watch_task: Option<Task<()>>,
     autoscroll: Option<AutoScroll>,
     _autoscroll_task: Option<Task<()>>,
     avatars: Avatars,
@@ -192,11 +145,31 @@ pub struct Workspace {
     repo_page: Option<worktrees::RepoPage>,
     /// The submodule summary or LFS view for the open diff.
     diff_extra: Option<worktrees::DiffExtra>,
+    /// Commits selected here, for back and forward.
+    nav: crate::app::nav::History<String>,
+    /// A back or forward step is moving the selection: do not record it as a new visit.
+    navigating: bool,
+    /// The command palette or repository switcher, when open.
+    palette: Option<tools::Palette>,
+    /// The shortcut sheet is open.
+    sheet: bool,
+    /// The app settings page, shown in place of the graph.
+    settings_page: Option<tools::SettingsPage>,
+    /// Focus for the graph, the file lists and the diff, for keyboard navigation.
+    graph_focus: FocusHandle,
+    files_focus: FocusHandle,
+    diff_focus: FocusHandle,
+    sheet_focus: FocusHandle,
+    /// Find in the open diff.
+    diff_find: Option<tools::DiffFind>,
+    /// The open diff shows the whole file rather than the changes with a little context.
+    whole_file: bool,
+    _subs: Vec<Subscription>,
 }
 
 impl Workspace {
     pub fn new(initial: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let settings = Settings::load();
+        let settings = app_state::settings(cx).clone();
         let log = CommandLog::default();
         let git_version = check_git(&settings.git(), &log).map_err(|e| e.to_string());
         let focus = cx.focus_handle();
@@ -209,6 +182,7 @@ impl Workspace {
         });
         let commit_box = Self::new_commit_box(window, cx);
         let mut this = Self {
+            id: cx.entity_id(),
             focus,
             settings,
             log,
@@ -217,8 +191,6 @@ impl Workspace {
             open_error: None,
             show_log: false,
             graph_scroll: UniformListScrollHandle::new(),
-            _watcher: None,
-            _watch_task: None,
             autoscroll: None,
             _autoscroll_task: None,
             avatars: Avatars::default(),
@@ -252,29 +224,92 @@ impl Workspace {
             pending_jump: None,
             repo_page: None,
             diff_extra: None,
+            nav: Default::default(),
+            navigating: false,
+            palette: None,
+            sheet: false,
+            settings_page: None,
+            graph_focus: cx.focus_handle(),
+            files_focus: cx.focus_handle(),
+            diff_focus: cx.focus_handle(),
+            sheet_focus: cx.focus_handle(),
+            diff_find: None,
+            whole_file: false,
+            _subs: Vec::new(),
         };
+        // Settings are shared by every window: follow changes made in any of them.
+        this._subs
+            .push(cx.observe_global::<app_state::AppState>(|this, cx| {
+                let s = app_state::settings(cx);
+                if *s != this.settings {
+                    let interval = s.fetch_interval_minutes != this.settings.fetch_interval_minutes;
+                    let refs = s.show_private_refs != this.settings.show_private_refs;
+                    this.settings = s.clone();
+                    if interval {
+                        this.schedule_background_fetch(cx);
+                    }
+                    if refs {
+                        this.refresh_soon_local(cx);
+                    }
+                    cx.notify();
+                }
+            }));
+        // Leave the shared repository list when the tab closes.
+        this._subs.push(cx.on_release(|this, cx| {
+            if let Some(root) = this.root() {
+                app_state::release_repo(&root, this.id, cx);
+            }
+        }));
         this.start_github_timer(window, cx);
+        // A tab opened for a folder (session restore, a moved tab) opens it even when another
+        // window shows it too; asking to open is what brings an open one forward.
         if let Some(path) = initial {
-            this.open(path, cx);
+            this.open_with(path, false, cx);
         }
         this
     }
 
+    /// Opens a repository here, unless it is already open in another tab or window: that one is
+    /// brought forward instead.
     fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.open_with(path, true, cx);
+    }
+
+    /// Opens a repository here; `focus_existing` brings forward another view of it instead.
+    fn open_with(&mut self, path: PathBuf, focus_existing: bool, cx: &mut Context<Self>) {
         match Repo::open(&self.settings.git(), &path, &self.log) {
             Ok(repo) => {
-                self.settings.touch_recent(&repo.root);
-                self.settings.save();
+                if focus_existing
+                    && self.root().as_deref() != Some(repo.root.as_path())
+                    && let Some(other) = app_state::open_view(&repo.root, self.id, cx)
+                {
+                    let root = repo.root.clone();
+                    cx.defer(move |cx| {
+                        if !app_state::focus_view(&other, cx) {
+                            tracing::warn!("{} is open but in no window", root.display());
+                        }
+                    });
+                    cx.emit(WorkspaceEvent::Duplicate);
+                    return;
+                }
+                let root = repo.root.clone();
+                app_state::update_settings(cx, |s| s.touch_recent(&root));
+                if let Some(old) = self.root() {
+                    app_state::release_repo(&old, self.id, cx);
+                }
+                app_state::acquire_repo(&root, cx.entity().downgrade(), cx);
                 self.open_error = None;
                 self.pr_view = None;
                 self.explore = None;
                 self.search = None;
                 self.pending_jump = None;
                 self.repo_page = None;
-                self.watch(&repo.root, cx);
+                self.settings_page = None;
+                self.nav.clear();
                 self.repo = Some(RepoState::new(repo));
                 self.refresh(cx);
                 self.schedule_background_fetch(cx);
+                cx.emit(WorkspaceEvent::Changed);
             }
             Err(e) => {
                 self.open_error = Some(match e {
@@ -284,6 +319,23 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// The open repository's folder.
+    pub fn root(&self) -> Option<PathBuf> {
+        self.repo.as_ref().map(|s| s.repo.root.clone())
+    }
+
+    /// What the tab shows: the repository's name, or "New tab".
+    pub fn tab_title(&self) -> String {
+        self.repo
+            .as_ref()
+            .map_or(s::NEW_TAB.to_string(), |s| s.repo.name())
+    }
+
+    /// Gives this tab the keyboard.
+    pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
+        window.focus(&self.focus, cx);
     }
 
     /// Re-reads status, refs and the first graph page off the UI thread.
@@ -296,7 +348,8 @@ impl Workspace {
         }
         state.refreshing = true;
         let repo = state.repo.clone();
-        let walk = state.walk.clone();
+        let mut walk = state.walk.clone();
+        walk.private_refs = self.settings.show_private_refs;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -392,7 +445,8 @@ impl Workspace {
         let repo = state.repo.clone();
         let skip = state.listed;
         let stashes = state.stashes.clone();
-        let walk = state.walk.clone();
+        let mut walk = state.walk.clone();
+        walk.private_refs = self.settings.show_private_refs;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move { repo.graph_page(&walk, skip, PAGE, &stashes) })
@@ -414,45 +468,6 @@ impl Workspace {
             });
         })
         .detach();
-    }
-
-    /// Watches the work tree and git dir; changes are debounced into one refresh.
-    fn watch(&mut self, root: &std::path::Path, cx: &mut Context<Self>) {
-        use notify::{RecursiveMode, Watcher};
-        let (tx, rx) = mpsc::channel::<()>();
-        let watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
-            if let Ok(ev) = ev
-                && ev.paths.iter().any(|p| is_interesting(p))
-            {
-                let _ = tx.send(());
-            }
-        });
-        let mut watcher = match watcher {
-            Ok(w) => w,
-            Err(e) => {
-                tracing::warn!("file watching unavailable: {e}");
-                return;
-            }
-        };
-        if let Err(e) = watcher.watch(root, RecursiveMode::Recursive) {
-            tracing::warn!("could not watch {}: {e}", root.display());
-            return;
-        }
-        self._watcher = Some(watcher);
-        self._watch_task = Some(cx.spawn(async move |this, cx| {
-            loop {
-                cx.background_executor()
-                    .timer(Duration::from_millis(250))
-                    .await;
-                let mut changed = false;
-                while rx.try_recv().is_ok() {
-                    changed = true;
-                }
-                if changed && this.update(cx, |this, cx| this.refresh(cx)).is_err() {
-                    break;
-                }
-            }
-        }));
     }
 
     fn on_open(&mut self, _: &OpenRepo, window: &mut Window, cx: &mut Context<Self>) {
@@ -560,6 +575,10 @@ impl Workspace {
             return;
         };
         let id = commit.id.clone();
+        self.record_visit(id.clone());
+        let Some(state) = self.repo.as_mut() else {
+            return;
+        };
         if state.commit_files.as_ref().is_some_and(|(c, _)| *c == id) {
             cx.notify();
             return;
@@ -601,6 +620,7 @@ impl Workspace {
         let repo = state.repo.clone();
         // A reload of the same file keeps what is shown until the new patch arrives.
         let reload = self.diff_open.as_ref() == Some(&source);
+        let context = self.patch_context();
         self.diff_open = Some(source.clone());
         self.diff_error = None;
         self.line_selection = None;
@@ -611,7 +631,7 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let wanted = source.clone();
             let patch = cx
-                .background_spawn(async move { repo.patch(&source) })
+                .background_spawn(async move { repo.patch_with_context(&source, context) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.diff_open.as_ref() != Some(&wanted) {
@@ -620,11 +640,17 @@ impl Workspace {
                 match patch {
                     Ok(text) => {
                         this.load_diff_extra(&wanted, &text, cx);
-                        this.diff_patch = staging::parse_patch(&text);
+                        // Hunk and line staging need git's own hunks, not the whole file.
+                        this.diff_patch = if this.whole_file {
+                            None
+                        } else {
+                            staging::parse_patch(&text)
+                        };
                         match DiffFile::parse(&text) {
                             Ok(files) => this.diff.update(cx, |d, cx| d.set_files(files, cx)),
                             Err(e) => this.diff_error = Some(e.to_string()),
                         }
+                        this.update_diff_find(cx);
                     }
                     Err(e) => this.diff_error = Some(e.to_string()),
                 }
@@ -637,6 +663,7 @@ impl Workspace {
 
     fn close_diff(&mut self, cx: &mut Context<Self>) {
         self.diff_extra = None;
+        self.diff_find = None;
         if self.diff_open.take().is_some() {
             self.diff_patch = None;
             self.line_selection = None;
@@ -759,20 +786,28 @@ impl Workspace {
     }
 }
 
-/// Changes inside `.git/objects` or lock files never change what is shown on their own.
-fn is_interesting(p: &std::path::Path) -> bool {
-    let s = p.to_string_lossy().replace('\\', "/");
-    !(s.contains("/.git/objects/") || s.ends_with(".lock") || s.contains("/.git/logs/"))
+fn window_focus(window: &mut Window, handle: &FocusHandle, cx: &mut App) {
+    window.focus(handle, cx);
+}
+
+impl Workspace {
+    /// A repository is open and no write is running: keyboard commands for writes may go.
+    fn can_act(&self) -> bool {
+        self.repo.is_some() && !self.busy
+    }
 }
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let body = if self.repo.is_some() {
+        let body = if self.settings_page.is_some() {
+            self.render_settings_page(cx)
+        } else if self.repo.is_some() {
             self.render_repo(window, cx).into_any_element()
         } else {
             self.render_welcome(cx).into_any_element()
         };
+        let overlays = self.render_overlays(cx);
         div()
             .id("workspace")
             .track_focus(&self.focus)
@@ -790,6 +825,72 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &OpenSearch, w, cx| this.open_search(w, cx)))
             .on_action(cx.listener(|this, _: &SearchNext, _, cx| this.search_step(1, cx)))
             .on_action(cx.listener(|this, _: &SearchPrev, _, cx| this.search_step(-1, cx)))
+            .on_action(cx.listener(|this, _: &CommandPalette, w, cx| {
+                this.open_palette(tools::PaletteKind::Commands, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SwitchRepo, w, cx| {
+                this.open_palette(tools::PaletteKind::Repos, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShortcutSheet, w, cx| this.toggle_sheet(w, cx)))
+            .on_action(cx.listener(|this, _: &GoBack, _, cx| this.go(false, cx)))
+            .on_action(cx.listener(|this, _: &GoForward, _, cx| this.go(true, cx)))
+            .on_action(cx.listener(|this, _: &FocusGraph, w, cx| this.focus_pane(0, w, cx)))
+            .on_action(cx.listener(|this, _: &FocusFiles, w, cx| this.focus_pane(1, w, cx)))
+            .on_action(cx.listener(|this, _: &FocusDiff, w, cx| this.focus_pane(2, w, cx)))
+            .on_action(cx.listener(|this, _: &FileNext, _, cx| this.step_file(1, cx)))
+            .on_action(cx.listener(|this, _: &FilePrev, _, cx| this.step_file(-1, cx)))
+            .on_action(cx.listener(|this, _: &OpenFile, _, cx| this.step_file(0, cx)))
+            .on_action(cx.listener(|this, _: &CloseDiff, w, cx| {
+                this.close_diff(cx);
+                window_focus(w, &this.graph_focus, cx);
+            }))
+            .on_action(cx.listener(|this, _: &FindInDiff, w, cx| this.open_diff_find(w, cx)))
+            .on_action(cx.listener(|this, _: &ToggleWholeFile, _, cx| this.toggle_whole_file(cx)))
+            .on_action(
+                cx.listener(|this, _: &CycleWordHighlight, _, cx| this.cycle_word_highlight(cx)),
+            )
+            .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.open_settings_page(w, cx)))
+            .on_action(|_: &ToggleTheme, _, cx| tools::cycle_theme(cx))
+            .on_action(|_: &ZoomIn, _, cx| tools::zoom(cx, 10))
+            .on_action(|_: &ZoomOut, _, cx| tools::zoom(cx, -10))
+            .on_action(|_: &ZoomReset, _, cx| {
+                app_state::update_settings(cx, |s| s.ui_scale = crate::app::settings::DEFAULT_SCALE)
+            })
+            .on_action(cx.listener(|this, _: &Fetch, w, cx| {
+                if this.can_act() {
+                    this.fetch(w, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Pull, w, cx| {
+                if this.can_act() {
+                    let mode = this.settings.pull_mode;
+                    this.pull(mode, w, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Push, w, cx| {
+                if this.can_act() {
+                    this.push(false, w, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &NewBranch, w, cx| {
+                if this.can_act() {
+                    this.create_branch_at("HEAD".into(), w, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &Stash, w, cx| {
+                if this.can_act() {
+                    this.stash(String::new(), true, w, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &PopStash, w, cx| {
+                if this.can_act() {
+                    this.stash_pop("stash@{0}".into(), w, cx)
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &ToggleFirstParent, _, cx| this.toggle_first_parent(cx)),
+            )
+            .on_action(cx.listener(|this, _: &ToggleMergesOnly, _, cx| this.toggle_merges_only(cx)))
             // While autoscrolling, the pointer is followed anywhere in the window, and any button
             // press stops it (the middle button's own toggle is handled on the graph).
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
@@ -817,6 +918,7 @@ impl Render for Workspace {
             .child(self.render_toolbar(cx))
             .child(div().flex_1().min_h_0().child(body))
             .when(self.show_log, |d| d.child(self.render_log(cx)))
+            .children(overlays)
             .when_some(self.autoscroll, |d, auto| {
                 d.child(
                     div()
@@ -869,11 +971,19 @@ impl Workspace {
             .border_color(theme.border)
             .bg(theme.title_bar)
             .child(
-                clip("repo-title", title)
+                div()
+                    .id("repo-switch")
                     .flex_shrink(1.)
                     .min_w(px(48.))
                     .max_w(px(220.))
-                    .font_weight(FontWeight::SEMIBOLD),
+                    .px_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.list_hover))
+                    .child(clip("repo-title", title).font_weight(FontWeight::SEMIBOLD))
+                    .on_click(cx.listener(|this, _, w, cx| {
+                        this.open_palette(tools::PaletteKind::Repos, w, cx)
+                    })),
             )
             .children(branch.map(|b| {
                 clip("branch-title", b)
@@ -910,6 +1020,12 @@ impl Workspace {
                 )
             })
             .child(
+                Button::new("app-settings")
+                    .label(s::SETTINGS_SHORT)
+                    .tooltip(s::CMD_SETTINGS)
+                    .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
+            )
+            .child(
                 Button::new("log")
                     .label(if self.show_log {
                         s::HIDE_LOG
@@ -921,8 +1037,9 @@ impl Workspace {
     }
 
     fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        let recent = self.settings.recent.clone();
+        let theme = cx.theme().clone();
+        let pinned = self.settings.pinned.clone();
+        let recent: Vec<PathBuf> = self.settings.unpinned_recent().cloned().collect();
         div()
             .size_full()
             .flex()
@@ -963,30 +1080,89 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
             )
             .child(
-                div()
-                    .w(px(520.))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(div().font_weight(FontWeight::SEMIBOLD).child(s::RECENT))
-                    .when(recent.is_empty(), |d| {
-                        d.child(div().text_color(theme.muted_foreground).child(s::NO_RECENT))
-                    })
-                    .children(recent.into_iter().enumerate().map(|(i, path)| {
-                        let label = path.display().to_string();
-                        div()
-                            .id(("recent", i))
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .hover(|s| s.bg(cx.theme().list_hover))
-                            .child(clip(("recent-path", i), label))
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.open(path.clone(), cx)),
-                            )
-                    })),
+                Button::new("welcome-settings")
+                    .label(s::CMD_SETTINGS)
+                    .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
             )
+            .when(!pinned.is_empty(), |d| {
+                d.child(self.repo_list("pinned", s::PINNED, pinned, true, cx))
+            })
+            .child(self.repo_list("recent", s::RECENT, recent, false, cx))
+    }
+
+    /// A list of repositories on the welcome screen: click opens here; the menu pins, unpins,
+    /// or opens in a new tab or window.
+    fn repo_list(
+        &self,
+        id: &'static str,
+        title: &'static str,
+        paths: Vec<PathBuf>,
+        pinned: bool,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let weak = cx.entity().downgrade();
+        let empty = paths.is_empty();
+        div()
+            .w(px(520.))
+            .max_w_full()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+            .when(empty, |d| {
+                d.child(div().text_color(theme.muted_foreground).child(s::NO_RECENT))
+            })
+            .children(paths.into_iter().enumerate().map(|(i, path)| {
+                let label = path.display().to_string();
+                let (p1, p2, w1) = (path.clone(), path.clone(), weak.clone());
+                div()
+                    .id((id, i))
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .px_2()
+                    .py_1()
+                    .rounded_md()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(theme.list_hover))
+                    .child(clip((id, i + 10_000), label).flex_1())
+                    .child(
+                        Button::new((id, i + 20_000))
+                            .ghost()
+                            .label(if pinned { s::UNPIN } else { s::PIN })
+                            .on_click(move |_, _, cx| {
+                                let p = p2.clone();
+                                app_state::update_settings(cx, |s| s.toggle_pin(&p));
+                            }),
+                    )
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.open_repo_in(p1.clone(), tools::Target::Here, w, cx)
+                    }))
+                    .context_menu(move |menu, _, _| {
+                        let (a, b, c) = (w1.clone(), w1.clone(), w1.clone());
+                        let (pa, pb, pc) = (path.clone(), path.clone(), path.clone());
+                        menu.item(PopupMenuItem::new(s::OPEN_HERE).on_click(move |_, w, cx| {
+                            let _ = a.update(cx, |t, cx| {
+                                t.open_repo_in(pa.clone(), tools::Target::Here, w, cx)
+                            });
+                        }))
+                        .item(
+                            PopupMenuItem::new(s::OPEN_NEW_TAB).on_click(move |_, w, cx| {
+                                let _ = b.update(cx, |t, cx| {
+                                    t.open_repo_in(pb.clone(), tools::Target::NewTab, w, cx)
+                                });
+                            }),
+                        )
+                        .item(
+                            PopupMenuItem::new(s::OPEN_NEW_WINDOW).on_click(move |_, w, cx| {
+                                let _ = c.update(cx, |t, cx| {
+                                    t.open_repo_in(pc.clone(), tools::Target::NewWindow, w, cx)
+                                });
+                            }),
+                        )
+                    })
+            }))
     }
 
     fn render_repo(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1047,6 +1223,11 @@ impl Workspace {
             .flex()
             .flex_col()
             .key_context("Graph")
+            .track_focus(&self.graph_focus)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, w, cx| window_focus(w, &this.graph_focus, cx)),
+            )
             .on_action(cx.listener(Self::on_next))
             .on_action(cx.listener(Self::on_prev))
             .child(graph_bar)
@@ -1399,8 +1580,20 @@ impl Workspace {
             PatchSource::Unstaged { path } | PatchSource::Untracked { path } => {
                 format!("{path} ({})", s::UNSTAGED)
             }
+            PatchSource::Blob { rev, path } => format!("{path} ({})", &rev[..rev.len().min(8)]),
         };
+        let highlights = self.diff_find_highlights(cx);
+        let words = self.word_highlight_label(cx);
+        let whole = self.whole_file;
+        let find_bar = self.render_diff_find(cx);
         div()
+            .id("diff-pane")
+            .key_context("Diff")
+            .track_focus(&self.diff_focus)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, w, cx| window_focus(w, &this.diff_focus, cx)),
+            )
             .flex_1()
             .min_w_0()
             .h_full()
@@ -1414,9 +1607,32 @@ impl Workspace {
                     .gap_2()
                     .px_3()
                     .h(px(36.))
+                    .overflow_hidden()
                     .border_b_1()
                     .border_color(theme.border)
                     .child(clip("diff-path", label).flex_1())
+                    .child(
+                        Button::new("diff-find")
+                            .label(s::FIND)
+                            .tooltip(s::CMD_FIND_IN_DIFF)
+                            .on_click(cx.listener(|this, _, w, cx| this.open_diff_find(w, cx))),
+                    )
+                    .child(
+                        Button::new("diff-words")
+                            .label(words)
+                            .tooltip(s::CMD_WORD_HIGHLIGHT)
+                            .on_click(cx.listener(|this, _, _, cx| this.cycle_word_highlight(cx))),
+                    )
+                    .child(
+                        Button::new("diff-whole")
+                            .label(if whole {
+                                s::DIFF_CHANGES_ONLY
+                            } else {
+                                s::DIFF_WHOLE_FILE
+                            })
+                            .when(whole, |b| b.primary())
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_whole_file(cx))),
+                    )
                     .child(
                         Button::new("diff-unified")
                             .label(s::UNIFIED)
@@ -1441,6 +1657,7 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| this.close_diff(cx))),
                     ),
             )
+            .children(find_bar)
             .children(self.render_hunk_bar(cx))
             .children(extra)
             .child(
@@ -1455,7 +1672,10 @@ impl Workspace {
                         .text_color(theme.muted_foreground)
                         .when(!hide_text, |d| d.child(s::NO_DIFF))
                         .into_any_element(),
-                    None => Diff::new(&self.diff).line_number(true).into_any_element(),
+                    None => Diff::new(&self.diff)
+                        .line_number(true)
+                        .span_highlights(highlights)
+                        .into_any_element(),
                 }),
             )
     }
@@ -1478,15 +1698,7 @@ impl Workspace {
                    source: PatchSource,
                    cx: &mut Context<Self>| {
             let active = open.as_ref() == Some(&source);
-            let path = match &source {
-                PatchSource::Commit { file, .. }
-                | PatchSource::Compare { file, .. }
-                | PatchSource::Range { file, .. }
-                | PatchSource::Between { file, .. } => file.path.clone(),
-                PatchSource::Unstaged { path }
-                | PatchSource::Staged { path }
-                | PatchSource::Untracked { path } => path.clone(),
-            };
+            let path = source.path().to_string();
             let action = if hovered == Some((id, key)) {
                 self.row_action(kind, path.clone(), key, cx)
             } else {
@@ -1588,6 +1800,12 @@ impl Workspace {
         let state = self.repo.as_ref().expect("repo open");
         let pane = div()
             .id("detail")
+            .key_context("Files")
+            .track_focus(&self.files_focus)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, w, cx| window_focus(w, &this.files_focus, cx)),
+            )
             .w(px(360.))
             .flex_none()
             .h_full()

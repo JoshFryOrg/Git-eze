@@ -38,17 +38,28 @@ pub struct Walk {
     pub since: Option<String>,
     /// Only commits authored on or before this day (`YYYY-MM-DD`).
     pub until: Option<String>,
+    /// Follow only the first parent of merges (the mainline).
+    pub first_parent: bool,
+    /// Only merge commits.
+    pub merges_only: bool,
+    /// Also walk private refs other tools keep (from the `show_private_refs` setting).
+    pub private_refs: bool,
 }
 
 impl Walk {
+    /// No filter or mode in force (the private-refs setting is not a filter).
     pub fn is_default(&self) -> bool {
-        *self == Walk::default()
+        *self
+            == Walk {
+                private_refs: self.private_refs,
+                ..Walk::default()
+            }
     }
 
     /// Author and date limits drop commits from the middle of history, so the rows no longer
     /// join up: the graph shows them as a plain list.
     pub fn keeps_lines(&self) -> bool {
-        self.author.is_none() && self.since.is_none() && self.until.is_none()
+        self.author.is_none() && self.since.is_none() && self.until.is_none() && !self.merges_only
     }
 
     /// The revisions to walk. HEAD is walked only when nothing is hidden or soloed, since it
@@ -58,6 +69,17 @@ impl Walk {
             return self.only.clone();
         }
         let mut args = Vec::new();
+        if self.private_refs {
+            // Every ref but the stash (its bookkeeping commits are added as `extra` tips and
+            // trimmed); hidden refs are excluded by their full names, which `--all` takes.
+            for h in &self.hide {
+                args.push(format!("--exclude={h}"));
+            }
+            args.push("--exclude=refs/stash".into());
+            args.push("--all".into());
+            args.extend(extra.iter().cloned());
+            return args;
+        }
         // `--exclude` applies to the next `--branches` / `--remotes` / `--tags` only, and takes
         // the name without that option's prefix.
         for (prefix, opt) in [
@@ -91,6 +113,12 @@ impl Walk {
         }
         if let Some(d) = &self.until {
             args.push(format!("--until={d} 23:59:59"));
+        }
+        if self.first_parent {
+            args.push("--first-parent".into());
+        }
+        if self.merges_only {
+            args.push("--merges".into());
         }
         args
     }
@@ -268,6 +296,38 @@ mod tests {
         assert_eq!(
             all.revs(true, &["s".into()]),
             ["--branches", "--remotes", "--tags", "HEAD", "s"]
+        );
+        let all = Walk {
+            hide: vec!["refs/heads/x".into()],
+            private_refs: true,
+            first_parent: true,
+            merges_only: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            all.revs(true, &["s".into()]),
+            [
+                "--exclude=refs/heads/x",
+                "--exclude=refs/stash",
+                "--all",
+                "s"
+            ]
+        );
+        assert_eq!(all.limits(), ["--first-parent", "--merges"]);
+        assert!(!all.keeps_lines(), "merges only drops the commits between");
+        assert!(
+            Walk {
+                private_refs: true,
+                ..Default::default()
+            }
+            .is_default()
+        );
+        assert!(
+            Walk {
+                first_parent: true,
+                ..Default::default()
+            }
+            .keeps_lines()
         );
         let solo = Walk {
             only: vec!["refs/heads/feature/x".into()],

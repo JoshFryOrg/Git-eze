@@ -11,10 +11,6 @@ mod ui;
 
 use std::path::PathBuf;
 
-use gpui_kit::*;
-
-use ui::workspace::Workspace;
-
 fn main() {
     // Helper mode: git runs this binary as the interactive rebase's sequence editor.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
@@ -36,22 +32,7 @@ fn main() {
         .run(move |cx| {
             gpui_kit::init(cx);
             ui::workspace::bind_keys(cx);
-            let mode = match app::settings::Settings::load().theme {
-                app::settings::ThemeChoice::Dark => gpui_kit::component::ThemeMode::Dark,
-                app::settings::ThemeChoice::Light => gpui_kit::component::ThemeMode::Light,
-            };
-            gpui_kit::component::Theme::change(mode, None, cx);
-            let options = WindowOptions {
-                window_bounds: Some(WindowBounds::centered(None, size(px(1280.), px(800.)), cx)),
-                titlebar: Some(TitlebarOptions {
-                    title: Some(ui::strings::APP_NAME.into()),
-                    ..Default::default()
-                }),
-                ..Default::default()
-            };
-            gpui_kit::open_window(options, cx, move |window, cx| {
-                cx.new(|cx| Workspace::new(initial, window, cx))
-            })
-            .detach_and_log_err(cx);
+            ui::app_state::init(cx);
+            ui::app_state::open_initial(initial, cx);
         });
 }

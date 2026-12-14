@@ -30,6 +30,7 @@ pub(super) struct SearchBar {
     pub field: Field,
     pub match_case: bool,
     pub regex: bool,
+    pub whole_word: bool,
     /// The query the results belong to.
     pub ran: Option<Query>,
     pub results: Vec<String>,
@@ -63,6 +64,11 @@ pub(super) enum Explore {
         a: String,
         b: String,
         result: Option<Result<Comparison, String>>,
+    },
+    /// Every file in a commit's tree; a click shows the file as it is there.
+    Browse {
+        rev: String,
+        files: Option<Result<Vec<String>, String>>,
     },
 }
 
@@ -110,6 +116,7 @@ impl Workspace {
                 field: Field::default(),
                 match_case: false,
                 regex: false,
+                whole_word: false,
                 ran: None,
                 results: Vec::new(),
                 set: HashSet::new(),
@@ -147,6 +154,7 @@ impl Workspace {
             field: bar.field,
             match_case: bar.match_case,
             regex: bar.regex,
+            whole_word: bar.whole_word,
         };
         (!q.is_empty()).then_some(q)
     }
@@ -188,7 +196,8 @@ impl Workspace {
         let progress = Progress::default();
         bar.running = Some(progress.clone());
         let repo = state.repo.clone();
-        let walk = state.walk.clone();
+        let mut walk = state.walk.clone();
+        walk.private_refs = self.settings.show_private_refs;
         let tips: Vec<String> = state.stashes.iter().map(|s| s.id.clone()).collect();
         cx.spawn(async move |this, cx| {
             let result = {
@@ -347,6 +356,21 @@ impl Workspace {
                         })),
                 )
                 .child(
+                    toggle(
+                        "search-word",
+                        s::WHOLE_WORD,
+                        s::WHOLE_WORD_TIP,
+                        bar.whole_word,
+                    )
+                    .disabled(bar.regex || !matches!(field, Field::Message | Field::Author))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(b) = this.search.as_mut() {
+                            b.whole_word = !b.whole_word;
+                        }
+                        this.start_search(cx);
+                    })),
+                )
+                .child(
                     clip("search-count", count)
                         .flex_shrink(1.)
                         .max_w(px(220.))
@@ -486,6 +510,18 @@ impl Workspace {
         cx.notify();
     }
 
+    pub(super) fn toggle_first_parent(&mut self, cx: &mut Context<Self>) {
+        let mut w = self.walk();
+        w.first_parent = !w.first_parent;
+        self.set_walk(w, cx);
+    }
+
+    pub(super) fn toggle_merges_only(&mut self, cx: &mut Context<Self>) {
+        let mut w = self.walk();
+        w.merges_only = !w.merges_only;
+        self.set_walk(w, cx);
+    }
+
     fn walk(&self) -> Walk {
         self.repo
             .as_ref()
@@ -603,6 +639,17 @@ impl Workspace {
             .join(" ");
             chips.push((text, w));
         }
+        if walk.first_parent {
+            let mut w = walk.clone();
+            w.first_parent = false;
+            chips.push((s::WALK_FIRST_PARENT.to_string(), w));
+        }
+        if walk.merges_only {
+            let mut w = walk.clone();
+            w.merges_only = false;
+            chips.push((s::WALK_MERGES_ONLY.to_string(), w));
+        }
+        let (first_parent, merges_only) = (walk.first_parent, walk.merges_only);
         let filtered = !walk.is_default();
         let flat = !walk.keeps_lines();
         let (wa, wb, wc) = (weak.clone(), weak.clone(), weak.clone());
@@ -627,6 +674,7 @@ impl Workspace {
                     .when(filtered, |b| b.primary())
                     .dropdown_menu(move |menu: Menu, _, _| {
                         let (a, b, c) = (wa.clone(), wb.clone(), wc.clone());
+                        let (d, e) = (wa.clone(), wa.clone());
                         menu.item(
                             PopupMenuItem::new(s::FILTER_AUTHOR).on_click(move |_, w, cx| {
                                 let _ = a.update(cx, |t, cx| t.filter_author(w, cx));
@@ -636,6 +684,21 @@ impl Workspace {
                             PopupMenuItem::new(s::FILTER_DATES).on_click(move |_, w, cx| {
                                 let _ = b.update(cx, |t, cx| t.filter_dates(w, cx));
                             }),
+                        )
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(s::WALK_FIRST_PARENT)
+                                .checked(first_parent)
+                                .on_click(move |_, _, cx| {
+                                    let _ = d.update(cx, |t, cx| t.toggle_first_parent(cx));
+                                }),
+                        )
+                        .item(
+                            PopupMenuItem::new(s::WALK_MERGES_ONLY)
+                                .checked(merges_only)
+                                .on_click(move |_, _, cx| {
+                                    let _ = e.update(cx, |t, cx| t.toggle_merges_only(cx));
+                                }),
                         )
                         .separator()
                         .item(
@@ -997,6 +1060,11 @@ impl Workspace {
                     Some(toggle),
                 )
             }
+            Explore::Browse { rev, .. } => (
+                format!("{} {}", s::BROWSE_AT, self.rev_name(rev)),
+                self.render_browse(cx),
+                None,
+            ),
             Explore::Compare { a, b, .. } => {
                 let (a2, b2) = (a.clone(), b.clone());
                 let swap = Button::new("compare-swap")
@@ -1147,6 +1215,56 @@ impl Workspace {
                 .w(px(96.))
                 .text_color(theme.muted_foreground),
             )
+    }
+
+    fn render_browse(&self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(Explore::Browse { rev, files }) = self.explore.as_ref() else {
+            return div().into_any_element();
+        };
+        let list = match files {
+            None => return self.message_line(s::LOADING, cx),
+            Some(Err(e)) => return self.message_line(e, cx),
+            Some(Ok(list)) if list.is_empty() => return self.message_line(s::NO_FILES, cx),
+            Some(Ok(list)) => Rc::new(list.clone()),
+        };
+        let rev = rev.clone();
+        let open = self.diff_open.clone();
+        uniform_list(
+            "browse",
+            list.len(),
+            cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
+                let theme = cx.theme().clone();
+                range
+                    .map(|i| {
+                        let source = PatchSource::Blob {
+                            rev: rev.clone(),
+                            path: list[i].clone(),
+                        };
+                        let active = open.as_ref() == Some(&source);
+                        let items = this.file_explore_items(Some(rev.clone()), &list[i], false, cx);
+                        div()
+                            .id(("browse", i))
+                            .flex()
+                            .items_center()
+                            .h(px(ROW_HEIGHT))
+                            .px_3()
+                            .cursor_pointer()
+                            .when(active, |d| d.bg(theme.list_active))
+                            .hover(|d| d.bg(theme.list_hover))
+                            .child(clip(("browse-path", i), list[i].clone()).flex_1())
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.open_diff(source.clone(), cx)
+                                }),
+                            )
+                            .context_menu(move |menu, _, _| items(menu))
+                            .into_any_element()
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .size_full()
+        .into_any_element()
     }
 
     fn render_history_list(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -1587,6 +1705,9 @@ pub(super) fn commit_explore_items(
             commit_action(weak, s::COMPARE_MARKED, id, Workspace::compare_marked)
                 .disabled(marked != 2),
         )
+        .item(commit_action(weak, s::BROWSE_FILES, id, |t, id, _, cx| {
+            t.browse_at(id, cx)
+        }))
 }
 
 /// A ref menu's explore items: show only, also show, hide, compare.

@@ -146,6 +146,12 @@ impl Repo {
         let commits = self.log_page_with(walk, skip, count, &tips)?;
         let listed = commits.len();
         let mut commits = log::hide_stash_internals(commits, stashes);
+        if walk.first_parent {
+            // git still prints every parent: keep the mainline one, or the other lanes never close.
+            for c in &mut commits {
+                c.parents.truncate(1);
+            }
+        }
         if !walk.keeps_lines() {
             // Limited by author or date: the parents shown would not be the real neighbours.
             for c in &mut commits {
@@ -173,12 +179,57 @@ impl Repo {
         )
     }
 
-    /// The patch text for one file.
+    /// The patch text for one file, with git's usual context (the app reads through
+    /// [`Self::patch_with_context`]).
+    #[cfg(test)]
     pub fn patch(&self, source: &diff::PatchSource) -> Result<String, GitError> {
-        let (args, one_ok) = source.args();
+        self.patch_with_context(source, None)
+    }
+
+    /// The patch text with `context` lines around each change (`None`: git's default).
+    pub fn patch_with_context(
+        &self,
+        source: &diff::PatchSource,
+        context: Option<u32>,
+    ) -> Result<String, GitError> {
+        if let diff::PatchSource::Blob { rev, path } = source {
+            let bytes = self.blob_at(rev, path)?;
+            if bytes.contains(&0) {
+                return Ok(String::new()); // Binary: nothing to show as text.
+            }
+            return Ok(diff::whole_file_patch(
+                path,
+                &String::from_utf8_lossy(&bytes),
+            ));
+        }
+        let (args, one_ok) = source.args_with_context(context);
         let ok: &[i32] = if one_ok { &[0, 1] } else { &[0] };
         let out = self.git.run_accepting(args, Mode::Background, None, ok)?;
         Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    /// Every file in a commit's tree (`ls-tree -r -z --name-only`), for browsing it.
+    pub fn tree_files(&self, rev: &str) -> Result<Vec<String>, GitError> {
+        let out = self.git.run(
+            [
+                "ls-tree",
+                "-r",
+                "-z",
+                "--name-only",
+                "--full-tree",
+                &format!("{rev}^{{tree}}"),
+            ],
+            Mode::Background,
+        )?;
+        Ok(diff::split_z(&out))
+    }
+
+    /// A file's bytes at a revision (`rev:path`), or the index's copy when `rev` is empty.
+    pub fn blob_at(&self, rev: &str, path: &str) -> Result<Vec<u8>, GitError> {
+        self.git.run(
+            ["cat-file", "blob", &format!("{rev}:{path}")],
+            Mode::Background,
+        )
     }
 
     /// Whether the object store has a commit-graph file, which makes `--topo-order` fast.

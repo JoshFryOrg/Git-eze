@@ -477,7 +477,7 @@ impl Workspace {
     pub(super) fn pull(&mut self, mode: PullMode, window: &mut Window, cx: &mut Context<Self>) {
         if self.settings.pull_mode != mode {
             self.settings.pull_mode = mode;
-            self.settings.save();
+            super::app_state::update_settings(cx, |s| s.pull_mode = mode);
         }
         self.run_long_then(
             s::PULLING,

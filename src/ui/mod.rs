@@ -1,7 +1,12 @@
-//! Drawing: the window and its panels. State lives in `crate::app`; git work in `crate::git`.
+//! Drawing: the windows, their tabs and panels. State lives in `crate::app`; git work in
+//! `crate::git`.
 
+#[macro_use]
+pub mod keymap;
+pub mod app_state;
 pub mod autoscroll;
 pub mod graph_view;
 pub mod labels;
+pub mod shell;
 pub mod strings;
 pub mod workspace;
