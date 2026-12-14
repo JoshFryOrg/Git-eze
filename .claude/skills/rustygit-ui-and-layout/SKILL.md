@@ -42,7 +42,7 @@ filter `Workspace::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_
 (`PrView` on `Workspace`, per window, `render_pr`, shown after the diff in `render_repo`'s order), the toolbar
 Checks button (`render_checks_button`), dialogs for merge, comments, reviews and "Start a pull request…"
 (`text_dialog`, `pr_dialog`), and `gh_action` for every `gh` write; reads run from `refresh_github` and the
-focused-window timer `start_github_timer`. Ctrl/Shift+click marks graph rows (`Workspace::marked`, `mark`) for cherry-pick and
+focused-window timer `start_github_timer`. Exploring lives in `ui::workspace::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Workspace`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame, Compare}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Ctrl/Shift+click marks graph rows (`Workspace::marked`, `mark`) for cherry-pick and
 squash of several. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 

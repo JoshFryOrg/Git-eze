@@ -83,6 +83,12 @@ pub enum PatchSource {
         head: String,
         file: ChangedFile,
     },
+    /// One file compared between two revisions (`from` to `to`, both sides as they are).
+    Between {
+        from: String,
+        to: String,
+        file: ChangedFile,
+    },
 }
 
 impl PatchSource {
@@ -134,6 +140,25 @@ impl PatchSource {
                 );
                 a.push(format!("{base}...{head}"));
                 a.push("--".into());
+                if let Some(old) = &file.old_path {
+                    a.push(old.clone());
+                }
+                a.push(file.path.clone());
+            }
+            PatchSource::Between { from, to, file } => {
+                a.extend(
+                    [
+                        "diff",
+                        "--patch",
+                        "-M",
+                        "--no-color",
+                        from.as_str(),
+                        to.as_str(),
+                        "--",
+                    ]
+                    .iter()
+                    .map(|s| s.to_string()),
+                );
                 if let Some(old) = &file.old_path {
                     a.push(old.clone());
                 }

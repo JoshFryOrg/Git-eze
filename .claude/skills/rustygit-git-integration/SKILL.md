@@ -44,6 +44,8 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Parsers, pure | `status.rs` (porcelain v2 -z), `log.rs` (`--format` with separators), `refs.rs` (incl. `parse_track`, `split_remote`), `diff.rs` (`diff-tree -z`), `patch.rs` (unified diff), `reflog.rs` and `stash.rs` (`--format` with separators), `history::parse_numstat` (`apply --numstat -z`) |
 | Lane layout, pure | `graph::Layout::row` producing `graph::Row` |
 | GitHub through `gh` | `github::Gh` (reads Background, actions User, `GH_PROMPT_DISABLED`), `github::args` (argv, `-R` always, bodies via `--body-file`), `github::model` (pure `--json` parsers, `CheckState`, `rollup`), `github::availability` / `problem`; git side in `git::pulls` (`messages_between`, `publish_branch`, `range_files`, `fetch_pr_head`, `PatchSource::Range`); tests through `github::fake::FakeGh` |
+| Graph walk and filters | `git::log::Walk` (`revs`, `limits`), `log::page_args`; `Repo::graph_page(walk, ...)` flattens rows when `!walk.keeps_lines()` |
+| Search, history, blame, compare | `git::search` (`args`, `parse_ids`, `Repo::search` through `run_streaming` so it can be cancelled), `git::file_history`, `git::blame` (porcelain parser, ignore-revs), `git::compare` (`Repo::compare`, `resolve_commit`, `commit_message`, `checkout_file`), `PatchSource::Between` |
 | Test repos | `git::repo::testutil::{init, user_repo, git}` |
 
 ## Traps
@@ -123,6 +125,18 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
   `GH_PROMPT_DISABLED=1`; stdin is null, so a missed case fails instead of hanging.
 - **A fake gh on Windows is a `.cmd`**: `>>file echo %VAR%` (prefix redirect), since `echo 1>>file` is read as
   a redirect of stream 1.
+
+- **`--exclude` applies only to the next `--branches` / `--remotes` / `--tags`** and takes the name without
+  that option's prefix: `Walk::revs` repeats it before each. HEAD is left out while anything is hidden, or it
+  walks a hidden checked-out branch back in.
+- **Author and date limits do not rewrite parents**: the graph clears parents for them (a plain list), or lanes
+  would stay open forever.
+- **`log --follow` takes one path** and only from one starting point; file history walks HEAD. A merge prints
+  no name-status entry for the file: the parser carries the name forward.
+- **`blame.ignoreRevsFile` set to a missing file is fatal in git**; the app only adds
+  `--ignore-revs-file=.git-blame-ignore-revs` when that file exists and the setting is empty.
+- **Search cost is the topo-order walk** (~0.65 s on 100k commits without a commit-graph file, more for `-S` /
+  `-G`); searches run through `run_streaming` and a newer one cancels the older process.
 
 ## Adding a git operation (workflow)
 

@@ -2,6 +2,7 @@
 
 pub mod file_tree;
 pub mod github_state;
+pub mod links;
 pub mod ref_labels;
 pub mod repo_view;
 pub mod settings;

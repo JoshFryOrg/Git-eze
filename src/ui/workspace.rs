@@ -15,6 +15,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 
 mod branches;
 mod conflicts;
+mod explore;
 mod github;
 mod history;
 mod staging;
@@ -52,7 +53,11 @@ actions!(
         StageAll,
         UnstageAll,
         Undo,
-        Redo
+        Redo,
+        OpenSearch,
+        SearchNext,
+        SearchPrev,
+        CloseSearch
     ]
 );
 
@@ -107,6 +112,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(concat!(MOD!(), "-z"), Undo, None),
         KeyBinding::new(concat!(MOD!(), "-shift-z"), Redo, None),
         KeyBinding::new(concat!(MOD!(), "-y"), Redo, None),
+        KeyBinding::new(concat!(MOD!(), "-f"), OpenSearch, None),
+        KeyBinding::new("f3", SearchNext, None),
+        KeyBinding::new("shift-f3", SearchPrev, None),
+        KeyBinding::new("escape", CloseSearch, Some("SearchBar")),
     ]);
 }
 
@@ -171,6 +180,13 @@ pub struct Workspace {
     pr_view: Option<github::PrView>,
     /// The timer that reads GitHub again while the window is focused.
     _gh_task: Option<Task<()>>,
+    /// The commit search over the graph (Ctrl+F), per window.
+    search: Option<explore::SearchBar>,
+    /// File history, blame or a comparison, shown in place of the graph.
+    explore: Option<explore::Explore>,
+    /// A commit to select once the graph has loaded far enough, and whether to say so when it
+    /// is not there.
+    pending_jump: Option<(String, bool)>,
 }
 
 impl Workspace {
@@ -226,6 +242,9 @@ impl Workspace {
             pr_filter: Default::default(),
             pr_view: None,
             _gh_task: None,
+            search: None,
+            explore: None,
+            pending_jump: None,
         };
         this.start_github_timer(window, cx);
         if let Some(path) = initial {
@@ -241,6 +260,9 @@ impl Workspace {
                 self.settings.save();
                 self.open_error = None;
                 self.pr_view = None;
+                self.explore = None;
+                self.search = None;
+                self.pending_jump = None;
                 self.watch(&repo.root, cx);
                 self.repo = Some(RepoState::new(repo));
                 self.refresh(cx);
@@ -266,6 +288,7 @@ impl Workspace {
         }
         state.refreshing = true;
         let repo = state.repo.clone();
+        let walk = state.walk.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -283,7 +306,7 @@ impl Workspace {
                     let github = repo.github_repo();
                     let stashes = repo.stashes()?;
                     let started = std::time::Instant::now();
-                    let page = repo.graph_page(0, PAGE, &stashes)?;
+                    let page = repo.graph_page(&walk, 0, PAGE, &stashes)?;
                     let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
                     let history = history::read_state(&repo)?;
                     Ok::<_, GitError>((
@@ -359,9 +382,10 @@ impl Workspace {
         let repo = state.repo.clone();
         let skip = state.listed;
         let stashes = state.stashes.clone();
+        let walk = state.walk.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
-                .background_spawn(async move { repo.graph_page(skip, PAGE, &stashes) })
+                .background_spawn(async move { repo.graph_page(&walk, skip, PAGE, &stashes) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
@@ -375,6 +399,7 @@ impl Workspace {
                         Err(e) => state.error = Some(e.to_string()),
                     }
                 }
+                this.continue_jump(cx);
                 cx.notify();
             });
         })
@@ -532,15 +557,20 @@ impl Workspace {
         state.commit_files = None;
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
-            let files = {
+            let (files, message) = {
                 let id = id.clone();
-                cx.background_spawn(async move { repo.commit_files(&id) })
-                    .await
+                cx.background_spawn(
+                    async move { (repo.commit_files(&id), repo.commit_message(&id)) },
+                )
+                .await
             };
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut()
                     && state.selected_commit().is_some_and(|c| c.id == id)
                 {
+                    if let Ok(m) = message {
+                        state.commit_message = Some((id.clone(), m));
+                    }
                     match files {
                         Ok(f) => state.commit_files = Some((id, f)),
                         Err(e) => state.error = Some(e.to_string()),
@@ -745,6 +775,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_unstage_all))
             .on_action(cx.listener(|this, _: &Undo, w, cx| this.undo(w, cx)))
             .on_action(cx.listener(|this, _: &Redo, w, cx| this.redo(w, cx)))
+            .on_action(cx.listener(|this, _: &OpenSearch, w, cx| this.open_search(w, cx)))
+            .on_action(cx.listener(|this, _: &SearchNext, _, cx| this.search_step(1, cx)))
+            .on_action(cx.listener(|this, _: &SearchPrev, _, cx| this.search_step(-1, cx)))
             // While autoscrolling, the pointer is followed anywhere in the window, and any button
             // press stops it (the middle button's own toggle is handled on the graph).
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
@@ -956,6 +989,8 @@ impl Workspace {
                         self.render_rebase(cx)
                     } else if self.conflict.is_some() {
                         self.render_conflict(cx)
+                    } else if self.explore.is_some() {
+                        self.render_explore(cx)
                     } else if self.diff_open.is_some() {
                         self.render_diff(cx).into_any_element()
                     } else if self.pr_view.is_some() {
@@ -982,6 +1017,8 @@ impl Workspace {
         };
         let error = state.error.clone();
         let suggest = state.suggest_commit_graph;
+        let graph_bar = self.render_graph_bar(cx);
+        let search_bar = self.render_search_bar(cx);
         div()
             .flex_1()
             .min_w_0()
@@ -992,6 +1029,8 @@ impl Workspace {
             .key_context("Graph")
             .on_action(cx.listener(Self::on_next))
             .on_action(cx.listener(Self::on_prev))
+            .child(graph_bar)
+            .children(search_bar)
             .when_some(error, |d, e| {
                 d.child(div().px_3().py_1().bg(theme.danger.opacity(0.15)).child(e))
             })
@@ -1087,6 +1126,11 @@ impl Workspace {
         };
         let marked =
             ix > 0 && self.marked.len() > 1 && self.marked.contains(&state.commits[ix - 1].id);
+        let (hit, current_hit) = if ix > 0 {
+            self.search_hit(&state.commits[ix - 1].id)
+        } else {
+            (false, false)
+        };
         let base = div()
             .id(("row", ix))
             .w_full()
@@ -1100,7 +1144,11 @@ impl Workspace {
             .when(!selected && marked, |d| {
                 d.bg(theme.list_active.opacity(0.6))
             })
-            .when(!selected && !marked, |d| {
+            .when(!selected && !marked && hit, |d| {
+                d.bg(theme.warning.opacity(if current_hit { 0.35 } else { 0.14 }))
+            })
+            .when(hit, |d| d.border_l_2().border_color(theme.warning))
+            .when(!selected && !marked && !hit, |d| {
                 d.hover(|s| s.bg(theme.list_hover))
             })
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
@@ -1308,7 +1356,9 @@ impl Workspace {
         let split = self.diff.read(cx).mode() == DiffMode::Split;
         let empty = self.diff.read(cx).files().is_empty();
         let label = match &source {
-            PatchSource::Commit { file, .. } | PatchSource::Range { file, .. } => file.path.clone(),
+            PatchSource::Commit { file, .. }
+            | PatchSource::Range { file, .. }
+            | PatchSource::Between { file, .. } => file.path.clone(),
             PatchSource::Compare { file, .. } => format!("{} ({})", file.path, s::VS_WORKTREE),
             PatchSource::Staged { path } => format!("{path} ({})", s::STAGED),
             PatchSource::Unstaged { path } | PatchSource::Untracked { path } => {
@@ -1395,7 +1445,8 @@ impl Workspace {
             let path = match &source {
                 PatchSource::Commit { file, .. }
                 | PatchSource::Compare { file, .. }
-                | PatchSource::Range { file, .. } => file.path.clone(),
+                | PatchSource::Range { file, .. }
+                | PatchSource::Between { file, .. } => file.path.clone(),
                 PatchSource::Unstaged { path }
                 | PatchSource::Staged { path }
                 | PatchSource::Untracked { path } => path.clone(),
@@ -1556,14 +1607,27 @@ impl Workspace {
                     !comparing && !matches!(&state.commit_files, Some((cid, _)) if *cid == c.id);
                 let count = files.len();
                 let rows = self.file_rows("cfile", ListKind::Commit, files, cx);
+                let message = match &state.commit_message {
+                    Some((mid, m)) if *mid == c.id => {
+                        let (subject, body) = m.split_once('\n').unwrap_or((m.as_str(), ""));
+                        Some((subject.to_string(), body.trim().to_string()))
+                    }
+                    _ => None,
+                };
+                let (subject, body) = message.unwrap_or((c.subject.clone(), String::new()));
                 pane.child(
-                    // Wraps rather than clips: the whole subject is the point of this pane.
+                    // Wraps rather than clips: the whole message is the point of this pane.
                     div()
-                        .min_w_0()
-                        .overflow_hidden()
                         .font_weight(FontWeight::SEMIBOLD)
-                        .child(c.subject.clone()),
+                        .child(self.render_message(&format!("{}s", c.id), &subject, cx)),
                 )
+                .when(!body.is_empty(), |p| {
+                    p.child(div().text_xs().child(self.render_message(
+                        &format!("{}b", c.id),
+                        &body,
+                        cx,
+                    )))
+                })
                 .child(
                     div()
                         .flex()
@@ -1876,7 +1940,9 @@ fn commit_menu(
             ));
         let menu =
             history::commit_history_items(menu, &weak, &id, is_head, github.clone(), window, cx);
-        rebase::commit_rebase_items(menu.separator(), &weak, &id, is_head, is_root, marked)
+        let menu =
+            rebase::commit_rebase_items(menu.separator(), &weak, &id, is_head, is_root, marked);
+        explore::commit_explore_items(menu, &weak, &id, marked)
     }
 }
 

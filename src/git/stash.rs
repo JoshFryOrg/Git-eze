@@ -129,7 +129,7 @@ mod tests {
         );
 
         // The graph shows the stash as one node on its base, hiding git's bookkeeping commits.
-        let (page, listed) = repo.graph_page(0, 100, &list).unwrap();
+        let (page, listed) = repo.graph_page(&Default::default(), 0, 100, &list).unwrap();
         assert_eq!(
             listed, 4,
             "stash, its index and untracked commits, and the base"

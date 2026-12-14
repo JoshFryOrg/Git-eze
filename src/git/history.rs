@@ -101,10 +101,24 @@ pub fn github_commit_url(repo: &str, id: &str) -> String {
     format!("https://github.com/{repo}/commit/{id}")
 }
 
-/// The GitHub page of a branch, from `owner/repo`. Each path segment is percent-encoded except `/`.
+/// The GitHub page of a branch, from `owner/repo`.
 pub fn github_branch_url(repo: &str, branch: &str) -> String {
+    format!("https://github.com/{repo}/tree/{}", encode_path(branch))
+}
+
+/// A permanent GitHub link to a file as it is in commit `id`, optionally to one line.
+pub fn github_file_url(repo: &str, id: &str, path: &str, line: Option<u32>) -> String {
+    let anchor = line.map(|l| format!("#L{l}")).unwrap_or_default();
+    format!(
+        "https://github.com/{repo}/blob/{id}/{}{anchor}",
+        encode_path(path)
+    )
+}
+
+/// Percent-encodes everything in a URL path but unreserved characters and `/` (UTF-8 bytes).
+pub fn encode_path(text: &str) -> String {
     let mut enc = String::new();
-    for b in branch.bytes() {
+    for b in text.bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
                 enc.push(b as char)
@@ -112,7 +126,7 @@ pub fn github_branch_url(repo: &str, branch: &str) -> String {
             _ => enc.push_str(&format!("%{b:02X}")),
         }
     }
-    format!("https://github.com/{repo}/tree/{enc}")
+    enc
 }
 
 /// A patch file in the mailbox form `git format-patch` writes (applied as commits with `git am`),

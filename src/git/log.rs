@@ -22,26 +22,120 @@ pub struct Commit {
 /// `--format` producing what [`parse`] reads: `%H %P %an %ae %at %s`.
 pub const FORMAT: &str = "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1e";
 
-/// Arguments for one page of the graph: branches, remotes, tags, HEAD and `extra` tips (the
-/// stashes, so each sits where it was made), topological order, `skip`..`skip+count`.
-pub fn page_args_with(skip: usize, count: usize, with_head: bool, extra: &[String]) -> Vec<String> {
-    let mut args: Vec<String> = [
-        "-c",
-        "core.quotepath=false",
-        "log",
-        // Branches, remote branches, tags and HEAD: not `--all`, which would also walk private refs
-        // other tools keep under refs/ (stash, notes, editor checkpoints).
-        "--branches",
-        "--remotes",
-        "--tags",
-    ]
-    .iter()
-    .map(|s| s.to_string())
-    .collect();
-    if with_head {
-        args.push("HEAD".into());
+/// What the graph walks and shows: every branch, remote branch and tag (the default), or only
+/// some refs ("show only this branch"), with refs hidden, and author and date limits.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Walk {
+    /// Show only these refs (full names, `refs/heads/main`); empty means every branch, remote
+    /// branch and tag.
+    pub only: Vec<String>,
+    /// Refs left out of the walk (full names). Their commits still show when another ref reaches
+    /// them.
+    pub hide: Vec<String>,
+    /// Only commits whose author name or email contains this text (any case).
+    pub author: Option<String>,
+    /// Only commits authored on or after this day (`YYYY-MM-DD`).
+    pub since: Option<String>,
+    /// Only commits authored on or before this day (`YYYY-MM-DD`).
+    pub until: Option<String>,
+}
+
+impl Walk {
+    pub fn is_default(&self) -> bool {
+        *self == Walk::default()
     }
-    args.extend(extra.iter().cloned());
+
+    /// Author and date limits drop commits from the middle of history, so the rows no longer
+    /// join up: the graph shows them as a plain list.
+    pub fn keeps_lines(&self) -> bool {
+        self.author.is_none() && self.since.is_none() && self.until.is_none()
+    }
+
+    /// The revisions to walk. HEAD is walked only when nothing is hidden or soloed, since it
+    /// would bring a hidden branch back; `extra` tips (stashes) only for the full walk.
+    pub fn revs(&self, with_head: bool, extra: &[String]) -> Vec<String> {
+        if !self.only.is_empty() {
+            return self.only.clone();
+        }
+        let mut args = Vec::new();
+        // `--exclude` applies to the next `--branches` / `--remotes` / `--tags` only, and takes
+        // the name without that option's prefix.
+        for (prefix, opt) in [
+            ("refs/heads/", "--branches"),
+            ("refs/remotes/", "--remotes"),
+            ("refs/tags/", "--tags"),
+        ] {
+            for h in &self.hide {
+                if let Some(short) = h.strip_prefix(prefix) {
+                    args.push(format!("--exclude={short}"));
+                }
+            }
+            args.push(opt.to_string());
+        }
+        if with_head && self.hide.is_empty() {
+            args.push("HEAD".into());
+        }
+        args.extend(extra.iter().cloned());
+        args
+    }
+
+    /// Author and date limits, as `git log` options.
+    pub fn limits(&self) -> Vec<String> {
+        let mut args = Vec::new();
+        if let Some(a) = &self.author {
+            args.push(format!("--author={}", escape_regex(a)));
+            args.push("--regexp-ignore-case".into());
+        }
+        if let Some(d) = &self.since {
+            args.push(format!("--since={d} 00:00:00"));
+        }
+        if let Some(d) = &self.until {
+            args.push(format!("--until={d} 23:59:59"));
+        }
+        args
+    }
+}
+
+/// Escapes the characters git's basic regular expressions treat specially, so user text is
+/// matched as typed.
+pub fn escape_regex(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if "\\.[]*^$".contains(c) {
+            out.push('\\');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// A day typed as `YYYY-MM-DD` (what the date filter takes).
+pub fn is_day(text: &str) -> bool {
+    let b = text.as_bytes();
+    b.len() == 10
+        && b[4] == b'-'
+        && b[7] == b'-'
+        && b.iter()
+            .enumerate()
+            .all(|(i, c)| i == 4 || i == 7 || c.is_ascii_digit())
+        && (1..=12).contains(&text[5..7].parse::<u32>().unwrap_or(0))
+        && (1..=31).contains(&text[8..10].parse::<u32>().unwrap_or(0))
+}
+
+/// Arguments for one page of the graph: what `walk` shows, HEAD and `extra` tips (the stashes, so
+/// each sits where it was made), topological order, `skip`..`skip+count`.
+pub fn page_args(
+    walk: &Walk,
+    skip: usize,
+    count: usize,
+    with_head: bool,
+    extra: &[String],
+) -> Vec<String> {
+    // Branches, remote branches, tags and HEAD: not `--all`, which would also walk private refs
+    // other tools keep under refs/ (stash, notes, editor checkpoints).
+    let mut args: Vec<String> = vec!["-c".into(), "core.quotepath=false".into(), "log".into()];
+    args.extend(walk.revs(with_head, extra));
+    args.extend(walk.limits());
     args.extend([
         "--topo-order".into(),
         "--no-color".into(),
@@ -166,6 +260,66 @@ mod tests {
         let kept = hide_stash_internals(page, &[stash]);
         assert_eq!(kept.len(), 2);
         assert_eq!(kept[0].parents, ["b"]);
+    }
+
+    #[test]
+    fn walk_args() {
+        let all = Walk::default();
+        assert_eq!(
+            all.revs(true, &["s".into()]),
+            ["--branches", "--remotes", "--tags", "HEAD", "s"]
+        );
+        let solo = Walk {
+            only: vec!["refs/heads/feature/x".into()],
+            ..Default::default()
+        };
+        assert_eq!(solo.revs(true, &["s".into()]), ["refs/heads/feature/x"]);
+        let hide = Walk {
+            hide: vec![
+                "refs/heads/feature/x".into(),
+                "refs/remotes/up/stream/main".into(),
+                "refs/tags/v1".into(),
+            ],
+            ..Default::default()
+        };
+        assert_eq!(
+            hide.revs(true, &[]),
+            [
+                "--exclude=feature/x",
+                "--branches",
+                "--exclude=up/stream/main",
+                "--remotes",
+                "--exclude=v1",
+                "--tags"
+            ]
+        );
+        let lim = Walk {
+            author: Some("a.b[c]".into()),
+            since: Some("2026-01-02".into()),
+            until: Some("2026-03-04".into()),
+            ..Default::default()
+        };
+        assert!(!lim.keeps_lines());
+        assert_eq!(
+            lim.limits(),
+            [
+                "--author=a\\.b\\[c\\]",
+                "--regexp-ignore-case",
+                "--since=2026-01-02 00:00:00",
+                "--until=2026-03-04 23:59:59"
+            ]
+        );
+        let args = page_args(&lim, 5, 10, true, &[]);
+        assert_eq!(args.last().unwrap(), "--");
+        assert!(args.contains(&"--skip=5".to_string()));
+    }
+
+    #[test]
+    fn days() {
+        assert!(is_day("2026-12-14"));
+        assert!(!is_day("2026-13-01"));
+        assert!(!is_day("26-12-14"));
+        assert!(!is_day("2026/12/14"));
     }
 
     #[test]

@@ -169,6 +169,7 @@ impl Workspace {
                         PatchSource::Commit { .. }
                             | PatchSource::Compare { .. }
                             | PatchSource::Range { .. }
+                            | PatchSource::Between { .. }
                     )
                 {
                     this.open_diff(src, cx);
@@ -701,6 +702,24 @@ impl Workspace {
             .as_ref()
             .and_then(|st| st.files.iter().find(|f| f.path == path).cloned());
         let has_tool = state.merge_tool.is_some();
+        // A commit's file list belongs to the selected commit; the others to the working tree.
+        let (rev, gone) = match kind {
+            ListKind::Commit => {
+                let id = state.selected_commit().map(|c| c.id.clone());
+                let gone = state.commit_files.as_ref().is_some_and(|(cid, files)| {
+                    Some(cid) == id.as_ref()
+                        && files.iter().any(|f| f.path == path && f.status == 'D')
+                });
+                (id, gone)
+            }
+            _ => (
+                None,
+                entry
+                    .as_ref()
+                    .is_some_and(|e| matches!(&e.state, FileState::Untracked)),
+            ),
+        };
+        let explore_items = self.file_explore_items(rev, &path, gone, cx);
         move |menu, _, _| {
             let mut menu = menu;
             let item = |label: &'static str, f: Then| {
@@ -782,6 +801,7 @@ impl Workspace {
                 }
                 menu = menu.separator();
             }
+            menu = explore_items(menu).separator();
             let full = root.join(&path);
             let text = path.clone();
             menu = menu.item(PopupMenuItem::new(s::COPY_PATH).on_click(move |_, _, cx| {
@@ -813,7 +833,8 @@ impl Workspace {
             PatchSource::Staged { .. } => &[HunkAction::Unstage],
             PatchSource::Commit { .. }
             | PatchSource::Compare { .. }
-            | PatchSource::Range { .. } => {
+            | PatchSource::Range { .. }
+            | PatchSource::Between { .. } => {
                 return None;
             }
         };

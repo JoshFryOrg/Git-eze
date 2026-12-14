@@ -1,8 +1,11 @@
 //! Everything Git, done by running the user's own `git` binary and parsing its machine formats.
 
+pub mod blame;
 pub mod branch_ops;
+pub mod compare;
 pub mod conflict;
 pub mod diff;
+pub mod file_history;
 pub mod history;
 pub mod hooks;
 pub mod log;
@@ -14,6 +17,7 @@ pub mod reflog;
 pub mod refs;
 pub mod repo;
 pub mod runner;
+pub mod search;
 pub mod stash;
 pub mod status;
 

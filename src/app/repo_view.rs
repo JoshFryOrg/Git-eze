@@ -48,6 +48,8 @@ pub struct RepoState {
     pub error: Option<String>,
     /// `owner/repo` when origin is on GitHub (for author pictures and, later, pull requests).
     pub github_repo: Option<String>,
+    /// The selected commit's full message, once loaded: (commit id, message).
+    pub commit_message: Option<(String, String)>,
     /// The selected commit's changed files, once loaded: (commit id, files).
     pub commit_files: Option<(String, Vec<ChangedFile>)>,
     /// Commits git listed for the graph so far, stash bookkeeping commits included (the next
@@ -73,6 +75,8 @@ pub struct RepoState {
     pub merge_tool: Option<String>,
     /// Pull requests, issues and checks read through `gh`.
     pub github: crate::app::github_state::GithubState,
+    /// What the graph walks and shows (only some branches, hidden branches, author and dates).
+    pub walk: crate::git::log::Walk,
 }
 
 /// An undo that can be redone: carrying out `action` puts HEAD back where it was, as long as HEAD
@@ -105,6 +109,7 @@ impl RepoState {
             selection: Selection::WorkingTree,
             error: None,
             github_repo: None,
+            commit_message: None,
             commit_files: None,
             listed: 0,
             stashes: Vec::new(),
@@ -117,6 +122,7 @@ impl RepoState {
             resolved: Vec::new(),
             merge_tool: None,
             github: Default::default(),
+            walk: Default::default(),
         }
     }
 

@@ -1040,6 +1040,13 @@ pub(super) fn ref_menu(
         let github = weak
             .upgrade()
             .and_then(|w| w.read(cx).repo.as_ref().and_then(|s| s.github_repo.clone()));
+        let soloing = weak.upgrade().is_some_and(|w| {
+            w.read(cx)
+                .repo
+                .as_ref()
+                .is_some_and(|s| !s.walk.only.is_empty())
+        });
+
         let item =
             |label: &'static str,
              arg: String,
@@ -1055,7 +1062,7 @@ pub(super) fn ref_menu(
             })
         };
         let n = r.name.clone();
-        match r.kind {
+        let built = match r.kind {
             RefKind::Branch => menu
                 .item(item(s::CHECKOUT, n.clone(), Workspace::checkout_local).disabled(r.is_head))
                 .item(item(
@@ -1169,6 +1176,7 @@ pub(super) fn ref_menu(
                 .item(item(s::STASH_DROP, n.clone(), Workspace::stash_drop))
                 .separator()
                 .item(copy(s::COPY_STASH_NAME, n)),
-        }
+        };
+        super::explore::ref_explore_items(built, &weak, &r, soloing)
     }
 }

@@ -1549,11 +1549,21 @@ impl Workspace {
                     }
                 })
                 .unwrap_or_default();
+            let oid = c.oid.clone();
             pane = pane.child(
                 div()
+                    .id(("pr-commit-row", i))
                     .flex()
                     .items_center()
                     .gap_2()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.list_hover))
+                    .tooltip(|window, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(s::SHOW_IN_GRAPH)
+                            .build(window, cx)
+                    })
+                    .on_click(cx.listener(move |this, _, _, cx| this.jump_to_rev(oid.clone(), cx)))
                     .child(
                         div()
                             .flex_none()

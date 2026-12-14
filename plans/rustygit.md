@@ -2,7 +2,7 @@
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`. Next: phase 11 (history power). The phase list was widened on 2026-12-14 to cover the features of
+`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`. Next: phase 12 (worktrees, submodules, LFS). The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -172,6 +172,26 @@ match only requests to the signed-in user (`PullRequest::wants_review_from`, tes
 
 **Answer:**
 
+### D9. What should "Pin to left" do in the graph?
+
+status: open
+
+**Evidence:** The phase 11 brief asked for "Solo" and "Pin to left" as the Familiarity section describes, but that
+section names neither (`plans/rustygit.md`, "Familiarity"). Phase 11 built "Show only this branch" (solo),
+"Also show this branch" and "Hide this branch" (`git::log::Walk`, branch menus); nothing pins.
+
+- **A. Keep the branch's line in the leftmost lane (recommended).** Example: pin `main`, and its commits always
+  sit in the first column while feature branches fan out to the right. Drawback: the lane layout
+  (`graph::Layout`) needs a reserved lane, so a pinned branch with many merges draws more crossing lines.
+- **B. Pin means "show it first in the left panel".** Example: pinned branches sit at the top of LOCAL.
+  Drawback: the graph does not change at all.
+- **C. Leave it out.** Example: only show-only and hide exist. Drawback: a habit from the reference client has no
+  home.
+
+**Recommendation:** A, because that is what a graph pin is for: following one line through busy history.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
@@ -186,7 +206,8 @@ match only requests to the signed-in user (`PullRequest::wants_review_from`, tes
 | 8. Interactive rebase (+ phase 7's deferrals) | built; running-app check owed (see "Owed visual checks") | branch `phase/8-rebase` |
 | 9. Conflicts | built; running-app check owed (see "Owed visual checks") | branch `phase/9-conflicts` |
 | 10. GitHub via `gh` | built; running-app check owed (see "Owed visual checks") | branch `phase/10-github` |
-| 11-14 | not started | |
+| 11. History power (search, filters, file history, blame, compare) | built; running-app check owed (see "Owed visual checks") | branch `phase/11-explore` |
+| 12-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -430,6 +451,19 @@ Phase 8, what landed and what diverged:
     (prefill, base, draft, issues) opened and cancelled. Actions that change GitHub (create, merge, ready /
     draft, comment, approve, request changes, re-run) are checked only against the fake gh in tests, never a
     real repository.
+  - phase 11 (2026-12-14: still Disc, `p11/s11_00.png` black), on a throwaway repo and on `scratchpad/big`:
+    Ctrl+F opens the bar with the caret in it; Enter / F3 / Shift+F3 move through matches with the graph
+    scrolling to each and the tint visible in both themes; each field (message, author, id, changes, changed
+    lines, file) and Aa / .*; "n of N+" and No matches; Escape and × close; typing a new search while one runs on
+    the big repo (the old one cancelled, the window responsive); the bar clipping at a narrow window. Filter menu:
+    author and dates prompts (a bad date's message), the chips and their ×, the flat list note; Show only / Also
+    show / Hide this branch from the left panel and from a graph label, and Show everything. File history from a
+    commit's file and a working-tree file (a renamed file lists its old name, a click shows the diff below, a
+    double-click jumps to the graph). Blame (age bar, pictures, `^` boundary, tooltip, click jumps, Ignore
+    whitespace, a CRLF file, a repo with `.git-blame-ignore-revs`, Copy link to this line). Compare: two marked
+    commits, a branch with the current branch, Compare with… with a bad name; files, diffs, both commit lists,
+    Swap. Checkout file from here on a clean and a changed file (the confirm). The detail pane's message with an
+    address, an id and `#n` clicked; a pull request's commit clicked.
 
 Phase 10, what landed and what diverged:
 - `src/github/`: `args.rs` builds every `gh` argument vector (always `-R owner/repo`, so gh never asks which
@@ -478,6 +512,69 @@ Phase 10, what landed and what diverged:
 - **Not verified in the running app**: the session is disconnected (first screenshot black). The exact read
   commands were run once by hand against a public repository (read-only) and parse. The debug build was launched
   with scratch `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
+
+Phase 11, what landed and what diverged:
+- `src/git/search.rs`: commit search over the graph's own walk and order (`git log <walk> --topo-order
+  --format=%H` plus `--grep`, `--author` (both `--fixed-strings` or `--extended-regexp`, `--regexp-ignore-case`
+  unless Match case), `-S` (`--pickaxe-regex` with .*), `-G`, or a pathspec (`:(icase)` unless Match case)); an id
+  search lists the walk and keeps ids starting with the typed hex (`parse_ids`). Pages of 500 matches; each page
+  runs through `Runner::run_streaming` so a newer search cancels the old process.
+- `git::log::Walk` (on `RepoState::walk`): show only some refs (solo, "Also show this branch"), hide refs
+  (`--exclude=<name>` before each of `--branches` / `--remotes` / `--tags`; HEAD is left out while anything is
+  hidden so it cannot bring a hidden branch back), author (`--author` with the text escaped, any case) and a
+  date range (`--since` / `--until`, whole days, `YYYY-MM-DD` checked by `log::is_day`). **Diverged**: with an
+  author or date filter the rows' parent lines are dropped (`Repo::graph_page` clears parents) and the graph is a
+  plain list, since git does not rewrite parents for those limits and lanes would never close. "Pin to left" is
+  not built: see D9. **Not built, moved to phase 13**: first-parent and merges-only modes, the hidden-private-refs
+  setting, browsing the tree at a commit, and whole-word search (git's `-E` has no portable word boundary).
+- `src/git/file_history.rs`: `log --follow -M -z --name-status` on HEAD (at most 5,000), each commit with the file's
+  name then (a merge with no entry keeps the name newer commits lead to). `src/git/blame.rs`: `blame
+  --porcelain` parser (also reads `--line-porcelain`), boundary commits, the filename per commit (renames), CRLF
+  `\r` dropped, `-w`, and `--ignore-revs-file=.git-blame-ignore-revs` when that file exists and
+  `blame.ignoreRevsFile` is not set (git applies the setting itself). `src/git/compare.rs`: `diff -z -M
+  --name-status a b`, `log a..b` both ways (newest 1,000 each), `rev-list --left-right --count`, `resolve_commit`
+  (`rev-parse --verify --quiet --end-of-options <rev>^{commit}`), `commit_message` (`show -s --format=%B`), and
+  `checkout_file` (`checkout <rev> -- <path>`, which also stages it, `Mode::User`). `PatchSource::Between` diffs
+  one file between two revisions.
+- `src/app/links.rs`: web addresses (trailing punctuation and unbalanced brackets dropped), commit ids (7-40 hex
+  with a digit, word-bounded) and `#n` in messages; `history::github_file_url` (permalink at a commit, `#L<n>`)
+  and `encode_path`, shared with `github_branch_url`.
+- UI in `src/ui/workspace/explore.rs`: a bar over the graph (Search, Filter menu with author, dates and Show
+  everything, a chip per filter with ×); the search bar (Ctrl+F, Enter and F3 next, Shift+F3 previous, Escape or
+  × closes; field menu, Aa, .*, "n of N+"), matches tinted in the graph with a bar on the left and the current one
+  stronger; `jump_to_commit` loads pages until the commit is there (`pending_jump`, resumed by `load_more`).
+  Branch, remote and tag menus gain Show only / Also show / Hide this branch, Compare with current branch,
+  Compare with…; the commit menu gains Compare with…, Compare with current branch, Compare the two selected
+  commits (Ctrl+click two). Every file menu gains File history, Blame, Checkout file from here (commit lists;
+  confirmed when the file has uncommitted changes) and Copy link to file on GitHub. File history, blame and
+  compare replace the graph (`Explore`, per window) with the diff below the list. Blame rows: an age bar, the
+  author picture, short id (`^` for a boundary), date, line number and text; the tooltip has the summary; a click
+  jumps to the commit; the menu copies a line permalink. The detail pane shows the full message with clickable
+  addresses, ids (jump) and `#n` (opens GitHub). A pull request's commits jump to the graph on click.
+- Measured 2026-12-14 on `scratchpad/big` (100k commits, no commit-graph file), the exact argument vectors the app
+  runs, git 2.56 on Windows: message search ~0.66 s for the first page (also with no match, a full walk), a
+  later page (`--skip=500`) ~0.61 s, author ~1.0 s, `-S` ~1.2 s, `-G` ~2.3 s, path ~1.2 s, an id search (lists all
+  100k ids) ~0.65 s. Each runs off the UI thread and is cancelled by the next. **Known cost**: a match deep in
+  history is reached by loading graph pages of 1,000 (~0.65 s each without a commit-graph file), so the last of the 100 pages
+  is reached after about a minute of paging in the background; the window stays usable. A later phase can seek the page
+  directly (`--skip` computed from the match's position).
+- Tests: 152 (16 new): walk args (solo, hide with remotes containing `/`, limits, escaping), day check, search argv per
+  field and option, id prefix, id parsing, search in a temp repo for every field; blame porcelain fixture
+  (repeats, boundary, CRLF, a tab in a line, renamed filename), broken output, argv, and in a temp repo a renamed
+  CRLF file, `-w` and `.git-blame-ignore-revs`; file history fixture (rename, merge) and a temp repo following a
+  rename with each commit's patch; compare counts parsing and two branches with slashes compared, a file's diff,
+  revisions resolved, checkout file from a branch, the full message; link finding and GitHub links from https,
+  scp-style and ssh remotes, branches with slashes, paths with spaces, `#` and non-ASCII.
+- **Not verified in the running app** (2026-12-14): the Windows session is disconnected again (`query user`:
+  Disc) and the first screenshot was black (`p11/s11_00.png` in the session scratchpad), so nothing was looked at;
+  phases 7-10 stay owed and phase 11's are added to "Owed visual checks". The app was launched once with scratch
+  `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
+
+Handover for phase 12 (worktrees, submodules, LFS): graph contents now depend on `RepoState::walk`; a WORKTREES
+section can reuse `explore::ref_explore_items` for its branch menus. Per-window view state added here
+(`Workspace::search`, `explore`, `pending_jump`) stays on `Workspace`; the walk is per repo. `jump_to_commit` /
+`jump_to_rev` are the way to show a commit from anywhere. Blame and file history read HEAD; a worktree switch
+must close `Workspace::explore`.
 
 Handover for phase 11 (history power): `PatchSource::Range` diffs any `base...head` and `Repo::range_files`
 lists its files, which "compare any two revisions" can reuse. Clickable commit ids and URLs in messages, and
@@ -834,7 +931,7 @@ checklist for local and GitHub features. Its source is AGPLv3: ideas only, no co
 | Interactive rebase, autosquash | 8 |
 | Conflict resolution | 9 |
 | Pull requests, checks, issues, GitHub links, clickable ids and URLs | 10 |
-| Search, filters, history modes, compare revisions, browse at commit, blame, file history | 11 |
+| Search, filters, history modes, compare revisions, browse at commit, blame, file history | 11 (done; first-parent / merges-only, browse at commit, whole-word search moved to 13) |
 | Git hooks shown: live output, failing hook named, retry / skip hooks, hooks list | 7b |
 | Worktrees first-class (panel section, create from menus, switch, remove/lock/prune), submodules, bare repos | 12 |
 | Git LFS full: detect and install, track/untrack, real content in diffs, locking, storage | 12 |
