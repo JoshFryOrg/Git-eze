@@ -1,18 +1,71 @@
-# RustyGit: agent guide
+# RustyGit: agent guide (the index)
 
-A desktop Git client in Rust (GPUI via `gpui-kit`). Written by agents and can be wrong: the maintainer is the
-authority. Work in flight: [plans/rustygit.md](plans/rustygit.md); tracking per the gitignored `PROJECT.md`.
+Guidance for Claude Code, Codex and any other agent here. (`CLAUDE.md` imports this file via `@AGENTS.md`.) An index
+here, the full rules in `rulebook/`, the reasoning in skills, the maintainer's answers in `decisions/`. Work in
+flight: [plans/rustygit.md](plans/rustygit.md); tracking per the gitignored `PROJECT.md`.
+
+**This file is the INDEX. Every rule it names is written out in full, with its reason, in `rulebook/<topic>.md`.
+Before working in an area, READ ITS RULEBOOK FILE AND ITS SKILL** (the map below).
+
+## This file is written by agents, and it can be wrong
+
+Every word here, in `rulebook/` and in `.claude/skills/` was written by an agent. **The maintainer is the authority.
+When a rule blocks the work, contradicts the code, or asserts a reason with no evidence, ASK** (in the plan, or in
+`decisions/`). When a challenge is upheld, fix the rule in the same change, where it is written, and say so in the
+commit.
+
+## Where things live (and nowhere else)
+
+| Home | What goes there |
+| --- | --- |
+| `AGENTS.md` | This index: the non-negotiables, the rules every change is bound by, the map. Under 20 KB. |
+| `rulebook/*.md` | The full rules, by topic, each with its reason and (where the maintainer decided it) the date. |
+| `.claude/skills/rustygit-*/SKILL.md` | The reasoning behind a subsystem, and the workflows. The `description` says WHEN to use it. |
+| `.claude/rules/*.md` | Short path-scoped notices loaded when matching files are touched. Pointers only. |
+| `GLOSSARY.md` | One word per thing. Read before naming anything; edit its row in the same commit as a rename. |
+| `decisions/` | One file per feature: the maintainer's decisions worth keeping, and open questions about no plan. |
+| `plans/` | Work in flight and its questions. Deleted when it lands. |
+| `issues/` | Faults in something we depend on (`gpui-kit`, `git`, `gh`): the report, reproduction, workaround. A defect in THIS app is fixed, never filed there. |
+| `agent-messageboard.md` | UNTRACKED, live only: what each agent is doing now. |
+
+**No agent memory store.** Auto memory is off in `.claude/settings.json`. Anything worth keeping goes in one of the
+homes above, in the change that taught it. Skills, rulebook files and the glossary are living documents: the change
+that makes one wrong updates it in the same commit.
+
+## The map: read these before working in an area
+
+| Area | Code | Rulebook | Skill |
+| --- | --- | --- | --- |
+| Agent process: asking, plans, commits, git, the board | | `rulebook/agent-process.md` | |
+| Structure, toolchain, the gates, licence | `Cargo.toml`, `src/main.rs` | `rulebook/project-and-stack.md` | `rustygit-gate-and-structure` |
+| Git runner, parsers, typed reads and writes | `src/git/`, `src/graph/` | `rulebook/git-integration.md` | `rustygit-git-integration` |
+| UI: views, layout, theme, strings, keys | `src/ui/`, `src/app/` | `rulebook/ui.md` | `rustygit-ui-and-layout` |
+| Network and privacy: no login, author pictures | `src/avatar/`, `src/app/settings.rs` | `rulebook/network-and-privacy.md` | |
+| Dependencies, Dependabot, moving `gpui-kit` | `Cargo.toml`, `.github/dependabot.yml` | `rulebook/dependencies.md` | |
+
+### Code map
+
+| Path | What |
+| --- | --- |
+| `src/main.rs` | Starts GPUI, applies the theme, opens the window. |
+| `src/git/` | `runner.rs` (spawning, `Mode`, `CommandLog`), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`, `patch.rs`), `repo.rs` (typed reads, `testutil`), `ops.rs` (typed writes). |
+| `src/graph/` | Pure lane layout, paged. |
+| `src/avatar/` | Author pictures: GitHub noreply, then `gh api` commit author, then Gravatar; disk cache. |
+| `src/app/` | Settings (TOML in the OS config dir), per-repo state, file tree layout, time formatting. |
+| `src/ui/` | Views (`workspace.rs`, `workspace/staging.rs`, `graph_view.rs`, `autoscroll.rs`). All user-visible words in `ui/strings.rs`. |
 
 ## Non-negotiables
+
+Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-stack.md`,
+`rulebook/git-integration.md`, `rulebook/ui.md`.
 
 - **No login, no tokens.** Git work runs the user's `git`; GitHub work runs the user's `gh`. Nothing reads or
   stores a credential. **The app's only network of its own is author pictures** (maintainer's request,
   2026-12-14): public images over HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`,
   `github.com/<login>.png`) or Gravatar (sent a SHA-256 of the email), cached on disk, and off when
   `no_avatars = true` in settings. Anything else that needs the network goes through `git` or `gh`.
-- **MIT licensed, our own code only.** Code under a copyleft licence (AGPL and the like) is
-read for ideas only, never copied or translated. Other clients are a reference for features and workflow, never
-for look or branding.
+- **MIT licensed, our own code only.** Code under a copyleft licence (AGPL and the like) is read for ideas only,
+  never copied or translated. Other clients are a reference for features and workflow, never for look or branding.
 - **Commands are argument vectors**, never shell strings. User text goes in as an argument or a file
   (`git commit -F`); paths come after `--`.
 - **Parse machine formats only** (`-z`, `--porcelain=v2`, `--format` with separators, `gh --json`). Each parser is
@@ -24,24 +77,62 @@ for look or branding.
 - **Tests never touch a real repo**: they use `tempfile` repos built by `git::repo::testutil`.
 - **No blocking work on the UI thread**: git calls run in `cx.background_spawn`.
 
-## Map
+## Rules every change is bound by
 
-| Path | What |
-| --- | --- |
-| `src/main.rs` | Starts GPUI, opens the window. |
-| `src/git/` | `runner.rs` (spawning, log), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`), `repo.rs` (typed reads). |
-| `src/graph/` | Pure lane layout, paged. |
-| `src/avatar/` | Author pictures: GitHub noreply, then `gh api` commit author, then Gravatar; disk cache. |
-| `src/app/` | Settings (TOML in the OS config dir), per-repo state, file tree layout, time formatting. |
-| `src/ui/` | Views. All user-visible words in `ui/strings.rs`. |
+**Read before you edit**: before the first edit, read the rulebook file and skill for every map row the change
+touches. Re-read when the change spreads into a new area.
 
-## Gates
+**The message board**: a line under `## Tasks In Progress` in the untracked `agent-messageboard.md` at the main
+checkout's root while you work; shared or heavy work under `## Important info` before it starts. Edit only your own
+lines.
 
-`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. CI runs them on Windows, macOS
-and Linux. UI changes are also run and looked at.
+**Running and checking** (full text in `rulebook/project-and-stack.md`)
+- **The gates**: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. CI runs them on
+  Windows, macOS and Linux.
+- **Verified means** the gates are green AND a UI change has been run and looked at. Say what was run and what was
+  not. A run over 30 minutes is asked for first.
+- Never silence a clippy lint to pass; an `#[allow]` is a last resort with its reason beside it, approved by the
+  maintainer.
 
-## GPUI
+**Git** (full text in `rulebook/agent-process.md`)
+- **You are not the only writer. Stage files BY NAME**: never `git add -A`/`.`, `commit -a`, `stash`,
+  `reset --hard`, `checkout .`, `clean -f`. Read `git diff --staged` before every commit.
+- **Never run a whole-tree writer** (`cargo fmt`) while another writer is active; `rustfmt` your own files instead.
+- **Commit at every coherent step, on the current branch**: conventional messages with a body saying what and why,
+  and a `Co-Authored-By:` trailer naming your model.
+- **Push only your own branches**, never `main`; no force push. **Pull requests target `main`** and fill every
+  section of `.github/PULL_REQUEST_TEMPLATE.md`. Merging is the maintainer's.
+- Never commit `target/`, `PROJECT.md`, `.claude/settings.local.json`, secrets or user data.
 
-`gpui-kit` 1.0 (longbridge) is the single UI dependency: it re-exports `gpui` and `gpui-component` (as
-`gpui_kit::component`). GPUI is pre-1.0; move the version on purpose, in its own commit, and run the app after.
-Components and examples: https://github.com/longbridge/gpui-component (checked 2026-12-14).
+**Naming**
+- **Never name another Git client product** in any file or commit message; say "the reference client".
+- Read `GLOSSARY.md` before naming anything; one word per thing.
+
+**Decisions and direction**
+- **Do what was asked, and keep the look of what it touches.** A redesign is offered, never shipped unasked.
+- **Don't revert a direction the maintainer chose**; report the finding.
+- **Fix the root cause**, never a tuned timeout or retry. A workaround is the maintainer's call.
+- **A fix that failed twice means stop guessing and search the web**: GPUI is pre-1.0.
+
+**Product** (full text in `rulebook/ui.md`)
+- All user-visible words in `src/ui/strings.rs`; colours from the theme; dark by default, light available.
+- Every action reachable by keyboard; a confirmation for every destructive action.
+- **`gpui-kit` 1.0 is the single UI dependency**; move its version on purpose, in its own commit, and run the app
+  after (`rulebook/dependencies.md`). A new dependency is vetted first and a new manifest owes a Dependabot entry.
+
+## Asking the maintainer: in the plan, or in `decisions/`
+
+A question that is genuinely the maintainer's goes in THAT PLAN's `## Maintainer decisions` when it is about work in
+flight, otherwise as a `### D<n>` entry in `decisions/<feature>.md` (from `decisions/TEMPLATE.md`). **Then carry on
+with whatever does not depend on it.** One format: the question in one plain sentence; `**Evidence:**` with a
+source; two to four options, each with `Example:` and `Drawback:`; a `**Recommendation:**` with one reason; an empty
+`**Answer:**`. No jargon. The lifecycle is `decisions/README.md`.
+
+## What is not adopted from the standard, and why
+
+- **No hooks yet** (`.claude/hooks/`): the standard's hooks are Bun scripts aimed at a web app; this repo has no
+  Bun. The rules they enforce are followed by hand (see `decisions/standard-adoption.md`).
+- **No sync engine, SSE, Docker, `/healthz` or server observability**: the app has no server. "Nothing the user does
+  is lost" applies as: a refused git write is shown with its stderr, never swallowed.
+- **Web-only rules** (Next.js, shadcn, next-intl, zod, Playwright, mobile widths) are swapped for GPUI, `gpui-kit`,
+  `ui/strings.rs` and screenshots of the real window.

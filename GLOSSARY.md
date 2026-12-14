@@ -1,0 +1,32 @@
+# Glossary
+
+One word per thing. Read before naming anything; edit the row in the same commit as a rename. Where the UI word
+differs from the code word, the row says so. Written by agents and can be wrong: the maintainer is the authority.
+
+| Word | What it IS | What it is NOT |
+| --- | --- | --- |
+| commit | A git commit, read by `git log` into `git::log::Commit` and drawn as one graph row. | Not the work-in-progress row, which is not a commit yet. |
+| work-in-progress row (UI: WIP row) | Row 0 of the graph when the working tree is dirty, showing a count of changed files; selecting it is `Selection::WorkingTree`. | Not a commit, and not a stash. |
+| graph | The centre list of commits with lanes and ref labels (`Workspace::render_graph`, `ui::graph_view`). | Not `git log --graph` output: the app lays the lanes out itself. |
+| lane | One vertical line in the graph, waiting for one commit; laid out by the pure `graph::Layout` into `graph::Row`s. | Not a branch: a lane is a drawing column and can carry several branches over time. |
+| page | One batch of commits loaded into the graph (`Repo::log_page`), more loaded as the list nears its end. | Not a UI page or screen. |
+| ref | A branch, remote branch, tag, stash or HEAD, read into `git::refs::Ref` with a `RefKind`. | Not a revision expression like `HEAD~2`. |
+| staged | Changes in the index, against HEAD (`PatchSource::Staged`, UI: Staged Files). | Not committed. |
+| unstaged | Changes in the working tree, against the index, plus untracked files (`PatchSource::Unstaged`, `PatchSource::Untracked`, UI: Unstaged Files). | Not "untracked" alone: untracked is one kind of unstaged. |
+| hunk | One `@@` block of a unified diff (`git::patch::Hunk`); staged, unstaged or discarded as a unit from the hunk bar. | Not a line selection, which can be part of a hunk. |
+| patch | Unified-diff text: read from git (`Repo::patch`), and built by `git::patch` from a hunk or line selection to feed `git apply` (`ApplyTo`). | Not a commit or a file on disk. |
+| patch source | Where a patch comes from: `PatchSource::{Commit, Unstaged, Staged, Untracked}`. | Not the patch text itself. |
+| diff | The view of a patch in the centre (`gpui_kit::component::diff`), unified or split. | Not the patch text; the diff component parses its own copy. |
+| line selection | The range of diff lines the user picked, kept by the workspace in `line_selection` from `DiffEvent`s. | Not the diff component's own selection, which it clears on any click. |
+| discard | Throw away changes (`Repo::discard`, `ApplyTo::WorktreeReverse`), always after a confirmation. | Not unstage, which keeps the change in the working tree. |
+| command log | The record of every `git`/`gh` command the app ran (`git::runner::CommandLog` of `LogEntry`), shown in the bottom panel, copyable. | Not `git log`, and not the app's `tracing` output. |
+| runner | `git::runner::Runner`: the one place `git` and `gh` are spawned, as argument vectors, logged. | Not a shell; it never builds a command string to run. |
+| Mode::Background | A read the app starts by itself: `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, takes no optional locks and never prompts. | Not "async": both modes run off the UI thread. |
+| Mode::User | A user action: may take locks, and lets a credential helper show its own prompt. | Not a privilege level. |
+| repo | A local git repository opened through `git::repo::Repo` (typed reads; writes in `git::ops`). | Not a GitHub repository, which is `owner/name` from `Repo::github_repo`. |
+| avatar (UI: author picture) | An author's picture from `src/avatar/`: GitHub noreply, then `gh api`, then Gravatar; initials otherwise. Off with `no_avatars`. | Not a GitHub login or account. |
+| settings | `app::settings::Settings`, TOML in the OS config dir (`git_path`, `gh_path`, `no_avatars`, `theme`, `recent`). | Not git config, which the app never writes. |
+| theme | Dark (default) or light, `ThemeChoice`, applied through `gpui_kit::component::Theme`. | Not a per-view colour choice: views read colours from the theme. |
+| workspace | `ui::workspace::Workspace`, the window's root view holding the open repo, graph, diff, detail pane and log. | Not a Cargo workspace (this is one package). |
+| reference client | The desktop Git client the maintainer has used for years and asked the app to feel familiar to. Never named in this repo. | Not a source of code, look or branding. |
+| gate | The three checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. | Not a CI-only check: it is run locally first. |

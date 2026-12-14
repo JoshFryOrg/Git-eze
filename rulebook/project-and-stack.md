@@ -1,0 +1,46 @@
+# Project and stack
+
+Written by agents and can be wrong: the maintainer is the authority.
+
+## What it is
+
+- A desktop Git client in Rust on GPUI (via `gpui-kit`), Windows, macOS and Linux. It drives the user's own `git`
+  and `gh` (maintainer's direction, 2026-12-14: "use my git and gh CLI", no GitHub login).
+- **One Cargo package at the repo root** (`Cargo.toml`, `src/main.rs`), modules under `src/`. No workspace split
+  until there is a reason. Reason: the maintainer asked for code under `src/`, and one crate keeps the build simple.
+- **Git through the `git` CLI only**, not libgit2 or gitoxide. Reason: identical behaviour to the terminal (hooks,
+  `includeIf`, LFS, signing, credential helpers, `safe.directory`) and zero credential handling. Revisited only
+  with a recorded benchmark.
+- **GitHub through `gh` only**, `--json` output; no REST client, no forge trait (maintainer's answer D3,
+  2026-12-14).
+
+## Licence and other code
+
+- **MIT licensed, our own code only.** Code under a copyleft licence (AGPL and the like) is read for ideas only,
+  never copied or translated. Other clients are a reference for features and workflow, never for look or branding.
+  Reason: copying copyleft code would bind this project to its licence.
+
+## Toolchain
+
+- Rust stable via rustup, edition 2024. Windows needs the MSVC toolchain and VS Build Tools ("Desktop development
+  with C++"); macOS needs Xcode (Metal); Linux needs the packages listed in `.github/workflows/ci.yml`.
+- `git` 2.35 or newer on `PATH`.
+- In Git Bash on the maintainer's machine: `export PATH="$HOME/.cargo/bin:$PATH"` (recorded 2026-12-14).
+
+## The gates
+
+- `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. All three green before a commit
+  that claims something works; CI (`.github/workflows/ci.yml`) runs them on Windows, macOS and Linux for every
+  push to a non-main branch and every PR. Reason: one gate everywhere means a green CI is the same claim as a green
+  local run.
+- **A UI change is also run and looked at**: screenshots of the real window, sent input by posted window messages
+  (never the user's real mouse). Not run means said so.
+- Never silence a clippy lint to pass: an `#[allow]` is a last resort, one lint, with its reason beside it, and the
+  maintainer approves it.
+
+## Code
+
+- Comments explain the non-obvious why and never point at a `plans/` file.
+- LF line endings only (`.gitattributes`, `.editorconfig`); no em dashes or raw control characters in source.
+- Clean up fully: removing the last use of a thing removes it (strings, helpers, settings fields).
+- Logging through `tracing`; never log a secret or the user's file contents.
