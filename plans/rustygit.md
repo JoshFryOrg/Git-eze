@@ -326,6 +326,28 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
 
 Phases 4 and 6 can run in parallel after 3; 10 any time after 2; 8 needs 7; 11-13 after 7.
 
+## Familiarity (maintainer's direction, 2026-12-14)
+
+> "I want the app to feel similar to the reference client so that everything is familiar to me. I've been using the reference client
+> solely for 6 years."
+
+So every phase places things where a long-time user of the reference client reaches for them, while the app keeps its own
+name, colours, icons and artwork (nothing copied):
+- **Layout**: left panel with collapsible LOCAL, REMOTE, TAGS, STASHES, WORKTREES, SUBMODULES, PULL REQUESTS and
+  ISSUES sections and a filter box; centre graph with column headers (branch/tag, graph, message, author, date,
+  sha); right panel for the selected commit or the working tree; diffs open in the centre.
+- **Toolbar** across the top: repository and branch pickers, Undo / Redo, Pull (with a mode dropdown), Push,
+  Branch, Stash, Pop, Terminal (opens the OS terminal in the repo), Search.
+- **Work-in-progress row** at the top of the graph when the tree is dirty, with a count of changed files; the
+  right panel for it shows Unstaged and Staged lists with Stage all / Unstage all and the commit message box
+  (summary + description) with Commit and Amend.
+- **Right-click menus** on commits, branches, tags, stashes and files with the same kinds of actions (see the
+  maintainer's screenshot list in phase 7).
+- **Undo / Redo** of the last checkout, commit, reset, branch create/delete and similar, through the reflog.
+- **Dark theme by default**, light available.
+- **Keyboard**: familiar shortcuts (Ctrl+Enter commit, Ctrl+Shift+S stage all, Ctrl+Shift+U unstage all, Ctrl+P
+  palette, Ctrl+F search, Ctrl+Shift+Enter stage-and-commit...). Recorded in `ui/workspace.rs::bind_keys`.
+
 ## Feature map (2026-12-14)
 
 The maintainer named the reference client as the goal and the AGPL reference client's feature list as a
