@@ -1,9 +1,10 @@
 name: ci
 
+# Only pull requests (and a manual run): pushing work-in-progress branches starts nothing (maintainer's request,
+# 2026-12-14).
 on:
-  push:
-    branches-ignore: [main]
   pull_request:
+  workflow_dispatch:
 
 permissions:
   contents: read
