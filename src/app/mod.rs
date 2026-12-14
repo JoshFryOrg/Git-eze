@@ -1,0 +1,5 @@
+//! App-level state that is not tied to drawing: settings, one open repository, time formatting.
+
+pub mod repo_view;
+pub mod settings;
+pub mod time;

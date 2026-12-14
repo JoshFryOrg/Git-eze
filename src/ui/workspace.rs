@@ -1,0 +1,1007 @@
+//! The main window: welcome screen, or one repository with sidebar, graph, detail pane and command log.
+
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::Duration;
+
+use gpui_kit::component::ActiveTheme;
+use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::scroll::ScrollableElement as _;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::autoscroll::{self, AutoScroll};
+use super::graph_view::graph_cell;
+use super::strings as s;
+use crate::app::repo_view::{PAGE, RepoState, Selection};
+use crate::app::settings::Settings;
+use crate::app::time;
+use crate::git::refs::RefKind;
+use crate::git::repo::{Repo, check_git};
+use crate::git::status::{FileEntry, FileState};
+use crate::git::{CommandLog, GitError};
+
+actions!(
+    rustygit,
+    [
+        OpenRepo,
+        Refresh,
+        ToggleLog,
+        SelectNext,
+        SelectPrev,
+        StopAutoScroll
+    ]
+);
+
+pub const ROW_HEIGHT: f32 = 26.;
+
+/// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
+/// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
+const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
+const COMMIT_GRAPH_CMD: &str = "git commit-graph write --reachable";
+
+/// The platform's main shortcut modifier.
+#[cfg(target_os = "macos")]
+macro_rules! MOD {
+    () => {
+        "cmd"
+    };
+}
+#[cfg(not(target_os = "macos"))]
+macro_rules! MOD {
+    () => {
+        "ctrl"
+    };
+}
+
+pub fn bind_keys(cx: &mut App) {
+    cx.bind_keys([
+        KeyBinding::new(concat!(MOD!(), "-o"), OpenRepo, None),
+        KeyBinding::new("f5", Refresh, None),
+        KeyBinding::new(concat!(MOD!(), "-r"), Refresh, None),
+        KeyBinding::new(concat!(MOD!(), "-`"), ToggleLog, None),
+        KeyBinding::new("down", SelectNext, Some("Graph")),
+        KeyBinding::new("j", SelectNext, Some("Graph")),
+        KeyBinding::new("up", SelectPrev, Some("Graph")),
+        KeyBinding::new("k", SelectPrev, Some("Graph")),
+        KeyBinding::new("escape", StopAutoScroll, None),
+    ]);
+}
+
+pub struct Workspace {
+    focus: FocusHandle,
+    settings: Settings,
+    log: CommandLog,
+    git_version: Result<String, String>,
+    repo: Option<RepoState>,
+    open_error: Option<String>,
+    show_log: bool,
+    graph_scroll: UniformListScrollHandle,
+    _watcher: Option<notify::RecommendedWatcher>,
+    _watch_task: Option<Task<()>>,
+    autoscroll: Option<AutoScroll>,
+    _autoscroll_task: Option<Task<()>>,
+}
+
+impl Workspace {
+    pub fn new(initial: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let settings = Settings::load();
+        let log = CommandLog::default();
+        let git_version = check_git(&settings.git(), &log).map_err(|e| e.to_string());
+        let focus = cx.focus_handle();
+        window.focus(&focus, cx);
+        let mut this = Self {
+            focus,
+            settings,
+            log,
+            git_version,
+            repo: None,
+            open_error: None,
+            show_log: false,
+            graph_scroll: UniformListScrollHandle::new(),
+            _watcher: None,
+            _watch_task: None,
+            autoscroll: None,
+            _autoscroll_task: None,
+        };
+        if let Some(path) = initial {
+            this.open(path, cx);
+        }
+        this
+    }
+
+    fn open(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        match Repo::open(&self.settings.git(), &path, &self.log) {
+            Ok(repo) => {
+                self.settings.touch_recent(&repo.root);
+                self.settings.save();
+                self.open_error = None;
+                self.watch(&repo.root, cx);
+                self.repo = Some(RepoState::new(repo));
+                self.refresh(cx);
+            }
+            Err(e) => {
+                self.open_error = Some(match e {
+                    GitError::Failed { stderr, .. } => format!("{}: {stderr}", path.display()),
+                    other => other.to_string(),
+                });
+            }
+        }
+        cx.notify();
+    }
+
+    /// Re-reads status, refs and the first graph page off the UI thread.
+    fn refresh(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_mut() else {
+            return;
+        };
+        if state.refreshing {
+            return;
+        }
+        state.refreshing = true;
+        let repo = state.repo.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    let status = repo.status()?;
+                    let refs = repo.refs()?;
+                    let started = std::time::Instant::now();
+                    let commits = repo.log_page(0, PAGE)?;
+                    let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
+                    Ok::<_, GitError>((status, refs, commits, slow))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut() {
+                    state.refreshing = false;
+                    match result {
+                        Ok((status, refs, commits, slow)) => {
+                            state.suggest_commit_graph = slow;
+                            let keep = state.selected_commit().map(|c| c.id.clone());
+                            state.status = Some(status);
+                            state.set_refs(refs);
+                            state.reset_graph(commits);
+                            if let Some(id) = keep
+                                && let Some(i) = state.commits.iter().position(|c| c.id == id)
+                            {
+                                state.selection = Selection::Commit(i);
+                            }
+                            state.error = None;
+                        }
+                        Err(e) => state.error = Some(e.to_string()),
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn load_more(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_mut() else {
+            return;
+        };
+        if state.loading_page || !state.more || state.refreshing {
+            return;
+        }
+        state.loading_page = true;
+        let repo = state.repo.clone();
+        let skip = state.commits.len();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { repo.log_page(skip, PAGE) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut() {
+                    state.loading_page = false;
+                    // A refresh in between reset the graph: this page no longer lines up.
+                    if state.commits.len() != skip {
+                        return;
+                    }
+                    match result {
+                        Ok(commits) => state.append_page(commits),
+                        Err(e) => state.error = Some(e.to_string()),
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Watches the work tree and git dir; changes are debounced into one refresh.
+    fn watch(&mut self, root: &std::path::Path, cx: &mut Context<Self>) {
+        use notify::{RecursiveMode, Watcher};
+        let (tx, rx) = mpsc::channel::<()>();
+        let watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
+            if let Ok(ev) = ev
+                && ev.paths.iter().any(|p| is_interesting(p))
+            {
+                let _ = tx.send(());
+            }
+        });
+        let mut watcher = match watcher {
+            Ok(w) => w,
+            Err(e) => {
+                tracing::warn!("file watching unavailable: {e}");
+                return;
+            }
+        };
+        if let Err(e) = watcher.watch(root, RecursiveMode::Recursive) {
+            tracing::warn!("could not watch {}: {e}", root.display());
+            return;
+        }
+        self._watcher = Some(watcher);
+        self._watch_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(250))
+                    .await;
+                let mut changed = false;
+                while rx.try_recv().is_ok() {
+                    changed = true;
+                }
+                if changed && this.update(cx, |this, cx| this.refresh(cx)).is_err() {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn on_open(&mut self, _: &OpenRepo, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(s::OPEN_PROMPT.into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await
+                && let Some(path) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| this.open(path, cx));
+            }
+        })
+        .detach();
+    }
+
+    fn start_autoscroll(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        self.autoscroll = Some(AutoScroll::new(at));
+        let handle = self.graph_scroll.clone();
+        self._autoscroll_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(16))
+                    .await;
+                let alive = this.update(cx, |this, cx| {
+                    let Some(auto) = this.autoscroll else {
+                        return false;
+                    };
+                    let step = auto.step();
+                    if step != 0. {
+                        let base = handle.0.borrow().base_handle.clone();
+                        let offset = base.offset();
+                        let y = autoscroll::apply(offset.y, step, base.max_offset().y);
+                        base.set_offset(point(offset.x, y));
+                        cx.notify();
+                    }
+                    true
+                });
+                if !matches!(alive, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+        cx.notify();
+    }
+
+    fn stop_autoscroll(&mut self, cx: &mut Context<Self>) {
+        if self.autoscroll.take().is_some() {
+            self._autoscroll_task = None;
+            cx.notify();
+        }
+    }
+
+    fn on_stop_autoscroll(&mut self, _: &StopAutoScroll, _: &mut Window, cx: &mut Context<Self>) {
+        self.stop_autoscroll(cx);
+    }
+
+    fn on_refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
+        self.refresh(cx);
+    }
+
+    fn on_toggle_log(&mut self, _: &ToggleLog, _: &mut Window, cx: &mut Context<Self>) {
+        self.show_log = !self.show_log;
+        cx.notify();
+    }
+
+    fn on_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
+        self.step(1, cx);
+    }
+
+    fn on_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
+        self.step(-1, cx);
+    }
+
+    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        if let Some(state) = self.repo.as_mut() {
+            state.move_selection(delta);
+            let ix = match state.selection {
+                Selection::WorkingTree => 0,
+                Selection::Commit(i) => i + 1,
+            };
+            self.graph_scroll
+                .scroll_to_item(ix, ScrollStrategy::Nearest);
+            cx.notify();
+        }
+    }
+}
+
+/// Changes inside `.git/objects` or lock files never change what is shown on their own.
+fn is_interesting(p: &std::path::Path) -> bool {
+    let s = p.to_string_lossy().replace('\\', "/");
+    !(s.contains("/.git/objects/") || s.ends_with(".lock") || s.contains("/.git/logs/"))
+}
+
+impl Render for Workspace {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let body = if self.repo.is_some() {
+            self.render_repo(window, cx).into_any_element()
+        } else {
+            self.render_welcome(cx).into_any_element()
+        };
+        div()
+            .id("workspace")
+            .track_focus(&self.focus)
+            .key_context("Workspace")
+            .on_action(cx.listener(Self::on_open))
+            .on_action(cx.listener(Self::on_refresh))
+            .on_action(cx.listener(Self::on_toggle_log))
+            .on_action(cx.listener(Self::on_stop_autoscroll))
+            // While autoscrolling, the pointer is followed anywhere in the window, and any button
+            // press stops it (the middle button's own toggle is handled on the graph).
+            .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                if let Some(auto) = this.autoscroll.as_mut() {
+                    auto.pointer = e.position;
+                    cx.notify();
+                }
+            }))
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                if this.autoscroll.is_some() && e.button != MouseButton::Middle {
+                    this.stop_autoscroll(cx);
+                    cx.stop_propagation();
+                }
+            }))
+            .when(self.autoscroll.is_some(), |d| {
+                d.cursor(CursorStyle::ResizeUpDown)
+            })
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .bg(theme.background)
+            .text_color(theme.foreground)
+            .text_sm()
+            .child(self.render_toolbar(cx))
+            .child(div().flex_1().min_h_0().child(body))
+            .when(self.show_log, |d| d.child(self.render_log(cx)))
+            .when_some(self.autoscroll, |d, auto| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left(auto.anchor.x - px(14.))
+                        .top(auto.anchor.y - px(14.))
+                        .size(px(28.))
+                        .rounded_full()
+                        .border_2()
+                        .border_color(theme.muted_foreground)
+                        .bg(theme.background.opacity(0.85))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .text_color(theme.muted_foreground)
+                        .child("↕"),
+                )
+            })
+    }
+}
+
+impl Workspace {
+    fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let mut title = s::APP_NAME.to_string();
+        let mut branch = None;
+        if let Some(state) = &self.repo {
+            title = state.repo.name();
+            if let Some(st) = &state.status {
+                let name = st
+                    .branch
+                    .head
+                    .clone()
+                    .unwrap_or_else(|| s::DETACHED.to_string());
+                let ab = if st.branch.upstream.is_some() {
+                    format!("  ↑{} ↓{}", st.branch.ahead, st.branch.behind)
+                } else {
+                    String::new()
+                };
+                branch = Some(format!("{name}{ab}"));
+            }
+        }
+        div()
+            .flex()
+            .items_center()
+            .gap_3()
+            .px_3()
+            .h(px(40.))
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.title_bar)
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+            .children(branch.map(|b| div().text_color(theme.muted_foreground).child(b)))
+            .child(div().flex_1())
+            .child(
+                Button::new("open")
+                    .label(s::OPEN_REPO)
+                    .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
+            )
+            .when(self.repo.is_some(), |d| {
+                d.child(
+                    Button::new("refresh")
+                        .label(s::REFRESH)
+                        .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
+                )
+            })
+            .child(
+                Button::new("log")
+                    .label(if self.show_log {
+                        s::HIDE_LOG
+                    } else {
+                        s::SHOW_LOG
+                    })
+                    .on_click(cx.listener(|this, _, w, cx| this.on_toggle_log(&ToggleLog, w, cx))),
+            )
+    }
+
+    fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let recent = self.settings.recent.clone();
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .justify_center()
+            .gap_4()
+            .child(
+                div()
+                    .text_xl()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(s::APP_NAME),
+            )
+            .child(
+                div()
+                    .max_w(px(520.))
+                    .text_color(theme.muted_foreground)
+                    .child(s::WELCOME),
+            )
+            .when_some(self.git_version.as_ref().err(), |d, e| {
+                d.child(div().text_color(theme.danger).child(e.clone()))
+            })
+            .when_some(self.git_version.as_ref().ok(), |d, v| {
+                d.child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(v.clone()),
+                )
+            })
+            .when_some(self.open_error.clone(), |d, e| {
+                d.child(div().text_color(theme.danger).child(e))
+            })
+            .child(
+                Button::new("welcome-open")
+                    .primary()
+                    .label(s::OPEN_REPO)
+                    .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
+            )
+            .child(
+                div()
+                    .w(px(520.))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(div().font_weight(FontWeight::SEMIBOLD).child(s::RECENT))
+                    .when(recent.is_empty(), |d| {
+                        d.child(div().text_color(theme.muted_foreground).child(s::NO_RECENT))
+                    })
+                    .children(recent.into_iter().enumerate().map(|(i, path)| {
+                        let label = path.display().to_string();
+                        div()
+                            .id(("recent", i))
+                            .px_2()
+                            .py_1()
+                            .rounded_md()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(cx.theme().list_hover))
+                            .child(label)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.open(path.clone(), cx)),
+                            )
+                    })),
+            )
+    }
+
+    fn render_repo(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .child(self.render_sidebar(cx))
+            .child(self.render_graph(window, cx))
+            .child(self.render_detail(cx))
+    }
+
+    fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let state = self.repo.as_ref().expect("repo open");
+        let section = |title: &'static str, kind: RefKind| {
+            let names: Vec<(String, bool)> = state
+                .refs_of(kind)
+                .map(|r| (r.name.clone(), r.is_head))
+                .collect();
+            div()
+                .flex()
+                .flex_col()
+                .gap_0p5()
+                .child(
+                    div()
+                        .pt_3()
+                        .pb_1()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(format!("{title} ({})", names.len())),
+                )
+                .children(names.into_iter().map(|(n, head)| {
+                    div()
+                        .px_2()
+                        .truncate()
+                        .when(head, |d| d.font_weight(FontWeight::BOLD))
+                        .child(if head { format!("● {n}") } else { n })
+                }))
+        };
+        div()
+            .id("sidebar")
+            .w(px(220.))
+            .flex_none()
+            .h_full()
+            .overflow_y_scroll()
+            .px_2()
+            .border_r_1()
+            .border_color(theme.sidebar_border)
+            .bg(theme.sidebar)
+            .child(section(s::BRANCHES, RefKind::Branch))
+            .child(section(s::REMOTES, RefKind::Remote))
+            .child(section(s::TAGS, RefKind::Tag))
+    }
+
+    fn render_graph(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let count = state.commits.len() + 1;
+        let footer = if state.loading_page {
+            Some(s::LOADING_MORE)
+        } else if state.commits.is_empty() && state.status.is_some() {
+            Some(s::NO_COMMITS)
+        } else if state.status.is_none() {
+            Some(s::LOADING)
+        } else {
+            None
+        };
+        let error = state.error.clone();
+        let suggest = state.suggest_commit_graph;
+        div()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .key_context("Graph")
+            .on_action(cx.listener(Self::on_next))
+            .on_action(cx.listener(Self::on_prev))
+            .when_some(error, |d, e| {
+                d.child(div().px_3().py_1().bg(theme.danger.opacity(0.15)).child(e))
+            })
+            .when(suggest, |d| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .bg(theme.warning.opacity(0.15))
+                        .child(div().flex_1().min_w_0().child(s::SLOW_GRAPH))
+                        .child(Button::new("copy-cg").label(s::COPY_COMMAND).on_click(
+                            |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(
+                                    COMMIT_GRAPH_CMD.to_string(),
+                                ))
+                            },
+                        )),
+                )
+            })
+            .child(
+                div()
+                    .id("graph-scroll")
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .on_mouse_down(
+                        MouseButton::Middle,
+                        cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                            if this.autoscroll.is_some() {
+                                this.stop_autoscroll(cx);
+                            } else {
+                                this.start_autoscroll(e.position, cx);
+                            }
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .child(
+                        uniform_list(
+                            "graph",
+                            count,
+                            cx.processor(
+                                move |this, range: std::ops::Range<usize>, _window, cx| {
+                                    let near_end = this
+                                        .repo
+                                        .as_ref()
+                                        .is_some_and(|s| range.end + 200 > s.commits.len() + 1);
+                                    if near_end {
+                                        this.load_more(cx);
+                                    }
+                                    range
+                                        .map(|ix| this.render_graph_row(ix, cx))
+                                        .collect::<Vec<_>>()
+                                },
+                            ),
+                        )
+                        .track_scroll(&self.graph_scroll)
+                        .size_full(),
+                    )
+                    .vertical_scrollbar(&self.graph_scroll),
+            )
+            .when_some(footer, |d, f| {
+                d.child(
+                    div()
+                        .px_3()
+                        .py_1()
+                        .text_color(theme.muted_foreground)
+                        .child(f),
+                )
+            })
+    }
+
+    fn render_graph_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme();
+        let state = self.repo.as_ref().expect("repo open");
+        let selected = match state.selection {
+            Selection::WorkingTree => ix == 0,
+            Selection::Commit(i) => ix == i + 1,
+        };
+        let base = div()
+            .id(("row", ix))
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .flex()
+            .items_center()
+            .gap_2()
+            .pr_3()
+            .cursor_pointer()
+            .when(selected, |d| d.bg(theme.list_active))
+            .when(!selected, |d| d.hover(|s| s.bg(theme.list_hover)))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if let Some(state) = this.repo.as_mut() {
+                    state.selection = if ix == 0 {
+                        Selection::WorkingTree
+                    } else {
+                        Selection::Commit(ix - 1)
+                    };
+                    cx.notify();
+                }
+            }));
+        if ix == 0 {
+            let changes = state.status.as_ref().map_or(0, |s| s.files.len());
+            return base
+                .pl_3()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(s::WORKING_TREE),
+                )
+                .child(
+                    div()
+                        .text_color(theme.muted_foreground)
+                        .child(format!("{changes} changed")),
+                )
+                .into_any_element();
+        }
+        let commit = &state.commits[ix - 1];
+        let row = state.rows[ix - 1].clone();
+        let labels = state
+            .refs_by_target
+            .get(&commit.id)
+            .cloned()
+            .unwrap_or_default();
+        let now = time::now();
+        base.child(graph_cell(row, theme))
+            .children(labels.into_iter().map(|r| {
+                let color = match r.kind {
+                    RefKind::Branch => theme.success,
+                    RefKind::Remote => theme.info,
+                    RefKind::Tag => theme.warning,
+                };
+                div()
+                    .flex_none()
+                    .px_1p5()
+                    .rounded_sm()
+                    .text_xs()
+                    .border_1()
+                    .border_color(color)
+                    .text_color(color)
+                    .when(r.is_head, |d| d.font_weight(FontWeight::BOLD))
+                    .child(r.name)
+            }))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .child(commit.subject.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(140.))
+                    .truncate()
+                    .text_color(theme.muted_foreground)
+                    .child(commit.author_name.clone()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(110.))
+                    .text_color(theme.muted_foreground)
+                    .child(time::relative(commit.author_time, now)),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .w(px(64.))
+                    .font_family(theme.mono_font_family.clone())
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(commit.id[..8].to_string()),
+            )
+            .into_any_element()
+    }
+
+    fn render_detail(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let state = self.repo.as_ref().expect("repo open");
+        let pane = div()
+            .id("detail")
+            .w(px(340.))
+            .flex_none()
+            .h_full()
+            .overflow_y_scroll()
+            .p_3()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .border_l_1()
+            .border_color(theme.border);
+        match state.selected_commit() {
+            Some(c) => {
+                let id = c.id.clone();
+                let field = |k: &'static str, v: String| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(div().text_xs().text_color(theme.muted_foreground).child(k))
+                        .child(div().child(v))
+                };
+                pane.child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(c.subject.clone()),
+                )
+                .child(field(s::COMMIT, c.id.clone()))
+                .child(field(
+                    s::AUTHOR,
+                    format!("{} <{}>", c.author_name, c.author_email),
+                ))
+                .child(field(s::DATE, time::relative(c.author_time, time::now())))
+                .child(field(
+                    s::PARENTS,
+                    c.parents
+                        .iter()
+                        .map(|p| p[..8].to_string())
+                        .collect::<Vec<_>>()
+                        .join(", "),
+                ))
+                .child(
+                    Button::new("copy-sha")
+                        .label(s::COPY_SHA)
+                        .on_click(move |_, _, cx| {
+                            cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
+                        }),
+                )
+                .into_any_element()
+            }
+            None => {
+                let Some(st) = &state.status else {
+                    return pane.child(s::LOADING).into_any_element();
+                };
+                if st
+                    .files
+                    .iter()
+                    .all(|f| matches!(f.state, FileState::Ignored))
+                {
+                    return pane
+                        .child(div().text_color(theme.muted_foreground).child(s::CLEAN))
+                        .into_any_element();
+                }
+                let conflicted: Vec<&FileEntry> = st
+                    .files
+                    .iter()
+                    .filter(|f| matches!(f.state, FileState::Conflicted { .. }))
+                    .collect();
+                let list = |title: &'static str, files: Vec<&FileEntry>, staged: bool| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .pt_2()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.muted_foreground)
+                                .child(format!("{title} ({})", files.len())),
+                        )
+                        .children(files.into_iter().map(|f| {
+                            div()
+                                .flex()
+                                .gap_2()
+                                .child(
+                                    div()
+                                        .w(px(14.))
+                                        .flex_none()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .child(badge(f, staged)),
+                                )
+                                .child(div().truncate().child(f.path.clone()))
+                        }))
+                };
+                pane.when(!conflicted.is_empty(), |p| {
+                    p.child(list(s::CONFLICTED, conflicted, false))
+                })
+                .child(list(s::STAGED, st.staged().collect(), true))
+                .child(list(
+                    s::UNSTAGED,
+                    st.unstaged()
+                        .filter(|f| !matches!(f.state, FileState::Conflicted { .. }))
+                        .collect(),
+                    false,
+                ))
+                .into_any_element()
+            }
+        }
+    }
+
+    fn render_log(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let entries = self.log.snapshot();
+        div()
+            .id("command-log")
+            .h(px(200.))
+            .flex_none()
+            .border_t_1()
+            .border_color(theme.border)
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .px_3()
+                    .py_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.muted_foreground)
+                    .child(format!("{} ({})", s::COMMAND_LOG, entries.len())),
+            )
+            .child(
+                div()
+                    .id("command-log-list")
+                    .flex_1()
+                    .overflow_y_scroll()
+                    .px_3()
+                    .font_family(theme.mono_font_family.clone())
+                    .text_xs()
+                    .children(
+                        entries
+                            .into_iter()
+                            .rev()
+                            .take(500)
+                            .enumerate()
+                            .map(|(i, e)| {
+                                let ok = e.exit_code == Some(0);
+                                let muted = e.background && ok;
+                                let cmd = e.display.clone();
+                                div()
+                                    .id(("log", i))
+                                    .flex()
+                                    .flex_col()
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(theme.list_hover))
+                                    .on_click(move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            cmd.clone(),
+                                        ))
+                                    })
+                                    .child(
+                                        div()
+                                            .flex()
+                                            .gap_2()
+                                            .child(
+                                                div()
+                                                    .text_color(if ok {
+                                                        theme.success
+                                                    } else {
+                                                        theme.danger
+                                                    })
+                                                    .child(
+                                                        e.exit_code
+                                                            .map_or("✗".to_string(), |c| {
+                                                                c.to_string()
+                                                            }),
+                                                    ),
+                                            )
+                                            .child(
+                                                div().text_color(theme.muted_foreground).child(
+                                                    format!("{:>5}ms", e.duration.as_millis()),
+                                                ),
+                                            )
+                                            .child(
+                                                div()
+                                                    .when(muted, |d| {
+                                                        d.text_color(theme.muted_foreground)
+                                                    })
+                                                    .child(e.display),
+                                            ),
+                                    )
+                                    .when(!ok && !e.stderr.is_empty(), |d| {
+                                        d.child(
+                                            div().pl_8().text_color(theme.danger).child(e.stderr),
+                                        )
+                                    })
+                            }),
+                    ),
+            )
+    }
+}
+
+fn badge(f: &FileEntry, staged: bool) -> String {
+    match &f.state {
+        FileState::Tracked { index, worktree } => if staged {
+            index.letter()
+        } else {
+            worktree.letter()
+        }
+        .to_string(),
+        FileState::Untracked => "?".into(),
+        FileState::Ignored => "!".into(),
+        FileState::Conflicted { .. } => "U".into(),
+    }
+}

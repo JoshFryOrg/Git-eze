@@ -1,0 +1,31 @@
+//! Every word the UI shows, in one place so translation can be added later. English only in v1.
+
+pub const APP_NAME: &str = "RustyGit";
+pub const OPEN_REPO: &str = "Open repository…";
+pub const OPEN_PROMPT: &str = "Choose a Git repository";
+pub const RECENT: &str = "Recent";
+pub const NO_RECENT: &str = "No recent repositories yet.";
+pub const WELCOME: &str = "Open a Git repository to begin. RustyGit uses your own git and gh, so there is nothing to sign in to.";
+pub const REFRESH: &str = "Refresh";
+pub const BRANCHES: &str = "Branches";
+pub const REMOTES: &str = "Remotes";
+pub const TAGS: &str = "Tags";
+pub const WORKING_TREE: &str = "Working tree";
+pub const STAGED: &str = "Staged";
+pub const UNSTAGED: &str = "Unstaged";
+pub const CLEAN: &str = "Nothing to commit: the working tree is clean.";
+pub const COMMAND_LOG: &str = "Command log";
+pub const SHOW_LOG: &str = "Show command log";
+pub const HIDE_LOG: &str = "Hide command log";
+pub const DETACHED: &str = "detached HEAD";
+pub const LOADING: &str = "Loading…";
+pub const LOADING_MORE: &str = "Loading more commits…";
+pub const NO_COMMITS: &str = "No commits yet.";
+pub const AUTHOR: &str = "Author";
+pub const DATE: &str = "Date";
+pub const COMMIT: &str = "Commit";
+pub const PARENTS: &str = "Parents";
+pub const COPY_SHA: &str = "Copy commit id";
+pub const CONFLICTED: &str = "Conflicted";
+pub const SLOW_GRAPH: &str = "History loads slowly here because this repository has no commit-graph file. Running `git commit-graph write --reachable` in it makes loading much faster.";
+pub const COPY_COMMAND: &str = "Copy command";

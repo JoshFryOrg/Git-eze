@@ -1,0 +1,151 @@
+//! State for one open repository: what was last read from git, and the loads in flight.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::git::log::Commit;
+use crate::git::refs::{Ref, RefKind};
+use crate::git::repo::Repo;
+use crate::git::status::Status;
+use crate::graph::{Layout, Row};
+
+/// Commits fetched per page of the graph.
+pub const PAGE: usize = 1_000;
+
+/// What the right-hand pane shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Selection {
+    WorkingTree,
+    Commit(usize),
+}
+
+pub struct RepoState {
+    pub repo: Repo,
+    pub status: Option<Status>,
+    pub refs: Vec<Ref>,
+    pub refs_by_target: Arc<HashMap<String, Vec<Ref>>>,
+    pub commits: Vec<Commit>,
+    pub rows: Vec<Row>,
+    layout: Layout,
+    /// More commits may exist beyond the last page.
+    pub more: bool,
+    pub loading_page: bool,
+    pub refreshing: bool,
+    /// The first page was slow and the repo has no commit-graph file: suggest writing one.
+    pub suggest_commit_graph: bool,
+    pub selection: Selection,
+    pub error: Option<String>,
+}
+
+impl RepoState {
+    pub fn new(repo: Repo) -> Self {
+        Self {
+            repo,
+            status: None,
+            refs: Vec::new(),
+            refs_by_target: Arc::default(),
+            commits: Vec::new(),
+            rows: Vec::new(),
+            layout: Layout::new(),
+            more: true,
+            loading_page: false,
+            refreshing: false,
+            suggest_commit_graph: false,
+            selection: Selection::WorkingTree,
+            error: None,
+        }
+    }
+
+    /// Replaces the graph from a fresh first page (after a refresh).
+    pub fn reset_graph(&mut self, commits: Vec<Commit>) {
+        self.layout = Layout::new();
+        self.commits.clear();
+        self.rows.clear();
+        self.more = true;
+        if let Selection::Commit(_) = self.selection {
+            self.selection = Selection::WorkingTree;
+        }
+        self.append_page(commits);
+    }
+
+    pub fn append_page(&mut self, commits: Vec<Commit>) {
+        self.more = commits.len() == PAGE;
+        let rows = self.layout.push(
+            commits
+                .iter()
+                .map(|c| (c.id.as_str(), c.parents.as_slice())),
+        );
+        self.rows.extend(rows);
+        self.commits.extend(commits);
+    }
+
+    pub fn set_refs(&mut self, refs: Vec<Ref>) {
+        self.refs_by_target = Arc::new(crate::git::refs::by_target(&refs));
+        self.refs = refs;
+    }
+
+    pub fn refs_of(&self, kind: RefKind) -> impl Iterator<Item = &Ref> {
+        self.refs.iter().filter(move |r| r.kind == kind)
+    }
+
+    pub fn selected_commit(&self) -> Option<&Commit> {
+        match self.selection {
+            Selection::Commit(i) => self.commits.get(i),
+            Selection::WorkingTree => None,
+        }
+    }
+
+    /// Selects the next (`delta = 1`) or previous (`-1`) row; the working tree sits above row 0.
+    pub fn move_selection(&mut self, delta: isize) {
+        let current: isize = match self.selection {
+            Selection::WorkingTree => -1,
+            Selection::Commit(i) => i as isize,
+        };
+        let last = self.commits.len() as isize - 1;
+        let next = (current + delta).clamp(-1, last);
+        self.selection = if next < 0 {
+            Selection::WorkingTree
+        } else {
+            Selection::Commit(next as usize)
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::CommandLog;
+
+    fn commit(id: &str, parents: &[&str]) -> Commit {
+        Commit {
+            id: id.repeat(40),
+            parents: parents.iter().map(|p| p.repeat(40)).collect(),
+            author_name: "A".into(),
+            author_email: "a@x".into(),
+            author_time: 0,
+            subject: id.into(),
+        }
+    }
+
+    fn state() -> RepoState {
+        let log = CommandLog::default();
+        RepoState::new(Repo {
+            root: ".".into(),
+            git: crate::git::Runner::new("git", ".", log),
+        })
+    }
+
+    #[test]
+    fn selection_moves_between_working_tree_and_commits() {
+        let mut s = state();
+        s.reset_graph(vec![commit("b", &["a"]), commit("a", &[])]);
+        assert!(!s.more, "a short page means the end");
+        s.move_selection(1);
+        assert_eq!(s.selection, Selection::Commit(0));
+        s.move_selection(5);
+        assert_eq!(s.selection, Selection::Commit(1));
+        s.move_selection(-9);
+        assert_eq!(s.selection, Selection::WorkingTree);
+        assert_eq!(s.rows.len(), 2);
+    }
+}
