@@ -15,6 +15,11 @@ use gpui_kit::*;
 use ui::workspace::Workspace;
 
 fn main() {
+    // Helper mode: git runs this binary as the interactive rebase's sequence editor.
+    let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(code) = git::rebase::helper_main(&args) {
+        std::process::exit(code);
+    }
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()

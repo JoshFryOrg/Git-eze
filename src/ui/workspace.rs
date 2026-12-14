@@ -81,7 +81,10 @@ macro_rules! MOD {
     };
 }
 
+mod rebase;
+
 pub fn bind_keys(cx: &mut App) {
+    rebase::bind_rebase_keys(cx);
     cx.bind_keys([
         KeyBinding::new(concat!(MOD!(), "-o"), OpenRepo, None),
         KeyBinding::new("f5", Refresh, None),
@@ -153,6 +156,11 @@ pub struct Workspace {
     op_notice: Option<String>,
     /// A commit or push stopped by a hook, with Retry.
     hook_failure: Option<history::HookFailure>,
+    /// The interactive rebase editor, shown in place of the graph while open.
+    rebase: Option<rebase::RebaseEditor>,
+    /// Commits marked with Ctrl+click or Shift+click in the graph (for cherry-pick and squash of
+    /// several).
+    marked: Vec<String>,
 }
 
 impl Workspace {
@@ -202,6 +210,8 @@ impl Workspace {
             _fetch_task: None,
             op_notice: None,
             hook_failure: None,
+            rebase: None,
+            marked: Vec::new(),
         };
         if let Some(path) = initial {
             this.open(path, cx);
@@ -441,6 +451,40 @@ impl Workspace {
 
     fn on_stop_autoscroll(&mut self, _: &StopAutoScroll, _: &mut Window, cx: &mut Context<Self>) {
         self.stop_autoscroll(cx);
+    }
+
+    /// Marks graph rows for actions on several commits: Ctrl (Cmd) toggles one, Shift marks the
+    /// run from the selected row; a plain click clears the marks.
+    fn mark(&mut self, ix: usize, toggle: bool, range: bool) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        if ix == 0 {
+            self.marked.clear();
+            return;
+        }
+        let id = state.commits[ix - 1].id.clone();
+        let current = match state.selection {
+            Selection::Commit(i) => state.commits.get(i).map(|c| (i, c.id.clone())),
+            Selection::WorkingTree => None,
+        };
+        if range && let Some((i, _)) = current {
+            let (a, b) = if i < ix - 1 { (i, ix - 1) } else { (ix - 1, i) };
+            self.marked = state.commits[a..=b].iter().map(|c| c.id.clone()).collect();
+        } else if toggle {
+            if self.marked.is_empty()
+                && let Some((_, cur)) = current
+            {
+                self.marked.push(cur);
+            }
+            if let Some(p) = self.marked.iter().position(|m| *m == id) {
+                self.marked.remove(p);
+            } else {
+                self.marked.push(id);
+            }
+        } else {
+            self.marked = vec![id];
+        }
     }
 
     /// Changes the selected row: closes any open diff and loads the commit's files.
@@ -881,7 +925,9 @@ impl Workspace {
                     .min_h_0()
                     .flex()
                     .child(self.render_sidebar(cx))
-                    .child(if self.diff_open.is_some() {
+                    .child(if self.rebase.is_some() {
+                        self.render_rebase(cx)
+                    } else if self.diff_open.is_some() {
                         self.render_diff(cx).into_any_element()
                     } else {
                         self.render_graph(window, cx).into_any_element()
@@ -1008,6 +1054,8 @@ impl Workspace {
             Selection::WorkingTree => ix == 0,
             Selection::Commit(i) => ix == i + 1,
         };
+        let marked =
+            ix > 0 && self.marked.len() > 1 && self.marked.contains(&state.commits[ix - 1].id);
         let base = div()
             .id(("row", ix))
             .w_full()
@@ -1018,13 +1066,20 @@ impl Workspace {
             .pr_3()
             .cursor_pointer()
             .when(selected, |d| d.bg(theme.list_active))
-            .when(!selected, |d| d.hover(|s| s.bg(theme.list_hover)))
-            .on_click(cx.listener(move |this, _, _, cx| {
+            .when(!selected && marked, |d| {
+                d.bg(theme.list_active.opacity(0.6))
+            })
+            .when(!selected && !marked, |d| {
+                d.hover(|s| s.bg(theme.list_hover))
+            })
+            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 let selection = if ix == 0 {
                     Selection::WorkingTree
                 } else {
                     Selection::Commit(ix - 1)
                 };
+                let m = ev.modifiers();
+                this.mark(ix, m.secondary(cx), m.shift);
                 this.select(selection, cx);
             }));
         if ix == 0 {
@@ -1066,6 +1121,12 @@ impl Workspace {
                 commit.id.clone(),
                 commit.subject.clone(),
                 state.status.as_ref().and_then(|s| s.branch.oid.as_deref()) == Some(&commit.id),
+                commit.parents.is_empty(),
+                if self.marked.contains(&commit.id) {
+                    self.marked.len()
+                } else {
+                    0
+                },
                 state.github_repo.clone(),
             )),
         };
@@ -1721,6 +1782,8 @@ fn commit_menu(
     id: String,
     subject: String,
     is_head: bool,
+    is_root: bool,
+    marked: usize,
     github: Option<String>,
 ) -> impl Fn(
     gpui_kit::component::menu::PopupMenu,
@@ -1769,7 +1832,9 @@ fn commit_menu(
                 &id,
                 Workspace::checkout_commit,
             ));
-        history::commit_history_items(menu, &weak, &id, is_head, github.clone(), window, cx)
+        let menu =
+            history::commit_history_items(menu, &weak, &id, is_head, github.clone(), window, cx);
+        rebase::commit_rebase_items(menu.separator(), &weak, &id, is_head, is_root, marked)
     }
 }
 

@@ -158,7 +158,6 @@ pub const RESET_HARD_OK: &str = "Reset and discard";
 pub const REVERT_MENU: &str = "Revert commit";
 pub const CHERRY_PICK_MENU: &str = "Cherry-pick commit";
 pub const EDIT_MESSAGE_MENU: &str = "Edit commit message…";
-pub const EDIT_MESSAGE_OLDER: &str = "Edit commit message (latest commit only, for now)";
 pub const EDIT_MESSAGE_TITLE: &str = "Edit commit message";
 pub const EDIT_PUSHED_TITLE: &str = "Edit a pushed commit?";
 pub const EDIT_PUSHED_DESC: &str = "This commit is already on a remote. Changing its message rewrites it, so the branch will need a force push (with lease) afterwards.";
@@ -204,6 +203,7 @@ pub const IN_PROGRESS_MERGE: &str = "A merge is in progress.";
 pub const IN_PROGRESS_CHERRY_PICK: &str = "A cherry-pick is in progress.";
 pub const IN_PROGRESS_REVERT: &str = "A revert is in progress.";
 pub const IN_PROGRESS_REBASE: &str = "A rebase is in progress.";
+pub const IN_PROGRESS_REBASE_STOPPED: &str = "The rebase stopped here so you can change this commit (amend it, or add commits), then press Continue.";
 pub const IN_PROGRESS_AM: &str = "Applying a patch is in progress.";
 pub const CONFLICTED_FILES: &str = "conflicted files";
 pub const CONTINUE: &str = "Continue";
@@ -249,3 +249,50 @@ pub const SKIP_HOOKS_TITLE: &str = "Skip hooks?";
 pub const SKIP_HOOKS_DESC: &str =
     "This runs again with --no-verify, so these hooks do not check it:";
 pub const SKIP_HOOKS_OK: &str = "Skip hooks and retry";
+
+// ---- Interactive rebase, and the rewrites built on it ----
+pub const REBASE_FROM_HERE: &str = "Interactive rebase from here…";
+pub const REBASE_ONTO_INTERACTIVE: &str = "Rebase current branch onto this interactively…";
+pub const MOVE_UP_MENU: &str = "Move commit up";
+pub const MOVE_DOWN_MENU: &str = "Move commit down";
+pub const CHERRY_PICK_N: &str = "Cherry-pick selected commits";
+pub const SQUASH_N: &str = "Squash selected commits into one…";
+pub const SQUASH_TITLE: &str = "Squash commits";
+pub const SQUASH_OK: &str = "Squash";
+pub const SQUASH_NOT_NEXT: &str = "Only commits next to each other on the current branch can be squashed. Select a run of commits without gaps, or use Interactive rebase from here.";
+pub const REBASE_TITLE: &str = "Interactive rebase";
+pub const REBASE_ONTO: &str = "onto";
+pub const REBASE_HELP: &str =
+    "Newest at the top. Drag a row, or Alt+Up / Alt+Down, to move it; P R E S F D set the action.";
+pub const REBASE_START: &str = "Start rebase";
+pub const REBASE_MESSAGE: &str = "Message";
+pub const REBASE_MESSAGE_SQUASH: &str = "Message of the combined commit";
+pub const REBASE_MOVE_UP: &str = "Move up (newer)";
+pub const REBASE_MOVE_DOWN: &str = "Move down (older)";
+pub const ACTION_PICK: &str = "Pick";
+pub const ACTION_REWORD: &str = "Reword";
+pub const ACTION_EDIT: &str = "Edit";
+pub const ACTION_SQUASH: &str = "Squash";
+pub const ACTION_FIXUP: &str = "Fixup";
+pub const ACTION_DROP: &str = "Drop";
+pub const ACTION_PICK_TIP: &str = "Keep the commit as it is";
+pub const ACTION_REWORD_TIP: &str = "Keep the commit, with a new message (typed below)";
+pub const ACTION_EDIT_TIP: &str = "Stop after this commit so you can change it";
+pub const ACTION_SQUASH_TIP: &str = "Fold into the commit below, joining the messages";
+pub const ACTION_FIXUP_TIP: &str = "Fold into the commit below, keeping only its message";
+pub const ACTION_DROP_TIP: &str = "Remove the commit";
+pub const REBASE_FOLDS_FIRST: &str = "The oldest kept commit cannot be squashed or fixed up: there is nothing below it to fold into. Pick it instead.";
+pub const REBASE_ALL_DROPPED: &str =
+    "Every commit is dropped. To remove them all, use Reset current branch to here instead.";
+pub const REBASE_EMPTY_MESSAGE: &str = "A reworded or combined commit needs a message.";
+pub const REBASE_NOT_ON_BRANCH: &str =
+    "That commit is not on the current branch. Check out its branch first.";
+pub const REBASE_MERGES: &str = "There are merge commits in this range, which an interactive rebase would flatten. Pick a later starting commit, or use merge instead.";
+pub const REBASE_NOTHING: &str = "There are no commits to rebase after this one.";
+pub const REBASE_PUSHED: &str = "Some of these commits are already on a remote. Rewriting them means the branch will need a force push (with lease) afterwards.";
+pub const REBASE_DIRTY: &str =
+    "You have uncommitted changes. They will be stashed before the rebase and put back after it.";
+pub const REBASE_CONFIRM_TITLE: &str = "Rewrite these commits?";
+pub const REBASE_CONFIRM_OK: &str = "Rewrite";
+pub const REBASE_IN_PROGRESS: &str =
+    "A merge, rebase or cherry-pick is already in progress. Finish or abort it first.";

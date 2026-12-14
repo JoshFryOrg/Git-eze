@@ -1,8 +1,8 @@
 # RustyGit: a desktop Git client in Rust
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
-phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`. Next: phase 8
-(interactive rebase). The phase list was widened on 2026-12-14 to cover the features of
+phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
+`phase/8-rebase`. Next: phase 9 (conflicts). The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -138,6 +138,23 @@ code; it does not say which hook stopped the commit. Phase 7b's banner names the
 
 **Answer:**
 
+### D7. Should "Interactive rebase from here" include the commit that was right-clicked?
+
+status: open
+
+**Evidence:** Phase 8 treats the clicked commit as the base, so the list holds only the commits after it
+(`Workspace::rebase_from_here`, `Base::Commit`); `git rebase -i <commit>` behaves the same way.
+
+- **A. Start after it (recommended, as built).** Example: right-click "add b", the list shows "add c" and newer;
+  "add b" stays as it is. Drawback: to change "add b" itself, right-click the commit below it.
+- **B. Include it.** Example: right-click "add b", the list starts with "add b". Drawback: the menu word "from
+  here" then means something different from git's own `rebase -i <commit>`, and the first commit needs `--root`.
+
+**Recommendation:** A, because it matches git and the "Edit commit message", "Move" and "Squash" items already
+cover changing the clicked commit itself.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
@@ -149,7 +166,8 @@ code; it does not say which hook stopped the commit. Phase 7b's banner names the
 | 5. Staging and committing | done | branch `phase/5-staging` |
 | 6. Branches, tags, remotes | done | branch `phase/6-branches` |
 | 7. History operations, 7b. Hooks made visible | built; running-app check owed (see below) | branch `phase/7-history` |
-| 8-14 | not started | |
+| 8. Interactive rebase (+ phase 7's deferrals) | built; running-app check owed (see "Owed visual checks") | branch `phase/8-rebase` |
+| 9-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -329,6 +347,58 @@ Phase 7 and 7b, what landed and what diverged:
   (`query user`: Disc; LogonUI running), so GPUI rendered nothing and every screenshot was black
   (`s7_00.png`, `s7_01.png` in the session scratchpad). The app was launched with the scratch config folders and
   wrote only there. Every action above still owes its run-and-look check on a throwaway repo.
+
+Phase 8, what landed and what diverged:
+- `src/git/rebase.rs`: the todo built in full by pure functions (`build` from `TodoItem`s, `render`,
+  `parse_todo` reading it back, `group_message` / `join_messages` for squash messages), `Repo::rebase_range`
+  (the commits after a `Base::{Commit, Root, Onto}`, refusing a base off the branch, merges in range, or nothing to
+  do; says whether any is pushed) and `Repo::interactive_rebase`, which checks the branch still matches the list,
+  writes the todo and message files to a temp folder and runs `git rebase -i [--autostash] <base>|--root` with
+  `GIT_SEQUENCE_EDITOR='<exe>' --sequence-editor '<todo>'` (paths through `sh_path`). `main` calls
+  `rebase::helper_main` before anything else, so the binary is its own sequence editor. `rebase::shortcuts`
+  plans reword-one, move-one and squash-a-run.
+- **Diverged from the phase text**: squash is written as `fixup` plus the same `exec ... --amend -F` line as a
+  reword, so there is no `--accept-editor` helper mode and no editor of any kind runs during a rebase (tests set
+  `GIT_EDITOR=false`); continue after a conflict still runs with `GIT_EDITOR=true` as before. The amend uses
+  `--no-verify` (git's own picks do not run pre-commit either) and `--allow-empty`. No `--rebase-merges`: a range
+  with merges is refused with a plain reason. "Interactive rebase from here" starts after the clicked commit (it
+  is the base, not rewritten).
+- UI in `src/ui/workspace/rebase.rs`: the editor replaces the graph (newest at the top; action dropdown per row
+  with a tooltip saying what it does; drag a row, the ↑ ↓ buttons, or Alt+Up / Alt+Down; P R E S F D; Ctrl+Enter
+  starts, Escape cancels; a message box for a reword or a squash group, prefilled with the joined messages).
+  Start asks first when commits are pushed (danger) or the tree is dirty (stash and put back). Stops are handled
+  by the existing banner, which now says "stopped here so you can change this commit" for an `edit` stop.
+  Entry points: commit menu "Interactive rebase from here…", "Edit commit message…" (any commit now; older ones
+  through the rebase), "Move commit up" / "Move commit down"; branch menus "Rebase current branch onto this
+  interactively…"; Ctrl+click / Shift+click marks graph rows, and the menu on a marked row offers "Cherry-pick
+  selected commits (N)" (oldest first) and "Squash selected commits into one…" (must be next to each other).
+- Tests: 94 (11 new in `git::rebase`, 1 integration test running the binary as the helper): todo build, render
+  and read-back with a quoted path; git's own todo parsed; squash message joining and refusals; shortcuts; the
+  log parser; reorder + reword + squash, fixup and drop, all-dropped refused; reword of an older commit then the
+  whole rebase undone in one step; move down; root reword with a squash; `edit` stop then continue; a conflict
+  aborted back to the original HEAD and resolved and continued; merges, a base off the branch and nothing to do
+  refused; onto another branch; autostash. All in a repo folder with spaces, with the binary copied to a folder
+  with spaces and a quote, `GIT_EDITOR=false`.
+- **Owed visual checks** (2026-12-14: the Windows session is disconnected, `query user` shows Disc, and
+  `PrintWindow` gives a black frame, `p8/s8_00.png` in the session scratchpad; the app was run with scratch
+  `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR` and nothing was written to the real settings). Each needs running
+  on a throwaway repo and the result confirmed with `git log`:
+  - phase 7: every commit-menu action (reset soft / mixed / hard, revert, cherry-pick, edit message, drop, compare,
+    save / apply patch, copy GitHub link); the Undo / Redo tooltips; the stash panel and the stash node in the
+    graph; the failed-hook banner (Retry, Skip hooks and retry); the paused-operation banner.
+  - phase 8: the rebase editor at a narrow and a wide window (rows clip, buttons stay visible) in both themes;
+    dragging a row; Alt+Up / Alt+Down and P R E S F D with the list focused, and typing those letters in the
+    message box not changing actions; Start with a pushed commit and with a dirty tree (the confirm wording); an
+    `edit` stop and a conflict in the banner, Continue / Skip / Abort; "Edit commit message…" on an older commit;
+    Move up / down; Ctrl+click and Shift+click marking, then cherry-pick and squash of the marked rows; undo of a
+    whole interactive rebase from the toolbar.
+  - A release build (Windows GUI subsystem) as the sequence editor: only debug builds were run by git here.
+
+Handover for phase 9 (conflicts): a rebase or cherry-pick stopped on conflicts shows the paused-operation banner
+(`render_history_banners`) with the count of conflicted files and Continue disabled until none are left; phase 9
+adds the conflicted-file list and ours / theirs from it. `Repo::continue_op` keeps git's message (`GIT_EDITOR=true`),
+which is what an interactive rebase needs too; the rebase's later `exec` amend lines read message files from the
+temp folder `interactive_rebase` made, so nothing may clean temp folders while a rebase is paused.
 
 Handover for phase 8 (interactive rebase): reword of an older commit, squash a range, move up / down and drop
 from the list belong there; the commit menu's disabled "Edit commit message (latest commit only, for now)" item in

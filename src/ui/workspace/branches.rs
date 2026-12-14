@@ -1086,6 +1086,14 @@ pub(super) fn ref_menu(
                     item(s::REBASE_CURRENT_ONTO, n.clone(), Workspace::rebase_onto)
                         .disabled(r.is_head),
                 )
+                .item(
+                    item(
+                        s::REBASE_ONTO_INTERACTIVE,
+                        n.clone(),
+                        Workspace::rebase_onto_interactive,
+                    )
+                    .disabled(r.is_head),
+                )
                 .separator()
                 .item(copy(s::COPY_BRANCH_NAME, n.clone()))
                 .item(match &github {
@@ -1110,6 +1118,11 @@ pub(super) fn ref_menu(
                     s::REBASE_CURRENT_ONTO,
                     n.clone(),
                     Workspace::rebase_onto,
+                ))
+                .item(item(
+                    s::REBASE_ONTO_INTERACTIVE,
+                    n.clone(),
+                    Workspace::rebase_onto_interactive,
                 ))
                 .item(item(
                     s::CREATE_BRANCH_HERE,

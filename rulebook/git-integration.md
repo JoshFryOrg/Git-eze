@@ -33,6 +33,12 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   are lost; discard; drop a commit; delete a stash; delete a branch, and a second confirm before `-D` on an
   unmerged one; delete a tag or remote branch; detached checkout; skip hooks and retry); force push is
   `--force-with-lease` only.
+- **Interactive rebase is prepared by the app and never opens an editor** (phase 8): the todo is written by the
+  app's own binary acting as `GIT_SEQUENCE_EDITOR` (`rustygit --sequence-editor`), paths quoted for `sh` by
+  `rebase::sh_path`; reword and squash messages are applied by `exec git commit --amend -F <file>` lines. It
+  refuses a range with merges (no `--rebase-merges`), asks before rewriting pushed commits, and stashes
+  uncommitted work (`--autostash`) after saying so. Reason: `GIT_EDITOR` is called per reword with nothing that
+  identifies the commit (plan review, 2026-12-14), and `sh` splits an unquoted Windows path with spaces.
 - **Undo never takes back a push** (maintainer's direction, phase 7): Undo is driven by HEAD's reflog
   (`git::reflog::plan`) and refuses when HEAD is on a remote and the undo would take it off the branch. Undo and
   redo run with `GIT_REFLOG_ACTION=rustygit undo|redo` so the next undo steps over them; they never discard work

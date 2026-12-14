@@ -34,7 +34,8 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | No console window flashing on Windows | `Runner::command`: `CREATE_NO_WINDOW` |
 | Exit codes that are not failures | `Runner::run_accepting` (e.g. `git diff --no-index` exits 1) |
 | Typed reads | `git::repo::Repo` (`status`, `refs`, `log_page`, `commit_files`, `patch`, `git_path`, `github_repo`) |
-| Typed writes, all `Mode::User` | `git::ops` (`stage`, `unstage`, `discard`, `apply`, `commit_streamed`, `add_to_gitignore`); `git::branch_ops` (checkout, branches, tags, upstream, `fetch_all`, `pull` with `PullMode`, `push_branch_with`, `clone`); `git::history` (`reset` with `ResetMode`, `revert`, `cherry_pick`, `reword_head`, `drop_commit`, `merge`, `rebase_onto`, `continue_op` / `skip_op` / `abort_op`, `create_patch`, `apply_patch_file`); `git::stash` (`stash_push`, `stash_apply`, `stash_pop`, `stash_drop`); `git::reflog::run_undo` |
+| Typed writes, all `Mode::User` | `git::ops` (`stage`, `unstage`, `discard`, `apply`, `commit_streamed`, `add_to_gitignore`); `git::branch_ops` (checkout, branches, tags, upstream, `fetch_all`, `pull` with `PullMode`, `push_branch_with`, `clone`); `git::rebase` (`interactive_rebase`); `git::history` (`reset` with `ResetMode`, `revert`, `cherry_pick`, `reword_head`, `drop_commit`, `merge`, `rebase_onto`, `continue_op` / `skip_op` / `abort_op`, `create_patch`, `apply_patch_file`); `git::stash` (`stash_push`, `stash_apply`, `stash_pop`, `stash_drop`); `git::reflog::run_undo` |
+| Interactive rebase | `git::rebase`: `build` / `render` / `parse_todo` (pure), `Repo::rebase_range` (refuses merges, a base off the branch, nothing to do), `Repo::interactive_rebase` with `GIT_SEQUENCE_EDITOR` = our binary's `--sequence-editor` helper (`helper_main`, called first in `main`); `rebase::shortcuts` for reword / move / squash |
 | In-progress operation | `Repo::in_progress` (`history::in_progress_from`, pure) over `git rev-parse --git-path` markers |
 | Undo / redo plan, pure | `git::reflog::{parse, plan}` (`Plan`, `Action::{Soft, Keep, Restore, Checkout}`, `NoUndo`); push guard `Repo::undo_unpushes` |
 | Stashes in the graph | `Repo::graph_page` walks the stash commits as extra tips; `log::hide_stash_internals` drops their index/untracked commits and cuts each stash to its base; `RepoState::listed` is the next `--skip` |
@@ -86,6 +87,20 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 - **Undo after the app's own undo**: the reflog entries are written as `rustygit undo: ...`, so `reflog::plan`
   counts them and steps over the action each one undid; a `(finish)` rebase entry is undone back to its
   `(start)`.
+
+- **Interactive rebase never opens an editor.** A reword or a squash group's message is an `exec git commit
+  --amend --allow-empty --no-verify -q -F '<file>'` line after the commit; squash is written as `fixup` (which
+  asks for nothing). `GIT_EDITOR` is called once per reword with nothing that says which commit, so it is not
+  used; tests set `GIT_EDITOR=false` to prove it. Continue after a conflict still uses `Repo::no_editor`.
+- **`GIT_SEQUENCE_EDITOR` and `exec` lines run through `sh`**: every path in them goes through
+  `rebase::sh_path` (forward slashes, single quotes, `'` escaped). Tests copy the binary into a folder with
+  spaces and a quote. The todo and message files live in a temp folder kept while the rebase is paused (later
+  `exec` lines read it) and removed when it ends.
+- **The rebase tests drive the real binary**: `cargo test` builds it because `tests/sequence_editor.rs` exists;
+  the unit tests find it through `CARGO_BIN_EXE_rustygit` or by walking up from the test binary. Running only
+  `cargo test --bin rustygit` on a clean tree fails those tests with a message saying so.
+- **Onto another branch** lists `branch...HEAD --cherry-pick --right-only`, the same commits git's own todo would,
+  so commits the branch already has are not picked twice.
 
 ## Adding a git operation (workflow)
 

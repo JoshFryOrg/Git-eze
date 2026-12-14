@@ -68,7 +68,7 @@ fn short(id: &str) -> &str {
 
 /// After a failed write: when git stopped part-way (conflicts), say so in plain words with the next
 /// step; otherwise git's own message.
-fn explain(r: &Repo, e: GitError) -> String {
+pub(super) fn explain(r: &Repo, e: GitError) -> String {
     match r.in_progress() {
         Ok(Some(_)) => s::STOPPED_FOR_CONFLICTS.to_string(),
         _ => error_text(&e),
@@ -76,7 +76,7 @@ fn explain(r: &Repo, e: GitError) -> String {
 }
 
 impl Workspace {
-    fn commit_by_id(&self, id: &str) -> Option<crate::git::log::Commit> {
+    pub(super) fn commit_by_id(&self, id: &str) -> Option<crate::git::log::Commit> {
         self.repo
             .as_ref()?
             .commits
@@ -94,7 +94,7 @@ impl Workspace {
     }
 
     /// The commit as the user knows it: short id and subject.
-    fn describe(&self, id: &str) -> String {
+    pub(super) fn describe(&self, id: &str) -> String {
         match self.commit_by_id(id) {
             Some(c) => format!("{} \"{}\"", short(id), c.subject),
             None => short(id).to_string(),
@@ -633,7 +633,7 @@ impl Workspace {
 
     // ---- Stashes ------------------------------------------------------------------------------
 
-    fn has_changes(&self) -> bool {
+    pub(super) fn has_changes(&self) -> bool {
         self.repo
             .as_ref()
             .and_then(|s| s.status.as_ref())
@@ -913,6 +913,7 @@ impl Workspace {
                     InProgress::Merge => s::IN_PROGRESS_MERGE,
                     InProgress::CherryPick => s::IN_PROGRESS_CHERRY_PICK,
                     InProgress::Revert => s::IN_PROGRESS_REVERT,
+                    InProgress::Rebase if conflicts == 0 => s::IN_PROGRESS_REBASE_STOPPED,
                     InProgress::Rebase => s::IN_PROGRESS_REBASE,
                     InProgress::Am => s::IN_PROGRESS_AM,
                 };
@@ -1159,7 +1160,7 @@ pub(super) fn commit_history_items(
         .item(if is_head {
             action(s::EDIT_MESSAGE_MENU, Workspace::edit_message)
         } else {
-            PopupMenuItem::new(s::EDIT_MESSAGE_OLDER).disabled(true)
+            action(s::EDIT_MESSAGE_MENU, Workspace::reword_older)
         })
         .item(action(s::DROP_MENU, Workspace::drop_commit))
         .separator()

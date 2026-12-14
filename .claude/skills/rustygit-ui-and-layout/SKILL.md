@@ -29,7 +29,12 @@ menus, background fetch, clone). History operations live in `ui::workspace::hist
 items via `commit_history_items`, merge and rebase from a branch menu, apply a patch, compare with the working
 directory, the in-progress banner with Continue / Skip / Abort, Undo / Redo in the toolbar with what they do in
 the tooltip, Stash / Pop and the STASHES and HOOKS sections, and the failed-hook banner with Retry and "Skip hooks
-and retry"). The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
+and retry"). Interactive rebase lives in `ui::workspace::rebase`: `RebaseEditor` (on `Workspace`, per window)
+replaces the graph while open (`render_rebase`), with rows newest first, an action dropdown, drag (`on_drag` /
+`on_drop` with `DraggedRow`), keys in the `"Rebase"` key context (Up/Down, Alt+Up/Down, P R E S F D,
+Ctrl+Enter, Escape) and a message box for a reword or a squash group; the commit menu's rebase items come from
+`commit_rebase_items`. Ctrl/Shift+click marks graph rows (`Workspace::marked`, `mark`) for cherry-pick and
+squash of several. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 
 Layout follows the maintainer's familiarity direction (plan, "Familiarity"): left panel sections, centre graph with
@@ -91,6 +96,9 @@ is occluded by the overlay, so its own hover-out would flicker). Items: click se
 `activate_ref`, right-click `branches::ref_menu` (the same menu as the left panel).
 
 ## Traps
+
+- **Single-letter keys in a key context steal typing**: the rebase list binds P R E S F D, so the message box
+  sits outside the `"Rebase"` context div; keep text inputs out of any context with letter bindings.
 
 - **The diff component clears its line selection on any click anywhere**, including the press on our own hunk-bar
   button (its text-selection `Cleared` event). The workspace keeps its own copy, `line_selection`, from
