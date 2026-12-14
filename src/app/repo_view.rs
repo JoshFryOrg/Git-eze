@@ -77,6 +77,36 @@ pub struct RepoState {
     pub github: crate::app::github_state::GithubState,
     /// What the graph walks and shows (only some branches, hidden branches, author and dates).
     pub walk: crate::git::log::Walk,
+    /// Every worktree of the repository, the main one first.
+    pub worktrees: Vec<crate::git::worktree::Worktree>,
+    /// Changed-file counts of the other worktrees, by folder.
+    pub worktree_changes: HashMap<std::path::PathBuf, usize>,
+    pub submodules: Vec<crate::git::submodule::Submodule>,
+    pub lfs: LfsState,
+}
+
+/// What the app knows about Git LFS in this repository.
+#[derive(Clone, Debug, Default)]
+pub struct LfsState {
+    /// `.gitattributes` sends some files through LFS.
+    pub used: bool,
+    /// `git lfs version` when git-lfs is installed (read only when `used`).
+    pub version: Option<String>,
+    /// Git runs the LFS filter here (`filter.lfs.process` is set).
+    pub ready: bool,
+    /// The patterns tracked with LFS, from `.gitattributes`.
+    pub patterns: Vec<String>,
+    /// Paths stored with LFS at HEAD.
+    pub files: std::collections::HashSet<String>,
+    /// Locks, once read (a network call, only on request): path -> lock.
+    pub locks: Option<Result<HashMap<String, crate::git::lfs::Lock>, String>>,
+}
+
+impl RepoState {
+    /// The worktree other than this one holding `branch`, if any.
+    pub fn held_elsewhere(&self, branch: &str) -> Option<&crate::git::worktree::Worktree> {
+        crate::git::worktree::held_elsewhere(&self.worktrees, branch, &self.repo.root)
+    }
 }
 
 /// An undo that can be redone: carrying out `action` puts HEAD back where it was, as long as HEAD
@@ -123,6 +153,10 @@ impl RepoState {
             merge_tool: None,
             github: Default::default(),
             walk: Default::default(),
+            worktrees: Vec::new(),
+            worktree_changes: HashMap::new(),
+            submodules: Vec::new(),
+            lfs: LfsState::default(),
         }
     }
 
@@ -223,6 +257,7 @@ mod tests {
         RepoState::new(Repo {
             root: ".".into(),
             git: crate::git::Runner::new("git", ".", log),
+            bare: false,
         })
     }
 

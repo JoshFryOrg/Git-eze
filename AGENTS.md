@@ -48,12 +48,12 @@ that makes one wrong updates it in the same commit.
 | Path | What |
 | --- | --- |
 | `src/main.rs` | Starts GPUI, applies the theme, opens the window. |
-| `src/git/` | `runner.rs` (spawning, `Mode`, `CommandLog`), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`, `patch.rs`), `repo.rs` (typed reads, `testutil`), `ops.rs` and `branch_ops.rs` (typed writes), `history.rs` (reset, revert, cherry-pick, drop, patches, in-progress operations), `reflog.rs` (undo/redo), `stash.rs`, `hooks.rs`, `rebase.rs` (interactive rebase; the binary is its own sequence editor, `--sequence-editor`), `conflict.rs` (unmerged stages, conflict markers as bytes, resolutions), `search.rs` (commit search), `blame.rs`, `file_history.rs`, `compare.rs` (two revisions, checkout a file from one). |
+| `src/git/` | `runner.rs` (spawning, `Mode`, `CommandLog`), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`, `patch.rs`), `repo.rs` (typed reads, `testutil`), `ops.rs` and `branch_ops.rs` (typed writes), `history.rs` (reset, revert, cherry-pick, drop, patches, in-progress operations), `reflog.rs` (undo/redo), `stash.rs`, `hooks.rs`, `rebase.rs` (interactive rebase; the binary is its own sequence editor, `--sequence-editor`), `conflict.rs` (unmerged stages, conflict markers as bytes, resolutions), `search.rs` (commit search), `blame.rs`, `file_history.rs`, `compare.rs` (two revisions, checkout a file from one), `worktree.rs`, `submodule.rs`, `lfs.rs` (Git LFS through `git lfs`). |
 | `src/graph/` | Pure lane layout, paged. |
 | `src/github/` | GitHub through the user's `gh`: `args.rs` (argv), `model.rs` (`--json` parsers, fixtures in `fixtures/`), `text.rs`, `Gh` and `availability`. |
 | `src/avatar/` | Author pictures: GitHub noreply, then `gh api` commit author, then Gravatar; disk cache. |
 | `src/app/` | Settings (TOML in the OS config dir), per-repo state, file tree layout, time formatting, links in messages (`links.rs`). |
-| `src/ui/` | Views (`workspace.rs`, `workspace/{staging,branches,history,rebase,conflicts,github,explore}.rs`, `graph_view.rs`, `autoscroll.rs`). All user-visible words in `ui/strings.rs`. |
+| `src/ui/` | Views (`workspace.rs`, `workspace/{staging,branches,history,rebase,conflicts,github,explore,worktrees}.rs`, `graph_view.rs`, `autoscroll.rs`). All user-visible words in `ui/strings.rs`. |
 
 ## Non-negotiables
 

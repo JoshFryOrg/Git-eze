@@ -242,10 +242,22 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.explain_held_branch(&name, window, cx) {
+            return;
+        }
         self.run_write(
             window,
             cx,
-            move |r| r.checkout_branch(&name).map_err(|e| error_text(&e)),
+            move |r| {
+                r.checkout_branch(&name).map_err(|e| {
+                    // The worktree list was older than git's answer: still say it in plain words.
+                    if crate::git::worktree::is_held_error(&e) {
+                        format!("{} {}", s::WT_HELD_TITLE, error_text(&e))
+                    } else {
+                        error_text(&e)
+                    }
+                })
+            },
             |_, _, _| {},
         );
     }
@@ -478,7 +490,13 @@ impl Workspace {
                     } else {
                         e
                     }
-                })
+                })?;
+                // LFS files of the new commits, with their own progress (a no-op when the
+                // checkout's filter already fetched them).
+                if r.uses_lfs() && r.lfs_version().is_some() {
+                    r.lfs_pull(p)?;
+                }
+                Ok(())
             },
             |this, _, cx| this.refresh_remote_tags(cx),
         );
@@ -513,6 +531,12 @@ impl Workspace {
                 },
                 |_, _, _| {},
                 move |this, e, _, cx| {
+                    if crate::git::lfs::is_locked_push_error(&e) {
+                        // git-lfs's pre-push hook refused: skipping hooks would skip the upload.
+                        this.op_error = Some(format!("{}\n\n{e}", s::LFS_PUSH_LOCKED));
+                        cx.notify();
+                        return;
+                    }
                     this.report_hook_failure(
                         crate::git::hooks::HookedOp::Push,
                         e,
@@ -667,6 +691,7 @@ impl Workspace {
     pub(super) fn render_remote_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let busy = self.busy || self.progress.is_some();
         let mode = self.settings.pull_mode;
+        let bare = self.repo.as_ref().is_some_and(|s| s.repo.bare);
         let weak = cx.entity().downgrade();
         let weak2 = weak.clone();
         div()
@@ -686,7 +711,7 @@ impl Workspace {
                             .label(s::PULL)
                             .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx))),
                     )
-                    .disabled(busy)
+                    .disabled(busy || bare)
                     .dropdown_menu(move |menu: Menu, _, _| {
                         let mut menu = menu;
                         for (m, label) in [
@@ -865,6 +890,7 @@ impl Workspace {
         }
         panel
             .children(self.render_stash_and_hooks(cx))
+            .children(self.render_worktree_sections(cx))
             .children(self.render_github_sections(cx))
     }
 
@@ -896,6 +922,11 @@ impl Workspace {
             t.trim().to_string()
         };
         let unpushed = crate::app::ref_labels::is_unpushed(&r);
+        let elsewhere = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.held_elsewhere(&r.name))
+            .map(|w| format!("{} {}", s::WT_ELSEWHERE, w.path.display()));
         let is_head = r.is_head;
         let text = if is_head {
             format!("● {}", r.name)
@@ -919,6 +950,22 @@ impl Workspace {
                         )
                         .tooltip(|window, cx| {
                             gpui_kit::component::tooltip::Tooltip::new(s::NOT_PUSHED)
+                                .build(window, cx)
+                        }),
+                )
+            })
+            .when_some(elsewhere, |d, tip| {
+                d.child(
+                    div()
+                        .id(("elsewhere", ix))
+                        .flex_none()
+                        .child(
+                            gpui_kit::component::Icon::new(gpui_kit::assets::IconName::FolderOpen)
+                                .xsmall()
+                                .text_color(theme.muted_foreground),
+                        )
+                        .tooltip(move |window, cx| {
+                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
                                 .build(window, cx)
                         }),
                 )
@@ -1078,6 +1125,9 @@ pub(super) fn ref_menu(
                     n.clone(),
                     |t, n, w, c| t.create_tag_at(n, true, w, c),
                 ))
+                .item(item(s::WT_CREATE, n.clone(), |t, n, w, c| {
+                    t.create_worktree(n.clone(), Some(n), w, c)
+                }))
                 .separator()
                 .item(item(
                     s::SET_UPSTREAM_MENU,

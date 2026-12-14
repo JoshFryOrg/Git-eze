@@ -11,6 +11,9 @@ pub struct Repo {
     /// The work tree root (`git rev-parse --show-toplevel`).
     pub root: PathBuf,
     pub git: Runner,
+    /// A bare repository: no work tree, `root` is the git folder itself. Actions that need files
+    /// on disk are turned off with a reason.
+    pub bare: bool,
 }
 
 /// Checks the `git` binary runs and is new enough; returns its version text.
@@ -41,11 +44,29 @@ impl Repo {
             )));
         }
         let probe = Runner::new(git, path, log.clone());
-        let out = probe.run(["rev-parse", "--show-toplevel"], Mode::Background)?;
-        let root = PathBuf::from(String::from_utf8_lossy(&out).trim());
+        // One call answers both: inside a work tree, or a bare repository (and its folder).
+        let out = probe.run(
+            [
+                "rev-parse",
+                "--is-bare-repository",
+                "--path-format=absolute",
+                "--git-dir",
+            ],
+            Mode::Background,
+        )?;
+        let text = String::from_utf8_lossy(&out);
+        let mut lines = text.lines();
+        let bare = lines.next() == Some("true");
+        let root = if bare {
+            PathBuf::from(lines.next().unwrap_or_default().trim())
+        } else {
+            let out = probe.run(["rev-parse", "--show-toplevel"], Mode::Background)?;
+            PathBuf::from(String::from_utf8_lossy(&out).trim())
+        };
         Ok(Self {
             git: Runner::new(git, &root, log.clone()),
             root,
+            bare,
         })
     }
 
@@ -57,6 +78,20 @@ impl Repo {
     }
 
     pub fn status(&self) -> Result<status::Status, GitError> {
+        if self.bare {
+            // No work tree: nothing to stage, and `git status` would fail.
+            let head = self
+                .git
+                .run(
+                    ["symbolic-ref", "--quiet", "--short", "HEAD"],
+                    Mode::Background,
+                )
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o).trim().to_string());
+            let mut st = status::Status::default();
+            st.branch.head = head;
+            return Ok(st);
+        }
         status::parse(&self.git.run(status::ARGS, Mode::Background)?)
     }
 
@@ -344,6 +379,32 @@ mod tests {
             .run(["rev-parse", "--show-toplevel"], Mode::Background)
             .unwrap_err();
         assert!(matches!(err, GitError::Failed { .. }));
+    }
+
+    #[test]
+    fn opens_a_bare_repository_read_only() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = tmp.path().join("src");
+        std::fs::create_dir(&src).unwrap();
+        init(&src);
+        std::fs::write(src.join("a"), "a\n").unwrap();
+        git(&src, &["add", "a"]);
+        git(&src, &["commit", "-q", "-m", "one"]);
+        git(tmp.path(), &["clone", "-q", "--bare", "src", "b.git"]);
+        let repo = Repo::open(
+            Path::new("git"),
+            &tmp.path().join("b.git"),
+            &CommandLog::default(),
+        )
+        .unwrap();
+        assert!(repo.bare);
+        assert!(repo.root.ends_with("b.git"));
+        let st = repo.status().unwrap();
+        assert_eq!(st.branch.head.as_deref(), Some("main"));
+        assert!(st.files.is_empty());
+        assert_eq!(repo.log_page(0, 10).unwrap().len(), 1);
+        let normal = Repo::open(Path::new("git"), &src, &CommandLog::default()).unwrap();
+        assert!(!normal.bare);
     }
 
     #[test]

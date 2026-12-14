@@ -19,6 +19,7 @@ mod explore;
 mod github;
 mod history;
 mod staging;
+mod worktrees;
 
 use staging::{CommitBox, ListKind};
 
@@ -187,6 +188,10 @@ pub struct Workspace {
     /// A commit to select once the graph has loaded far enough, and whether to say so when it
     /// is not there.
     pending_jump: Option<(String, bool)>,
+    /// The repository settings page (LFS storage, locks), shown in place of the graph.
+    repo_page: Option<worktrees::RepoPage>,
+    /// The submodule summary or LFS view for the open diff.
+    diff_extra: Option<worktrees::DiffExtra>,
 }
 
 impl Workspace {
@@ -245,6 +250,8 @@ impl Workspace {
             search: None,
             explore: None,
             pending_jump: None,
+            repo_page: None,
+            diff_extra: None,
         };
         this.start_github_timer(window, cx);
         if let Some(path) = initial {
@@ -263,6 +270,7 @@ impl Workspace {
                 self.explore = None;
                 self.search = None;
                 self.pending_jump = None;
+                self.repo_page = None;
                 self.watch(&repo.root, cx);
                 self.repo = Some(RepoState::new(repo));
                 self.refresh(cx);
@@ -309,8 +317,9 @@ impl Workspace {
                     let page = repo.graph_page(&walk, 0, PAGE, &stashes)?;
                     let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
                     let history = history::read_state(&repo)?;
+                    let extras = worktrees::read_extras(&repo, &status);
                     Ok::<_, GitError>((
-                        status,
+                        (status, extras),
                         (refs, stashes),
                         (remotes, owners),
                         page,
@@ -325,7 +334,7 @@ impl Workspace {
                     state.refreshing = false;
                     match result {
                         Ok((
-                            status,
+                            (status, extras),
                             (refs, stashes),
                             (remotes, owners),
                             (commits, listed),
@@ -341,6 +350,7 @@ impl Workspace {
                             state.remotes = remotes;
                             state.remote_owners = owners;
                             history.apply(state);
+                            extras.apply(state);
                             state.reset_graph(commits, listed);
                             if let Some(id) = keep
                                 && let Some(i) = state.commits.iter().position(|c| c.id == id)
@@ -609,6 +619,7 @@ impl Workspace {
                 }
                 match patch {
                     Ok(text) => {
+                        this.load_diff_extra(&wanted, &text, cx);
                         this.diff_patch = staging::parse_patch(&text);
                         match DiffFile::parse(&text) {
                             Ok(files) => this.diff.update(cx, |d, cx| d.set_files(files, cx)),
@@ -625,6 +636,7 @@ impl Workspace {
     }
 
     fn close_diff(&mut self, cx: &mut Context<Self>) {
+        self.diff_extra = None;
         if self.diff_open.take().is_some() {
             self.diff_patch = None;
             self.line_selection = None;
@@ -887,6 +899,11 @@ impl Workspace {
             )
             .when(self.repo.is_some(), |d| {
                 d.child(
+                    Button::new("repo-settings")
+                        .label(s::REPO_SETTINGS)
+                        .on_click(cx.listener(|this, _, _, cx| this.open_repo_page(cx))),
+                )
+                .child(
                     Button::new("refresh")
                         .label(s::REFRESH)
                         .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
@@ -979,6 +996,7 @@ impl Workspace {
             .flex_col()
             .child(self.render_banners(cx))
             .child(self.render_history_banners(cx))
+            .children(self.render_lfs_banner(cx))
             .child(
                 div()
                     .flex_1()
@@ -995,6 +1013,8 @@ impl Workspace {
                         self.render_diff(cx).into_any_element()
                     } else if self.pr_view.is_some() {
                         self.render_pr(cx)
+                    } else if self.repo_page.is_some() {
+                        self.render_repo_page(cx)
                     } else {
                         self.render_graph(window, cx).into_any_element()
                     })
@@ -1173,12 +1193,22 @@ impl Workspace {
             .refs_by_target
             .get(&commit.id)
             .map(|refs| {
-                ref_labels::labels_for(
+                let mut labels = ref_labels::labels_for(
                     refs,
                     &state.remotes,
                     state.default_remote().as_deref(),
                     state.remote_tags.as_ref(),
-                )
+                );
+                for l in &mut labels {
+                    if l.kind == ref_labels::LabelKind::Branch
+                        && l.places.contains(&ref_labels::Place::Local)
+                    {
+                        l.elsewhere = state
+                            .held_elsewhere(&l.r#ref.name)
+                            .map(|w| w.path.display().to_string());
+                    }
+                }
+                labels
             })
             .unwrap_or_default();
         let now = time::now();
@@ -1355,6 +1385,11 @@ impl Workspace {
         let source = self.diff_open.clone().expect("diff open");
         let split = self.diff.read(cx).mode() == DiffMode::Split;
         let empty = self.diff.read(cx).files().is_empty();
+        // A submodule's summary sits above its diff; an LFS file's view replaces the pointer text.
+        let (extra, hide_text) = match self.render_diff_extra(cx) {
+            Some((e, hide)) => (Some(e), hide),
+            None => (None, false),
+        };
         let label = match &source {
             PatchSource::Commit { file, .. }
             | PatchSource::Range { file, .. }
@@ -1407,6 +1442,7 @@ impl Workspace {
                     ),
             )
             .children(self.render_hunk_bar(cx))
+            .children(extra)
             .child(
                 div().flex_1().min_h_0().child(match &self.diff_error {
                     Some(e) => div()
@@ -1414,10 +1450,10 @@ impl Workspace {
                         .text_color(theme.danger)
                         .child(e.clone())
                         .into_any_element(),
-                    None if empty => div()
+                    None if empty || hide_text => div()
                         .p_3()
                         .text_color(theme.muted_foreground)
-                        .child(s::NO_DIFF)
+                        .when(!hide_text, |d| d.child(s::NO_DIFF))
                         .into_any_element(),
                     None => Diff::new(&self.diff).line_number(true).into_any_element(),
                 }),
@@ -1456,6 +1492,7 @@ impl Workspace {
             } else {
                 None
             };
+            let path_for_marks = path.clone();
             let menu = self.file_menu(kind, path, cx);
             div()
                 .id((id, key))
@@ -1477,6 +1514,7 @@ impl Workspace {
                         .child(badge),
                 )
                 .child(clip(SharedString::from(format!("{id}-label-{key}")), label).flex_1())
+                .children(self.lfs_marks(&path_for_marks, key, cx))
                 .children(action)
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
                     if *over {
@@ -1731,7 +1769,12 @@ impl Workspace {
                 .h_full()
                 .border_l_1()
                 .border_color(theme.border)
-                .child(self.render_working_tree(cx))
+                .when(state.repo.bare, |d| {
+                    d.p_3()
+                        .text_color(theme.muted_foreground)
+                        .child(s::BARE_NO_WORK_TREE)
+                })
+                .when(!state.repo.bare, |d| d.child(self.render_working_tree(cx)))
                 .into_any_element(),
         }
     }
@@ -1937,7 +1980,10 @@ fn commit_menu(
                 s::CHECKOUT_DETACHED,
                 &id,
                 Workspace::checkout_commit,
-            ));
+            ))
+            .item(commit_action(&weak, s::WT_CREATE, &id, |t, id, w, cx| {
+                t.create_worktree(id, None, w, cx)
+            }));
         let menu =
             history::commit_history_items(menu, &weak, &id, is_head, github.clone(), window, cx);
         let menu =

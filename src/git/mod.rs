@@ -8,6 +8,7 @@ pub mod diff;
 pub mod file_history;
 pub mod history;
 pub mod hooks;
+pub mod lfs;
 pub mod log;
 pub mod ops;
 pub mod patch;
@@ -20,6 +21,8 @@ pub mod runner;
 pub mod search;
 pub mod stash;
 pub mod status;
+pub mod submodule;
+pub mod worktree;
 
 use std::path::PathBuf;
 

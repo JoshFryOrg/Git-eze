@@ -132,8 +132,13 @@ pub fn label_chip(
     if label.behind > 0 {
         counts.push_str(&format!("↓{}", label.behind));
     }
-    let tip = match (label.kind == LabelKind::Tag, label.local_only) {
-        (true, true) => format!("{} ({})", label.r#ref.name, s::LOCAL_ONLY),
+    let tip = match (
+        label.kind == LabelKind::Tag,
+        label.local_only,
+        &label.elsewhere,
+    ) {
+        (true, true, _) => format!("{} ({})", label.r#ref.name, s::LOCAL_ONLY),
+        (_, _, Some(dir)) => format!("{}\n{} {dir}", label.r#ref.name, s::WT_ELSEWHERE),
         _ => label.r#ref.name.clone(),
     };
     div()
@@ -153,6 +158,13 @@ pub fn label_chip(
             d.font_weight(FontWeight::BOLD).bg(c.opacity(0.15))
         })
         .children(place_icons(label, theme, pics))
+        .when(label.elsewhere.is_some(), |d| {
+            d.child(
+                gpui_kit::component::Icon::new(gpui_kit::assets::IconName::FolderOpen)
+                    .xsmall()
+                    .flex_none(),
+            )
+        })
         .child(clip_with_tip(id, label.text.clone(), tip))
         .when(!counts.is_empty(), |d| {
             d.child(div().flex_none().child(counts))

@@ -65,3 +65,10 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | blame | Which commit last changed each line of a file (`Repo::blame`, `git::blame::Blame`), honouring `.git-blame-ignore-revs`. | Not the diff of a commit. |
 | compare (UI: Compare with…) | Two revisions side by side (`Repo::compare`, `Comparison`): files that differ (`PatchSource::Between`) and the commits only on each side. | Not compare with working directory, which is a commit against the files on disk. |
 | checkout file (UI: Checkout file from here) | Putting one file as it is in a revision into the working tree and index (`Repo::checkout_file`), confirmed when it overwrites changes. | Not a checkout of a branch or commit. |
+| worktree (UI: WORKTREES) | A folder with its own checkout of the same repository (`git::worktree::Worktree`), listed under WORKTREES; the window can switch to one (`switch_to_worktree`). | Not a clone: worktrees share one object store and branches, and a branch is checked out in one worktree at a time. |
+| held elsewhere | A branch checked out in another worktree (`RepoState::held_elsewhere`), marked with a folder icon; checking it out here offers "Switch there". | Not a locked worktree. |
+| submodule (UI: SUBMODULES) | Another repository recorded at a commit inside this one (`git::submodule::Submodule`, `SubState`). | Not a worktree. |
+| LFS file (UI: LFS badge) | A file stored with Git LFS: git keeps a pointer (`lfs::Pointer`), the work tree the real content. | Not the pointer text, which the app never shows as the file. |
+| LFS lock | A server-side lock on an LFS file (`lfs::Lock`), ours or someone else's. | Not a worktree lock (`git worktree lock`), which only stops pruning. |
+| bare repository | A repository with no working files (`Repo::bare`); opened with work-tree actions off. | Not an empty repository. |
+| repository settings (UI: Repository settings) | The page in place of the graph for one repository's LFS storage, locks and worktrees (`worktrees::RepoPage`). | Not the app's settings (`Settings`). |

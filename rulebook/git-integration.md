@@ -53,6 +53,11 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   such as other tools' checkpoint refs, filling the graph with unrelated commits (phase 3, 2026-12-14).
 - **The app suggests, never runs, `git commit-graph write`** (measured 2026-12-14: ~0.65 s vs ~0.13 s for a
   1,000-commit page on 100k commits).
+- **Worktrees, submodules and LFS run through the user's git** (phase 12): `git worktree`, `git submodule`,
+  `git lfs` are spawned by `Runner` like any command; LFS locks are read only on request (a network call), never
+  on a timer; `git lfs install` is `--local` and asked first. A bare repository opens read-only for the work
+  tree: actions that need files are off with the reason shown. Reason: the same promise as every other command
+  (logged, pasteable), and no surprise network or config changes.
 - **Tests never touch a real repo**: they use `tempfile` repos built by `git::repo::testutil` (`init`,
   `user_repo`, which fences off system and global config with a fixed identity). Tests needing "not a repo" set
   `GIT_CEILING_DIRECTORIES` through `Runner::env`. Reason: the maintainer's home folder is itself a git repo, and

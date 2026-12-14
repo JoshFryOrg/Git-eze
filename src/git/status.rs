@@ -91,6 +91,14 @@ impl FileEntry {
 pub struct Status {
     pub branch: BranchInfo,
     pub files: Vec<FileEntry>,
+    /// Submodules with changed or untracked files inside them (the `sub` field `S?MU` / `S??U`).
+    pub dirty_submodules: Vec<String>,
+}
+
+/// Whether a porcelain v2 `sub` field (`N...` or `S<c><m><u>`) says a submodule has changes inside.
+pub fn sub_is_dirty(sub: &str) -> bool {
+    let b = sub.as_bytes();
+    b.len() == 4 && b[0] == b'S' && (b[2] == b'M' || b[3] == b'U')
 }
 
 impl Status {
@@ -149,6 +157,9 @@ pub fn parse(bytes: &[u8]) -> Result<Status, GitError> {
             b'1' => {
                 // 1 XY sub mH mI mW hH hI path
                 let f = fields(line, 9)?;
+                if sub_is_dirty(f[2]) {
+                    status.dirty_submodules.push(f[8].to_string());
+                }
                 status.files.push(FileEntry {
                     path: f[8].to_string(),
                     orig_path: None,
@@ -158,6 +169,9 @@ pub fn parse(bytes: &[u8]) -> Result<Status, GitError> {
             b'2' => {
                 // 2 XY sub mH mI mW hH hI Xscore path NUL origPath
                 let f = fields(line, 10)?;
+                if sub_is_dirty(f[2]) {
+                    status.dirty_submodules.push(f[9].to_string());
+                }
                 let orig = records
                     .next()
                     .ok_or_else(|| bad("status", "rename missing origin"))?;
@@ -312,5 +326,13 @@ mod tests {
     fn rejects_garbage() {
         assert!(parse(b"x nonsense\0").is_err());
         assert!(parse(b"1 M. too few\0").is_err());
+    }
+
+    #[test]
+    fn reads_submodule_dirt() {
+        let out = b"1 .M SC.. 160000 160000 160000 aaaa aaaa clean moved\x001 .M S.M. 160000 160000 160000 aaaa aaaa my sub\x001 .M S..U 160000 160000 160000 aaaa aaaa other\0";
+        let st = parse(out).unwrap();
+        assert_eq!(st.dirty_submodules, ["my sub", "other"]);
+        assert!(!sub_is_dirty("N..."));
     }
 }

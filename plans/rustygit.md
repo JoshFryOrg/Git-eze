@@ -2,7 +2,7 @@
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`. Next: phase 12 (worktrees, submodules, LFS). The phase list was widened on 2026-12-14 to cover the features of
+`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`. Next: phase 12b (folder views with josh). The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -207,7 +207,8 @@ section names neither (`plans/rustygit.md`, "Familiarity"). Phase 11 built "Show
 | 9. Conflicts | built; running-app check owed (see "Owed visual checks") | branch `phase/9-conflicts` |
 | 10. GitHub via `gh` | built; running-app check owed (see "Owed visual checks") | branch `phase/10-github` |
 | 11. History power (search, filters, file history, blame, compare) | built; running-app check owed (see "Owed visual checks") | branch `phase/11-explore` |
-| 12-14 | not started | |
+| 12. Worktrees, submodules, LFS, bare repositories | built; running-app check owed (see "Owed visual checks") | branch `phase/12-worktrees` |
+| 12b-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -464,6 +465,21 @@ Phase 8, what landed and what diverged:
     commits, a branch with the current branch, Compare with… with a bad name; files, diffs, both commit lists,
     Swap. Checkout file from here on a clean and a changed file (the confirm). The detail pane's message with an
     address, an id and `#n` clicked; a pull request's commit clicked.
+  - phase 12 (2026-12-14: still Disc, `p12/s12_00.png` black), on throwaway repos: the WORKTREES section (path,
+    branch, ✎ count, lock and prunable marks, tooltips, rows clipping), double-click and "Switch to this
+    worktree" (the graph, WIP row and status follow; history / blame closed); the folder mark on a branch held
+    elsewhere in the left panel and on its graph label; double-click on such a branch (the "Switch there"
+    dialog); "Create worktree from here…" from a branch (existing branch, and one already checked out asking
+    for a new name) and from a commit, the folder picker then the dialog, opening after; Lock… / Unlock;
+    Remove… on a clean and a dirty worktree (both confirms); Prune after deleting a folder. SUBMODULES: the
+    states (○ not set up, ↕ out of date, ✎ dirty), Update / Update all with progress, double-click opening it
+    as its own repo; a submodule's diff in the working tree and in a commit showing the commit summary above
+    the pointer lines. LFS: the banner with git-lfs missing and not set up ("Set up LFS for this
+    repository"); Track this file / all files of this type / Stop tracking from an unstaged file's menu,
+    `.gitattributes` staged; the LFS badge in commit and working-tree lists; an LFS image's diff showing sizes
+    and the picture, not pointer text, in both themes; Repository settings (storage, Download LFS files with
+    progress, Prune with its confirm, Read locks with a server that has none or errors). A bare repository:
+    the banner, Pull / Stash / Pop disabled, the right pane's reason.
 
 Phase 10, what landed and what diverged:
 - `src/github/`: `args.rs` builds every `gh` argument vector (always `-R owner/repo`, so gh never asks which
@@ -512,6 +528,65 @@ Phase 10, what landed and what diverged:
 - **Not verified in the running app**: the session is disconnected (first screenshot black). The exact read
   commands were run once by hand against a public repository (read-only) and parse. The debug build was launched
   with scratch `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
+
+Phase 12, what landed and what diverged:
+- `src/git/worktree.rs`: `worktree list --porcelain -z` parser (path, HEAD, branch, bare, detached, locked with
+  reason, prunable with reason), `held_elsewhere`, `same_path` (slashes and Windows case), `add_args` (an
+  existing branch, or `-b <new> <path> <rev>`, with `--end-of-options`), `Repo::{worktrees,
+  worktree_changes (status run in that folder, Background), add_worktree, remove_worktree (force), lock_worktree
+  (reason), unlock_worktree, prune_worktrees}`, and `is_held_error` / `is_dirty_error` from git's `LC_ALL=C`
+  stderr.
+- `src/git/submodule.rs`: `submodule status` parser (the four flags; the describe part is cut only from an
+  initialised line, so a path ending in `)` survives), `subproject_change` (the `Subproject commit` lines of any
+  patch), `Repo::submodule_summary` (`log --left-right old...new` run inside the submodule; added, removed or
+  unavailable said in words), `update_submodules` (`update --init --recursive --progress`, streamed).
+  `status::Status::dirty_submodules` reads the porcelain v2 `sub` field (`S.M.` / `S..U`).
+- `src/git/lfs.rs`: `.gitattributes` patterns with `filter=lfs`, file and extension patterns (spaces as
+  `[[:space:]]`), pointer parsing, `pointer_change` on a patch, `ls-files --json` and `locks --verify --json`
+  parsers, `is_locked_push_error`, sizes; `Repo::{lfs_version, uses_lfs, lfs_filter_ready (filter.lfs.process),
+  lfs_install (--local), lfs_track / lfs_untrack (then `git add -- .gitattributes`), lfs_files, lfs_locks,
+  lfs_lock, lfs_unlock (force), lfs_pull (streamed), lfs_prune, lfs_store (common git dir), lfs_content (`cat-file
+  blob` then `git lfs smudge` with the pointer on stdin)}`. All through `Runner`.
+- `Repo::open` asks `rev-parse --is-bare-repository --git-dir`; a bare repository has `Repo::bare`, its git
+  folder as `root`, and an empty status (HEAD's branch from `symbolic-ref`).
+- UI in `src/ui/workspace/worktrees.rs`: WORKTREES (only when there is more than the main one) and SUBMODULES
+  sections; worktree menu (switch, show in folder, copy path, lock / unlock, remove, prune); "Create worktree
+  from here…" on branch and commit menus (folder picker for the parent, then folder name and branch; opens
+  after); a folder mark and tooltip on a branch checked out elsewhere, in the left panel and on graph labels
+  (`Label::elsewhere`); checking out such a branch explains and offers "Switch there". Switching shows the
+  other worktree in the same window through `Workspace::open` (which closes explore, search, a PR and the
+  settings page), so its own WIP row and status come with it. The LFS banner (missing / not set up, with "Set
+  up LFS for this repository"), LFS items in working-tree file menus, an LFS badge and lock mark in file lists, a
+  submodule's commit summary above its diff, an LFS pointer diff replaced by sizes and (images) the real
+  picture, written by content id under the cache folder's `lfs-preview`. "Repository settings" in the toolbar
+  opens a page in place of the graph: LFS version, file count, local storage, Download LFS files, Prune
+  (confirmed), locks (read on request: a network call), worktrees. A push stopped by someone else's lock gets
+  a plain-words error instead of the hook banner (skipping hooks would skip the LFS upload).
+- **Diverged**: "Open in new window" is shown disabled with "(comes with multiple windows)": phase 13b builds
+  windows. LFS objects after Pull are fetched by `git lfs pull` in the same progress banner; on checkout the
+  user's git runs LFS's own filter (no separate progress). Locks are read only on request and after a lock
+  change, never on a timer. The bare-repository mode turns off Pull, Stash, Pop and the working-tree pane, and
+  leaves other actions to git's own refusal in the error banner. Worktree status is read for at most 8 other
+  worktrees per refresh.
+- Tests: 163 (11 new): worktree porcelain fixture (detached, locked with and without reason, prunable, a path
+  with a space, a bare entry); worktree add (existing and new branch), list, branch held elsewhere refused and
+  recognised, per-worktree status, lock / unlock, dirty remove refused then forced (branch kept), prune; submodule
+  status fixture, subproject lines and summary parsing, and in temp repos add / out of date / summary / update /
+  a fresh clone not initialised then updated; status `sub` dirt; LFS attribute, pointer, patch and JSON fixtures
+  (locks from a recorded fixture: no LFS server is used), and in a temp repo `lfs install --local`, track /
+  untrack writing and staging `.gitattributes`, a committed pointer smudged back to the exact bytes, storage
+  measured, prune; a bare repository opened. git-lfs 3.8.0 is installed on this machine, so the LFS temp-repo
+  test ran; where it is missing it prints `SKIPPED: git-lfs is not installed` and passes.
+- **Not verified in the running app** (2026-12-14): the Windows session is still disconnected (`query user`:
+  Disc) and the first screenshot was black (`p12/s12_00.png`), so phases 7-11 stay owed and phase 12's are added
+  to "Owed visual checks". The release build was launched with scratch `RUSTYGIT_CONFIG_DIR` /
+  `RUSTYGIT_CACHE_DIR` on a repo with worktrees, LFS and a submodule, on the submodule and on a bare clone, and
+  stayed up; the real settings folder was not touched.
+
+Handover for phase 12b (folder views with josh): per-repo state is on `RepoState` (`worktrees`, `submodules`,
+`lfs`); `Workspace::switch_to_worktree` is the way to show another folder of the same repository in the window,
+and a filtered view can reuse it. `Repo::bare` marks a repository with no work tree. The repository settings
+page (`worktrees::RepoPage`, `render_repo_page`) is where clearing `refs/josh/` belongs.
 
 Phase 11, what landed and what diverged:
 - `src/git/search.rs`: commit search over the graph's own walk and order (`git log <walk> --topo-order

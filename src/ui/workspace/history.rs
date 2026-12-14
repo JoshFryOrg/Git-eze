@@ -845,6 +845,7 @@ impl Workspace {
             format!("{} {}", s::REDO_TIP, r.what)
         });
         let can_pop = state.is_some_and(|s| !s.stashes.is_empty());
+        let bare = self.repo.as_ref().is_some_and(|s| s.repo.bare);
         let weak = cx.entity().downgrade();
         div()
             .flex()
@@ -878,7 +879,7 @@ impl Workspace {
                                 }),
                             ),
                     )
-                    .disabled(busy)
+                    .disabled(busy || bare)
                     .dropdown_menu(move |menu: PopupMenu, _, _| {
                         let (a, b, c, d) = (weak.clone(), weak.clone(), weak.clone(), weak.clone());
                         menu.item(PopupMenuItem::new(s::STASH_ALL).on_click(move |_, w, cx| {
@@ -905,7 +906,7 @@ impl Workspace {
             .child(
                 Button::new("pop")
                     .label(s::POP)
-                    .disabled(busy || !can_pop)
+                    .disabled(busy || !can_pop || bare)
                     .on_click(
                         cx.listener(|this, _, w, cx| this.stash_pop("stash@{0}".into(), w, cx)),
                     ),

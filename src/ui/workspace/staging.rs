@@ -720,6 +720,7 @@ impl Workspace {
             ),
         };
         let explore_items = self.file_explore_items(rev, &path, gone, cx);
+        let lfs_items = self.lfs_file_items(&path, cx);
         move |menu, _, _| {
             let mut menu = menu;
             let item = |label: &'static str, f: Then| {
@@ -799,7 +800,7 @@ impl Workspace {
                         ));
                     }
                 }
-                menu = menu.separator();
+                menu = lfs_items(menu.separator());
             }
             menu = explore_items(menu).separator();
             let full = root.join(&path);

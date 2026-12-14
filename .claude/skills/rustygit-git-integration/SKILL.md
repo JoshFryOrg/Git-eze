@@ -46,6 +46,10 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | GitHub through `gh` | `github::Gh` (reads Background, actions User, `GH_PROMPT_DISABLED`), `github::args` (argv, `-R` always, bodies via `--body-file`), `github::model` (pure `--json` parsers, `CheckState`, `rollup`), `github::availability` / `problem`; git side in `git::pulls` (`messages_between`, `publish_branch`, `range_files`, `fetch_pr_head`, `PatchSource::Range`); tests through `github::fake::FakeGh` |
 | Graph walk and filters | `git::log::Walk` (`revs`, `limits`), `log::page_args`; `Repo::graph_page(walk, ...)` flattens rows when `!walk.keeps_lines()` |
 | Search, history, blame, compare | `git::search` (`args`, `parse_ids`, `Repo::search` through `run_streaming` so it can be cancelled), `git::file_history`, `git::blame` (porcelain parser, ignore-revs), `git::compare` (`Repo::compare`, `resolve_commit`, `commit_message`, `checkout_file`), `PatchSource::Between` |
+| Worktrees | `git::worktree` (`parse` of `list --porcelain -z`, `held_elsewhere`, `same_path`, `Repo::{worktrees, worktree_changes, add_worktree, remove_worktree, lock_worktree, unlock_worktree, prune_worktrees}`, `is_held_error`, `is_dirty_error`) |
+| Submodules | `git::submodule` (`parse_status`, `subproject_change`, `parse_summary`, `Repo::{submodules, update_submodules, submodule_summary}`); dirt from `status::Status::dirty_submodules` |
+| Git LFS | `git::lfs` (attributes, pointers, `pointer_change`, JSON parsers, `Repo::lfs_*`), all through `Runner` |
+| Bare repositories | `Repo::bare` (from `rev-parse --is-bare-repository`), empty `status` |
 | Test repos | `git::repo::testutil::{init, user_repo, git}` |
 
 ## Traps
@@ -137,6 +141,20 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
   `--ignore-revs-file=.git-blame-ignore-revs` when that file exists and the setting is empty.
 - **Search cost is the topo-order walk** (~0.65 s on 100k commits without a commit-graph file, more for `-S` /
   `-G`); searches run through `run_streaming` and a newer one cancels the older process.
+
+- **Worktree paths differ in form**: git prints forward slashes, the OS may not, and Windows ignores case:
+  compare with `worktree::same_path`, never `==`.
+- **A branch is checked out in one worktree only**: look it up in `RepoState::worktrees` before checkout and
+  offer to switch there; `worktree::is_held_error` covers a stale list.
+- **`git submodule status` puts a describe part after the path** only when checked out; cut it only then.
+- **Local-path submodules need `protocol.file.allow=always`** in tests (git 2.38.1+); tests pass it through
+  `GIT_CONFIG_COUNT` on the runner.
+- **LFS diffs are pointer text**: `git diff` shows the pointer for LFS files. The real bytes come from the work
+  tree, or `cat-file blob` piped into `git lfs smudge -- <path>` (`Repo::lfs_content`). A push refused by
+  someone else's lock comes from git-lfs's pre-push hook: never offer "Skip hooks" for it (that skips the LFS
+  upload too).
+- **LFS tests** run `git lfs install --local` in the temp repo with global config fenced off, and print
+  `SKIPPED` when git-lfs is missing. Locks use recorded JSON only: no LFS server.
 
 ## Adding a git operation (workflow)
 

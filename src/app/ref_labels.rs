@@ -40,6 +40,8 @@ pub struct Label {
     pub unpushed: bool,
     /// A tag the default remote does not have (only known after a fetch).
     pub local_only: bool,
+    /// The folder of another worktree that has this branch checked out (filled by the view).
+    pub elsewhere: Option<String>,
     /// The ref the label stands for (its menu acts on this one): the local branch when merged.
     pub r#ref: Ref,
 }
@@ -78,6 +80,7 @@ pub fn labels_for(
         }
         let show_counts = in_sync.is_none();
         out.push(Label {
+            elsewhere: None,
             kind: LabelKind::Branch,
             text: r.name.clone(),
             places,
@@ -100,6 +103,7 @@ pub fn labels_for(
             .map(|(a, b)| (a.to_string(), b.to_string()))
             .unwrap_or_else(|| (String::new(), r.name.clone()));
         out.push(Label {
+            elsewhere: None,
             kind: LabelKind::Branch,
             text: short,
             places: vec![Place::Remote(remote)],
@@ -125,6 +129,7 @@ pub fn labels_for(
             }
         }
         out.push(Label {
+            elsewhere: None,
             kind: LabelKind::Tag,
             text: r.name.clone(),
             places,
@@ -139,6 +144,7 @@ pub fn labels_for(
 
     for r in refs.iter().filter(|r| r.kind == RefKind::Stash) {
         out.push(Label {
+            elsewhere: None,
             kind: LabelKind::Stash,
             text: r.name.clone(),
             places: vec![Place::Local],
