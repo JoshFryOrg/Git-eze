@@ -9,6 +9,10 @@ Written by agents and can be wrong: the maintainer is the authority.
   HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`, `github.com/<login>.png`) or Gravatar
   (sent a SHA-256 of the normalised email, `d=404`), cached on disk in the OS cache dir, misses remembered 7 days.
   The commit-author lookup goes through `gh api`, not our own HTTP. Code: `src/avatar/`.
+- **Remote pictures** (maintainer's request, 2026-12-14): a GitHub remote (https, ssh or scp-style URL) is shown
+  with its owner's public picture, `https://github.com/<owner>.png?size=64`, through the same module, cache and
+  `no_avatars` switch (`avatar::resolve_owner`). One per remote, cached; other hosts, no network or a failed fetch
+  get a circle with the remote's initial.
 - **`no_avatars = true` in settings turns all of it off**; initials on a name-picked colour are shown instead.
 - **Anything else that needs the network goes through `git` or `gh`.** A new network call of the app's own is the
   maintainer's decision, asked first.

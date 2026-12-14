@@ -27,10 +27,11 @@ code or gives no reason is asked about, and an upheld challenge is fixed here in
 - **Commit at every coherent step, on the current branch** (branch only when asked or when on `main`).
   Conventional messages (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`, `ci:`) with a body saying what
   and why, ending with a `Co-Authored-By:` trailer naming the model.
-- **Push only your own branches**, never `main`, and make no branch that tracks it. No force push unless the
-  maintainer asks. Merging is the maintainer's.
-- **Pull requests target `main`** (there is no `develop` here) and fill every section of
-  `.github/PULL_REQUEST_TEMPLATE.md` honestly. Branches are `phase/<n>-<name>`, one per plan phase.
+- **Push only your own branches**, never `develop` or `main`, and make no branch that tracks either. No force push
+  unless the maintainer asks. Merging is the maintainer's.
+- **Pull requests target `develop`**; `main` only receives releases from `develop` (maintainer's decision,
+  2026-12-14). Fill every section of `.github/PULL_REQUEST_TEMPLATE.md` honestly. Branches are
+  `phase/<n>-<name>`, one per plan phase, stacked: their PRs go into `develop` in order, `phase/1` first.
 - Never commit `target/`, `PROJECT.md`, `.claude/settings.local.json`, secrets or user data.
 
 ## Naming other products

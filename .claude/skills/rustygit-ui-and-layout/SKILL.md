@@ -62,6 +62,26 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
 - **Diffs**: `gpui_kit::component::diff::{DiffState, Diff, DiffFile, DiffMode, DiffEvent}` fed patch text from
   `Repo::patch`; syntax colours from the `syntect` feature.
 
+## Text that must not overflow (recipe)
+
+A flex child only shrinks below its content when it has `min_w_0()`, and text only ends in "…" when the cell
+clips. `ui::labels::clip(id, text)` is the one helper: `min_w_0().overflow_hidden().text_ellipsis()
+.whitespace_nowrap()` plus a tooltip with the full text (`clip_with_tip` for a different tooltip). Give it a
+width: `.flex_1()` for the growing column, `.w(px(..))` for a fixed one, and `.flex_shrink(1.)` where a column
+should give way first (author and date do; the message keeps `min_w(px(120.))`). A row of fixed columns still
+needs `overflow_hidden()` on the row so the last column is cut at the pane edge rather than painting past it.
+
+## Ref labels
+
+`app::ref_labels::labels_for` (pure, tested) turns a commit's refs into ordered `Label`s, merging a local
+branch with its upstream on the same commit. `ui::labels::label_chip` draws one with `place_icons`
+(`IconName::Laptop`, `Tag`, `CloudOff` from the full catalog, so `main.rs` serves `gpui_kit::assets::AllAssets`;
+the default bundle lacks them) and `remote_face` (the owner's picture from `Workspace::remote_pics`, else a drawn
+initial). `Workspace::render_refs_cell` shows the first label and "+N"; entering sets `hovered_refs`, and a
+`deferred(...)` overlay covering the cell lists every label; only the overlay's hover-out collapses it (the cell
+is occluded by the overlay, so its own hover-out would flicker). Items: click selects, double-click
+`activate_ref`, right-click `branches::ref_menu` (the same menu as the left panel).
+
 ## Traps
 
 - **The diff component clears its line selection on any click anywhere**, including the press on our own hunk-bar

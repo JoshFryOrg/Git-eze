@@ -3,7 +3,8 @@
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`. Next: phase 7 (history operations). The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
-branch: one branch per phase, `phase/<n>-<name>`, PR into `main`.
+branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
+and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
 supersedes: nothing.
 
 ## Why (the maintainer's direction)
@@ -226,7 +227,20 @@ Phase 6, what landed and what diverged:
   stderr, with Dismiss) instead of only above the commit box.
 - Background fetch: `fetch_interval_minutes` in settings, default 0 (off); `Mode::Background`, skipped while a
   user command runs, then a refresh.
-- 62 tests (9 new: parsers, streaming, and branch/tag/remote ops in temp repos with a bare remote).
+- **Added mid-phase at the maintainer's request (2026-12-14)**: familiar ref labels (one per commit with "+N",
+  hover expands in place, click / double-click / right-click on each ref), sync icons (laptop for local, the
+  remote's picture or initial, tag icon, crossed cloud for a tag the remote lacks from `git ls-remote --tags`
+  after a fetch), remote pictures (GitHub owner's `github.com/<owner>.png` through the avatar cache), and a
+  no-overflow rule (`ui::labels::clip` everywhere, with tooltips). The app now serves gpui-kit's full icon
+  catalog (`AllAssets`), since the default bundle lacks laptop, cloud and tag icons; it makes the binary larger
+  (the catalog is about 2.8 MB of SVG).
+- 65 tests (12 new: parsers incl. track and ls-remote tags, ref-label ordering and in-sync merging, remote URL
+  and owner parsing, streaming, and branch/tag/remote ops in temp repos with a bare remote).
+- Ref labels verified by screenshot (`s6_20`-`s6_26`): collapsed with "+2", hover-expanded over the next rows and
+  collapsed on leaving, a pushed in-sync label (laptop + origin) against an unpushed `main ↑1`, a local-only tag
+  `v2.0` beside `v1` on origin, the rust-lang owner picture on an origin pointed at GitHub, and a long branch name
+  and long message ending in "…" at 1000 px wide. At 900 px the sha column is cut at the pane edge rather than
+  hidden; columns that hide themselves when narrow are phase 13 work.
 - Verified in the running app on a throwaway repo (screenshots in the session scratchpad `s6_*.png`):
   double-click checkout, branch menu, unmerged delete asking twice, Branch prompt then Push setting
   `-u origin`, ff-only pull on a diverged branch showing the plain-words error with ↑1 ↓1, Pull → Rebase,

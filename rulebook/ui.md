@@ -21,6 +21,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   toolbar, shortcut); one confirm for anything destructive, naming the thing; errors in plain words (git's own
   stderr in the error banner) with the next step offered; no settings needed for common work; progress with
   Cancel for anything slow (`Workspace::run_long`). Each phase's proof runs the action cold, without docs.
+- **Nothing overflows its column** (maintainer's request, 2026-12-14): graph columns, left panel rows, file
+  lists, detail pane, toolbar labels. Every text cell clips with an ellipsis (`ui::labels::clip`) and shows its
+  full value in a tooltip. Recipe in the `rustygit-ui-and-layout` skill.
+- **Ref labels** follow the familiar pattern: one label per commit (HEAD's branch, then local, remote, tags) with
+  "+N", expanded in place on hover; where a ref exists is shown by icons (laptop for local, the remote's picture or
+  initial, tag icon, a crossed cloud for a tag the remote lacks). Logic in `app::ref_labels`.
 - **Consistency**: the same job uses the same component, word and behaviour everywhere; a pattern used twice
   becomes one shared function.
 - **Keyboard**: every action reachable without a mouse; shortcuts bound in `ui::workspace::bind_keys`.

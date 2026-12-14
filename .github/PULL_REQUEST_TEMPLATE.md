@@ -30,7 +30,7 @@
 
 ## Checklist
 <!-- Go over all the following points, and put an `x` in all the boxes that apply. -->
-- [ ] The PR is submitted to the correct branch (`main`).
+- [ ] The PR is submitted to the correct branch (`develop`).
 - [ ] My code follows the code style of this project.
 - [ ] I've added relevant tests.
 - [ ] I've asked AI to review my changes.

@@ -30,6 +30,9 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | workspace | `ui::workspace::Workspace`, the window's root view holding the open repo, graph, diff, detail pane and log. | Not a Cargo workspace (this is one package). |
 | reference client | The desktop Git client the maintainer has used for years and asked the app to feel familiar to. Never named in this repo. | Not a source of code, look or branding. |
 | gate | The three checks: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. | Not a CI-only check: it is run locally first. |
+| ref label | One chip in the graph's refs column or the expanded list (`app::ref_labels::Label`): a branch or tag with where it exists (laptop = this computer, remote picture or initial = a remote). | Not a ref itself: a label can stand for a local branch and its in-sync upstream together. |
+| remote picture | The GitHub owner's picture shown for a remote (`avatar::resolve_owner`), else a circle with the remote's initial. | Not an author picture (avatar). |
+| local only (tag) | A tag the default remote does not have, known from `git ls-remote --tags` after a fetch; marked with a crossed cloud. | Not "unpushed branch", which is a branch with no upstream or commits ahead. |
 | upstream | The remote branch a local branch tracks (`Ref::upstream`, set by Push or Set upstream). | Not the remote itself. |
 | ahead / behind (UI: ↑n ↓n) | Commits on a branch not on its upstream, and the reverse (`Ref::ahead`, `Ref::behind`); "gone" when the upstream was deleted. | Not a count against the default branch. |
 | pull mode | How Pull integrates: `PullMode::{FfIfPossible, FfOnly, Rebase}` (UI: Fast-forward if possible, Fast-forward only, Rebase), remembered in settings. | Not merge or rebase from the sidebar (phase 7). |
