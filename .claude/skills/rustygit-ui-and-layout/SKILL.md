@@ -1,0 +1,74 @@
+---
+name: rustygit-ui-and-layout
+description: >-
+  Use in RustyGit before building or changing a view, panel, list, menu, dialog, key binding, theme colour or
+  user-visible word under src/ui/ or src/app/; when the diff's line selection disappears, a list stutters or a
+  window freezes; or when asked where something should sit on screen. For the git calls behind a view use
+  rustygit-git-integration.
+---
+
+last-verified: 2026-12-14
+
+# RustyGit: UI and layout
+
+Written by agents and can be wrong: the maintainer is the authority. A living file: the change that makes it wrong
+updates it in the same commit. The rules are in `rulebook/ui.md`; this skill carries the GPUI patterns the code
+uses, the workspace's shape and the traps. GPUI is pre-1.0: when an API here does not compile, check
+https://github.com/longbridge/gpui-component and update this file.
+
+## Workspace structure
+
+`ui::workspace::Workspace` is the window's root view. It owns the open repo (`RepoState` from `src/app/repo_view.rs`),
+the command log, the diff entity, the commit box and transient UI state. Rendering is split by region:
+`render_toolbar`, `render_welcome`, `render_repo`, `render_sidebar`, `render_graph` / `render_graph_row`,
+`render_diff`, `render_detail`, `render_log`. Staging lives in the child module `ui::workspace::staging`
+(`render_working_tree`, `render_hunk_bar`, `render_commit_box`, `run_write`, `confirm`, `refresh_soon`,
+`on_diff_event`), sharing the struct. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
+the graph in the centre.
+
+Layout follows the maintainer's familiarity direction (plan, "Familiarity"): left panel sections, centre graph with
+the work-in-progress row at index 0, right panel, toolbar on top, right-click menus, diffs in the centre.
+
+## Patterns in use
+
+- **Long lists: `uniform_list`** with a `UniformListScrollHandle` (`Workspace::graph_scroll`), `.track_scroll(...)`,
+  and `.vertical_scrollbar(&handle)` from `gpui_kit::component::scroll::ScrollableElement`. The row closure
+  (`cx.processor`) only builds the visible range: it also triggers `load_more` near the end and
+  `request_avatars` for the visible rows, so paging and pictures follow the scroll.
+- **Background work**: `cx.spawn_in(window, async move |this, cx| { cx.background_spawn(...).await; this.update_in(...) })`.
+  Writes use `Workspace::run_write(window, cx, f, on_ok)`: sets `busy`, runs `f(&Repo)` off the thread, records
+  `op_error`, calls `refresh_soon` (which queues behind a running refresh) and reopens a working-tree diff.
+- **Confirmations**: `Workspace::confirm` opens `window.open_alert_dialog` with a danger OK button; every destructive
+  action uses it.
+- **Context menus**: `.context_menu(...)` from `gpui_kit::component::menu::ContextMenuExt` with `PopupMenuItem`s, on
+  commit rows and file rows.
+- **Actions and keys**: `actions!(...)` in `workspace.rs`, bound in `bind_keys` with a `MOD!()` macro (cmd on macOS,
+  ctrl elsewhere); graph keys use the `"Graph"` key context.
+- **Middle-click autoscroll**: `ui::autoscroll::AutoScroll`, started and stopped in `render_graph`'s middle-button
+  handler; Escape stops it.
+- **Theme**: `cx.theme()` colours only (`muted_foreground`, `border`, `danger`, `warning`, `success`, `chart_1..5`
+  for lanes in `ui::graph_view::lane_color`). `main.rs` maps `ThemeChoice` to `ThemeMode` through `Theme::change`.
+- **Words**: `use super::strings as s;` and `s::NAME`; never a literal in a view.
+- **Diffs**: `gpui_kit::component::diff::{DiffState, Diff, DiffFile, DiffMode, DiffEvent}` fed patch text from
+  `Repo::patch`; syntax colours from the `syntect` feature.
+
+## Traps
+
+- **The diff component clears its line selection on any click anywhere**, including the press on our own hunk-bar
+  button (its text-selection `Cleared` event). The workspace keeps its own copy, `line_selection`, from
+  `DiffEvent::{SelectionStarted, SelectionEnded, SelectionChanged}` in `on_diff_event`, and ignores a clear while
+  `over_hunk_bar` is set. Read `line_selection`, never the diff's own selection, when building a patch.
+- **Ctrl+Enter inside the message inputs** is consumed by the input and arrives as
+  `InputEvent::PressEnter { secondary: true }`; the window binding covers the rest. Handle both.
+- **Rows move after a write**: `run_write` clears `hovered_row`, found again on the next pointer move.
+- **Never call git in a render or event handler directly**: it freezes the window on a large repo.
+
+## What the gate cannot see
+
+How it looks. Run the app on a throwaway repo and screenshot both themes where colour is touched; say what was not
+checked (real keyboard chords, light theme by eye).
+
+## Deliberately not done
+
+- Hunk and line buttons sit in a bar above the diff, not in its gutter (the component offers no gutter hook).
+- English only; the catalog exists so translation can come later.

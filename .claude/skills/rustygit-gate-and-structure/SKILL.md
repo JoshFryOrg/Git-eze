@@ -1,0 +1,67 @@
+---
+name: rustygit-gate-and-structure
+description: >-
+  Use in RustyGit before running or fixing the gate (cargo fmt, clippy, cargo test), when CI fails on Windows,
+  macOS or Linux, when adding a module, a crate or a file under src/, when asked "where does this go", or when
+  setting up the toolchain on a new machine. For git-layer design use rustygit-git-integration; for views use
+  rustygit-ui-and-layout.
+---
+
+last-verified: 2026-12-14
+
+# RustyGit: the gate and the structure
+
+Written by agents and can be wrong: the maintainer is the authority. A living file: the change that makes it wrong
+updates it in the same commit. The rules are in `rulebook/project-and-stack.md` and `rulebook/dependencies.md`; this
+skill carries the reasoning and the workflow.
+
+## The gate, and how to run it
+
+```sh
+export PATH="$HOME/.cargo/bin:$PATH"   # Git Bash on the maintainer's machine
+cargo fmt --check
+cargo clippy --all-targets -- -D warnings
+cargo test
+```
+
+- `--all-targets` matters: without it clippy skips the `#[cfg(test)]` modules, where most of the code is fixtures.
+- `cargo fmt` (no `--check`) rewrites the whole crate. Run it only as the sole writer; otherwise `rustfmt <file>`.
+- `[profile.dev.package."*"] opt-level = 2` in `Cargo.toml` keeps GPUI usable in debug builds; the first build is
+  slow (minutes), later ones are incremental.
+- CI (`.github/workflows/ci.yml`) runs the same three on `ubuntu-latest`, `windows-latest`, `macos-latest`, on every
+  push to a non-main branch and every PR. Linux needs the GPUI packages the workflow installs (xkbcommon, wayland,
+  vulkan, xcb, fontconfig, freetype); a Linux-only failure is usually a missing package there.
+
+## What the gate cannot see
+
+- **How the UI looks or behaves.** A UI change is run (`cargo run --release -- <throwaway repo>`) and looked at by
+  screenshot. Input is sent by posted window messages, never the user's real mouse; Ctrl chords cannot be posted,
+  so a Ctrl shortcut is reported as not run by keyboard.
+- **Behaviour against a real remote.** Push is covered by a temp-repo test with a bare remote.
+- **A `gpui-kit` bump.** It compiles and tests pass, and the window may still render wrongly: run it.
+
+## Structure
+
+One package at the root; modules under `src/` (map in `AGENTS.md`). Where a new thing goes:
+
+- A new git read: a typed method on `git::repo::Repo`; a new write: `git::ops`; a new output format: its own parser
+  module in `src/git/` with fixture tests. Never parse in a view.
+- Pure logic (layout, formatting, tree building) lives outside `src/ui/` (`src/graph/`, `src/app/`) so it is unit
+  tested without a window.
+- A view: `src/ui/`; a part of the workspace that grows large becomes a child module under `src/ui/workspace/`
+  sharing the `Workspace` struct (as `staging.rs` does).
+- A user-visible word: `src/ui/strings.rs`.
+- No Cargo workspace split until there is a measured reason (build time, a second binary).
+
+## Tests
+
+- Unit tests sit in `#[cfg(test)] mod tests` beside the code. Git tests build temp repos with
+  `git::repo::testutil::{init, user_repo, git}`; `user_repo` fences off system and global git config and fixes the
+  identity, so the maintainer's signing or hooks never leak in.
+- The maintainer's home folder is itself a git repo, so a temp dir is "inside a repo"; a test that needs "not a
+  repo" sets `GIT_CEILING_DIRECTORIES` through `Runner::env`.
+
+## Deliberately not done
+
+- No Bun, Node or npm, and no `.claude/hooks/` yet (open question `decisions/standard-adoption.md` D1).
+- No coverage threshold in the gate: not asked for yet.
