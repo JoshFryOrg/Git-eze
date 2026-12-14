@@ -13,8 +13,17 @@ Written by agents and can be wrong: the maintainer is the authority.
   with its owner's public picture, `https://github.com/<owner>.png?size=64`, through the same module, cache and
   `no_avatars` switch (`avatar::resolve_owner`). One per remote, cached; other hosts, no network or a failed fetch
   get a circle with the remote's initial.
+- **GitHub work runs only through `gh`** (phase 10): every call through `Runner` (logged), `-R owner/repo`,
+  `--json` output, `GH_PROMPT_DISABLED=1` so gh never prompts; reads `Mode::Background`, actions `Mode::User`.
+  Sign-in state comes from `gh auth status --json hosts` (the login only; never `--show-token`). When gh is
+  missing or signed out the panel says so with the next step (`gh auth login` in a terminal); the app never
+  signs in itself. Links (a pull request, a check's logs) open in the OS browser (`cx.open_url`): the app makes
+  no request of its own. Reads back off when GitHub's rate limit is reached and run on a timer only while the
+  window is focused. Code: `src/github/`, `ui::workspace::github`.
 - **`no_avatars = true` in settings turns all of it off**; initials on a name-picked colour are shown instead.
 - **Anything else that needs the network goes through `git` or `gh`.** A new network call of the app's own is the
   maintainer's decision, asked first.
-- **Tests make no network calls**: avatar tests cover the pure URL and hash functions only.
+- **Tests make no network calls**: avatar tests cover the pure URL and hash functions only; GitHub tests parse
+  recorded fixtures, check argument vectors and run flows through a fake `gh` script (`github::fake::FakeGh`).
+  Nothing is created, commented, merged or closed on GitHub by a test or an agent's check.
 - Never log a credential, a token or the user's file contents.

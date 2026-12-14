@@ -228,12 +228,12 @@ pub fn has_conflict_markers(text: &str) -> bool {
 }
 
 /// A commit message in the OS temp dir, removed when dropped.
-pub(super) struct MessageFile {
-    pub(super) path: PathBuf,
+pub(crate) struct MessageFile {
+    pub(crate) path: PathBuf,
 }
 
 impl MessageFile {
-    pub(super) fn new(message: &str) -> std::io::Result<Self> {
+    pub(crate) fn new(message: &str) -> std::io::Result<Self> {
         static N: AtomicU64 = AtomicU64::new(0);
         let name = format!(
             "rustygit-message-{}-{}.txt",

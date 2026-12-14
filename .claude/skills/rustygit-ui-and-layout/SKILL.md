@@ -37,7 +37,12 @@ Ctrl+Enter, Escape) and a message box for a reword or a squash group; the commit
 (`render_conflict`) with ours and theirs `EditorState` panes, the editable result with conflict rows coloured
 by a `LineDecorationProvider`, the hunk bar and the save footer; other kinds get a card (`render_special`).
 Resolving goes through `resolve_path`, which records the path on `RepoState::resolved` and opens the next
-conflicted file. Ctrl/Shift+click marks graph rows (`Workspace::marked`, `mark`) for cherry-pick and
+conflicted file. GitHub lives in `ui::workspace::github`: the PULL REQUESTS and ISSUES sections (`render_github_sections`,
+filter `Workspace::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`), the pull request view
+(`PrView` on `Workspace`, per window, `render_pr`, shown after the diff in `render_repo`'s order), the toolbar
+Checks button (`render_checks_button`), dialogs for merge, comments, reviews and "Start a pull request…"
+(`text_dialog`, `pr_dialog`), and `gh_action` for every `gh` write; reads run from `refresh_github` and the
+focused-window timer `start_github_timer`. Ctrl/Shift+click marks graph rows (`Workspace::marked`, `mark`) for cherry-pick and
 squash of several. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 

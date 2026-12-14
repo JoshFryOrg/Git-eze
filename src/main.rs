@@ -5,6 +5,7 @@
 mod app;
 mod avatar;
 mod git;
+mod github;
 mod graph;
 mod ui;
 

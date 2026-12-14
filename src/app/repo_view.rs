@@ -71,6 +71,8 @@ pub struct RepoState {
     pub resolved: Vec<String>,
     /// The merge tool set in git config (`merge.tool`), if any.
     pub merge_tool: Option<String>,
+    /// Pull requests, issues and checks read through `gh`.
+    pub github: crate::app::github_state::GithubState,
 }
 
 /// An undo that can be redone: carrying out `action` puts HEAD back where it was, as long as HEAD
@@ -114,6 +116,7 @@ impl RepoState {
             compare: None,
             resolved: Vec::new(),
             merge_tool: None,
+            github: Default::default(),
         }
     }
 

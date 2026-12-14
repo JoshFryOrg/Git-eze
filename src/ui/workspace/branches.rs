@@ -455,7 +455,10 @@ impl Workspace {
             window,
             cx,
             |r, p| r.fetch_all(Mode::User, p),
-            |this, _, cx| this.refresh_remote_tags(cx),
+            |this, _, cx| {
+                this.refresh_remote_tags(cx);
+                this.refresh_github(true, cx);
+            },
         );
     }
 
@@ -860,7 +863,9 @@ impl Workspace {
         for (i, r) in tags.into_iter().enumerate() {
             panel = panel.child(self.tag_row(i, r, cx));
         }
-        panel.children(self.render_stash_and_hooks(cx))
+        panel
+            .children(self.render_stash_and_hooks(cx))
+            .children(self.render_github_sections(cx))
     }
 
     fn row_base(&self, id: (&'static str, usize), cx: &mut Context<Self>) -> Stateful<Div> {
@@ -1095,6 +1100,8 @@ pub(super) fn ref_menu(
                     .disabled(r.is_head),
                 )
                 .separator()
+                .item(super::github::start_pr_item(&weak, &n, github.is_some()))
+                .separator()
                 .item(copy(s::COPY_BRANCH_NAME, n.clone()))
                 .item(match &github {
                     Some(g) => copy(
@@ -1130,6 +1137,7 @@ pub(super) fn ref_menu(
                     Workspace::create_branch_at,
                 ))
                 .separator()
+                .item(super::github::start_pr_item(&weak, &n, github.is_some()))
                 .item(item(
                     s::DELETE_REMOTE_BRANCH_MENU,
                     n.clone(),

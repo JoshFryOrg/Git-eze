@@ -2,7 +2,7 @@
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`; phase 9 on `phase/9-conflicts`. Next: phase 10 (GitHub via `gh`). The phase list was widened on 2026-12-14 to cover the features of
+`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`. Next: phase 11 (history power). The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -155,6 +155,23 @@ cover changing the clicked commit itself.
 
 **Answer:**
 
+### D8. Should "To review" also list pull requests where one of your teams is asked to review?
+
+status: open
+
+**Evidence:** `gh pr list --json reviewRequests` names a requested team but not its members, so the app can
+match only requests to the signed-in user (`PullRequest::wants_review_from`, test
+`filters_by_the_signed_in_account`). Matching teams needs one more `gh api` read of the user's teams.
+
+- **A. Only you (recommended, as built).** Example: a pull request asking "@me" appears; one asking
+  "@org/core" (a team you are in) shows only under All. Drawback: team review requests are easy to miss.
+- **B. You and your teams.** Example: both appear under To review. Drawback: one more GitHub read per refresh,
+  closer to the rate limit on busy accounts.
+
+**Recommendation:** A, because it costs nothing extra and All still shows every request.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
@@ -168,7 +185,8 @@ cover changing the clicked commit itself.
 | 7. History operations, 7b. Hooks made visible | built; running-app check owed (see below) | branch `phase/7-history` |
 | 8. Interactive rebase (+ phase 7's deferrals) | built; running-app check owed (see "Owed visual checks") | branch `phase/8-rebase` |
 | 9. Conflicts | built; running-app check owed (see "Owed visual checks") | branch `phase/9-conflicts` |
-| 10-14 | not started | |
+| 10. GitHub via `gh` | built; running-app check owed (see "Owed visual checks") | branch `phase/10-github` |
+| 11-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -401,6 +419,71 @@ Phase 8, what landed and what diverged:
     `git diff` / `git ls-files -u`; Save with markers left (the question); a CRLF file and a file with a diff3
     base; the cards for deleted-by-us / -them, binary, rename/rename and a submodule; "Put back in conflict…";
     Continue after the last file; "Open in merge tool" with a GUI tool configured.
+  - phase 10 (2026-12-14: still Disc, first screenshot black, `p10/s10_00.png` in the session scratchpad), on a
+    throwaway repo whose origin is a public GitHub repo, read-only: the PULL REQUESTS section with Mine / To
+    review / All, check and review glyphs, Draft, rows clipping at the panel edge; ISSUES opening the browser;
+    `#n` badges on branch labels in the graph and their click; the pull request view at a narrow and a wide
+    window in both themes (header clips, action buttons wrap, description, reviewers with pictures, checks
+    opening their links, commits, files, "Get the commits" then a file's diff); the toolbar Checks button and
+    its menu; the banners for gh missing (point `gh_path` in the scratch settings at a missing file), not
+    signed in (a scratch `GH_CONFIG_DIR`), and a remote that is not GitHub; the "Start a pull request…" dialog
+    (prefill, base, draft, issues) opened and cancelled. Actions that change GitHub (create, merge, ready /
+    draft, comment, approve, request changes, re-run) are checked only against the fake gh in tests, never a
+    real repository.
+
+Phase 10, what landed and what diverged:
+- `src/github/`: `args.rs` builds every `gh` argument vector (always `-R owner/repo`, so gh never asks which
+  remote to use; user text as one argument, bodies through `--body-file`); `model.rs` holds the pure `--json`
+  parsers (`parse_pr_list`, `parse_pr_view`, `parse_checks`, `parse_runs`, `parse_issues`, `parse_auth_login`,
+  `parse_default_branch`) with fixtures recorded from gh 2.103 in `src/github/fixtures/`, and `CheckState` with
+  `rollup` (fail beats pending beats pass); `text.rs` has the light Markdown for descriptions, the prefilled title
+  and body, `Closes #n` linking and name lists; `mod.rs` has `Gh` (reads `Mode::Background`, actions
+  `Mode::User`, `GH_PROMPT_DISABLED=1` and no update notice on every gh call), `availability` (not GitHub /
+  gh missing / not signed in / ready, from `gh auth status --json hosts`, login only) and `problem` (rate limit,
+  signed out, missing, other). `Runner`'s `Mode::Background` now also sets `GH_PROMPT_DISABLED=1`.
+- `src/git/pulls.rs`: the commits a new pull request would hold (`messages_between`), `publish_branch` (`push -u`,
+  streamed) for a branch with no upstream or unpushed commits, `has_commit`, `range_files` and
+  `PatchSource::Range` (`base...head`) for a pull request's files, `fetch_pr_head` (`git fetch <remote>
+  refs/pull/<n>/head`, only FETCH_HEAD; works for forks).
+- `src/app/github_state.rs` (`RepoState::github`): lists, default branch, the checked-out commit's runs, when last
+  read, rate-limit back-off (doubling from 90 s to 30 min, reset by a good read), `PrFilter`, `pr_for_branch`
+  (forks never match a local branch).
+- UI in `src/ui/workspace/github.rs`: PULL REQUESTS (Mine / To review / All, a ↻ button, "updated N min ago",
+  the error or rate-limit line) and ISSUES (click opens the browser; menu copies the link or "Closes #n") at the
+  bottom of the left panel, with a plain-words box and "Check again" / "Copy `gh auth login`" when gh is missing,
+  signed out or the remote is not GitHub; `#n` + checks glyph badges in the graph's refs column; the pull request
+  view in the centre (`PrView`, per window): title, author picture (the remote-picture path: github.com/<login>.png),
+  base and head, review decision, actions (Check out, Open in browser, Merge… with method and delete-branch,
+  Ready for review / Convert to draft, Comment…, Approve…, Request changes…), description, reviewers, labels,
+  checks (click opens the link), commits, files (a diff per file once the commits are here, else "Get the
+  commits"); "Start a pull request…" on local and remote branch menus (title / body from the commits, base =
+  the repo's default branch, reviewers, labels, issues to close, draft; pushes the branch first when needed);
+  the toolbar's Checks button for the checked-out commit (opens the first failing run; menu: view each run's
+  logs, re-run failed jobs).
+- Reads: once when a repo opens, after Fetch, from the ↻ button, and every 90 s from a 15 s timer that only acts
+  while the window is the active one. A refresh from the file watcher never reads GitHub.
+- **Diverged**: "To review" matches only requests to the signed-in user, not to their teams (gh's `--json` does
+  not say who is in a team; see D8). "Open in browser" and check links use the OS browser (`cx.open_url`), not
+  `gh ... --web`; no request is made by the app. The merge dialog marks the default method "merge commit" and does
+  not remember the last choice. Clickable commit ids and URLs in commit messages and "copy a link to a file"
+  (plan phase 10 list) are not built: moved to phase 11 with the commit detail work. The PR's commits are listed
+  but not clickable.
+- Tests: 136 (25 new): every parser on its fixture (empty output, drafts, no checks, failing and pending checks,
+  a fork, team requests, signed-in / none / broken auth), every argv builder, availability through a fake `gh`
+  (a `.cmd` / `sh` script on a temp path given to `Runner::program`, answering from fixture files and recording
+  its arguments and `GH_PROMPT_DISABLED`), reads and actions through the fake (body files removed after),
+  failure sorting (rate limit, signed out, other, missing), back-off and filters, Markdown-lite, prefill and issue
+  linking, and in temp repos the commits between, range files and patch, and publishing to a bare remote. No test
+  reaches GitHub.
+- **Not verified in the running app**: the session is disconnected (first screenshot black). The exact read
+  commands were run once by hand against a public repository (read-only) and parse. The debug build was launched
+  with scratch `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
+
+Handover for phase 11 (history power): `PatchSource::Range` diffs any `base...head` and `Repo::range_files`
+lists its files, which "compare any two revisions" can reuse. Clickable commit ids and URLs in messages, and
+"copy a link to a file", were moved here from phase 10; the GitHub URL helpers are `history::github_commit_url`
+/ `github_branch_url`, and `cx.open_url` opens a link. GitHub data lives on `RepoState::github`; a commit's pull
+request can be found from `GithubState::prs` (`head_ref_oid`).
 
 Phase 9, what landed and what diverged:
 - `src/git/conflict.rs`: `parse_unmerged` (`git ls-files -u -z`, stages 1/2/3 per path), `classify` into
@@ -447,7 +530,7 @@ Phase 9, what landed and what diverged:
   stay owed and phase 9's are added below. The release build was launched once with scratch
   `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
 
-Handover for phase 10 (GitHub via `gh`): conflicts need nothing from phase 10. New per-repo state goes on
+Handover for phase 10 (GitHub via `gh`, kept for reference): conflicts need nothing from phase 10. New per-repo state goes on
 `RepoState` (as `resolved` and `merge_tool` did). `history::read_state` is where cheap per-refresh reads live; a
 `gh` read belongs in its own background task so a slow `gh` never delays the status refresh. The centre pane
 switches between the rebase editor, the conflict editor, a diff and the graph in `render_repo`; a pull-request

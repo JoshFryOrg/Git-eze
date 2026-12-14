@@ -15,6 +15,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 
 mod branches;
 mod conflicts;
+mod github;
 mod history;
 mod staging;
 
@@ -164,6 +165,12 @@ pub struct Workspace {
     marked: Vec<String>,
     /// The conflict editor, shown in place of the graph while open.
     conflict: Option<conflicts::ConflictEditor>,
+    /// Which pull requests the left panel lists (per window).
+    pr_filter: crate::app::github_state::PrFilter,
+    /// The pull request shown in place of the graph, per window.
+    pr_view: Option<github::PrView>,
+    /// The timer that reads GitHub again while the window is focused.
+    _gh_task: Option<Task<()>>,
 }
 
 impl Workspace {
@@ -216,7 +223,11 @@ impl Workspace {
             rebase: None,
             marked: Vec::new(),
             conflict: None,
+            pr_filter: Default::default(),
+            pr_view: None,
+            _gh_task: None,
         };
+        this.start_github_timer(window, cx);
         if let Some(path) = initial {
             this.open(path, cx);
         }
@@ -229,6 +240,7 @@ impl Workspace {
                 self.settings.touch_recent(&repo.root);
                 self.settings.save();
                 self.open_error = None;
+                self.pr_view = None;
                 self.watch(&repo.root, cx);
                 self.repo = Some(RepoState::new(repo));
                 self.refresh(cx);
@@ -318,6 +330,15 @@ impl Workspace {
                     }
                 }
                 this.request_owner_pictures(cx);
+                // The first read of GitHub for this repo; later ones come from the focused
+                // window's timer, a fetch or the section's refresh button.
+                if this
+                    .repo
+                    .as_ref()
+                    .is_some_and(|s| s.github.availability.is_none())
+                {
+                    this.refresh_github(false, cx);
+                }
                 if std::mem::take(&mut this.refresh_pending) {
                     this.refresh(cx);
                 }
@@ -818,6 +839,7 @@ impl Workspace {
             .when(self.repo.is_some(), |d| {
                 d.child(self.render_history_buttons(cx))
                     .child(self.render_remote_buttons(cx))
+                    .children(self.render_checks_button(cx))
             })
             .child(div().flex_1())
             .child(
@@ -936,6 +958,8 @@ impl Workspace {
                         self.render_conflict(cx)
                     } else if self.diff_open.is_some() {
                         self.render_diff(cx).into_any_element()
+                    } else if self.pr_view.is_some() {
+                        self.render_pr(cx)
                     } else {
                         self.render_graph(window, cx).into_any_element()
                     })
@@ -1189,6 +1213,9 @@ impl Workspace {
             .gap_1()
             .pl_1()
             .overflow_hidden();
+        let badge = self.pr_badge(ix, labels, cx);
+        // A pull request badge takes room from the first label, which clips.
+        let room = if badge.is_some() { 96. } else { 36. };
         if let Some(first) = labels.first() {
             cell = cell
                 .child(label_chip(
@@ -1196,7 +1223,7 @@ impl Workspace {
                     first,
                     &theme,
                     &pics,
-                    px(REFS_WIDTH - 36.),
+                    px(REFS_WIDTH - room),
                 ))
                 .when(labels.len() > 1, |d| {
                     d.child(
@@ -1215,6 +1242,7 @@ impl Workspace {
                     }
                 }));
         }
+        let cell = cell.children(badge);
         if !expanded {
             return cell.into_any_element();
         }
@@ -1280,7 +1308,7 @@ impl Workspace {
         let split = self.diff.read(cx).mode() == DiffMode::Split;
         let empty = self.diff.read(cx).files().is_empty();
         let label = match &source {
-            PatchSource::Commit { file, .. } => file.path.clone(),
+            PatchSource::Commit { file, .. } | PatchSource::Range { file, .. } => file.path.clone(),
             PatchSource::Compare { file, .. } => format!("{} ({})", file.path, s::VS_WORKTREE),
             PatchSource::Staged { path } => format!("{path} ({})", s::STAGED),
             PatchSource::Unstaged { path } | PatchSource::Untracked { path } => {
@@ -1365,9 +1393,9 @@ impl Workspace {
                    cx: &mut Context<Self>| {
             let active = open.as_ref() == Some(&source);
             let path = match &source {
-                PatchSource::Commit { file, .. } | PatchSource::Compare { file, .. } => {
-                    file.path.clone()
-                }
+                PatchSource::Commit { file, .. }
+                | PatchSource::Compare { file, .. }
+                | PatchSource::Range { file, .. } => file.path.clone(),
                 PatchSource::Unstaged { path }
                 | PatchSource::Staged { path }
                 | PatchSource::Untracked { path } => path.clone(),

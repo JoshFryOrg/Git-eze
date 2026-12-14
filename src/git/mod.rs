@@ -8,6 +8,7 @@ pub mod hooks;
 pub mod log;
 pub mod ops;
 pub mod patch;
+pub mod pulls;
 pub mod rebase;
 pub mod reflog;
 pub mod refs;

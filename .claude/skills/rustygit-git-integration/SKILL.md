@@ -43,6 +43,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Hooks list | `Repo::hooks` (`--git-path hooks`, follows `core.hooksPath`), `hooks::{hook_names, blocking_hooks}` |
 | Parsers, pure | `status.rs` (porcelain v2 -z), `log.rs` (`--format` with separators), `refs.rs` (incl. `parse_track`, `split_remote`), `diff.rs` (`diff-tree -z`), `patch.rs` (unified diff), `reflog.rs` and `stash.rs` (`--format` with separators), `history::parse_numstat` (`apply --numstat -z`) |
 | Lane layout, pure | `graph::Layout::row` producing `graph::Row` |
+| GitHub through `gh` | `github::Gh` (reads Background, actions User, `GH_PROMPT_DISABLED`), `github::args` (argv, `-R` always, bodies via `--body-file`), `github::model` (pure `--json` parsers, `CheckState`, `rollup`), `github::availability` / `problem`; git side in `git::pulls` (`messages_between`, `publish_branch`, `range_files`, `fetch_pr_head`, `PatchSource::Range`); tests through `github::fake::FakeGh` |
 | Test repos | `git::repo::testutil::{init, user_repo, git}` |
 
 ## Traps
@@ -115,6 +116,13 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
   are labelled `ours` / `theirs`, not the branch names.
 - **`git mergetool` waits for the tool**: only offered when `merge.tool` is set, run with `--no-prompt` in
   `Mode::User`; a terminal-only tool has no terminal here and fails or exits at once.
+
+- **`gh pr checks` exits 1 when a check failed (or there are none) and 8 while pending**, with the JSON on
+  stdout: `Gh::checks` accepts 0, 1 and 8 and reads empty output as no checks.
+- **gh prompts when it can** (which remote, sign-in): every gh call names the repo with `-R` and runs with
+  `GH_PROMPT_DISABLED=1`; stdin is null, so a missed case fails instead of hanging.
+- **A fake gh on Windows is a `.cmd`**: `>>file echo %VAR%` (prefix redirect), since `echo 1>>file` is read as
+  a redirect of stream 1.
 
 ## Adding a git operation (workflow)
 

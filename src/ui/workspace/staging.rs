@@ -166,7 +166,9 @@ impl Workspace {
                 if let Some(src) = this.diff_open.clone()
                     && !matches!(
                         src,
-                        PatchSource::Commit { .. } | PatchSource::Compare { .. }
+                        PatchSource::Commit { .. }
+                            | PatchSource::Compare { .. }
+                            | PatchSource::Range { .. }
                     )
                 {
                     this.open_diff(src, cx);
@@ -809,7 +811,11 @@ impl Workspace {
             PatchSource::Unstaged { .. } => &[HunkAction::Stage, HunkAction::Discard],
             PatchSource::Untracked { .. } => &[HunkAction::Stage],
             PatchSource::Staged { .. } => &[HunkAction::Unstage],
-            PatchSource::Commit { .. } | PatchSource::Compare { .. } => return None,
+            PatchSource::Commit { .. }
+            | PatchSource::Compare { .. }
+            | PatchSource::Range { .. } => {
+                return None;
+            }
         };
         let fp = self.diff_patch.as_ref()?;
         let label = |a: HunkAction, lines: bool| match (a, lines) {

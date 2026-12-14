@@ -6026,6 +6026,7 @@ dependencies = [
  "gpui-kit",
  "notify 8.2.2",
  "serde",
+ "serde_json",
  "sha2 0.10.9",
  "tempfile",
  "thiserror 2.0.21",

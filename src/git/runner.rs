@@ -280,9 +280,11 @@ impl Runner {
             .env("LANG", "C")
             .envs(self.env.iter().map(|(k, v)| (k, v)));
         if mode == Mode::Background {
-            // Never take index.lock behind the user's own git, and never block on a prompt.
+            // Never take index.lock behind the user's own git, and never block on a prompt (git's
+            // or gh's).
             cmd.env("GIT_OPTIONAL_LOCKS", "0")
-                .env("GIT_TERMINAL_PROMPT", "0");
+                .env("GIT_TERMINAL_PROMPT", "0")
+                .env("GH_PROMPT_DISABLED", "1");
         }
         #[cfg(windows)]
         {

@@ -1,0 +1,419 @@
+//! GitHub through the user's own `gh` only: no token is read or stored, every command goes through
+//! [`Runner`] (so it is logged), reads run in `Mode::Background` and actions in `Mode::User`, and
+//! gh is told never to prompt (`GH_PROMPT_DISABLED`). Output is `--json`, read by the pure parsers
+//! in [`model`]; argument vectors are built in [`args`].
+
+pub mod args;
+pub mod model;
+pub mod text;
+
+use std::path::{Path, PathBuf};
+
+use crate::git::ops::MessageFile;
+use crate::git::{CommandLog, GitError, Mode, Runner};
+
+pub use args::{MergeMethod, NewPr, ReviewKind};
+pub use model::{CheckState, Issue, PrDetail, PullRequest, Run};
+
+/// Whether GitHub features can work here, and if not, the next step for the user.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Availability {
+    /// `gh` could not be started (not installed, or the path in settings is wrong).
+    Missing,
+    /// `gh` runs but no github.com account is signed in (or its sign-in stopped working).
+    SignedOut,
+    /// origin is not a GitHub repository.
+    NotGitHub,
+    /// Ready, signed in as this login.
+    Ready { login: String },
+}
+
+/// Why a `gh` command failed, in the terms the UI acts on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Problem {
+    Missing,
+    SignedOut,
+    /// GitHub's API limit was reached: back off and show how old the data is.
+    RateLimited,
+    /// Anything else, with gh's own words.
+    Other(String),
+}
+
+/// Sorts a failed `gh` command into a [`Problem`]. gh's messages are English (the runner sets
+/// `LC_ALL=C`) and these phrases have been stable across gh 2.x.
+pub fn problem(e: &GitError) -> Problem {
+    match e {
+        GitError::Spawn { .. } => Problem::Missing,
+        GitError::Failed { stderr, .. } => {
+            let low = stderr.to_ascii_lowercase();
+            if low.contains("rate limit") {
+                Problem::RateLimited
+            } else if low.contains("gh auth login")
+                || low.contains("not logged in")
+                || low.contains("authentication required")
+                || low.contains("bad credentials")
+            {
+                Problem::SignedOut
+            } else {
+                Problem::Other(stderr.clone())
+            }
+        }
+        other => Problem::Other(other.to_string()),
+    }
+}
+
+/// The user's `gh`, pointed at one GitHub repository (`owner/name`) from one local repo folder.
+#[derive(Clone)]
+pub struct Gh {
+    pub runner: Runner,
+    pub repo: String,
+}
+
+impl Gh {
+    pub fn new(program: impl Into<PathBuf>, dir: &Path, log: CommandLog, repo: &str) -> Self {
+        Self {
+            runner: runner(program, dir, log),
+            repo: repo.to_string(),
+        }
+    }
+
+    fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
+        self.runner.run(args, Mode::Background)
+    }
+
+    fn act(&self, args: Vec<String>) -> Result<(), GitError> {
+        self.runner.run(args, Mode::User).map(|_| ())
+    }
+
+    pub fn prs(&self) -> Result<Vec<PullRequest>, GitError> {
+        model::parse_pr_list(&self.read(args::pr_list(&self.repo))?)
+    }
+
+    pub fn pr(&self, number: u64) -> Result<PrDetail, GitError> {
+        model::parse_pr_view(&self.read(args::pr_view(&self.repo, number))?)
+    }
+
+    /// The pull request's checks. gh exits 8 while checks are pending and 1 when one failed (or
+    /// when there are none), so those exits are read as JSON too; no output means no checks.
+    pub fn checks(&self, number: u64) -> Result<Vec<model::Check>, GitError> {
+        let out = self.runner.run_accepting(
+            args::pr_checks(&self.repo, number),
+            Mode::Background,
+            None,
+            &[0, 1, 8],
+        )?;
+        model::parse_checks(&out)
+    }
+
+    /// The newest run of each workflow for `head` on `branch`.
+    pub fn runs(&self, branch: &str, head: &str) -> Result<Vec<Run>, GitError> {
+        let runs = model::parse_runs(&self.read(args::run_list(&self.repo, branch))?)?;
+        Ok(model::runs_for_head(&runs, head))
+    }
+
+    pub fn issues(&self) -> Result<Vec<Issue>, GitError> {
+        model::parse_issues(&self.read(args::issue_list(&self.repo))?)
+    }
+
+    pub fn default_branch(&self) -> Result<String, GitError> {
+        model::parse_default_branch(&self.read(args::default_branch(&self.repo))?)
+    }
+
+    /// Opens a pull request; returns its URL (gh prints it on stdout).
+    pub fn create_pr(&self, pr: &NewPr) -> Result<String, GitError> {
+        let body = MessageFile::new(&pr.body).map_err(|e| GitError::Other(e.to_string()))?;
+        let out = self
+            .runner
+            .run(args::pr_create(&self.repo, pr, &body.path), Mode::User)?;
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
+    pub fn checkout(&self, number: u64) -> Result<(), GitError> {
+        self.act(args::pr_checkout(&self.repo, number))
+    }
+
+    pub fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError> {
+        self.act(args::pr_merge(&self.repo, number, method, delete))
+    }
+
+    pub fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError> {
+        self.act(args::pr_ready(&self.repo, number, draft))
+    }
+
+    pub fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
+        let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
+        self.act(args::pr_comment(&self.repo, number, &f.path))
+    }
+
+    pub fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
+        let f = if body.trim().is_empty() {
+            None
+        } else {
+            Some(MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?)
+        };
+        self.act(args::pr_review(
+            &self.repo,
+            number,
+            kind,
+            f.as_ref().map(|f| f.path.as_path()),
+        ))
+    }
+
+    pub fn rerun_failed(&self, run_id: u64) -> Result<(), GitError> {
+        self.act(args::run_rerun_failed(&self.repo, run_id))
+    }
+}
+
+/// A runner for `gh` that can never prompt or print an update notice.
+fn runner(program: impl Into<PathBuf>, dir: &Path, log: CommandLog) -> Runner {
+    let mut r = Runner::new(program, dir, log);
+    for (k, v) in [
+        ("GH_PROMPT_DISABLED", "1"),
+        ("GH_NO_UPDATE_NOTIFIER", "1"),
+        ("GH_SPINNER_DISABLED", "1"),
+        ("NO_COLOR", "1"),
+    ] {
+        r.env.push((k.into(), v.into()));
+    }
+    r
+}
+
+/// Decides whether GitHub features can work: origin must be on GitHub (`github_repo`), `gh` must
+/// start, and an account must be signed in to github.com. Reads only (`gh auth status --json`).
+pub fn availability(
+    program: impl Into<PathBuf>,
+    dir: &Path,
+    log: CommandLog,
+    github_repo: Option<&str>,
+) -> Availability {
+    if github_repo.is_none() {
+        return Availability::NotGitHub;
+    }
+    let r = runner(program, dir, log);
+    match r.run(args::auth_status(), Mode::Background) {
+        Err(GitError::Spawn { .. }) => Availability::Missing,
+        Err(_) => Availability::SignedOut,
+        Ok(out) => match model::parse_auth_login(&out) {
+            Ok(Some(login)) => Availability::Ready { login },
+            _ => Availability::SignedOut,
+        },
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fake {
+    //! A stand-in `gh` for tests: a script that records its arguments and environment and
+    //! answers `gh <a> <b> ...` with the file `<a>-<b>.json` (or fails with `<a>-<b>.err` on
+    //! stderr). It never reaches GitHub.
+
+    use std::path::{Path, PathBuf};
+
+    pub struct FakeGh {
+        pub dir: tempfile::TempDir,
+        pub program: PathBuf,
+    }
+
+    impl FakeGh {
+        pub fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            #[cfg(windows)]
+            let program = {
+                let p = dir.path().join("gh.cmd");
+                std::fs::write(
+                    &p,
+                    "@echo off\r\n\
+                     >>\"%~dp0args.txt\" echo %*\r\n\
+                     >>\"%~dp0env.txt\" echo v%GH_PROMPT_DISABLED%\r\n\
+                     if exist \"%~dp0%1-%2.err\" (\r\n\
+                       type \"%~dp0%1-%2.err\" 1>&2\r\n\
+                       exit /b 1\r\n\
+                     )\r\n\
+                     if exist \"%~dp0%1-%2.json\" type \"%~dp0%1-%2.json\"\r\n\
+                     exit /b 0\r\n",
+                )
+                .unwrap();
+                p
+            };
+            #[cfg(unix)]
+            let program = {
+                use std::os::unix::fs::PermissionsExt;
+                let p = dir.path().join("gh");
+                std::fs::write(
+                    &p,
+                    "#!/bin/sh\n\
+                     d=$(dirname \"$0\")\n\
+                     echo \"$*\" >> \"$d/args.txt\"\n\
+                     echo \"v$GH_PROMPT_DISABLED\" >> \"$d/env.txt\"\n\
+                     if [ -f \"$d/$1-$2.err\" ]; then cat \"$d/$1-$2.err\" >&2; exit 1; fi\n\
+                     if [ -f \"$d/$1-$2.json\" ]; then cat \"$d/$1-$2.json\"; fi\n\
+                     exit 0\n",
+                )
+                .unwrap();
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+                p
+            };
+            Self { dir, program }
+        }
+
+        pub fn answer(&self, cmd: &str, json: &str) {
+            std::fs::write(self.dir.path().join(format!("{cmd}.json")), json).unwrap();
+        }
+
+        pub fn fail(&self, cmd: &str, stderr: &str) {
+            std::fs::write(self.dir.path().join(format!("{cmd}.err")), stderr).unwrap();
+        }
+
+        /// Every call's arguments, one line each.
+        pub fn calls(&self) -> Vec<String> {
+            read_lines(&self.dir.path().join("args.txt"))
+        }
+
+        pub fn envs(&self) -> Vec<String> {
+            read_lines(&self.dir.path().join("env.txt"))
+        }
+    }
+
+    fn read_lines(p: &Path) -> Vec<String> {
+        std::fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim().to_string())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::FakeGh;
+    use super::*;
+
+    fn gh(f: &FakeGh, log: &CommandLog) -> Gh {
+        Gh::new(&f.program, f.dir.path(), log.clone(), "o/r")
+    }
+
+    #[test]
+    fn missing_signed_out_not_github_and_ready() {
+        let log = CommandLog::default();
+        let f = FakeGh::new();
+        let dir = f.dir.path();
+        assert_eq!(
+            availability(&f.program, dir, log.clone(), None),
+            Availability::NotGitHub
+        );
+        assert_eq!(
+            availability(dir.join("no-such-gh"), dir, log.clone(), Some("o/r")),
+            Availability::Missing
+        );
+        f.answer("auth-status", include_str!("fixtures/auth_none.json"));
+        assert_eq!(
+            availability(&f.program, dir, log.clone(), Some("o/r")),
+            Availability::SignedOut
+        );
+        f.answer("auth-status", include_str!("fixtures/auth_ok.json"));
+        assert_eq!(
+            availability(&f.program, dir, log.clone(), Some("o/r")),
+            Availability::Ready {
+                login: "me-reviewer".into()
+            }
+        );
+        f.fail("auth-status", "fatal: something broke");
+        assert_eq!(
+            availability(&f.program, dir, log.clone(), Some("o/r")),
+            Availability::SignedOut
+        );
+        // Every gh call was logged, and gh was told not to prompt.
+        assert_eq!(log.len(), 4, "not a GitHub remote runs nothing");
+        assert!(f.envs().iter().all(|e| e == "v1"), "{:?}", f.envs());
+    }
+
+    #[test]
+    fn reads_go_through_the_fake_and_are_parsed() {
+        let log = CommandLog::default();
+        let f = FakeGh::new();
+        let g = gh(&f, &log);
+        f.answer("pr-list", include_str!("fixtures/pr_list.json"));
+        f.answer("pr-view", include_str!("fixtures/pr_view.json"));
+        f.answer("issue-list", include_str!("fixtures/issue_list.json"));
+        f.answer("run-list", include_str!("fixtures/run_list.json"));
+        f.answer("repo-view", include_str!("fixtures/repo_view.json"));
+        assert_eq!(g.prs().unwrap().len(), 4);
+        assert_eq!(g.pr(15330).unwrap().title, "Draft: a thing");
+        assert_eq!(g.issues().unwrap().len(), 2);
+        assert_eq!(
+            g.runs("feature/x", "850c8d1c6f400eb0a37e24e90ab64100b6cb12e7")
+                .unwrap()
+                .len(),
+            2
+        );
+        assert_eq!(g.default_branch().unwrap(), "trunk");
+        // No pr-checks answer: gh printed nothing, which is "no checks".
+        assert!(g.checks(15330).unwrap().is_empty());
+        let calls = f.calls();
+        assert!(calls[0].starts_with("pr list -R o/r --state open"));
+        assert!(calls.iter().all(|c| c.contains("o/r")));
+        assert!(log.snapshot().iter().all(|e| e.background));
+    }
+
+    #[test]
+    fn actions_run_as_user_actions_with_files_for_text() {
+        let log = CommandLog::default();
+        let f = FakeGh::new();
+        let g = gh(&f, &log);
+        f.answer("pr-create", "https://github.com/o/r/pull/99\n");
+        let url = g
+            .create_pr(&NewPr {
+                head: "feat".into(),
+                base: "main".into(),
+                title: "Add it".into(),
+                body: "line 1\nline 2".into(),
+                draft: true,
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(url, "https://github.com/o/r/pull/99");
+        g.merge(99, MergeMethod::Squash, true).unwrap();
+        g.comment(99, "hi").unwrap();
+        g.review(99, ReviewKind::Approve, "").unwrap();
+        g.set_draft(99, false).unwrap();
+        g.checkout(99).unwrap();
+        g.rerun_failed(5).unwrap();
+        let calls = f.calls();
+        assert!(calls[0].starts_with("pr create -R o/r --head feat --base main"));
+        assert!(calls[0].contains("--body-file") && calls[0].ends_with("--draft"));
+        // The body file is removed once gh has read it.
+        let body_file = calls[0]
+            .split(" --body-file ")
+            .nth(1)
+            .unwrap()
+            .trim_end_matches(" --draft");
+        assert!(!Path::new(body_file).exists());
+        assert_eq!(calls[1], "pr merge 99 -R o/r --squash --delete-branch");
+        assert!(calls[2].starts_with("pr comment 99 -R o/r --body-file"));
+        assert_eq!(calls[3], "pr review 99 -R o/r --approve");
+        assert_eq!(calls[4], "pr ready 99 -R o/r");
+        assert_eq!(calls[5], "pr checkout 99 -R o/r");
+        assert_eq!(calls[6], "run rerun 5 -R o/r --failed");
+        assert!(log.snapshot().iter().all(|e| !e.background));
+    }
+
+    #[test]
+    fn failures_are_sorted_for_the_ui() {
+        let log = CommandLog::default();
+        let f = FakeGh::new();
+        let g = gh(&f, &log);
+        f.fail("pr-list", "GraphQL: API rate limit exceeded for user ID 1.");
+        assert_eq!(problem(&g.prs().unwrap_err()), Problem::RateLimited);
+        f.fail(
+            "issue-list",
+            "To get started with GitHub CLI, please run:  gh auth login",
+        );
+        assert_eq!(problem(&g.issues().unwrap_err()), Problem::SignedOut);
+        f.fail("pr-merge", "Pull request is not mergeable");
+        assert_eq!(
+            problem(&g.merge(1, MergeMethod::Merge, false).unwrap_err()),
+            Problem::Other("Pull request is not mergeable".into())
+        );
+        let missing = Gh::new(f.dir.path().join("nope"), f.dir.path(), log, "o/r");
+        assert_eq!(problem(&missing.prs().unwrap_err()), Problem::Missing);
+    }
+}

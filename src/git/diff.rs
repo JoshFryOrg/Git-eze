@@ -77,6 +77,12 @@ pub enum PatchSource {
     Untracked { path: String },
     /// One file of a commit against the working tree ("compare with working directory").
     Compare { id: String, file: ChangedFile },
+    /// One file of a pull request: `base...head`, what the head adds since it left the base.
+    Range {
+        base: String,
+        head: String,
+        file: ChangedFile,
+    },
 }
 
 impl PatchSource {
@@ -115,6 +121,19 @@ impl PatchSource {
                         .iter()
                         .map(|s| s.to_string()),
                 );
+                if let Some(old) = &file.old_path {
+                    a.push(old.clone());
+                }
+                a.push(file.path.clone());
+            }
+            PatchSource::Range { base, head, file } => {
+                a.extend(
+                    ["diff", "--patch", "-M", "--no-color"]
+                        .iter()
+                        .map(|s| s.to_string()),
+                );
+                a.push(format!("{base}...{head}"));
+                a.push("--".into());
                 if let Some(old) = &file.old_path {
                     a.push(old.clone());
                 }

@@ -21,7 +21,7 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | discard | Throw away changes (`Repo::discard`, `ApplyTo::WorktreeReverse`), always after a confirmation. | Not unstage, which keeps the change in the working tree. |
 | command log | The record of every `git`/`gh` command the app ran (`git::runner::CommandLog` of `LogEntry`), shown in the bottom panel, copyable. | Not `git log`, and not the app's `tracing` output. |
 | runner | `git::runner::Runner`: the one place `git` and `gh` are spawned, as argument vectors, logged. | Not a shell; it never builds a command string to run. |
-| Mode::Background | A read the app starts by itself: `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, takes no optional locks and never prompts. | Not "async": both modes run off the UI thread. |
+| Mode::Background | A read the app starts by itself: `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `GH_PROMPT_DISABLED=1`, takes no optional locks and never prompts. | Not "async": both modes run off the UI thread. |
 | Mode::User | A user action: may take locks, and lets a credential helper show its own prompt. | Not a privilege level. |
 | repo | A local git repository opened through `git::repo::Repo` (typed reads; writes in `git::ops`). | Not a GitHub repository, which is `owner/name` from `Repo::github_repo`. |
 | avatar (UI: author picture) | An author's picture from `src/avatar/`: GitHub noreply, then `gh api`, then Gravatar; initials otherwise. Off with `no_avatars`. | Not a GitHub login or account. |
@@ -55,3 +55,7 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | conflict editor | The view that replaces the graph for one conflicted file (`ui::workspace::conflicts::ConflictEditor`): ours, theirs, the editable result, per-hunk and whole-file choices. | Not the diff view. |
 | resolved (UI: Resolved) | A conflicted path marked done (`git add`, `git rm` or a side taken); while the operation is paused the app lists the ones it resolved (`RepoState::resolved`) with "Put back in conflict…" (`git checkout -m`). | Not committed: Continue makes the commit. |
 | marked commits | Graph rows picked with Ctrl+click (toggle) or Shift+click (run) for actions on several commits (`Workspace::marked`): cherry-pick, squash. | Not the selected row, which drives the right panel. |
+| pull request (UI: pull request, PR) | A GitHub pull request read through `gh` (`github::PullRequest` in lists, `PrDetail` in the view), listed under PULL REQUESTS and shown in the centre (`PrView`). | Not a branch: a branch may have one, shown as a `#n` badge on its label. |
+| checks | The CI results GitHub reports for a commit or pull request, rolled up into one `CheckState` (pass, fail, running, skipped, none), drawn as a glyph and a word. | Not git hooks, which run on this computer. |
+| run | One GitHub Actions workflow run (`github::Run`); the toolbar's Checks button lists the newest run of each workflow for the checked-out commit, with View logs and Re-run failed jobs. | Not a check: one run holds several jobs. |
+| gh availability | Whether GitHub features can work here (`github::Availability`: not GitHub, gh missing, not signed in, ready). | Not a login the app holds: sign-in belongs to gh. |
