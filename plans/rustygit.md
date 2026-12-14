@@ -1,6 +1,6 @@
 # RustyGit: a desktop Git client in Rust
 
-status: draft, not started. Waiting on D1-D3 before phase 1.
+status: ready to build; no open decisions. Next: phase 1.
 branch: one branch per phase, `phase/<n>-<name>`, PR into `main`.
 supersedes: nothing.
 
@@ -32,14 +32,16 @@ one `git status --porcelain=v2 -z` per refresh) and parsing only machine formats
 2. Show working-tree changes; stage/unstage/discard whole files, hunks and lines; write and amend commits.
 3. Diffs: unified and side-by-side, with syntax highlighting, for working tree, index and any commit.
 4. Branches and tags: create, checkout, rename, delete, push, track; fetch/pull/push with progress shown.
-5. Merge, rebase (non-interactive in v1), cherry-pick, revert, reset (soft/mixed/hard with confirmation).
-6. Stash: save (with message, include untracked), apply, pop, drop, view.
-7. Conflicts: list conflicted files, take ours/theirs per file or hunk, mark resolved, continue/abort.
-8. GitHub via `gh` only: list/view/check out/create PRs, see checks and review state; list issues. If `gh`
+5. Merge, rebase, cherry-pick, revert, reset (soft/mixed/hard with confirmation).
+6. Interactive rebase: reorder, squash, fixup, reword, edit, drop commits in a list; pause on `edit` and
+   conflicts, then continue/skip/abort.
+7. Stash: save (with message, include untracked), apply, pop, drop, view.
+8. Conflicts: list conflicted files, take ours/theirs per file or hunk, mark resolved, continue/abort.
+9. GitHub via `gh` only: list/view/check out/create PRs, see checks and review state; list issues. If `gh`
    is missing or not authenticated, GitHub panels say so and how to fix it (`gh auth login`); everything else
    works.
-9. Every command the app runs is shown in a command log panel, copyable, with its exit code and stderr.
-10. Runs on Windows, macOS and Linux. Out of scope for v1: anything listed under "Out of scope".
+10. Every command the app runs is shown in a command log panel, copyable, with its exit code and stderr.
+11. Runs on Windows, macOS and Linux. Out of scope for v1: anything listed under "Out of scope".
 
 ## Decisions (made)
 
@@ -58,56 +60,24 @@ one `git status --porcelain=v2 -z` per refresh) and parsing only machine formats
 - **Long operations never block the UI**: every command runs on a worker; the UI shows progress and can cancel
   (kill the child) where Git allows.
 
-## Maintainer decisions (open)
+## Maintainer decisions (answered 2026-12-14)
 
-### D1. Which GUI toolkit should RustyGit use?
+### D1. Which GUI toolkit? status: applied
 
-status: open
+**Answer:** GPUI (Zed's GPU-accelerated UI framework). Applied as: `gpui` from the Zed repository as a git
+dependency pinned to a commit `rev`, plus `gpui-component` (longbridge, 60+ desktop widgets: virtual lists,
+docks, inputs, themes) also pinned by `rev`, since its README installs both from git. Third-party crates.io
+repackagings (`gpui-box`, `gpui-kit`, `gpui-x`) were seen and not chosen: they lag upstream and add a middleman.
+GPUI is pre-1.0, so the pin is moved deliberately, in its own commit, with the app built and run after.
+Sources (checked 2026-12-14): https://github.com/longbridge/gpui-component, https://docs.rs/crate/gpui-component/0.5.1
 
-**Evidence:** The user asked for "a rust implementation"; the commit graph needs custom drawing of thousands of
-rows, which every option below can do (egui, iced and Slint docs; Tauri renders in a web view).
+### D2. Interactive rebase in v1? status: applied
 
-- **A. egui/eframe (recommended).** Example: the graph is painted directly each frame, panels dock and resize;
-  builds to one native binary. Drawback: immediate-mode look is plainer and needs custom styling to feel polished.
-- **B. iced.** Example: an Elm-style app with retained widgets and a more "native app" feel. Drawback: custom
-  virtualised lists and canvases take more code; API still changes between releases.
-- **C. Tauri (Rust backend, web UI).** Example: React/Svelte front end, Rust runs git/gh. Drawback: two
-  languages and a JS toolchain, which moves away from "a Rust implementation".
+**Answer:** Yes. Applied as phase 8 below and goal 6.
 
-**Recommendation:** A, because it gives the fastest path to a smooth large graph in pure Rust.
+### D3. Which forges? status: applied
 
-**Answer:**
-
-### D2. Does v1 include interactive rebase (reorder, squash, edit commits in a list)?
-
-status: open
-
-**Evidence:** It needs a `GIT_SEQUENCE_EDITOR` hook pointing back at the app and a pause/resume flow; it is the
-largest single feature after the graph.
-
-- **A. Leave it for v2 (recommended).** Example: v1 offers rebase onto a branch, and "squash into previous" is
-  not there yet. Drawback: users still drop to the terminal for history editing.
-- **B. Include it in v1.** Example: drag commits in a list, mark squash/fixup/drop, press Start. Drawback: adds
-  roughly one phase and more edge cases (conflicts mid-rebase, `edit` stops).
-
-**Recommendation:** A, because v1 should prove the core loop first.
-
-**Answer:**
-
-### D3. GitHub only, or GitLab too (through the `glab` CLI)?
-
-status: open
-
-**Evidence:** The request names `gh` only. The forge layer can be a trait so a second CLI fits later.
-
-- **A. GitHub via `gh` only, behind a `Forge` trait (recommended).** Example: a GitLab remote shows "no forge
-  CLI support yet". Drawback: GitLab users get no PR panel.
-- **B. GitHub and GitLab in v1.** Example: `glab mr list` fills the same panel. Drawback: doubles the forge
-  work and testing.
-
-**Recommendation:** A, because it matches the request and keeps the door open.
-
-**Answer:**
+**Answer:** GitHub via `gh` only. Applied: no `Forge` trait; `src/github/` calls `gh` directly.
 
 ## Orientation
 
@@ -125,12 +95,11 @@ status: open
 In: everything in Goals.
 
 Out of scope for v1, with reasons:
-- Interactive rebase (pending D2).
 - Embedded terminal, built-in text editor beyond the commit message box: the user has their own.
 - Submodule management beyond showing them: rare, and `git` handles them through normal commands.
 - Git LFS UI: LFS works transparently via `git`; no dedicated panel.
 - Accounts, cloud sync, team features, telemetry: against the core direction.
-- Non-GitHub forges (pending D3).
+- Non-GitHub forges (GitLab etc.): maintainer chose `gh` only (D3).
 - Auto-update: distribution comes later.
 
 ## Components
@@ -139,7 +108,7 @@ All under `src/`. Each section: what it does, its contract, its traps.
 
 ### `src/main.rs`, `src/app/` (shell)
 
-Starts eframe (per D1), parses the CLI path argument, owns `AppState` (open repos as tabs, settings,
+Starts a GPUI `Application` and opens the main window (D1), parses the CLI path argument, owns `AppState` (open repos as tabs, settings,
 recent repos). Settings and the recent list live in the OS config dir (`directories` crate) as TOML; nothing
 secret is stored. Logging via `tracing` to a rotating file in the OS data dir.
 
@@ -162,12 +131,12 @@ secret is stored. Logging via `tracing` to a rotating file in the OS data dir.
 
 Pure function from the ordered commit list (hash, parents) to rows of lane assignments and edges. Paged: the
 layout keeps active-lane state so the next page continues it. Unit-tested on fixtures (linear, merges, octopus,
-many parallel branches, orphan roots). Rendering only draws visible rows.
+many parallel branches, orphan roots). Rendering: GPUI `uniform_list` (virtualised) for rows, lanes painted with
+GPUI paths in each row's `canvas`; only visible rows are drawn.
 
-### `src/forge/` (GitHub via `gh`)
+### `src/github/` (GitHub via `gh`)
 
-`trait Forge` with `prs()`, `pr(n)`, `checkout_pr(n)`, `create_pr(...)`, `checks(n)`, `issues()`. `GhForge`
-runs `gh` in the repo dir with `--json` and parses with `serde`. `gh auth status` decides the panel state:
+`GhCli` with `prs()`, `pr(n)`, `checkout_pr(n)`, `create_pr(...)`, `checks(n)`, `issues()`. It runs `gh` in the repo dir with `--json` and parses with `serde`. `gh auth status` decides the panel state:
 missing binary, not logged in, or ready. No token is ever read from `gh`.
 
 ### `src/watch/` (refresh)
@@ -179,7 +148,8 @@ refresh; ignores changes the app itself is making. Manual refresh too (F5).
 
 Panels: repo tabs, left sidebar (branches, remotes, tags, stashes, PRs), centre graph, right detail pane
 (commit details or working-tree staging), bottom diff and command log. Keyboard: every action reachable
-without a mouse; focus visible; shortcuts listed in a help overlay. Text sizes follow the OS scale factor.
+without a mouse; focus visible; shortcuts listed in a help overlay. Built from `gpui-component` widgets (dock, tree, virtual list, input, dialog) with GPUI `Action`s bound to
+keys. Text sizes follow the OS scale factor.
 Words are in one place (`src/ui/strings.rs`) so translation can be added later; English only in v1.
 
 ## Cross-cut
@@ -198,7 +168,8 @@ Words are in one place (`src/ui/strings.rs`) so translation can be added later; 
 
 Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, tests green on CI.
 
-1. **Skeleton.** `Cargo.toml`, `src/main.rs` opening an empty eframe window; `src/git/runner.rs` with version
+1. **Skeleton.** `Cargo.toml` with `gpui` and `gpui-component` pinned by git `rev`, `src/main.rs` opening an
+   empty GPUI window; CI installs the Linux deps GPUI needs (Vulkan/X11/Wayland headers); `src/git/runner.rs` with version
    check; command log panel; `AGENTS.md`, `CLAUDE.md`, CI workflow (3 OSes). Proof: window opens; log shows
    `git --version`.
 2. **Open repo + status.** Repo picker, recent list, CLI arg; `status.rs` parser; file list of changes;
@@ -213,21 +184,27 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
    cancel; `--force-with-lease` only.
 7. **Merge, rebase, cherry-pick, revert, reset, stash.** With in-progress state banners (merge/rebase in
    progress, continue/abort).
-8. **Conflicts.** Conflicted file list, ours/theirs per file and hunk, mark resolved, continue.
-9. **GitHub via `gh`.** `forge/` trait, PR list/view/checkout/create, checks, issues, auth-state panel.
-10. **Polish and release.** Keyboard map and help overlay, settings page, themes (light/dark), packaging
+8. **Interactive rebase.** Todo list editor (reorder by drag or keys, pick/squash/fixup/reword/edit/drop);
+   started with `GIT_SEQUENCE_EDITOR` set to `rustygit --write-todo <file>` (the app binary writes the prepared
+   todo and exits), reword via `GIT_EDITOR` the same way; banners for `edit` stops and conflicts. Proof:
+   temp-repo tests for each action, a mid-rebase conflict, and abort restoring the original HEAD.
+9. **Conflicts.** Conflicted file list, ours/theirs per file and hunk, mark resolved, continue.
+10. **GitHub via `gh`.** `github/` PR list/view/checkout/create, checks, issues, auth-state panel.
+11. **Polish and release.** Keyboard map and help overlay, settings page, themes (light/dark), packaging
     (`cargo dist` or similar) for the 3 OSes. Delete this plan; move durable facts into `AGENTS.md`/skills.
 
-Phases 4 and 6 can run in parallel after 3; 9 can run in parallel any time after 2.
+Phases 4 and 6 can run in parallel after 3; 10 can run in parallel any time after 2; 8 needs 7.
 
 ## Test steps the maintainer can run
 
 1. `cargo run -- C:\repos\RustyGit`: the window opens on this repo; the graph shows `a05db24` with `main`.
 2. Edit `README.md`; within a second it appears as modified. Stage one line, commit; the graph shows the new
    commit and `git log -1` in a terminal agrees.
-3. Run `gh auth logout` (or rename `gh`): the PR panel says GitHub is unavailable and how to fix it; staging and
+3. Reorder and squash the last three commits in the interactive rebase view; `git log` in a terminal shows the
+   new history; abort mid-way restores the original.
+4. Run `gh auth logout` (or rename `gh`): the PR panel says GitHub is unavailable and how to fix it; staging and
    committing still work. `gh auth login` again: PRs appear without restarting.
-4. Push a branch from the app over SSH or HTTPS: it uses the existing credential setup with no prompt from
+5. Push a branch from the app over SSH or HTTPS: it uses the existing credential setup with no prompt from
    RustyGit itself.
-5. Each action above appears in the command log with the exact command; pasting it into a terminal does the
+6. Each action above appears in the command log with the exact command; pasting it into a terminal does the
    same thing.
