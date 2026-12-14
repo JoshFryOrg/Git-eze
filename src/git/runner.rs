@@ -96,6 +96,22 @@ impl Runner {
         I: IntoIterator<Item = S>,
         S: Into<OsString>,
     {
+        self.run_accepting(args, mode, input, &[0])
+    }
+
+    /// As [`Runner::run_with_input`], treating every exit code in `ok` as success (e.g. `git diff
+    /// --no-index` exits 1 when the files differ).
+    pub fn run_accepting<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        input: Option<&[u8]>,
+        ok: &[i32],
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
         let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
         let mut cmd = self.command(&args, mode);
         cmd.stdin(if input.is_some() {
@@ -146,7 +162,7 @@ impl Runner {
             duration,
             background: mode == Mode::Background,
         });
-        if output.status.success() {
+        if output.status.code().is_some_and(|c| ok.contains(&c)) {
             Ok(output.stdout)
         } else {
             Err(GitError::Failed {

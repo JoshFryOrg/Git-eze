@@ -1,5 +1,6 @@
 //! Everything Git, done by running the user's own `git` binary and parsing its machine formats.
 
+pub mod diff;
 pub mod log;
 pub mod refs;
 pub mod repo;

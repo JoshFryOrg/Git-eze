@@ -7,7 +7,7 @@ license = "MIT"
 publish = false
 
 [dependencies]
-gpui-kit = "1.0"
+gpui-kit = { version = "1.0", features = ["syntect"] }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -16,6 +16,8 @@ directories = "6"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 notify = "8"
+ureq = "3"
+sha2 = "0.10"
 
 [dev-dependencies]
 tempfile = "3"

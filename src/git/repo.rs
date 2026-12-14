@@ -2,7 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{CommandLog, GitError, MIN_VERSION, Mode, Runner, log, parse_version, refs, status};
+use super::{
+    CommandLog, GitError, MIN_VERSION, Mode, Runner, diff, log, parse_version, refs, status,
+};
 
 #[derive(Clone)]
 pub struct Repo {
@@ -80,6 +82,32 @@ impl Repo {
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// `owner/repo` when `origin` points at GitHub.
+    pub fn github_repo(&self) -> Option<String> {
+        let out = self
+            .git
+            .run(["remote", "get-url", "origin"], Mode::Background)
+            .ok()?;
+        crate::avatar::github_repo_from_url(&String::from_utf8_lossy(&out))
+    }
+
+    /// The files a commit changed, against its first parent.
+    pub fn commit_files(&self, id: &str) -> Result<Vec<diff::ChangedFile>, GitError> {
+        diff::parse_name_status(
+            &self
+                .git
+                .run(diff::commit_files_args(id), Mode::Background)?,
+        )
+    }
+
+    /// The patch text for one file.
+    pub fn patch(&self, source: &diff::PatchSource) -> Result<String, GitError> {
+        let (args, one_ok) = source.args();
+        let ok: &[i32] = if one_ok { &[0, 1] } else { &[0] };
+        let out = self.git.run_accepting(args, Mode::Background, None, ok)?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
     }
 
     /// Whether the object store has a commit-graph file, which makes `--topo-order` fast.
@@ -185,6 +213,64 @@ mod tests {
         git(dir, &["commit-graph", "write", "--reachable"]);
         assert!(repo.has_commit_graph());
         assert!(log.len() >= 5, "every call is logged");
+    }
+
+    #[test]
+    fn lists_commit_files_and_builds_every_kind_of_patch() {
+        use super::diff::PatchSource;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let repo = Repo::open(Path::new("git"), dir, &CommandLog::default()).unwrap();
+        std::fs::write(dir.join("keep.txt"), "a\nb\nc\nd\ne\n").unwrap();
+        std::fs::write(dir.join("old name.txt"), "same content here\n".repeat(5)).unwrap();
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "root"]);
+        let root = repo.log_page(0, 1).unwrap()[0].id.clone();
+        let files = repo.commit_files(&root).unwrap();
+        assert_eq!(
+            files.len(),
+            2,
+            "a root commit lists its files against the empty tree"
+        );
+
+        git(dir, &["mv", "old name.txt", "new name.txt"]);
+        std::fs::write(dir.join("keep.txt"), "a\nB\nc\nd\ne\n").unwrap();
+        git(dir, &["commit", "-q", "-am", "second"]);
+        let second = repo.log_page(0, 1).unwrap()[0].id.clone();
+        let files = repo.commit_files(&second).unwrap();
+        let renamed = files.iter().find(|f| f.status == 'R').unwrap();
+        assert_eq!(renamed.old_path.as_deref(), Some("old name.txt"));
+        let keep = files.iter().find(|f| f.path == "keep.txt").unwrap().clone();
+        let patch = repo
+            .patch(&PatchSource::Commit {
+                id: second,
+                file: keep,
+            })
+            .unwrap();
+        assert!(patch.contains("-b\n+B"), "{patch}");
+
+        std::fs::write(dir.join("keep.txt"), "a\nB\nc\nd\nE\n").unwrap();
+        let p = repo
+            .patch(&PatchSource::Unstaged {
+                path: "keep.txt".into(),
+            })
+            .unwrap();
+        assert!(p.contains("+E"));
+        git(dir, &["add", "keep.txt"]);
+        let p = repo
+            .patch(&PatchSource::Staged {
+                path: "keep.txt".into(),
+            })
+            .unwrap();
+        assert!(p.contains("+E"));
+        std::fs::write(dir.join("fresh file.txt"), "hello\n").unwrap();
+        let p = repo
+            .patch(&PatchSource::Untracked {
+                path: "fresh file.txt".into(),
+            })
+            .unwrap();
+        assert!(p.contains("+hello"), "{p}");
     }
 
     #[test]

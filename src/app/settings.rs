@@ -14,6 +14,9 @@ pub struct Settings {
     pub git_path: Option<PathBuf>,
     /// Path to `gh`; `None` means `gh` on `PATH`.
     pub gh_path: Option<PathBuf>,
+    /// Turn off author pictures (fetched from GitHub or Gravatar; Gravatar is sent a hash of the
+    /// author's email).
+    pub no_avatars: bool,
     /// Most recent first.
     pub recent: Vec<PathBuf>,
 }
@@ -25,7 +28,6 @@ impl Settings {
             .unwrap_or_else(|| PathBuf::from("git"))
     }
 
-    #[allow(dead_code)] // Used by the GitHub panels (phase 10).
     pub fn gh(&self) -> PathBuf {
         self.gh_path.clone().unwrap_or_else(|| PathBuf::from("gh"))
     }
