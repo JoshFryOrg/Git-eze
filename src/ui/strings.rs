@@ -147,3 +147,105 @@ pub const CLONE_FOLDER: &str = "Folder (the repository's name is added when it i
 pub const NEED_URL: &str = "Enter the URL to clone.";
 pub const LOCAL_ONLY: &str = "local only: not on the remote";
 pub const NOT_PUSHED: &str = "not pushed";
+
+// ---- History operations, undo and redo, stashes, patches, hooks ----
+pub const RESET_MENU: &str = "Reset current branch to here";
+pub const RESET_SOFT: &str = "Soft: keep all changes, staged";
+pub const RESET_MIXED: &str = "Mixed: keep all changes, unstaged";
+pub const RESET_HARD: &str = "Hard: discard all changes…";
+pub const RESET_HARD_TITLE: &str = "Hard reset?";
+pub const RESET_HARD_OK: &str = "Reset and discard";
+pub const REVERT_MENU: &str = "Revert commit";
+pub const CHERRY_PICK_MENU: &str = "Cherry-pick commit";
+pub const EDIT_MESSAGE_MENU: &str = "Edit commit message…";
+pub const EDIT_MESSAGE_OLDER: &str = "Edit commit message (latest commit only, for now)";
+pub const EDIT_MESSAGE_TITLE: &str = "Edit commit message";
+pub const EDIT_PUSHED_TITLE: &str = "Edit a pushed commit?";
+pub const EDIT_PUSHED_DESC: &str = "This commit is already on a remote. Changing its message rewrites it, so the branch will need a force push (with lease) afterwards.";
+pub const EDIT_ANYWAY: &str = "Edit anyway";
+pub const SAVE: &str = "Save";
+pub const DROP_MENU: &str = "Drop commit…";
+pub const DROP_TITLE: &str = "Drop this commit?";
+pub const DROP_DESC: &str = "Its changes are removed from the branch and the commits after it are replayed on top of its parent. Uncommitted work is set aside and put back. Commit:";
+pub const DROP_PUSHED: &str =
+    "It is already on a remote, so the branch will need a force push (with lease) afterwards.";
+pub const DROP_OK: &str = "Drop commit";
+pub const DROP_NOT_ON_BRANCH: &str =
+    "Only a commit on the current branch can be dropped. Check out its branch first.";
+pub const DROP_ROOT: &str = "The first commit of a branch cannot be dropped.";
+pub const DROP_MERGE: &str = "A merge commit cannot be dropped here. Use Revert commit instead.";
+pub const DROP_MERGES_AFTER: &str =
+    "There are merges after this commit, which a drop would flatten. Use Revert commit instead.";
+pub const CREATE_PATCH_MENU: &str = "Save as patch file…";
+pub const PATCH_SAVED: &str = "Patch saved to";
+pub const APPLY_PATCH_MENU: &str = "Apply patch from file…";
+pub const APPLY_PATCH_PROMPT: &str = "Choose a patch file";
+pub const APPLY_PATCH_TITLE: &str = "Apply this patch?";
+pub const APPLY_PATCH_COMMITS: &str =
+    "It will be applied as a commit (git am), on top of the current branch.";
+pub const APPLY_PATCH_FILES: &str =
+    "Its changes will be applied to your files and staged (git apply).";
+pub const APPLY_PATCH_PROBLEM: &str =
+    "It does not apply cleanly; git will leave conflict markers where it can. Git says:";
+pub const APPLY: &str = "Apply";
+pub const COMPARE_MENU: &str = "Compare with working directory";
+pub const COMPARED_WITH_WORKTREE: &str = "Compared with working directory";
+pub const SHOW_COMMIT_CHANGES: &str = "Show this commit's changes";
+pub const NO_DIFFERENCES: &str = "No differences: the working directory matches this commit.";
+pub const VS_WORKTREE: &str = "vs working directory";
+pub const COPY_COMMIT_LINK: &str = "Copy link to commit on GitHub";
+pub const COPY_BRANCH_LINK: &str = "Copy link to branch on GitHub";
+pub const MERGE_INTO_CURRENT: &str = "Merge into current branch";
+pub const REBASE_CURRENT_ONTO: &str = "Rebase current branch onto this";
+pub const MERGING: &str = "Merging…";
+pub const REBASING: &str = "Rebasing…";
+pub const STOPPED_FOR_CONFLICTS: &str = "Stopped for conflicts. Resolve the files marked U, stage them, then press Continue; or press Abort to go back to where you were.";
+pub const IN_PROGRESS_MERGE: &str = "A merge is in progress.";
+pub const IN_PROGRESS_CHERRY_PICK: &str = "A cherry-pick is in progress.";
+pub const IN_PROGRESS_REVERT: &str = "A revert is in progress.";
+pub const IN_PROGRESS_REBASE: &str = "A rebase is in progress.";
+pub const IN_PROGRESS_AM: &str = "Applying a patch is in progress.";
+pub const CONFLICTED_FILES: &str = "conflicted files";
+pub const CONTINUE: &str = "Continue";
+pub const SKIP: &str = "Skip this commit";
+pub const ABORT: &str = "Abort";
+pub const UNDO: &str = "Undo";
+pub const REDO: &str = "Redo";
+pub const UNDO_TIP: &str = "Undo";
+pub const REDO_TIP: &str = "Redo";
+pub const NOTHING_TO_UNDO: &str = "Nothing to undo";
+pub const NOTHING_TO_REDO: &str = "Nothing to redo";
+pub const UNDO_INITIAL: &str = "Nothing to undo: this is the first commit";
+pub const UNDO_UNKNOWN: &str = "Cannot undo this kind of action here:";
+pub const UNDO_PUSHED: &str =
+    "Cannot undo: it is already pushed. Undo never takes back a push; revert the commit instead.";
+pub const STASH: &str = "Stash";
+pub const POP: &str = "Pop";
+pub const STASHES: &str = "Stashes";
+pub const STASH_ALL: &str = "Stash all changes (with new files)";
+pub const STASH_TRACKED: &str = "Stash tracked changes only";
+pub const STASH_WITH_MESSAGE: &str = "Stash with message…";
+pub const STASH_TITLE: &str = "Stash changes";
+pub const STASH_MESSAGE: &str = "Message (optional)";
+pub const NOTHING_TO_STASH: &str = "There are no changes to stash.";
+pub const STASH_APPLY: &str = "Apply stash";
+pub const STASH_POP: &str = "Pop stash";
+pub const STASH_DROP: &str = "Delete stash…";
+pub const STASH_DROP_TITLE: &str = "Delete stash?";
+pub const STASH_DROP_DESC: &str = "Its changes are thrown away. Stash:";
+pub const STASH_VIEW: &str = "Show stash changes";
+pub const STASH_CONFLICT: &str = "The stash was applied with conflicts and kept. Resolve the files marked U, stage them, then delete the stash when done.";
+pub const COPY_STASH_NAME: &str = "Copy stash name";
+pub const HOOKS: &str = "Hooks";
+pub const HOOKS_TIP: &str = "Git runs these hooks from";
+pub const COMMITTING: &str = "Committing…";
+pub const COMMITTING_AND_PUSHING: &str = "Committing and pushing…";
+pub const HOOK_COMMIT_FAILED: &str = "The commit was stopped by a hook";
+pub const HOOK_PUSH_FAILED: &str = "The push was stopped by the pre-push hook";
+pub const HOOK_OUTPUT: &str = "Its output:";
+pub const RETRY: &str = "Retry";
+pub const SKIP_HOOKS_RETRY: &str = "Skip hooks and retry…";
+pub const SKIP_HOOKS_TITLE: &str = "Skip hooks?";
+pub const SKIP_HOOKS_DESC: &str =
+    "This runs again with --no-verify, so these hooks do not check it:";
+pub const SKIP_HOOKS_OK: &str = "Skip hooks and retry";

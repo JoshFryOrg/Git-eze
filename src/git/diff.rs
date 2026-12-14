@@ -75,6 +75,8 @@ pub enum PatchSource {
     Staged { path: String },
     /// A file git does not track yet: shown as wholly added.
     Untracked { path: String },
+    /// One file of a commit against the working tree ("compare with working directory").
+    Compare { id: String, file: ChangedFile },
 }
 
 impl PatchSource {
@@ -101,6 +103,17 @@ impl PatchSource {
                     ]
                     .iter()
                     .map(|s| s.to_string()),
+                );
+                if let Some(old) = &file.old_path {
+                    a.push(old.clone());
+                }
+                a.push(file.path.clone());
+            }
+            PatchSource::Compare { id, file } => {
+                a.extend(
+                    ["diff", "--patch", "-M", "--no-color", id.as_str(), "--"]
+                        .iter()
+                        .map(|s| s.to_string()),
                 );
                 if let Some(old) = &file.old_path {
                     a.push(old.clone());

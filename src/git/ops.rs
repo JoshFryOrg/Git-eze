@@ -34,6 +34,18 @@ fn with_paths(mut args: Vec<String>, paths: &[String]) -> Vec<String> {
     args
 }
 
+fn commit_args(file: &MessageFile, opts: CommitOptions) -> Vec<String> {
+    let mut args = vec!["commit".to_string(), "-F".into()];
+    args.push(file.path.to_string_lossy().into_owned());
+    if opts.amend {
+        args.push("--amend".into());
+    }
+    if opts.skip_hooks {
+        args.push("--no-verify".into());
+    }
+    args
+}
+
 fn strs(a: &[&str]) -> Vec<String> {
     a.iter().map(|s| s.to_string()).collect()
 }
@@ -108,17 +120,24 @@ impl Repo {
 
     /// Commits with `message`, written to a temporary file for `git commit -F`. Signing, sign-off
     /// and hooks follow the user's git config.
+    #[cfg(test)]
     pub fn commit(&self, message: &str, opts: CommitOptions) -> Result<(), GitError> {
         let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
-        let mut args = vec!["commit".to_string(), "-F".into()];
-        args.push(file.path.to_string_lossy().into_owned());
-        if opts.amend {
-            args.push("--amend".into());
-        }
-        if opts.skip_hooks {
-            args.push("--no-verify".into());
-        }
-        self.write(args)
+        self.write(commit_args(&file, opts))
+    }
+
+    /// As [`Repo::commit`], streaming what git and its hooks write (pre-commit, commit-msg) into
+    /// `progress`, so a slow hook's output is seen while it runs.
+    pub fn commit_streamed(
+        &self,
+        message: &str,
+        opts: CommitOptions,
+        progress: &super::runner::Progress,
+    ) -> Result<(), GitError> {
+        let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
+        self.git
+            .run_streaming(commit_args(&file, opts), Mode::User, progress)
+            .map(|_| ())
     }
 
     /// The full message of HEAD (to prefill an amend).

@@ -14,6 +14,7 @@ use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::*;
+use crate::git::hooks::HookedOp;
 use crate::git::ops::{self, ApplyTo, CommitOptions, IgnoreKind};
 use crate::git::patch::{Direction, FilePatch, PatchError, Side};
 use crate::git::repo::Repo;
@@ -126,12 +127,29 @@ impl Workspace {
         f: impl FnOnce(&Repo) -> Result<T, String> + Send + 'static,
         on_ok: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     ) {
+        self.run_write_full(window, cx, f, on_ok, |this, e, _, _| {
+            this.op_error = Some(e)
+        });
+    }
+
+    /// As `run_write_with`, with `on_err` deciding how a failure is shown (a failing hook gets
+    /// its own banner with Retry).
+    pub(super) fn run_write_full<T: Send + 'static>(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo) -> Result<T, String> + Send + 'static,
+        on_ok: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+        on_err: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let Some(state) = self.repo.as_ref() else {
             return;
         };
         let repo = state.repo.clone();
         self.busy = true;
         self.op_error = None;
+        self.op_notice = None;
+        self.hook_failure = None;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let result = cx.background_spawn(async move { f(&repo) }).await;
@@ -142,11 +160,14 @@ impl Workspace {
                 this.hovered_row = None;
                 match result {
                     Ok(v) => on_ok(this, v, window, cx),
-                    Err(e) => this.op_error = Some(e),
+                    Err(e) => on_err(this, e, window, cx),
                 }
                 this.refresh_soon(cx);
                 if let Some(src) = this.diff_open.clone()
-                    && !matches!(src, PatchSource::Commit { .. })
+                    && !matches!(
+                        src,
+                        PatchSource::Commit { .. } | PatchSource::Compare { .. }
+                    )
                 {
                     this.open_diff(src, cx);
                 }
@@ -165,7 +186,8 @@ impl Workspace {
         }
     }
 
-    /// A confirm dialog; `on_ok` runs when the user agrees.
+    /// A confirm dialog for a destructive action (a danger button); `on_ok` runs when the user
+    /// agrees.
     pub(super) fn confirm(
         &self,
         window: &mut Window,
@@ -175,6 +197,28 @@ impl Workspace {
         ok: &'static str,
         on_ok: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
+        self.confirm_as(
+            window,
+            cx,
+            ButtonVariant::Danger,
+            (title, ok),
+            description,
+            on_ok,
+        );
+    }
+
+    /// As `confirm`, with the OK button's look chosen: `Primary` for a preview before a safe
+    /// action. `words` is (title, OK label).
+    pub(super) fn confirm_as(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        variant: ButtonVariant,
+        words: (&'static str, &'static str),
+        description: String,
+        on_ok: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let (title, ok) = words;
         let weak = cx.entity().downgrade();
         let on_ok: Then = Rc::new(on_ok);
         window.open_alert_dialog(cx, move |alert, _, _| {
@@ -184,7 +228,7 @@ impl Workspace {
                 .description(description.clone())
                 .confirm()
                 .ok_text(ok)
-                .ok_variant(ButtonVariant::Danger)
+                .ok_variant(variant)
                 .cancel_text(s::CANCEL)
                 .on_ok(move |_, window, cx| {
                     let _ = weak.update(cx, |this, cx| on_ok(this, window, cx));
@@ -434,6 +478,19 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.commit_with(stage_all, push, None, window, cx);
+    }
+
+    /// As `commit`; `skip_hooks` overrides the commit box's own choice (Retry from a failed hook's
+    /// banner). Hook output streams into the progress banner.
+    pub(super) fn commit_with(
+        &mut self,
+        stage_all: bool,
+        push: bool,
+        skip_hooks: Option<bool>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.busy {
             return;
         }
@@ -466,33 +523,77 @@ impl Workspace {
         };
         let opts = CommitOptions {
             amend,
-            skip_hooks: self.commit_box.skip_hooks,
+            skip_hooks: skip_hooks.unwrap_or(self.commit_box.skip_hooks),
         };
         let has_upstream = st.branch.upstream.is_some();
         let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let message = message.clone();
-            this.run_write(
+            // Which step failed, so a failing hook is named for the right operation.
+            let failed_at = std::sync::Arc::new(std::sync::Mutex::new(None));
+            let failed = failed_at.clone();
+            let clear = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                this.commit_box.amend = false;
+                this.commit_box
+                    .summary
+                    .update(cx, |i, cx| i.set_value("", window, cx));
+                this.commit_box
+                    .description
+                    .update(cx, |i, cx| i.set_value("", window, cx));
+            };
+            this.run_long_full(
+                if push {
+                    s::COMMITTING_AND_PUSHING
+                } else {
+                    s::COMMITTING
+                },
                 window,
                 cx,
-                move |r| {
+                move |r, p| {
+                    let mark = |op| {
+                        if let Ok(mut f) = failed.lock() {
+                            *f = Some(op);
+                        }
+                    };
                     if stage_all {
                         r.stage_all().map_err(|e| e.to_string())?;
                     }
-                    r.commit(&message, opts).map_err(|e| e.to_string())?;
+                    r.commit_streamed(&message, opts, p).map_err(|e| {
+                        mark(HookedOp::Commit);
+                        super::branches::error_text(&e)
+                    })?;
                     if push {
-                        r.push_branch(has_upstream, false, &Default::default())
-                            .map_err(|e| super::branches::error_text(&e))?;
+                        r.push_branch_with(has_upstream, false, opts.skip_hooks, p)
+                            .map_err(|e| {
+                                mark(HookedOp::Push);
+                                super::branches::error_text(&e)
+                            })?;
                     }
                     Ok(())
                 },
-                |this, window, cx| {
-                    this.commit_box.amend = false;
-                    this.commit_box
-                        .summary
-                        .update(cx, |i, cx| i.set_value("", window, cx));
-                    this.commit_box
-                        .description
-                        .update(cx, |i, cx| i.set_value("", window, cx));
+                clear,
+                move |this, e, window, cx| {
+                    let op = failed_at.lock().ok().and_then(|f| *f);
+                    match op {
+                        Some(HookedOp::Commit) => this.report_hook_failure(
+                            HookedOp::Commit,
+                            e,
+                            Rc::new(move |this, skip, w, cx| {
+                                this.commit_with(false, push, Some(skip), w, cx)
+                            }),
+                            cx,
+                        ),
+                        Some(HookedOp::Push) => {
+                            // The commit was made: only the push is retried.
+                            clear(this, window, cx);
+                            this.report_hook_failure(
+                                HookedOp::Push,
+                                e,
+                                Rc::new(|this, skip, w, cx| this.push_with(false, skip, w, cx)),
+                                cx,
+                            )
+                        }
+                        None => this.op_error = Some(e),
+                    }
                 },
             );
         };
@@ -660,7 +761,7 @@ impl Workspace {
             PatchSource::Unstaged { .. } => &[HunkAction::Stage, HunkAction::Discard],
             PatchSource::Untracked { .. } => &[HunkAction::Stage],
             PatchSource::Staged { .. } => &[HunkAction::Unstage],
-            PatchSource::Commit { .. } => return None,
+            PatchSource::Commit { .. } | PatchSource::Compare { .. } => return None,
         };
         let fp = self.diff_patch.as_ref()?;
         let label = |a: HunkAction, lines: bool| match (a, lines) {

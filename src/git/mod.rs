@@ -2,12 +2,16 @@
 
 pub mod branch_ops;
 pub mod diff;
+pub mod history;
+pub mod hooks;
 pub mod log;
 pub mod ops;
 pub mod patch;
+pub mod reflog;
 pub mod refs;
 pub mod repo;
 pub mod runner;
+pub mod stash;
 pub mod status;
 
 use std::path::PathBuf;

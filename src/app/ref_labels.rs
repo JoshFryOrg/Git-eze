@@ -20,6 +20,7 @@ pub enum Place {
 pub enum LabelKind {
     Branch,
     Tag,
+    Stash,
 }
 
 /// One label on a graph row.
@@ -135,6 +136,20 @@ pub fn labels_for(
             r#ref: r.clone(),
         });
     }
+
+    for r in refs.iter().filter(|r| r.kind == RefKind::Stash) {
+        out.push(Label {
+            kind: LabelKind::Stash,
+            text: r.name.clone(),
+            places: vec![Place::Local],
+            is_head: false,
+            ahead: 0,
+            behind: 0,
+            unpushed: false,
+            local_only: false,
+            r#ref: r.clone(),
+        });
+    }
     out
 }
 
@@ -168,6 +183,7 @@ mod tests {
     fn orders_head_local_remote_tag_and_merges_in_sync_upstream() {
         let remotes = vec!["origin".to_string(), "fork".to_string()];
         let refs = vec![
+            r(RefKind::Stash, "stash@{0}", None, 0, false),
             r(RefKind::Tag, "v1", None, 0, false),
             r(RefKind::Remote, "fork/main", None, 0, false),
             r(RefKind::Branch, "zeta", None, 0, false),
@@ -178,7 +194,7 @@ mod tests {
         let tags: HashSet<String> = HashSet::new();
         let l = labels_for(&refs, &remotes, Some("origin"), Some(&tags));
         let names: Vec<&str> = l.iter().map(|x| x.text.as_str()).collect();
-        assert_eq!(names, ["main", "alpha", "zeta", "main", "v1"]);
+        assert_eq!(names, ["main", "alpha", "zeta", "main", "v1", "stash@{0}"]);
         // HEAD's branch, in sync with origin/main: one label, both places, no counts.
         assert_eq!(l[0].places, [Place::Local, Place::Remote("origin".into())]);
         assert!(l[0].is_head && !l[0].unpushed);

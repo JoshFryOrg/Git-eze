@@ -11,9 +11,10 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use gpui_kit::component::diff::{Diff, DiffEvent, DiffFile, DiffMode, DiffState};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 
 mod branches;
+mod history;
 mod staging;
 
 use staging::{CommitBox, ListKind};
@@ -47,9 +48,14 @@ actions!(
         CommitStaged,
         StageAllAndCommit,
         StageAll,
-        UnstageAll
+        UnstageAll,
+        Undo,
+        Redo
     ]
 );
+
+/// A right-click menu's builder, boxed so a row can pick one of several.
+type MenuBuilder = Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 
 pub const ROW_HEIGHT: f32 = 26.;
 
@@ -92,6 +98,10 @@ pub fn bind_keys(cx: &mut App) {
         KeyBinding::new(concat!(MOD!(), "-shift-enter"), StageAllAndCommit, None),
         KeyBinding::new(concat!(MOD!(), "-shift-s"), StageAll, None),
         KeyBinding::new(concat!(MOD!(), "-shift-u"), UnstageAll, None),
+        // Text inputs bind their own undo, so these only act outside them.
+        KeyBinding::new(concat!(MOD!(), "-z"), Undo, None),
+        KeyBinding::new(concat!(MOD!(), "-shift-z"), Redo, None),
+        KeyBinding::new(concat!(MOD!(), "-y"), Redo, None),
     ]);
 }
 
@@ -139,6 +149,10 @@ pub struct Workspace {
     _progress_task: Option<Task<()>>,
     /// The background fetch timer (none when the interval setting is 0).
     _fetch_task: Option<Task<()>>,
+    /// A short success message (a patch saved), shown until dismissed or the next write.
+    op_notice: Option<String>,
+    /// A commit or push stopped by a hook, with Retry.
+    hook_failure: Option<history::HookFailure>,
 }
 
 impl Workspace {
@@ -186,6 +200,8 @@ impl Workspace {
             progress: None,
             _progress_task: None,
             _fetch_task: None,
+            op_notice: None,
+            hook_failure: None,
         };
         if let Some(path) = initial {
             this.open(path, cx);
@@ -239,25 +255,44 @@ impl Workspace {
                         })
                         .collect();
                     let github = repo.github_repo();
+                    let stashes = repo.stashes()?;
                     let started = std::time::Instant::now();
-                    let commits = repo.log_page(0, PAGE)?;
+                    let page = repo.graph_page(0, PAGE, &stashes)?;
                     let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
-                    Ok::<_, GitError>((status, refs, (remotes, owners), commits, slow, github))
+                    let history = history::read_state(&repo)?;
+                    Ok::<_, GitError>((
+                        status,
+                        (refs, stashes),
+                        (remotes, owners),
+                        page,
+                        slow,
+                        github,
+                        history,
+                    ))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
                     match result {
-                        Ok((status, refs, (remotes, owners), commits, slow, github)) => {
+                        Ok((
+                            status,
+                            (refs, stashes),
+                            (remotes, owners),
+                            (commits, listed),
+                            slow,
+                            github,
+                            history,
+                        )) => {
                             state.suggest_commit_graph = slow;
                             state.github_repo = github;
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
-                            state.set_refs(refs);
+                            state.set_refs(refs, stashes);
                             state.remotes = remotes;
                             state.remote_owners = owners;
-                            state.reset_graph(commits);
+                            history.apply(state);
+                            state.reset_graph(commits, listed);
                             if let Some(id) = keep
                                 && let Some(i) = state.commits.iter().position(|c| c.id == id)
                             {
@@ -287,20 +322,21 @@ impl Workspace {
         }
         state.loading_page = true;
         let repo = state.repo.clone();
-        let skip = state.commits.len();
+        let skip = state.listed;
+        let stashes = state.stashes.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
-                .background_spawn(async move { repo.log_page(skip, PAGE) })
+                .background_spawn(async move { repo.graph_page(skip, PAGE, &stashes) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
                     state.loading_page = false;
                     // A refresh in between reset the graph: this page no longer lines up.
-                    if state.commits.len() != skip {
+                    if state.listed != skip {
                         return;
                     }
                     match result {
-                        Ok(commits) => state.append_page(commits),
+                        Ok((commits, listed)) => state.append_page(commits, listed),
                         Err(e) => state.error = Some(e.to_string()),
                     }
                 }
@@ -637,6 +673,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_stage_and_commit))
             .on_action(cx.listener(Self::on_stage_all))
             .on_action(cx.listener(Self::on_unstage_all))
+            .on_action(cx.listener(|this, _: &Undo, w, cx| this.undo(w, cx)))
+            .on_action(cx.listener(|this, _: &Redo, w, cx| this.redo(w, cx)))
             // While autoscrolling, the pointer is followed anywhere in the window, and any button
             // press stops it (the middle button's own toggle is handled on the graph).
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
@@ -729,7 +767,8 @@ impl Workspace {
                     .text_color(theme.muted_foreground)
             }))
             .when(self.repo.is_some(), |d| {
-                d.child(self.render_remote_buttons(cx))
+                d.child(self.render_history_buttons(cx))
+                    .child(self.render_remote_buttons(cx))
             })
             .child(div().flex_1())
             .child(
@@ -835,6 +874,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(self.render_banners(cx))
+            .child(self.render_history_banners(cx))
             .child(
                 div()
                     .flex_1()
@@ -1014,11 +1054,21 @@ impl Workspace {
             px(18.),
             theme,
         );
-        let menu = commit_menu(
-            cx.entity().downgrade(),
-            commit.id.clone(),
-            commit.subject.clone(),
-        );
+        let state = self.repo.as_ref().expect("repo open");
+        let stash = state.stashes.iter().find(|s| s.id == commit.id);
+        let menu: MenuBuilder = match stash {
+            Some(st) => Box::new(branches::ref_menu(
+                cx.entity().downgrade(),
+                crate::git::refs::stash_ref(st),
+            )),
+            None => Box::new(commit_menu(
+                cx.entity().downgrade(),
+                commit.id.clone(),
+                commit.subject.clone(),
+                state.status.as_ref().and_then(|s| s.branch.oid.as_deref()) == Some(&commit.id),
+                state.github_repo.clone(),
+            )),
+        };
         let refs_cell = self.render_refs_cell(ix, &labels, cx);
         base.child(refs_cell)
             .child(graph_cell(row, theme, face))
@@ -1163,6 +1213,7 @@ impl Workspace {
         let empty = self.diff.read(cx).files().is_empty();
         let label = match &source {
             PatchSource::Commit { file, .. } => file.path.clone(),
+            PatchSource::Compare { file, .. } => format!("{} ({})", file.path, s::VS_WORKTREE),
             PatchSource::Staged { path } => format!("{path} ({})", s::STAGED),
             PatchSource::Unstaged { path } | PatchSource::Untracked { path } => {
                 format!("{path} ({})", s::UNSTAGED)
@@ -1246,7 +1297,9 @@ impl Workspace {
                    cx: &mut Context<Self>| {
             let active = open.as_ref() == Some(&source);
             let path = match &source {
-                PatchSource::Commit { file, .. } => file.path.clone(),
+                PatchSource::Commit { file, .. } | PatchSource::Compare { file, .. } => {
+                    file.path.clone()
+                }
                 PatchSource::Unstaged { path }
                 | PatchSource::Staged { path }
                 | PatchSource::Untracked { path } => path.clone(),
@@ -1364,23 +1417,40 @@ impl Workspace {
         match state.selected_commit() {
             Some(c) => {
                 let id = c.id.clone();
-                let files: Vec<(String, String, PatchSource)> = match &state.commit_files {
+                let comparing = matches!(&state.compare, Some((cid, _)) if *cid == c.id);
+                let files: Vec<(String, String, PatchSource)> = match &state.compare {
                     Some((cid, files)) if *cid == c.id => files
                         .iter()
                         .map(|f: &ChangedFile| {
                             (
                                 f.status.to_string(),
                                 f.path.clone(),
-                                PatchSource::Commit {
+                                PatchSource::Compare {
                                     id: c.id.clone(),
                                     file: f.clone(),
                                 },
                             )
                         })
                         .collect(),
-                    _ => Vec::new(),
+                    _ => match &state.commit_files {
+                        Some((cid, files)) if *cid == c.id => files
+                            .iter()
+                            .map(|f: &ChangedFile| {
+                                (
+                                    f.status.to_string(),
+                                    f.path.clone(),
+                                    PatchSource::Commit {
+                                        id: c.id.clone(),
+                                        file: f.clone(),
+                                    },
+                                )
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    },
                 };
-                let loading = !matches!(&state.commit_files, Some((cid, _)) if *cid == c.id);
+                let loading =
+                    !comparing && !matches!(&state.commit_files, Some((cid, _)) if *cid == c.id);
                 let count = files.len();
                 let rows = self.file_rows("cfile", ListKind::Commit, files, cx);
                 pane.child(
@@ -1452,9 +1522,35 @@ impl Workspace {
                         .flex()
                         .items_center()
                         .justify_between()
-                        .child(heading(format!("{} ({count})", s::CHANGED_FILES)))
+                        .child(heading(format!(
+                            "{} ({count})",
+                            if comparing {
+                                s::COMPARED_WITH_WORKTREE
+                            } else {
+                                s::CHANGED_FILES
+                            }
+                        )))
                         .child(self.view_toggle(cx)),
                 )
+                .when(comparing, |p| {
+                    p.child(
+                        Button::new("end-compare")
+                            .label(s::SHOW_COMMIT_CHANGES)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(st) = this.repo.as_mut() {
+                                    st.compare = None;
+                                }
+                                this.close_diff(cx);
+                            })),
+                    )
+                    .when(count == 0, |p| {
+                        p.child(
+                            div()
+                                .text_color(theme.muted_foreground)
+                                .child(s::NO_DIFFERENCES),
+                        )
+                    })
+                })
                 .when(loading, |p| {
                     p.child(div().text_color(theme.muted_foreground).child(s::LOADING))
                 })
@@ -1618,58 +1714,62 @@ pub fn avatar_face(
         .into_any_element()
 }
 
-/// The right-click menu on a commit row. Actions that change the repository arrive with the
-/// branch and history phases (6 and 7).
+/// The right-click menu on a commit row: copy, create branch or tag here, checkout, then the
+/// history operations (`history::commit_history_items`).
 fn commit_menu(
     weak: WeakEntity<Workspace>,
     id: String,
     subject: String,
+    is_head: bool,
+    github: Option<String>,
 ) -> impl Fn(
     gpui_kit::component::menu::PopupMenu,
     &mut Window,
     &mut Context<gpui_kit::component::menu::PopupMenu>,
 ) -> gpui_kit::component::menu::PopupMenu
 + 'static {
-    move |menu, _, _| {
+    move |menu, window, cx| {
         let (full, short, subj) = (id.clone(), id[..8].to_string(), subject.clone());
-        menu.item(PopupMenuItem::new(s::COPY_SHA).on_click(move |_, _, cx| {
-            cx.write_to_clipboard(ClipboardItem::new_string(full.clone()))
-        }))
-        .item(
-            PopupMenuItem::new(s::COPY_SHORT_SHA).on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(short.clone()))
-            }),
-        )
-        .item(
-            PopupMenuItem::new(s::COPY_SUBJECT).on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(subj.clone()))
-            }),
-        )
-        .separator()
-        .item(commit_action(
-            &weak,
-            s::CREATE_BRANCH_HERE,
-            &id,
-            Workspace::create_branch_at,
-        ))
-        .item(commit_action(
-            &weak,
-            s::CREATE_TAG_HERE,
-            &id,
-            |t, id, w, cx| t.create_tag_at(id, false, w, cx),
-        ))
-        .item(commit_action(
-            &weak,
-            s::CREATE_ANNOTATED_TAG_HERE,
-            &id,
-            |t, id, w, cx| t.create_tag_at(id, true, w, cx),
-        ))
-        .item(commit_action(
-            &weak,
-            s::CHECKOUT_DETACHED,
-            &id,
-            Workspace::checkout_commit,
-        ))
+        let menu = menu
+            .item(PopupMenuItem::new(s::COPY_SHA).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(full.clone()))
+            }))
+            .item(
+                PopupMenuItem::new(s::COPY_SHORT_SHA).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(short.clone()))
+                }),
+            )
+            .item(
+                PopupMenuItem::new(s::COPY_SUBJECT).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(subj.clone()))
+                }),
+            )
+            .separator()
+            .item(commit_action(
+                &weak,
+                s::CREATE_BRANCH_HERE,
+                &id,
+                Workspace::create_branch_at,
+            ))
+            .item(commit_action(
+                &weak,
+                s::CREATE_TAG_HERE,
+                &id,
+                |t, id, w, cx| t.create_tag_at(id, false, w, cx),
+            ))
+            .item(commit_action(
+                &weak,
+                s::CREATE_ANNOTATED_TAG_HERE,
+                &id,
+                |t, id, w, cx| t.create_tag_at(id, true, w, cx),
+            ))
+            .item(commit_action(
+                &weak,
+                s::CHECKOUT_DETACHED,
+                &id,
+                Workspace::checkout_commit,
+            ));
+        history::commit_history_items(menu, &weak, &id, is_head, github.clone(), window, cx)
     }
 }
 

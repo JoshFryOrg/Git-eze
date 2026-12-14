@@ -22,8 +22,9 @@ pub struct Commit {
 /// `--format` producing what [`parse`] reads: `%H %P %an %ae %at %s`.
 pub const FORMAT: &str = "--format=%H%x1f%P%x1f%an%x1f%ae%x1f%at%x1f%s%x1e";
 
-/// Arguments for one page of the graph: branches, remotes, tags and HEAD, topological order, `skip`..`skip+count`.
-pub fn page_args(skip: usize, count: usize, with_head: bool) -> Vec<String> {
+/// Arguments for one page of the graph: branches, remotes, tags, HEAD and `extra` tips (the
+/// stashes, so each sits where it was made), topological order, `skip`..`skip+count`.
+pub fn page_args_with(skip: usize, count: usize, with_head: bool, extra: &[String]) -> Vec<String> {
     let mut args: Vec<String> = [
         "-c",
         "core.quotepath=false",
@@ -40,6 +41,7 @@ pub fn page_args(skip: usize, count: usize, with_head: bool) -> Vec<String> {
     if with_head {
         args.push("HEAD".into());
     }
+    args.extend(extra.iter().cloned());
     args.extend([
         "--topo-order".into(),
         "--no-color".into(),
@@ -50,6 +52,32 @@ pub fn page_args(skip: usize, count: usize, with_head: bool) -> Vec<String> {
         "--".into(),
     ]);
     args
+}
+
+/// Drops a stash's bookkeeping commits (its staged state and untracked files) from a page, and
+/// cuts the stash commit's parents down to the commit it was made on, so the graph shows each stash
+/// as one node beside its base. Returns the commits kept.
+pub fn hide_stash_internals(
+    commits: Vec<Commit>,
+    stashes: &[crate::git::stash::Stash],
+) -> Vec<Commit> {
+    if stashes.is_empty() {
+        return commits;
+    }
+    let hidden: std::collections::HashSet<&str> = stashes
+        .iter()
+        .flat_map(|s| s.internal.iter().map(String::as_str))
+        .collect();
+    commits
+        .into_iter()
+        .filter(|c| !hidden.contains(c.id.as_str()))
+        .map(|mut c| {
+            if let Some(s) = stashes.iter().find(|s| s.id == c.id) {
+                c.parents = vec![s.base.clone()];
+            }
+            c
+        })
+        .collect()
 }
 
 pub fn parse(bytes: &[u8]) -> Result<Vec<Commit>, GitError> {
@@ -109,6 +137,35 @@ mod tests {
         assert!(c[1].parents.is_empty());
         assert_eq!(c[1].subject, "root: with | pipes");
         assert_eq!(c[1].author_time, 1_600_000_000);
+    }
+
+    #[test]
+    fn stash_bookkeeping_is_hidden() {
+        let c = |id: &str, parents: &[&str]| Commit {
+            id: id.into(),
+            parents: parents.iter().map(|p| p.to_string()).collect(),
+            author_name: String::new(),
+            author_email: String::new(),
+            author_time: 0,
+            subject: String::new(),
+        };
+        let stash = crate::git::stash::Stash {
+            id: "w".into(),
+            base: "b".into(),
+            internal: vec!["i".into(), "u".into()],
+            selector: "stash@{0}".into(),
+            time: 0,
+            message: "On main: x".into(),
+        };
+        let page = vec![
+            c("w", &["b", "i", "u"]),
+            c("i", &["b"]),
+            c("u", &[]),
+            c("b", &[]),
+        ];
+        let kept = hide_stash_internals(page, &[stash]);
+        assert_eq!(kept.len(), 2);
+        assert_eq!(kept[0].parents, ["b"]);
     }
 
     #[test]

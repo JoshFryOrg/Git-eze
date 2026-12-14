@@ -29,8 +29,17 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Filtered history views are the one exception to "git work runs the user's git"** (maintainer's decision,
   2026-12-14): they use the built-in `josh-core`, and every josh operation is logged as an entry in the
   `CommandLog`. Results reach the user's branches and remotes only through the user's `git`.
-- **Destructive actions confirm** (hard reset, discard, delete a branch, and a second confirm before `-D` on an
-  unmerged one, delete a tag or remote branch, detached checkout); force push is `--force-with-lease` only.
+- **Destructive actions confirm** (hard reset, naming the branch, the commit and how many file changes and commits
+  are lost; discard; drop a commit; delete a stash; delete a branch, and a second confirm before `-D` on an
+  unmerged one; delete a tag or remote branch; detached checkout; skip hooks and retry); force push is
+  `--force-with-lease` only.
+- **Undo never takes back a push** (maintainer's direction, phase 7): Undo is driven by HEAD's reflog
+  (`git::reflog::plan`) and refuses when HEAD is on a remote and the undo would take it off the branch. Undo and
+  redo run with `GIT_REFLOG_ACTION=rustygit undo|redo` so the next undo steps over them; they never discard work
+  (`--soft`, `--keep`, or `--mixed` only when the files already match).
+- **Hooks run because the user's git runs them**; the app lists them read-only (`Repo::hooks`, which follows
+  `core.hooksPath`), streams commit and push output (`Repo::commit_streamed`, `push_branch_with`) so hook output
+  is seen live, and skips them (`--no-verify`) only from a failed hook's banner, confirmed.
 - **Network commands stream** through `Runner::run_streaming` with `--progress`, so the user sees git's progress
   (and hook output) and can cancel; the timer's background fetch is `Mode::Background`.
 - **The graph walks `--branches --remotes --tags HEAD`, not `--all`.** Reason: `--all` also walks private refs

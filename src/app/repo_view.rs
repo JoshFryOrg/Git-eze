@@ -4,9 +4,13 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::git::diff::ChangedFile;
+use crate::git::history::InProgress;
+use crate::git::hooks::Hooks;
 use crate::git::log::Commit;
+use crate::git::reflog::{Action, NoUndo, Plan};
 use crate::git::refs::{Ref, RefKind};
 use crate::git::repo::Repo;
+use crate::git::stash::Stash;
 use crate::git::status::Status;
 use crate::graph::{Layout, Row};
 
@@ -46,6 +50,32 @@ pub struct RepoState {
     pub github_repo: Option<String>,
     /// The selected commit's changed files, once loaded: (commit id, files).
     pub commit_files: Option<(String, Vec<ChangedFile>)>,
+    /// Commits git listed for the graph so far, stash bookkeeping commits included (the next
+    /// page's `--skip`).
+    pub listed: usize,
+    pub stashes: Vec<Stash>,
+    /// The operation git has paused (conflicts, or waiting to continue).
+    pub in_progress: Option<InProgress>,
+    /// What Undo would do now, read from HEAD's reflog.
+    pub undo: Result<Plan, NoUndo>,
+    /// Undo would take away a commit that is already pushed: the app never does that.
+    pub undo_pushed: bool,
+    /// Undos that can be redone, newest last.
+    pub redo: Vec<Redo>,
+    /// The hooks git runs here (read-only list).
+    pub hooks: Hooks,
+    /// The selected commit compared with the working tree, once loaded: (commit id, files).
+    pub compare: Option<(String, Vec<ChangedFile>)>,
+}
+
+/// An undo that can be redone: carrying out `action` puts HEAD back where it was, as long as HEAD
+/// is still where the undo left it (`after`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Redo {
+    pub action: Action,
+    /// What was undone, in git's words.
+    pub what: String,
+    pub after: String,
 }
 
 impl RepoState {
@@ -69,23 +99,34 @@ impl RepoState {
             error: None,
             github_repo: None,
             commit_files: None,
+            listed: 0,
+            stashes: Vec::new(),
+            in_progress: None,
+            undo: Err(NoUndo::Nothing),
+            undo_pushed: false,
+            redo: Vec::new(),
+            hooks: Hooks::default(),
+            compare: None,
         }
     }
 
-    /// Replaces the graph from a fresh first page (after a refresh).
-    pub fn reset_graph(&mut self, commits: Vec<Commit>) {
+    /// Replaces the graph from a fresh first page (after a refresh). `listed` is how many commits
+    /// git listed for it, before stash bookkeeping commits were hidden.
+    pub fn reset_graph(&mut self, commits: Vec<Commit>, listed: usize) {
         self.layout = Layout::new();
         self.commits.clear();
         self.rows.clear();
+        self.listed = 0;
         self.more = true;
         if let Selection::Commit(_) = self.selection {
             self.selection = Selection::WorkingTree;
         }
-        self.append_page(commits);
+        self.append_page(commits, listed);
     }
 
-    pub fn append_page(&mut self, commits: Vec<Commit>) {
-        self.more = commits.len() == PAGE;
+    pub fn append_page(&mut self, commits: Vec<Commit>, listed: usize) {
+        self.more = listed == PAGE;
+        self.listed += listed;
         let rows = self.layout.push(
             commits
                 .iter()
@@ -95,9 +136,18 @@ impl RepoState {
         self.commits.extend(commits);
     }
 
-    pub fn set_refs(&mut self, refs: Vec<Ref>) {
+    /// Sets the refs and stashes; the stashes become refs too, so the graph labels them.
+    pub fn set_refs(&mut self, mut refs: Vec<Ref>, stashes: Vec<Stash>) {
+        refs.extend(stashes.iter().map(crate::git::refs::stash_ref));
         self.refs_by_target = Arc::new(crate::git::refs::by_target(&refs));
         self.refs = refs;
+        self.stashes = stashes;
+    }
+
+    /// The redo that applies now: the newest, while HEAD is still where its undo left it.
+    pub fn current_redo(&self) -> Option<&Redo> {
+        let head = self.status.as_ref()?.branch.oid.as_deref()?;
+        self.redo.last().filter(|r| r.after == head)
     }
 
     pub fn refs_of(&self, kind: RefKind) -> impl Iterator<Item = &Ref> {
@@ -163,7 +213,7 @@ mod tests {
     #[test]
     fn selection_moves_between_working_tree_and_commits() {
         let mut s = state();
-        s.reset_graph(vec![commit("b", &["a"]), commit("a", &[])]);
+        s.reset_graph(vec![commit("b", &["a"]), commit("a", &[])], 2);
         assert!(!s.more, "a short page means the end");
         s.move_selection(1);
         assert_eq!(s.selection, Selection::Commit(0));

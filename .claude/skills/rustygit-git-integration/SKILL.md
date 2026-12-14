@@ -34,8 +34,12 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | No console window flashing on Windows | `Runner::command`: `CREATE_NO_WINDOW` |
 | Exit codes that are not failures | `Runner::run_accepting` (e.g. `git diff --no-index` exits 1) |
 | Typed reads | `git::repo::Repo` (`status`, `refs`, `log_page`, `commit_files`, `patch`, `git_path`, `github_repo`) |
-| Typed writes, all `Mode::User` | `git::ops` (`stage`, `unstage`, `discard`, `apply`, `commit`, `add_to_gitignore`); `git::branch_ops` (checkout, branches, tags, upstream, `fetch_all`, `pull` with `PullMode`, `push_branch`, `clone`) |
-| Parsers, pure | `status.rs` (porcelain v2 -z), `log.rs` (`--format` with separators), `refs.rs` (incl. `parse_track`, `split_remote`), `diff.rs` (`diff-tree -z`), `patch.rs` (unified diff) |
+| Typed writes, all `Mode::User` | `git::ops` (`stage`, `unstage`, `discard`, `apply`, `commit_streamed`, `add_to_gitignore`); `git::branch_ops` (checkout, branches, tags, upstream, `fetch_all`, `pull` with `PullMode`, `push_branch_with`, `clone`); `git::history` (`reset` with `ResetMode`, `revert`, `cherry_pick`, `reword_head`, `drop_commit`, `merge`, `rebase_onto`, `continue_op` / `skip_op` / `abort_op`, `create_patch`, `apply_patch_file`); `git::stash` (`stash_push`, `stash_apply`, `stash_pop`, `stash_drop`); `git::reflog::run_undo` |
+| In-progress operation | `Repo::in_progress` (`history::in_progress_from`, pure) over `git rev-parse --git-path` markers |
+| Undo / redo plan, pure | `git::reflog::{parse, plan}` (`Plan`, `Action::{Soft, Keep, Restore, Checkout}`, `NoUndo`); push guard `Repo::undo_unpushes` |
+| Stashes in the graph | `Repo::graph_page` walks the stash commits as extra tips; `log::hide_stash_internals` drops their index/untracked commits and cuts each stash to its base; `RepoState::listed` is the next `--skip` |
+| Hooks list | `Repo::hooks` (`--git-path hooks`, follows `core.hooksPath`), `hooks::{hook_names, blocking_hooks}` |
+| Parsers, pure | `status.rs` (porcelain v2 -z), `log.rs` (`--format` with separators), `refs.rs` (incl. `parse_track`, `split_remote`), `diff.rs` (`diff-tree -z`), `patch.rs` (unified diff), `reflog.rs` and `stash.rs` (`--format` with separators), `history::parse_numstat` (`apply --numstat -z`) |
 | Lane layout, pure | `graph::Layout::row` producing `graph::Row` |
 | Test repos | `git::repo::testutil::{init, user_repo, git}` |
 
@@ -70,6 +74,18 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 - **Cancel kills `git` only**: on Windows its helpers (`git-remote-https`, `index-pack`) are not in a job
   object and exit on the broken pipe; a cancelled clone may leave a partial folder, which git removes itself
   when it is killed cleanly but not always.
+
+- **Commands that would open an editor** (revert, `--continue`, merge, rebase, `am`) run with `GIT_EDITOR=true`
+  (`Repo::no_editor`) so git keeps the message it prepared instead of waiting on an editor that never shows.
+- **Conflicts are reported on stdout**, not stderr (`stash pop`, cherry-pick, revert): the UI reads the outcome
+  from `Repo::in_progress` or the status (conflicted files) and says it in plain words, never from the text.
+- **`rebase --autostash` puts work back unstaged**: dropping a commit with staged work leaves it in the files.
+- **A stash is a merge commit** (base, index, and untracked when `-u`): walking it as a graph tip adds git's
+  bookkeeping commits, which `log::hide_stash_internals` removes; page skips count what git listed, not what is
+  shown.
+- **Undo after the app's own undo**: the reflog entries are written as `rustygit undo: ...`, so `reflog::plan`
+  counts them and steps over the action each one undid; a `(finish)` rebase entry is undone back to its
+  `(start)`.
 
 ## Adding a git operation (workflow)
 

@@ -25,7 +25,11 @@ the command log, the diff entity, the commit box and transient UI state. Renderi
 (`render_working_tree`, `render_hunk_bar`, `render_commit_box`, `run_write`, `confirm`, `refresh_soon`,
 `on_diff_event`), sharing the struct. Branches, tags and remotes live in `ui::workspace::branches`
 (`render_sidebar`, `render_remote_buttons`, `render_banners`, `run_long`, `prompt`, the branch/remote/tag row
-menus, background fetch, clone). The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
+menus, background fetch, clone). History operations live in `ui::workspace::history` (the commit menu's write
+items via `commit_history_items`, merge and rebase from a branch menu, apply a patch, compare with the working
+directory, the in-progress banner with Continue / Skip / Abort, Undo / Redo in the toolbar with what they do in
+the tooltip, Stash / Pop and the STASHES and HOOKS sections, and the failed-hook banner with Retry and "Skip hooks
+and retry"). The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 
 Layout follows the maintainer's familiarity direction (plan, "Familiarity"): left panel sections, centre graph with
@@ -43,10 +47,14 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
 - **Long commands**: `Workspace::run_long(label, ...)` shows the progress banner (git's last `--progress` line,
   Cancel) and runs through `run_write`; one at a time. `run_write_with` hands a success value to its callback
   (used for the unmerged-delete second confirm). Errors go to `op_error`, shown in the banner above the panes.
+- **Custom failure handling**: `run_write_full` / `run_long_full` take an `on_err`; commit and push use it to show
+  the failed-hook banner (`report_hook_failure`, with a `RetryFn`) instead of the plain error. Success messages
+  that need saying (a patch saved) go in `op_notice`.
 - **Text prompts**: `Workspace::prompt(title, fields, ok, on_ok)` opens an alert dialog with one input per field
   and gives `on_ok` the trimmed values.
 - **Confirmations**: `Workspace::confirm` opens `window.open_alert_dialog` with a danger OK button; every destructive
-  action uses it.
+  action uses it. `confirm_as` with `ButtonVariant::Primary` is a preview before a safe action (apply a patch).
+- **Submenus**: `PopupMenu::submenu(label, window, cx, builder)` (reset's soft / mixed / hard).
 - **Context menus**: `.context_menu(...)` from `gpui_kit::component::menu::ContextMenuExt` with `PopupMenuItem`s, on
   commit rows, file rows and branch/remote/tag rows. An item that calls a workspace method holds a
   `WeakEntity<Workspace>` (`commit_action`). Toolbar dropdowns use `DropdownButton` with `.dropdown_menu`;

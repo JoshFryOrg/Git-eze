@@ -1,7 +1,8 @@
 # RustyGit: a desktop Git client in Rust
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
-phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`. Next: phase 7 (history operations). The phase list was widened on 2026-12-14 to cover the features of
+phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`. Next: phase 8
+(interactive rebase). The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -129,7 +130,8 @@ Built in phase 12b (below), not before; the dependency is not added yet.
 | 4. Diffs, author pictures, file tree, commit menu | done | branch `phase/4-diffs` |
 | 5. Staging and committing | done | branch `phase/5-staging` |
 | 6. Branches, tags, remotes | done | branch `phase/6-branches` |
-| 7-14 | not started | |
+| 7. History operations, 7b. Hooks made visible | built; running-app check owed (see below) | branch `phase/7-history` |
+| 8-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -254,7 +256,70 @@ Phase 6, what landed and what diverged:
   carried to phase 7 or 11. Clearing a text field cannot be done by posted messages (no Ctrl+A), so the Clone
   folder was edited with posted Delete keys.
 
-Handover for phase 7 (history operations): reuse `run_write` / `run_write_with` / `run_long`, `confirm` and
+Phase 7 and 7b, what landed and what diverged:
+- **Agent app runs never touch real settings** (first commit of the phase, after phase 6 testing put scratch
+  repos into the maintainer's recent list): `RUSTYGIT_CONFIG_DIR` and `RUSTYGIT_CACHE_DIR`, read once at start
+  (`app::settings::{config_dir, cache_dir}`); rule in `rulebook/project-and-stack.md`.
+- `src/git/history.rs`: reset (`ResetMode` soft / mixed / hard), revert (a merge against parent 1), cherry-pick,
+  reword the latest commit (`commit --amend --only -F`, staged work stays out), drop a commit (`rebase
+  --autostash --onto id^ id`, refused with a plain reason for the root, a merge, merges after it, or a commit not
+  on the branch), merge and rebase onto a branch, the in-progress operation (`in_progress_from` over
+  `--git-path` markers) with continue / skip / abort, save a commit as a patch (`format-patch --stdout`), preview
+  (`apply --numstat -z` + `--check`) and apply a patch file (mailbox: `am --3way`; plain diff: `apply --3way`),
+  compare a commit with the working tree (`PatchSource::Compare`), GitHub commit and branch links. Commands that
+  would open an editor get `GIT_EDITOR=true`.
+- `src/git/reflog.rs`: Undo / Redo from HEAD's reflog. `plan` (pure) maps the newest action to `Soft` (commit,
+  amend), `Keep` (merge, cherry-pick, revert, pull, rebase back to its `(start)`, am), `Restore` (a reset:
+  `--mixed` when the files already match the old commit, else `--keep`) or `Checkout` (back to the branch we came
+  from), stepping over no-op `reset: moving to HEAD` entries and the app's own `rustygit undo` entries
+  (`GIT_REFLOG_ACTION`). Never undoes a push (`undo_unpushes`); no undo discards work, so none asks. Redo is kept
+  in memory on `RepoState::redo` and only offered while HEAD is where the undo left it. Branch create / delete are
+  not in HEAD's reflog and are not undone (they are one click to reverse by hand).
+- `src/git/stash.rs`: list (`stash list` with a separator format), push (message, untracked), apply, pop, drop.
+  Each stash is a node in the graph beside its base: the stash commits are extra tips of the graph walk
+  (`Repo::graph_page`), their bookkeeping commits hidden (`log::hide_stash_internals`), paging counted by what git
+  listed (`RepoState::listed`). `RefKind::Stash` / `LabelKind::Stash` label them; a stash row's right-click is the
+  stash menu. A stash's diff is the stash commit against its base (tracked files; its untracked files are not
+  shown yet).
+- **7b, hooks**: `src/git/hooks.rs` lists hooks read-only (HOOKS section in the left panel; `--git-path hooks`
+  follows `core.hooksPath`). Commit now runs streamed (`commit_streamed`) through `run_long`, so pre-commit and
+  commit-msg output shows in the progress banner; push already streamed. A failed commit or push with hooks that
+  could have stopped it shows a banner naming them ("stopped by a hook (pre-commit, commit-msg)") with the full
+  output, Retry, and "Skip hooks and retry" (confirmed, commit and push only). Git does not say which hook failed,
+  so for a commit the banner names the commit hooks installed, not the one that exited non-zero.
+- UI in `src/ui/workspace/history.rs`; the commit menu gains Reset current branch to here (submenu: soft, mixed,
+  hard confirmed with what is lost), Revert, Cherry-pick, Edit commit message (latest commit; warns when pushed),
+  Drop commit (confirmed), Compare with working directory, Save as patch file, Apply patch from file (preview
+  first), Copy link to commit on GitHub. Branch menus gain Merge into current branch, Rebase current branch onto
+  this, Copy link to branch on GitHub. Toolbar: Undo / Redo (tooltip says what they would do; Ctrl+Z, Ctrl+Y,
+  Ctrl+Shift+Z outside text inputs), Stash (click: all changes with new files; menu: tracked only, with message,
+  apply patch) and Pop. `run_write_full` / `run_long_full` take an error handler; `confirm_as` gives a non-danger
+  OK for previews; `op_notice` shows a success line (patch saved).
+- **Diverged / left for later**: editing an older commit's message is disabled with its reason ("latest commit
+  only, for now"): it needs phase 8's reword machinery. Squash a range, move a commit up or down, and
+  cherry-picking several commits at once (the graph has no multi-select yet) go to phase 8. Take files from
+  another branch goes to phase 11 (browse the tree at a commit). Hook banners for pull (pre-merge-commit,
+  post-merge) and checkout (post-checkout) are not added: those hooks cannot stop the operation except
+  pre-merge-commit, which shows as a plain error.
+- Tests: 82 (16 new: reset modes, revert incl. a merge and a conflicting revert continued, cherry-pick of two and a
+  conflicting one aborted, reword keeping staged work out, drop and its blockers, patch round trip as a commit
+  and as a plain diff, compare, reflog parse and plans, undo and redo of commit / amend / checkout / hard and
+  mixed reset in a temp repo, never undoing a push, stash list parse, stash with untracked, apply, pop, pop
+  conflict keeping the stash, the stash node in the graph, hooks list, pre-commit / commit-msg pass, fail and skip
+  with output captured, pre-push fail and skip).
+- **Not verified in the running app** (2026-12-14): the maintainer's Windows session was disconnected
+  (`query user`: Disc; LogonUI running), so GPUI rendered nothing and every screenshot was black
+  (`s7_00.png`, `s7_01.png` in the session scratchpad). The app was launched with the scratch config folders and
+  wrote only there. Every action above still owes its run-and-look check on a throwaway repo.
+
+Handover for phase 8 (interactive rebase): reword of an older commit, squash a range, move up / down and drop
+from the list belong there; the commit menu's disabled "Edit commit message (latest commit only, for now)" item in
+`history::commit_history_items` becomes the entry point. Reuse `Repo::in_progress`, `continue_op` / `skip_op` /
+`abort_op` and the in-progress banner (`render_history_banners`), which already handle a paused rebase, and
+`Repo::no_editor` for commands that must not open an editor. Undo already treats a whole rebase (`(start)` to
+`(finish)`) as one action. Keep new per-repo state on `RepoState` (multi-window, 13b).
+
+Handover for phase 7 (history operations, kept for reference): reuse `run_write` / `run_write_with` / `run_long`, `confirm` and
 `prompt`; menu items that call a workspace method with an argument are built by `commit_action` (commit menu)
 and the `item` closures in `branches.rs`. The checkout/create-here items of phase 7's list already exist.
 **Do not bake in a single window**: multi-window (phase 13b) makes the app state per repo (keyed by path, one

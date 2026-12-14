@@ -35,7 +35,15 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | local only (tag) | A tag the default remote does not have, known from `git ls-remote --tags` after a fetch; marked with a crossed cloud. | Not "unpushed branch", which is a branch with no upstream or commits ahead. |
 | upstream | The remote branch a local branch tracks (`Ref::upstream`, set by Push or Set upstream). | Not the remote itself. |
 | ahead / behind (UI: ↑n ↓n) | Commits on a branch not on its upstream, and the reverse (`Ref::ahead`, `Ref::behind`); "gone" when the upstream was deleted. | Not a count against the default branch. |
-| pull mode | How Pull integrates: `PullMode::{FfIfPossible, FfOnly, Rebase}` (UI: Fast-forward if possible, Fast-forward only, Rebase), remembered in settings. | Not merge or rebase from the sidebar (phase 7). |
+| pull mode | How Pull integrates: `PullMode::{FfIfPossible, FfOnly, Rebase}` (UI: Fast-forward if possible, Fast-forward only, Rebase), remembered in settings. | Not merge or rebase from a branch's menu (`Repo::merge`, `rebase_onto`). |
+| stash | Uncommitted work set aside by `git stash` (`git::stash::Stash`, selector `stash@{n}`), listed under STASHES and drawn as one node beside the commit it was made on. | Not a branch or a commit of the user's: git's bookkeeping commits inside it are hidden. |
+| undo / redo | Putting HEAD back to before the last action, read from HEAD's reflog (`git::reflog::plan`), and back again (`RepoState::redo`). | Not an editor undo, and never a push taken back. |
+| in-progress operation | A merge, cherry-pick, revert, rebase or patch git has paused (`history::InProgress`), shown in a banner with Continue / Skip / Abort. | Not a long command (fetch, push), which runs to the end or is cancelled. |
+| reset (UI: Reset current branch to here) | Moving the checked-out branch to a commit: soft (changes staged), mixed (changes unstaged) or hard (changes discarded, confirmed). | Not discard, which touches files only. |
+| drop (a commit) | Removing one commit from the current branch by replaying the ones after it (`Repo::drop_commit`). | Not revert, which adds a commit that undoes it. |
+| patch file | A commit saved by `git format-patch` (mailbox form, applied as a commit with `git am`) or a plain diff (applied to the files with `git apply`). | Not the in-memory patch built for hunk staging. |
+| hook | A script git runs at a step (pre-commit, commit-msg, pre-push...), listed read-only under HOOKS (`Repo::hooks`). | Not something the app runs itself: the user's git runs it. |
+| compare with working directory | The selected commit's files diffed against the working tree (`PatchSource::Compare`). | Not the commit's own changes against its parent. |
 | long command | A network command run with `Runner::run_streaming`: progress banner with git's last `--progress` line and Cancel (`runner::Progress`). | Not a background read; the user started it. |
 | background fetch | The optional timer fetch (`fetch_interval_minutes`, 0 = off), `Mode::Background`. | Not the toolbar's Fetch, which is a user action. |
 | prompt | `Workspace::prompt`: a dialog with text inputs (branch name, tag, URL). | Not a git or credential prompt, which the app never shows itself. |

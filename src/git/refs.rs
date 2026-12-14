@@ -9,6 +9,9 @@ pub enum RefKind {
     Branch,
     Remote,
     Tag,
+    /// A stash (`name` is its selector, `stash@{0}`); never read by [`parse`], added from the
+    /// stash list.
+    Stash,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,6 +38,20 @@ pub const ARGS: &[&str] = &[
     "refs/remotes",
     "refs/tags",
 ];
+
+/// A stash as a ref, so the graph labels the commit it sits on.
+pub fn stash_ref(s: &super::stash::Stash) -> Ref {
+    Ref {
+        kind: RefKind::Stash,
+        name: s.selector.clone(),
+        target: s.id.clone(),
+        is_head: false,
+        upstream: None,
+        ahead: 0,
+        behind: 0,
+        gone: false,
+    }
+}
 
 pub fn parse(bytes: &[u8]) -> Result<Vec<Ref>, GitError> {
     let text = String::from_utf8_lossy(bytes);

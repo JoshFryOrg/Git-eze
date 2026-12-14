@@ -66,22 +66,49 @@ impl Repo {
 
     /// One page of the graph's commits. An unborn HEAD is left out (other branches still show);
     /// a repository with no commits at all gives none.
+    #[cfg(test)]
     pub fn log_page(&self, skip: usize, count: usize) -> Result<Vec<log::Commit>, GitError> {
-        match self
-            .git
-            .run(log::page_args(skip, count, true), Mode::Background)
-        {
+        self.log_page_with(skip, count, &[])
+    }
+
+    /// As `log_page`, also walking `extra` tips (stash commits). `skip` and `count` count every
+    /// commit git lists, before stash bookkeeping commits are hidden by the caller.
+    pub fn log_page_with(
+        &self,
+        skip: usize,
+        count: usize,
+        extra: &[String],
+    ) -> Result<Vec<log::Commit>, GitError> {
+        match self.git.run(
+            log::page_args_with(skip, count, true, extra),
+            Mode::Background,
+        ) {
             Ok(out) => log::parse(&out),
             Err(GitError::Failed { stderr, .. })
                 if stderr.contains("unknown revision") || stderr.contains("bad revision") =>
             {
-                let out = self
-                    .git
-                    .run(log::page_args(skip, count, false), Mode::Background)?;
+                let out = self.git.run(
+                    log::page_args_with(skip, count, false, extra),
+                    Mode::Background,
+                )?;
                 log::parse(&out)
             }
             Err(e) => Err(e),
         }
+    }
+
+    /// One page of the graph with each stash as a node beside the commit it was made on: the
+    /// commits kept, and how many git listed (the next page's skip).
+    pub fn graph_page(
+        &self,
+        skip: usize,
+        count: usize,
+        stashes: &[super::stash::Stash],
+    ) -> Result<(Vec<log::Commit>, usize), GitError> {
+        let tips: Vec<String> = stashes.iter().map(|s| s.id.clone()).collect();
+        let commits = self.log_page_with(skip, count, &tips)?;
+        let listed = commits.len();
+        Ok((log::hide_stash_internals(commits, stashes), listed))
     }
 
     /// `owner/repo` when `origin` points at GitHub.

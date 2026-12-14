@@ -60,8 +60,35 @@ impl Workspace {
         );
     }
 
+    /// As `run_long_then`, with `on_err` deciding how a failure is shown.
+    pub(super) fn run_long_full(
+        &mut self,
+        label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo, &Progress) -> Result<(), String> + Send + 'static,
+        on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        on_err: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if self.progress.is_some() {
+            return; // One long command at a time.
+        }
+        let p = self.start_progress(label, cx);
+        self.run_write_full(
+            window,
+            cx,
+            move |r| f(r, &p),
+            move |this, (), w, cx| on_ok(this, w, cx),
+            on_err,
+        );
+    }
+
     /// Shows the progress banner and repaints it while the command runs.
-    fn start_progress(&mut self, label: &'static str, cx: &mut Context<Self>) -> Progress {
+    pub(super) fn start_progress(
+        &mut self,
+        label: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Progress {
         let p = Progress::default();
         self.progress = Some((label, p.clone()));
         self._progress_task = Some(cx.spawn(async move |this, cx| {
@@ -455,15 +482,44 @@ impl Workspace {
     }
 
     pub(super) fn push(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.push_with(force, false, window, cx);
+    }
+
+    /// Push; `skip_hooks` (only from a failed pre-push hook's banner, confirmed) adds
+    /// `--no-verify`. A failure with a pre-push hook installed gets the hook banner with Retry.
+    pub(super) fn push_with(
+        &mut self,
+        force: bool,
+        skip_hooks: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let has_upstream = self
             .repo
             .as_ref()
             .and_then(|s| s.status.as_ref())
             .is_some_and(|s| s.branch.upstream.is_some());
         let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            this.run_long(s::PUSHING, window, cx, move |r, p| {
-                r.push_branch(has_upstream, force, p)
-            });
+            this.run_long_full(
+                s::PUSHING,
+                window,
+                cx,
+                move |r, p| {
+                    r.push_branch_with(has_upstream, force, skip_hooks, p)
+                        .map_err(|e| error_text(&e))
+                },
+                |_, _, _| {},
+                move |this, e, _, cx| {
+                    this.report_hook_failure(
+                        crate::git::hooks::HookedOp::Push,
+                        e,
+                        std::rc::Rc::new(move |this, skip, w, cx| {
+                            this.push_with(force, skip, w, cx)
+                        }),
+                        cx,
+                    )
+                },
+            );
         };
         if force {
             self.confirm(
@@ -804,7 +860,7 @@ impl Workspace {
         for (i, r) in tags.into_iter().enumerate() {
             panel = panel.child(self.tag_row(i, r, cx));
         }
-        panel
+        panel.children(self.render_stash_and_hooks(cx))
     }
 
     fn row_base(&self, id: (&'static str, usize), cx: &mut Context<Self>) -> Stateful<Div> {
@@ -975,7 +1031,10 @@ pub(super) fn ref_menu(
     weak: WeakEntity<Workspace>,
     r: Ref,
 ) -> impl Fn(Menu, &mut Window, &mut Context<Menu>) -> Menu + 'static {
-    move |menu: Menu, _, _| {
+    move |menu: Menu, _, cx| {
+        let github = weak
+            .upgrade()
+            .and_then(|w| w.read(cx).repo.as_ref().and_then(|s| s.github_repo.clone()));
         let item =
             |label: &'static str,
              arg: String,
@@ -1019,12 +1078,38 @@ pub(super) fn ref_menu(
                         .disabled(r.is_head),
                 )
                 .separator()
-                .item(copy(s::COPY_BRANCH_NAME, n)),
+                .item(
+                    item(s::MERGE_INTO_CURRENT, n.clone(), Workspace::merge_branch)
+                        .disabled(r.is_head),
+                )
+                .item(
+                    item(s::REBASE_CURRENT_ONTO, n.clone(), Workspace::rebase_onto)
+                        .disabled(r.is_head),
+                )
+                .separator()
+                .item(copy(s::COPY_BRANCH_NAME, n.clone()))
+                .item(match &github {
+                    Some(g) => copy(
+                        s::COPY_BRANCH_LINK,
+                        crate::git::history::github_branch_url(g, &n),
+                    ),
+                    None => PopupMenuItem::new(s::COPY_BRANCH_LINK).disabled(true),
+                }),
             RefKind::Remote => menu
                 .item(item(
                     s::CHECKOUT_TRACKING,
                     n.clone(),
                     Workspace::checkout_remote,
+                ))
+                .item(item(
+                    s::MERGE_INTO_CURRENT,
+                    n.clone(),
+                    Workspace::merge_branch,
+                ))
+                .item(item(
+                    s::REBASE_CURRENT_ONTO,
+                    n.clone(),
+                    Workspace::rebase_onto,
                 ))
                 .item(item(
                     s::CREATE_BRANCH_HERE,
@@ -1055,6 +1140,14 @@ pub(super) fn ref_menu(
                 .item(item(s::DELETE_TAG_MENU, n.clone(), Workspace::delete_tag))
                 .separator()
                 .item(copy(s::COPY_TAG_NAME, n)),
+            RefKind::Stash => menu
+                .item(item(s::STASH_APPLY, n.clone(), Workspace::stash_apply))
+                .item(item(s::STASH_POP, n.clone(), Workspace::stash_pop))
+                .item(item(s::STASH_VIEW, n.clone(), Workspace::view_stash))
+                .separator()
+                .item(item(s::STASH_DROP, n.clone(), Workspace::stash_drop))
+                .separator()
+                .item(copy(s::COPY_STASH_NAME, n)),
         }
     }
 }

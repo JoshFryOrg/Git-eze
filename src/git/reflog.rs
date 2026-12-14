@@ -1,0 +1,412 @@
+//! Undo and redo, driven by HEAD's reflog: what the last action was, and how to put HEAD back
+//! where it was before it. The planning is pure (tested on captured reflogs); carrying a plan out
+//! runs the user's git like any other write, with `GIT_REFLOG_ACTION` naming the app's own undo and
+//! redo so the next undo steps over them.
+
+use super::repo::Repo;
+use super::{GitError, Mode};
+
+/// Reflog subject prefix of the app's own undo, so an undone action is not offered again.
+pub const UNDO_ACTION: &str = "rustygit undo";
+/// Reflog subject prefix of the app's own redo.
+pub const REDO_ACTION: &str = "rustygit redo";
+
+/// `git reflog` format read by [`parse`]: `%H %gs`, unit-separated, one entry per line.
+pub const FORMAT: &str = "--format=%H%x1f%gs";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Entry {
+    /// Where HEAD pointed after this action.
+    pub id: String,
+    /// What git wrote: `commit: msg`, `checkout: moving from a to b`, `reset: moving to X`...
+    pub subject: String,
+}
+
+pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>, GitError> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut out = Vec::new();
+    for line in text.lines().filter(|l| !l.is_empty()) {
+        let Some((id, subject)) = line.split_once('\u{1f}') else {
+            return Err(GitError::Parse {
+                what: "reflog",
+                detail: line.chars().take(200).collect(),
+            });
+        };
+        out.push(Entry {
+            id: id.to_string(),
+            subject: subject.to_string(),
+        });
+    }
+    Ok(out)
+}
+
+/// How HEAD is put back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Action {
+    /// `git reset --soft`: a commit or amend undone, its changes left staged.
+    Soft(String),
+    /// `git reset --keep`: a merge, cherry-pick, revert, rebase or pull undone. Uncommitted work
+    /// is kept, and git refuses rather than overwrite it.
+    Keep(String),
+    /// A reset undone: `--mixed` when the files already match the old commit (a soft or mixed
+    /// reset), else `--keep` (a hard reset).
+    Restore(String),
+    /// A checkout undone: switch back to this branch (or commit).
+    Checkout(String),
+}
+
+impl Action {
+    /// The commit HEAD ends on.
+    pub fn target(&self) -> &str {
+        match self {
+            Action::Soft(t) | Action::Keep(t) | Action::Restore(t) | Action::Checkout(t) => t,
+        }
+    }
+}
+
+/// What the Undo button would do now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Plan {
+    /// The action being undone, in git's words (`commit: fix typo`).
+    pub undoes: String,
+    pub action: Action,
+    /// HEAD now; the redo goes back here.
+    pub from: String,
+}
+
+/// Why nothing can be undone, for the button's tooltip.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NoUndo {
+    Nothing,
+    /// The first commit has no earlier state.
+    Initial,
+    /// An action the app does not know how to put back (named).
+    Unknown(String),
+}
+
+/// The undo for the newest reflog entry that is not itself an undo or a no-op. Pure.
+pub fn plan(entries: &[Entry]) -> Result<Plan, NoUndo> {
+    let mut undone = 0usize;
+    let mut i = 0;
+    while i < entries.len() {
+        let e = &entries[i];
+        let prev = entries.get(i + 1);
+        // `git stash` and similar write "reset: moving to HEAD" without moving: not an action.
+        if e.subject.starts_with("reset: moving to HEAD") && prev.is_some_and(|p| p.id == e.id) {
+            i += 1;
+            continue;
+        }
+        if e.subject.starts_with(UNDO_ACTION) {
+            undone += 1;
+            i += 1;
+            continue;
+        }
+        if undone > 0 {
+            undone -= 1;
+            i = skip_operation(entries, i) + 1;
+            continue;
+        }
+        let verb = e.subject.split(':').next().unwrap_or("").trim();
+        if verb == "commit (initial)" {
+            return Err(NoUndo::Initial);
+        }
+        let end = skip_operation(entries, i);
+        let Some(before) = entries.get(end + 1) else {
+            return Err(NoUndo::Initial);
+        };
+        let action = match verb {
+            "commit" | "commit (amend)" => Action::Soft(before.id.clone()),
+            v if v.starts_with("checkout") => match checkout_from(&e.subject) {
+                Some(from) => Action::Checkout(from),
+                None => return Err(NoUndo::Unknown(e.subject.clone())),
+            },
+            v if v.starts_with("reset") || v.starts_with(REDO_ACTION) => {
+                Action::Restore(before.id.clone())
+            }
+            v if v.starts_with("merge")
+                || v.starts_with("commit (merge)")
+                || v.starts_with("cherry-pick")
+                || v.starts_with("revert")
+                || v.starts_with("pull")
+                || v.starts_with("rebase")
+                || v.starts_with("am") =>
+            {
+                Action::Keep(before.id.clone())
+            }
+            _ => return Err(NoUndo::Unknown(e.subject.clone())),
+        };
+        return Ok(Plan {
+            undoes: entries[i].subject.clone(),
+            action,
+            from: entries[0].id.clone(),
+        });
+    }
+    Err(NoUndo::Nothing)
+}
+
+/// A rebase writes one entry per step; its `(finish)` entry and everything back to its `(start)`
+/// are one action. Returns the index of the operation's oldest entry.
+fn skip_operation(entries: &[Entry], i: usize) -> usize {
+    let s = &entries[i].subject;
+    let Some(kind) = s.split(" (").next().filter(|_| s.contains(" (finish)")) else {
+        return i;
+    };
+    let start = format!("{kind} (start)");
+    entries[i..]
+        .iter()
+        .position(|e| e.subject.starts_with(&start))
+        .map_or(i, |p| i + p)
+}
+
+/// `checkout: moving from <from> to <to>` gives `<from>`.
+fn checkout_from(subject: &str) -> Option<String> {
+    let rest = subject.split_once("moving from ")?.1;
+    let (from, _) = rest.rsplit_once(" to ")?;
+    (!from.is_empty()).then(|| from.to_string())
+}
+
+impl Repo {
+    /// HEAD's recent reflog.
+    pub fn reflog(&self) -> Result<Vec<Entry>, GitError> {
+        match self.git.run(
+            ["reflog", "show", "-n", "200", FORMAT, "HEAD", "--"],
+            Mode::Background,
+        ) {
+            Ok(out) => parse(&out),
+            // A repository with no commits yet has no reflog.
+            Err(GitError::Failed { .. }) => Ok(Vec::new()),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether `id` is on a remote branch: undoing it would undo a push, which the app never does.
+    pub fn is_pushed(&self, id: &str) -> Result<bool, GitError> {
+        let out = self.git.run(
+            ["branch", "-r", "--contains", id, "--format=%(refname)"],
+            Mode::Background,
+        )?;
+        Ok(!String::from_utf8_lossy(&out).trim().is_empty())
+    }
+
+    /// Whether `a` is an ancestor of (or equal to) `b`.
+    fn is_ancestor(&self, a: &str, b: &str) -> Result<bool, GitError> {
+        match self
+            .git
+            .run(["merge-base", "--is-ancestor", a, b], Mode::Background)
+        {
+            Ok(_) => Ok(true),
+            Err(GitError::Failed { code: Some(1), .. }) => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether carrying out `action` would take a pushed commit off the branch: HEAD is on a
+    /// remote and the target does not contain it.
+    pub fn undo_unpushes(&self, action: &Action) -> Result<bool, GitError> {
+        if matches!(action, Action::Checkout(_)) {
+            return Ok(false);
+        }
+        let head = self.git.run(["rev-parse", "HEAD"], Mode::Background)?;
+        let head = String::from_utf8_lossy(&head).trim().to_string();
+        Ok(self.is_pushed(&head)? && !self.is_ancestor(&head, action.target())?)
+    }
+
+    /// Carries out an undo (`label` = [`UNDO_ACTION`]) or redo ([`REDO_ACTION`]).
+    pub fn run_undo(&self, action: &Action, label: &str) -> Result<(), GitError> {
+        let mut runner = self.git.clone();
+        runner.env.push(("GIT_REFLOG_ACTION".into(), label.into()));
+        let run = |args: &[&str]| runner.run(args.iter().copied(), Mode::User).map(|_| ());
+        match action {
+            Action::Soft(t) => run(&["reset", "-q", "--soft", t, "--"]),
+            Action::Keep(t) => run(&["reset", "-q", "--keep", t, "--"]),
+            Action::Restore(t) => {
+                let same = match self.git.run(["diff", "--quiet", t, "--"], Mode::Background) {
+                    Ok(_) => true,
+                    Err(GitError::Failed { code: Some(1), .. }) => false,
+                    Err(e) => return Err(e),
+                };
+                let mode = if same { "--mixed" } else { "--keep" };
+                run(&["reset", "-q", mode, t, "--"])
+            }
+            Action::Checkout(t) => {
+                if self.branch_exists_named(t) {
+                    run(&["checkout", "-q", t, "--"])
+                } else {
+                    run(&["checkout", "-q", "--detach", t, "--"])
+                }
+            }
+        }
+    }
+
+    fn branch_exists_named(&self, name: &str) -> bool {
+        let full = format!("refs/heads/{name}");
+        self.git
+            .run(
+                ["show-ref", "--verify", "--quiet", full.as_str()],
+                Mode::Background,
+            )
+            .is_ok()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::ops::CommitOptions;
+    use crate::git::repo::testutil::{git, init, user_repo};
+    use std::path::Path;
+
+    fn e(id: &str, subject: &str) -> Entry {
+        Entry {
+            id: id.into(),
+            subject: subject.into(),
+        }
+    }
+
+    #[test]
+    fn parses_a_captured_reflog() {
+        // From `git reflog --format=%H%x1f%gs` (git 2.56), shortened ids.
+        let out = b"08d7\x1freset: moving to HEAD\n08d7\x1fcommit: again\n0ad4\x1freset: moving to HEAD~1\n8062\x1fcheckout: moving from side to main\n";
+        let r = parse(out).unwrap();
+        assert_eq!(r.len(), 4);
+        assert_eq!(r[1].subject, "commit: again");
+        assert!(parse(b"no separator\n").is_err());
+    }
+
+    #[test]
+    fn plans_each_kind_of_undo() {
+        let log = [
+            e("c", "reset: moving to HEAD"),
+            e("c", "commit: again"),
+            e("b", "commit (amend): two"),
+            e("a", "commit (initial): one"),
+        ];
+        let p = plan(&log).unwrap();
+        assert_eq!(p.undoes, "commit: again");
+        assert_eq!(p.action, Action::Soft("b".into()));
+        assert_eq!(p.from, "c");
+        assert_eq!(plan(&log[2..]).unwrap().action, Action::Soft("a".into()));
+        assert_eq!(plan(&log[3..]), Err(NoUndo::Initial));
+        assert_eq!(plan(&[]), Err(NoUndo::Nothing));
+
+        let co = [
+            e("b", "checkout: moving from feat/x to main"),
+            e("a", "commit: x"),
+        ];
+        assert_eq!(plan(&co).unwrap().action, Action::Checkout("feat/x".into()));
+        let reset = [e("a", "reset: moving to HEAD~1"), e("b", "commit: x")];
+        assert_eq!(plan(&reset).unwrap().action, Action::Restore("b".into()));
+        let pick = [e("p", "cherry-pick: x"), e("b", "commit: y")];
+        assert_eq!(plan(&pick).unwrap().action, Action::Keep("b".into()));
+        let weird = [e("p", "bisect: x"), e("b", "commit: y")];
+        assert!(matches!(plan(&weird), Err(NoUndo::Unknown(_))));
+    }
+
+    #[test]
+    fn steps_over_undos_and_whole_rebases() {
+        let log = [
+            e("b", "rustygit undo: moving to b"),
+            e("c", "commit: second"),
+            e("b", "commit: first"),
+            e("a", "commit: base"),
+        ];
+        let p = plan(&log).unwrap();
+        assert_eq!(p.undoes, "commit: first");
+        assert_eq!(p.action, Action::Soft("a".into()));
+
+        let rebase = [
+            e("r2", "rebase (finish): returning to refs/heads/main"),
+            e("r2", "rebase (pick): two"),
+            e("r1", "rebase (pick): one"),
+            e("o", "rebase (start): checkout origin/main"),
+            e("m", "commit: mine"),
+        ];
+        assert_eq!(plan(&rebase).unwrap().action, Action::Keep("m".into()));
+    }
+
+    fn head(dir: &Path) -> String {
+        git(dir, &["rev-parse", "HEAD"]).trim().to_string()
+    }
+
+    #[test]
+    fn undoes_and_redoes_commit_amend_checkout_and_reset() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        let undo = |repo: &Repo| {
+            let p = plan(&repo.reflog().unwrap()).unwrap();
+            repo.run_undo(&p.action, UNDO_ACTION).unwrap();
+            p
+        };
+        std::fs::write(dir.join("f"), "1\n").unwrap();
+        repo.stage_all().unwrap();
+        repo.commit("one", CommitOptions::default()).unwrap();
+        let one = head(&dir);
+        std::fs::write(dir.join("f"), "2\n").unwrap();
+        repo.stage_all().unwrap();
+        repo.commit("two", CommitOptions::default()).unwrap();
+        let two = head(&dir);
+
+        // Commit: undone with its change left staged; redone.
+        let p = undo(&repo);
+        assert_eq!(head(&dir), one);
+        assert_eq!(git(&dir, &["diff", "--cached", "--name-only"]).trim(), "f");
+        repo.run_undo(&Action::Soft(p.from), REDO_ACTION).unwrap();
+        assert_eq!(head(&dir), two);
+
+        // Amend: the commit before the amend comes back.
+        repo.commit(
+            "two, amended",
+            CommitOptions {
+                amend: true,
+                skip_hooks: false,
+            },
+        )
+        .unwrap();
+        undo(&repo);
+        assert_eq!(head(&dir), two);
+
+        // Checkout: back on the branch we came from.
+        git(&dir, &["switch", "-q", "-c", "side"]);
+        undo(&repo);
+        assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "main");
+
+        // A hard reset: undone without touching other work.
+        repo.reset(&one, crate::git::history::ResetMode::Hard)
+            .unwrap();
+        std::fs::write(dir.join("other"), "mine\n").unwrap();
+        undo(&repo);
+        assert_eq!(head(&dir), two);
+        assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "2\n");
+        assert!(dir.join("other").exists());
+        // A mixed reset: undone with a clean tree.
+        repo.reset(&one, crate::git::history::ResetMode::Mixed)
+            .unwrap();
+        undo(&repo);
+        assert_eq!(head(&dir), two);
+        assert_eq!(git(&dir, &["diff", "HEAD", "--name-only"]).trim(), "");
+    }
+
+    #[test]
+    fn never_undoes_a_push() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        git(tmp.path(), &["init", "-q", "--bare", "r.git"]);
+        let repo = user_repo(&dir);
+        for n in ["1", "2"] {
+            std::fs::write(dir.join("f"), n).unwrap();
+            repo.stage_all().unwrap();
+            repo.commit(n, CommitOptions::default()).unwrap();
+        }
+        let p = plan(&repo.reflog().unwrap()).unwrap();
+        assert!(!repo.undo_unpushes(&p.action).unwrap());
+        let remote = tmp.path().join("r.git");
+        git(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        git(&dir, &["push", "-q", "-u", "origin", "main"]);
+        assert!(repo.undo_unpushes(&p.action).unwrap());
+    }
+}

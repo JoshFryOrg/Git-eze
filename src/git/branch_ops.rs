@@ -281,13 +281,28 @@ impl Repo {
 
     /// Pushes the current branch, setting an upstream on the default remote when there is none.
     /// `force` is always `--force-with-lease`, never a plain `--force`.
+    #[cfg(test)]
     pub fn push_branch(
         &self,
         has_upstream: bool,
         force: bool,
         progress: &Progress,
     ) -> Result<(), GitError> {
+        self.push_branch_with(has_upstream, force, false, progress)
+    }
+
+    /// As [`Repo::push_branch`]; `skip_hooks` adds `--no-verify` (the pre-push hook does not run).
+    pub fn push_branch_with(
+        &self,
+        has_upstream: bool,
+        force: bool,
+        skip_hooks: bool,
+        progress: &Progress,
+    ) -> Result<(), GitError> {
         let mut args: Vec<String> = vec!["push".into(), "--progress".into()];
+        if skip_hooks {
+            args.push("--no-verify".into());
+        }
         if force {
             args.push("--force-with-lease".into());
         }

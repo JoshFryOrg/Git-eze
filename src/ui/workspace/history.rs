@@ -1,0 +1,1184 @@
+//! History operations: the write half of the commit menu (reset, revert, cherry-pick, edit the
+//! message, drop, save as patch, compare with the working directory, GitHub links), merge and rebase
+//! from a branch's menu, applying a patch file, the in-progress banner (continue / skip / abort),
+//! Undo and Redo from HEAD's reflog, stashes (toolbar, left panel, menus), and git hooks made
+//! visible (the hooks list and the failed-hook banner with Retry). Every write goes through
+//! `run_write` or `run_long`, so status, refs and the graph are read again after it.
+
+use std::rc::Rc;
+
+use gpui_kit::component::button::{ButtonVariant, DropdownButton};
+use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::{Disableable as _, Sizable as _};
+
+use super::branches::error_text;
+use super::*;
+use crate::git::GitError;
+use crate::git::history::{self, InProgress, ResetMode};
+use crate::git::hooks::{self, HookedOp, Hooks};
+use crate::git::reflog::{self, Action, NoUndo, Plan};
+use crate::git::stash::Stash;
+
+/// Retry after a failed hook: `true` skips hooks.
+pub(super) type RetryFn = Rc<dyn Fn(&mut Workspace, bool, &mut Window, &mut Context<Workspace>)>;
+
+/// A commit or push stopped by a hook: which hooks could have stopped it, and their output.
+pub(super) struct HookFailure {
+    op: HookedOp,
+    hooks: Vec<String>,
+    output: String,
+    retry: RetryFn,
+}
+
+/// The history-related state read on each refresh (`Mode::Background`).
+pub(super) struct HistoryRead {
+    in_progress: Option<InProgress>,
+    undo: Result<Plan, NoUndo>,
+    undo_pushed: bool,
+    hooks: Hooks,
+}
+
+pub(super) fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
+    let undo = reflog::plan(&repo.reflog()?);
+    let undo_pushed = match &undo {
+        Ok(p) => repo.undo_unpushes(&p.action).unwrap_or(false),
+        Err(_) => false,
+    };
+    Ok(HistoryRead {
+        in_progress: repo.in_progress()?,
+        undo,
+        undo_pushed,
+        hooks: repo.hooks().unwrap_or_default(),
+    })
+}
+
+impl HistoryRead {
+    pub(super) fn apply(self, state: &mut RepoState) {
+        state.in_progress = self.in_progress;
+        state.undo = self.undo;
+        state.undo_pushed = self.undo_pushed;
+        state.hooks = self.hooks;
+    }
+}
+
+/// The first eight characters of a commit id.
+fn short(id: &str) -> &str {
+    &id[..id.len().min(8)]
+}
+
+/// After a failed write: when git stopped part-way (conflicts), say so in plain words with the next
+/// step; otherwise git's own message.
+fn explain(r: &Repo, e: GitError) -> String {
+    match r.in_progress() {
+        Ok(Some(_)) => s::STOPPED_FOR_CONFLICTS.to_string(),
+        _ => error_text(&e),
+    }
+}
+
+impl Workspace {
+    fn commit_by_id(&self, id: &str) -> Option<crate::git::log::Commit> {
+        self.repo
+            .as_ref()?
+            .commits
+            .iter()
+            .find(|c| c.id == id)
+            .cloned()
+    }
+
+    fn head_id(&self) -> Option<String> {
+        self.repo.as_ref()?.status.as_ref()?.branch.oid.clone()
+    }
+
+    fn current_branch(&self) -> Option<String> {
+        self.repo.as_ref()?.status.as_ref()?.branch.head.clone()
+    }
+
+    /// The commit as the user knows it: short id and subject.
+    fn describe(&self, id: &str) -> String {
+        match self.commit_by_id(id) {
+            Some(c) => format!("{} \"{}\"", short(id), c.subject),
+            None => short(id).to_string(),
+        }
+    }
+
+    // ---- Reset, revert, cherry-pick -----------------------------------------------------
+
+    pub(super) fn reset_to(
+        &mut self,
+        id: String,
+        mode: ResetMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let soft_id = id.clone();
+        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let id = soft_id.clone();
+            this.run_write(
+                window,
+                cx,
+                move |r| r.reset(&id, mode).map_err(|e| error_text(&e)),
+                |_, _, _| {},
+            );
+        };
+        if mode != ResetMode::Hard {
+            return go(self, window, cx);
+        }
+        // Name what is lost: the uncommitted changes, and the commits taken off the branch.
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        let changed = state
+            .status
+            .as_ref()
+            .map_or(0, |s| s.staged().count() + s.unstaged().count());
+        let branch = self
+            .current_branch()
+            .unwrap_or_else(|| s::DETACHED.to_string());
+        let target = self.describe(&id);
+        let id2 = id.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let range = format!("{id2}..HEAD");
+            let commits = cx
+                .background_spawn(async move {
+                    repo.git
+                        .run(
+                            ["rev-list", "--count", range.as_str(), "--"],
+                            crate::git::Mode::Background,
+                        )
+                        .map(|o| String::from_utf8_lossy(&o).trim().parse::<usize>().unwrap_or(0))
+                })
+                .await
+                .unwrap_or(0);
+            let _ = this.update_in(cx, |this, window, cx| {
+                let desc = format!(
+                    "Reset {branch} to {target}. This throws away {changed} uncommitted file change(s) and takes {commits} commit(s) off {branch}."
+                );
+                let id = id.clone();
+                this.confirm(
+                    window,
+                    cx,
+                    s::RESET_HARD_TITLE,
+                    desc,
+                    s::RESET_HARD_OK,
+                    move |this, w, cx| {
+                        let id = id.clone();
+                        this.run_write(
+                            w,
+                            cx,
+                            move |r| {
+                                r.reset(&id, ResetMode::Hard)
+                                    .map_err(|e| error_text(&e))
+                            },
+                            |_, _, _| {},
+                        )
+                    },
+                );
+            });
+        })
+        .detach();
+    }
+
+    pub(super) fn revert_commit(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let is_merge = self.commit_by_id(&id).is_some_and(|c| c.parents.len() > 1);
+        self.run_write(
+            window,
+            cx,
+            move |r| r.revert(&id, is_merge).map_err(|e| explain(r, e)),
+            |_, _, _| {},
+        );
+    }
+
+    pub(super) fn cherry_pick(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let is_merge = self.commit_by_id(&id).is_some_and(|c| c.parents.len() > 1);
+        self.run_write(
+            window,
+            cx,
+            move |r| {
+                r.cherry_pick(std::slice::from_ref(&id), is_merge)
+                    .map_err(|e| explain(r, e))
+            },
+            |_, _, _| {},
+        );
+    }
+
+    // ---- Edit message, drop ---------------------------------------------------------------
+
+    /// Edits the latest commit's message; asks first when it is already pushed.
+    pub(super) fn edit_message(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        cx.spawn_in(window, async move |this, cx| {
+            let (pushed, message) = cx
+                .background_spawn(async move {
+                    (
+                        repo.is_pushed(&id).unwrap_or(false),
+                        repo.last_message().unwrap_or_default(),
+                    )
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let (summary, body) = super::staging::split_message(&message);
+                let ask = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+                    this.prompt(
+                        window,
+                        cx,
+                        s::EDIT_MESSAGE_TITLE,
+                        vec![
+                            (s::SUMMARY, summary.clone()),
+                            (s::DESCRIPTION, body.clone()),
+                        ],
+                        s::SAVE,
+                        |this, v, w, cx| {
+                            if v[0].is_empty() {
+                                this.op_error = Some(s::NEED_SUMMARY.into());
+                                cx.notify();
+                                return;
+                            }
+                            let msg = if v[1].is_empty() {
+                                v[0].clone()
+                            } else {
+                                format!("{}\n\n{}", v[0], v[1])
+                            };
+                            this.run_write(
+                                w,
+                                cx,
+                                move |r| r.reword_head(&msg).map_err(|e| error_text(&e)),
+                                |_, _, _| {},
+                            );
+                        },
+                    );
+                };
+                if pushed {
+                    this.confirm(
+                        window,
+                        cx,
+                        s::EDIT_PUSHED_TITLE,
+                        s::EDIT_PUSHED_DESC.to_string(),
+                        s::EDIT_ANYWAY,
+                        ask,
+                    );
+                } else {
+                    ask(this, window, cx);
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Drops a commit from the current branch, after checking it can be and asking once.
+    pub(super) fn drop_commit(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        let what = self.describe(&id);
+        cx.spawn_in(window, async move |this, cx| {
+            let check = {
+                let id = id.clone();
+                cx.background_spawn(async move {
+                    let blocker = repo.drop_blocker(&id)?;
+                    Ok::<_, GitError>((blocker, repo.is_pushed(&id).unwrap_or(false)))
+                })
+                .await
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                let pushed = match check {
+                    Err(e) => {
+                        this.op_error = Some(error_text(&e));
+                        cx.notify();
+                        return;
+                    }
+                    Ok((Some(why), _)) => {
+                        this.op_error = Some(
+                            match why {
+                                "root" => s::DROP_ROOT,
+                                "merge" => s::DROP_MERGE,
+                                "merges-after" => s::DROP_MERGES_AFTER,
+                                _ => s::DROP_NOT_ON_BRANCH,
+                            }
+                            .to_string(),
+                        );
+                        cx.notify();
+                        return;
+                    }
+                    Ok((None, pushed)) => pushed,
+                };
+                let mut desc = format!("{} {what}.", s::DROP_DESC);
+                if pushed {
+                    desc = format!("{desc} {}", s::DROP_PUSHED);
+                }
+                let id = id.clone();
+                this.confirm(
+                    window,
+                    cx,
+                    s::DROP_TITLE,
+                    desc,
+                    s::DROP_OK,
+                    move |t, w, cx| {
+                        let id = id.clone();
+                        t.run_write(
+                            w,
+                            cx,
+                            move |r| r.drop_commit(&id).map_err(|e| explain(r, e)),
+                            |_, _, _| {},
+                        );
+                    },
+                );
+            });
+        })
+        .detach();
+    }
+
+    // ---- Patches ------------------------------------------------------------------------
+
+    pub(super) fn save_patch(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let root = state.repo.root.clone();
+        let subject = self
+            .commit_by_id(&id)
+            .map(|c| c.subject)
+            .unwrap_or_default();
+        let name = history::patch_file_name(&id, &subject);
+        let path = cx.prompt_for_new_path(&root, Some(&name));
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(file))) = path.await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let shown = file.display().to_string();
+                    this.run_write(
+                        window,
+                        cx,
+                        move |r| r.create_patch(&id, &file).map_err(|e| error_text(&e)),
+                        move |this, _, _| {
+                            this.op_notice = Some(format!("{} {shown}", s::PATCH_SAVED))
+                        },
+                    );
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Picks a patch file, shows what it would change and whether it applies, then applies it.
+    pub(super) fn apply_patch_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        let picked = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(s::APPLY_PATCH_PROMPT.into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(paths))) = picked.await else {
+                return;
+            };
+            let Some(file) = paths.into_iter().next() else {
+                return;
+            };
+            let preview = {
+                let file = file.clone();
+                cx.background_spawn(async move { repo.preview_patch(&file) })
+                    .await
+            };
+            let _ = this.update_in(cx, |this, window, cx| {
+                let preview = match preview {
+                    Ok(p) => p,
+                    Err(e) => {
+                        this.op_error = Some(error_text(&e));
+                        cx.notify();
+                        return;
+                    }
+                };
+                let mut desc = format!(
+                    "{}\n\n{}",
+                    file.display(),
+                    if preview.as_commits {
+                        s::APPLY_PATCH_COMMITS
+                    } else {
+                        s::APPLY_PATCH_FILES
+                    }
+                );
+                for f in &preview.files {
+                    let counts = match (f.added, f.removed) {
+                        (Some(a), Some(r)) => format!("+{a} -{r}"),
+                        _ => "binary".to_string(),
+                    };
+                    desc.push_str(&format!("\n{}  {counts}", f.path));
+                }
+                if let Some(p) = &preview.problem {
+                    desc.push_str(&format!("\n\n{} {p}", s::APPLY_PATCH_PROBLEM));
+                }
+                let as_commits = preview.as_commits;
+                this.confirm_as(
+                    window,
+                    cx,
+                    ButtonVariant::Primary,
+                    (s::APPLY_PATCH_TITLE, s::APPLY),
+                    desc,
+                    move |this, w, cx| {
+                        let file = file.clone();
+                        this.run_write(
+                            w,
+                            cx,
+                            move |r| {
+                                r.apply_patch_file(&file, as_commits)
+                                    .map_err(|e| explain(r, e))
+                            },
+                            |_, _, _| {},
+                        );
+                    },
+                );
+            });
+        })
+        .detach();
+    }
+
+    // ---- Compare with the working directory ---------------------------------------------
+
+    /// Selects the commit and lists the files that differ between it and the working tree.
+    pub(super) fn compare_with_worktree(
+        &mut self,
+        id: String,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ix) = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.commits.iter().position(|c| c.id == id))
+        else {
+            return;
+        };
+        self.select(Selection::Commit(ix), cx);
+        let Some(state) = self.repo.as_mut() else {
+            return;
+        };
+        state.compare = None;
+        let repo = state.repo.clone();
+        cx.spawn(async move |this, cx| {
+            let files = {
+                let id = id.clone();
+                cx.background_spawn(async move { repo.compare_files(&id) })
+                    .await
+            };
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut()
+                    && state.selected_commit().is_some_and(|c| c.id == id)
+                {
+                    match files {
+                        Ok(f) => state.compare = Some((id, f)),
+                        Err(e) => state.error = Some(e.to_string()),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    // ---- Merge and rebase from a branch ---------------------------------------------------
+
+    pub(super) fn merge_branch(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_long(s::MERGING, window, cx, move |r, _| {
+            r.merge(&name).map_err(|e| GitError::Other(explain(r, e)))
+        });
+    }
+
+    pub(super) fn rebase_onto(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_long(s::REBASING, window, cx, move |r, _| {
+            r.rebase_onto(&name)
+                .map_err(|e| GitError::Other(explain(r, e)))
+        });
+    }
+
+    // ---- In-progress operations -----------------------------------------------------------
+
+    fn continue_op(&mut self, op: InProgress, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_write(
+            window,
+            cx,
+            move |r| r.continue_op(op).map_err(|e| explain(r, e)),
+            |_, _, _| {},
+        );
+    }
+
+    fn skip_op(&mut self, op: InProgress, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_write(
+            window,
+            cx,
+            move |r| r.skip_op(op).map_err(|e| explain(r, e)),
+            |_, _, _| {},
+        );
+    }
+
+    fn abort_op(&mut self, op: InProgress, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_write(
+            window,
+            cx,
+            move |r| r.abort_op(op).map_err(|e| error_text(&e)),
+            |_, _, _| {},
+        );
+    }
+
+    // ---- Undo and redo ----------------------------------------------------------------------
+
+    pub(super) fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let plan = match &state.undo {
+            Ok(p) => p.clone(),
+            Err(_) => return,
+        };
+        if state.undo_pushed {
+            self.op_error = Some(s::UNDO_PUSHED.into());
+            cx.notify();
+            return;
+        }
+        // How to come back: the branch (or commit) we are on now, or the commit HEAD is on now.
+        let back = match &plan.action {
+            Action::Checkout(_) => Action::Checkout(
+                self.current_branch()
+                    .or_else(|| self.head_id())
+                    .unwrap_or_else(|| plan.from.clone()),
+            ),
+            Action::Soft(_) => Action::Soft(plan.from.clone()),
+            Action::Keep(_) => Action::Keep(plan.from.clone()),
+            Action::Restore(_) => Action::Restore(plan.from.clone()),
+        };
+        let what = plan.undoes.clone();
+        let action = plan.action.clone();
+        self.run_write_with(
+            window,
+            cx,
+            move |r| {
+                r.run_undo(&action, reflog::UNDO_ACTION)
+                    .map_err(|e| error_text(&e))?;
+                let head = r
+                    .git
+                    .run(["rev-parse", "HEAD"], crate::git::Mode::Background)
+                    .map_err(|e| error_text(&e))?;
+                Ok(String::from_utf8_lossy(&head).trim().to_string())
+            },
+            move |this, after, _, _| {
+                if let Some(state) = this.repo.as_mut() {
+                    state.redo.push(crate::app::repo_view::Redo {
+                        action: back,
+                        what,
+                        after,
+                    });
+                }
+            },
+        );
+    }
+
+    pub(super) fn redo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let Some(redo) = self.repo.as_ref().and_then(|s| s.current_redo()).cloned() else {
+            return;
+        };
+        if let Some(state) = self.repo.as_mut() {
+            state.redo.pop();
+        }
+        self.run_write(
+            window,
+            cx,
+            move |r| {
+                r.run_undo(&redo.action, reflog::REDO_ACTION)
+                    .map_err(|e| error_text(&e))
+            },
+            |_, _, _| {},
+        );
+    }
+
+    fn undo_tip(&self) -> String {
+        let Some(state) = self.repo.as_ref() else {
+            return s::NOTHING_TO_UNDO.into();
+        };
+        match &state.undo {
+            Ok(_) if state.undo_pushed => s::UNDO_PUSHED.into(),
+            Ok(p) => format!("{} {}", s::UNDO_TIP, p.undoes),
+            Err(NoUndo::Nothing) => s::NOTHING_TO_UNDO.into(),
+            Err(NoUndo::Initial) => s::UNDO_INITIAL.into(),
+            Err(NoUndo::Unknown(what)) => format!("{} {what}", s::UNDO_UNKNOWN),
+        }
+    }
+
+    // ---- Stashes ------------------------------------------------------------------------------
+
+    fn has_changes(&self) -> bool {
+        self.repo
+            .as_ref()
+            .and_then(|s| s.status.as_ref())
+            .is_some_and(|s| s.staged().next().is_some() || s.unstaged().next().is_some())
+    }
+
+    pub(super) fn stash(
+        &mut self,
+        message: String,
+        untracked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.has_changes() {
+            self.op_error = Some(s::NOTHING_TO_STASH.into());
+            cx.notify();
+            return;
+        }
+        self.run_write(
+            window,
+            cx,
+            move |r| {
+                r.stash_push(&message, untracked)
+                    .map_err(|e| error_text(&e))
+            },
+            |_, _, _| {},
+        );
+    }
+
+    fn stash_with_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt(
+            window,
+            cx,
+            s::STASH_TITLE,
+            vec![(s::STASH_MESSAGE, String::new())],
+            s::STASH,
+            |this, v, w, cx| this.stash(v[0].clone(), true, w, cx),
+        );
+    }
+
+    pub(super) fn stash_apply(&mut self, sel: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.stash_restore(sel, false, window, cx);
+    }
+
+    pub(super) fn stash_pop(&mut self, sel: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.stash_restore(sel, true, window, cx);
+    }
+
+    fn stash_restore(
+        &mut self,
+        sel: String,
+        pop: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_write(
+            window,
+            cx,
+            move |r| {
+                let result = if pop {
+                    r.stash_pop(&sel)
+                } else {
+                    r.stash_apply(&sel)
+                };
+                result.map_err(|e| {
+                    // git reports the conflict on stdout; the status says it plainly.
+                    let conflicted = r.status().is_ok_and(|st| {
+                        st.files.iter().any(|f| {
+                            matches!(f.state, crate::git::status::FileState::Conflicted { .. })
+                        })
+                    });
+                    if conflicted {
+                        s::STASH_CONFLICT.to_string()
+                    } else {
+                        error_text(&e)
+                    }
+                })
+            },
+            |_, _, _| {},
+        );
+    }
+
+    pub(super) fn stash_drop(&mut self, sel: String, window: &mut Window, cx: &mut Context<Self>) {
+        let message = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.stashes.iter().find(|x| x.selector == sel))
+            .map(|x| x.message.clone())
+            .unwrap_or_default();
+        self.confirm(
+            window,
+            cx,
+            s::STASH_DROP_TITLE,
+            format!("{} {sel} \"{message}\"", s::STASH_DROP_DESC),
+            s::DELETE,
+            move |this, w, cx| {
+                let sel = sel.clone();
+                this.run_write(
+                    w,
+                    cx,
+                    move |r| r.stash_drop(&sel).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    /// Selects a stash's node in the graph, showing its changes in the right panel.
+    pub(super) fn view_stash(&mut self, sel: String, _: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let Some(id) = state
+            .stashes
+            .iter()
+            .find(|x| x.selector == sel)
+            .map(|x| x.id.clone())
+        else {
+            return;
+        };
+        if let Some(ix) = state.commits.iter().position(|c| c.id == id) {
+            self.graph_scroll
+                .scroll_to_item(ix + 1, ScrollStrategy::Center);
+            self.select(Selection::Commit(ix), cx);
+        }
+    }
+
+    // ---- Hooks ----------------------------------------------------------------------------------
+
+    /// Shows a failed commit or push: with hooks that could have stopped it, the hook banner
+    /// (their names, the output, Retry, Skip hooks and retry); otherwise the plain error.
+    pub(super) fn report_hook_failure(
+        &mut self,
+        op: HookedOp,
+        output: String,
+        retry: RetryFn,
+        cx: &mut Context<Self>,
+    ) {
+        let installed = self
+            .repo
+            .as_ref()
+            .map(|s| s.hooks.names.clone())
+            .unwrap_or_default();
+        let hooks = hooks::blocking_hooks(op, &installed);
+        if hooks.is_empty() || output == s::CANCELLED {
+            self.op_error = Some(output);
+        } else {
+            self.hook_failure = Some(HookFailure {
+                op,
+                hooks,
+                output,
+                retry,
+            });
+        }
+        cx.notify();
+    }
+
+    fn retry_hooked(&mut self, skip: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(f) = self.hook_failure.take() else {
+            return;
+        };
+        if !skip {
+            return (f.retry)(self, false, window, cx);
+        }
+        let desc = format!("{} {}", s::SKIP_HOOKS_DESC, f.hooks.join(", "));
+        let retry = f.retry.clone();
+        self.hook_failure = Some(f);
+        self.confirm(
+            window,
+            cx,
+            s::SKIP_HOOKS_TITLE,
+            desc,
+            s::SKIP_HOOKS_OK,
+            move |this, w, cx| {
+                this.hook_failure = None;
+                retry(this, true, w, cx)
+            },
+        );
+    }
+
+    // ---- Rendering ------------------------------------------------------------------------------
+
+    /// Undo, Redo, Stash (with its menu) and Pop, for the toolbar.
+    pub(super) fn render_history_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.busy || self.progress.is_some();
+        let state = self.repo.as_ref();
+        let can_undo = state.is_some_and(|s| s.undo.is_ok() && !s.undo_pushed);
+        let redo = state.and_then(|s| s.current_redo());
+        let redo_tip = redo.map_or(s::NOTHING_TO_REDO.to_string(), |r| {
+            format!("{} {}", s::REDO_TIP, r.what)
+        });
+        let can_pop = state.is_some_and(|s| !s.stashes.is_empty());
+        let weak = cx.entity().downgrade();
+        div()
+            .flex()
+            .items_center()
+            .gap_2()
+            .child(
+                Button::new("undo")
+                    .icon(gpui_kit::assets::IconName::Undo2)
+                    .label(s::UNDO)
+                    .tooltip(self.undo_tip())
+                    .disabled(busy || !can_undo)
+                    .on_click(cx.listener(|this, _, w, cx| this.undo(w, cx))),
+            )
+            .child(
+                Button::new("redo")
+                    .icon(gpui_kit::assets::IconName::Redo2)
+                    .label(s::REDO)
+                    .tooltip(redo_tip)
+                    .disabled(busy || redo.is_none())
+                    .on_click(cx.listener(|this, _, w, cx| this.redo(w, cx))),
+            )
+            .child(
+                DropdownButton::new("stash")
+                    .button(
+                        Button::new("stash-main")
+                            .label(s::STASH)
+                            .tooltip(s::STASH_ALL)
+                            .on_click(
+                                cx.listener(|this, _, w, cx| {
+                                    this.stash(String::new(), true, w, cx)
+                                }),
+                            ),
+                    )
+                    .disabled(busy)
+                    .dropdown_menu(move |menu: PopupMenu, _, _| {
+                        let (a, b, c, d) = (weak.clone(), weak.clone(), weak.clone(), weak.clone());
+                        menu.item(PopupMenuItem::new(s::STASH_ALL).on_click(move |_, w, cx| {
+                            let _ = a.update(cx, |t, cx| t.stash(String::new(), true, w, cx));
+                        }))
+                        .item(
+                            PopupMenuItem::new(s::STASH_TRACKED).on_click(move |_, w, cx| {
+                                let _ = b.update(cx, |t, cx| t.stash(String::new(), false, w, cx));
+                            }),
+                        )
+                        .item(PopupMenuItem::new(s::STASH_WITH_MESSAGE).on_click(
+                            move |_, w, cx| {
+                                let _ = c.update(cx, |t, cx| t.stash_with_message(w, cx));
+                            },
+                        ))
+                        .separator()
+                        .item(
+                            PopupMenuItem::new(s::APPLY_PATCH_MENU).on_click(move |_, w, cx| {
+                                let _ = d.update(cx, |t, cx| t.apply_patch_file(w, cx));
+                            }),
+                        )
+                    }),
+            )
+            .child(
+                Button::new("pop")
+                    .label(s::POP)
+                    .disabled(busy || !can_pop)
+                    .on_click(
+                        cx.listener(|this, _, w, cx| this.stash_pop("stash@{0}".into(), w, cx)),
+                    ),
+            )
+    }
+
+    /// The in-progress operation (continue / skip / abort) and a failed hook (Retry), above the
+    /// panes; nothing when neither applies.
+    pub(super) fn render_history_banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref();
+        let op = state.and_then(|s| s.in_progress);
+        let conflicts = state.and_then(|s| s.status.as_ref()).map_or(0, |st| {
+            st.files
+                .iter()
+                .filter(|f| matches!(f.state, crate::git::status::FileState::Conflicted { .. }))
+                .count()
+        });
+        let busy = self.busy || self.progress.is_some();
+        div()
+            .flex_none()
+            .when_some(op, |d, op| {
+                let text = match op {
+                    InProgress::Merge => s::IN_PROGRESS_MERGE,
+                    InProgress::CherryPick => s::IN_PROGRESS_CHERRY_PICK,
+                    InProgress::Revert => s::IN_PROGRESS_REVERT,
+                    InProgress::Rebase => s::IN_PROGRESS_REBASE,
+                    InProgress::Am => s::IN_PROGRESS_AM,
+                };
+                let text = if conflicts > 0 {
+                    format!("{text} {conflicts} {}.", s::CONFLICTED_FILES)
+                } else {
+                    text.to_string()
+                };
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .bg(theme.warning.opacity(0.15))
+                        .child(clip("in-progress", text).flex_1())
+                        .child(
+                            Button::new("op-continue")
+                                .small()
+                                .primary()
+                                .label(s::CONTINUE)
+                                .disabled(busy || conflicts > 0)
+                                .on_click(cx.listener(move |t, _, w, cx| t.continue_op(op, w, cx))),
+                        )
+                        .when(op != InProgress::Merge, |d| {
+                            d.child(
+                                Button::new("op-skip")
+                                    .small()
+                                    .label(s::SKIP)
+                                    .disabled(busy)
+                                    .on_click(cx.listener(move |t, _, w, cx| t.skip_op(op, w, cx))),
+                            )
+                        })
+                        .child(
+                            Button::new("op-abort")
+                                .small()
+                                .label(s::ABORT)
+                                .disabled(busy)
+                                .on_click(cx.listener(move |t, _, w, cx| t.abort_op(op, w, cx))),
+                        ),
+                )
+            })
+            .when_some(self.hook_failure.as_ref(), |d, f| {
+                let title = match f.op {
+                    HookedOp::Commit => {
+                        format!("{} ({}).", s::HOOK_COMMIT_FAILED, f.hooks.join(", "))
+                    }
+                    HookedOp::Push => format!("{}.", s::HOOK_PUSH_FAILED),
+                };
+                d.child(
+                    div()
+                        .flex()
+                        .items_start()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .bg(theme.danger.opacity(0.15))
+                        .child(
+                            div()
+                                .id("hook-output")
+                                .flex_1()
+                                .min_w_0()
+                                .max_h(px(140.))
+                                .overflow_y_scroll()
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                                .child(div().text_xs().child(s::HOOK_OUTPUT))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .child(f.output.clone()),
+                                ),
+                        )
+                        .child(
+                            Button::new("hook-retry")
+                                .small()
+                                .label(s::RETRY)
+                                .disabled(busy)
+                                .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(false, w, cx))),
+                        )
+                        .child(
+                            Button::new("hook-skip")
+                                .small()
+                                .label(s::SKIP_HOOKS_RETRY)
+                                .disabled(busy)
+                                .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(true, w, cx))),
+                        )
+                        .child(
+                            Button::new("hook-dismiss")
+                                .small()
+                                .label(s::DISMISS)
+                                .on_click(cx.listener(|t, _, _, cx| {
+                                    t.hook_failure = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
+            .when_some(self.op_notice.clone(), |d, n| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_1()
+                        .bg(theme.info.opacity(0.15))
+                        .child(clip("op-notice", n).flex_1())
+                        .child(
+                            Button::new("dismiss-notice")
+                                .small()
+                                .label(s::DISMISS)
+                                .on_click(cx.listener(|t, _, _, cx| {
+                                    t.op_notice = None;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
+    }
+
+    /// The STASHES and HOOKS sections of the left panel.
+    pub(super) fn render_stash_and_hooks(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let theme = cx.theme().clone();
+        let Some(state) = self.repo.as_ref() else {
+            return Vec::new();
+        };
+        let header = |title: String| {
+            div()
+                .pt_3()
+                .pb_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+                .child(title)
+                .into_any_element()
+        };
+        let mut out = vec![header(format!("{} ({})", s::STASHES, state.stashes.len()))];
+        for (ix, st) in state.stashes.iter().enumerate() {
+            out.push(self.stash_row(ix, st.clone(), cx));
+        }
+        if !state.hooks.names.is_empty() {
+            out.push(header(format!(
+                "{} ({})",
+                s::HOOKS,
+                state.hooks.names.len()
+            )));
+            let tip = format!("{} {}", s::HOOKS_TIP, state.hooks.dir.display());
+            for (ix, name) in state.hooks.names.iter().enumerate() {
+                out.push(
+                    div()
+                        .px_2()
+                        .flex()
+                        .text_color(theme.muted_foreground)
+                        .child(
+                            crate::ui::labels::clip_with_tip(
+                                ("hook", ix),
+                                name.clone(),
+                                tip.clone(),
+                            )
+                            .flex_1(),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
+        out
+    }
+
+    fn stash_row(&self, ix: usize, st: Stash, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let r = crate::git::refs::stash_ref(&st);
+        let menu = super::branches::ref_menu(cx.entity().downgrade(), r);
+        let sel = st.selector.clone();
+        div()
+            .id(("stash", ix))
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .rounded_sm()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.list_hover))
+            .child(
+                gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Archive)
+                    .xsmall()
+                    .text_color(theme.muted_foreground),
+            )
+            .child(crate::ui::labels::clip(("stash-msg", ix), st.message.clone()).flex_1())
+            .on_click(cx.listener(move |this, _, w, cx| this.view_stash(sel.clone(), w, cx)))
+            .context_menu(menu)
+            .into_any_element()
+    }
+}
+
+/// The history items of a commit's right-click menu (after the copy and create items).
+pub(super) fn commit_history_items(
+    menu: PopupMenu,
+    weak: &WeakEntity<Workspace>,
+    id: &str,
+    is_head: bool,
+    github: Option<String>,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let action =
+        |label: &'static str,
+         f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
+            super::commit_action(weak, label, id, f)
+        };
+    let (w1, w2, w3, id1) = (weak.clone(), weak.clone(), weak.clone(), id.to_string());
+    let (id2, id3) = (id1.clone(), id1.clone());
+    let reset = move |m: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
+        let item = |label: &'static str, mode: ResetMode, w: WeakEntity<Workspace>, id: String| {
+            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                let _ = w.update(cx, |t, cx| t.reset_to(id.clone(), mode, window, cx));
+            })
+        };
+        m.item(item(
+            s::RESET_SOFT,
+            ResetMode::Soft,
+            w1.clone(),
+            id1.clone(),
+        ))
+        .item(item(
+            s::RESET_MIXED,
+            ResetMode::Mixed,
+            w2.clone(),
+            id2.clone(),
+        ))
+        .item(item(
+            s::RESET_HARD,
+            ResetMode::Hard,
+            w3.clone(),
+            id3.clone(),
+        ))
+    };
+    let link = github.map(|repo| history::github_commit_url(&repo, id));
+    menu.separator()
+        .submenu(s::RESET_MENU, window, cx, reset)
+        .item(action(s::REVERT_MENU, Workspace::revert_commit))
+        .item(action(s::CHERRY_PICK_MENU, Workspace::cherry_pick).disabled(is_head))
+        .item(if is_head {
+            action(s::EDIT_MESSAGE_MENU, Workspace::edit_message)
+        } else {
+            PopupMenuItem::new(s::EDIT_MESSAGE_OLDER).disabled(true)
+        })
+        .item(action(s::DROP_MENU, Workspace::drop_commit))
+        .separator()
+        .item(action(s::COMPARE_MENU, Workspace::compare_with_worktree))
+        .item(action(s::CREATE_PATCH_MENU, Workspace::save_patch))
+        .item({
+            let w = weak.clone();
+            PopupMenuItem::new(s::APPLY_PATCH_MENU).on_click(move |_, window, cx| {
+                let _ = w.update(cx, |t, cx| t.apply_patch_file(window, cx));
+            })
+        })
+        .item({
+            let enabled = link.is_some();
+            PopupMenuItem::new(s::COPY_COMMIT_LINK)
+                .disabled(!enabled)
+                .on_click(move |_, _, cx| {
+                    if let Some(l) = &link {
+                        cx.write_to_clipboard(ClipboardItem::new_string(l.clone()))
+                    }
+                })
+        })
+}

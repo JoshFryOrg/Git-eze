@@ -64,6 +64,7 @@ pub fn clip_with_tip(
 fn color(label: &Label, theme: &Theme) -> Hsla {
     match label.kind {
         LabelKind::Tag => theme.warning,
+        LabelKind::Stash => theme.muted_foreground,
         LabelKind::Branch if label.places.contains(&Place::Local) => theme.success,
         LabelKind::Branch => theme.info,
     }
@@ -74,6 +75,15 @@ fn color(label: &Label, theme: &Theme) -> Hsla {
 pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyElement> {
     let c = color(label, theme);
     let mut out: Vec<AnyElement> = Vec::new();
+    if label.kind == LabelKind::Stash {
+        out.push(
+            Icon::new(IconName::Archive)
+                .xsmall()
+                .text_color(c)
+                .into_any_element(),
+        );
+        return out;
+    }
     if label.kind == LabelKind::Tag {
         out.push(
             Icon::new(IconName::Tag)
