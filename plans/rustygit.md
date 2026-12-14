@@ -1,7 +1,7 @@
 # RustyGit: a desktop Git client in Rust
 
-status: phases 1-4 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`.
-Next: phase 5 (staging and committing). The phase list was widened on 2026-12-14 to cover the features of
+status: phases 1-5 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
+phase 5 on `phase/5-staging`. Next: phase 6 (branches, tags, remotes). The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, PR into `main`.
 supersedes: nothing.
@@ -89,7 +89,8 @@ its own commit, with the app run after. Source: https://github.com/longbridge/gp
 | 2. Open repo + status | done | same branch |
 | 3. Commit graph | done | same branch |
 | 4. Diffs, author pictures, file tree, commit menu | done | branch `phase/4-diffs` |
-| 5-14 | not started | |
+| 5. Staging and committing | done | branch `phase/5-staging` |
+| 6-14 | not started | |
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and
@@ -131,7 +132,38 @@ Phase 4, what landed and what diverged:
 - Verified by screenshots: pictures fetched through `gh` on this repo, commit file list, diff with highlighting in
   both modes, tree view, context menu. 38 tests.
 
-Handover for phase 5 (staging): the working-tree lists are built in `Workspace::render_detail` from
+Phase 5, what landed and what diverged:
+- `src/git/ops.rs`: typed writes on `Repo` (`stage`, `stage_all`, `unstage` via `git reset -q --` so it also
+  works before the first commit, `unstage_all`, `discard`, `apply`, `commit` through `git commit -F <tempfile>`,
+  `push` with `-u <origin or first remote> HEAD` when there is no upstream, `add_to_gitignore`), all `Mode::User`;
+  `has_conflict_markers` and `ignore_choices` are pure. Discard from the staged list restores both sides from
+  HEAD (`restore --staged --worktree --source=HEAD`, the rename's old path included); from the unstaged list only
+  the working tree goes back to the index.
+- `src/git/patch.rs`: our own unified-diff parser and patch builder. `DiffFile` in gpui-kit does not expose its
+  hunks, so the patch text is parsed again here. Refused selections: none selected, a partial change in a hunk
+  touching `\ No newline at end of file`, part of a creation undone (reverse on `new file mode`), part of a
+  deletion done (forward on `deleted file mode`).
+- UI in `src/ui/workspace/staging.rs` (a child module of `workspace`, sharing the struct). Hunk and line buttons
+  sit in a bar above the diff rather than in its gutter. **Trap**: the diff component clears its line selection
+  on any click anywhere (its text-selection `Cleared` event), including the press on our button, so the
+  workspace keeps its own copy (`line_selection`) from `DiffEvent`s and ignores a clear while the pointer is over
+  the bar. Inside the message inputs Ctrl+Enter is consumed by the input and arrives as
+  `InputEvent::PressEnter { secondary: true }`; the window binding covers the rest.
+- Tests fence git from the user's config with `testutil::user_repo` (no system/global config, fixed identity);
+  the hook test uses `core.hooksPath` outside `.git`. 53 tests.
+- Verified by screenshots on a throwaway repo: dark theme, hover Stage and Unstage, conflict-marker warning,
+  stage a hunk, stage one selected line (the removed line kept as context), discard a hunk and a file through the
+  confirm dialog, commit, amend with the prefilled message, the top graph row showing the typed summary and
+  counts, the file menu. **Not run**: Ctrl+Enter by real keyboard (posted messages cannot hold Ctrl), Commit and
+  push against a real remote from the UI (covered by a temp-repo test with a bare remote), light theme by eye,
+  Open file / Show in folder.
+
+Handover for phase 6 (branches, tags, remotes): writes go through `Workspace::run_write` (background, then
+`refresh_soon`, which queues a refresh if one is running) and confirmations through `Workspace::confirm`; reuse
+both. Push in `Repo::push` has no progress or cancel yet: phase 6's streamed progress should replace it. The
+sidebar is still plain text in `render_sidebar`.
+
+Handover for phase 5 (staging, kept for reference): the working-tree lists are built in `Workspace::render_detail` from
 `Status::staged()` / `unstaged()`; each row already knows its `PatchSource`. Hunk and line staging should build a
 patch from the `DiffFile` the diff view holds (it exposes `selected_lines()`) and apply it with
 `git apply --cached` through `Runner::run_with_input` in `Mode::User`.
