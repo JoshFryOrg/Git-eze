@@ -158,6 +158,11 @@ Phase 5, what landed and what diverged:
   push against a real remote from the UI (covered by a temp-repo test with a bare remote), light theme by eye,
   Open file / Show in folder.
 
+- **Agent conventions set up** (2026-12-14, non-web Rust desktop): `AGENTS.md` is now the index, full
+  rules in `rulebook/`, skills in `.claude/skills/rustygit-*`, `GLOSSARY.md`, `decisions/`, `issues/`,
+  `.claude/settings.json` (auto memory off, no hooks yet: open question `decisions/standard-adoption.md` D1),
+  `.gitattributes`/`.editorconfig` (LF) and a PR template into `main`. Read the map in `AGENTS.md` before phase 6.
+
 Handover for phase 6 (branches, tags, remotes): writes go through `Workspace::run_write` (background, then
 `refresh_soon`, which queues a refresh if one is running) and confirmations through `Workspace::confirm`; reuse
 both. Push in `Repo::push` has no progress or cancel yet: phase 6's streamed progress should replace it. The
