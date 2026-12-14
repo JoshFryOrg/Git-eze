@@ -1,0 +1,216 @@
+//! A repository the app has open, and the typed reads it makes.
+
+use std::path::{Path, PathBuf};
+
+use super::{CommandLog, GitError, MIN_VERSION, Mode, Runner, log, parse_version, refs, status};
+
+#[derive(Clone)]
+pub struct Repo {
+    /// The work tree root (`git rev-parse --show-toplevel`).
+    pub root: PathBuf,
+    pub git: Runner,
+}
+
+/// Checks the `git` binary runs and is new enough; returns its version text.
+pub fn check_git(git: &Path, log: &CommandLog) -> Result<String, GitError> {
+    let r = Runner::new(git, std::env::temp_dir(), log.clone());
+    let out = String::from_utf8_lossy(&r.run(["--version"], Mode::Background)?)
+        .trim()
+        .to_string();
+    match parse_version(&out) {
+        Some(v) if v >= MIN_VERSION => Ok(out),
+        Some(_) => Err(GitError::Other(format!(
+            "{out} is too old: RustyGit needs git {}.{} or newer",
+            MIN_VERSION.0, MIN_VERSION.1
+        ))),
+        None => Err(GitError::Other(format!(
+            "could not read the git version from {out:?}"
+        ))),
+    }
+}
+
+impl Repo {
+    /// Opens the repository containing `path`.
+    pub fn open(git: &Path, path: &Path, log: &CommandLog) -> Result<Self, GitError> {
+        if !path.is_dir() {
+            return Err(GitError::Other(format!(
+                "{} is not a folder",
+                path.display()
+            )));
+        }
+        let probe = Runner::new(git, path, log.clone());
+        let out = probe.run(["rev-parse", "--show-toplevel"], Mode::Background)?;
+        let root = PathBuf::from(String::from_utf8_lossy(&out).trim());
+        Ok(Self {
+            git: Runner::new(git, &root, log.clone()),
+            root,
+        })
+    }
+
+    pub fn name(&self) -> String {
+        self.root
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
+    }
+
+    pub fn status(&self) -> Result<status::Status, GitError> {
+        status::parse(&self.git.run(status::ARGS, Mode::Background)?)
+    }
+
+    pub fn refs(&self) -> Result<Vec<refs::Ref>, GitError> {
+        refs::parse(&self.git.run(refs::ARGS, Mode::Background)?)
+    }
+
+    /// One page of the graph's commits. An unborn HEAD is left out (other branches still show);
+    /// a repository with no commits at all gives none.
+    pub fn log_page(&self, skip: usize, count: usize) -> Result<Vec<log::Commit>, GitError> {
+        match self
+            .git
+            .run(log::page_args(skip, count, true), Mode::Background)
+        {
+            Ok(out) => log::parse(&out),
+            Err(GitError::Failed { stderr, .. })
+                if stderr.contains("unknown revision") || stderr.contains("bad revision") =>
+            {
+                let out = self
+                    .git
+                    .run(log::page_args(skip, count, false), Mode::Background)?;
+                log::parse(&out)
+            }
+            Err(e) => Err(e),
+        }
+    }
+
+    /// Whether the object store has a commit-graph file, which makes `--topo-order` fast.
+    pub fn has_commit_graph(&self) -> bool {
+        ["objects/info/commit-graph", "objects/info/commit-graphs"]
+            .iter()
+            .filter_map(|p| self.git_path(p).ok())
+            .any(|p| p.exists())
+    }
+
+    /// The `.git`-relative path git uses for `name` (handles linked worktrees and `$GIT_DIR`).
+    pub fn git_path(&self, name: &str) -> Result<PathBuf, GitError> {
+        let out = self.git.run(
+            ["rev-parse", "--path-format=absolute", "--git-path", name],
+            Mode::Background,
+        )?;
+        Ok(PathBuf::from(String::from_utf8_lossy(&out).trim()))
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod testutil {
+    use std::path::Path;
+    use std::process::Command;
+
+    /// Runs git in a throwaway repo with a fixed identity, panicking on failure.
+    pub fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("git")
+            .current_dir(dir)
+            .args([
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=t@example.com",
+                "-c",
+                "commit.gpgsign=false",
+            ])
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .expect("git runs");
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8_lossy(&out.stdout).into_owned()
+    }
+
+    pub fn init(dir: &Path) {
+        git(dir, &["init", "-q", "-b", "main"]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::testutil::{git, init};
+    use super::*;
+
+    #[test]
+    fn reads_a_real_throwaway_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let log = CommandLog::default();
+        let repo = Repo::open(Path::new("git"), dir, &log).unwrap();
+        assert!(
+            repo.log_page(0, 10).unwrap().is_empty(),
+            "unborn repo has no commits"
+        );
+
+        std::fs::write(dir.join("a b.txt"), "one\n").unwrap();
+        git(dir, &["add", "--", "a b.txt"]);
+        git(dir, &["commit", "-q", "-m", "first"]);
+        git(dir, &["switch", "-q", "-c", "side"]);
+        std::fs::write(dir.join("side.txt"), "s\n").unwrap();
+        git(dir, &["add", "side.txt"]);
+        git(dir, &["commit", "-q", "-m", "side work"]);
+        git(dir, &["switch", "-q", "main"]);
+        std::fs::write(dir.join("a b.txt"), "two\n").unwrap();
+        git(dir, &["commit", "-q", "-am", "second"]);
+        git(dir, &["merge", "-q", "--no-ff", "-m", "merge side", "side"]);
+        git(dir, &["tag", "-a", "v1", "-m", "v1"]);
+        std::fs::write(dir.join("new.txt"), "n\n").unwrap();
+
+        let commits = repo.log_page(0, 100).unwrap();
+        assert_eq!(commits.len(), 4);
+        assert_eq!(commits[0].subject, "merge side");
+        assert_eq!(commits[0].parents.len(), 2);
+
+        let refs = repo.refs().unwrap();
+        let tag = refs.iter().find(|r| r.name == "v1").unwrap();
+        assert_eq!(tag.target, commits[0].id);
+        assert!(refs.iter().any(|r| r.name == "main" && r.is_head));
+
+        let st = repo.status().unwrap();
+        assert_eq!(st.branch.head.as_deref(), Some("main"));
+        assert_eq!(st.files.len(), 1);
+        assert_eq!(st.files[0].path, "new.txt");
+
+        assert!(repo.git_path("MERGE_HEAD").unwrap().ends_with("MERGE_HEAD"));
+        assert!(!repo.has_commit_graph());
+        git(dir, &["commit-graph", "write", "--reachable"]);
+        assert!(repo.has_commit_graph());
+        assert!(log.len() >= 5, "every call is logged");
+    }
+
+    #[test]
+    fn opening_a_non_repo_fails_cleanly() {
+        let tmp = tempfile::tempdir().unwrap();
+        // The temp dir may sit inside another repo (a home folder under git): stop git searching
+        // upwards at the temp dir's parent, for this probe only.
+        let log = CommandLog::default();
+        let mut probe = Runner::new("git", tmp.path(), log);
+        probe.env.push((
+            "GIT_CEILING_DIRECTORIES".into(),
+            tmp.path().parent().unwrap().as_os_str().to_owned(),
+        ));
+        let err = probe
+            .run(["rev-parse", "--show-toplevel"], Mode::Background)
+            .unwrap_err();
+        assert!(matches!(err, GitError::Failed { .. }));
+    }
+
+    #[test]
+    fn opening_a_missing_folder_fails_cleanly() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tmp = tmp.path().join("does-not-exist");
+        let err = Repo::open(Path::new("git"), &tmp, &CommandLog::default())
+            .err()
+            .unwrap();
+        assert!(matches!(err, GitError::Other(_)), "{err}");
+    }
+}

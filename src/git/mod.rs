@@ -1,0 +1,61 @@
+//! Everything Git, done by running the user's own `git` binary and parsing its machine formats.
+
+pub mod log;
+pub mod refs;
+pub mod repo;
+pub mod runner;
+pub mod status;
+
+use std::path::PathBuf;
+
+pub use runner::{CommandLog, Mode, Runner};
+
+/// Oldest git whose machine formats the parsers are written against.
+pub const MIN_VERSION: (u32, u32) = (2, 35);
+
+#[derive(Debug, thiserror::Error)]
+pub enum GitError {
+    #[error("could not start {program:?}: {source}")]
+    Spawn {
+        program: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("`{command}` failed ({}): {stderr}", code.map_or("killed".to_string(), |c| format!("exit {c}")))]
+    Failed {
+        command: String,
+        code: Option<i32>,
+        stderr: String,
+    },
+    #[error("could not read {what} output: {detail}")]
+    Parse { what: &'static str, detail: String },
+    #[error("{0}")]
+    Other(String),
+}
+
+/// Reads `git version 2.56.0.windows.2` (and vendor variants) into `(major, minor)`.
+pub fn parse_version(out: &str) -> Option<(u32, u32)> {
+    let v = out.trim().strip_prefix("git version ")?;
+    let mut parts = v.split(|c: char| !c.is_ascii_digit());
+    let major = parts.next()?.parse().ok()?;
+    let minor = parts.next()?.parse().ok()?;
+    Some((major, minor))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_versions() {
+        assert_eq!(
+            parse_version("git version 2.56.0.windows.2\n"),
+            Some((2, 56))
+        );
+        assert_eq!(
+            parse_version("git version 2.39.5 (Apple Git-154)"),
+            Some((2, 39))
+        );
+        assert_eq!(parse_version("nonsense"), None);
+    }
+}

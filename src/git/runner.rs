@@ -1,0 +1,237 @@
+//! Runs the user's own `git` binary. Every call is an argument vector (never a shell string) and is
+//! recorded in the [`CommandLog`].
+
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use super::GitError;
+
+/// One finished command, as shown in the command log panel.
+#[derive(Clone, Debug)]
+pub struct LogEntry {
+    /// The command line as the user could paste it into a terminal.
+    pub display: String,
+    pub exit_code: Option<i32>,
+    pub stderr: String,
+    pub duration: Duration,
+    /// Started by the app on its own (refresh, graph), rather than by a user action.
+    pub background: bool,
+}
+
+/// Shared, append-only list of every command the app ran.
+#[derive(Clone, Default)]
+pub struct CommandLog {
+    inner: Arc<Mutex<Vec<LogEntry>>>,
+}
+
+impl CommandLog {
+    pub fn push(&self, entry: LogEntry) {
+        if let Ok(mut log) = self.inner.lock() {
+            log.push(entry);
+        }
+    }
+
+    pub fn snapshot(&self) -> Vec<LogEntry> {
+        self.inner.lock().map(|l| l.clone()).unwrap_or_default()
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.inner.lock().map(|l| l.len()).unwrap_or(0)
+    }
+}
+
+/// How a command is run.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    /// A read the app starts by itself: takes no optional locks, never prompts.
+    #[default]
+    Background,
+    /// Used from phase 5 on, by every write the user starts.
+    #[allow(dead_code)]
+    /// A user action: may take locks and lets a credential helper show its own prompt.
+    User,
+}
+
+/// Runs a CLI tool (`git` or `gh`) in one directory.
+#[derive(Clone)]
+pub struct Runner {
+    pub program: PathBuf,
+    pub dir: PathBuf,
+    pub log: CommandLog,
+    /// Extra environment for every call (tests use it to fence git inside a temp dir).
+    pub env: Vec<(OsString, OsString)>,
+}
+
+impl Runner {
+    pub fn new(program: impl Into<PathBuf>, dir: impl Into<PathBuf>, log: CommandLog) -> Self {
+        Self {
+            program: program.into(),
+            dir: dir.into(),
+            log,
+            env: Vec::new(),
+        }
+    }
+
+    /// Runs and returns stdout; a non-zero exit is an error carrying stderr.
+    pub fn run<I, S>(&self, args: I, mode: Mode) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.run_with_input(args, mode, None)
+    }
+
+    /// As [`Runner::run`], feeding `input` on stdin (used for `git apply`).
+    pub fn run_with_input<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        input: Option<&[u8]>,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let mut cmd = self.command(&args, mode);
+        cmd.stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        });
+        let display = display_command(&self.program, &args);
+        let started = Instant::now();
+        let output = (|| -> std::io::Result<std::process::Output> {
+            let mut child = cmd.spawn()?;
+            if let Some(bytes) = input {
+                use std::io::Write;
+                // Write on a thread so a large patch cannot deadlock against a full stdout pipe.
+                let mut stdin = child.stdin.take().expect("stdin was piped");
+                let bytes = bytes.to_vec();
+                let writer = std::thread::spawn(move || stdin.write_all(&bytes));
+                let out = child.wait_with_output();
+                let _ = writer.join();
+                return out;
+            }
+            child.wait_with_output()
+        })();
+        let duration = started.elapsed();
+        let output = match output {
+            Ok(o) => o,
+            Err(e) => {
+                self.log.push(LogEntry {
+                    display: display.clone(),
+                    exit_code: None,
+                    stderr: e.to_string(),
+                    duration,
+                    background: mode == Mode::Background,
+                });
+                return Err(GitError::Spawn {
+                    program: self.program.clone(),
+                    source: e,
+                });
+            }
+        };
+        let stderr = String::from_utf8_lossy(&output.stderr)
+            .trim_end()
+            .to_string();
+        self.log.push(LogEntry {
+            display: display.clone(),
+            exit_code: output.status.code(),
+            stderr: stderr.clone(),
+            duration,
+            background: mode == Mode::Background,
+        });
+        if output.status.success() {
+            Ok(output.stdout)
+        } else {
+            Err(GitError::Failed {
+                command: display,
+                code: output.status.code(),
+                stderr,
+            })
+        }
+    }
+
+    fn command(&self, args: &[OsString], mode: Mode) -> Command {
+        let mut cmd = Command::new(&self.program);
+        cmd.current_dir(&self.dir)
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            // Parsed output must not be translated.
+            .env("LC_ALL", "C")
+            .env("LANG", "C")
+            .envs(self.env.iter().map(|(k, v)| (k, v)));
+        if mode == Mode::Background {
+            // Never take index.lock behind the user's own git, and never block on a prompt.
+            cmd.env("GIT_OPTIONAL_LOCKS", "0")
+                .env("GIT_TERMINAL_PROMPT", "0");
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
+        cmd
+    }
+}
+
+/// Quotes a command for display so it can be pasted into a POSIX shell.
+pub fn display_command(program: &Path, args: &[OsString]) -> String {
+    let name = program
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let mut out = name;
+    for a in args {
+        out.push(' ');
+        out.push_str(&shell_quote(&a.to_string_lossy()));
+    }
+    out
+}
+
+fn shell_quote(s: &str) -> String {
+    if !s.is_empty()
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_./=:@%+,".contains(c))
+    {
+        s.to_string()
+    } else {
+        format!("'{}'", s.replace('\'', r"'\''"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quotes_only_when_needed() {
+        let args: Vec<OsString> = ["log", "--format=%H", "a b", "it's"]
+            .iter()
+            .map(OsString::from)
+            .collect();
+        assert_eq!(
+            display_command(Path::new("/usr/bin/git"), &args),
+            r"git log --format=%H 'a b' 'it'\''s'"
+        );
+    }
+
+    #[test]
+    fn records_failures_in_the_log() {
+        let log = CommandLog::default();
+        let r = Runner::new("git", std::env::temp_dir(), log.clone());
+        let err = r
+            .run(["definitely-not-a-git-command"], Mode::Background)
+            .unwrap_err();
+        assert!(matches!(err, GitError::Failed { .. }));
+        assert_eq!(log.len(), 1);
+        assert_ne!(log.snapshot()[0].exit_code, Some(0));
+    }
+}
