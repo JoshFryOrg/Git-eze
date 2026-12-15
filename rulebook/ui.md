@@ -43,5 +43,13 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **Layout sizes live in `ui::layout`** (minimum window, breakpoints, panel and column limits); a view never
   hard-codes a breakpoint. Below `NARROW` the left panel folds to a rail; columns drop SHA, then date, then author;
   below `COMPACT` toolbar labels become tooltips and the rest goes in a More menu.
+- **Graph columns are never dropped for room** (maintainer, 2026-12-15): the table scrolls sideways; every column
+  but the message is resizable and remembered; the graph turns compact when narrower than its lanes.
+- **Menus use the whole window height** (`ui::menus::full`) and **scrollbars always show** while content
+  overflows (`overflow_y_scrollbar`, theme `scrollbar_mode = Always`), maintainer, 2026-12-15.
+- **A row of buttons never overflows**: each `flex_1` button has `min_w_0` and a tooltip, or the row stacks below
+  `layout::BUTTON_ROW_MIN` (2026-12-15).
+- **Graph edges turn with rounded right angles** out of and into the dot, never diagonals (maintainer,
+  2026-12-15); geometry is pure in `ui::graph_view`.
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.

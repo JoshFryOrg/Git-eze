@@ -129,11 +129,23 @@ flicker). A label on a branch tip is tinted with its lane colour (`label_chip(..
 ## Layout, splitters and columns
 
 Sizes and breakpoints are `ui::layout` only. `layout::panels(width, prefs)` decides the left and right panel
-widths (and whether the left one is a rail) for the window's width each frame; `fit_columns` drops graph
-columns (SHA, then date, then author) until the message keeps `MESSAGE_MIN`. A splitter is a `SplitDrag`
+widths (and whether the left one is a rail) for the window's width each frame; `fit_columns` returns the
+columns the user chose and never drops one for room (maintainer, 2026-12-15): `table_width` makes the header and
+rows wider than the centre and the `graph-h` area scrolls them sideways together, with the vertical scrollbar on
+the outer div so it stays at the visible edge. `graph_column(needed, dragged)` turns the graph compact (one
+column of dots, no lines, an icon header) when dragged narrower than its lanes. A splitter is a `SplitDrag`
 dragged with `on_drag`; the repo view's `on_drag_move` feeds `Splitter::width_at`, and `on_drop` saves the
 width once (`end_split`), so a drag writes settings once, not per frame. Left sections fold through
 `branches::section_header` and are saved per repo (`RepoPrefs.collapsed`).
+
+## Graph edges (2026-12-15)
+
+Every lane change is a rounded right angle that leaves or enters the dot horizontally (`graph_view::elbow`,
+`elbow_path`, `shift_path`, pure and tested, including a "no square joins" check). A lane that only passes
+through and moves over (`Row.bottom` with `a != column`) is ONE path with two turns, and its straight top half is
+skipped: drawn as a straight half plus an across-first edge it meets at a square corner (seen on branchy, the
+brown and green lines at "docs" and "feat(git)"). Turns are short line segments of a quarter circle:
+`PathBuilder::cubic_bezier_to` drew the leftward turns square. The radius is `CORNER` (45% of a lane).
 
 ## Traps
 
@@ -141,6 +153,23 @@ width once (`end_split`), so a drag writes settings once, not per frame. Left se
   attribute**, which shadows the built-in one and recurses ("recursion limit reached while expanding
   `#[test]`"). Import what the tests use by name instead.
 
+- **A splitter's mouse-down must not `stop_propagation`**: GPUI's own `on_drag` listener on the same element
+  needs the press too. A resizable header column keeps its splitter in a fixed-width wrapper beside the title, or
+  a long title pushes it out of reach.
+- **A flex row of buttons needs `min_w_0` on each `flex_1` button** (and a tooltip for the clipped label), or
+  stacking below a width (`layout::BUTTON_ROW_MIN`): without it each keeps its whole label and the row runs off
+  the panel (the commit panel's "Commit and push", 2026-12-15).
+- **gpui-kit's `Button` sets `cursor_default()` after the caller's styles**, so `.cursor_pointer()` on a Button
+  has no effect; only link and text variants get the pointer (`issues/gpui-kit-button-cursor.md`). Our own
+  clickable `div`s set `.cursor_pointer()` themselves.
+- **Menus**: wrap every `context_menu` / `dropdown_menu` builder in `ui::menus::full`, which lifts gpui-kit's
+  half-window cap to the window height and turns on scrolling.
+- **Scrollbars**: use `.overflow_y_scrollbar()` (gpui-kit), never `.overflow_y_scroll()`; the theme's
+  `scrollbar_mode` is `Always` (`app_state::apply_appearance`).
+- **Testing the running app on Windows**: screenshots by `PrintWindow` with `PW_RENDERFULLCONTENT`; input by
+  posted window messages (never the real mouse). GPUI tests a mouse-down against the hitbox hovered in the LAST
+  frame, so post a move, wait a frame, then the press; a drag needs `WM_MOUSEMOVE` with `MK_LBUTTON` in wParam.
+  `WM_MOUSEHWHEEL` takes screen coordinates. In PowerShell, `$h` and `$H` are the same variable.
 - **Single-letter keys in a key context steal typing**: the rebase list binds P R E S F D, so the message box
   sits outside the `"Rebase"` context div; keep text inputs out of any context with letter bindings.
 

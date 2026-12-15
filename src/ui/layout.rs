@@ -23,11 +23,12 @@ pub const DETAIL_MAX: f32 = 720.;
 pub const CENTRE_MIN: f32 = 360.;
 /// The commit message column never shrinks below this.
 pub const MESSAGE_MIN: f32 = 220.;
-pub const SHA_WIDTH: f32 = 72.;
 pub const COLUMN_MIN: f32 = 60.;
 pub const COLUMN_MAX: f32 = 420.;
+/// Below this right-panel width, a row of two buttons stacks them full width.
+pub const BUTTON_ROW_MIN: f32 = 320.;
 /// The thin strip between panels that the mouse drags.
-pub const SPLITTER: f32 = 5.;
+pub const SPLITTER: f32 = 6.;
 
 /// How wide each part of the window is at a given window width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -77,6 +78,21 @@ pub fn fit_columns(prefs: &LayoutPrefs) -> Vec<GraphColumn> {
         .collect()
 }
 
+/// The narrowest the graph column can be dragged: one column of commit dots.
+pub const GRAPH_MIN: f32 = 32.;
+
+/// The graph column's width and whether it is compact: as wide as the lanes `needed`, or the
+/// width the user dragged it to; narrower than the lanes need, the graph shows one column of
+/// commit dots and no lines (maintainer, 2026-12-15).
+pub fn graph_column(needed: f32, dragged: f32) -> (f32, bool) {
+    if dragged <= 0. {
+        (needed, false)
+    } else {
+        let w = dragged.max(GRAPH_MIN);
+        (w, w < needed)
+    }
+}
+
 /// The gap between graph columns and the table's end padding, as the header and rows draw them.
 pub const COLUMN_GAP: f32 = 8.;
 const TABLE_PAD: f32 = 16.;
@@ -92,7 +108,7 @@ pub fn table_width(available: f32, cols: &[GraphColumn], graph: f32, prefs: &Lay
             GraphColumn::Message => MESSAGE_MIN,
             GraphColumn::Author => prefs.author_width,
             GraphColumn::Date => prefs.date_width,
-            GraphColumn::Sha => SHA_WIDTH,
+            GraphColumn::Sha => prefs.sha_width,
         })
         .sum::<f32>()
         + COLUMN_GAP * cols.len().saturating_sub(1) as f32
@@ -124,6 +140,9 @@ impl Splitter {
             Edge::Sidebar => (self.start_width + delta).clamp(SIDEBAR_MIN, SIDEBAR_MAX),
             // The right panel's edge is on its left: dragging left widens it.
             Edge::Detail => (self.start_width - delta).clamp(DETAIL_MIN, DETAIL_MAX),
+            Edge::Column(GraphColumn::Graph) => {
+                (self.start_width + delta).clamp(GRAPH_MIN, COLUMN_MAX)
+            }
             Edge::Column(_) => (self.start_width + delta).clamp(COLUMN_MIN, COLUMN_MAX),
         }
     }
@@ -136,7 +155,9 @@ impl Splitter {
             Edge::Column(GraphColumn::Refs) => prefs.refs_width = width,
             Edge::Column(GraphColumn::Author) => prefs.author_width = width,
             Edge::Column(GraphColumn::Date) => prefs.date_width = width,
-            Edge::Column(_) => {}
+            Edge::Column(GraphColumn::Graph) => prefs.graph_width = width,
+            Edge::Column(GraphColumn::Sha) => prefs.sha_width = width,
+            Edge::Column(GraphColumn::Message) => {}
         }
     }
 }
@@ -175,6 +196,15 @@ mod tests {
         };
         assert!(fit_columns(&hidden).contains(&GraphColumn::Message));
         assert!(!fit_columns(&hidden).contains(&GraphColumn::Refs));
+    }
+
+    #[test]
+    fn a_graph_column_narrower_than_its_lanes_turns_compact() {
+        assert_eq!(graph_column(88., 0.), (88., false));
+        assert_eq!(graph_column(88., 120.), (120., false));
+        assert_eq!(graph_column(88., 88.), (88., false));
+        assert_eq!(graph_column(88., 60.), (60., true));
+        assert_eq!(graph_column(88., 5.), (GRAPH_MIN, true));
     }
 
     #[test]

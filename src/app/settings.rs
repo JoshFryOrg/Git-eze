@@ -91,6 +91,9 @@ pub struct LayoutPrefs {
     pub refs_width: f32,
     pub author_width: f32,
     pub date_width: f32,
+    /// The graph column's width as the user dragged it; 0 sizes it to the lanes.
+    pub graph_width: f32,
+    pub sha_width: f32,
     /// The left panel is folded to a rail of icons (also forced on a narrow window).
     pub sidebar_folded: bool,
 }
@@ -104,6 +107,8 @@ impl Default for LayoutPrefs {
             refs_width: 170.,
             author_width: 110.,
             date_width: 100.,
+            graph_width: 0.,
+            sha_width: 72.,
             sidebar_folded: false,
         }
     }

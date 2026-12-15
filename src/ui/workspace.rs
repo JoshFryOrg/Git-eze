@@ -115,6 +115,8 @@ pub struct Workspace {
     /// The graph columns that fit at the last render, and the graph column's width.
     graph_cols: Vec<GraphColumn>,
     graph_width: f32,
+    /// The graph column is narrower than its lanes: one column of dots, no lines.
+    graph_compact: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
     /// other folder starts closed.
     open_folders: HashMap<(&'static str, String), bool>,
@@ -241,6 +243,7 @@ impl Workspace {
             narrow: false,
             graph_cols: GraphColumn::ALL.to_vec(),
             graph_width: graph_view::cell_width(1),
+            graph_compact: false,
             open_folders: HashMap::new(),
             all_files: false,
             all_files_list: None,
@@ -1524,6 +1527,10 @@ impl Workspace {
             .w(px(layout::SPLITTER))
             .h_full()
             .cursor_col_resize()
+            .flex()
+            .justify_center()
+            // A visible 1 px rule in the middle of the wider grab area.
+            .child(div().w(px(1.)).h_full().bg(theme.border))
             .when(dragging, |d| d.bg(theme.drag_border))
             .hover(|d| d.bg(theme.drag_border.opacity(0.6)))
             .on_mouse_down(
@@ -1661,19 +1668,35 @@ impl Workspace {
             .bg(theme.sidebar)
             .overflow_hidden();
         for c in self.graph_cols.clone() {
-            let resizable = matches!(
-                c,
-                GraphColumn::Refs | GraphColumn::Author | GraphColumn::Date
-            );
+            let resizable = c != GraphColumn::Message;
             let width = match c {
                 GraphColumn::Refs => prefs.refs_width,
                 GraphColumn::Graph => self.graph_width,
                 GraphColumn::Author => prefs.author_width,
                 GraphColumn::Date => prefs.date_width,
-                GraphColumn::Sha => layout::SHA_WIDTH,
+                GraphColumn::Sha => prefs.sha_width,
                 GraphColumn::Message => 0.,
             };
-            let inner = if c == GraphColumn::Message {
+            let inner = if c == GraphColumn::Graph && self.graph_compact {
+                div()
+                    .id("col-graph-compact")
+                    .flex_none()
+                    .w(px(width - layout::SPLITTER))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        Icon::new(IconName::GitFork)
+                            .xsmall()
+                            .text_color(theme.muted_foreground),
+                    )
+                    .tooltip(|w, cx| {
+                        gpui_kit::component::tooltip::Tooltip::new(s::COL_GRAPH_COMPACT)
+                            .build(w, cx)
+                    })
+                    .into_any_element()
+            } else if c == GraphColumn::Message {
                 div()
                     .flex_1()
                     .min_w(px(layout::MESSAGE_MIN / 2.))
@@ -1681,6 +1704,7 @@ impl Workspace {
                     .flex()
                     .items_center()
                     .child(cell(c).flex_1())
+                    .into_any_element()
             } else {
                 // A resizable column's splitter sits beside its title, inside the same width, so
                 // the title can never push it out of reach.
@@ -1698,6 +1722,7 @@ impl Workspace {
                     .pl_1()
                     .overflow_hidden()
                     .child(cell(c).flex_1().min_w_0())
+                    .into_any_element()
             };
             if resizable {
                 row = row.child(div().flex_none().h_full().flex().child(inner).child(
@@ -1754,8 +1779,9 @@ impl Workspace {
             .repo
             .as_ref()
             .map_or(1, |s| s.rows.iter().map(|r| r.width).max().unwrap_or(1));
-        self.graph_width = graph_view::cell_width(lanes.min(10));
         let prefs = self.layout_prefs(cx);
+        (self.graph_width, self.graph_compact) =
+            layout::graph_column(graph_view::cell_width(lanes.min(10)), prefs.graph_width);
         self.graph_cols = layout::fit_columns(&prefs);
         let table_w = layout::table_width(centre, &self.graph_cols, self.graph_width, &prefs);
         let header = self.render_graph_header(cx);
@@ -2069,12 +2095,17 @@ impl Workspace {
                             theme,
                             face.take().unwrap_or_else(|| div().into_any_element()),
                             merge,
+                            self.graph_compact,
                         )),
                 ),
+                // A thin rule in the commit's lane colour at the message's left edge.
                 GraphColumn::Message => out.child(
                     clip(("subject", ix), commit.subject.clone())
                         .flex_1()
-                        .min_w(px(layout::MESSAGE_MIN / 2.)),
+                        .min_w(px(layout::MESSAGE_MIN / 2.))
+                        .border_l_2()
+                        .border_color(lane)
+                        .pl_2(),
                 ),
                 GraphColumn::Author => out.child(
                     clip(("author", ix), commit.author_name.clone())
@@ -2092,7 +2123,7 @@ impl Workspace {
                     div()
                         .flex_none()
                         .overflow_hidden()
-                        .w(px(layout::SHA_WIDTH))
+                        .w(px(prefs.sha_width))
                         .font_family(theme.mono_font_family.clone())
                         .text_xs()
                         .text_color(theme.muted_foreground)

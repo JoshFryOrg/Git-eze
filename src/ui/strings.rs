@@ -916,3 +916,4 @@ pub const TB_OPEN: &str = "Open";
 pub const TB_REPO: &str = "Repo";
 pub const TB_LOG: &str = "Log";
 pub const TB_UPDATES: &str = "Updates";
+pub const COL_GRAPH_COMPACT: &str = "Graph (drag to widen)";

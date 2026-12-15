@@ -189,8 +189,10 @@ pub fn graph_cell(
     theme: &Theme,
     face: AnyElement,
     merge: bool,
+    compact: bool,
 ) -> impl IntoElement {
-    let width = cell_width(row.width);
+    // Compact: one column of dots, every commit at the first lane, and no lines.
+    let width = cell_width(if compact { 1 } else { row.width });
     let commit_color = lane_color(palette, row.color);
     let top: Vec<((usize, usize), Hsla)> = row
         .top
@@ -205,7 +207,7 @@ pub fn graph_cell(
         .map(|(e, c)| (*e, lane_color(palette, *c)))
         .collect();
     let background = theme.background;
-    let column = row.column;
+    let column = if compact { 0 } else { row.column };
     let shifting: Vec<usize> = row
         .bottom
         .iter()
@@ -241,7 +243,12 @@ pub fn graph_cell(
                     let lx = |lane: usize| PAD + LANE * lane as f32;
                     let (top_e, mid_e, bottom_e) = (0., ROW_HEIGHT / 2., ROW_HEIGHT);
                     // Into the dot: down the source lane, turn, then across to the dot.
-                    for &((a, b), color) in &top {
+                    let (top, bottom) = if compact {
+                        (&[][..], &[][..])
+                    } else {
+                        (&top[..], &bottom[..])
+                    };
+                    for &((a, b), color) in top {
                         // Its top half is drawn by the shift path below.
                         if a == b && shifting.contains(&a) {
                             continue;
@@ -253,7 +260,7 @@ pub fn graph_cell(
                     }
                     // Out of the dot: across to the target lane, turn, then down it. A lane that
                     // only passes through and moves over is one path with two rounded turns.
-                    for &((a, b), color) in &bottom {
+                    for &((a, b), color) in bottom {
                         if a != column && a != b {
                             draw(&shift_path(lx(a), lx(b), mid_e, bottom_e, CORNER), color);
                         } else {

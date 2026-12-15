@@ -1175,13 +1175,22 @@ impl Workspace {
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, w, cx| this.commit(false, false, w, cx))),
             )
+            // Two buttons side by side share the width (each may shrink, its label clipped and
+            // repeated in a tooltip); on a narrow panel they stack, full width. A flex row of
+            // buttons without `min_w_0` keeps every label whole and runs off the panel.
             .child(
                 div()
                     .flex()
                     .gap_2()
+                    .when(self.panels.detail < layout::BUTTON_ROW_MIN, |d| {
+                        d.flex_col()
+                    })
                     .child(
                         Button::new("stage-commit")
                             .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .tooltip(s::STAGE_AND_COMMIT)
                             .label(s::STAGE_AND_COMMIT)
                             .small()
                             .disabled(busy)
@@ -1192,6 +1201,9 @@ impl Workspace {
                     .child(
                         Button::new("commit-push")
                             .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .tooltip(s::COMMIT_AND_PUSH)
                             .label(s::COMMIT_AND_PUSH)
                             .small()
                             .disabled(busy)
