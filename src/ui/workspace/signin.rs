@@ -17,6 +17,8 @@ pub(super) struct AccountsInfo {
     pub diy: Option<Action>,
     /// The last action's result: a notice or git's/gh's error.
     pub note: Option<Result<String, String>>,
+    /// The "Sign in with a token" guide.
+    pub token: super::token_login::TokenGuide,
 }
 
 impl Workspace {
@@ -400,6 +402,6 @@ impl Workspace {
             }
             None => {}
         }
-        col.into_any_element()
+        col.child(self.render_token_guide(cx)).into_any_element()
     }
 }

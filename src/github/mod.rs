@@ -6,8 +6,10 @@
 pub mod accounts;
 pub mod args;
 pub mod model;
+pub mod permissions;
 pub mod signin;
 pub mod text;
+pub mod token_login;
 
 use std::path::{Path, PathBuf};
 

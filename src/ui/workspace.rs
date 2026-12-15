@@ -22,6 +22,7 @@ mod github;
 mod history;
 mod signin;
 mod staging;
+mod token_login;
 mod tools;
 mod updates;
 mod worktrees;
@@ -1094,6 +1095,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &SwitchAccount, w, cx| this.open_account_switcher(w, cx)),
             )
+            .map(|d| token_login::bind_actions(d, cx))
             .on_action(|_: &ToggleTheme, _, cx| tools::cycle_theme(cx))
             .on_action(|_: &ZoomIn, _, cx| tools::zoom(cx, true))
             .on_action(|_: &ZoomOut, _, cx| tools::zoom(cx, false))

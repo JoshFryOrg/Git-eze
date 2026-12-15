@@ -810,6 +810,7 @@ impl Workspace {
     pub(super) fn open_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.accounts_info = Default::default();
         self.read_accounts_info(cx);
+        self.init_token_guide(window, cx);
         let st = self.settings.clone();
         let path = |p: &Option<PathBuf>| {
             p.as_ref()

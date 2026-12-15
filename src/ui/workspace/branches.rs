@@ -19,7 +19,9 @@ use crate::ui::zoom::px;
 /// The text shown for a failed git command: git's own stderr when there is one.
 pub(super) fn error_text(e: &GitError) -> String {
     match e {
-        GitError::Failed { stderr, .. } if !stderr.is_empty() => stderr.clone(),
+        GitError::Failed { stderr, .. } if !stderr.is_empty() => {
+            super::token_login::refusal_text(stderr).unwrap_or_else(|| stderr.clone())
+        }
         GitError::Cancelled => s::CANCELLED.to_string(),
         other => other.to_string(),
     }
