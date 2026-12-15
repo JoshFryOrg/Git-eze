@@ -2,7 +2,7 @@
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b on `phase/12b-josh`; phase 13 and 13b on `phase/13-polish`; phase 13c on `phase/13c-updates`; phase 13d on `phase/13d-accounts`. Next: phase 14 (release); D13, D14 and D15 wait on the maintainer. The phase list was widened on 2026-12-14 to cover the features of
+`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b on `phase/12b-josh`; phase 13 and 13b on `phase/13-polish`; phase 13c on `phase/13c-updates`; phase 13d on `phase/13d-accounts`; phase 13e on `phase/13e-switcher`. Next: phase 14 (release). D13, D14 and D15 are applied. The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -184,81 +184,28 @@ seen running and what is wrong is fixed.
 
 ### D13. Folder views keep a separate copy of the repository's files; is that acceptable?
 
-status: open
+status: applied
 
-**Evidence:** josh r26.12.04's CLI only works on a clone it makes (`josh clone <url> <filter> <dir>`, `josh
---help`); its filter and refs live in that clone, and `josh remote add` writes the repository's git config. Run in
-the user's repository it would edit their config and refs, which the rules forbid. Measured in a scratch repo
-(2026-12-15): a view needs josh's clone to hold the whole history's objects (the user's git's
-`clone --bare --shared` staging copy costs almost nothing, but josh's own clone copies the objects).
-
-- **A. A filtered clone in the app's data folder (recommended, built).** Example: right-click `frontend/`, "Open
-  folder as its own repo" opens a tab of `.../josh-views/<repo>/frontend-<key>/work` with only frontend's history;
-  "Write back" puts its commits on your branch through your git. Drawback: the first view of a large repository
-  copies its objects once (disk and time), and commits made in a view live there until written back.
-- **B. Run josh inside the user's repository.** Example: the same, with no copy. Drawback: josh writes the
-  repository's git config (a josh remote) and refs outside `refs/josh/`, which breaks "only the user's git edits
-  refs, index and config".
-- **C. Show folder history only, no commit or write back.** Example: "Folder history" lists the folder's commits
-  with `git log -- <folder>`, without josh. Drawback: no folder-as-repo, no split, no combined views.
-
-**Recommendation:** A, because it keeps every pointer, index and config of the user's repository changed only by
-their git, and the cost is disk, which "Clear josh data" gives back.
-
-**Answer:**
+**Answer:** A, the app's own copy (maintainer, 2026-12-15). Landed as built in phase 12b (`src/josh/`, views under
+`<data>/josh-views/`).
 
 ### D14. How should RustyGit's own release files be named and packed?
 
-status: open
+status: applied
 
-**Evidence:** `Rix-Group/RustyGit` has no releases yet (`gh release list` returned `[]`, 2026-12-15), so phase
-14's packaging decides what the self-update downloads. josh publishes `josh-<version>-<target>.zip` with a
-`.sha256` beside it (r26.12.04), and GitHub records a `sha256:` digest per asset.
-
-- **A. `rustygit-<version>-<target>.zip` on Windows, `.tar.gz` elsewhere, each with `<file>.sha256`
-  (recommended, built).** Example: `rustygit-0.2.0-x86_64-pc-windows-msvc.zip` and
-  `rustygit-0.2.0-x86_64-pc-windows-msvc.zip.sha256`; the update unpacks it with the system `tar` and swaps in
-  `rustygit.exe`. Drawback: phase 14 must publish exactly these names; an installer (`.msi`) would need a second
-  path.
-- **B. An installer per platform (`.msi`, `.dmg`, `.deb`) run by the update.** Example: the update downloads
-  `RustyGit-0.2.0.msi` and opens it. Drawback: an installer window and admin prompt on every update; no in-place
-  swap.
-- **C. The bare program per platform, no archive.** Example: `rustygit-0.2.0-x86_64-pc-windows-msvc.exe`.
-  Drawback: no room for extra files (icons, a licence) beside the program.
-
-**Recommendation:** A, because it matches josh's proven layout and updates in place with one confirm.
-
-**Answer:**
+**Answer:** "Windows installer (.msi)" (maintainer, 2026-12-15), not the zip first built. Landed in phase 13e:
+Windows downloads `rustygit-<version>-<target>.msi` (`x86_64` and `aarch64`) with `<asset>.sha256` through gh,
+checks the SHA-256, and after a confirm starts `msiexec /i <file> /passive` (through `cmd /c start`, via `Runner`)
+and quits; the user reopens RustyGit when it finishes. macOS and Linux keep `rustygit-<version>-<target>.tar.gz`
+and the in-place swap. Phase 14 must build that MSI (see phase 14).
 
 ### D15. How should RustyGit use a different GitHub account for one repository without changing the account your terminals use?
 
-status: open
+status: applied
 
-**Evidence:** The maintainer asked for "different `gh auth switch` accounts per repo" (2026-12-15). `gh auth
-switch` changes the active account in gh's one config folder, which every terminal shares (`gh auth switch
---help`; GitHub's "Using multiple accounts" page, https://docs.github.com/en/github-cli/github-cli/using-multiple-accounts).
-`gh help environment` (gh on this machine, 2026-12-15) says `GH_CONFIG_DIR` is "the directory where gh will store
-configuration files", defaulting to `%AppData%\GitHub CLI` on Windows or `~/.config/gh`. `gh auth login --help`:
-the default is a browser flow and "an authentication token will be stored securely in the system credential
-store", so a login in another config folder never passes a token through the app. The per-command alternative
-GitHub's own release notes show is `GH_TOKEN=$(gh auth token --user <name>) gh ...`
-(https://github.com/cli/cli/blob/trunk/docs/multiple-accounts.md), which reads the token.
-
-- **A. Run `gh auth switch` before each gh call for that repository.** Example: opening the work repository
-  switches gh to `work`; a `gh pr list` typed in a terminal a minute later runs as `work` too. Drawback: changes
-  the account machine-wide, behind the user's back, and two tabs on different accounts fight.
-- **B. A separate gh config folder per extra account (recommended, built).** Example: Repository settings, "Add
-  another GitHub account" opens a terminal running `gh auth login --web` with `GH_CONFIG_DIR` set to
-  `<data>/gh-accounts/1`; once signed in, the work repository picks `work`, and every gh call for it carries that
-  folder. Terminals keep their own account. Drawback: one browser sign-in per extra account, and gh settings
-  (aliases, editor) in that folder start empty.
-- **C. Pass `GH_TOKEN` from `gh auth token -u <user>` to each call.** Example: no extra sign-in at all. Drawback:
-  the app reads and holds a token, which breaks "nothing reads a credential".
-
-**Recommendation:** B, because it is the only one that leaves the user's terminals alone and never touches a
-token.
-
-**Answer:**
+**Answer:** B, a separate gh config folder per account (maintainer, 2026-12-15). Landed as built in phase 13d
+(`src/github/accounts.rs`, `gh-accounts/<n>` under the data folder); phase 13e adds the top-bar switcher and the
+opt-in terminal follow.
 
 ## Progress
 
@@ -276,11 +223,12 @@ token.
 | 10. GitHub via `gh` | built; running-app check owed (see "Owed visual checks") | branch `phase/10-github` |
 | 11. History power (search, filters, file history, blame, compare) | built; running-app check owed (see "Owed visual checks") | branch `phase/11-explore` |
 | 12. Worktrees, submodules, LFS, bare repositories | built; running-app check owed (see "Owed visual checks") | branch `phase/12-worktrees` |
-| 12b. Folder views with josh | built (D13 open, recommended option built); running-app check owed (see "Owed visual checks") | branch `phase/12b-josh` |
+| 12b. Folder views with josh | built (D13 A applied); running-app check owed (see "Owed visual checks") | branch `phase/12b-josh` |
 | 13. Workflow and polish, 13b. Multiple windows | built; running-app check owed (see "Owed visual checks") | branch `phase/13-polish` |
 | 10c. Pull request filter, 11c. Pin to left | built; running-app check owed (see "Owed visual checks") | branch `phase/10c-11c-filter-pin` |
-| 13c. Updates | built (D14 open, recommended option built); running-app check owed (see "Owed visual checks") | branch `phase/13c-updates` |
-| 13d. Accounts per repo | built (D15 open, recommended option B built); running-app check owed | branch `phase/13d-accounts` |
+| 13c. Updates | built (D14 answered: MSI on Windows, landed in 13e); running-app check owed (see "Owed visual checks") | branch `phase/13c-updates` |
+| 13d. Accounts per repo | built (D15 B applied); running-app check owed | branch `phase/13d-accounts` |
+| 13e. Account switcher, MSI self-update (D14) | built; running-app check owed (see "Owed visual checks") | branch `phase/13e-switcher` |
 | 14 | not started | |
 
 What diverged from the plan, for the next agent:
@@ -601,6 +549,34 @@ Phase 8, what landed and what diverged:
     account" opening a terminal with gh's browser flow, then Check again; "Choose saved login" and "Set
     identity" prompts and the local config they write; "Back to the usual sign-in" and its confirm; both themes;
     Tab reaching every button.
+  - phase 13e (2026-12-15: the app was not run; screenshots come out black): with two accounts, the `@login ▾`
+    button in the top bar, its list (accounts, "(this repository)", "Add another GitHub account"), a pick
+    reading the GitHub panel again as that account; two tabs on different accounts showing their own; hidden
+    with one account; "Switch GitHub account" in the palette; the settings toggle "Terminals follow the app's
+    GitHub account" and `gh auth status` in a terminal changing on tab switch, and the "not signed in" notice;
+    the Windows update confirm text, msiexec starting and the app quitting (needs a real release with an MSI);
+    both themes; Tab reaching the button.
+
+Phase 13e, what landed and what diverged:
+- Switcher: `github::accounts::{shown_account, switcher_entries, show_switcher}`; the shared list is
+  `AppState::gh_accounts` (`app_state::read_gh_accounts`, read at start and each time the switcher opens). The
+  button sits in each tab's top bar (`Workspace::render_account_switcher`, `@login ▾`), hidden without a
+  repository or with one account; its list is the palette (`PaletteKind::Accounts`, also "Switch GitHub account").
+  Picking saves `RepoPrefs::gh_account` without a confirm (the repository settings picker keeps its confirm).
+  No picture on the button yet (login text only).
+- Terminal follow: `Settings::terminals_follow_account` (off by default), toggle on the settings page;
+  `accounts::follow_plan` / `follow_terminals` read `gh auth status` in the user's own config and run `gh auth
+  switch --hostname github.com --user <login>` only when that login is signed in there and not already active;
+  otherwise a notice with the `gh auth login` step. Triggered by opening a repository, `Shell::activate` and a
+  pick in the switcher. An account that lives only in an app folder can't be followed (by design).
+- Author pictures' `gh api` lookups now run with the repository's account (`accounts::runner_in`). The update
+  check stays on gh's active account: it is app-wide, not per repository.
+- D14: `release::{rustygit_asset, pick_rustygit}` give `.msi` / `Packing::Installer` on Windows;
+  `release::{msiexec_args, installer_launch}`; `updates::self_update` returns `SelfUpdate::{Swapped,
+  Installer(path)}` and `updates::start_installer` runs it. The installer is left in `<data>/update-download`
+  (msiexec reads it after the app quits; the next update replaces it). No relaunch: `msiexec` has none of its
+  own, so the confirm tells the user to reopen; phase 14's MSI may add a "launch after install" action.
+- Tests: 234 (8 new). msiexec, gh auth switch and the switcher were never run for real.
 
 Phase 13d, what landed and what diverged:
 - `github::accounts` (listing across folders, `gh-accounts/<n>` under the data folder, the login terminal:
@@ -1230,7 +1206,20 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
     and an optional local commit identity, behind "Use a different sign-in for this repository". Zero setup
     with one of each. Proof: parser and argv tests, a fake `gh` asserting `GH_CONFIG_DIR`, temp-repo config
     writes.
-14. **Release.** Packaging (`cargo dist` or similar) and signing for Windows, macOS and Linux. Delete this plan;
+13e. **Account switcher** (maintainer's request, 2026-12-15: "Is there any way to run multiple gh clis at the
+    same time, or in the top make it so you can switch between them easily? And when I open repo, switch.";
+    terminals: "Setting, off by default"). Each tab already runs gh with its repository's config folder (13d), so
+    several accounts run at once. A switcher in the top bar shows the tab's account and lists every account plus
+    "Add another GitHub account"; opening a repository or switching tabs shows its account; "Terminals follow the
+    app's GitHub account" (off by default) runs `gh auth switch` in the user's own gh config when that login is
+    signed in there. Plus D14's answer: the Windows self-update runs the `.msi`. Proof: pure tests for the
+    entries, the shown account, the follow plan, a fake gh asserting `gh auth switch` only with the setting on, the
+    msi asset and msiexec argv.
+14. **Release.** Packaging (`cargo dist` or similar) and signing for Windows, macOS and Linux. **Windows ships an
+    MSI** (D14): `rustygit-<version>-<target>.msi` plus `<file>.sha256` for x86_64 and aarch64, e.g. built with
+    cargo-wix (WiX). Note: a per-user install (`ALLUSERS=2` / `MSIINSTALLPERUSER=1`, under
+    `%LocalAppData%\Programs`) that needs no admin is preferred so updates don't prompt; consider a "launch
+    RustyGit after install" action so the update reopens the app. Delete this plan;
     move durable facts into `AGENTS.md` and skills.
 
 Phases 4 and 6 can run in parallel after 3; 10 any time after 2; 8 needs 7; 11-13 after 7.

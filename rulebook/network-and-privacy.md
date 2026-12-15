@@ -24,16 +24,27 @@ Written by agents and can be wrong: the maintainer is the authority.
   folder of its own under the app's data folder (`gh-accounts/<n>`), passed to gh as `GH_CONFIG_DIR` through
   `Runner` for the repositories that chose it (`RepoPrefs::gh_account`). The user signs it in themselves with `gh
   auth login --web` in a terminal the app opens; gh stores the token in the system credential store. The app reads
-  logins only, never runs `gh auth switch` (it would change the account of every terminal) and never passes
-  `GH_TOKEN` (it would mean reading a token). Git sign-in per repository is only a hint to the user's credential
+  logins only, never passes `GH_TOKEN` (it would mean reading a token), and runs `gh auth switch` only under the
+  terminal-follow setting below. Git sign-in per repository is only a hint to the user's credential
   helper, `credential.<scheme://host>.username` and `credential.useHttpPath` written with `git config --local`;
   the commit identity likewise (`user.name`, `user.email`, local). No password is read or stored, and nothing
   outside that repository's local config changes. With one account and one login nothing shows. Code:
   `src/github/accounts.rs`, `src/git/credentials.rs`, `ui::workspace::accounts`.
+- **The account switcher and terminal follow** (maintainer's request, 2026-12-15, phase 13e): the top bar shows
+  the tab's account and switches it for that repository; nothing outside the app changes. Only when the user
+  turns on "Terminals follow the app's GitHub account" (`terminals_follow_account`, **off by default**: the
+  maintainer's answer, "Setting, off by default") does opening a repository or switching tabs run `gh auth switch
+  --hostname github.com --user <login>` in the user's own gh config, through `Runner`, and only when that login
+  is already signed in there (read from `gh auth status --json hosts`); otherwise the app says so and names `gh
+  auth login`, and never signs in or copies an account between folders. Reason: `gh auth switch` changes the
+  account of every terminal on the machine, so it happens only when the user asked for exactly that. Author
+  pictures' `gh api` lookups use the repository's account. Code: `github::accounts::follow_terminals`.
 - **`no_avatars = true` in settings turns all of it off**; initials on a name-picked colour are shown instead.
 - **Updates go through `gh`** (maintainer's request, 2026-12-15): RustyGit's own releases (the repo is private,
   so `gh release` with the user's sign-in) and `josh`'s published binaries are downloaded by `gh release
-  download`, checked against their published SHA-256, and installed only after the user confirms. `git` and `gh`
+  download`, checked against their published SHA-256, and installed only after the user confirms. On Windows
+  RustyGit's update is its `.msi`, started as `msiexec /i <file> /passive` through `Runner` while the app quits
+  (D14, 2026-12-15); elsewhere the `tar.gz` is unpacked and swapped in. `git` and `gh`
   update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
   as the exact command first. Checks run at most once a day and are off with `no_update_check = true`.
   Archives are unpacked by the system `tar` through `Runner`. Code: `src/updates/`, `ui::workspace::updates`.
