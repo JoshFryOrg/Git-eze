@@ -336,25 +336,29 @@ pub const PREV_CONFLICT: &str = "↑ Previous";
 pub const NEXT_CONFLICT: &str = "↓ Next";
 pub const CONFLICT_N_OF: &str = "of";
 pub const CONFLICT_WORD: &str = "Conflict";
-pub const TAKE_OURS: &str = "Take ours";
-pub const TAKE_THEIRS: &str = "Take theirs";
-pub const TAKE_BOTH_OURS_FIRST: &str = "Take both (ours first)";
-pub const TAKE_BOTH_THEIRS_FIRST: &str = "Take both (theirs first)";
-pub const TAKE_OURS_FILE: &str = "Use our whole file";
-pub const TAKE_THEIRS_FILE: &str = "Use their whole file";
+pub const TAKE_OURS: &str = "Keep current";
+pub const TAKE_THEIRS: &str = "Take incoming";
+pub const TAKE_BOTH_OURS_FIRST: &str = "Keep both";
+pub const TAKE_BOTH_THEIRS_FIRST: &str = "Keep both, incoming first";
+pub const TAKE_OURS_FILE: &str = "Keep the whole current file";
+pub const TAKE_THEIRS_FILE: &str = "Take the whole incoming file";
 pub const TAKE_FILE_TIP: &str =
     "Replaces the whole file with that side's version and marks it resolved.";
 pub const OPEN_MERGE_TOOL: &str = "Open in merge tool";
 pub const MERGE_TOOL_TIP: &str = "Opens git mergetool with the tool set in your git config";
 pub const SAVE_RESOLVED: &str = "Save and mark resolved";
+pub const CONFLICT_NOTHING: &str = "(nothing)";
+pub const CONFLICT_MORE_LINES: &str = "more lines";
+pub const CONFLICTS_ALL_CHOSEN: &str =
+    "Every conflict in this file has a choice. Save to mark it resolved.";
 pub const MARKERS_LEFT_TITLE: &str = "Conflict markers are still in this file";
 pub const MARKERS_LEFT_DESC: &str = "Some conflicts are not resolved yet (lines starting <<<<<<<, ======= or >>>>>>>). Save the file as it is and leave it in conflict?";
 pub const SAVE_ANYWAY: &str = "Save, still in conflict";
-pub const OURS: &str = "Ours";
-pub const THEIRS: &str = "Theirs";
+pub const OURS: &str = "Current";
+pub const THEIRS: &str = "Incoming";
 pub const RESULT_EDITABLE: &str = "Result (you can type here)";
 pub const RESULT_READONLY: &str =
-    "Result (this file is not UTF-8 text, so it is changed only by the buttons above)";
+    "Result (this file is not UTF-8 text, so it is changed only by the buttons)";
 pub const BASE_SHOWN: &str = "The common ancestor is shown between ||||||| and =======.";
 pub const CURRENT_BRANCH: &str = "current branch";
 pub const REBASE_OURS: &str = "the branch you are rebasing onto";
@@ -375,8 +379,8 @@ pub const SUBMODULE_CONFLICT: &str =
 pub const KEEP_FILE: &str = "Keep the file";
 pub const DELETE_FILE: &str = "Delete the file";
 pub const CONFIRM_DELETED: &str = "Confirm deleted";
-pub const TAKE_OURS_COMMIT: &str = "Use our commit";
-pub const TAKE_THEIRS_COMMIT: &str = "Use their commit";
+pub const TAKE_OURS_COMMIT: &str = "Keep current commit";
+pub const TAKE_THEIRS_COMMIT: &str = "Take incoming commit";
 pub const SUBMODULE_NOTE: &str = "The submodule's own folder is not changed; run git submodule update afterwards if you need it checked out.";
 
 // ---- GitHub (phase 10) ----------------------------------------------------------------------

@@ -1,8 +1,9 @@
-//! The conflict editor, shown in place of the graph for one file in conflict: ours and theirs side
-//! by side (each named), the result below it (editable for UTF-8 text), per-conflict Take ours /
-//! Take theirs / Take both, next and previous, whole-file choices, the user's merge tool, and a
-//! plain-words card for the cases that are not text (deleted on one side, binary, submodule,
-//! renames). Every write goes through `run_write`; the file's bytes are kept as read, so line
+//! The conflict editor, shown in place of the graph for one file in conflict: one card per
+//! conflict with the two versions and "Keep current (main)" / "Take incoming (feature)" / "Keep
+//! both", named after the real branches (S4b, audit fix 7); the raw text with git's markers, the
+//! two sides and the editable result sit behind Details. Then whole-file choices, the user's merge
+//! tool, and a plain-words card for the cases that are not text (deleted on one side, binary,
+//! submodule, renames). Every write goes through `run_write`; the file's bytes are kept as read, so line
 //! endings and encoding survive (`git::conflict::{Doc, apply_edit}`).
 
 use std::ops::Range;
@@ -36,6 +37,11 @@ pub(super) struct ConflictEditor {
     editable: bool,
     ours_name: String,
     theirs_name: String,
+    /// The bare branch (or commit) names the choice buttons carry.
+    ours_short: Option<String>,
+    theirs_short: Option<String>,
+    /// The raw text, the sides and the result editor are shown.
+    details: bool,
     current: usize,
     ours_view: Entity<EditorState>,
     theirs_view: Entity<EditorState>,
@@ -100,6 +106,52 @@ pub(super) fn side_names(
     }
 }
 
+/// The bare names the choice buttons carry: "Keep current (main)", "Take incoming (feature)".
+/// During a rebase the sides are named as in [`side_names`].
+pub(super) fn short_names(
+    op: Option<InProgress>,
+    branch: Option<&str>,
+    theirs_label: Option<&str>,
+) -> (Option<String>, Option<String>) {
+    if op == Some(InProgress::Rebase) {
+        let (o, t) = side_names(op, branch, theirs_label);
+        return (Some(o), Some(t));
+    }
+    let theirs = theirs_label.filter(|l| !l.is_empty() && *l != "HEAD");
+    let theirs = match (op, theirs) {
+        (_, Some(l)) if l != "Stashed changes" => Some(l.to_string()),
+        (None, _) => Some(s::STASH_THEIRS.to_string()),
+        _ => None,
+    };
+    (branch.map(str::to_string), theirs)
+}
+
+/// "Keep current (main)", or the bare word when the side has no name.
+pub(super) fn choice_label(word: &str, name: Option<&str>) -> String {
+    match name {
+        Some(n) => format!("{word} ({n})"),
+        None => word.to_string(),
+    }
+}
+
+/// A side's lines for its card: up to `max` lines, then "+N more lines".
+pub(super) fn preview(bytes: &[u8], max: usize) -> String {
+    let text = String::from_utf8_lossy(bytes).replace("\r\n", "\n");
+    let lines: Vec<&str> = text.lines().collect();
+    if lines.is_empty() {
+        return s::CONFLICT_NOTHING.to_string();
+    }
+    let mut out = lines[..lines.len().min(max)].join("\n");
+    if lines.len() > max {
+        out.push_str(&format!(
+            "\n+{} {}",
+            lines.len() - max,
+            s::CONFLICT_MORE_LINES
+        ));
+    }
+    out
+}
+
 fn language_of(path: &str) -> String {
     std::path::Path::new(path)
         .extension()
@@ -154,6 +206,9 @@ impl Workspace {
             editable: false,
             ours_name: String::new(),
             theirs_name: String::new(),
+            ours_short: None,
+            theirs_short: None,
+            details: false,
             current: 0,
             ours_view: new_view(&path, true, window, cx),
             theirs_view: new_view(&path, true, window, cx),
@@ -187,6 +242,11 @@ impl Workspace {
                         );
                         ed.ours_name = ours;
                         ed.theirs_name = theirs;
+                        (ed.ours_short, ed.theirs_short) = short_names(
+                            op,
+                            branch.as_deref(),
+                            first.map(|h| h.theirs_label.as_str()),
+                        );
                         ed.editable =
                             c.kind == ConflictKind::Text && conflict::to_display(&bytes).is_some();
                         ed.master = bytes;
@@ -303,13 +363,23 @@ impl Workspace {
 
     /// Resolves the current conflict, then shows the next one.
     fn take(&mut self, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ix) = self.conflict.as_ref().map(|e| e.current) else {
+            return;
+        };
+        self.take_at(ix, choice, window, cx);
+    }
+
+    /// Resolves conflict `ix` (a card's button), then shows the one now in its place.
+    fn take_at(&mut self, ix: usize, choice: Choice, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mut doc) = self.doc() else {
             return;
         };
+        if ix >= doc.conflicts() {
+            return;
+        }
         let Some(ed) = self.conflict.as_mut() else {
             return;
         };
-        let ix = ed.current;
         doc.resolve(ix, choice);
         ed.master = doc.render();
         self.show_master(window, cx);
@@ -499,6 +569,7 @@ impl Workspace {
     }
 
     fn render_text_conflict(&self, doc: Doc, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        use crate::ui::button::{self, Size};
         let theme = cx.theme().clone();
         let ed = self.conflict.as_ref().expect("open");
         let n = doc.conflicts();
@@ -507,6 +578,200 @@ impl Workspace {
             1 => s::CONFLICTS_LEFT_ONE.to_string(),
             n => format!("{n} {}", s::CONFLICTS_LEFT_MANY),
         };
+        let keep = choice_label(s::TAKE_OURS, ed.ours_short.as_deref());
+        let take = choice_label(s::TAKE_THEIRS, ed.theirs_short.as_deref());
+        // One card per conflict: the two versions, then the three choices.
+        let side = |id: (&'static str, usize), title: String, text: String| {
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .child(
+                    clip(id, title)
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground),
+                )
+                .child(
+                    div()
+                        .p_2()
+                        .rounded_sm()
+                        .bg(theme.muted)
+                        .text_xs()
+                        .font_family(theme.mono_font_family.clone())
+                        .overflow_hidden()
+                        .child(text),
+                )
+        };
+        let mut cards = div()
+            .id("conflict-cards")
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .overflow_y_scrollbar();
+        if n == 0 {
+            cards = cards.child(
+                div()
+                    .text_sm()
+                    .text_color(theme.muted_foreground)
+                    .child(s::CONFLICTS_ALL_CHOSEN),
+            );
+        }
+        for (ix, h) in doc.hunks().enumerate() {
+            let choose = |id: &'static str, label: String, c: Choice| {
+                crate::ui::toolbar::pointer(
+                    button::secondary((id, ix), Size::Small)
+                        .label(label)
+                        .disabled(busy)
+                        .on_click(cx.listener(move |t, _, w, cx| t.take_at(ix, c, w, cx))),
+                    !busy,
+                )
+            };
+            cards = cards.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .p_3()
+                    .rounded_md()
+                    .border_1()
+                    .border_color(if ix == ed.current {
+                        theme.warning
+                    } else {
+                        theme.border
+                    })
+                    .child(
+                        div()
+                            .text_sm()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(format!(
+                                "{} {} {} {n}",
+                                s::CONFLICT_WORD,
+                                ix + 1,
+                                s::CONFLICT_N_OF
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .child(side(
+                                ("card-ours", ix),
+                                ed.ours_name.clone(),
+                                preview(&h.ours, 8),
+                            ))
+                            .child(side(
+                                ("card-theirs", ix),
+                                ed.theirs_name.clone(),
+                                preview(&h.theirs, 8),
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .gap_2()
+                            .child(choose("card-keep", keep.clone(), Choice::Ours))
+                            .child(choose("card-take", take.clone(), Choice::Theirs))
+                            .child(choose(
+                                "card-both",
+                                s::TAKE_BOTH_OURS_FIRST.to_string(),
+                                Choice::OursThenTheirs,
+                            )),
+                    ),
+            );
+        }
+        let path = ed.path.clone();
+        let (p1, p2) = (path.clone(), path.clone());
+        let status = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_1()
+            .border_b_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(if n == 0 { theme.success } else { theme.warning })
+                    .child(left),
+            )
+            .child(
+                button::ghost("conflict-details", Size::Small)
+                    .label(s::SI_DETAILS)
+                    .icon(if ed.details {
+                        crate::ui::icons::DISCLOSURE_OPEN
+                    } else {
+                        crate::ui::icons::DISCLOSURE_CLOSED
+                    })
+                    .on_click(cx.listener(|t, _, _, cx| {
+                        if let Some(e) = t.conflict.as_mut() {
+                            e.details = !e.details;
+                        }
+                        cx.notify();
+                    })),
+            );
+        let footer = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap_2()
+            .px_3()
+            .py_2()
+            .border_t_1()
+            .border_color(theme.border)
+            .child(crate::ui::toolbar::pointer(
+                button::primary("save-resolved", Size::Small)
+                    .label(s::SAVE_RESOLVED)
+                    .disabled(busy)
+                    .on_click(cx.listener(|t, _, w, cx| t.save_result(w, cx))),
+                !(busy),
+            ))
+            .child(crate::ui::toolbar::pointer(
+                button::secondary("take-ours-file", Size::Small)
+                    .label(s::TAKE_OURS_FILE)
+                    .tooltip(s::TAKE_FILE_TIP)
+                    .disabled(busy)
+                    .on_click(cx.listener(move |t, _, w, cx| {
+                        t.resolve_path(p1.clone(), w, cx, |r, p| r.take_side(p, Side::Ours))
+                    })),
+                !(busy),
+            ))
+            .child(crate::ui::toolbar::pointer(
+                button::secondary("take-theirs-file", Size::Small)
+                    .label(s::TAKE_THEIRS_FILE)
+                    .tooltip(s::TAKE_FILE_TIP)
+                    .disabled(busy)
+                    .on_click(cx.listener(move |t, _, w, cx| {
+                        t.resolve_path(p2.clone(), w, cx, |r, p| r.take_side(p, Side::Theirs))
+                    })),
+                !(busy),
+            ));
+        let mut root = div().size_full().flex().flex_col().child(status);
+        root = if ed.details {
+            root.child(self.render_conflict_details(&doc, busy, cx))
+        } else {
+            root.child(cards)
+        };
+        root.child(footer).into_any_element()
+    }
+
+    /// Details: the two sides, the raw result with git's markers (editable for UTF-8 text),
+    /// previous / next and the rarer "Keep both, incoming first".
+    fn render_conflict_details(&self, doc: &Doc, busy: bool, cx: &mut Context<Self>) -> AnyElement {
+        use crate::ui::button::{self, Size};
+        let theme = cx.theme().clone();
+        let ed = self.conflict.as_ref().expect("open");
+        let n = doc.conflicts();
         let has_base = doc.hunks().any(|h| h.base.is_some());
         let pane = |id: &'static str, title: String, view: &Entity<EditorState>| {
             div()
@@ -545,14 +810,15 @@ impl Workspace {
                 format!("{}: {}", s::THEIRS, ed.theirs_name),
                 &ed.theirs_view,
             ));
-        let btn = |id: &'static str, label: &'static str, c: Choice| {
-            crate::ui::button::secondary(id, crate::ui::button::Size::Small)
-                .label(label)
-                .disabled(busy || n == 0)
-                .on_click(cx.listener(move |t, _, w, cx| t.take(c, w, cx)))
+        let step = |id: &'static str, label: &'static str, d: isize| {
+            crate::ui::toolbar::pointer(
+                button::secondary(id, Size::Small)
+                    .label(label)
+                    .disabled(n < 2)
+                    .on_click(cx.listener(move |t, _, w, cx| t.step_conflict(d, w, cx))),
+                n >= 2,
+            )
         };
-        let path = ed.path.clone();
-        let (p1, p2) = (path.clone(), path.clone());
         let bar = div()
             .flex()
             .flex_wrap()
@@ -563,13 +829,6 @@ impl Workspace {
             .border_t_1()
             .border_b_1()
             .border_color(theme.border)
-            .child(
-                div()
-                    .flex_none()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(if n == 0 { theme.success } else { theme.warning })
-                    .child(left),
-            )
             .when(n > 0, |d| {
                 d.child(div().flex_none().text_xs().child(format!(
                     "{} {} {} {n}",
@@ -578,75 +837,23 @@ impl Workspace {
                     s::CONFLICT_N_OF
                 )))
             })
+            .child(step("conflict-prev", s::PREV_CONFLICT, -1))
+            .child(step("conflict-next", s::NEXT_CONFLICT, 1))
             .child(crate::ui::toolbar::pointer(
-                crate::ui::button::secondary("conflict-prev", crate::ui::button::Size::Small)
-                    .label(s::PREV_CONFLICT)
-                    .disabled(n < 2)
-                    .on_click(cx.listener(|t, _, w, cx| t.step_conflict(-1, w, cx))),
-                !(n < 2),
-            ))
-            .child(crate::ui::toolbar::pointer(
-                crate::ui::button::secondary("conflict-next", crate::ui::button::Size::Small)
-                    .label(s::NEXT_CONFLICT)
-                    .disabled(n < 2)
-                    .on_click(cx.listener(|t, _, w, cx| t.step_conflict(1, w, cx))),
-                !(n < 2),
-            ))
-            .child(btn("take-ours", s::TAKE_OURS, Choice::Ours))
-            .child(btn("take-theirs", s::TAKE_THEIRS, Choice::Theirs))
-            .child(btn(
-                "take-both-ours",
-                s::TAKE_BOTH_OURS_FIRST,
-                Choice::OursThenTheirs,
-            ))
-            .child(btn(
-                "take-both-theirs",
-                s::TAKE_BOTH_THEIRS_FIRST,
-                Choice::TheirsThenOurs,
+                button::secondary("take-both-theirs", Size::Small)
+                    .label(s::TAKE_BOTH_THEIRS_FIRST)
+                    .disabled(busy || n == 0)
+                    .on_click(cx.listener(|t, _, w, cx| t.take(Choice::TheirsThenOurs, w, cx))),
+                !busy && n > 0,
             ));
         let result_title = if ed.editable {
             s::RESULT_EDITABLE
         } else {
             s::RESULT_READONLY
         };
-        let footer = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_2()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(crate::ui::toolbar::pointer(
-                crate::ui::button::primary("save-resolved", crate::ui::button::Size::Small)
-                    .label(s::SAVE_RESOLVED)
-                    .disabled(busy)
-                    .on_click(cx.listener(|t, _, w, cx| t.save_result(w, cx))),
-                !(busy),
-            ))
-            .child(crate::ui::toolbar::pointer(
-                crate::ui::button::secondary("take-ours-file", crate::ui::button::Size::Small)
-                    .label(s::TAKE_OURS_FILE)
-                    .tooltip(s::TAKE_FILE_TIP)
-                    .disabled(busy)
-                    .on_click(cx.listener(move |t, _, w, cx| {
-                        t.resolve_path(p1.clone(), w, cx, |r, p| r.take_side(p, Side::Ours))
-                    })),
-                !(busy),
-            ))
-            .child(crate::ui::toolbar::pointer(
-                crate::ui::button::secondary("take-theirs-file", crate::ui::button::Size::Small)
-                    .label(s::TAKE_THEIRS_FILE)
-                    .tooltip(s::TAKE_FILE_TIP)
-                    .disabled(busy)
-                    .on_click(cx.listener(move |t, _, w, cx| {
-                        t.resolve_path(p2.clone(), w, cx, |r, p| r.take_side(p, Side::Theirs))
-                    })),
-                !(busy),
-            ));
         div()
-            .size_full()
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .child(sides)
@@ -681,7 +888,6 @@ impl Workspace {
                     .px_2()
                     .child(Editor::new(&ed.result).h_full().readonly(!ed.editable)),
             )
-            .child(footer)
             .into_any_element()
     }
 
@@ -817,7 +1023,34 @@ impl Workspace {
 
 #[cfg(test)]
 mod tests {
-    use super::{InProgress, s, side_names};
+    use super::{InProgress, choice_label, preview, s, short_names, side_names};
+
+    #[test]
+    fn choice_buttons_carry_the_real_branch_names() {
+        let (o, t) = short_names(Some(InProgress::Merge), Some("main"), Some("feature"));
+        assert_eq!(
+            choice_label(s::TAKE_OURS, o.as_deref()),
+            "Keep current (main)"
+        );
+        assert_eq!(
+            choice_label(s::TAKE_THEIRS, t.as_deref()),
+            "Take incoming (feature)"
+        );
+        let (o, t) = short_names(Some(InProgress::CherryPick), None, Some("HEAD"));
+        assert_eq!((o, t), (None, None));
+        assert_eq!(choice_label(s::TAKE_OURS, None), "Keep current");
+        let (_, t) = short_names(None, Some("main"), Some("Stashed changes"));
+        assert_eq!(t.as_deref(), Some(s::STASH_THEIRS));
+        let (o, _) = short_names(Some(InProgress::Rebase), None, Some("abc"));
+        assert_eq!(o.as_deref(), Some(s::REBASE_OURS));
+    }
+
+    #[test]
+    fn previews_are_short() {
+        assert_eq!(preview(b"", 3), s::CONFLICT_NOTHING);
+        assert_eq!(preview(b"a\r\nb\r\n", 3), "a\nb");
+        assert_eq!(preview(b"1\n2\n3\n4\n5\n", 3), "1\n2\n3\n+2 more lines");
+    }
 
     #[test]
     fn names_the_sides_for_each_operation() {
