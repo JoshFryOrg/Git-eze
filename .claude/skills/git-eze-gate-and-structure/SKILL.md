@@ -4,7 +4,7 @@ description: >-
   Use in Git-eze before running or fixing the gate (cargo fmt, clippy, cargo test), when CI fails on Windows,
   macOS or Linux, when adding a module, a crate or a file under src/, when asked "where does this go", or when
   setting up the toolchain on a new machine. For git-layer design use git-eze-git-integration; for views use
-  git-eze-ui-and-layout.
+  git-eze-ui-and-layout; for CI, cross-builds and releases use git-eze-ci-and-release.
 ---
 
 last-verified: 2026-12-15
@@ -33,6 +33,7 @@ cargo test
   `x86_64-pc-windows-gnu`. Linux needs the GPUI packages the Dockerfile installs (xkbcommon, wayland, vulkan, xcb,
   fontconfig, freetype), and the arm64 build their `:arm64` twins; a cross-only failure is usually a missing
   `:arm64` package or a `cfg(windows)` path. MSVC is checked locally; macOS nowhere yet (plan's "Platform support").
+  Why it is a `docker build` and how to prove a CI change before pushing: `git-eze-ci-and-release`.
 - Platform-specific behaviour is a pure function taking the OS (`&str` from `std::env::consts::OS`, or
   `updates::release::Platform`) rather than `cfg`, so every OS's branch is tested on every host
   (`github::accounts::terminal_launches`, `release::pick_app`).
@@ -68,6 +69,17 @@ One package at the root; modules under `src/` (map in `AGENTS.md`). Where a new 
   identity, so the maintainer's signing or hooks never leak in.
 - The maintainer's home folder is itself a git repo, so a temp dir is "inside a repo"; a test that needs "not a
   repo" sets `GIT_CEILING_DIRECTORIES` through `Runner::env`.
+- **A test that searches for a built file checks `is_file()`, not `exists()`.** On Linux the binary has no `.exe`
+  suffix, so a search up the ancestors of the test binary for `rustygit` matched the `target/.../rustygit`
+  *directory*, and five rebase tests failed on Linux only, passing on Windows (fixed in `git::rebase` tests'
+  `editor_exe`, commit 1c9a3b0, 2026-12-14). Name a path by `std::env::consts::EXE_SUFFIX` and test it on both.
+- **After any app run or test session, look at the real settings folder** (the OS config dir's `Git-eze`) to
+  confirm nothing leaked; the rule for a leak is in `rulebook/project-and-stack.md`.
+
+## Scripted edits on the maintainer's machine
+
+`python` may resolve to the Windows Store stub and hang in some shells (seen 2026-12-15). For a scripted edit use
+`node` (installed) or an explicit interpreter path, never a bare `python`.
 
 ## Deliberately not done
 

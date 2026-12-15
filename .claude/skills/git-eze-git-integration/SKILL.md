@@ -7,7 +7,7 @@ description: >-
   where code goes and the gate use git-eze-gate-and-structure.
 ---
 
-last-verified: 2026-12-14
+last-verified: 2026-12-15
 
 # Git-eze: the git integration
 
@@ -180,6 +180,16 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 - **A fresh `GH_CONFIG_DIR` can still hand out a token**: gh falls back to the unkeyed `gh:github.com` keyring
   entry (the last account signed in anywhere; gh 2.103.3). The helper is guarded on the folder's `hosts.yml`
   having `github.com:`; keep that guard in any new gh call that must not leak the default account.
+- **Object ids are not always 40 hex digits** (recorded 2026-12-15). A `sha256` repository has 64-digit ids, and
+  git may add formats later. A parser checks "hex, at least the short length" or reads the length from
+  `git rev-parse --show-object-format`, never `len() == 40`; fixtures cover both lengths. Existing checks such as
+  `id.len() < 40` in `git::log`, `git::blame` and `git::file_history` accept longer ids; `app::links` caps at 40.
+- **`git commit-graph write --reachable` is a safe speed-up**: it only adds a file under `objects/info/` through the
+  user's own git (no ref, HEAD or index change), and makes `--topo-order` fast on large repos
+  (`Repo::has_commit_graph`, `RepoState::suggest_commit_graph`).
+- **The file watcher sees build output.** `start_watch` in `ui::app_state` watches the work tree recursively, so a
+  `cargo build` in a watched repo writes thousands of changes into `target/`. A watcher change must drop events for
+  gitignored paths (and the `.git` noise git itself makes), or every build keeps refreshing the views (debounced, but still a full re-read each time).
 
 ## Adding a git operation (workflow)
 

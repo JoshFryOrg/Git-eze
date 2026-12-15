@@ -40,6 +40,7 @@ that makes one wrong updates it in the same commit.
 | Structure, toolchain, the gates, licence | `Cargo.toml`, `src/main.rs` | `rulebook/project-and-stack.md` | `git-eze-gate-and-structure` |
 | Git runner, parsers, typed reads and writes | `src/git/`, `src/graph/` | `rulebook/git-integration.md` | `git-eze-git-integration` |
 | UI: views, layout, theme, strings, keys | `src/ui/`, `src/app/` | `rulebook/ui.md` | `git-eze-ui-and-layout` |
+| CI, cross-builds, releases, installers | `.github/workflows/`, `ci/`, `packaging/` | `rulebook/project-and-stack.md`, `rulebook/dependencies.md` | `git-eze-ci-and-release` |
 | Network and privacy: no login, author pictures, updates | `src/avatar/`, `src/updates/`, `src/app/settings.rs` | `rulebook/network-and-privacy.md` | |
 | Dependencies, Dependabot, moving `gpui-kit` | `Cargo.toml`, `.github/dependabot.yml` | `rulebook/dependencies.md` | |
 
