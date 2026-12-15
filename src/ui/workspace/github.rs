@@ -993,6 +993,16 @@ impl Workspace {
                     ))
                 })
         };
+        // Not a GitHub repository: no pull request section at all, rather than a note saying so.
+        if matches!(
+            &g.availability,
+            Some(other) if !matches!(
+                other,
+                Availability::Ready { .. } | Availability::Missing | Availability::SignedOut
+            )
+        ) {
+            return Vec::new();
+        }
         let mut out: Vec<AnyElement> = Vec::new();
         let filtered = g.filtered(self.pr_filter);
         out.push(
@@ -1003,14 +1013,8 @@ impl Workspace {
             )
             .into_any_element(),
         );
-        let note = |id: &'static str, text: &'static str| {
-            div()
-                .id(id)
-                .px_2()
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(text)
-        };
+        let note =
+            |id: &'static str, text: &'static str| crate::ui::pattern::note(id, text, &theme);
         match &g.availability {
             None => {
                 out.push(note("gh-loading", s::GH_LOADING).into_any_element());
@@ -1018,76 +1022,32 @@ impl Workspace {
             }
             Some(Availability::Ready { .. }) => {}
             Some(other) => {
-                let (text, check, copy) = match other {
-                    Availability::Missing => (s::GH_MISSING, true, false),
-                    Availability::SignedOut => (s::GH_SIGNED_OUT, true, true),
-                    _ => (s::GH_NOT_GITHUB, false, false),
+                let missing = matches!(other, Availability::Missing);
+                let text = if missing {
+                    s::GH_MISSING
+                } else {
+                    s::GH_SIGNED_OUT
+                };
+                let action = if missing {
+                    crate::ui::button::secondary("gh-recheck", crate::ui::button::Size::Small)
+                        .label(s::GH_CHECK_AGAIN)
+                        .on_click(cx.listener(|this, _, _, cx| this.recheck_github(cx)))
+                } else {
+                    crate::ui::button::secondary("gh-open-accounts", crate::ui::button::Size::Small)
+                        .label(s::SI_TITLE)
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.open_sign_in(Some(super::signin_dialog::After::GitHub), w, cx)
+                        }))
                 };
                 out.push(
-                    div()
-                        .flex()
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
                         .flex_col()
+                        .items_start()
                         .gap_1()
                         .px_2()
-                        .py_1()
                         .rounded_md()
-                        .bg(theme.warning.opacity(0.12))
                         .child(div().text_xs().child(text))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_wrap()
-                                .gap_1()
-                                .when(check, |d| {
-                                    d.child(crate::ui::toolbar::pointer(
-                                        crate::ui::button::secondary(
-                                            "gh-recheck",
-                                            crate::ui::button::Size::Small,
-                                        )
-                                        .label(s::GH_CHECK_AGAIN)
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| this.recheck_github(cx)),
-                                        ),
-                                        true,
-                                    ))
-                                })
-                                .when(check, |d| {
-                                    d.child(crate::ui::toolbar::pointer(
-                                        crate::ui::button::secondary(
-                                            "gh-open-accounts",
-                                            crate::ui::button::Size::Small,
-                                        )
-                                        .label(s::SI_TITLE)
-                                        .on_click(
-                                            cx.listener(|this, _, w, cx| {
-                                                this.open_sign_in(
-                                                    Some(super::signin_dialog::After::GitHub),
-                                                    w,
-                                                    cx,
-                                                )
-                                            }),
-                                        ),
-                                        true,
-                                    ))
-                                })
-                                .when(copy, |d| {
-                                    d.child(crate::ui::toolbar::pointer(
-                                        crate::ui::button::secondary(
-                                            "gh-copy-auth",
-                                            crate::ui::button::Size::Small,
-                                        )
-                                        .label(s::GH_COPY_AUTH)
-                                        .on_click(
-                                            |_, _, cx| {
-                                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                                    s::GH_AUTH_CMD.into(),
-                                                ))
-                                            },
-                                        ),
-                                        true,
-                                    ))
-                                }),
-                        )
+                        .child(crate::ui::toolbar::pointer(action, true))
                         .into_any_element(),
                 );
                 return out;

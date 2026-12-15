@@ -408,13 +408,12 @@ pub const PIN_TO_LEFT: &str = "Pin to left";
 pub const NO_PRS: &str = "No open pull requests here.";
 pub const NO_ISSUES: &str = "No open issues.";
 pub const GH_LOADING: &str = "Asking GitHub through gh…";
-pub const GH_MISSING: &str = "Pull requests need the GitHub CLI (gh), which was not found. Install it from https://cli.github.com, then click Check again.";
-pub const GH_SIGNED_OUT: &str = "gh is not signed in to GitHub. Run `gh auth login` in a terminal, then click Check again. RustyGit never asks for your password or a token.";
+pub const GH_MISSING: &str =
+    "Pull requests need the GitHub CLI. Install it from cli.github.com, then click Check again.";
+pub const GH_SIGNED_OUT: &str = "Sign in to GitHub to see pull requests.";
 pub const GH_NOT_GITHUB: &str =
     "This repository's origin is not on GitHub, so there are no pull requests to show.";
 pub const GH_CHECK_AGAIN: &str = "Check again";
-pub const GH_AUTH_CMD: &str = "gh auth login";
-pub const GH_COPY_AUTH: &str = "Copy `gh auth login`";
 pub const GH_RATE_LIMITED: &str = "GitHub's rate limit was reached. RustyGit waits before asking again; what you see may be out of date.";
 pub const GH_REFRESH_TIP: &str = "Read pull requests, issues and checks again";
 pub const UPDATED_JUST_NOW: &str = "updated just now";

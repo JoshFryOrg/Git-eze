@@ -60,6 +60,21 @@ pub fn empty(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
+/// A small quiet note under a left panel section ("No pull requests", "Loading…"). Takes the
+/// theme rather than the app, so a closure that cannot borrow the app can still draw it.
+pub fn note(
+    id: impl Into<ElementId>,
+    text: impl Into<SharedString>,
+    theme: &gpui_kit::component::Theme,
+) -> Stateful<Div> {
+    div()
+        .id(id)
+        .px_2()
+        .text_xs()
+        .text_color(theme.muted_foreground)
+        .child(text.into())
+}
+
 /// The loading state: the empty state's look with "Loading…" or a more precise word.
 pub fn loading(text: impl Into<SharedString>, cx: &App) -> Div {
     empty(text, cx)
