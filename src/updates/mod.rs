@@ -1,8 +1,9 @@
-//! Updates (phase 13c): RustyGit itself, `git`, `gh` and `josh`. Every network call goes through
+//! Updates (phase 13c): Git-eze itself, `git`, `gh` and `josh`. Every network call goes through
 //! the user's `gh` (`gh release view/download`), every spawn through [`Runner`] (logged), and
 //! nothing is installed until the user confirms in the UI (`ui::workspace::updates`).
 //!
-//! - **RustyGit** comes from the private repository's releases ([`release::RUSTYGIT_REPO`]),
+//! - **Git-eze** comes from the private repository's releases ([`release::APP_REPOS`]: the new
+//!   name, then the name before the rename),
 //!   checked against its published SHA-256. On Windows it is the `.msi` installer, started with
 //!   `msiexec /i <file> /passive` while the app quits ([`self_update`] returns
 //!   [`SelfUpdate::Installer`]). On macOS and Linux it is unpacked with the system `tar` and swapped
@@ -27,14 +28,14 @@ use release::{Os, Packing, Pick, Platform, Release};
 /// The programs the Updates page lists.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Tool {
-    RustyGit,
+    App,
     Git,
     Gh,
     Josh,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 4] = [Tool::RustyGit, Tool::Git, Tool::Gh, Tool::Josh];
+    pub const ALL: [Tool; 4] = [Tool::App, Tool::Git, Tool::Gh, Tool::Josh];
 }
 
 /// How one program stands.
@@ -147,7 +148,7 @@ pub fn account_dir(gh: &Path, log: &CommandLog, data_dir: Option<&Path>) -> Opti
         .find(|d| gh_state_in(gh, log, Some(d)) == GhState::Ready)
 }
 
-/// Whether gh can fetch updates: started, and signed in to github.com (the RustyGit repository
+/// Whether gh can fetch updates: started, and signed in to github.com (the app's repository
 /// is private).
 #[cfg(test)]
 pub fn gh_state(gh: &Path, log: &CommandLog) -> GhState {
@@ -160,13 +161,32 @@ pub fn gh_state_in(gh: &Path, log: &CommandLog, config_dir: Option<&Path>) -> Gh
         gh,
         &std::env::temp_dir(),
         log.clone(),
-        Some(release::RUSTYGIT_REPO),
+        Some(release::APP_REPO),
         config_dir,
     ) {
         Availability::Missing => GhState::Missing,
         Availability::Ready { .. } => GhState::Ready,
         _ => GhState::SignedOut,
     }
+}
+
+/// The app's latest release and the repository it was found in: [`release::APP_REPOS`] in order,
+/// the next tried when one does not exist or has no release yet (the rename from RustyGit).
+pub fn latest_app_release(gh: &Runner) -> Result<Option<(&'static str, Release)>, UpdateError> {
+    for repo in release::APP_REPOS {
+        match gh.run(release::view_latest(repo), Mode::Background) {
+            Ok(out) => {
+                return Ok(Some((
+                    repo,
+                    release::parse_release(&out).map_err(UpdateError::from)?,
+                )));
+            }
+            Err(GitError::Failed { stderr, .. })
+                if release::is_no_release(&stderr) || release::is_no_repo(&stderr) => {}
+            Err(e) => return Err(UpdateError::from(e)),
+        }
+    }
+    Ok(None)
 }
 
 /// The latest published release of `repo`; `Ok(None)` when it has none yet.
@@ -196,7 +216,7 @@ pub fn installed_version(
 /// Where each tool's latest release is read from on `p` (git has releases only on Windows).
 pub fn source_repo(tool: Tool, p: Platform) -> Option<&'static str> {
     match tool {
-        Tool::RustyGit => Some(release::RUSTYGIT_REPO),
+        Tool::App => Some(release::APP_REPO),
         Tool::Gh => Some(release::GH_REPO),
         Tool::Josh => Some(release::JOSH_REPO),
         Tool::Git => (p.os == Os::Windows).then_some(release::GIT_FOR_WINDOWS_REPO),
@@ -218,7 +238,7 @@ pub fn check(
         .iter()
         .map(|&tool| {
             let installed = match tool {
-                Tool::RustyGit => Some(env!("CARGO_PKG_VERSION").to_string()),
+                Tool::App => Some(env!("CARGO_PKG_VERSION").to_string()),
                 Tool::Git => installed_version(git, log, version::parse_git),
                 Tool::Gh => installed_version(gh, log, version::parse_gh),
                 Tool::Josh => josh.and_then(|j| installed_version(j, log, version::parse_josh)),
@@ -227,6 +247,13 @@ pub fn check(
                 (None, _) => (None, None),
                 (Some(_), GhState::Missing) => (None, Some(UpdateError::GhMissing.to_string())),
                 (Some(_), GhState::SignedOut) => (None, Some(UpdateError::GhSignedOut.to_string())),
+                (Some(_), GhState::Ready) if tool == Tool::App => {
+                    match latest_app_release(&runner) {
+                        Ok(Some((_, r))) => (Some(r), None),
+                        Ok(None) => (None, Some(UpdateError::NoRelease.to_string())),
+                        Err(e) => (None, Some(e.to_string())),
+                    }
+                }
                 (Some(repo), GhState::Ready) => match latest_release(&runner, repo) {
                     Ok(Some(r)) => (Some(r), None),
                     Ok(None) => (None, Some(UpdateError::NoRelease.to_string())),
@@ -365,7 +392,7 @@ pub fn install_josh(
     result
 }
 
-// ---- RustyGit itself -------------------------------------------------------------------------
+// ---- Git-eze itself -------------------------------------------------------------------------
 
 /// Where the running program is moved aside to while its replacement takes its place.
 pub fn old_binary(current: &Path) -> PathBuf {
@@ -407,26 +434,33 @@ pub enum SelfUpdate {
     Installer(PathBuf),
 }
 
-/// Downloads RustyGit `release` for `p` into `work` and checks its SHA-256. An installer is left
-/// there for the caller; an archive is unpacked and swapped in for `current`.
+/// Downloads the app's `release` (found in `repo`, one of [`release::APP_REPOS`]) for `p` into
+/// `work` and checks its SHA-256. An installer is left there for the caller; an archive is
+/// unpacked and swapped in for `current`.
 pub fn self_update(
     gh: &Runner,
+    repo: &str,
     release: &Release,
     p: Platform,
     current: &Path,
     work: &Path,
     tar: &Path,
 ) -> Result<SelfUpdate, UpdateError> {
-    let pick =
-        release::pick_rustygit(release, p).ok_or_else(|| UpdateError::NoAsset(p.target()))?;
+    let pick = release::pick_app(release, p).ok_or_else(|| UpdateError::NoAsset(p.target()))?;
     let _ = std::fs::remove_dir_all(work);
-    let file = download_verified(gh, release::RUSTYGIT_REPO, release, &pick, work);
+    let file = download_verified(gh, repo, release, &pick, work);
     if pick.packing == Packing::Installer {
         // Kept: msiexec reads it after this app has quit.
         return file.map(SelfUpdate::Installer);
     }
     let result = file.and_then(|file| {
-        let program = unpack_program(tar, &file, &work.join("out"), &p.exe("rustygit"), &gh.log)?;
+        let out = work.join("out");
+        let new_name = p.exe(release::APP_PROGRAMS[0]);
+        let program = match unpack_program(tar, &file, &out, &new_name, &gh.log) {
+            Ok(program) => program,
+            // A release made before the rename holds `rustygit`.
+            Err(e) => find_file(&out, &p.exe(release::APP_PROGRAMS[1])).ok_or(e)?,
+        };
         swap_binary(current, &program).map(|_| SelfUpdate::Swapped)
     });
     let _ = std::fs::remove_dir_all(work);
@@ -471,7 +505,7 @@ fn cmd(program: &str, args: &[&str], runnable: bool) -> UpdateCommand {
     }
 }
 
-/// How git or gh is updated on `os` (None for RustyGit and josh, which the app installs).
+/// How git or gh is updated on `os` (None for the app and josh, which the app installs).
 pub fn update_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
     Some(match (tool, os) {
         (Tool::Git, Os::Windows) => cmd("git", &["update-git-for-windows", "-y"], true),
@@ -496,7 +530,7 @@ pub fn update_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
 }
 
 /// How git or gh is installed on `os` when it is missing (the welcome's Install button; None for
-/// RustyGit and josh). The winget ids and package names are the ones git-scm.com and
+/// the app and josh). The winget ids and package names are the ones git-scm.com and
 /// cli.github.com give.
 pub fn install_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
     let winget = |id: &str| {
@@ -659,18 +693,44 @@ mod tests {
     }
 
     #[test]
+    fn app_release_tries_the_new_repository_then_the_old() {
+        let f = FakeGh::new();
+        let log = CommandLog::default();
+        let gh = gh_runner(&f.program, f.dir.path(), &log);
+        f.fail(
+            "release-view",
+            "GraphQL: Could not resolve to a Repository with the name 'Rix-Group/Git-eze'.",
+        );
+        assert_eq!(latest_app_release(&gh), Ok(None));
+        let calls = f.calls();
+        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert!(calls[0].contains(release::APP_REPO), "{calls:?}");
+        assert!(calls[1].contains(release::OLD_APP_REPO), "{calls:?}");
+        // Signed out is an answer, not a reason to try the old name.
+        f.fail(
+            "release-view",
+            "To get started with GitHub CLI, please run:  gh auth login",
+        );
+        assert_eq!(latest_app_release(&gh), Err(UpdateError::GhSignedOut));
+        std::fs::remove_file(f.dir.path().join("release-view.err")).unwrap();
+        f.answer("release-view", include_str!("fixtures/gh_release.json"));
+        let (repo, r) = latest_app_release(&gh).unwrap().unwrap();
+        assert_eq!((repo, r.version().as_str()), (release::APP_REPO, "2.107.0"));
+    }
+
+    #[test]
     fn no_release_missing_and_signed_out_gh() {
         let f = FakeGh::new();
         let log = CommandLog::default();
         let gh = gh_runner(&f.program, f.dir.path(), &log);
         f.fail("release-view", "release not found");
-        assert_eq!(latest_release(&gh, release::RUSTYGIT_REPO), Ok(None));
+        assert_eq!(latest_release(&gh, release::APP_REPO), Ok(None));
         f.fail(
             "release-view",
             "To get started with GitHub CLI, please run:  gh auth login",
         );
         assert_eq!(
-            latest_release(&gh, release::RUSTYGIT_REPO),
+            latest_release(&gh, release::APP_REPO),
             Err(UpdateError::GhSignedOut)
         );
         std::fs::remove_file(f.dir.path().join("release-view.err")).unwrap();
@@ -811,7 +871,7 @@ mod tests {
             Err(UpdateError::Failed(l.display()))
         );
         assert_eq!(update_command(Tool::Josh, Os::Windows), None);
-        assert_eq!(update_command(Tool::RustyGit, Os::Mac), None);
+        assert_eq!(update_command(Tool::App, Os::Mac), None);
     }
 
     #[test]
@@ -896,7 +956,16 @@ mod tests {
             arch: "x86_64",
         };
         let current = work.with_file_name("rustygit.exe");
-        let got = self_update(&gh, &r, win, &current, &work, Path::new("tar")).unwrap();
+        let got = self_update(
+            &gh,
+            release::APP_REPO,
+            &r,
+            win,
+            &current,
+            &work,
+            Path::new("tar"),
+        )
+        .unwrap();
         assert_eq!(got, SelfUpdate::Installer(work.join(name)));
         assert_eq!(std::fs::read(work.join(name)).unwrap(), body);
         assert!(!current.exists(), "nothing swapped on Windows");

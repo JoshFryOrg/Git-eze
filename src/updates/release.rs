@@ -2,13 +2,14 @@
 //! the platform names and which asset belongs to this computer. Pure, so each is tested on
 //! recorded output.
 //!
-//! **RustyGit's own asset names** (phase 14's packaging publishes these on every release of
-//! `Rix-Group/RustyGit`): `rustygit-<version>-<target>.<ext>` holding the program
-//! (`rustygit` on macOS and Linux) anywhere inside, with `<target>` the Rust target triple
+//! **The app's own asset names** (phase 14's packaging publishes these on every release of
+//! `Rix-Group/Git-eze`): `git-eze-<version>-<target>.<ext>` holding the program
+//! (`git-eze` on macOS and Linux) anywhere inside, with `<target>` the Rust target triple
 //! (`x86_64-pc-windows-msvc`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, ...) and
 //! `<ext>` `msi` on Windows (the installer, D14 answered 2026-12-15), `tar.gz` elsewhere; beside
 //! it `<asset>.sha256` whose first word is the file's SHA-256 in hex. The version is the tag
-//! without its `v`.
+//! without its `v`. Releases made before the rename from RustyGit used `rustygit-` and the
+//! program `rustygit`; both are still accepted ([`pick_app`], [`APP_PROGRAMS`]).
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -17,8 +18,17 @@ use serde::Deserialize;
 
 use crate::git::GitError;
 
-/// RustyGit's own (private) repository.
-pub const RUSTYGIT_REPO: &str = "Rix-Group/RustyGit";
+/// The app's own (private) repository.
+pub const APP_REPO: &str = "Rix-Group/Git-eze";
+/// Its name before the rename from RustyGit: tried when [`APP_REPO`] is not found, so a build
+/// made before the repository was renamed still finds its updates, and the other way round.
+pub const OLD_APP_REPO: &str = "Rix-Group/RustyGit";
+/// Where the app's releases are looked for, in order.
+pub const APP_REPOS: [&str; 2] = [APP_REPO, OLD_APP_REPO];
+/// The program's name inside an archive, then its name before the rename.
+pub const APP_PROGRAMS: [&str; 2] = ["git-eze", "rustygit"];
+/// The asset name prefixes, new then old.
+const APP_ASSET_PREFIXES: [&str; 2] = ["git-eze", "rustygit"];
 pub const JOSH_REPO: &str = "josh-project/josh";
 pub const GH_REPO: &str = "cli/cli";
 pub const GIT_FOR_WINDOWS_REPO: &str = "git-for-windows/git";
@@ -65,6 +75,13 @@ pub fn parse_release(out: &[u8]) -> Result<Release, GitError> {
 /// gh's words when a repository has no (published) release yet.
 pub fn is_no_release(stderr: &str) -> bool {
     stderr.to_ascii_lowercase().contains("release not found")
+}
+
+/// Whether gh's stderr says the repository does not exist (or is not visible to this account),
+/// so the next name in [`APP_REPOS`] is tried.
+pub fn is_no_repo(stderr: &str) -> bool {
+    let s = stderr.to_ascii_lowercase();
+    s.contains("could not resolve to a repository") || s.contains("http 404")
 }
 
 fn v(parts: &[&str]) -> Vec<OsString> {
@@ -191,19 +208,31 @@ pub fn pick_named_for_test(release: &Release, name: &str) -> Pick {
     pick_named(release, name, Packing::Archive).expect("asset in release")
 }
 
-/// RustyGit's own asset name for `version` on `p` (see the module notes).
-pub fn rustygit_asset(version: &str, p: Platform) -> String {
-    let ext = if p.os == Os::Windows { "msi" } else { "tar.gz" };
-    format!("rustygit-{version}-{}.{ext}", p.target())
+/// The app's own asset name for `version` on `p` (see the module notes).
+#[cfg(test)]
+pub fn app_asset(version: &str, p: Platform) -> String {
+    asset_with_prefix(APP_ASSET_PREFIXES[0], version, p)
 }
 
-pub fn pick_rustygit(release: &Release, p: Platform) -> Option<Pick> {
+fn asset_with_prefix(prefix: &str, version: &str, p: Platform) -> String {
+    let ext = if p.os == Os::Windows { "msi" } else { "tar.gz" };
+    format!("{prefix}-{version}-{}.{ext}", p.target())
+}
+
+/// The app's asset for `p`: the new name, else the name releases had before the rename.
+pub fn pick_app(release: &Release, p: Platform) -> Option<Pick> {
     let packing = if p.os == Os::Windows {
         Packing::Installer
     } else {
         Packing::Archive
     };
-    pick_named(release, &rustygit_asset(&release.version(), p), packing)
+    APP_ASSET_PREFIXES.iter().find_map(|prefix| {
+        pick_named(
+            release,
+            &asset_with_prefix(prefix, &release.version(), p),
+            packing,
+        )
+    })
 }
 
 /// `msiexec /i <file> /passive`: the installer with a progress bar and no questions.
@@ -214,7 +243,7 @@ pub fn msiexec_args(msi: &Path) -> Vec<OsString> {
 /// How the installer is started so the app can quit while it runs: `cmd /c start "<title>"
 /// msiexec ...` returns at once (an argument vector, no shell string from user text).
 pub fn installer_launch(msi: &Path) -> (std::path::PathBuf, Vec<OsString>) {
-    let mut a: Vec<OsString> = v(&["/c", "start", "RustyGit update", "msiexec"]);
+    let mut a: Vec<OsString> = v(&["/c", "start", "Git-eze update", "msiexec"]);
     a.extend(msiexec_args(msi));
     ("cmd".into(), a)
 }
@@ -311,22 +340,22 @@ mod tests {
     }
 
     #[test]
-    fn rustygit_asset_names() {
+    fn app_asset_names() {
         assert_eq!(
-            rustygit_asset("0.2.0", WIN),
-            "rustygit-0.2.0-x86_64-pc-windows-msvc.msi"
+            app_asset("0.2.0", WIN),
+            "git-eze-0.2.0-x86_64-pc-windows-msvc.msi"
         );
         assert_eq!(
-            rustygit_asset("0.2.0", WIN_ARM),
-            "rustygit-0.2.0-aarch64-pc-windows-msvc.msi"
+            app_asset("0.2.0", WIN_ARM),
+            "git-eze-0.2.0-aarch64-pc-windows-msvc.msi"
         );
         assert_eq!(
-            rustygit_asset("0.2.0", MAC),
-            "rustygit-0.2.0-aarch64-apple-darwin.tar.gz"
+            app_asset("0.2.0", MAC),
+            "git-eze-0.2.0-aarch64-apple-darwin.tar.gz"
         );
         assert_eq!(
-            rustygit_asset("0.2.0", LINUX),
-            "rustygit-0.2.0-x86_64-unknown-linux-gnu.tar.gz"
+            app_asset("0.2.0", LINUX),
+            "git-eze-0.2.0-x86_64-unknown-linux-gnu.tar.gz"
         );
         let r = Release {
             tag_name: "v0.2.0".into(),
@@ -345,13 +374,43 @@ mod tests {
                 },
             ],
         };
-        let w = pick_rustygit(&r, WIN).unwrap();
+        let w = pick_app(&r, WIN).unwrap();
         assert_eq!(w.packing, Packing::Installer);
         assert_eq!(
             w.sha_asset.as_deref(),
             Some("rustygit-0.2.0-x86_64-pc-windows-msvc.msi.sha256")
         );
-        assert_eq!(pick_rustygit(&r, LINUX), None);
+        assert_eq!(pick_app(&r, LINUX), None);
+    }
+
+    #[test]
+    fn new_asset_name_is_picked_before_the_old_one() {
+        let asset = |name: &str| Asset {
+            name: name.into(),
+            digest: None,
+        };
+        let r = Release {
+            tag_name: "v0.3.0".into(),
+            assets: vec![
+                asset("rustygit-0.3.0-x86_64-unknown-linux-gnu.tar.gz"),
+                asset("git-eze-0.3.0-x86_64-unknown-linux-gnu.tar.gz"),
+                asset("git-eze-0.3.0-x86_64-unknown-linux-gnu.tar.gz.sha256"),
+            ],
+        };
+        let l = pick_app(&r, LINUX).unwrap();
+        assert_eq!(l.asset, "git-eze-0.3.0-x86_64-unknown-linux-gnu.tar.gz");
+        assert_eq!(pick_app(&r, WIN), None);
+    }
+
+    #[test]
+    fn a_missing_repository_is_told_apart() {
+        assert!(is_no_repo(
+            "GraphQL: Could not resolve to a Repository with the name 'Rix-Group/Git-eze'. (repository)"
+        ));
+        assert!(is_no_repo(
+            "HTTP 404: Not Found (https://api.github.com/repos/x/y/releases/latest)"
+        ));
+        assert!(!is_no_repo("release not found"));
     }
 
     #[test]
@@ -419,7 +478,7 @@ mod tests {
             [
                 "/c",
                 "start",
-                "RustyGit update",
+                "Git-eze update",
                 "msiexec",
                 "/i",
                 "r.msi",

@@ -1,4 +1,4 @@
-//! The Updates page (phase 13c): RustyGit, git, gh and josh with the installed and latest
+//! The Updates page (phase 13c): Git-eze, git, gh and josh with the installed and latest
 //! versions and an action each, shown in place of the graph like the settings page. The work is
 //! in `crate::updates`; everything runs off the UI thread, and every install or command asks
 //! first.
@@ -28,7 +28,7 @@ fn up_to_date(st: &ToolStatus) -> bool {
 
 fn tool_name(t: Tool) -> &'static str {
     match t {
-        Tool::RustyGit => s::APP_NAME,
+        Tool::App => s::APP_NAME,
         Tool::Git => "git",
         Tool::Gh => "gh",
         Tool::Josh => "josh",
@@ -64,7 +64,7 @@ enum RowAction {
 fn row_action(st: &ToolStatus, gh_ready: bool, p: Platform) -> RowAction {
     let waiting = st.update_waiting();
     match st.tool {
-        Tool::RustyGit if waiting && gh_ready => {
+        Tool::App if waiting && gh_ready => {
             RowAction::SelfUpdate(st.latest_version().unwrap_or_default())
         }
         Tool::Josh => {
@@ -231,8 +231,8 @@ impl Workspace {
                             &log,
                             acct.as_deref(),
                         );
-                        let rel = updates::latest_release(&runner, release::RUSTYGIT_REPO)?
-                            .ok_or(UpdateError::NoRelease)?;
+                        let (repo, rel) =
+                            updates::latest_app_release(&runner)?.ok_or(UpdateError::NoRelease)?;
                         let exe = std::env::current_exe()
                             .map_err(|e| UpdateError::Failed(e.to_string()))?;
                         let work = crate::app::settings::data_dir()
@@ -240,6 +240,7 @@ impl Workspace {
                             .join("update-download");
                         let done = updates::self_update(
                             &runner,
+                            repo,
                             &rel,
                             Platform::current(),
                             &exe,
@@ -638,15 +639,11 @@ mod tests {
     #[test]
     fn actions_follow_the_versions_and_platform() {
         assert!(matches!(
-            row_action(&st(Tool::RustyGit, Some("0.1.0"), Some("v0.2.0")), true, WIN),
+            row_action(&st(Tool::App, Some("0.1.0"), Some("v0.2.0")), true, WIN),
             RowAction::SelfUpdate(v) if v == "0.2.0"
         ));
         assert!(matches!(
-            row_action(
-                &st(Tool::RustyGit, Some("0.1.0"), Some("v0.2.0")),
-                false,
-                WIN
-            ),
+            row_action(&st(Tool::App, Some("0.1.0"), Some("v0.2.0")), false, WIN),
             RowAction::None
         ));
         assert!(matches!(
