@@ -25,7 +25,7 @@ pub fn check_git(git: &Path, log: &CommandLog) -> Result<String, GitError> {
     match parse_version(&out) {
         Some(v) if v >= MIN_VERSION => Ok(out),
         Some(_) => Err(GitError::Other(format!(
-            "{out} is too old: RustyGit needs git {}.{} or newer",
+            "{out} is too old: Git-eze needs git {}.{} or newer",
             MIN_VERSION.0, MIN_VERSION.1
         ))),
         None => Err(GitError::Other(format!(

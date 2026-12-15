@@ -263,14 +263,14 @@ mod tests {
     #[test]
     fn github_remotes() {
         for url in [
-            "https://github.com/Rix-Group/RustyGit.git",
-            "https://github.com/Rix-Group/RustyGit",
-            "git@github.com:Rix-Group/RustyGit.git",
-            "ssh://git@github.com/Rix-Group/RustyGit.git",
+            "https://github.com/Rix-Group/Git-eze.git",
+            "https://github.com/Rix-Group/Git-eze",
+            "git@github.com:Rix-Group/Git-eze.git",
+            "ssh://git@github.com/Rix-Group/Git-eze.git",
         ] {
             assert_eq!(
                 github_repo_from_url(url).as_deref(),
-                Some("Rix-Group/RustyGit"),
+                Some("Rix-Group/Git-eze"),
                 "{url}"
             );
         }

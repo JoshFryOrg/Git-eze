@@ -2,7 +2,7 @@
 //!
 //! The todo list is built here (`build`, `render`, pure) and written to a file; git is then run
 //! with `GIT_SEQUENCE_EDITOR` set to this app's own binary in helper mode
-//! (`rustygit --sequence-editor <prepared todo>`), which copies the prepared todo over the file git
+//! (`git-eze --sequence-editor <prepared todo>`), which copies the prepared todo over the file git
 //! hands it. Git runs that value through `sh`, so every path in it is written with forward
 //! slashes and single-quoted (`sh_path`): a Windows exe path with spaces stays one word.
 //!
@@ -325,7 +325,7 @@ pub struct RebaseRange {
     pub pushed: bool,
 }
 
-/// The helper mode of the app's binary: `rustygit --sequence-editor <prepared> <git's todo>`.
+/// The helper mode of the app's binary: `git-eze --sequence-editor <prepared> <git's todo>`.
 /// Copies the prepared todo over git's and returns the exit code; `None` when `args` is not a
 /// helper call (the app starts normally).
 pub fn helper_main(args: &[std::ffi::OsString]) -> Option<i32> {
@@ -333,13 +333,13 @@ pub fn helper_main(args: &[std::ffi::OsString]) -> Option<i32> {
         return None;
     }
     let (Some(prepared), Some(target)) = (args.get(2), args.get(3)) else {
-        eprintln!("usage: rustygit --sequence-editor <prepared todo> <todo>");
+        eprintln!("usage: git-eze --sequence-editor <prepared todo> <todo>");
         return Some(2);
     };
     Some(match std::fs::copy(prepared, target) {
         Ok(_) => 0,
         Err(e) => {
-            eprintln!("rustygit: could not write the rebase todo: {e}");
+            eprintln!("git-eze: could not write the rebase todo: {e}");
             1
         }
     })
@@ -353,7 +353,7 @@ fn work_dir() -> std::io::Result<PathBuf> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     let dir = std::env::temp_dir().join(format!(
-        "rustygit-rebase-{}-{}-{nanos}",
+        "git-eze-rebase-{}-{}-{nanos}",
         std::process::id(),
         N.fetch_add(1, Ordering::Relaxed)
     ));
@@ -728,14 +728,14 @@ mod tests {
         std::fs::write(&src, "pick x\n").unwrap();
         std::fs::write(&dst, "git's\n").unwrap();
         let args: Vec<std::ffi::OsString> = vec![
-            "rustygit".into(),
+            "git-eze".into(),
             SEQUENCE_EDITOR_FLAG.into(),
             src.into(),
             dst.clone().into(),
         ];
         assert_eq!(helper_main(&args), Some(0));
         assert_eq!(std::fs::read_to_string(dst).unwrap(), "pick x\n");
-        assert_eq!(helper_main(&["rustygit".into(), "C:/repo".into()]), None);
+        assert_eq!(helper_main(&["git-eze".into(), "C:/repo".into()]), None);
     }
 
     // ---- In temp repos, driving the real binary as the sequence editor -------------------
@@ -744,9 +744,9 @@ mod tests {
     /// into a folder whose name has spaces and a quote so the quoting is exercised.
     fn editor_exe(tmp: &Path) -> PathBuf {
         // Cargo names the binary for unit tests too; fall back to searching up from the test
-        // binary for `debug/rustygit(.exe)` on older Cargo.
-        let name = format!("rustygit{}", std::env::consts::EXE_SUFFIX);
-        let built = option_env!("CARGO_BIN_EXE_rustygit")
+        // binary for `debug/git-eze(.exe)` on older Cargo.
+        let name = format!("git-eze{}", std::env::consts::EXE_SUFFIX);
+        let built = option_env!("CARGO_BIN_EXE_git-eze")
             .map(PathBuf::from)
             .or_else(|| {
                 let me = std::env::current_exe().unwrap();
@@ -754,7 +754,7 @@ mod tests {
                     .map(|a| a.join(&name))
                     .find(|p| p.is_file() && *p != me)
             })
-            .expect("the rustygit binary: run the whole `cargo test`, which builds it");
+            .expect("the git-eze binary: run the whole `cargo test`, which builds it");
         assert!(built.exists(), "{} is missing", built.display());
         let dir = tmp.join("app folder's copy");
         std::fs::create_dir_all(&dir).unwrap();

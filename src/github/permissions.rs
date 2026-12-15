@@ -1,4 +1,4 @@
-//! The fine-grained token permissions each RustyGit feature needs (phase 15b): one table, so the
+//! The fine-grained token permissions each Git-eze feature needs (phase 15b): one table, so the
 //! Accounts page's checklist, its copyable text and the docs never disagree; and the reading of a
 //! refused write (git's 403, gh's "Resource not accessible by personal access token") so a
 //! read-only token gets a plain message instead of a raw error.
@@ -47,7 +47,7 @@ impl Access {
     }
 }
 
-/// What the user wants RustyGit to do with this token.
+/// What the user wants Git-eze to do with this token.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Feature {
     Browse,

@@ -130,7 +130,7 @@ pub(super) fn load_image_side(
     Ok(file)
 }
 
-actions!(rustygit_tools, [CloseSheet]);
+actions!(git_eze_tools, [CloseSheet]);
 
 /// The shortcut sheet's rows that match `query` (by name or by key), in the table's order.
 fn sheet_matches(query: &str, cmds: &[keymap::Command]) -> Vec<usize> {

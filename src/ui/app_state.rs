@@ -155,9 +155,9 @@ pub fn update_settings(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     cx.refresh_windows();
 }
 
-/// The app's own themes (`assets/themes/rustygit.json`, made by `generate.py` there, which checks
+/// The app's own themes (`assets/themes/git-eze.json`, made by `generate.py` there, which checks
 /// text contrast against WCAG AA).
-pub const THEMES: &str = include_str!("../../assets/themes/rustygit.json");
+pub const THEMES: &str = include_str!("../../assets/themes/git-eze.json");
 
 /// The theme mode the settings ask for (following the OS when set to).
 pub fn wanted_mode(choice: ThemeChoice, os: WindowAppearance) -> ThemeMode {
@@ -177,8 +177,8 @@ pub fn theme_name(choice: ThemeChoice, os: WindowAppearance) -> &'static str {
         ThemeChoice::Midnight => "Midnight",
         ThemeChoice::Paper => "Paper",
         other => match wanted_mode(other, os) {
-            ThemeMode::Dark => "RustyGit Dark",
-            ThemeMode::Light => "RustyGit Light",
+            ThemeMode::Dark => "Git-eze Dark",
+            ThemeMode::Light => "Git-eze Light",
         },
     }
 }

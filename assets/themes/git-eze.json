@@ -1,9 +1,9 @@
 {
-  "name": "RustyGit",
-  "author": "RustyGit",
+  "name": "Git-eze",
+  "author": "Git-eze",
   "themes": [
     {
-      "name": "RustyGit Dark",
+      "name": "Git-eze Dark",
       "mode": "dark",
       "colors": {
         "background": "#17191e",
@@ -218,7 +218,7 @@
       ]
     },
     {
-      "name": "RustyGit Light",
+      "name": "Git-eze Light",
       "mode": "light",
       "colors": {
         "background": "#ffffff",

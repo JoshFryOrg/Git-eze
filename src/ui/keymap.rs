@@ -20,7 +20,7 @@ macro_rules! MOD {
 }
 
 actions!(
-    rustygit,
+    git_eze,
     [
         OpenRepo,
         Refresh,

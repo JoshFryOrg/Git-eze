@@ -236,7 +236,7 @@ impl MessageFile {
     pub(crate) fn new(message: &str) -> std::io::Result<Self> {
         static N: AtomicU64 = AtomicU64::new(0);
         let name = format!(
-            "rustygit-message-{}-{}.txt",
+            "git-eze-message-{}-{}.txt",
             std::process::id(),
             N.fetch_add(1, Ordering::Relaxed)
         );

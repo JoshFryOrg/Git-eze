@@ -724,7 +724,7 @@ mod tests {
     #[test]
     fn every_theme_has_a_preview() {
         let json = crate::ui::app_state::THEMES;
-        for name in ["RustyGit Dark", "RustyGit Light", "Midnight", "Paper"] {
+        for name in ["Git-eze Dark", "Git-eze Light", "Midnight", "Paper"] {
             let sw = swatch(json, name).unwrap_or_else(|| panic!("{name}"));
             assert!(sw.background.starts_with('#'));
         }

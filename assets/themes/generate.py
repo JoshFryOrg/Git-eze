@@ -1,5 +1,5 @@
-# Usage: python generate.py <gpui-component default-theme.json> <out rustygit.json>
-# Generates assets/themes/rustygit.json from four palettes (plus ten graph lane colours each), reusing gpui-component's own syntax
+# Usage: python generate.py <gpui-component default-theme.json> <out git-eze.json>
+# Generates assets/themes/git-eze.json from four palettes (plus ten graph lane colours each), reusing gpui-component's own syntax
 # highlight blocks, and checks WCAG contrast of the text tokens.
 import json, sys
 src = json.load(open(sys.argv[1], encoding='utf-8'))
@@ -13,11 +13,11 @@ def ratio(a,b):
     la,lb=sorted([lum(a),lum(b)],reverse=True); return (la+0.05)/(lb+0.05)
 
 P = {
- "RustyGit Dark": dict(mode="dark", bg="#17191e", side="#1c1f26", panel="#20242c", border="#2c313b", fg="#e6e9ee", muted="#a0a8b4",
+ "Git-eze Dark": dict(mode="dark", bg="#17191e", side="#1c1f26", panel="#20242c", border="#2c313b", fg="#e6e9ee", muted="#a0a8b4",
    hover="#252a33", active="#2a3d5c", activeb="#3d6fb8", primary="#e8763c", pfg="#17191e", ring="#3d6fb8", input="#323844",
    yellow="#e5be4a", green="#56c98f", red="#ff8f8f", blue="#62aefc", magenta="#c58af9",
    lanes=["#4f9dff","#e8763c","#3fc58a","#d36ad6","#e5be4a","#2ec4c4","#ff6b8b","#9b8cff","#a3d65c","#f29e4c"]),
- "RustyGit Light": dict(mode="light", bg="#ffffff", side="#f5f6f8", panel="#f8f9fa", border="#dadee4", fg="#1f2328", muted="#57606a",
+ "Git-eze Light": dict(mode="light", bg="#ffffff", side="#f5f6f8", panel="#f8f9fa", border="#dadee4", fg="#1f2328", muted="#57606a",
    hover="#eef1f4", active="#dbe8fc", activeb="#2f6fd6", primary="#b84f1a", pfg="#ffffff", ring="#2f6fd6", input="#cfd5dc",
    yellow="#8c5e00", green="#166c2f", red="#b42228", blue="#0a63c9", magenta="#8250df",
    lanes=["#0a63c9","#c2571a","#1a7f37","#a33ea6","#8c6400","#0e7c86","#c7254e","#5b4fd6","#4d7a12","#b35900"]),
@@ -88,5 +88,5 @@ for name,p in P.items():
     h["editor.background"] = p["bg"]; h["editor.active_line.background"] = p["hover"]
     h["created"] = p["green"]; h["deleted"] = p["red"]; h["modified"] = p["yellow"]
     themes.append({"name": name, "mode": p["mode"], "colors": c, "highlight": h, "lanes": p["lanes"]})
-out = {"name": "RustyGit", "author": "RustyGit", "themes": themes}
+out = {"name": "Git-eze", "author": "Git-eze", "themes": themes}
 json.dump(out, open(sys.argv[2], 'w', encoding='utf-8', newline='\n'), indent=2)

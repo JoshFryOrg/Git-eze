@@ -1,5 +1,5 @@
 [package]
-name = "rustygit"
+name = "git-eze"
 version = "0.1.0"
 edition = "2024"
 description = "A desktop Git client that drives your own git and gh CLIs"

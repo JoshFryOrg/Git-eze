@@ -189,7 +189,7 @@ pub fn start_in_terminal(
         a
     };
     let launches: Vec<(PathBuf, Vec<String>)> = match os {
-        "windows" => vec![("cmd".into(), with(&["/c", "start", "RustyGit: sign in"]))],
+        "windows" => vec![("cmd".into(), with(&["/c", "start", "Git-eze: sign in"]))],
         "macos" => vec![(
             "osascript".into(),
             vec![

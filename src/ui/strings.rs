@@ -1,6 +1,8 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
-pub const APP_NAME: &str = "RustyGit";
+pub const APP_NAME: &str = "Git-eze";
+/// The one-line notice after the first start of the renamed app copied the old folders.
+pub const MIGRATED_NOTICE: &str = "Your RustyGit settings, sign-ins and folder views were copied to Git-eze. The old folders are left as they were.";
 pub const OPEN_REPO: &str = "Open repository…";
 pub const OPEN_PROMPT: &str = "Choose a Git repository";
 pub const RECENT: &str = "Recent";
@@ -424,7 +426,7 @@ pub const GH_SIGNED_OUT: &str = "Sign in to GitHub to see pull requests.";
 pub const GH_NOT_GITHUB: &str =
     "This repository's origin is not on GitHub, so there are no pull requests to show.";
 pub const GH_CHECK_AGAIN: &str = "Check again";
-pub const GH_RATE_LIMITED: &str = "GitHub's rate limit was reached. RustyGit waits before asking again; what you see may be out of date.";
+pub const GH_RATE_LIMITED: &str = "GitHub's rate limit was reached. Git-eze waits before asking again; what you see may be out of date.";
 pub const GH_REFRESH_TIP: &str = "Read pull requests, issues and checks again";
 pub const UPDATED_JUST_NOW: &str = "updated just now";
 pub const UPDATED_MIN_AGO: &str = "updated {} min ago";
@@ -889,17 +891,17 @@ pub const UPD_SHOW_FEWER: &str = "Show fewer";
 pub const UPD_ALL_CURRENT: &str = "Everything is up to date.";
 pub const UPD_SIGN_IN: &str = "Sign in";
 pub const UPD_NO_RELEASE: &str = "No release has been published yet.";
-pub const UPD_SELF_TITLE: &str = "Update RustyGit?";
-pub const UPD_SELF_BODY: &str = "Downloads the release through gh, checks its SHA-256, replaces this program and restarts RustyGit. Open windows are closed and reopened from the session. Version:";
-pub const UPD_SELF_BODY_MSI: &str = "Downloads the installer through gh, checks its SHA-256, then closes RustyGit and runs the installer (msiexec, with a progress bar). Open RustyGit again when it finishes; your windows come back from the session. Version:";
+pub const UPD_SELF_TITLE: &str = "Update Git-eze?";
+pub const UPD_SELF_BODY: &str = "Downloads the release through gh, checks its SHA-256, replaces this program and restarts Git-eze. Open windows are closed and reopened from the session. Version:";
+pub const UPD_SELF_BODY_MSI: &str = "Downloads the installer through gh, checks its SHA-256, then closes Git-eze and runs the installer (msiexec, with a progress bar). Open Git-eze again when it finishes; your windows come back from the session. Version:";
 pub const UPD_SELF_OK: &str = "Update and restart";
 pub const UPD_JOSH_TITLE: &str = "Install josh?";
-pub const UPD_JOSH_BODY: &str = "Downloads josh from github.com/josh-project/josh releases through gh, checks its SHA-256 and puts it in RustyGit's tools folder. Version:";
+pub const UPD_JOSH_BODY: &str = "Downloads josh from github.com/josh-project/josh releases through gh, checks its SHA-256 and puts it in Git-eze's tools folder. Version:";
 pub const UPD_JOSH_DONE: &str = "josh is installed:";
 pub const UPD_JOSH_NO_ASSET: &str =
     "josh publishes no download for this computer. See its install guide:";
 pub const UPD_CMD_TITLE: &str = "Run this update command?";
-pub const UPD_CMD_BODY: &str = "RustyGit will run exactly this command:";
+pub const UPD_CMD_BODY: &str = "Git-eze will run exactly this command:";
 pub const UPD_CMD_SHOW: &str = "Run this in a terminal (it needs administrator rights):";
 pub const UPD_CMD_DONE: &str = "The update command finished:";
 pub const UPD_WORKING: &str = "Working…";
@@ -981,11 +983,11 @@ pub const WELCOME_GH_MISSING: &str =
 pub const WELCOME_INSTALL_GH: &str = "Install it";
 pub const WELCOME_THEME_TITLE: &str = "Pick a theme";
 pub const WELCOME_THEME_BODY: &str = "You can change it any time in Settings.";
-pub const WELCOME_GIT_MISSING: &str = "RustyGit needs Git, and it is not installed.";
+pub const WELCOME_GIT_MISSING: &str = "Git-eze needs Git, and it is not installed.";
 pub const WELCOME_INSTALL_GIT: &str = "Install Git";
 pub const WELCOME_RUN_IN_TERMINAL: &str = "Run this in a terminal:";
 pub const WELCOME_INSTALLING: &str = "Installing…";
-pub const WELCOME_INSTALLED: &str = "Installed. Restart RustyGit to use it.";
+pub const WELCOME_INSTALLED: &str = "Installed. Restart Git-eze to use it.";
 pub const CMD_SHOW_WELCOME: &str = "Show welcome again";
 pub const KEY_ENTER: &str = "Enter";
 pub const KEY_ESCAPE: &str = "Esc";
@@ -1029,7 +1031,7 @@ pub const SI_PROBLEM_OTHER: &str = "GitHub is signed in as a different account."
 pub const SI_PROBLEM_NONE: &str = "The sign-in did not work.";
 pub const SI_TOKEN_REFUSED: &str =
     "GitHub did not accept this token. Check that it was copied whole and has not expired.";
-pub const SI_PROBLEM_ENV: &str = "A token set outside RustyGit is used instead:";
+pub const SI_PROBLEM_ENV: &str = "A token set outside Git-eze is used instead:";
 pub const SI_FIX_AGAIN: &str = "Sign in again";
 pub const SI_USE: &str = "Use";
 pub const SI_HERE: &str = "here";

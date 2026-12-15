@@ -1,4 +1,4 @@
-//! RustyGit: a desktop Git client that drives the user's own `git` and `gh`. No accounts, no tokens.
+//! Git-eze: a desktop Git client that drives the user's own `git` and `gh`. No accounts, no tokens.
 
 #![cfg_attr(all(windows, not(debug_assertions)), windows_subsystem = "windows")]
 
@@ -21,8 +21,9 @@ fn main() {
     }
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
         .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
-    // A windowed program on Windows has no console, so `RUSTYGIT_LOG_FILE` sends the log to a file.
-    let log_file = std::env::var_os("RUSTYGIT_LOG_FILE")
+    // A windowed program on Windows has no console, so `GIT_EZE_LOG_FILE` sends the log to a file
+    // (`RUSTYGIT_LOG_FILE`, the name before the rename, is still read).
+    let log_file = app::settings::env_with_fallback("GIT_EZE_LOG_FILE", "RUSTYGIT_LOG_FILE")
         .and_then(|p| std::fs::File::create(p).ok())
         .map(std::sync::Mutex::new);
     match log_file {

@@ -176,6 +176,8 @@ pub struct Workspace {
     _fetch_task: Option<Task<()>>,
     /// A short success message (a patch saved), shown until dismissed or the next write.
     op_notice: Option<String>,
+    /// The first window after the old RustyGit folders were copied says so once.
+    migrated_notice: bool,
     /// A commit or push stopped by a hook, with Retry.
     hook_failure: Option<history::HookFailure>,
     /// The interactive rebase editor, shown in place of the graph while open.
@@ -244,6 +246,7 @@ impl Workspace {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let commit_box = Self::new_commit_box(window, cx);
+        let diff_split = settings.diff_split;
         let mut this = Self {
             id: cx.entity_id(),
             focus,
@@ -259,7 +262,7 @@ impl Workspace {
             avatars: Avatars::default(),
             diff_rows: None,
             diff_shown: None,
-            diff_split: false,
+            diff_split,
             diff_words: Some(crate::app::word_diff::Unit::Words),
             diff_scroll: UniformListScrollHandle::new(),
             diff_drag: false,
@@ -295,6 +298,7 @@ impl Workspace {
             _progress_task: None,
             _fetch_task: None,
             op_notice: None,
+            migrated_notice: crate::app::settings::take_migrated(),
             hook_failure: None,
             rebase: None,
             marked: Vec::new(),
@@ -930,7 +934,7 @@ impl Workspace {
                     }
                     Err(e) => this.diff_error = Some(e.to_string()),
                 }
-                tracing::debug!(target: "rustygit::timing", "diff ready in {:?}", started.elapsed());
+                tracing::debug!(target: "git_eze::timing", "diff ready in {:?}", started.elapsed());
                 cx.notify();
             });
         })
@@ -1247,6 +1251,24 @@ impl Render for Workspace {
             .text_color(theme.foreground)
             .text_sm()
             .child(self.render_toolbar(cx))
+            .when(self.migrated_notice, |d| {
+                d.child(
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
+                        .child(div().flex_1().min_w_0().child(s::MIGRATED_NOTICE))
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary(
+                                "dismiss-migrated",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::DISMISS)
+                            .on_click(cx.listener(|t, _, _, cx| {
+                                t.migrated_notice = false;
+                                cx.notify();
+                            })),
+                            true,
+                        )),
+                )
+            })
             .child(div().flex_1().min_h_0().child(body))
             .when(self.show_log, |d| d.child(self.render_log(cx)))
             .children(overlays)

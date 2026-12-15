@@ -26,7 +26,7 @@ const LINE: f32 = 2.;
 const NARROW_BAR: f32 = 3.;
 
 /// Each theme's ten lane colours (the `lanes` list of every theme in
-/// `assets/themes/rustygit.json`, checked for 3:1 contrast on its background by `generate.py`).
+/// `assets/themes/git-eze.json`, checked for 3:1 contrast on its background by `generate.py`).
 fn palettes() -> &'static HashMap<String, Vec<Hsla>> {
     static P: OnceLock<HashMap<String, Vec<Hsla>>> = OnceLock::new();
     P.get_or_init(|| {

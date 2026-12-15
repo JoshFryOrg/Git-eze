@@ -1,4 +1,4 @@
-//! RustyGit's own diff view (D2 in `simple-by-default.md`): one virtualised list of same-height
+//! Git-eze's own diff view (D2 in `simple-by-default.md`): one virtualised list of same-height
 //! rows, unified or split, built from `app::diff_rows`. Line-number gutters, added and removed
 //! tints that fill the pane's width (past the end of a line and under sideways scrolling), a
 //! divider before each hunk naming its lines with that hunk's buttons, changed words in a stronger
@@ -98,6 +98,8 @@ impl Workspace {
 
     pub(super) fn set_diff_split(&mut self, split: bool, cx: &mut Context<Self>) {
         self.diff_split = split;
+        self.settings.diff_split = split;
+        crate::ui::app_state::update_settings(cx, move |st| st.diff_split = split);
         cx.notify();
     }
 

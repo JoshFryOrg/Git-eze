@@ -30,7 +30,9 @@ use crate::git::{CommandLog, GitError, Mode, Runner};
 pub use args::FilterError;
 
 const META: &str = "view.txt";
-const META_HEADER: &str = "rustygit-josh-view 1";
+const META_HEADER: &str = "git-eze-josh-view 1";
+/// The header views written before the rename carry; still read.
+const OLD_META_HEADER: &str = "rustygit-josh-view 1";
 
 /// The program's file name on this OS.
 pub fn exe_name() -> &'static str {
@@ -188,7 +190,7 @@ pub fn render_meta(v: &View) -> String {
 
 pub fn parse_meta(text: &str, dir: &Path) -> Option<View> {
     let mut lines = text.lines();
-    if lines.next()?.trim() != META_HEADER {
+    if !matches!(lines.next()?.trim(), META_HEADER | OLD_META_HEADER) {
         return None;
     }
     let (mut source, mut branch, mut folders) = (None, None, Vec::new());
@@ -610,8 +612,8 @@ mod tests {
     use super::*;
     use crate::git::repo::testutil::{git, init, user_repo};
 
-    /// A josh binary for the real round-trip test (`RUSTYGIT_TEST_JOSH=<path to josh>`).
-    const TEST_ENV: &str = "RUSTYGIT_TEST_JOSH";
+    /// A josh binary for the real round-trip test (`GIT_EZE_TEST_JOSH=<path to josh>`).
+    const TEST_ENV: &str = "GIT_EZE_TEST_JOSH";
 
     fn v(a: &[&str]) -> Vec<String> {
         a.iter().map(|s| s.to_string()).collect()
@@ -707,8 +709,16 @@ mod tests {
         );
         assert_eq!(parse_meta("something else\nsource\tx\n", &a.dir), None);
         assert_eq!(
-            parse_meta("rustygit-josh-view 1\nsource\tx\nbranch\tm\n", &a.dir),
+            parse_meta("git-eze-josh-view 1\nsource\tx\nbranch\tm\n", &a.dir),
             None
+        );
+        // A view written before the rename still reads.
+        assert!(
+            parse_meta(
+                "rustygit-josh-view 1\nsource\tx\nbranch\tm\nfolder\ta\n",
+                &a.dir
+            )
+            .is_some()
         );
         assert!(View::new(root, Path::new("/r"), "main", &v(&[".."])).is_err());
     }
@@ -806,7 +816,7 @@ mod tests {
         assert_eq!(clear(&repo, Some(&views)).unwrap(), 0);
     }
 
-    /// The real round trip, with the josh binary named by `RUSTYGIT_TEST_JOSH`: open a view of
+    /// The real round trip, with the josh binary named by `GIT_EZE_TEST_JOSH`: open a view of
     /// `frontend/`, commit in it, write back while the repository moved on elsewhere, then a
     /// combined view and a split.
     #[test]
