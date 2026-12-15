@@ -23,8 +23,9 @@ pub const CONFLICTED: &str = "Conflicted";
 pub const SPEEDING_UP: &str = "Speeding up history for this repository…";
 pub const SPED_UP: &str = "History will now load faster";
 pub const SET_AUTO_COMMIT_GRAPH: &str = "Speed up large repositories automatically";
-pub const SLOW_GRAPH: &str = "History loads slowly here because this repository has no commit-graph file. Running `git commit-graph write --reachable` in it makes loading much faster.";
-pub const COPY_COMMAND: &str = "Copy command";
+pub const SLOW_GRAPH: &str = "History loads slowly in this repository. Speeding it up saves a small index inside the repository; nothing else changes.";
+pub const SPEED_UP: &str = "Speed up";
+pub const SPEED_UP_TIP: &str = "Runs git commit-graph write --reachable (shown in the command log)";
 pub const COPY_SHORT_SHA: &str = "Copy short commit id";
 pub const COPY_SUBJECT: &str = "Copy commit message";
 pub const CHANGED_FILES: &str = "Changed files";
@@ -118,7 +119,7 @@ pub const PULL_REBASE: &str = "Rebase";
 pub const PULL_DIVERGED: &str = "Pull stopped: your branch and its upstream have both moved on, so it cannot fast-forward. Pull with Rebase or Fast-forward if possible from the Pull menu instead.";
 pub const FORCE_PUSH_MENU: &str = "Force push (with lease)…";
 pub const FORCE_PUSH_TITLE: &str = "Force push?";
-pub const FORCE_PUSH_DESC: &str = "This replaces the remote branch with yours (git push --force-with-lease). It is refused if someone else pushed since your last fetch.";
+pub const FORCE_PUSH_DESC: &str = "This replaces the branch on the remote with yours. It is refused if someone else pushed since you last fetched.";
 pub const FORCE_PUSH: &str = "Force push";
 pub const FETCHING: &str = "Fetching…";
 pub const PULLING: &str = "Pulling…";
@@ -152,7 +153,8 @@ pub const DELETE_BRANCH_MENU: &str = "Delete branch…";
 pub const DELETE_BRANCH_TITLE: &str = "Delete branch?";
 pub const DELETE_BRANCH_DESC: &str = "This deletes the local branch";
 pub const FORCE_DELETE_TITLE: &str = "Delete an unmerged branch?";
-pub const FORCE_DELETE_DESC: &str = "this branch has commits that are not merged anywhere. Deleting it anyway (git branch -D) can lose them.";
+pub const FORCE_DELETE_DESC: &str =
+    "this branch has commits that are not merged anywhere. Deleting it anyway can lose them.";
 pub const FORCE_DELETE: &str = "Delete anyway";
 pub const DELETE_REMOTE_BRANCH_MENU: &str = "Delete from remote…";
 pub const DELETE_REMOTE_BRANCH_TITLE: &str = "Delete remote branch?";
@@ -209,11 +211,10 @@ pub const APPLY_PATCH_MENU: &str = "Apply patch from file…";
 pub const APPLY_PATCH_PROMPT: &str = "Choose a patch file";
 pub const APPLY_PATCH_TITLE: &str = "Apply this patch?";
 pub const APPLY_PATCH_COMMITS: &str =
-    "It will be applied as a commit (git am), on top of the current branch.";
-pub const APPLY_PATCH_FILES: &str =
-    "Its changes will be applied to your files and staged (git apply).";
+    "It will be added as new commits on top of the current branch.";
+pub const APPLY_PATCH_FILES: &str = "Its changes will be applied to your files and staged.";
 pub const APPLY_PATCH_PROBLEM: &str =
-    "It does not apply cleanly; git will leave conflict markers where it can. Git says:";
+    "It does not apply cleanly; conflicts will be marked in the files where possible. Git says:";
 pub const APPLY: &str = "Apply";
 pub const COMPARE_MENU: &str = "Compare with working directory";
 pub const COMPARED_WITH_WORKTREE: &str = "Compared with working directory";
@@ -273,8 +274,7 @@ pub const HOOK_OUTPUT: &str = "Its output:";
 pub const RETRY: &str = "Retry";
 pub const SKIP_HOOKS_RETRY: &str = "Skip hooks and retry…";
 pub const SKIP_HOOKS_TITLE: &str = "Skip hooks?";
-pub const SKIP_HOOKS_DESC: &str =
-    "This runs again with --no-verify, so these hooks do not check it:";
+pub const SKIP_HOOKS_DESC: &str = "This runs again without these checks:";
 pub const SKIP_HOOKS_OK: &str = "Skip hooks and retry";
 
 // ---- Interactive rebase, and the rewrites built on it ----
@@ -354,7 +354,7 @@ pub const TAKE_THEIRS_FILE: &str = "Take the whole incoming file";
 pub const TAKE_FILE_TIP: &str =
     "Replaces the whole file with that side's version and marks it resolved.";
 pub const OPEN_MERGE_TOOL: &str = "Open in merge tool";
-pub const MERGE_TOOL_TIP: &str = "Opens git mergetool with the tool set in your git config";
+pub const MERGE_TOOL_TIP: &str = "Opens the merge tool chosen in your git settings";
 pub const SAVE_RESOLVED: &str = "Save and mark resolved";
 pub const CONFLICT_NOTHING: &str = "(nothing)";
 pub const CONFLICT_MORE_LINES: &str = "more lines";
@@ -390,7 +390,7 @@ pub const DELETE_FILE: &str = "Delete the file";
 pub const CONFIRM_DELETED: &str = "Confirm deleted";
 pub const TAKE_OURS_COMMIT: &str = "Keep current commit";
 pub const TAKE_THEIRS_COMMIT: &str = "Take incoming commit";
-pub const SUBMODULE_NOTE: &str = "The submodule's own folder is not changed; run git submodule update afterwards if you need it checked out.";
+pub const SUBMODULE_NOTE: &str = "The submodule's own folder is not changed. Update the submodule afterwards if you need its files.";
 
 // ---- GitHub (phase 10) ----------------------------------------------------------------------
 pub const PULL_REQUESTS: &str = "Pull requests";
@@ -450,7 +450,7 @@ pub const LABELS: &str = "Labels";
 pub const CHECKS: &str = "Checks";
 pub const COMMITS: &str = "Commits";
 pub const FILES_CHANGED: &str = "Files changed";
-pub const PR_FILES_NOT_LOCAL: &str = "The pull request's commits are not on this computer yet. Get them to see each file's changes (git fetch; no branch is made).";
+pub const PR_FILES_NOT_LOCAL: &str = "The pull request's commits are not on this computer yet. Get them to see each file's changes; no branch is made.";
 pub const PR_GET_COMMITS: &str = "Get the commits";
 pub const FETCHING_PR: &str = "Getting the pull request's commits";
 pub const PR_LOADING: &str = "Loading the pull request…";
@@ -464,7 +464,7 @@ pub const PR_LABELS: &str = "Labels (optional, comma-separated)";
 pub const PR_ISSUES: &str = "Closes issues (optional, e.g. 12, 15)";
 pub const PR_DRAFT: &str = "Open as a draft";
 pub const PR_CREATE: &str = "Open pull request";
-pub const PR_WILL_PUSH: &str = "The branch is pushed first (git push -u), because GitHub needs it.";
+pub const PR_WILL_PUSH: &str = "The branch is pushed first, because GitHub needs it.";
 pub const CREATING_PR: &str = "Opening the pull request";
 pub const PR_CREATED: &str = "Pull request opened:";
 pub const PR_NEEDS_TITLE: &str = "A pull request needs a title.";
@@ -823,7 +823,7 @@ pub const JOSH_VIEWS_NONE: &str = "No folder views of this repository yet.";
 pub const JOSH_OPEN: &str = "Open";
 pub const JOSH_CLEAR: &str = "Clear josh data";
 pub const JOSH_CLEAR_TITLE: &str = "Clear josh data?";
-pub const JOSH_CLEAR_BODY: &str = "Deletes every ref under refs/josh/ in this repository (through git update-ref) and removes the app's folder views of it, with any commits made in a view that were not written back. Branches, tags and files are not touched.";
+pub const JOSH_CLEAR_BODY: &str = "Removes the folder views of this repository and the data kept for them, with any commits made in a view that were not written back. Branches, tags and files are not touched.";
 pub const JOSH_CLEARED: &str = "Cleared josh data. Refs deleted:";
 pub const JOSH_FOLDERS: &str = "Folders, separated by commas (e.g. frontend, backend/api)";
 pub const JOSH_SPLIT_TITLE: &str = "Split folder into a new repo";
@@ -864,7 +864,7 @@ pub const UPD_UPDATE: &str = "Update";
 pub const UPD_INSTALL: &str = "Install";
 pub const UPD_RUN: &str = "Run";
 pub const UPD_GH_MISSING: &str =
-    "gh is needed to update. Install GitHub CLI from https://cli.github.com, then press Check now.";
+    "Updates need the GitHub CLI. Install it from cli.github.com, then press Check now.";
 pub const UPD_GH_SIGNED_OUT: &str = "Sign in to GitHub to look for updates.";
 pub const UPD_SHOW_ALL: &str = "Show all";
 pub const UPD_SHOW_FEWER: &str = "Show fewer";
@@ -913,7 +913,7 @@ pub const ACCT_NAME_FIELD: &str = "Name (blank: global)";
 pub const ACCT_EMAIL_FIELD: &str = "Email (blank: global)";
 pub const ACCT_CLEAR: &str = "Back to the usual sign-in";
 pub const ACCT_CLEAR_TITLE: &str = "Remove this repository's own sign-in settings?";
-pub const ACCT_CLEAR_BODY: &str = "Removes the saved-login choice and commit identity from this repository's git config, and uses gh's active account again. Nothing is signed out.";
+pub const ACCT_CLEAR_BODY: &str = "Forgets the account and commit name chosen for this repository, and uses your usual GitHub account again. Nothing is signed out.";
 pub const YES: &str = "yes";
 
 // Settings: Accounts.
@@ -922,7 +922,7 @@ pub const ACCTS_NONE: &str = "No GitHub account is signed in.";
 pub const ACCTS_EXPIRED: &str = "Sign-in expired";
 pub const ACCTS_SIGN_OUT: &str = "Sign out";
 pub const ACCTS_SIGN_OUT_TITLE: &str = "Sign out of GitHub?";
-pub const ACCTS_SIGN_OUT_BODY: &str = "gh forgets this account's sign-in. Sign out";
+pub const ACCTS_SIGN_OUT_BODY: &str = "This computer forgets this account's sign-in. Sign out";
 pub const ACCTS_SIGNED_OUT: &str = "Signed out.";
 pub const ACCTS_USED_BY: &str = "Used by";
 pub const ACCTS_UNUSED: &str = "Not used by a repo yet";

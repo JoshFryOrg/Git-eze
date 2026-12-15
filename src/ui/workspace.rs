@@ -71,7 +71,6 @@ pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
 /// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
-const COMMIT_GRAPH_CMD: &str = "git commit-graph write --reachable";
 
 mod rebase;
 mod settings;
@@ -1918,13 +1917,23 @@ impl Workspace {
                                     d.child(div().text_xs().text_color(theme.danger).child(e))
                                 }),
                         )
-                        .child(crate::ui::toolbar::pointer(crate::ui::button::secondary("copy-cg", crate::ui::button::Size::Regular).label(s::COPY_COMMAND).on_click(
-                            |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(
-                                    COMMIT_GRAPH_CMD.to_string(),
-                                ))
-                            },
-                        ), true)),
+                        .when(state.speedup != Speedup::Skipped, |d| {
+                            d.child(crate::ui::toolbar::pointer(
+                                crate::ui::button::secondary(
+                                    "speed-up",
+                                    crate::ui::button::Size::Regular,
+                                )
+                                .label(s::SPEED_UP)
+                                .tooltip(s::SPEED_UP_TIP)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    if let Some(state) = this.repo.as_mut() {
+                                        state.speedup = Speedup::Running;
+                                    }
+                                    this.speed_up_history(cx);
+                                })),
+                                true,
+                            ))
+                        }),
                 )
             })
             // The header and rows scroll sideways together when the columns need more room than
