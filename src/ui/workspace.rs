@@ -15,6 +15,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 
 mod accounts;
 mod branches;
+mod clone;
 mod conflicts;
 mod explore;
 mod folders;
@@ -1297,35 +1298,7 @@ impl Workspace {
             })
             .child(div().flex_1())
             .when(self.narrow, |d| d.child(self.render_more_menu(cx)))
-            .when(!self.narrow, |d| {
-                d.child(
-                    self.tool("clone", crate::ui::icons::CLONE, s::TB_CLONE)
-                        .tooltip(s::CLONE_MENU)
-                        .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
-                )
-                .child(
-                    self.tool("open", crate::ui::icons::OPEN_REPO, s::TB_OPEN)
-                        .tooltip(s::OPEN_REPO)
-                        .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
-                )
-            })
-            .when(self.repo.is_some() && !self.narrow, |d| {
-                d.child(
-                    self.tool("repo-settings", crate::ui::icons::REPO_SETTINGS, s::TB_REPO)
-                        .tooltip(s::REPO_SETTINGS)
-                        .on_click(cx.listener(|this, _, w, cx| {
-                            this.open_settings_at(
-                                crate::ui::settings_index::Group::Repository,
-                                w,
-                                cx,
-                            )
-                        })),
-                )
-                .child(
-                    self.tool("refresh", crate::ui::icons::REFRESH, s::REFRESH)
-                        .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
-                )
-            })
+            .when(!self.narrow, |d| d.child(self.render_open_button(cx)))
             .when(
                 cx.global::<app_state::AppState>().settings.scale() != 100,
                 |d| {
@@ -1361,12 +1334,39 @@ impl Workspace {
             })
     }
 
-    /// On a narrow window: Clone, Open, Repository settings, Refresh and the command log in one
-    /// menu at the end of the toolbar.
+    /// The toolbar's one Open button (S4c): a click picks a folder to open; its caret (or a
+    /// right-click) offers Open and Clone. Repository settings live in Settings' Repository group
+    /// and Refresh on F5, so neither has a toolbar button of its own.
+    fn render_open_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let weak = cx.entity().downgrade();
+        self.tool("open", crate::ui::icons::OPEN_REPO, s::TB_OPEN)
+            .tooltip(s::OPEN_REPO)
+            .menu_tip(s::TB_OPEN_MENU)
+            .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx)))
+            .menu(move |menu, _, _| {
+                let (w1, w2) = (weak.clone(), weak.clone());
+                menu.item(
+                    PopupMenuItem::new(s::OPEN_REPO)
+                        .icon(crate::ui::icons::OPEN_REPO)
+                        .on_click(move |_, w, cx| {
+                            let _ = w1.update(cx, |t, cx| t.on_open(&OpenRepo, w, cx));
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(s::CLONE_MENU)
+                        .icon(crate::ui::icons::CLONE)
+                        .on_click(move |_, w, cx| {
+                            let _ = w2.update(cx, |t, cx| t.clone_dialog(w, cx));
+                        }),
+                )
+            })
+    }
+
+    /// On a narrow window: Clone, Open and the command log in one menu at the end of the
+    /// toolbar.
     fn render_more_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::menu::DropdownMenu as _;
         let weak = cx.entity().downgrade();
-        let has_repo = self.repo.is_some();
         let log_label = if self.show_log {
             s::HIDE_LOG
         } else {
@@ -1388,7 +1388,7 @@ impl Workspace {
                             let _ = weak.update(cx, |t, cx| f(t, w, cx));
                         })
                 };
-                    let mut menu = menu
+                    let menu = menu
                         .item(item(s::CLONE_MENU, crate::ui::icons::CLONE, |t, w, cx| {
                             t.clone_dialog(w, cx)
                         }))
@@ -1397,23 +1397,6 @@ impl Workspace {
                             crate::ui::icons::OPEN_REPO,
                             |t, w, cx| t.on_open(&OpenRepo, w, cx),
                         ));
-                    if has_repo {
-                        menu = menu
-                            .item(item(
-                                s::REPO_SETTINGS,
-                                crate::ui::icons::REPO_SETTINGS,
-                                |t, w, cx| {
-                                    t.open_settings_at(
-                                        crate::ui::settings_index::Group::Repository,
-                                        w,
-                                        cx,
-                                    )
-                                },
-                            ))
-                            .item(item(s::REFRESH, crate::ui::icons::REFRESH, |t, _, cx| {
-                                t.refresh(cx)
-                            }));
-                    }
                     menu.item(item(
                         log_label,
                         crate::ui::icons::COMMAND_LOG,

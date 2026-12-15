@@ -59,6 +59,16 @@ pub fn clone_folder_name(url: &str) -> Option<String> {
     (!name.is_empty()).then(|| name.to_string())
 }
 
+/// Where a clone of `url` saved in `folder` lands: `folder` itself when it is missing or empty,
+/// else a new folder named after the repository inside it (shown live in the clone dialog).
+pub fn clone_target(url: &str, folder: &Path) -> std::path::PathBuf {
+    let busy = folder.read_dir().is_ok_and(|mut d| d.next().is_some());
+    match clone_folder_name(url) {
+        Some(name) if busy => folder.join(name),
+        _ => folder.to_path_buf(),
+    }
+}
+
 impl Repo {
     fn user(&self, args: Vec<String>) -> Result<(), GitError> {
         self.git.run(args, Mode::User).map(|_| ())
@@ -373,6 +383,22 @@ mod tests {
     use super::*;
     use crate::git::refs::RefKind;
     use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn clone_target_adds_the_name_only_inside_a_busy_folder() {
+        let tmp = tempfile::tempdir().unwrap();
+        let empty = tmp.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        std::fs::write(tmp.path().join("x.txt"), "x").unwrap();
+        let url = "https://github.com/o/tool.git";
+        assert_eq!(clone_target(url, tmp.path()), tmp.path().join("tool"));
+        assert_eq!(clone_target(url, &empty), empty);
+        assert_eq!(
+            clone_target(url, &tmp.path().join("new")),
+            tmp.path().join("new")
+        );
+        assert_eq!(clone_target("", tmp.path()), tmp.path());
+    }
 
     fn commit(dir: &Path, file: &str, text: &str) {
         std::fs::write(dir.join(file), text).unwrap();

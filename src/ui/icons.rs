@@ -44,8 +44,6 @@ pub const CLONE: IconName = IconName::FolderDown;
 pub const REPO: IconName = IconName::FolderGit2;
 /// A folder in a file tree (open or closed: the chevron beside it says which).
 pub const FOLDER: IconName = IconName::Folder;
-/// This repository's settings (the toolbar's Repo).
-pub const REPO_SETTINGS: IconName = IconName::FolderCog;
 /// The app's settings.
 pub const APP_SETTINGS: IconName = IconName::Settings;
 /// The command log.

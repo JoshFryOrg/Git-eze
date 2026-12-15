@@ -631,40 +631,7 @@ impl Workspace {
         }
     }
 
-    pub(super) fn clone_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let base = directories::UserDirs::new()
-            .map(|d| d.home_dir().to_path_buf())
-            .unwrap_or_default();
-        self.prompt(
-            window,
-            cx,
-            s::CLONE_TITLE,
-            vec![
-                (s::CLONE_URL, String::new()),
-                (s::CLONE_FOLDER, base.display().to_string()),
-            ],
-            s::CLONE,
-            move |this, v, window, cx| {
-                let url = v[0].clone();
-                let mut dest = PathBuf::from(&v[1]);
-                if url.is_empty() {
-                    this.open_error = Some(s::NEED_URL.into());
-                    this.op_error = this.open_error.clone();
-                    cx.notify();
-                    return;
-                }
-                // A folder that exists and is not empty gets the repository's name added.
-                if dest.read_dir().is_ok_and(|mut d| d.next().is_some())
-                    && let Some(name) = branch_ops::clone_folder_name(&url)
-                {
-                    dest = dest.join(name);
-                }
-                this.start_clone(url, dest, window, cx);
-            },
-        );
-    }
-
-    fn start_clone(
+    pub(super) fn start_clone(
         &mut self,
         url: String,
         dest: PathBuf,
