@@ -272,6 +272,7 @@ impl Shell {
             .border_b_1()
             .border_color(theme.border)
             .children(self.tabs.iter().enumerate().map(|(ix, t)| {
+                let linked = t.read(cx).is_linked_worktree();
                 let title: SharedString = t.read(cx).tab_title().into();
                 let tip = t
                     .read(cx)
@@ -298,6 +299,14 @@ impl Shell {
                     .cursor_pointer()
                     .when(active, |d| d.bg(theme.background))
                     .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
+                    .when(linked, |d| {
+                        d.child(
+                            gpui_kit::component::Icon::new(gpui_kit::assets::IconName::FolderGit2)
+                                .xsmall()
+                                .mr_1()
+                                .text_color(theme.muted_foreground),
+                        )
+                    })
                     .child(
                         clip(("tab-title", ix), title.to_string())
                             .flex_1()

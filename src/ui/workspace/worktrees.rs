@@ -4,6 +4,7 @@
 //! repository settings page (LFS storage, prune, locks). Writes go through `run_write` /
 //! `run_long`, reads through `read_extras` on every refresh.
 
+use gpui_kit::component::WindowExt as _;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -283,9 +284,9 @@ impl Workspace {
                         .text_color(theme.warning),
                 )
             })
-            .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 if e.click_count() == 2 && !current {
-                    this.switch_to_worktree(path.clone(), cx);
+                    this.open_worktree(path.clone(), super::tools::Target::Here, w, cx);
                 }
             }))
             .context_menu(crate::ui::menus::full(menu))
@@ -399,6 +400,62 @@ impl Workspace {
         self.conflict = None;
         self.repo_page = None;
         self.open(path, cx);
+    }
+
+    /// Opens a worktree here, in a new tab or in a new window; one already open is brought forward.
+    pub(super) fn open_worktree(
+        &mut self,
+        path: PathBuf,
+        target: super::tools::Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if target == super::tools::Target::Here {
+            self.close_diff(cx);
+            self.rebase = None;
+            self.conflict = None;
+            self.repo_page = None;
+        }
+        self.open_repo_in(path, target, window, cx);
+    }
+
+    /// After a worktree is made: where to open it, here, in a new tab or a new window.
+    pub(super) fn offer_open_worktree(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use super::tools::Target;
+        let weak = cx.entity().downgrade();
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let choice = |id: &'static str, label: &'static str, target: Target| {
+                let (weak, path) = (weak.clone(), path.clone());
+                Button::new(id).label(label).on_click(move |_, window, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.open_worktree(path.clone(), target, window, cx)
+                    });
+                    window.close_dialog(cx);
+                })
+            };
+            alert
+                .title(s::WT_CREATED_TITLE)
+                .description(path.display().to_string())
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .child(choice("wt-open-here", s::WT_OPEN_HERE, Target::Here).primary())
+                        .child(choice("wt-open-tab", s::WT_NEW_TAB, Target::NewTab))
+                        .child(choice(
+                            "wt-open-window",
+                            s::WT_NEW_WINDOW,
+                            Target::NewWindow,
+                        )),
+                )
+                .ok_text(s::WT_NOT_NOW)
+        });
     }
 
     fn open_submodule(&mut self, path: &str, cx: &mut Context<Self>) {
@@ -587,7 +644,7 @@ impl Workspace {
                                 }
                                 r.add_worktree(&path, &start).map_err(|e| error_text(&e))
                             },
-                            move |this, _, cx| this.switch_to_worktree(open.clone(), cx),
+                            move |this, w, cx| this.offer_open_worktree(open.clone(), w, cx),
                         );
                     },
                 );
@@ -619,7 +676,7 @@ impl Workspace {
             ButtonVariant::Primary,
             (s::WT_HELD_TITLE, s::WT_HELD_OK),
             format!("{} {}", s::WT_HELD_BODY, w.path.display()),
-            move |this, _, cx| this.switch_to_worktree(path.clone(), cx),
+            move |this, w, cx| this.open_worktree(path.clone(), super::tools::Target::Here, w, cx),
         );
         true
     }
@@ -1456,10 +1513,22 @@ fn worktree_menu(
         menu.item(
             act(
                 s::WT_SWITCH,
-                Box::new(move |t, _, cx| t.switch_to_worktree(p1.clone(), cx)),
+                Box::new(move |t, win, cx| {
+                    t.open_worktree(p1.clone(), super::tools::Target::Here, win, cx)
+                }),
             )
             .disabled(current || gone || w.bare),
         )
+        .item({
+            let p = w.path.clone();
+            act(
+                s::WT_NEW_TAB,
+                Box::new(move |t, win, cx| {
+                    t.open_worktree(p.clone(), super::tools::Target::NewTab, win, cx)
+                }),
+            )
+            .disabled(current || gone || w.bare)
+        })
         .item({
             let p4 = w.path.clone();
             act(

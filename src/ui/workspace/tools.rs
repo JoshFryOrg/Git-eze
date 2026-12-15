@@ -33,11 +33,33 @@ pub(super) struct Palette {
 }
 
 /// Where a repository opens.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Target {
     Here,
     NewTab,
     NewWindow,
+}
+
+/// What opening a repository or worktree does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Opening {
+    /// Another tab or window shows it already: bring that forward.
+    Focus,
+    /// This tab shows it already.
+    Nothing,
+    Open(Target),
+}
+
+/// Opening a repository or worktree goes to the tab or window already showing it, else where the
+/// user asked.
+pub(super) fn opening(open_elsewhere: bool, shown_here: bool, target: Target) -> Opening {
+    if open_elsewhere {
+        Opening::Focus
+    } else if shown_here {
+        Opening::Nothing
+    } else {
+        Opening::Open(target)
+    }
 }
 
 /// The Find bar over a diff.
@@ -702,16 +724,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(other) = app_state::open_view(&path, self.id, cx) {
-            cx.defer(move |cx| {
-                app_state::focus_view(&other, cx);
-            });
-            return;
-        }
+        let other = app_state::open_view(&path, self.id, cx);
         let k = crate::app::hub::key(&path);
-        if self.root().is_some_and(|r| crate::app::hub::key(&r) == k) {
-            return;
-        }
+        let here = self.root().is_some_and(|r| crate::app::hub::key(&r) == k);
+        let target = match opening(other.is_some(), here, target) {
+            Opening::Focus => {
+                if let Some(other) = other {
+                    cx.defer(move |cx| {
+                        app_state::focus_view(&other, cx);
+                    });
+                }
+                return;
+            }
+            Opening::Nothing => return,
+            Opening::Open(t) => t,
+        };
         match target {
             Target::Here => self.open(path, cx),
             Target::NewTab => {
@@ -1126,5 +1153,19 @@ mod tests {
             })
             .unwrap();
         assert!(patch.contains("+a\n+b\n"));
+    }
+}
+
+#[cfg(test)]
+mod opening_tests {
+    use super::{Opening, Target, opening};
+
+    #[test]
+    fn opening_goes_to_the_view_already_showing_it_else_where_asked() {
+        assert_eq!(opening(true, false, Target::NewTab), Opening::Focus);
+        assert_eq!(opening(false, true, Target::NewWindow), Opening::Nothing);
+        for t in [Target::Here, Target::NewTab, Target::NewWindow] {
+            assert_eq!(opening(false, false, t), Opening::Open(t));
+        }
     }
 }

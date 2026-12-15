@@ -1308,6 +1308,32 @@ pub(super) fn ref_menu(
             None => menu,
         };
         let n = r.name.clone();
+        // A branch checked out in another worktree: open that worktree (here, a tab, a window).
+        let held = weak.upgrade().and_then(|w| {
+            w.read(cx)
+                .repo
+                .as_ref()
+                .and_then(|s| s.held_elsewhere(&r.name))
+                .map(|w| w.path.clone())
+        });
+        let menu = match (r.kind == RefKind::Branch, held) {
+            (true, Some(path)) => {
+                use super::tools::Target;
+                let open = |label: &'static str, target: Target| {
+                    let (weak, path) = (weak.clone(), path.clone());
+                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let _ = weak.update(cx, |this, cx| {
+                            this.open_worktree(path.clone(), target, window, cx)
+                        });
+                    })
+                };
+                menu.item(open(s::WT_OPEN_ITS, Target::Here))
+                    .item(open(s::WT_OPEN_ITS_TAB, Target::NewTab))
+                    .item(open(s::WT_OPEN_ITS_WINDOW, Target::NewWindow))
+                    .separator()
+            }
+            _ => menu,
+        };
         let built = match r.kind {
             RefKind::Branch => menu
                 .item(item(s::CHECKOUT, n.clone(), Workspace::checkout_local).disabled(r.is_head))

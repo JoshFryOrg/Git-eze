@@ -86,6 +86,12 @@ pub fn held_elsewhere<'a>(list: &'a [Worktree], branch: &str, here: &Path) -> Op
 }
 
 /// Compares two folder paths as git and the OS print them (slashes and, on Windows, case differ).
+/// A linked worktree (made by `git worktree add`), not a main checkout: its `.git` is a file
+/// pointing at the main repository's `worktrees/<name>`.
+pub fn is_linked(root: &Path) -> bool {
+    root.join(".git").is_file()
+}
+
 pub fn same_path(a: &Path, b: &Path) -> bool {
     let norm = |p: &Path| {
         let s = p.to_string_lossy().replace('\\', "/");
@@ -289,5 +295,22 @@ worktree C:/w t\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0branch refs/head
         assert!(l.iter().any(|w| w.prunable.is_some()));
         repo.prune_worktrees().unwrap();
         assert_eq!(repo.worktrees().unwrap().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod linked_tests {
+    use super::*;
+
+    #[test]
+    fn a_linked_worktree_has_a_git_file_and_a_main_checkout_a_git_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main");
+        std::fs::create_dir_all(main.join(".git")).unwrap();
+        let linked = dir.path().join("wt");
+        std::fs::create_dir_all(&linked).unwrap();
+        std::fs::write(linked.join(".git"), "gitdir: ../main/.git/worktrees/wt\n").unwrap();
+        assert!(!is_linked(&main));
+        assert!(is_linked(&linked));
     }
 }

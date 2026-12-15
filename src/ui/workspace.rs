@@ -117,6 +117,8 @@ pub struct Workspace {
     graph_width: f32,
     /// The graph column is narrower than its lanes: one column of dots, no lines.
     graph_compact: bool,
+    /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
+    linked_worktree: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
     /// other folder starts closed.
     open_folders: HashMap<(&'static str, String), bool>,
@@ -244,6 +246,7 @@ impl Workspace {
             graph_cols: GraphColumn::ALL.to_vec(),
             graph_width: graph_view::cell_width(1),
             graph_compact: false,
+            linked_worktree: false,
             open_folders: HashMap::new(),
             all_files: false,
             all_files_list: None,
@@ -345,6 +348,7 @@ impl Workspace {
                     return;
                 }
                 let root = repo.root.clone();
+                self.linked_worktree = crate::git::worktree::is_linked(&root);
                 app_state::update_settings(cx, |s| s.touch_recent(&root));
                 if let Some(old) = self.root() {
                     app_state::release_repo(&old, self.id, cx);
@@ -385,6 +389,11 @@ impl Workspace {
     }
 
     /// What the tab shows: the repository's name, or "New tab".
+    /// The tab shows a worktree icon: this tab is a linked worktree.
+    pub fn is_linked_worktree(&self) -> bool {
+        self.repo.is_some() && self.linked_worktree
+    }
+
     pub fn tab_title(&self) -> String {
         self.repo
             .as_ref()
