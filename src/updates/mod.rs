@@ -462,6 +462,37 @@ pub fn update_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
     })
 }
 
+/// How git or gh is installed on `os` when it is missing (the welcome's Install button; None for
+/// RustyGit and josh). The winget ids and package names are the ones git-scm.com and
+/// cli.github.com give.
+pub fn install_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
+    let winget = |id: &str| {
+        cmd(
+            "winget",
+            &[
+                "install",
+                "--id",
+                id,
+                "-e",
+                "--source",
+                "winget",
+                "--accept-source-agreements",
+                "--accept-package-agreements",
+            ],
+            true,
+        )
+    };
+    Some(match (tool, os) {
+        (Tool::Git, Os::Windows) => winget("Git.Git"),
+        (Tool::Gh, Os::Windows) => winget("GitHub.cli"),
+        (Tool::Git, Os::Mac) => cmd("brew", &["install", "git"], true),
+        (Tool::Gh, Os::Mac) => cmd("brew", &["install", "gh"], true),
+        (Tool::Git, Os::Linux) => cmd("sudo", &["apt", "install", "git"], false),
+        (Tool::Gh, Os::Linux) => cmd("sudo", &["apt", "install", "gh"], false),
+        _ => return None,
+    })
+}
+
 /// Runs a runnable update command (logged; a user action). `git` is the configured git path, so
 /// `update-git-for-windows` updates the git the app uses.
 pub fn run_update_command(
@@ -738,6 +769,20 @@ mod tests {
         );
         assert_eq!(update_command(Tool::Josh, Os::Windows), None);
         assert_eq!(update_command(Tool::RustyGit, Os::Mac), None);
+    }
+
+    #[test]
+    fn install_commands_per_platform() {
+        assert_eq!(
+            install_command(Tool::Git, Os::Windows).unwrap().display(),
+            "winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements"
+        );
+        assert_eq!(
+            install_command(Tool::Gh, Os::Mac).unwrap().display(),
+            "brew install gh"
+        );
+        assert!(!install_command(Tool::Gh, Os::Linux).unwrap().runnable);
+        assert_eq!(install_command(Tool::Josh, Os::Linux), None);
     }
 
     #[test]
