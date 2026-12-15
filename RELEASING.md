@@ -20,11 +20,10 @@ publishes a GitHub release with:
 No macOS assets (there is no Mac to build or check on) and no Windows arm64 yet; nothing is code-signed yet. To
 rebuild an existing tag, run the workflow by hand with that tag: it replaces the assets of the release.
 
-**After a `gpui-kit` bump that moves `gpui_renderer_d3d11`**, the release build stops until the Windows shaders
-are refreshed: gpui compiles them with Microsoft's `fxc.exe`, which runs only on Windows, so the Linux runner takes
-them precompiled from `packaging/windows/shaders`. On Windows run `cargo build --release`, copy the 16 `.cso` files
-from `target/release/build/gpui_renderer_d3d11/<hash>/out/` into that folder and write the new version into its
-`gpui_renderer_d3d11.version` (plan D16).
+**Windows shaders**: gpui compiles its Direct3D shaders with Microsoft's `fxc.exe`, which runs only on Windows, so
+the release build compiles them on Linux with vkd3d-shader's `vkd3d-compiler` from the HLSL in the
+`gpui_renderer_d3d11` crate that `Cargo.lock` picks (plan D16). A `gpui-kit` bump needs no step by hand; the
+compiler is pinned to a commit in `packaging/Dockerfile` (`VKD3D_COMMIT`), moved by hand (`rulebook/dependencies.md`).
 
 To try the build locally (Docker with Linux containers):
 `docker build -f packaging/Dockerfile --output type=local,dest=dist .`

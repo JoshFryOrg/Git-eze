@@ -207,28 +207,18 @@ status: applied
 (`src/github/accounts.rs`, `gh-accounts/<n>` under the data folder); phase 13e adds the top-bar switcher and the
 opt-in terminal follow.
 
-### D16. Windows release builds take gpui's shaders precompiled from the repo; is that acceptable?
+### D16. How should the Linux runner get gpui's Windows shaders?
 
-status: open
+status: applied
 
-**Evidence:** The Linux runner builds Windows with the GNU target (mingw-w64, no Microsoft licence) and packs the
-MSI with wixl. gpui's `gpui_renderer_d3d11` build script refuses a release build off Windows: "Release builds for
-Windows compile shaders with fxc.exe, which only runs on Windows. Set GPUI_SHADERS_DIR..." (its `build.rs`,
-0.3.0; first release build, 2026-12-15). Phase 14a commits the 16 `.cso` files from a Windows release build here
-(`packaging/windows/shaders`, about 70 KB, with the crate version they belong to); `package.sh` refuses to build
-when `Cargo.lock` moves that crate. With them, the built exe opened and drew its window on this machine.
-
-- **A. Keep the shaders in the repo (recommended).** Example: a `gpui-kit` bump that moves the renderer fails the
-  release with "refresh them"; someone on Windows runs `cargo build --release` and copies 16 files (RELEASING.md).
-  Drawback: a manual step on Windows after some gpui bumps, and compiled files in the repo.
-- **B. Compile them on Linux with an open-source HLSL compiler** (vkd3d-shader). Example: no files to copy, ever.
-  Drawback: untried; Debian bookworm's version is too old, and its output may differ from Microsoft's.
-- **C. Build Windows on a Windows runner.** Example: shaders and MSVC as on your machine. Drawback: you asked for
-  the Linux runner only; needs a Windows machine registered as a runner.
-
-**Recommendation:** A, because it works today on the runner you have and fails loudly when it goes stale.
-
-**Answer:**
+**Answer:** B, "Compile on Linux" (maintainer, 2026-12-15), replacing the committed `.cso` files first built.
+Landed in phase 14a: `packaging/Dockerfile` builds vkd3d-shader's `vkd3d-compiler` at commit `3d46308`
+(`VKD3D_COMMIT`, a hand pin in `rulebook/dependencies.md`), and `package.sh` compiles the 16 shaders (vs_4_1 /
+ps_4_1, DXBC) from the HLSL in the `gpui_renderer_d3d11` crate `Cargo.lock` picks, with the module list read from
+its `build.rs`. Why a commit: Debian's package is 1.2 (no HLSL), and release 1.19 rejects `SV_ClipDistance`
+("E5013: Invalid semantic", gpui's sprite shaders); master accepts it. dxc was not used: it emits DXIL (SM 6),
+which Direct3D 11 does not load. Proof: all 16 blobs are DXBC (larger than fxc's, 448 to 16172 bytes against 456
+to 11196); the exe from the MSI drew a repository (text, pictures, graph lines, borders) on this machine.
 
 ## Progress
 
@@ -253,7 +243,7 @@ when `Cargo.lock` moves that crate. With them, the built exe opened and drew its
 | 13d. Accounts per repo | built (D15 B applied); running-app check owed | branch `phase/13d-accounts` |
 | 13e. Account switcher, MSI self-update (D14) | built; running-app check owed (see "Owed visual checks") | branch `phase/13e-switcher` |
 | 13f. Platforms (Linux, macOS, other architectures) | built: platform audit, CI cross-builds; see "Platform support" | branch `phase/13f-platforms` |
-| 14a. Release builds in CI (maintainer's request, 2026-12-15) | built: `release.yml`, `packaging/`, `RELEASING.md`, version 0.1.0; first real release (tag push) is the maintainer's; left: code signing, macOS, Windows arm64, D16 | branch `phase/14a-release` |
+| 14a. Release builds in CI (maintainer's request, 2026-12-15) | built: `release.yml`, `packaging/`, `RELEASING.md`, version 0.1.0; first real release (tag push) is the maintainer's; left: code signing, macOS, Windows arm64 | branch `phase/14a-release` |
 
 ### Platform support (phase 13f, 2026-12-15)
 
@@ -1290,10 +1280,12 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
     wixl (per-user, `%LocalAppData%\Programs\RustyGit`, fixed UpgradeCode, MajorUpgrade), each with
     `<asset>.sha256`; the updater asks for `x86_64-pc-windows-gnu` (`release::rustygit_target`). Local proof: one
     `docker build` 17m40s of compile (each target 4m40s to 6m20s, apt layer 150s cold), assets 25.5 MB (Linux x64),
-    26.1 MB (Linux arm64), 31.9 MB (MSI); the exe from the MSI opened its window here. Left: code signing (Windows
+    26.1 MB (Linux arm64), 31.9 MB (MSI); the exe from the MSI opened its window here. Shaders compiled on Linux (D16 B): build 27m28s cold for the
+    vkd3d stage (vkd3d build 183s); the exe drew a repository correctly. Left: code signing (Windows
     and macOS), macOS assets (no Mac: say so in every release's notes, which the workflow does), Windows arm64
     (`aarch64-pc-windows-gnullvm` needs an llvm-mingw toolchain; not tried), a "launch after install" action
-    (wixl has no UI sequence for it), D16. Delete this plan;
+    (wixl has no UI sequence for it), moving `VKD3D_COMMIT` to a vkd3d release once one accepts
+    `SV_ClipDistance`. Delete this plan;
     move durable facts into `AGENTS.md` and skills.
 
 Phases 4 and 6 can run in parallel after 3; 10 any time after 2; 8 needs 7; 11-13 after 7.

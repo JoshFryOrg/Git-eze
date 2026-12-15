@@ -11,18 +11,23 @@ mkdir -p "$dist"
 version=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"name":"rustygit","version":"\([^"]*\)".*/\1/p')
 [ -n "$version" ] || { echo "no version in Cargo.toml" >&2; exit 1; }
 # gpui compiles its Direct3D shaders with Microsoft's fxc.exe, which runs only on Windows; a cross build takes them
-# precompiled from GPUI_SHADERS_DIR. packaging/windows/shaders holds the release (/O3) .cso files of the
-# gpui_renderer_d3d11 version named in its .version file, copied from a Windows `cargo build --release`
-# (target/release/build/gpui_renderer_d3d11/<hash>/out). A gpui bump that moves that crate fails here until they
-# are refreshed (RELEASING.md).
-shaders=packaging/windows/shaders
-want=$(cat "$shaders/gpui_renderer_d3d11.version")
-have=$(sed -n '/^name = "gpui_renderer_d3d11"$/{n;s/^version = "\(.*\)"$/\1/p;}' Cargo.lock)
-if [ "$want" != "$have" ]; then
-  echo "packaging/windows/shaders are for gpui_renderer_d3d11 $want but Cargo.lock has $have: refresh them" >&2
-  exit 1
-fi
-export GPUI_SHADERS_DIR="$PWD/$shaders"
+# precompiled from GPUI_SHADERS_DIR. They are compiled here from the HLSL in the gpui_renderer_d3d11 crate that
+# Cargo.lock picks, with vkd3d-compiler (packaging/Dockerfile), using the module list and profile from that crate's
+# own build.rs, so a gpui bump needs no step by hand; a build.rs that changes shape stops the build (plan D16).
+cargo fetch --locked
+d3d=$(cargo metadata --locked --format-version 1 | grep -o '"manifest_path":"[^"]*/gpui_renderer_d3d11-[^"/]*/Cargo.toml"' | head -n 1 | sed 's/.*:"//; s|/Cargo.toml"||')
+[ -f "$d3d/src/shaders.hlsl" ] || { echo "gpui_renderer_d3d11 source not found ($d3d)" >&2; exit 1; }
+grep -q '"{file_suffix}_4_1"' "$d3d/build.rs" || { echo "gpui_renderer_d3d11 build.rs no longer uses *_4_1 profiles" >&2; exit 1; }
+grep -q '("vertex", "vs"), ("fragment", "ps")' "$d3d/build.rs" || { echo "gpui_renderer_d3d11 build.rs changed its stages" >&2; exit 1; }
+modules=$(sed -n '/^const SHADER_MODULES/,/^];/p' "$d3d/build.rs" | grep -o '"[a-z_]*"' | tr -d '"')
+[ -n "$modules" ] || { echo "no SHADER_MODULES in gpui_renderer_d3d11 build.rs" >&2; exit 1; }
+shaders=/tmp/gpui-shaders && rm -rf "$shaders" && mkdir -p "$shaders"
+for m in $modules; do
+  vkd3d-compiler -x hlsl -b dxbc-tpf -p vs_4_1 -e "${m}_vertex" -o "$shaders/${m}_vs.cso" "$d3d/src/shaders.hlsl"
+  vkd3d-compiler -x hlsl -b dxbc-tpf -p ps_4_1 -e "${m}_fragment" -o "$shaders/${m}_ps.cso" "$d3d/src/shaders.hlsl"
+done
+echo "compiled $(ls "$shaders" | wc -l) shaders from $d3d with $(vkd3d-compiler --version | head -n 1)"
+export GPUI_SHADERS_DIR="$shaders"
 for t in $TARGETS; do
   echo "== $t"
   cargo build --release --locked --target "$t"
