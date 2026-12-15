@@ -882,7 +882,7 @@ pub const YES: &str = "yes";
 
 // Settings: Accounts.
 pub const ACCTS_HEADING: &str = "Accounts";
-pub const ACCTS_INTRO: &str = "How git and GitHub sign you in. RustyGit never reads or stores a password or token: gh and git keep them.";
+pub const ACCTS_INTRO: &str = "How git and GitHub sign you in. RustyGit never stores a password or token: it hands one straight to gh or git, which keep it.";
 pub const ACCTS_GITHUB: &str = "GITHUB (gh)";
 pub const ACCTS_GIT: &str = "GIT";
 pub const ACCTS_NONE: &str = "No GitHub account is signed in.";
