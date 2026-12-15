@@ -81,6 +81,9 @@ pub(super) struct SettingsPage {
     fetch: Entity<InputState>,
     pr_base: Entity<InputState>,
     error: Option<String>,
+    /// The page's scroll position, kept on the page rather than in the frame's element state so
+    /// a click that re-renders it never sends it back to the top.
+    scroll: ScrollHandle,
 }
 
 /// One side of an image diff: a revision's copy (`rev:path`, `:path` for the index) or the file
@@ -836,6 +839,7 @@ impl Workspace {
                 s::SET_PR_BASE_HINT,
             ),
             error: None,
+            scroll: ScrollHandle::new(),
         });
         self.palette = None;
         self.sheet = false;
@@ -957,12 +961,12 @@ impl Workspace {
                 .into_any_element()
         };
         let input = |i: &Entity<InputState>| Input::new(i).into_any_element();
-        div()
+        let scroll = page.scroll.clone();
+        let body = div()
             .id("settings-page")
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .overflow_y_scrollbar()
+            .size_full()
+            .track_scroll(&scroll)
+            .overflow_y_scroll()
             .px_4()
             .py_3()
             .child(
@@ -1053,7 +1057,14 @@ impl Workspace {
                 toggle("set-terminals-follow", st.terminals_follow_account, |s| {
                     s.terminals_follow_account = !s.terminals_follow_account
                 }),
-            ))
+            ));
+        div()
+            .relative()
+            .flex_1()
+            .min_w_0()
+            .h_full()
+            .child(body)
+            .vertical_scrollbar(&scroll)
             .into_any_element()
     }
 }

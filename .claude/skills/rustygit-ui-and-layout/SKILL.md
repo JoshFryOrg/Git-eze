@@ -164,6 +164,9 @@ brown and green lines at "docs" and "feat(git)"). Turns are short line segments 
   clickable `div`s set `.cursor_pointer()` themselves.
 - **Menus**: wrap every `context_menu` / `dropdown_menu` builder in `ui::menus::full`, which lifts gpui-kit's
   half-window cap to the window height and turns on scrolling.
+- **A page that re-renders on clicks keeps its scroll in a `ScrollHandle`** it owns (`SettingsPage::scroll`:
+  `.track_scroll(&h).overflow_y_scroll()` on the body, `.vertical_scrollbar(&h)` on a `relative` wrapper): with
+  `.overflow_y_scrollbar()` the Settings page jumped to the top on every button press (2026-12-15).
 - **Scrollbars**: use `.overflow_y_scrollbar()` (gpui-kit), never `.overflow_y_scroll()`; the theme's
   `scrollbar_mode` is `Always` (`app_state::apply_appearance`).
 - **Testing the running app on Windows**: screenshots by `PrintWindow` with `PW_RENDERFULLCONTENT`; input by
