@@ -103,6 +103,26 @@ pushed in the same direction. This plan sets the rule and then pays down what is
 
   Tools found on the machine (git, gh, josh) are checked quietly, and only a missing one is mentioned, with an
   Install button.
+
+  **Built** (branch `phase/18c-simple-welcome`, on 18a with 18b merged in; D3: three screens, each skippable).
+  A card over the empty tab, "1 of 3" with dots, Skip (Esc), Back, Next (Enter), Finish on the last screen.
+  Shown only when the app starts with no repository, no session and `welcome_done` unset; Finish or Skip sets
+  it; the palette's "Show welcome again" opens it later. Screen 1: Open folder…, Clone…, up to five recents by
+  name (opening one moves on to screen 2 by itself). Screen 2: Sign in (the real 18b dialog) or Skip for now;
+  with gh missing, one line and an "Install it" button (winget or brew; on Linux the apt command to run). Screen
+  3: five live theme previews (System shows dark and light halves), click or arrow keys apply at once. git is
+  checked quietly: only a missing git shows a line, on every screen, with Install Git. The empty window (no
+  repo) is now the icon, the name, Open folder… / Clone… and up to eight recents, nothing else.
+
+  | Measure | Before | After |
+  | --- | --- | --- |
+  | Clicks to open a first repo | 2 (Open repository…, folder picker) | 2 (Open folder…, folder picker); Clone is now beside it |
+  | Clicks through the whole welcome, skipping all | n/a | 1 (Skip) or Esc |
+  | Words on the first-launch screen | ~35, plus git's version line | ~25 on screen 1 (title, one line, two buttons, Recent) |
+  | Machinery shown | git version, "uses your own git and gh" | none unless git is missing |
+
+  Owed: screenshots of the three screens and the empty window at desktop and narrow widths, and at 150% zoom.
+  The capture on 2026-12-15 came back black (session locked); the gates are green.
 - **S3: Settings, simplified.**
   - Groups: General, Appearance, Accounts, Repository, Advanced. Add a search box.
   - Each setting is one line. Explanations become a short tooltip or "Learn more".
