@@ -51,8 +51,8 @@ pushed in the same direction. This plan sets the rule and then pays down what is
   ```
   +-- Sign in to GitHub ---------------------------+
   |                                                |
-  |   (o) Sign in with the browser   (recommended) |
-  |   ( ) Paste a token                            |
+  |   ( ) Sign in with the browser                 |
+  |   (o) Paste a token                            |
   |                                                |
   |                          [ Cancel ]  [ Next ]  |
   +------------------------------------------------+
@@ -101,7 +101,7 @@ pushed in the same direction. This plan sets the rule and then pays down what is
 
 ### D1. Should this plan come before the CLI, AI, forge and next-feature plans?
 
-status: open
+status: answered
 
 **Evidence:** The token card (`phase/15b-token-login`, screenshot `scratchpad/tokenlogin/s3.png`) shows how fast
 screens grow without rules. The CLI and AI plans each add a Settings section and several dialogs.
@@ -113,11 +113,11 @@ screens grow without rules. The CLI and AI plans each add a Settings section and
 
 **Recommendation:** A, because the sign-in and Settings fixes touch the same code the CLI and AI plans would extend.
 
-**Answer:**
+**Answer:** A, simplicity first (maintainer, 2026-12-15).
 
 ### D2. Which sign-in should the flow put first?
 
-status: open
+status: answered
 
 **Evidence:** Your locked-down machines use a pasted fine-grained token (your sheet, 2026-12-15). Most personal
 machines sign in fastest through the browser (`gh auth login --web`).
@@ -131,11 +131,11 @@ machines sign in fastest through the browser (`gh auth login --web`).
 
 **Recommendation:** C with A as the first-time default, because each machine soon opens on the way it uses.
 
-**Answer:**
+**Answer:** Paste a token is the default, and the browser login is still offered (maintainer, 2026-12-15). S1's first screen therefore opens on "Paste a token".
 
 ### D3. Should the welcome flow show on first launch?
 
-status: open
+status: answered
 
 **Evidence:** Today the first launch opens an empty window, and every setup step is reached through Settings
 (`src/ui/app_state.rs::open_initial`).
@@ -147,4 +147,4 @@ status: open
 
 **Recommendation:** A, because it is the moment people decide whether the app is simple.
 
-**Answer:**
+**Answer:** A, three screens that can be skipped (maintainer, 2026-12-15).
