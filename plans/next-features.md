@@ -1,0 +1,122 @@
+# Next features: making git easy and safe
+
+status: planned (2026-12-15), nothing built. These come after the plans in flight (`plans/rustygit.md`,
+`plans/forges.md`, `plans/cli-and-plugin.md`, `plans/ai-assist.md`). Open decisions are below.
+branch: `plan/forges-and-next` holds this plan. Building it means one branch per phase, `phase/17<letter>-<name>`.
+
+## Why (the maintainer's direction)
+
+> "Once all our plans are implemented, what other great features can you think of that we could add to make it
+> really easy to work with git." / "Everything you've suggested needs capturing into plans" (maintainer, 2026-12-15)
+
+Every feature here keeps the non-negotiables:
+- git's pointers and staging area change only through the user's `git`;
+- background reads use `Mode::Background`;
+- every command is logged;
+- every destructive action has a confirmation, and a preview where one is possible.
+
+## Track N1: safety (nothing the user does is lost)
+
+- **N1a. One undo timeline.** A panel listing every action the app took (from `CommandLog` together with the
+  reflog), each with "Put it back". It covers dropped stashes (found again through `git fsck --unreachable`, or the
+  stash reflog while it exists), deleted branches (reflog) and resets. Builds on `src/git/reflog.rs` undo/redo.
+- **N1b. Preview before risky actions.** Before a rebase, reset, merge or force-push, show which commits move or are
+  lost and which files will conflict, using `git merge-tree --write-tree` (no worktree changes), plus the reachability
+  of the commits being dropped.
+- **N1c. Safety refs.** Before every destructive action, write `refs/rustygit/backup/<time>-<action>` with the
+  user's git (`git update-ref`, a user action). They are kept for 30 days (D2), listed in the undo timeline, hidden
+  from the branch list, and can be cleared in Settings. This touches refs, so it needs the maintainer's decision (D1).
+- **N1d. Force-push with lease by default** (`--force-with-lease --force-if-includes`), with a plain warning when
+  the remote moved since the last fetch.
+
+## Track N2: everyday ease
+
+- **N2a. Stacked branches.** Mark a chain of branches as a stack, rebase the whole stack in one action
+  (`git rebase --update-refs`), push all of it, and open one change request per layer through `Forge` (each one
+  based on the layer below).
+- **N2b. Drag-and-drop in the graph.** Drop a branch label onto another branch or commit: a menu offers merge,
+  rebase or cherry-pick, each with the N1b preview, then a confirmation.
+- **N2c. Staging single lines**, including from a side-by-side diff. A partial patch is built and applied with
+  `git apply --cached` (the existing hunk path, made finer).
+- **N2d. "What happened here?" panel.** For a file or a selected line: blame, the line's history
+  (`git log -L`), and the change request that introduced it (through `Forge`), in one place.
+- **N2e. Next-step suggestions in the command palette.** Based on the repo's state: behind the remote → "Pull";
+  conflicts → "Open the resolver"; a rebase in progress → "Continue / Abort"; detached HEAD → "Create a branch
+  here". Pure function from repo state to suggestions, with tests.
+- **N2f. Saved views.** Named sets of graph filters per repo ("my branches", `release/*`, "last week"), switchable
+  from the toolbar.
+- **N2g. Commit message help.** A conventional-commit type picker, an issue key prefilled from the branch name
+  (`feature/ABC-123-x` → `ABC-123: `), message templates (`commit.template`), and AI when it is on
+  (`plans/ai-assist.md`).
+- **N2h. Bisect with a guide.** Start from two commits in the graph, mark each step good or bad (or skip), see
+  progress and the remaining range in the graph, and optionally give a test command for `git bisect run`.
+
+## Track N3: teams and large repos
+
+- **N3a. Review in the app.** A change request's diff with inline comments, suggested changes, approve or request
+  changes, and checks shown on graph rows, all through `Forge`.
+- **N3b. Notifications.** Review requested, a check failed, your change request merged. Polled through `Forge` in
+  the background at a calm rate (D3). Shown in a bell panel and optionally as OS notifications.
+- **N3c. Large monorepos.** Sparse checkout (cone mode) and partial clone (`--filter=blob:none`) in the UI, plus
+  `core.fsmonitor` and `feature.manyFiles` suggestions with an explanation. These change config only with a
+  confirmation, through the user's git.
+- **N3d. Commit signing.** Set up SSH or GPG signing (detect keys, offer the `git config` commands, run them with
+  confirmation). Verified marks in the graph and commit panel (`%G?` in the log format).
+- **N3e. Workspaces.** A named set of repos opened together, with fetch-all and a status overview across them
+  (branch, ahead/behind, dirty).
+
+## Order
+
+N1 first: safety makes every later feature less risky. Then N2a, N2b, N2c and N2e, the daily wins. Then N3, which
+needs `Forge` (`plans/forges.md` F0). Each item is its own phase. It is sized so it can be reviewed alone, and
+comes with its tests, docs and screenshots.
+
+## Maintainer decisions
+
+### D1. May the app write its own backup refs before destructive actions?
+
+status: open
+
+**Evidence:** The rule says git's pointers change only through the user's `git` (`AGENTS.md`). josh may already
+keep private refs under `refs/josh/` (maintainer's decision, 2026-12-14). A backup ref would be written by the
+user's git (`git update-ref`), but on the app's initiative.
+
+- **A. Yes, under `refs/rustygit/backup/`, hidden and clearable (recommended).** Example: you reset `main` by mistake;
+  the undo timeline shows "Before reset, 10:41" and puts it back even after the reflog expires. Drawback: extra refs
+  in the repo (they never push, because they sit outside `refs/heads` and `refs/tags`).
+- **B. No: rely on the reflog only.** Example: the same undo works until `gc` expires the reflog entry (90 days by
+  default; 30 for unreachable commits). Drawback: dropped stashes and some unreachable commits can be lost sooner.
+
+**Recommendation:** A, because "nothing the user does is lost" should not depend on gc timing.
+
+**Answer:**
+
+### D2. How long are backup refs kept?
+
+status: open
+
+**Evidence:** git keeps unreachable reflog entries 30 days by default (`gc.reflogExpireUnreachable`).
+
+- **A. 30 days, then removed on the next app start (recommended).** Example: last month's backups disappear by
+  themselves. Drawback: an old mistake found later can't be undone from them.
+- **B. Until the user clears them.** Example: nothing goes away unless asked. Drawback: they build up over time.
+
+**Recommendation:** A, because it matches git's own default for unreachable work.
+
+**Answer:**
+
+### D3. How often may notifications check the provider in the background?
+
+status: open
+
+**Evidence:** Each check is a provider CLI call (`gh api`), counted against the account's rate limit (5,000 an
+hour for GitHub with a token).
+
+- **A. Every 5 minutes while the app is open, and on window focus (recommended).** Example: a review request shows
+  within a few minutes. Drawback: a few hundred calls a day per account.
+- **B. Only on window focus and on manual refresh.** Example: you see it when you come back to the app. Drawback:
+  slower to notice.
+
+**Recommendation:** A, because it is fast enough to be useful and well inside the limits.
+
+**Answer:**

@@ -1,0 +1,123 @@
+# Providers beyond GitHub (forges)
+
+status: planned (2026-12-15), nothing built. Open decisions are below; work that does not depend on them can start.
+branch: `plan/forges-and-next` holds this plan. Building it means one branch per phase, `phase/16<letter>-forge-<name>`.
+Recommended order: F0 lands before the CLI plan (`plans/cli-and-plugin.md`) and the AI plan (`plans/ai-assist.md`)
+add more code that calls `src/github/` directly (D1).
+supersedes: nothing. It builds on `plans/rustygit.md`: Runner/CommandLog, D15 accounts per repo, the token sign-in
+flow (phase 15b) and its minimum-permission table.
+
+## Why (the maintainer's direction)
+
+> "what architecture decisions and changes do we need to make so it's easier to add other cloud providers, not just
+> gh." (maintainer, 2026-12-15)
+
+Today the UI calls `src/github/` (which runs `gh`) directly, so a second provider would mean editing every view that
+shows pull requests, checks, issues or accounts. Putting one interface in between does three things:
+- views stop depending on GitHub;
+- each provider's quirks stay inside its own module;
+- one set of contract tests proves every provider behaves the same through that interface.
+
+## Goals
+
+1. **One interface, `Forge`, in `src/forge/`** covering the shared ideas: change requests (PR / MR), reviews and
+   comments, checks, issues, releases, accounts and the signed-in identity, permissions, and links in messages.
+   Views only ever talk to `Forge`.
+2. **Backends**: `forge/github` (today's `src/github/`, moved with no change in behaviour), then `forge/gitlab`
+   (`glab`), then others as asked: Azure DevOps (`az repos`), Gitea/Forgejo (`tea`), Bitbucket (no official CLI, so D3).
+3. **Capabilities**: each backend declares what it supports: draft change requests, required reviewers, auto-merge,
+   merge trains, suggested changes, check re-runs, release assets. The UI hides or greys out what is missing, with
+   the reason, and never asks which provider it is talking to.
+4. **Neutral types**: `ChangeRequest`, `Review`, `ReviewComment`, `CheckRun`, `Issue`, `Release`, `ForgeAccount`,
+   `Permission`. The glossary gets a row for each, with each provider's own word ("change request (GitHub: pull
+   request; GitLab: merge request)"). The UI shows the provider's word.
+5. **Picking the provider**: from each remote's URL host (github.com, gitlab.com, dev.azure.com, …). For a
+   self-hosted server, a per-host override in settings says which backend it is. A repo with two remotes can use a
+   different provider for each.
+6. **Accounts that are not tied to GitHub**: D15's `GH_CONFIG_DIR` folder per account becomes a folder per account
+   per provider (`GLAB_CONFIG_DIR`, …). The git credential helper is set per remote host. The token sign-in flow and
+   its minimum-permission table become one per backend (a pure function per backend from features to permissions).
+7. **The same rules as today**: each backend runs the provider's official CLI through `Runner`, as an argument
+   vector, logged, with machine output parsed by a pure function with fixture tests. Background reads never prompt.
+8. **Tests**: each backend has fixtures and a fake (`FakeForge`). Shared contract tests run the same scenarios
+   against every backend's fake and parser.
+9. **Links**: `#123`, `!45`, `AB#678` and the like are recognised by the backend, not by one GitHub-only rule.
+10. **App updates stay on GitHub** (the app's own releases), whichever providers a repo uses.
+
+## Phases
+
+- **F0: the interface with GitHub behind it.** `src/forge/{mod,types,capabilities}.rs`, plus `forge/github` moved
+  from `src/github/`. The views switch to `Forge`. No change a user can see; the whole existing test suite stays green.
+  The glossary and `rulebook/git-integration.md` (and a new `rulebook/forges.md`) are updated.
+- **F1: choosing the provider and per-host overrides.** Detect it from the remote URL. Add a Settings "Providers"
+  section (host → backend) and a per-remote display in the repo's settings.
+- **F2: accounts per provider.** Generalise `accounts.rs`: the top-bar switcher shows each account's provider, and
+  the token flow and minimum-permission table become per backend. Repos that already have accounts keep them,
+  migrated to the new folder layout.
+- **F3: GitLab backend (`glab`).** Merge requests, approvals, pipelines (as checks), issues, releases. Uses the
+  capabilities wherever it differs (merge trains yes, draft yes, auto-merge as "merge when pipeline succeeds").
+- **F4: contract tests and `FakeForge`** across both backends; the docs for adding a backend (a skill:
+  `rustygit-forges`).
+- **F5+: more backends on request** (Azure DevOps, Gitea/Forgejo, Bitbucket per D3), one phase each.
+
+## Risks
+
+- **The trait is shaped by GitHub alone.** GitLab (F3) is the test. Leave the trait free to change until F3 has
+  landed, and only then call it stable.
+- **CLIs differ in how complete their JSON output is.** `glab` and `az` don't offer `--json` on every command. A
+  command with no machine output is not used (the "parse machine formats only" rule). The feature is marked
+  unsupported in the capabilities instead.
+- **Self-hosted servers** with old versions: detect the server's version where the CLI reports it, and turn off
+  capabilities to match.
+
+## Maintainer decisions
+
+### D1. Should the provider interface (F0) be built before the CLI and AI plans?
+
+status: open
+
+**Evidence:** The CLI plan's live control and the AI plan's PR-description and review features both call GitHub
+code (`plans/cli-and-plugin.md`, `plans/ai-assist.md`). Every such call added before F0 has to be moved later.
+
+- **A. F0 first (recommended).** Example: the CLI's `rustygit pr list` is written against `Forge` and works for
+  GitLab the day F3 lands. Drawback: the CLI and AI work starts about one phase later.
+- **B. CLI and AI first, F0 after.** Example: those features arrive sooner but only for GitHub, and F0 has to move
+  their calls too. Drawback: more rework, and two shapes of the same code for a while.
+
+**Recommendation:** A, because F0 changes no behaviour and makes every later feature work across providers.
+
+**Answer:**
+
+### D2. Which provider comes second?
+
+status: open
+
+**Evidence:** GitLab has an official CLI with JSON output (`glab`). Azure DevOps has `az repos` (an extension of
+the large `az` CLI). Gitea/Forgejo have `tea`. Bitbucket has no official CLI.
+
+- **A. GitLab (recommended).** Example: merge requests and pipelines from gitlab.com and self-hosted GitLab.
+  Drawback: no help to Azure DevOps users until later.
+- **B. Azure DevOps.** Example: work in company Azure repos with `AB#` work-item links. Drawback: `az` is a heavy
+  install, and its PR model is further from GitHub's, so it tests the trait harder but takes longer.
+- **C. Gitea/Forgejo.** Example: self-hosted lightweight servers. Drawback: a smaller audience.
+
+**Recommendation:** A, because it is the closest second model and the most widely used after GitHub.
+
+**Answer:**
+
+### D3. Where a provider has no official CLI (Bitbucket), may the app call its web API itself?
+
+status: open
+
+**Evidence:** The non-negotiables allow the app's own network for author pictures only; everything else goes
+through `git` or `gh` (`AGENTS.md`). Since 2026-12-15 the app may hand a credential straight to the user's
+program, but never keeps one itself.
+
+- **A. No: only providers with a CLI (recommended for now).** Example: Bitbucket shows plain git features
+  (fetch, push, graph) but no pull requests. Drawback: Bitbucket users miss the PR features.
+- **B. Yes, through a small HTTPS client with the token held only in the OS keyring.** Example: Bitbucket PRs work
+  like GitHub's. Drawback: the app becomes something that stores a credential, which goes against the rule.
+
+**Recommendation:** A, because it keeps "the app stores no login" true. Revisit it when someone asks for Bitbucket.
+
+**Answer:**
