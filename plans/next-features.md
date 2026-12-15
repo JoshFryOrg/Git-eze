@@ -51,6 +51,14 @@ Every feature here keeps the non-negotiables:
 - **N2h. Bisect with a guide.** Start from two commits in the graph, mark each step good or bad (or skip), see
   progress and the remaining range in the graph, and optionally give a test command for `git bisect run`.
 
+- **N2i. Whitespace and word-level diffs** (maintainer, 2026-12-15; built straight after the simplicity work). A
+  toggle in every diff view, Show whitespace changes / Ignore whitespace, remembered per repo. It covers
+  `-w` (ignore all), `--ignore-space-change`, `--ignore-blank-lines` and `--ignore-cr-at-eol` under "More". The
+  changed words inside a modified line are highlighted, by pairing removed and added lines in a hunk and diffing
+  them word by word: a pure function with tests, or `git diff --word-diff=porcelain` where that is simpler to parse.
+  It works in unified and split views, staging, commit details, compare and file history. Staging stays correct
+  while whitespace is ignored: stage from the full patch, or turn line staging off with a plain note while ignoring.
+
 ## Track N3: teams and large repos
 
 - **N3a. Review in the app.** A change request's diff with inline comments, suggested changes, approve or request
