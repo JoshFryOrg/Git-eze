@@ -1264,6 +1264,10 @@ impl Workspace {
             }
         }
         div()
+            .id("toolbar")
+            // At high zoom even the icon-only toolbar is wider than the window: it scrolls
+            // sideways rather than pushing Settings past the edge.
+            .overflow_x_scroll()
             .flex()
             .items_center()
             .gap_3()
