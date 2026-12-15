@@ -107,6 +107,9 @@ counts what is in use today and lists the migration.
 - **One icon set, one icon size per context** (toolbar, row, inline). The same action always has the same icon and
   the same word everywhere; the map lives in `src/ui/icons.rs` and views name icons only through it. Reason: an icon
   used for two things, or two icons for one thing, makes the user re-learn the screen (maintainer, 2026-12-15).
+- **A menu's items all have an icon or none do.** Right-click menus (ref, worktree, file, commit) have none; the
+  toolbar's Open and More menus give every item one. Reason: one icon among plain items reads as a highlight, and
+  the visual pass found exactly that on the branch and worktree menus (2026-12-15).
 - **One way to show each pattern**: lists and rows, section headers, empty, loading and error states, banners,
   dialogs (header, body, footer), menus, badges and pills, and spacing and radius tokens. Each is one shared
   function; a second way to draw one is folded into the first. Reason: four banner renderers and two header

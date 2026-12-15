@@ -45,8 +45,14 @@ pub(super) struct SearchBar {
     pub current: Option<usize>,
     /// Step to the next match once the next page arrives.
     advance: bool,
+    /// The search that starts once typing pauses (replaced by each keystroke).
+    typing: Option<Task<()>>,
     _sub: Subscription,
 }
+
+/// How long typing pauses before the search runs on its own: the graph highlights as you type
+/// without a git walk per keystroke.
+const SEARCH_AS_YOU_TYPE: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// What the centre shows in place of the graph while exploring a file or a comparison.
 pub(super) enum Explore {
@@ -107,10 +113,10 @@ impl Workspace {
         }
         if self.search.is_none() {
             let input = cx.new(|cx| InputState::new(window, cx).placeholder(s::SEARCH_PLACEHOLDER));
-            let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| {
-                if let InputEvent::PressEnter { .. } = ev {
-                    this.start_search(cx);
-                }
+            let sub = cx.subscribe_in(&input, window, |this, _, ev: &InputEvent, _, cx| match ev {
+                InputEvent::PressEnter { .. } => this.start_search(cx),
+                InputEvent::Change => this.search_after_pause(cx),
+                _ => {}
             });
             self.search = Some(SearchBar {
                 input,
@@ -126,6 +132,7 @@ impl Workspace {
                 error: None,
                 current: None,
                 advance: false,
+                typing: None,
                 _sub: sub,
             });
         }
@@ -170,6 +177,31 @@ impl Workspace {
             self.search_step(1, cx);
             return;
         }
+        self.run_search(q, cx);
+    }
+
+    /// Typing in the box: once it pauses, search for the new text (never steps to the next match).
+    fn search_after_pause(&mut self, cx: &mut Context<Self>) {
+        let Some(bar) = self.search.as_mut() else {
+            return;
+        };
+        bar.typing = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SEARCH_AS_YOU_TYPE).await;
+            let _ = this.update(cx, |this, cx| {
+                let q = this.query(cx);
+                if this.search.as_ref().is_some_and(|b| b.ran != q) {
+                    this.run_search(q, cx);
+                }
+            });
+        }));
+    }
+
+    /// Starts a new search for `q` (or clears the matches when it is empty).
+    fn run_search(&mut self, q: Option<Query>, cx: &mut Context<Self>) {
+        let Some(bar) = self.search.as_mut() else {
+            return;
+        };
+        bar.typing = None;
         if let Some(p) = bar.running.take() {
             p.cancel();
         }
@@ -373,7 +405,8 @@ impl Workspace {
                 )
                 .child(
                     clip("search-count", count)
-                        .flex_shrink(1.)
+                        // "2 of 5" stays whole; only a long error gives way to the box.
+                        .flex_shrink(if bar.error.is_some() { 1. } else { 0. })
                         .max_w(px(220.))
                         .px_1()
                         .text_xs()

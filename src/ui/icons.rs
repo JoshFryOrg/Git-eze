@@ -33,7 +33,7 @@ pub fn inline(icon: IconName) -> Icon {
 
 /// A worktree: a pine tree, which reads as a tree at small sizes where the round one looks like
 /// a bell (maintainer's request, 2026-12-15). Sidebar section and rows, the graph's "checked out
-/// in another worktree" mark, worktree tabs, and the worktree menu items.
+/// in another worktree" mark and worktree tabs (right-click menus carry no icons).
 pub const WORKTREE: IconName = IconName::TreePine;
 /// Open a repository from a folder: the toolbar's Open, its overflow menu, the welcome and the
 /// empty window. Nothing else shows an open folder.
@@ -68,9 +68,9 @@ pub const UNDO: IconName = IconName::Undo2;
 /// Redo it.
 pub const REDO: IconName = IconName::Redo2;
 /// A stash, and stashing: the toolbar's Stash, the rail, the sidebar's Stashes section and rows,
-/// a stash's ref label, and the stash menu's Stash item.
+/// a stash's ref label.
 pub const STASH: IconName = IconName::Archive;
-/// Pop a stash: the toolbar's Pop and the stash menu's Pop and Apply items.
+/// Pop a stash: the toolbar's Pop.
 pub const STASH_POP: IconName = IconName::ArchiveRestore;
 /// The hooks section.
 pub const HOOKS: IconName = IconName::Workflow;

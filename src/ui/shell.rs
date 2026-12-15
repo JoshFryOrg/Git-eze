@@ -154,6 +154,23 @@ impl Shell {
         }
     }
 
+    /// Closes every tab showing the repository at `root` (its folder was removed).
+    pub fn close_repo(
+        &mut self,
+        root: &std::path::Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let key = crate::app::hub::key(root);
+        while let Some(ix) = self.tabs.iter().position(|t| {
+            t.read(cx)
+                .root()
+                .is_some_and(|r| crate::app::hub::key(&r) == key)
+        }) {
+            self.close(ix, window, cx);
+        }
+    }
+
     /// Closes a tab; the last tab of a window becomes a welcome tab.
     pub fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.len() {

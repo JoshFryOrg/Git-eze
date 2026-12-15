@@ -538,6 +538,8 @@ impl Workspace {
                         let path = w.path.clone();
                         move |this, dirty: bool, window, cx| {
                             if !dirty {
+                                let path = path.clone();
+                                cx.defer(move |cx| app_state::close_repo_tabs(&path, cx));
                                 return;
                             }
                             let path = path.clone();
@@ -558,11 +560,18 @@ impl Workspace {
                                     this.run_write(
                                         window,
                                         cx,
-                                        move |r| {
-                                            r.remove_worktree(&path, true)
-                                                .map_err(|e| error_text(&e))
+                                        {
+                                            let path = path.clone();
+                                            move |r| {
+                                                r.remove_worktree(&path, true)
+                                                    .map_err(|e| error_text(&e))
+                                            }
                                         },
-                                        |_, _, _| {},
+                                        move |_, _, cx| {
+                                            cx.defer(move |cx| {
+                                                app_state::close_repo_tabs(&path, cx)
+                                            });
+                                        },
                                     );
                                 },
                             );
@@ -1312,12 +1321,10 @@ fn worktree_menu(
         let act = |label: &'static str, f: WsAction| {
             let weak = weak.clone();
             let f = std::rc::Rc::new(f);
-            PopupMenuItem::new(label)
-                .icon(crate::ui::icons::WORKTREE)
-                .on_click(move |_, window, cx| {
-                    let f = f.clone();
-                    let _ = weak.update(cx, |this, cx| f(this, window, cx));
-                })
+            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                let f = f.clone();
+                let _ = weak.update(cx, |this, cx| f(this, window, cx));
+            })
         };
         let (p1, p2, p3, w5) = (w.path.clone(), w.path.clone(), w.path.clone(), w.clone());
         let gone = w.prunable.is_some();

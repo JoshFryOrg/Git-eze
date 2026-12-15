@@ -7,8 +7,8 @@ use crate::ui::zoom::px;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
-    AnyView, App, AppContext as _, Context, EmptyView, Focusable as _, SharedString, WeakEntity,
-    Window,
+    AnyView, App, AppContext as _, Context, EmptyView, Focusable as _, SharedString, Styled as _,
+    WeakEntity, Window,
 };
 
 thread_local! {
@@ -46,6 +46,9 @@ pub fn any_open(window: &Window, cx: &App) -> bool {
     })
 }
 
+/// The widest a tooltip grows before its text wraps.
+const TIP_MAX_W: f32 = 480.;
+
 /// A hover tooltip that stays hidden while a menu is open, so a row's tooltip never draws over
 /// the menu opened from it (audit item 11). Every tooltip we build ourselves goes through here;
 /// gpui-kit buttons' own tooltips sit under the menu that their press opens.
@@ -55,7 +58,10 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
         if any_open(window, cx) {
             cx.new(|_| EmptyView).into()
         } else {
-            Tooltip::new(text.clone()).build(window, cx)
+            // A long tip (a full path) wraps instead of running off the window's edge.
+            Tooltip::new(text.clone())
+                .max_w(px(TIP_MAX_W))
+                .build(window, cx)
         }
     }
 }

@@ -1325,13 +1325,11 @@ pub(super) fn ref_menu(
                 use super::tools::Target;
                 let open = |label: &'static str, target: Target| {
                     let (weak, path) = (weak.clone(), path.clone());
-                    PopupMenuItem::new(label)
-                        .icon(crate::ui::icons::WORKTREE)
-                        .on_click(move |_, window, cx| {
-                            let _ = weak.update(cx, |this, cx| {
-                                this.open_worktree(path.clone(), target, window, cx)
-                            });
-                        })
+                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let _ = weak.update(cx, |this, cx| {
+                            this.open_worktree(path.clone(), target, window, cx)
+                        });
+                    })
                 };
                 menu.item(open(s::WT_OPEN_ITS, Target::Here))
                     .item(open(s::WT_OPEN_ITS_TAB, Target::NewTab))
@@ -1356,12 +1354,9 @@ pub(super) fn ref_menu(
                     n.clone(),
                     |t, n, w, c| t.create_tag_at(n, true, w, c),
                 ))
-                .item(
-                    item(s::WT_CREATE, n.clone(), |t, n, w, c| {
-                        t.create_worktree(n.clone(), Some(n), w, c)
-                    })
-                    .icon(crate::ui::icons::WORKTREE),
-                )
+                .item(item(s::WT_CREATE, n.clone(), |t, n, w, c| {
+                    t.create_worktree(n.clone(), Some(n), w, c)
+                }))
                 .separator()
                 .item(item(
                     s::SET_UPSTREAM_MENU,
@@ -1453,14 +1448,8 @@ pub(super) fn ref_menu(
                 .separator()
                 .item(copy(s::COPY_TAG_NAME, n)),
             RefKind::Stash => menu
-                .item(
-                    item(s::STASH_APPLY, n.clone(), Workspace::stash_apply)
-                        .icon(crate::ui::icons::STASH_POP),
-                )
-                .item(
-                    item(s::STASH_POP, n.clone(), Workspace::stash_pop)
-                        .icon(crate::ui::icons::STASH_POP),
-                )
+                .item(item(s::STASH_APPLY, n.clone(), Workspace::stash_apply))
+                .item(item(s::STASH_POP, n.clone(), Workspace::stash_pop))
                 .item(item(s::STASH_VIEW, n.clone(), Workspace::view_stash))
                 .separator()
                 .item(item(s::STASH_DROP, n.clone(), Workspace::stash_drop))

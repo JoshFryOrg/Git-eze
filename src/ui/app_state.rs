@@ -405,6 +405,20 @@ pub fn add_tab_to(handle: AnyWindowHandle, path: Option<PathBuf>, cx: &mut App) 
     }
 }
 
+/// Closes every tab, in every window, that shows the repository at `root`: its folder is gone
+/// (a removed worktree), and a tab left on it could only show "could not start git".
+pub fn close_repo_tabs(root: &Path, cx: &mut App) {
+    let shells = cx.global::<AppState>().shells.clone();
+    for (handle, shell) in shells {
+        let Some(shell) = shell.upgrade() else {
+            continue;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            shell.update(cx, |s, cx| s.close_repo(root, window, cx));
+        });
+    }
+}
+
 /// Brings forward the window and tab showing `view`. False when it is not in any window.
 pub fn focus_view(view: &WeakEntity<Workspace>, cx: &mut App) -> bool {
     let shells = cx.global::<AppState>().shells.clone();

@@ -36,8 +36,9 @@ pub const COLUMN_MAX: f32 = 420.;
 pub fn fit_width(content: f32) -> f32 {
     (content.ceil() + COLUMN_GAP * 2.).clamp(COLUMN_MIN, COLUMN_MAX)
 }
-/// Below this right-panel width, a row of two buttons stacks them full width.
-pub const BUTTON_ROW_MIN: f32 = 320.;
+/// Below this right-panel width, a row of two buttons stacks them full width. At the default
+/// panel width (320) "Stage all and commit" did not fit beside "Commit and push" and was clipped.
+pub const BUTTON_ROW_MIN: f32 = 360.;
 /// The thin strip between panels that the mouse drags.
 pub const SPLITTER: f32 = 6.;
 

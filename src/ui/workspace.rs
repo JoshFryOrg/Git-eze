@@ -133,6 +133,8 @@ pub struct Workspace {
     graph_mode: layout::GraphMode,
     /// The graph table's sideways scroll, for its scrollbar and its edge shades.
     graph_h: ScrollHandle,
+    /// The toolbar's sideways scroll (at high zoom it is wider than the window).
+    toolbar_h: ScrollHandle,
     /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
     linked_worktree: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
@@ -270,6 +272,7 @@ impl Workspace {
             graph_width: graph_view::cell_width(1),
             graph_mode: layout::GraphMode::Full { margin: 0. },
             graph_h: ScrollHandle::new(),
+            toolbar_h: ScrollHandle::new(),
             linked_worktree: false,
             open_folders: HashMap::new(),
             all_files: false,
@@ -1263,11 +1266,16 @@ impl Workspace {
                 branch = Some(format!("{name}{ab}"));
             }
         }
-        div()
+        // A soft shade on an edge while buttons are hidden past it.
+        let off = -f32::from(self.toolbar_h.offset().x);
+        let max = f32::from(self.toolbar_h.max_offset().x);
+        let shades = crate::ui::edges::shades(off > 0.5, off < max - 0.5, theme);
+        let bar = div()
             .id("toolbar")
             // At high zoom even the icon-only toolbar is wider than the window: it scrolls
             // sideways rather than pushing Settings past the edge.
             .overflow_x_scroll()
+            .track_scroll(&self.toolbar_h)
             .flex()
             .items_center()
             .gap_3()
@@ -1339,7 +1347,8 @@ impl Workspace {
                             cx.listener(|this, _, w, cx| this.on_toggle_log(&ToggleLog, w, cx)),
                         ),
                 )
-            })
+            });
+        div().flex_none().relative().child(bar).children(shades)
     }
 
     /// The toolbar's one Open button (S4c): a click picks a folder to open; its caret (or a
@@ -2082,7 +2091,19 @@ impl Workspace {
             .when(!selected && !marked && hit, |d| {
                 d.bg(theme.warning.opacity(if current_hit { 0.35 } else { 0.14 }))
             })
-            .when(hit, |d| d.border_l_2().border_color(theme.warning))
+            // The match mark is drawn over the row's edge so it never shifts the graph sideways.
+            .relative()
+            .when(hit, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        .w(px(2.))
+                        .bg(theme.warning),
+                )
+            })
             .when(!selected && !marked && !hit, |d| {
                 d.hover(|s| s.bg(theme.list_hover))
             })
