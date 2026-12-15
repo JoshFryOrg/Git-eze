@@ -2,8 +2,8 @@
 
 status: planned (2026-12-15), nothing built. Open decisions are below; work that does not depend on them can start.
 branch: `plan/forges-and-next` holds this plan. Building it means one branch per phase, `phase/16<letter>-forge-<name>`.
-Recommended order: F0 lands before the CLI plan (`plans/cli-and-plugin.md`) and the AI plan (`plans/ai-assist.md`)
-add more code that calls `src/github/` directly (D1).
+Order (D1, answered): the CLI plan and the AI plan are built first; then F0 moves their GitHub calls behind
+`Forge`. Every provider is wanted (D2): GitLab, Azure DevOps, Gitea/Forgejo and Bitbucket, plus plain git and local git.
 supersedes: nothing. It builds on `plans/rustygit.md`: Runner/CommandLog, D15 accounts per repo, the token sign-in
 flow (phase 15b) and its minimum-permission table.
 
@@ -58,7 +58,14 @@ shows pull requests, checks, issues or accounts. Putting one interface in betwee
   capabilities wherever it differs (merge trains yes, draft yes, auto-merge as "merge when pipeline succeeds").
 - **F4: contract tests and `FakeForge`** across both backends; the docs for adding a backend (a skill:
   `rustygit-forges`).
-- **F5+: more backends on request** (Azure DevOps, Gitea/Forgejo, Bitbucket per D3), one phase each.
+- **F5: plain git and local git (no provider).** A `NoForge` backend for remotes with no provider: a bare SSH or
+  HTTPS git server, a `file://` or folder path remote, or no remote at all. It declares no change-request, check or
+  issue capabilities, so the UI shows only git features, cleanly and without errors. It covers creating and
+  cloning a local bare repo as a remote, and treats a repo with no remote as fully supported. It ships with F0, so
+  every view is proven to work with no provider.
+- **F6: Azure DevOps (`az repos`, plus `az pipelines` for checks)**, with `AB#` work-item links.
+- **F7: Gitea/Forgejo (`tea`).**
+- **F8: Bitbucket**, as D3 decides.
 
 ## Risks
 
@@ -74,7 +81,7 @@ shows pull requests, checks, issues or accounts. Putting one interface in betwee
 
 ### D1. Should the provider interface (F0) be built before the CLI and AI plans?
 
-status: open
+status: answered
 
 **Evidence:** The CLI plan's live control and the AI plan's PR-description and review features both call GitHub
 code (`plans/cli-and-plugin.md`, `plans/ai-assist.md`). Every such call added before F0 has to be moved later.
@@ -86,11 +93,11 @@ code (`plans/cli-and-plugin.md`, `plans/ai-assist.md`). Every such call added be
 
 **Recommendation:** A, because F0 changes no behaviour and makes every later feature work across providers.
 
-**Answer:**
+**Answer:** B, CLI and AI first (maintainer, 2026-12-15). F0 follows them and moves their GitHub calls behind `Forge`.
 
 ### D2. Which provider comes second?
 
-status: open
+status: answered
 
 **Evidence:** GitLab has an official CLI with JSON output (`glab`). Azure DevOps has `az repos` (an extension of
 the large `az` CLI). Gitea/Forgejo have `tea`. Bitbucket has no official CLI.
@@ -103,7 +110,7 @@ the large `az` CLI). Gitea/Forgejo have `tea`. Bitbucket has no official CLI.
 
 **Recommendation:** A, because it is the closest second model and the most widely used after GitHub.
 
-**Answer:**
+**Answer:** All of them: GitLab, Azure DevOps, Gitea/Forgejo and Bitbucket, plus plain git and local git (maintainer, 2026-12-15). See phases F3 to F7.
 
 ### D3. Where a provider has no official CLI (Bitbucket), may the app call its web API itself?
 

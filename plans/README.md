@@ -3,5 +3,5 @@
 | Plan | State | Next step | Open decisions |
 | --- | --- | --- | --- |
 | [rustygit](rustygit.md) | Phases 1-6 built (`phase/1-skeleton`, `phase/4-diffs`, `phase/5-staging`, `phase/6-branches`) | Phase 7: history operations | none |
-| [forges](forges.md) | Planned (2026-12-15), nothing built | F0: put GitHub behind one `Forge` interface | D1-D3 |
-| [next-features](next-features.md) | Planned (2026-12-15), nothing built | N1: safety (undo timeline, previews, backup refs) | D1-D3 |
+| [forges](forges.md) | Planned (2026-12-15), nothing built | F0: put GitHub behind one `Forge` interface | D3 open; D1-D2 answered |
+| [next-features](next-features.md) | Planned (2026-12-15), nothing built | N1: safety (undo timeline, previews, backup refs) | D1-D3 answered |

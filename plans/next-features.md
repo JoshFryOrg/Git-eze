@@ -75,7 +75,7 @@ comes with its tests, docs and screenshots.
 
 ### D1. May the app write its own backup refs before destructive actions?
 
-status: open
+status: answered
 
 **Evidence:** The rule says git's pointers change only through the user's `git` (`AGENTS.md`). josh may already
 keep private refs under `refs/josh/` (maintainer's decision, 2026-12-14). A backup ref would be written by the
@@ -89,11 +89,11 @@ user's git (`git update-ref`), but on the app's initiative.
 
 **Recommendation:** A, because "nothing the user does is lost" should not depend on gc timing.
 
-**Answer:**
+**Answer:** A, hidden under `refs/rustygit/backup/` (maintainer, 2026-12-15).
 
 ### D2. How long are backup refs kept?
 
-status: open
+status: answered
 
 **Evidence:** git keeps unreachable reflog entries 30 days by default (`gc.reflogExpireUnreachable`).
 
@@ -103,11 +103,11 @@ status: open
 
 **Recommendation:** A, because it matches git's own default for unreachable work.
 
-**Answer:**
+**Answer:** A, 30 days (maintainer, 2026-12-15, given with D1).
 
 ### D3. How often may notifications check the provider in the background?
 
-status: open
+status: answered
 
 **Evidence:** Each check is a provider CLI call (`gh api`), counted against the account's rate limit (5,000 an
 hour for GitHub with a token).
@@ -119,4 +119,4 @@ hour for GitHub with a token).
 
 **Recommendation:** A, because it is fast enough to be useful and well inside the limits.
 
-**Answer:**
+**Answer:** A, every 5 minutes and on focus (maintainer, 2026-12-15).
