@@ -10,6 +10,8 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | graph | The centre list of commits with lanes and ref labels (`Workspace::render_graph`, `ui::graph_view`). | Not `git log --graph` output: the app lays the lanes out itself. |
 | lane | One vertical line in the graph, waiting for one commit; laid out by the pure `graph::Layout` into `graph::Row`s. | Not a branch: a lane is a drawing column and can carry several branches over time. |
 | page | One batch of commits loaded into the graph (`Repo::log_page`), more loaded as the list nears its end. | Not a UI page or screen. |
+| object id (UI: id, short id) | The hex name git gives a commit, tree or blob: 40 digits in SHA-1, 64 in SHA-256, any even length for a future format; checked by `git::oid::is_full_id`, shortened by `oid::short` to `Repo::abbrev`. | Not a ref or a revision expression; never assumed to be 40 long. |
+| object format | The hash a repository names objects with, `git::oid::ObjectFormat` (`Sha1`, `Sha256`, `Other`), read once by `Repo::open`; shown on the repository settings page. | Not the ref storage format (files or reftable). |
 | ref | A branch, remote branch, tag, stash or HEAD, read into `git::refs::Ref` with a `RefKind`. | Not a revision expression like `HEAD~2`. |
 | staged | Changes in the index, against HEAD (`PatchSource::Staged`, UI: Staged Files). | Not committed. |
 | unstaged | Changes in the working tree, against the index, plus untracked files (`PatchSource::Unstaged`, `PatchSource::Untracked`, UI: Unstaged Files). | Not "untracked" alone: untracked is one kind of unstaged. |
