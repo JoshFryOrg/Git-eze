@@ -10,7 +10,9 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::app::word_diff::Unit;
 use crate::ui::zoom::px;
+use crate::ui::{button::IconSegment, icons};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 
 mod accounts;
@@ -2447,7 +2449,7 @@ impl Workspace {
             }
             PatchSource::Blob { rev, path } => format!("{path} ({})", &rev[..rev.len().min(8)]),
         };
-        let words = self.word_highlight_label();
+        let words = self.diff_words;
         let whole = self.whole_file;
         let find_bar = self.render_diff_find(cx);
         div()
@@ -2490,42 +2492,67 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .gap_2()
-                                    .child(crate::ui::toolbar::pointer(
-                                        crate::ui::button::secondary(
-                                            "diff-find",
-                                            crate::ui::button::Size::Regular,
+                                    .child({
+                                        let weak = cx.entity().downgrade();
+                                        crate::ui::button::icon_segmented(
+                                            "diff-mode",
+                                            vec![
+                                                IconSegment {
+                                                    icon: icons::DIFF_UNIFIED,
+                                                    tip: s::DIFF_UNIFIED_TIP.into(),
+                                                    chosen: !split,
+                                                },
+                                                IconSegment {
+                                                    icon: icons::DIFF_SPLIT,
+                                                    tip: s::DIFF_SPLIT_TIP.into(),
+                                                    chosen: split,
+                                                },
+                                            ],
+                                            move |i, _, cx| {
+                                                let _ = weak.update(cx, |this, cx| {
+                                                    this.set_diff_split(i == 1, cx)
+                                                });
+                                            },
+                                            theme.border,
                                         )
-                                        .label(s::FIND)
-                                        .tooltip(s::CMD_FIND_IN_DIFF)
-                                        .on_click(
-                                            cx.listener(|this, _, w, cx| {
-                                                this.open_diff_find(w, cx)
-                                            }),
-                                        ),
-                                        true,
-                                    ))
-                                    .child(crate::ui::toolbar::pointer(
-                                        crate::ui::button::secondary(
+                                    })
+                                    .child({
+                                        let weak = cx.entity().downgrade();
+                                        let units = [Some(Unit::Words), Some(Unit::Letters), None];
+                                        crate::ui::button::icon_segmented(
                                             "diff-words",
-                                            crate::ui::button::Size::Regular,
+                                            vec![
+                                                IconSegment {
+                                                    icon: icons::HIGHLIGHT_WORDS,
+                                                    tip: s::HIGHLIGHT_WORDS_TIP.into(),
+                                                    chosen: words == units[0],
+                                                },
+                                                IconSegment {
+                                                    icon: icons::HIGHLIGHT_LETTERS,
+                                                    tip: s::HIGHLIGHT_LETTERS_TIP.into(),
+                                                    chosen: words == units[1],
+                                                },
+                                                IconSegment {
+                                                    icon: icons::HIGHLIGHT_LINES,
+                                                    tip: s::HIGHLIGHT_LINES_TIP.into(),
+                                                    chosen: words == units[2],
+                                                },
+                                            ],
+                                            move |i, _, cx| {
+                                                let _ = weak.update(cx, |this, cx| {
+                                                    this.set_word_highlight(units[i], cx)
+                                                });
+                                            },
+                                            theme.border,
                                         )
-                                        .label(words)
-                                        .tooltip(s::CMD_WORD_HIGHLIGHT)
-                                        .on_click(
-                                            cx.listener(|this, _, _, cx| {
-                                                this.cycle_word_highlight(cx)
-                                            }),
-                                        ),
-                                        true,
-                                    ))
+                                    })
                                     .child(crate::ui::toolbar::pointer(
-                                        crate::ui::button::choice(
+                                        crate::ui::button::icon(
                                             "diff-ws",
+                                            icons::IGNORE_WHITESPACE,
+                                            s::IGNORE_WHITESPACE_NAMED_TIP,
                                             ws.all,
-                                            crate::ui::button::Size::Regular,
                                         )
-                                        .label(s::IGNORE_WHITESPACE)
-                                        .tooltip(s::IGNORE_WHITESPACE_TIP)
                                         .on_click(cx.listener(|this, _, _, cx| {
                                             this.toggle_ignore_whitespace(cx)
                                         })),
@@ -2534,13 +2561,12 @@ impl Workspace {
                                     .child({
                                         let weak = cx.entity().downgrade();
                                         crate::ui::toolbar::pointer(
-                                            crate::ui::button::choice(
+                                            crate::ui::button::icon(
                                                 "diff-ws-more",
+                                                icons::WHITESPACE_MORE,
+                                                s::WHITESPACE_MORE_TIP,
                                                 ws.space_change || ws.blank_lines || ws.cr_at_eol,
-                                                crate::ui::button::Size::Regular,
                                             )
-                                            .label(s::WHITESPACE_MORE)
-                                            .tooltip(s::WHITESPACE_MORE_TIP)
                                             .dropdown_menu(crate::ui::menus::full(
                                                 move |menu: PopupMenu, _, _| {
                                                     let item = |label: &'static str,
@@ -2564,16 +2590,16 @@ impl Workspace {
                                         )
                                     })
                                     .child(crate::ui::toolbar::pointer(
-                                        crate::ui::button::choice(
+                                        crate::ui::button::icon(
                                             "diff-whole",
+                                            icons::WHOLE_FILE,
+                                            if whole {
+                                                s::DIFF_CHANGES_ONLY_TIP
+                                            } else {
+                                                s::DIFF_WHOLE_FILE_TIP
+                                            },
                                             whole,
-                                            crate::ui::button::Size::Regular,
                                         )
-                                        .label(if whole {
-                                            s::DIFF_CHANGES_ONLY
-                                        } else {
-                                            s::DIFF_WHOLE_FILE
-                                        })
                                         .on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 this.toggle_whole_file(cx)
@@ -2581,22 +2607,20 @@ impl Workspace {
                                         ),
                                         true,
                                     ))
-                                    .child({
-                                        let weak = cx.entity().downgrade();
-                                        crate::ui::button::segmented(
-                                            "diff-mode",
-                                            vec![
-                                                crate::ui::button::Segment::new(s::UNIFIED, !split),
-                                                crate::ui::button::Segment::new(s::SPLIT, split),
-                                            ],
-                                            crate::ui::button::Size::Regular,
-                                            move |i, _, cx| {
-                                                let _ = weak.update(cx, |this, cx| {
-                                                    this.set_diff_split(i == 1, cx)
-                                                });
-                                            },
+                                    .child(crate::ui::toolbar::pointer(
+                                        crate::ui::button::icon(
+                                            "diff-find",
+                                            icons::FIND,
+                                            s::CMD_FIND_IN_DIFF,
+                                            false,
                                         )
-                                    }),
+                                        .on_click(
+                                            cx.listener(|this, _, w, cx| {
+                                                this.open_diff_find(w, cx)
+                                            }),
+                                        ),
+                                        true,
+                                    )),
                             )
                             .children({
                                 let off = -f32::from(self.diff_head_h.offset().x);
@@ -2605,11 +2629,7 @@ impl Workspace {
                             }),
                     )
                     .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::secondary(
-                            "diff-close",
-                            crate::ui::button::Size::Regular,
-                        )
-                        .label(s::CLOSE)
+                        crate::ui::button::icon("diff-close", icons::CLOSE, s::DIFF_CLOSE_TIP, false)
                         .on_click(cx.listener(|this, _, _, cx| this.close_diff(cx))),
                         true,
                     )),

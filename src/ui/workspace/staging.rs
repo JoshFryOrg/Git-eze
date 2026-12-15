@@ -429,16 +429,12 @@ impl Workspace {
             .iter()
             .map(|&a| {
                 crate::ui::toolbar::pointer(
-                    crate::ui::button::new(
+                    crate::ui::button::icon(
                         SharedString::from(format!("hunk-{a:?}-{ix}")),
-                        if a == HunkAction::Discard {
-                            crate::ui::button::Kind::Danger
-                        } else {
-                            crate::ui::button::Kind::Secondary
-                        },
-                        crate::ui::button::Size::Small,
+                        hunk_icon(a),
+                        hunk_button_label(a, false),
+                        false,
                     )
-                    .label(hunk_button_label(a, false))
                     .disabled(self.busy)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(p) = this.staging_patch().and_then(|f| f.hunk_patch(ix)) {
@@ -909,16 +905,12 @@ impl Workspace {
         for (a, patch) in selection {
             let ok = patch.is_ok();
             bar = bar.child(crate::ui::toolbar::pointer(
-                crate::ui::button::new(
+                crate::ui::button::icon(
                     SharedString::from(format!("sel-{a:?}")),
-                    if a == HunkAction::Discard {
-                        crate::ui::button::Kind::Danger
-                    } else {
-                        crate::ui::button::Kind::Secondary
-                    },
-                    crate::ui::button::Size::Small,
+                    hunk_icon(a),
+                    hunk_button_label(a, true),
+                    false,
                 )
-                .label(hunk_button_label(a, true))
                 .disabled(!ok || self.busy)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Ok(p) = this.selection_patch(a) {
@@ -1350,6 +1342,15 @@ pub(super) fn split_message(m: &str) -> (String, String) {
 }
 
 /// A hunk or line button's words.
+/// The icon of a staging action (its name is the tooltip, `hunk_button_label`).
+fn hunk_icon(a: HunkAction) -> gpui_kit::assets::IconName {
+    match a {
+        HunkAction::Stage => crate::ui::icons::STAGE,
+        HunkAction::Unstage => crate::ui::icons::UNSTAGE,
+        HunkAction::Discard => crate::ui::icons::DISCARD,
+    }
+}
+
 fn hunk_button_label(a: HunkAction, lines: bool) -> &'static str {
     match (a, lines) {
         (HunkAction::Stage, false) => s::STAGE_HUNK,

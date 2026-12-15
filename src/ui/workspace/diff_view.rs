@@ -88,12 +88,13 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(super) fn word_highlight_label(&self) -> &'static str {
-        match self.diff_words {
-            Some(Unit::Words) => s::HIGHLIGHT_WORDS,
-            Some(Unit::Letters) => s::HIGHLIGHT_LETTERS,
-            None => s::HIGHLIGHT_LINES,
+    /// Highlights changed words, letters, or (`None`) whole lines only.
+    pub(super) fn set_word_highlight(&mut self, unit: Option<Unit>, cx: &mut Context<Self>) {
+        self.diff_words = unit;
+        if let Some(fp) = &self.diff_shown {
+            self.diff_rows = Some(Rc::new(DiffRows::build(fp, self.diff_words)));
         }
+        cx.notify();
     }
 
     pub(super) fn set_diff_split(&mut self, split: bool, cx: &mut Context<Self>) {

@@ -277,7 +277,9 @@ phase 10 pushed the same way. How to apply them when building a view:
   one-line body becomes a tall empty band (the submodule summary). Scroll only when the content is long, or
   give the box a fixed height on purpose.
 - **A pane header with many buttons scrolls them** (`diff-head-tools`, tracked by `diff_head_h`, shaded by
-  `ui::edges`) and keeps Close outside the scroll; a plain flex row ran past a narrow pane and hid Close.
+  `ui::edges`) and keeps Close outside the scroll; a plain flex row ran past a narrow pane and hid Close. Since
+  N2j its controls are `button::icon` / `icon_segmented` with tooltips, so they fit an ordinary pane without
+  scrolling; the scroll stays as the last resort below about 380 px.
 - **Single-letter keys in a key context steal typing**: the rebase list binds P R E S F D, so the message box
   sits outside the `"Rebase"` context div; keep text inputs out of any context with letter bindings.
 

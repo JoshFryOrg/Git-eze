@@ -133,3 +133,7 @@ counts what is in use today and lists the migration.
   radius_overlay}` (a circle stays `rounded_full`); spacing uses the scale steps `_0` to `_4` only, no half steps
   and no literal pixel padding (a computed indent is fine). `ui::scan` fails `Switch::new`, a kit `rounded_sm/md/lg`
   and spacing off the scale in a view.
+- **Icon buttons (N2j, maintainer, 2026-12-15).** A dense pane header (the diff's) uses `ui::button::icon`:
+  a small ghost button showing one `ui::icons` picture, named by a tooltip from `strings.rs`, selected while a
+  toggle is on; a group of exclusive options there is `ui::button::icon_segmented` (one bordered box, the chosen
+  one selected). Reason: labelled buttons pushed the diff header into a sideways scroll on an ordinary pane.

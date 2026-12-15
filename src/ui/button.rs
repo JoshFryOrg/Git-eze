@@ -33,13 +33,11 @@ impl Size {
     }
 }
 
-/// A button's variant, for a call site that picks one at run time (a hunk's Discard is
-/// [`Kind::Danger`], its Stage [`Kind::Secondary`]).
+/// A button's variant, for a call site that picks one at run time ([`choice`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Primary,
     Secondary,
-    Danger,
 }
 
 /// A button of `kind` and `size`.
@@ -47,7 +45,6 @@ pub fn new(id: impl Into<ElementId>, kind: Kind, size: Size) -> Button {
     match kind {
         Kind::Primary => primary(id, size),
         Kind::Secondary => secondary(id, size),
-        Kind::Danger => danger(id, size),
     }
 }
 
@@ -173,5 +170,55 @@ pub fn segmented(
                 b = b.tooltip(t);
             }
             crate::ui::toolbar::pointer(b, true)
+        }))
+}
+
+/// A compact ghost button showing only `icon`, named by its tooltip `tip` (the diff header, a
+/// hunk's actions). `chosen` marks a toggle that is on.
+pub fn icon(
+    id: impl Into<ElementId>,
+    icon: gpui_kit::assets::IconName,
+    tip: impl Into<SharedString>,
+    chosen: bool,
+) -> Button {
+    use gpui_kit::component::Selectable as _;
+    ghost(id, Size::Small)
+        .icon(crate::ui::icons::row(icon))
+        .tooltip(tip)
+        .selected(chosen)
+}
+
+/// One option of an [`icon_segmented`] control: its picture, its name (the tooltip) and whether
+/// it is the one chosen.
+pub struct IconSegment {
+    pub icon: gpui_kit::assets::IconName,
+    pub tip: SharedString,
+    pub chosen: bool,
+}
+
+/// A group of exclusive options drawn as [`icon`] buttons in one bordered box, the chosen one
+/// shown selected (Unified / Split, Words / Letters / Lines in the diff header).
+pub fn icon_segmented(
+    id: &'static str,
+    options: Vec<IconSegment>,
+    on_pick: impl Fn(usize, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+    border: gpui_kit::Hsla,
+) -> gpui_kit::Div {
+    use crate::ui::size::Radius as _;
+    use gpui_kit::ParentElement as _;
+    let on_pick: OnPick = std::rc::Rc::new(on_pick);
+    gpui_kit::div()
+        .flex()
+        .flex_none()
+        .items_center()
+        .border_1()
+        .border_color(border)
+        .radius_box()
+        .children(options.into_iter().enumerate().map(|(i, o)| {
+            let f = on_pick.clone();
+            crate::ui::toolbar::pointer(
+                icon((id, i), o.icon, o.tip, o.chosen).on_click(move |_, w, cx| f(i, w, cx)),
+                !o.chosen,
+            )
         }))
 }

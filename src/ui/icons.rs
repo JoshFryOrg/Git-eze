@@ -137,3 +137,32 @@ pub const FILE_DELETED: IconName = IconName::FileMinus;
 pub const FILE_RENAMED: IconName = IconName::FileInput;
 pub const FILE_CONFLICTED: IconName = IconName::FileX;
 pub const FILE_UNCHANGED: IconName = IconName::File;
+
+// ---- The diff view's header (N2j) ---------------------------------------------------------
+
+/// Unified diff: old and new lines in one column.
+pub const DIFF_UNIFIED: IconName = IconName::Rows2;
+/// Split diff: old on the left, new on the right.
+pub const DIFF_SPLIT: IconName = IconName::Columns2;
+/// Highlight changed words.
+pub const HIGHLIGHT_WORDS: IconName = IconName::WholeWord;
+/// Highlight changed letters.
+pub const HIGHLIGHT_LETTERS: IconName = IconName::CaseLower;
+/// Highlight whole lines only.
+pub const HIGHLIGHT_LINES: IconName = IconName::TextAlignStart;
+/// Ignore whitespace.
+pub const IGNORE_WHITESPACE: IconName = IconName::Space;
+/// More whitespace options.
+pub const WHITESPACE_MORE: IconName = IconName::SlidersHorizontal;
+/// Show the whole file rather than only the changes.
+pub const WHOLE_FILE: IconName = IconName::FileText;
+/// Find text.
+pub const FIND: IconName = IconName::Search;
+/// Close a pane.
+pub const CLOSE: IconName = IconName::X;
+/// Stage (a hunk, the selected lines).
+pub const STAGE: IconName = IconName::Plus;
+/// Unstage.
+pub const UNSTAGE: IconName = IconName::Minus;
+/// Discard changes in the working tree.
+pub const DISCARD: IconName = IconName::RotateCcw;
