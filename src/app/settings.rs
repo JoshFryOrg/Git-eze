@@ -40,6 +40,19 @@ pub struct Settings {
     pub show_private_refs: bool,
     /// Reopen the windows and tabs of the last session at start (on by default).
     pub restore_session: bool,
+    /// Choices remembered for each repository, by its folder ([`Settings::repo`]).
+    pub repos: std::collections::BTreeMap<String, RepoPrefs>,
+}
+
+/// What the app remembers about one repository.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RepoPrefs {
+    /// Which pull requests the left panel lists (D8).
+    pub pr_filter: crate::app::github_state::PrFilter,
+    /// The full ref (`refs/heads/main`) whose first-parent line keeps the graph's leftmost lane
+    /// ("Pin to left", D9).
+    pub pinned_branch: Option<String>,
 }
 
 impl Default for Settings {
@@ -59,6 +72,7 @@ impl Default for Settings {
             default_pr_base: None,
             show_private_refs: false,
             restore_session: true,
+            repos: Default::default(),
         }
     }
 }
@@ -142,6 +156,21 @@ impl Settings {
         }
     }
 
+    /// What is remembered for `repo` (defaults when nothing is).
+    pub fn repo(&self, repo: &Path) -> RepoPrefs {
+        self.repos.get(&repo_key(repo)).cloned().unwrap_or_default()
+    }
+
+    /// Changes what is remembered for `repo`; an entry back at its defaults is dropped.
+    pub fn update_repo(&mut self, repo: &Path, f: impl FnOnce(&mut RepoPrefs)) {
+        let key = repo_key(repo);
+        let mut prefs = self.repos.remove(&key).unwrap_or_default();
+        f(&mut prefs);
+        if prefs != RepoPrefs::default() {
+            self.repos.insert(key, prefs);
+        }
+    }
+
     /// Recent repositories that are not pinned, most recent first.
     pub fn unpinned_recent(&self) -> impl Iterator<Item = &PathBuf> {
         self.recent.iter().filter(|p| !self.pinned.contains(p))
@@ -193,6 +222,10 @@ impl Settings {
         std::fs::rename(tmp, file)?;
         Ok(())
     }
+}
+
+fn repo_key(repo: &Path) -> String {
+    repo.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
@@ -292,6 +325,28 @@ fetch_interval_minutes = 5
         s.ui_scale = 900;
         assert_eq!(s.scale(), MAX_SCALE);
         assert!(!tmp.path().join("settings.toml.tmp").exists());
+    }
+
+    #[test]
+    fn repo_choices_round_trip_and_defaults_are_dropped() {
+        use crate::app::github_state::PrFilter;
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("settings.toml");
+        let mut s = Settings::default();
+        let (a, b) = (Path::new("C:\\repos\\a b"), Path::new("/r/b"));
+        s.update_repo(a, |p| p.pr_filter = PrFilter::Assigned);
+        s.update_repo(b, |p| p.pinned_branch = Some("refs/heads/main".into()));
+        s.save_to(&f).unwrap();
+        let back = Settings::load_from(&f);
+        assert_eq!(back, s);
+        assert_eq!(back.repo(a).pr_filter, PrFilter::Assigned);
+        assert_eq!(
+            back.repo(b).pinned_branch.as_deref(),
+            Some("refs/heads/main")
+        );
+        assert_eq!(back.repo(Path::new("/other")), RepoPrefs::default());
+        s.update_repo(a, |p| p.pr_filter = PrFilter::All);
+        assert_eq!(s.repos.len(), 1);
     }
 
     #[test]

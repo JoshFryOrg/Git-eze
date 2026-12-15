@@ -83,6 +83,8 @@ pub struct RepoState {
     pub worktree_changes: HashMap<std::path::PathBuf, usize>,
     pub submodules: Vec<crate::git::submodule::Submodule>,
     pub lfs: LfsState,
+    /// The full ref pinned to the graph's leftmost lane ("Pin to left", D9), from the settings.
+    pub pinned_branch: Option<String>,
 }
 
 /// What the app knows about Git LFS in this repository.
@@ -106,6 +108,15 @@ impl RepoState {
     /// The worktree other than this one holding `branch`, if any.
     pub fn held_elsewhere(&self, branch: &str) -> Option<&crate::git::worktree::Worktree> {
         crate::git::worktree::held_elsewhere(&self.worktrees, branch, &self.repo.root)
+    }
+}
+
+/// The full ref of a local or remote branch (the only refs that can be pinned).
+pub fn full_branch_ref(r: &Ref) -> Option<String> {
+    match r.kind {
+        RefKind::Branch => Some(format!("refs/heads/{}", r.name)),
+        RefKind::Remote => Some(format!("refs/remotes/{}", r.name)),
+        _ => None,
     }
 }
 
@@ -157,13 +168,14 @@ impl RepoState {
             worktree_changes: HashMap::new(),
             submodules: Vec::new(),
             lfs: LfsState::default(),
+            pinned_branch: None,
         }
     }
 
     /// Replaces the graph from a fresh first page (after a refresh). `listed` is how many commits
     /// git listed for it, before stash bookkeeping commits were hidden.
     pub fn reset_graph(&mut self, commits: Vec<Commit>, listed: usize) {
-        self.layout = Layout::new();
+        self.layout = Layout::pinned(self.pinned_tip());
         self.commits.clear();
         self.rows.clear();
         self.listed = 0;
@@ -184,6 +196,25 @@ impl RepoState {
         );
         self.rows.extend(rows);
         self.commits.extend(commits);
+    }
+
+    /// The commit the pinned branch points at, if it is pinned and still exists.
+    pub fn pinned_tip(&self) -> Option<String> {
+        let pinned = self.pinned_branch.as_deref()?;
+        self.refs
+            .iter()
+            .find(|r| full_branch_ref(r).as_deref() == Some(pinned))
+            .map(|r| r.target.clone())
+    }
+
+    /// Lays the loaded commits out again (after the pin changed), keeping the selection.
+    pub fn relayout(&mut self) {
+        self.layout = Layout::pinned(self.pinned_tip());
+        self.rows = self.layout.push(
+            self.commits
+                .iter()
+                .map(|c| (c.id.as_str(), c.parents.as_slice())),
+        );
     }
 
     /// Sets the refs and stashes; the stashes become refs too, so the graph labels them.
@@ -273,5 +304,36 @@ mod tests {
         s.move_selection(-9);
         assert_eq!(s.selection, Selection::WorkingTree);
         assert_eq!(s.rows.len(), 2);
+    }
+
+    #[test]
+    fn a_pinned_branch_keeps_lane_0() {
+        use crate::git::refs::{Ref, RefKind};
+        let mut s = state();
+        // x is the newest tip; main (a's line) is pinned.
+        let commits = || vec![commit("x", &["a"]), commit("b", &["a"]), commit("a", &[])];
+        s.refs = vec![Ref {
+            kind: RefKind::Branch,
+            name: "main".into(),
+            target: "b".repeat(40),
+            is_head: false,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            gone: false,
+        }];
+        s.reset_graph(commits(), 3);
+        assert_eq!(s.rows[1].column, 1, "unpinned: b is pushed right");
+        s.pinned_branch = Some("refs/heads/main".into());
+        assert_eq!(s.pinned_tip(), Some("b".repeat(40)));
+        s.relayout();
+        assert_eq!(
+            s.rows.iter().map(|r| r.column).collect::<Vec<_>>(),
+            [1, 0, 0]
+        );
+        s.reset_graph(commits(), 3);
+        assert_eq!(s.rows[1].column, 0, "a refresh keeps the pin");
+        s.pinned_branch = Some("refs/heads/gone".into());
+        assert_eq!(s.pinned_tip(), None);
     }
 }

@@ -10,15 +10,34 @@ pub const INTERVAL: Duration = Duration::from_secs(90);
 /// The longest wait after GitHub said its rate limit was reached.
 pub const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
 
-/// Which pull requests the left panel lists.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+/// Which pull requests the left panel lists (D8), remembered per repository
+/// (`Settings::repos`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum PrFilter {
-    /// Opened by the signed-in account.
-    Mine,
-    /// The signed-in account is asked to review.
+    /// The signed-in account is one of the assignees.
+    Assigned,
+    /// The signed-in account is asked to review by name (a request to one of its teams is not
+    /// matched: gh does not say who is in a team).
     ReviewRequested,
     #[default]
     All,
+}
+
+/// The pull requests `filter` keeps for the signed-in `login` (empty when signed out, which
+/// matches nothing but All).
+pub fn filter_prs<'a>(
+    prs: &'a [PullRequest],
+    login: &str,
+    filter: PrFilter,
+) -> Vec<&'a PullRequest> {
+    prs.iter()
+        .filter(|p| match filter {
+            PrFilter::All => true,
+            PrFilter::Assigned => p.assigned_to(login),
+            PrFilter::ReviewRequested => p.wants_review_from(login),
+        })
+        .collect()
 }
 
 #[derive(Debug, Default)]
@@ -81,15 +100,7 @@ impl GithubState {
     }
 
     pub fn filtered(&self, filter: PrFilter) -> Vec<&PullRequest> {
-        let me = self.login().unwrap_or("");
-        self.prs
-            .iter()
-            .filter(|p| match filter {
-                PrFilter::All => true,
-                PrFilter::Mine => p.author.login.eq_ignore_ascii_case(me),
-                PrFilter::ReviewRequested => p.wants_review_from(me),
-            })
-            .collect()
+        filter_prs(&self.prs, self.login().unwrap_or(""), filter)
     }
 }
 
@@ -129,13 +140,52 @@ mod tests {
         let s = state();
         let nums = |f| s.filtered(f).iter().map(|p| p.number).collect::<Vec<_>>();
         assert_eq!(nums(PrFilter::All).len(), 4);
-        assert_eq!(nums(PrFilter::Mine), [15299]);
+        // Assignees match without regard to case; authorship alone does not count (15299).
+        assert_eq!(nums(PrFilter::Assigned), [15330, 15301]);
         assert_eq!(nums(PrFilter::ReviewRequested), [15330]);
         let signed_out = GithubState {
             availability: Some(Availability::SignedOut),
             ..state()
         };
-        assert!(signed_out.filtered(PrFilter::Mine).is_empty());
+        assert!(signed_out.filtered(PrFilter::Assigned).is_empty());
+        assert!(signed_out.filtered(PrFilter::ReviewRequested).is_empty());
+        assert_eq!(signed_out.filtered(PrFilter::All).len(), 4);
+    }
+
+    #[test]
+    fn team_review_requests_are_only_in_all() {
+        let prs = parse_pr_list(include_bytes!("../github/fixtures/pr_list.json")).unwrap();
+        // 15341 asks the team cli/cli (name "cli") to review: never matched by name, even for a
+        // login equal to the team's name, and an empty login matches no team request.
+        for login in ["cli", ""] {
+            assert!(
+                filter_prs(&prs, login, PrFilter::ReviewRequested)
+                    .iter()
+                    .all(|p| p.number != 15341)
+            );
+        }
+        assert!(
+            filter_prs(&prs, "cli", PrFilter::All)
+                .iter()
+                .any(|p| p.number == 15341)
+        );
+    }
+
+    #[test]
+    fn the_filter_is_saved_in_kebab_case() {
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct W {
+            f: PrFilter,
+        }
+        let text = toml::to_string(&W {
+            f: PrFilter::ReviewRequested,
+        })
+        .unwrap();
+        assert_eq!(text.trim(), r#"f = "review-requested""#);
+        assert_eq!(
+            toml::from_str::<W>(r#"f = "assigned""#).unwrap().f,
+            PrFilter::Assigned
+        );
     }
 
     #[test]

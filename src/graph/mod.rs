@@ -4,6 +4,9 @@
 //! Each row is drawn in two halves. `top` lines run from a lane at the row's top edge to a lane at its
 //! middle; `bottom` lines run from the middle to the bottom edge. The commit's dot sits at
 //! (`column`, middle).
+//!
+//! A pinned branch ("Pin to left", D9) keeps lane 0: from its tip, every commit on its first-parent
+//! chain is drawn in lane 0, and no other line takes that lane while the chain lasts.
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -20,11 +23,28 @@ pub struct Row {
 pub struct Layout {
     /// Which commit each lane is waiting for; `None` is a free lane.
     lanes: Vec<Option<String>>,
+    /// The next commit on the pinned branch's first-parent chain (its tip until the tip is laid
+    /// out); `None` without a pin or once the chain has reached its root. Lane 0 is reserved
+    /// while it is set.
+    pin: Option<String>,
 }
 
 impl Layout {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// A layout that keeps lane 0 for the first-parent chain starting at commit `tip`.
+    pub fn pinned(tip: Option<String>) -> Self {
+        Self {
+            lanes: Vec::new(),
+            pin: tip,
+        }
+    }
+
+    /// The first lane other lines may take: 1 while lane 0 is kept for the pinned chain.
+    fn first_free(&self) -> usize {
+        usize::from(self.pin.is_some())
     }
 
     /// Lays out the next commits. `commits` yields (id, parent ids).
@@ -48,10 +68,18 @@ impl Layout {
             .map(|(i, _)| i)
             .collect();
 
+        let on_pin = self.pin.as_deref() == Some(id);
         let column = match waiting.first() {
+            _ if on_pin => 0,
             Some(&c) => c,
             None => self.free_lane(),
         };
+        if on_pin {
+            self.pin = parents.first().cloned();
+            if self.lanes.is_empty() {
+                self.lanes.push(None);
+            }
+        }
         // Lanes passing straight through, and lanes converging on this commit.
         for (i, lane) in self.lanes.iter().enumerate() {
             match lane {
@@ -131,8 +159,12 @@ impl Layout {
     }
 
     fn free_lane(&mut self) -> usize {
-        match self.lanes.iter().position(Option::is_none) {
-            Some(i) => i,
+        let start = self.first_free();
+        if self.lanes.len() < start {
+            self.lanes.resize(start, None);
+        }
+        match self.lanes.iter().skip(start).position(Option::is_none) {
+            Some(i) => i + start,
             None => {
                 self.lanes.push(None);
                 self.lanes.len() - 1
@@ -228,5 +260,86 @@ mod tests {
         let mut paged = l.push(all[..2].iter().map(|(i, p)| (i.as_str(), p.as_slice())));
         paged.extend(l.push(all[2..].iter().map(|(i, p)| (i.as_str(), p.as_slice()))));
         assert_eq!(one, paged);
+    }
+
+    fn lay_pinned(commits: &[(&str, &[&str])], tip: &str, page: usize) -> Vec<Row> {
+        let owned: Vec<(String, Vec<String>)> = commits
+            .iter()
+            .map(|(id, ps)| (id.to_string(), ps.iter().map(|p| p.to_string()).collect()))
+            .collect();
+        let mut l = Layout::pinned(Some(tip.into()));
+        owned
+            .chunks(page)
+            .flat_map(|c| l.push(c.iter().map(|(i, p)| (i.as_str(), p.as_slice()))))
+            .collect()
+    }
+
+    /// A history where `f` (feature) is newer than main's commits and merges main in: without a
+    /// pin, f takes lane 0 and main's line is pushed right.
+    const FORKED: &[(&str, &[&str])] = &[
+        ("f3", &["f2"]),
+        ("m3", &["m2"]),
+        ("f2", &["f1", "m2"]),
+        ("m2", &["m1"]),
+        ("f1", &["m1"]),
+        ("m1", &["r"]),
+        ("r", &[]),
+    ];
+
+    #[test]
+    fn without_a_pin_the_newest_tip_takes_lane_0() {
+        let rows = lay(FORKED);
+        assert_eq!(rows[0].column, 0);
+        assert_eq!(rows[1].column, 1, "m3 is pushed right");
+        assert_eq!(
+            Layout::pinned(None).push([("a", &[][..])]),
+            lay(&[("a", &[])])
+        );
+    }
+
+    #[test]
+    fn the_pinned_first_parent_chain_keeps_lane_0_across_pages() {
+        let chain = ["m3", "m2", "m1", "r"];
+        for page in 1..=FORKED.len() {
+            let rows = lay_pinned(FORKED, "m3", page);
+            assert_eq!(rows, lay_pinned(FORKED, "m3", FORKED.len()), "page {page}");
+            for (i, (id, _)) in FORKED.iter().enumerate() {
+                if chain.contains(id) {
+                    assert_eq!(rows[i].column, 0, "{id} on page size {page}");
+                } else {
+                    assert!(rows[i].column > 0, "{id} stays off lane 0");
+                }
+            }
+        }
+        // f3 is laid out before main's tip, in lane 1, and lane 0 is still empty there.
+        let rows = lay_pinned(FORKED, "m3", 3);
+        assert_eq!(rows[0].column, 1);
+        assert_eq!(rows[0].top, vec![]);
+    }
+
+    #[test]
+    fn a_merge_on_the_pinned_chain_sends_its_second_parent_right() {
+        // m merges s into main; pinning main keeps b (main's first parent) in lane 0.
+        let all: &[(&str, &[&str])] =
+            &[("m", &["b", "s"]), ("s", &["a"]), ("b", &["a"]), ("a", &[])];
+        let rows = lay_pinned(all, "m", 2);
+        assert_eq!(
+            rows.iter().map(|r| r.column).collect::<Vec<_>>(),
+            [0, 1, 0, 0]
+        );
+        assert_eq!(rows, lay(all), "here the pin changes nothing");
+    }
+
+    #[test]
+    fn lane_0_is_free_again_after_the_pinned_chain_ends() {
+        let all: &[(&str, &[&str])] = &[("p", &[]), ("x", &["y"]), ("y", &[])];
+        let rows = lay_pinned(all, "p", 1);
+        assert_eq!(rows.iter().map(|r| r.column).collect::<Vec<_>>(), [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_pin_missing_from_the_graph_only_shifts_lines_right() {
+        let rows = lay_pinned(&[("b", &["a"]), ("a", &[])], "gone", 1);
+        assert!(rows.iter().all(|r| r.column == 1));
     }
 }

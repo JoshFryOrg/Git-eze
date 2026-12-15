@@ -113,6 +113,17 @@ fn gh_error(e: GitError) -> String {
 }
 
 impl Workspace {
+    /// Shows `f`'s pull requests and remembers the choice for this repository (D8).
+    pub(super) fn set_pr_filter(&mut self, f: PrFilter, cx: &mut Context<Self>) {
+        self.pr_filter = f;
+        if let Some(root) = self.repo.as_ref().map(|s| s.repo.root.clone()) {
+            crate::ui::app_state::update_settings(cx, |st| {
+                st.update_repo(&root, |p| p.pr_filter = f)
+            });
+        }
+        cx.notify();
+    }
+
     /// The user's `gh` for the open repo, when origin is on GitHub.
     pub(super) fn gh(&self) -> Option<Gh> {
         let st = self.repo.as_ref()?;
@@ -1059,10 +1070,7 @@ impl Workspace {
                 .label(label)
                 .tooltip(tip)
                 .selected(self.pr_filter == f)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    this.pr_filter = f;
-                    cx.notify();
-                }))
+                .on_click(cx.listener(move |this, _, _, cx| this.set_pr_filter(f, cx)))
         };
         out.push(
             div()
@@ -1071,10 +1079,10 @@ impl Workspace {
                 .gap_1()
                 .px_1()
                 .child(filter_button(
-                    "prf-mine",
-                    s::PR_MINE,
-                    s::PR_MINE_TIP,
-                    PrFilter::Mine,
+                    "prf-assigned",
+                    s::PR_ASSIGNED,
+                    s::PR_ASSIGNED_TIP,
+                    PrFilter::Assigned,
                     cx,
                 ))
                 .child(filter_button(

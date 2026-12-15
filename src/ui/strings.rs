@@ -363,13 +363,16 @@ pub const SUBMODULE_NOTE: &str = "The submodule's own folder is not changed; run
 // ---- GitHub (phase 10) ----------------------------------------------------------------------
 pub const PULL_REQUESTS: &str = "PULL REQUESTS";
 pub const ISSUES: &str = "ISSUES";
-pub const PR_MINE: &str = "Mine";
-pub const PR_REVIEW: &str = "To review";
+pub const PR_ASSIGNED: &str = "Assigned to you";
+pub const PR_REVIEW: &str = "Review requested from you";
 pub const PR_ALL: &str = "All";
-pub const PR_MINE_TIP: &str = "Pull requests you opened";
-pub const PR_REVIEW_TIP: &str =
-    "Pull requests where your review is asked for (team requests are not shown here)";
+pub const PR_ASSIGNED_TIP: &str = "Pull requests assigned to you";
+pub const PR_REVIEW_TIP: &str = "Pull requests where your review is asked for by name (requests to one of your teams are shown under All)";
 pub const PR_ALL_TIP: &str = "Every open pull request";
+pub const CMD_PR_ASSIGNED: &str = "Pull requests: assigned to you";
+pub const CMD_PR_REVIEW: &str = "Pull requests: review requested from you";
+pub const CMD_PR_ALL: &str = "Pull requests: all";
+pub const PIN_TO_LEFT: &str = "Pin to left";
 pub const NO_PRS: &str = "No open pull requests here.";
 pub const NO_ISSUES: &str = "No open issues.";
 pub const GH_LOADING: &str = "Asking GitHub through gh…";

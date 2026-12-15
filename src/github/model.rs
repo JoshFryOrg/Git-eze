@@ -109,6 +109,8 @@ pub struct PullRequest {
     pub number: u64,
     pub title: String,
     pub author: Login,
+    /// The accounts the pull request is assigned to.
+    pub assignees: Vec<Login>,
     pub state: String,
     pub is_draft: bool,
     /// `APPROVED`, `CHANGES_REQUESTED`, `REVIEW_REQUIRED` or empty.
@@ -132,9 +134,20 @@ impl PullRequest {
 
     /// `login` is asked to review it (a team request is not matched: gh does not say who is in it).
     pub fn wants_review_from(&self, login: &str) -> bool {
-        self.review_requests
-            .iter()
-            .any(|r| r.login.eq_ignore_ascii_case(login))
+        !login.is_empty()
+            && self
+                .review_requests
+                .iter()
+                .any(|r| r.login.eq_ignore_ascii_case(login))
+    }
+
+    /// `login` is one of its assignees.
+    pub fn assigned_to(&self, login: &str) -> bool {
+        !login.is_empty()
+            && self
+                .assignees
+                .iter()
+                .any(|a| a.login.eq_ignore_ascii_case(login))
     }
 
     /// The local branch this pull request is for: its head branch, unless it comes from a fork.

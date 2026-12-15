@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-pub const PR_LIST_FIELDS: &str = "number,title,author,state,isDraft,reviewDecision,reviewRequests,statusCheckRollup,headRefName,headRefOid,headRepositoryOwner,baseRefName,isCrossRepository,url,updatedAt";
+pub const PR_LIST_FIELDS: &str = "number,title,author,assignees,state,isDraft,reviewDecision,reviewRequests,statusCheckRollup,headRefName,headRefOid,headRepositoryOwner,baseRefName,isCrossRepository,url,updatedAt";
 pub const PR_VIEW_FIELDS: &str = "number,title,body,author,state,isDraft,reviewDecision,reviewRequests,latestReviews,labels,commits,files,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,mergeable,url";
 pub const PR_CHECKS_FIELDS: &str = "name,workflow,bucket,state,link,description";
 pub const RUN_LIST_FIELDS: &str =

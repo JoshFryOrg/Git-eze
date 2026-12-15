@@ -72,6 +72,9 @@ actions!(
         PopStash,
         ToggleFirstParent,
         ToggleMergesOnly,
+        PrFilterAssigned,
+        PrFilterReviewRequested,
+        PrFilterAll,
     ]
 );
 
@@ -211,6 +214,9 @@ pub fn commands() -> Vec<Command> {
         cmd!(s::POP, PopStash, [], None),
         cmd!(s::WALK_FIRST_PARENT, ToggleFirstParent, [], None),
         cmd!(s::WALK_MERGES_ONLY, ToggleMergesOnly, [], None),
+        cmd!(s::CMD_PR_ASSIGNED, PrFilterAssigned, [], None),
+        cmd!(s::CMD_PR_REVIEW, PrFilterReviewRequested, [], None),
+        cmd!(s::CMD_PR_ALL, PrFilterAll, [], None),
     ]
 }
 

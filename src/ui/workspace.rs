@@ -306,7 +306,11 @@ impl Workspace {
                 self.repo_page = None;
                 self.settings_page = None;
                 self.nav.clear();
-                self.repo = Some(RepoState::new(repo));
+                let prefs = app_state::settings(cx).repo(&root);
+                self.pr_filter = prefs.pr_filter;
+                let mut state = RepoState::new(repo);
+                state.pinned_branch = prefs.pinned_branch;
+                self.repo = Some(state);
                 self.refresh(cx);
                 self.schedule_background_fetch(cx);
                 cx.emit(WorkspaceEvent::Changed);
@@ -404,6 +408,9 @@ impl Workspace {
                             state.remote_owners = owners;
                             history.apply(state);
                             extras.apply(state);
+                            // Another tab may have pinned or unpinned a branch.
+                            state.pinned_branch =
+                                app_state::settings(cx).repo(&state.repo.root).pinned_branch;
                             state.reset_graph(commits, listed);
                             if let Some(id) = keep
                                 && let Some(i) = state.commits.iter().position(|c| c.id == id)
@@ -891,6 +898,15 @@ impl Render for Workspace {
                 cx.listener(|this, _: &ToggleFirstParent, _, cx| this.toggle_first_parent(cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleMergesOnly, _, cx| this.toggle_merges_only(cx)))
+            .on_action(cx.listener(|this, _: &PrFilterAssigned, _, cx| {
+                this.set_pr_filter(crate::app::github_state::PrFilter::Assigned, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PrFilterReviewRequested, _, cx| {
+                this.set_pr_filter(crate::app::github_state::PrFilter::ReviewRequested, cx)
+            }))
+            .on_action(cx.listener(|this, _: &PrFilterAll, _, cx| {
+                this.set_pr_filter(crate::app::github_state::PrFilter::All, cx)
+            }))
             // While autoscrolling, the pointer is followed anywhere in the window, and any button
             // press stops it (the middle button's own toggle is handled on the graph).
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {

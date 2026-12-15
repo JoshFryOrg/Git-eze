@@ -76,6 +76,8 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | window | One OS window with its own tabs, selection and layout; listed in `AppState` and the session. | Not a repository: one repository can be in several windows. |
 | session | Every window's position, size and tabs, in `session.toml` (`app::session::Session`), reopened at start. | Not the recent list. |
 | pinned (UI: Pinned) | A repository kept at the top of the welcome screen and the switcher (`Settings::pinned`). | Not "Pin to left" in the graph (D9). |
+| pinned branch (UI: Pin to left / Unpin) | A branch whose first-parent line always keeps the graph's leftmost lane (`RepoState::pinned_branch`, `graph::Layout::pinned`), saved per repository (`Settings::repos`, `RepoPrefs::pinned_branch`). | Not a pinned repository. |
+| pull request filter (UI: Assigned to you / Review requested from you / All) | Which open pull requests the left panel lists (`github_state::PrFilter`, `filter_prs`), saved per repository (`RepoPrefs::pr_filter`). A request to one of your teams counts only under All. | Not a walk filter on the graph. |
 | repository switcher (UI: Switch repository…) | The palette listing open, pinned and recent repositories (Ctrl+Shift+O, or a click on the repository name). | Not Open…, which picks a folder. |
 | command palette | Every command by name with its keys, fuzzy-matched (`ui::keymap::commands`, `app::palette`), Ctrl+Shift+P or Ctrl+P. | Not search, which finds commits. |
 | shortcut sheet (UI: Keyboard shortcuts) | Every bound key, from the same table, F1 or Ctrl+/. | Not the palette. |

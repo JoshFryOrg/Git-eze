@@ -27,6 +27,23 @@ pub(super) fn error_text(e: &GitError) -> String {
 type Menu = PopupMenu;
 
 impl Workspace {
+    /// Pins `full_ref` to the graph's leftmost lane, or unpins it when it already is (D9); saved
+    /// for this repository, and every tab showing it lays its graph out again.
+    pub(super) fn toggle_pin_branch(&mut self, full_ref: String, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_mut() else {
+            return;
+        };
+        let pin = (state.pinned_branch.as_deref() != Some(full_ref.as_str())).then_some(full_ref);
+        state.pinned_branch = pin.clone();
+        state.relayout();
+        let root = state.repo.root.clone();
+        crate::ui::app_state::update_settings(cx, |st| {
+            st.update_repo(&root, |p| p.pinned_branch = pin)
+        });
+        self.refresh_soon(cx);
+        cx.notify();
+    }
+
     /// Runs a network command (fetch, pull, push, clone-like) with the progress banner and a
     /// Cancel button, then refreshes.
     pub(super) fn run_long(
@@ -1107,6 +1124,24 @@ pub(super) fn ref_menu(
             PopupMenuItem::new(label).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
             })
+        };
+        let pin_item = crate::app::repo_view::full_branch_ref(&r).map(|full| {
+            let pinned = weak.upgrade().is_some_and(|w| {
+                w.read(cx)
+                    .repo
+                    .as_ref()
+                    .is_some_and(|s| s.pinned_branch.as_deref() == Some(full.as_str()))
+            });
+            let weak = weak.clone();
+            PopupMenuItem::new(if pinned { s::UNPIN } else { s::PIN_TO_LEFT }).on_click(
+                move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| this.toggle_pin_branch(full.clone(), cx));
+                },
+            )
+        });
+        let menu = match pin_item {
+            Some(i) => menu.item(i).separator(),
+            None => menu,
         };
         let n = r.name.clone();
         let built = match r.kind {
