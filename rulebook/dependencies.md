@@ -12,6 +12,12 @@ Written by agents and can be wrong: the maintainer is the authority.
   footprint, latest version. Prefer the standard library or an existing dependency. Reason: every crate is code
   we ship.
 - **A `gpui-kit` bump from Dependabot is run and looked at before it is merged**, not merged on green CI alone.
+- **Check yank status before adopting a crate**, the whole tree and not just the top crate: query the crates.io API
+  (`https://crates.io/api/v1/crates/<name>/versions`, the `yanked` field) for anything new in `cargo tree`.
+  Where a program with release binaries does the same job, prefer running it through `Runner` to linking its crate.
+  Reason (2026-12-15): `josh-core` could not be built because every version of its dependency `bisync` had been
+  yanked (gitoxide issue #2939), which cost a phase; the `josh` program replaced it (maintainer's decision,
+  2026-12-15).
 - **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Hand pins Dependabot cannot move** (maintainer's answer D16, 2026-12-15): `VKD3D_COMMIT` in
