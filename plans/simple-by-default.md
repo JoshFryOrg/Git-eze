@@ -182,6 +182,49 @@ pushed in the same direction. This plan sets the rule and then pays down what is
     shared), and `switch` / `segmented` and the spacing / radius tokens are left for S4e. Gates green. Owed:
     screenshots of the toolbar, sidebar, banners, conflict view and Settings at desktop and narrow widths; the
     capture on 2026-12-15 came back black (session locked).
+- **S4b: push and publish, conflicts, commit panel, staging, commit menu (fixes 2, 7, 8, 9; audit 13)**
+  (`phase/18f-simple-fixes`, from `phase/18e-simple-consistent`).
+  - **Push with no remote (fix 2).** Push in a repository with no remote opens "Publish this repository": screen
+    one picks "Create it on GitHub" (chosen) or "Use an existing remote address"; screen two asks the name (from the
+    folder, Private ticked) or the address. gh creates it (`gh repo create <name> --private`, never `--source` or
+    `--push`), the user's git adds `origin`, and the push sets the upstream (`-u <remote> HEAD`, no question; it
+    already did for a branch with no upstream). No gh account: "Create it on GitHub" goes through the sign-in dialog
+    and comes back to the name screen. git failures the app recognises (behind, stale lease, sign-in, SSH key, not
+    found, offline, remote exists, nothing to push, local changes, lock) read as one sentence through
+    `git::problem::classify` (pure, tested) and `branches::plain_error`; git's text stays in the command log.
+  - **Conflict resolver (fix 7).** One card per conflict: both versions (first eight lines) and "Keep current
+    (main)", "Take incoming (feature)", "Keep both", with the real branch names. Ours / Theirs read Current /
+    Incoming everywhere. The side panes, the editable result with git's markers, previous / next and "Keep both,
+    incoming first" sit behind Details. Every button Small.
+  - **Commit panel (fix 8).** Amend and skip-checks behind "Options", closed by default (open while either is
+    ticked): "Change the last commit instead", "Skip checks before commit", the flag only in the tooltip.
+  - **Staging diff (fix 9).** One row per hunk, "Lines 10–24 · fn name", with its own Stage / Unstage / Discard;
+    the line buttons show only once lines are selected. The diff component cannot hide its own `@@` header.
+  - **Commit menu (audit 13).** Ten everyday items; tags, worktree, rebase and move, compare variants, browse,
+    patches and the other copies under "More".
+
+    | Measure | Before | After |
+    | --- | --- | --- |
+    | Push with no remote | 1 click, then a dead end ("this repository has no remote") | 3 (Push, Next, Publish), or Push then Enter twice; then it pushes |
+    | Words, publish screens | 4 (git's error) | ~25 (screen 1), ~15 (screen 2) |
+    | Resolve one conflicted file | 3 (Resolve, Take ours, Save) | 3 (Resolve, Keep current (main), Save) |
+    | Words, conflict view | ~60 plus the file with raw markers | ~20 per card plus the two previews; no markers unless Details |
+    | Commit | 2 (type, Commit) | 2 |
+    | Amend | 2 (tick, Amend commit) | 3 (Options, tick, Amend commit) |
+    | Words, commit panel | ~30 | ~20 |
+    | Stage a hunk | 2 | 2 |
+    | Words, hunk bar (one hunk, nothing selected) | ~25 (header twice, three buttons, hint) | ~10 (Lines 1–4, Stage, Discard, hint) |
+    | Commit menu items | 24 (26 with marked commits) | 10 (+2 with marked) and More (15) |
+    | Machinery shown | git's error, `<<<<<<<` markers, "--no-verify", `@@ -0,0 +1,1 @@` | none unless Details or a tooltip |
+
+    One more click to amend or reach a rare commit-menu item, for the closed-by-default rule. Fixed on the way: the
+    zoom scan failed on `ui::scan` itself on 18e (its `px(` are patterns); it is skipped with the reason. Not done
+    here (left for S4c to S4e): the toolbar, clone dialog, sidebar, strings with commands, josh, worktrees, the
+    shortcut sheet, and S4a's leftovers (switch / segmented, spacing and radius tokens, the sidebar's small notes).
+    Owed: screenshots of both publish screens, the conflict cards and Details, the commit panel with Options
+    open and closed, the hunk rows, and the commit menu, at desktop and narrow widths; the capture on 2026-12-15
+    came back black (session locked). Gates green (`cargo fmt --check`, clippy `-D warnings`, `cargo test`: 296
+    passed).
 - **S5: a usability pass.** Ask someone new to the app to do five tasks: clone, commit, push, open a PR, resolve a
   conflict. Note every hesitation. Fix those and repeat.
 
@@ -256,18 +299,18 @@ C2 icons, C3 patterns) in `rulebook/ui.md`.
 | # | Screen | Clicks | Words | Machinery shown | Breaks | Proposed fix | Shot |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 1 | Settings, Accounts block | sign in to a 2nd account: 1 + terminal + 2 | ~110 in the block, ~330 on the page | "Credential helper: manager", "GITHUB (gh)", "your gh", three "Do it yourself" links, "Use GitHub sign-in for git" | R1, R3, R4, R6, R7, C1 | Take Accounts out of Settings into the S1 flow; Settings keeps one line "Signed in as @x  [Change]". | `02-settings.png` |
-| 2 | Push with no remote / no sign-in | Push: 1, then a dead end | 4 | lowercase git error "this repository has no remote" | R5, R7, C3 | Push with no remote opens "Publish this repo" (add a remote or create it on GitHub), then pushes; with no account opens sign-in, then pushes. | `16-push-no-remote.png` |
+| 2 | Push with no remote / no sign-in | Push: 1, then a dead end | 4 | lowercase git error "this repository has no remote" | R5, R7, C3 | Push with no remote opens "Publish this repo" (add a remote or create it on GitHub), then pushes; with no account opens sign-in, then pushes. **Done (S4b).** | `16-push-no-remote.png` |
 | 3 | Repository settings | set identity: 2 | ~120 | the repo's full path twice (clipped), "SIGN-IN FOR THIS REPOSITORY", "origin is not an https remote", "FOLDER VIEWS (JOSH)", "josh program Not found", "Clear josh data" always visible | R3, R4, R7, C3 | Split into Identity (one line), Sign-in (one line + Change), and everything else behind "More options"; hide paths behind Details; show josh only once installed. | `09-repo-settings.png` |
 | 4 | Settings, the rest | change theme: 2 | ~200 | "git on PATH", "gh on PATH", "Fetch every (minutes, 0 = never)", "Show other tools' private refs", a 4-line label about switching gh's active account | R3, R4, R6, C1 | S3 groups (General, Appearance, Accounts, Repository, Advanced) and search; programs, private refs, terminal follow and graph speed-up into Advanced; toggles as switches on the right, not full-width On/Off bars. | `02-settings.png`, `03-settings-3.png` |
 | 5 | Updates page | update gh: 2 + confirm | ~60 | "turn off with no_update_check = true in settings", "Versions are looked up through your gh", "no release has been publis..." | R4, R7, C1 | Drop the config key (it is a Settings switch already); one line per program with a small button on the right; hide rows that are up to date behind "Show all". | `06-updates.png` |
 | 6 | Button sizes and variants (C1) | | | | C1 | Make `ui::button::{primary, secondary, ghost_icon, danger}` x `{small, regular, toolbar}` and migrate every call site (list below). | `08-conflicts.png`, `17-staging-diff.png`, `06-updates.png` |
-| 7 | Conflict resolver | resolve one file: 3 (Resolve, Take ours, Save and mark resolved) | ~60 + file | raw `<<<<<<< HEAD` / `=======` / `>>>>>>>` markers in the result pane; "Ours"/"Theirs" | R4, R7, C1 | Show the result as clean text with the two choices as cards ("Keep main's version / Keep feature's version / Keep both"); markers only under Details; one button size per row. | `08-conflicts.png` |
-| 8 | Commit panel | commit: 2 (type, Commit) | ~30 | "Skip hooks (--no-verify)" always visible; "Amend previous commit" always visible | R3, R4, R7 | Put Amend and Skip checks behind a small "Options" disclosure; label "Skip checks before commit"; keep the flag in the tooltip. | `07-repo-conflict.png` |
-| 9 | Staging diff | stage a hunk: 2 | ~25 | the hunk header `@@ -0,0 +1,1 @@` shown twice; "Stage hunk" in a bar far from the hunk | R4, C3 | One hunk header row with its own Stage button; drop the duplicate bar; hide `@@` numbers (line numbers already show them). | `17-staging-diff.png` |
+| 7 | Conflict resolver | resolve one file: 3 (Resolve, Take ours, Save and mark resolved) | ~60 + file | raw `<<<<<<< HEAD` / `=======` / `>>>>>>>` markers in the result pane; "Ours"/"Theirs" | R4, R7, C1 | Show the result as clean text with the two choices as cards ("Keep main's version / Keep feature's version / Keep both"); markers only under Details; one button size per row. **Done (S4b).** | `08-conflicts.png` |
+| 8 | Commit panel | commit: 2 (type, Commit) | ~30 | "Skip hooks (--no-verify)" always visible; "Amend previous commit" always visible | R3, R4, R7 | Put Amend and Skip checks behind a small "Options" disclosure; label "Skip checks before commit"; keep the flag in the tooltip. **Done (S4b).** | `07-repo-conflict.png` |
+| 9 | Staging diff | stage a hunk: 2 | ~25 | the hunk header `@@ -0,0 +1,1 @@` shown twice; "Stage hunk" in a bar far from the hunk | R4, C3 | One hunk header row with its own Stage button; drop the duplicate bar; hide `@@` numbers (line numbers already show them). **Done (S4b).** | `17-staging-diff.png` |
 | 10 | Icons (C2) | | | | C2 | Move every icon into `ui::icons` (today one entry, `WORKTREE`); give menu items icons all or none (the commit menu has one icon in 30 items). | `13-commit-menu.png` |
 | 11 | Tooltips over open menus | | | a row tooltip ("Merge topic", "On main: WIP stash") draws over the context menu's items | C3 | Hide hover tooltips while a menu or dialog is open. | `12-commit-menu.png`, `13-commit-menu.png` |
 | 12 | Section headers and banners (C3) | | | | C3 | One `section_header` with one casing (sentence case); one `banner(kind)`: today the error banner, the merge banner and the sidebar's PR info box are three looks. | `09-repo-settings.png`, `16-push-no-remote.png` |
-| 13 | Commit context menu | any action: 2 | ~110 (30 items) | "Checkout this commit (detached)", "Interactive rebase from here...", "Cherry-pick commit", "Save as patch file..." | R3, R7 | Keep the ten common items; move patch, rebase, move up/down, compare variants under "More". | `13-commit-menu.png` |
+| 13 | Commit context menu | any action: 2 | ~110 (30 items) | "Checkout this commit (detached)", "Interactive rebase from here...", "Cherry-pick commit", "Save as patch file..." | R3, R7 | Keep the ten common items; move patch, rebase, move up/down, compare variants under "More". **Done (S4b).** | `13-commit-menu.png` |
 | 14 | First launch, no repo | open: 2 (button, folder picker) | ~35 | "git version 2.56.0.windows.2", "uses your own git and gh" | R4, R7, S2 | S2's welcome flow; the git version only when git is missing or too old. Clone sits only in the toolbar; give it a second big button. | `01-first-launch.png` |
 | 15 | Toolbar | | 13 labelled buttons + 3 dropdowns | "Repo" next to "Settings" (two settings) | R3, R7, C3 | Fold Repo into Settings' Repository group; Clone and Open into one "Open..." menu; keep Undo/Redo, Stash/Pop, Fetch, Pull, Push, Branch. Show the Log button's state only while the log is open (it stayed highlighted after closing). | `07-repo-conflict.png`, `14-command-log.png` |
 | 16 | Clone dialog | clone: 3 (URL, folder, Clone) | ~20 | "Folder (the repository's name is added when it is not empty)" | R7, C1, C3 | Label "Save in" with the final folder shown as you type; dialog footer per the shared dialog (primary right, regular size; today small). | `18-clone-dialog.png` |
