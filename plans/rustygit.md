@@ -695,7 +695,7 @@ Phase 13d, what landed and what diverged:
 Phase 13c, what landed and what diverged:
 - `src/updates/` (no crate added: `sha2` was already a dependency; archives are unpacked by the system `tar`,
   `%SystemRoot%\System32\tar.exe` on Windows, through `Runner`). Latest versions come from `gh release view -R
-  <repo> --json tagName,assets` for `Rix-Group/RustyGit`, `cli/cli`, `josh-project/josh` and (Windows only)
+  <repo> --json tagName,assets` for `Rix-Group/Git-eze` (then the old `Rix-Group/RustyGit`), `cli/cli`, `josh-project/josh` and (Windows only)
   `git-for-windows/git`; off Windows git's latest is shown as Unknown with the update command still offered.
   "release not found" is "No release has been published yet".
 - **Asset naming for phase 14** (D14 A): `rustygit-<version>-<target>.zip` (Windows) / `.tar.gz` (macOS, Linux)
@@ -1294,7 +1294,7 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
     position, size and tabs; closing the last window quits on Windows and Linux, stays running on macOS. Proof:
     two windows on one repo update together after a commit in either.
 13c. **Updates** (maintainer's request, 2026-12-15). One "Updates" page (and a quiet badge when one is waiting):
-    RustyGit itself from the private repo's releases (`gh release list/download -R Rix-Group/RustyGit`, SHA-256
+    Git-eze itself from the private repo's releases (`gh release list/download -R Rix-Group/Git-eze`, SHA-256
     checked, the running binary swapped and the app restarted after a confirm; "gh is needed to update" with the
     next step when gh is missing or signed out); `josh` from josh-project/josh releases into the app data folder;
     `git` and `gh` through their own channel (`git update-git-for-windows`, winget, brew, apt), the exact command
