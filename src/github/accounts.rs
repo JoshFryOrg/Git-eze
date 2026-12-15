@@ -2,8 +2,9 @@
 //! usual sign-in; each extra account lives in a gh config folder of its own under the app's data
 //! folder (`gh-accounts/<n>`), handed to gh as `GH_CONFIG_DIR`. gh keeps the token in the system
 //! credential store as always: the app only ever reads logins (`gh auth status --json hosts`,
-//! never `--show-token`), never switches the account the user's terminals use, and signs in only
-//! by starting `gh auth login` for the user to finish in gh's own browser flow.
+//! never `--show-token`), and signs in only by starting `gh auth login` for the user to finish in
+//! gh's own browser flow. The account the user's terminals use changes only when they turn on
+//! "Terminals follow the app's GitHub account" (phase 13e, [`follow_terminals`]).
 
 use std::path::{Path, PathBuf};
 
@@ -219,6 +220,114 @@ pub fn show_picker(accounts: &[Account], chosen: bool) -> bool {
     accounts.len() > 1 || chosen
 }
 
+// ---- The account switcher in the top bar (phase 13e) -----------------------------------------
+
+/// One row of the account switcher's list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SwitcherEntry {
+    /// A signed-in account; `current` marks the one this tab's repository uses.
+    Account { account: Account, current: bool },
+    /// "Add another GitHub account".
+    Add,
+}
+
+/// Whether a saved choice names this account (same login, same config folder).
+fn is_choice(a: &Account, chosen: &crate::app::settings::GhAccount) -> bool {
+    a.login.eq_ignore_ascii_case(&chosen.login) && a.config_dir == chosen.config_dir
+}
+
+/// The account a tab shows for its repository: the saved choice when it is still signed in,
+/// otherwise gh's own active account (the first one in the user's own config).
+pub fn shown_account(
+    accounts: &[Account],
+    chosen: Option<&crate::app::settings::GhAccount>,
+) -> Option<Account> {
+    chosen
+        .and_then(|c| accounts.iter().find(|a| is_choice(a, c)))
+        .or_else(|| accounts.iter().find(|a| a.config_dir.is_none()))
+        .or_else(|| accounts.first())
+        .cloned()
+}
+
+/// The switcher's list: every account (the shown one marked), then "Add another GitHub account".
+pub fn switcher_entries(
+    accounts: &[Account],
+    chosen: Option<&crate::app::settings::GhAccount>,
+) -> Vec<SwitcherEntry> {
+    let shown = shown_account(accounts, chosen);
+    accounts
+        .iter()
+        .map(|a| SwitcherEntry::Account {
+            current: shown.as_ref() == Some(a),
+            account: a.clone(),
+        })
+        .chain(std::iter::once(SwitcherEntry::Add))
+        .collect()
+}
+
+/// The top bar shows the switcher only when there is more than one account to choose from.
+pub fn show_switcher(accounts: &[Account]) -> bool {
+    accounts.len() > 1
+}
+
+/// What "Terminals follow the app's GitHub account" does for one account.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Follow {
+    /// The setting is off: nothing runs.
+    Off,
+    /// The terminals' account is already this one.
+    AlreadyActive,
+    /// `gh auth switch` to this login in the user's own gh config.
+    Switch,
+    /// The login is not signed in to the user's own gh config, so terminals cannot switch to it.
+    NotSignedIn,
+}
+
+/// Decides [`Follow`] from the setting, the login wanted and the logins of the user's own gh
+/// config (active first, as [`parse_logins`] returns them).
+pub fn follow_plan(enabled: bool, login: &str, default_logins: &[String]) -> Follow {
+    if !enabled {
+        return Follow::Off;
+    }
+    match default_logins
+        .iter()
+        .position(|l| l.eq_ignore_ascii_case(login))
+    {
+        Some(0) => Follow::AlreadyActive,
+        Some(_) => Follow::Switch,
+        None => Follow::NotSignedIn,
+    }
+}
+
+/// `gh auth switch --hostname <host> --user <login>`.
+pub fn auth_switch_args(host: &str, login: &str) -> Vec<String> {
+    ["auth", "switch", "--hostname", host, "--user", login]
+        .iter()
+        .map(|s| s.to_string())
+        .collect()
+}
+
+/// Makes the user's terminals use `login` when the setting is on: reads the user's own gh config
+/// and runs `gh auth switch` there only if that login is signed in to it and not already active.
+/// Never touches an app folder and never reads a token. Logged through [`Runner`].
+pub fn follow_terminals(
+    program: &Path,
+    log: &CommandLog,
+    enabled: bool,
+    login: &str,
+) -> Result<Follow, GitError> {
+    if !enabled {
+        return Ok(Follow::Off);
+    }
+    let r = runner_in(program, &std::env::temp_dir(), log.clone(), None);
+    let logins = parse_logins(&r.run(args::auth_status(), Mode::Background)?)?;
+    let plan = follow_plan(true, login, &logins);
+    if plan == Follow::Switch {
+        r.run(auth_switch_args("github.com", login), Mode::User)?;
+    }
+    Ok(plan)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::fake::FakeGh;
@@ -338,5 +447,100 @@ mod tests {
         assert_eq!(dirs.len(), 2);
         assert_eq!(dirs[0], "c");
         assert_eq!(dirs[1], format!("c{}", extra.display()));
+    }
+
+    fn acct(login: &str, dir: Option<&str>) -> Account {
+        Account {
+            login: login.into(),
+            config_dir: dir.map(PathBuf::from),
+        }
+    }
+
+    #[test]
+    fn a_tab_shows_its_choice_or_the_default() {
+        use crate::app::settings::GhAccount;
+        let list = vec![acct("me", None), acct("work", Some("1"))];
+        assert_eq!(shown_account(&list, None), Some(acct("me", None)));
+        let work = GhAccount {
+            login: "work".into(),
+            config_dir: Some("1".into()),
+        };
+        assert_eq!(
+            shown_account(&list, Some(&work)),
+            Some(acct("work", Some("1")))
+        );
+        let gone = GhAccount {
+            login: "old".into(),
+            config_dir: Some("9".into()),
+        };
+        assert_eq!(shown_account(&list, Some(&gone)), Some(acct("me", None)));
+        assert_eq!(shown_account(&[], None), None);
+        let e = switcher_entries(&list, Some(&work));
+        assert_eq!(
+            e,
+            vec![
+                SwitcherEntry::Account {
+                    account: acct("me", None),
+                    current: false
+                },
+                SwitcherEntry::Account {
+                    account: acct("work", Some("1")),
+                    current: true
+                },
+                SwitcherEntry::Add,
+            ]
+        );
+        assert!(show_switcher(&list));
+        assert!(!show_switcher(&list[..1]));
+    }
+
+    #[test]
+    fn terminal_follow_runs_only_when_on_and_signed_in() {
+        let logins = vec!["me".to_string(), "work".to_string()];
+        assert_eq!(follow_plan(false, "work", &logins), Follow::Off);
+        assert_eq!(follow_plan(true, "me", &logins), Follow::AlreadyActive);
+        assert_eq!(follow_plan(true, "Work", &logins), Follow::Switch);
+        assert_eq!(follow_plan(true, "other", &logins), Follow::NotSignedIn);
+        assert_eq!(
+            auth_switch_args("github.com", "work"),
+            [
+                "auth",
+                "switch",
+                "--hostname",
+                "github.com",
+                "--user",
+                "work"
+            ]
+        );
+    }
+
+    #[test]
+    fn follow_switches_through_gh_only_when_the_setting_is_on() {
+        let f = FakeGh::new();
+        f.answer("auth-status", TWO);
+        f.answer("auth-switch", "");
+        let log = CommandLog::default();
+        assert_eq!(
+            follow_terminals(&f.program, &log, false, "work").unwrap(),
+            Follow::Off
+        );
+        assert!(f.calls().is_empty(), "nothing runs with the setting off");
+        assert_eq!(
+            follow_terminals(&f.program, &log, true, "work").unwrap(),
+            Follow::Switch
+        );
+        let calls = f.calls();
+        assert!(calls[0].starts_with("auth status"));
+        assert_eq!(calls[1], "auth switch --hostname github.com --user work");
+        assert_eq!(f.config_dirs()[1], "c", "the user's own gh config");
+        assert_eq!(
+            follow_terminals(&f.program, &log, true, "stranger").unwrap(),
+            Follow::NotSignedIn
+        );
+        assert_eq!(
+            f.calls().len(),
+            3,
+            "no switch for an account not signed in there"
+        );
     }
 }

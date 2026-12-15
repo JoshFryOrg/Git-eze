@@ -317,6 +317,7 @@ impl Workspace {
                 let mut state = RepoState::new(repo);
                 state.pinned_branch = prefs.pinned_branch;
                 self.repo = Some(state);
+                self.follow_terminal_account(cx);
                 self.refresh(cx);
                 self.schedule_background_fetch(cx);
                 cx.emit(WorkspaceEvent::Changed);
@@ -694,10 +695,15 @@ impl Workspace {
             return;
         };
         let github_repo = self.repo.as_ref().and_then(|s| s.github_repo.clone());
-        let gh = self
-            .repo
-            .as_ref()
-            .map(|s| crate::git::Runner::new(self.settings.gh(), &s.repo.root, self.log.clone()));
+        let gh = self.repo.as_ref().map(|s| {
+            // As the repository's own GitHub account (D15), like every other gh call for it.
+            crate::github::accounts::runner_in(
+                self.settings.gh(),
+                &s.repo.root,
+                self.log.clone(),
+                self.gh_config_dir().as_deref(),
+            )
+        });
         for (email, commit) in wanted {
             if !self.avatars.begin(&email) {
                 continue;
@@ -866,6 +872,9 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.open_settings_page(w, cx)))
             .on_action(cx.listener(|this, _: &OpenUpdates, _, cx| this.open_updates_page(cx)))
+            .on_action(
+                cx.listener(|this, _: &SwitchAccount, w, cx| this.open_account_switcher(w, cx)),
+            )
             .on_action(|_: &ToggleTheme, _, cx| tools::cycle_theme(cx))
             .on_action(|_: &ZoomIn, _, cx| tools::zoom(cx, 10))
             .on_action(|_: &ZoomOut, _, cx| tools::zoom(cx, -10))
@@ -1044,6 +1053,7 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                 )
             })
+            .children(self.render_account_switcher(cx))
             .child(self.render_updates_button(cx))
             .child(
                 Button::new("app-settings")

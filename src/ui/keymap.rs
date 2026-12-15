@@ -61,6 +61,7 @@ actions!(
         CycleWordHighlight,
         OpenSettings,
         OpenUpdates,
+        SwitchAccount,
         ToggleTheme,
         ZoomIn,
         ZoomOut,
@@ -139,6 +140,7 @@ pub fn commands() -> Vec<Command> {
         cmd!(s::CMD_TOGGLE_LOG, ToggleLog, [concat!(MOD!(), "-`")], None),
         cmd!(s::CMD_SETTINGS, OpenSettings, [concat!(MOD!(), "-,")], None),
         cmd!(s::CMD_UPDATES, OpenUpdates, [], None),
+        cmd!(s::CMD_SWITCH_ACCOUNT, SwitchAccount, [], None),
         cmd!(s::CMD_TOGGLE_THEME, ToggleTheme, [], None),
         cmd!(
             s::CMD_ZOOM_IN,

@@ -29,6 +29,10 @@ pub struct AppState {
     pub update_checking: bool,
     /// Where the startup check's commands are logged.
     pub update_log: crate::git::CommandLog,
+    /// Every signed-in GitHub account across gh config folders (phase 13e), read at start and
+    /// again on request; `None` until the first read lands.
+    pub gh_accounts: Option<Vec<crate::github::accounts::Account>>,
+    pub gh_accounts_reading: bool,
 }
 
 impl Global for AppState {}
@@ -50,7 +54,10 @@ pub fn init(cx: &mut App) {
         updates: None,
         update_checking: false,
         update_log: Default::default(),
+        gh_accounts: None,
+        gh_accounts_reading: false,
     });
+    read_gh_accounts(cx);
     apply_appearance(cx);
     // At most once a day, and never when turned off in settings.
     if !settings_ref_no_check(cx)
@@ -97,6 +104,32 @@ pub fn check_updates(log: crate::git::CommandLog, cx: &mut App) {
             let state = cx.global_mut::<AppState>();
             state.updates = Some(report);
             state.update_checking = false;
+            cx.refresh_windows();
+        });
+    })
+    .detach();
+}
+
+/// Reads every signed-in GitHub account (the user's own gh config and the app's folders) off the
+/// UI thread, for the account switcher in each window's top bar.
+pub fn read_gh_accounts(cx: &mut App) {
+    let state = cx.global_mut::<AppState>();
+    if state.gh_accounts_reading {
+        return;
+    }
+    state.gh_accounts_reading = true;
+    let (gh, log) = (state.settings.gh(), state.update_log.clone());
+    cx.spawn(async move |cx| {
+        let list = cx
+            .background_spawn(async move {
+                let data = crate::app::settings::data_dir();
+                crate::github::accounts::list(&gh, &log, data.as_deref())
+            })
+            .await;
+        cx.update(|cx| {
+            let state = cx.global_mut::<AppState>();
+            state.gh_accounts = Some(list);
+            state.gh_accounts_reading = false;
             cx.refresh_windows();
         });
     })

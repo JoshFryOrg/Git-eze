@@ -42,6 +42,10 @@ pub struct Settings {
     pub restore_session: bool,
     /// Turn off the daily check for new versions of RustyGit, git, gh and josh (phase 13c).
     pub no_update_check: bool,
+    /// When on, switching tabs or opening a repository also switches the account the user's
+    /// terminals use (`gh auth switch` in their own gh config) to that repository's account, when
+    /// it is signed in there (phase 13e). Off by default.
+    pub terminals_follow_account: bool,
     /// Choices remembered for each repository, by its folder ([`Settings::repo`]).
     pub repos: std::collections::BTreeMap<String, RepoPrefs>,
 }
@@ -86,6 +90,7 @@ impl Default for Settings {
             show_private_refs: false,
             restore_session: true,
             no_update_check: false,
+            terminals_follow_account: false,
             repos: Default::default(),
         }
     }
@@ -322,6 +327,10 @@ fetch_interval_minutes = 5
         assert!(s.pinned.is_empty());
         assert!(!s.show_private_refs);
         assert!(!s.no_update_check, "update checks are on unless turned off");
+        assert!(
+            !s.terminals_follow_account,
+            "terminals are left alone unless turned on"
+        );
         // A phase 1 file with only the recent list.
         let s: Settings = toml::from_str("recent = []").unwrap();
         assert_eq!(s, Settings::default());

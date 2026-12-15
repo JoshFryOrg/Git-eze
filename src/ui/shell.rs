@@ -139,6 +139,10 @@ impl Shell {
         if ix < self.tabs.len() {
             self.active = ix;
             self.focus_active(window, cx);
+            // The switcher shows this tab's account; terminals follow when that setting is on.
+            if let Some(t) = self.tabs.get(ix) {
+                t.update(cx, |w, cx| w.follow_terminal_account(cx));
+            }
             cx.defer(app_state::save_session);
             cx.notify();
         }

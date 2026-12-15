@@ -3,9 +3,11 @@
 //! nothing is installed until the user confirms in the UI (`ui::workspace::updates`).
 //!
 //! - **RustyGit** comes from the private repository's releases ([`release::RUSTYGIT_REPO`]),
-//!   checked against its published SHA-256, unpacked with the system `tar`, and swapped in for the
-//!   running program ([`swap_binary`]: the running file is renamed aside, which Windows allows,
-//!   and removed at the next start by [`clean_old_binary`]).
+//!   checked against its published SHA-256. On Windows it is the `.msi` installer, started with
+//!   `msiexec /i <file> /passive` while the app quits ([`self_update`] returns
+//!   [`SelfUpdate::Installer`]). On macOS and Linux it is unpacked with the system `tar` and swapped
+//!   in for the running program ([`swap_binary`]: the running file is renamed aside and removed
+//!   at the next start by [`clean_old_binary`]).
 //! - **josh** comes from josh-project/josh's releases into `<data>/tools` ([`install_josh`]).
 //! - **git and gh** update through their own channel ([`update_command`]), shown as the exact
 //!   command first; on Linux only shown (it needs `sudo`).
@@ -319,7 +321,7 @@ pub fn install_josh(
         let exe = p.exe("josh");
         let program = match pick.packing {
             Packing::Archive => unpack_program(tar, &file, &work.join("out"), &exe, &gh.log)?,
-            Packing::Bare => file,
+            Packing::Bare | Packing::Installer => file,
         };
         let dest = tools.join(&exe);
         std::fs::copy(&program, &dest).map_err(io_err)?;
@@ -362,8 +364,18 @@ pub fn clean_old_binary(current: &Path) {
     }
 }
 
-/// Downloads RustyGit `release` for `p`, checks it, unpacks it in `work` and swaps it in for
-/// `current`. The caller restarts the app.
+/// What [`self_update`] left for the caller to finish.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SelfUpdate {
+    /// The program was swapped in place: start it again and quit.
+    Swapped,
+    /// A checked installer is waiting at this path (Windows): start it with
+    /// [`start_installer`] and quit so it can replace the program.
+    Installer(PathBuf),
+}
+
+/// Downloads RustyGit `release` for `p` into `work` and checks its SHA-256. An installer is left
+/// there for the caller; an archive is unpacked and swapped in for `current`.
 pub fn self_update(
     gh: &Runner,
     release: &Release,
@@ -371,16 +383,31 @@ pub fn self_update(
     current: &Path,
     work: &Path,
     tar: &Path,
-) -> Result<(), UpdateError> {
+) -> Result<SelfUpdate, UpdateError> {
     let pick =
         release::pick_rustygit(release, p).ok_or_else(|| UpdateError::NoAsset(p.target()))?;
-    let result = (|| {
-        let file = download_verified(gh, release::RUSTYGIT_REPO, release, &pick, work)?;
+    let _ = std::fs::remove_dir_all(work);
+    let file = download_verified(gh, release::RUSTYGIT_REPO, release, &pick, work);
+    if pick.packing == Packing::Installer {
+        // Kept: msiexec reads it after this app has quit.
+        return file.map(SelfUpdate::Installer);
+    }
+    let result = file.and_then(|file| {
         let program = unpack_program(tar, &file, &work.join("out"), &p.exe("rustygit"), &gh.log)?;
-        swap_binary(current, &program).map(|_| ())
-    })();
+        swap_binary(current, &program).map(|_| SelfUpdate::Swapped)
+    });
     let _ = std::fs::remove_dir_all(work);
     result
+}
+
+/// Starts the checked installer (`msiexec /i <file> /passive`, through `cmd /c start` so it
+/// keeps running once the app quits). Logged through [`Runner`]; a user action.
+pub fn start_installer(msi: &Path, log: &CommandLog) -> Result<(), UpdateError> {
+    let (program, args) = release::installer_launch(msi);
+    Runner::new(program, std::env::temp_dir(), log.clone())
+        .run(args, Mode::User)
+        .map(|_| ())
+        .map_err(|e| UpdateError::Failed(e.to_string()))
 }
 
 // ---- git and gh through their own channel ----------------------------------------------------
@@ -762,5 +789,27 @@ mod tests {
             ),
             Some(release::GIT_FOR_WINDOWS_REPO)
         );
+    }
+
+    #[test]
+    fn windows_self_update_leaves_a_checked_installer() {
+        let f = FakeGh::new();
+        let name = "rustygit-0.2.0-x86_64-pc-windows-msvc.msi";
+        let body = b"msi bytes";
+        f.asset(name, body);
+        f.asset(&format!("{name}.sha256"), hex(body).as_bytes());
+        let r = rel("v0.2.0", &[name, &format!("{name}.sha256")]);
+        let work = tempfile::tempdir().unwrap();
+        let work = work.path().join("update-download");
+        let gh = gh_runner(&f.program, &std::env::temp_dir(), &CommandLog::default());
+        let win = Platform {
+            os: Os::Windows,
+            arch: "x86_64",
+        };
+        let current = work.with_file_name("rustygit.exe");
+        let got = self_update(&gh, &r, win, &current, &work, Path::new("tar")).unwrap();
+        assert_eq!(got, SelfUpdate::Installer(work.join(name)));
+        assert_eq!(std::fs::read(work.join(name)).unwrap(), body);
+        assert!(!current.exists(), "nothing swapped on Windows");
     }
 }

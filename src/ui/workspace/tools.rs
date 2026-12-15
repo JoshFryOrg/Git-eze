@@ -22,6 +22,8 @@ const WHOLE_FILE_CONTEXT: u32 = 1_000_000;
 pub(super) enum PaletteKind {
     Commands,
     Repos,
+    /// The GitHub account switcher (phase 13e).
+    Accounts,
 }
 
 pub(super) struct Palette {
@@ -234,6 +236,49 @@ impl Workspace {
                                     Target::Here
                                 };
                                 t.open_repo_in(path, target, w, cx);
+                            });
+                        });
+            }
+            PaletteKind::Accounts => {
+                use crate::github::accounts::SwitcherEntry;
+                let entries = self.switcher_entries(cx);
+                let labels: Vec<String> = entries
+                    .iter()
+                    .map(|e| match e {
+                        SwitcherEntry::Account { account, current } => {
+                            let mut l = format!("@{}", account.login);
+                            if account.config_dir.is_none() {
+                                l = format!("{l}  {}", s::ACCT_YOUR_GH);
+                            }
+                            if *current {
+                                l = format!("{l}  {}", s::ACCT_CURRENT);
+                            }
+                            l
+                        }
+                        SwitcherEntry::Add => s::ACCT_ADD.to_string(),
+                    })
+                    .collect();
+                let order = palette::rank(&p.query, labels.iter().map(String::as_str));
+                let picked: Vec<SwitcherEntry> =
+                    order.iter().map(|&i| entries[i].clone()).collect();
+                for &i in &order {
+                    command = command.item(CommandItem::new().label(labels[i].clone()));
+                }
+                command =
+                    command
+                        .placeholder(s::ACCT_SWITCH_PLACEHOLDER)
+                        .on_confirm(move |ix, w, cx| {
+                            let Some(e) = picked.get(ix.row).cloned() else {
+                                return;
+                            };
+                            let _ = w3.update(cx, |t, cx| {
+                                t.close_palette(w, cx);
+                                match e {
+                                    SwitcherEntry::Account { account, .. } => {
+                                        t.switch_account(account, cx)
+                                    }
+                                    SwitcherEntry::Add => t.add_account(w, cx),
+                                }
                             });
                         });
             }
@@ -975,6 +1020,12 @@ impl Workspace {
                 s::SET_UPDATE_CHECK,
                 toggle("set-updates", !st.no_update_check, |s| {
                     s.no_update_check = !s.no_update_check
+                }),
+            ))
+            .child(row(
+                s::SET_TERMINALS_FOLLOW,
+                toggle("set-terminals-follow", st.terminals_follow_account, |s| {
+                    s.terminals_follow_account = !s.terminals_follow_account
                 }),
             ))
             .into_any_element()

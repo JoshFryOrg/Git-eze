@@ -12,6 +12,120 @@ use crate::app::settings::GhAccount;
 use crate::github::accounts::{self, Account};
 
 impl Workspace {
+    // ---- The account switcher in the top bar (phase 13e) ------------------------------------
+
+    /// The account this tab's repository uses, from the shared list (or the saved choice while
+    /// the list is still being read).
+    pub(super) fn shown_gh_account(&self, cx: &App) -> Option<Account> {
+        let root = &self.repo.as_ref()?.repo.root;
+        let chosen = self.settings.repo(root).gh_account;
+        match cx.global::<app_state::AppState>().gh_accounts.as_deref() {
+            Some(list) => accounts::shown_account(list, chosen.as_ref()),
+            None => chosen.map(|c| Account {
+                login: c.login,
+                config_dir: c.config_dir,
+            }),
+        }
+    }
+
+    /// The top bar's account button: hidden without a repository or with only one account.
+    pub(super) fn render_account_switcher(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let list = cx.global::<app_state::AppState>().gh_accounts.as_deref()?;
+        if self.repo.is_none() || !accounts::show_switcher(list) {
+            return None;
+        }
+        let login = self.shown_gh_account(cx)?.login;
+        Some(
+            Button::new("account-switch")
+                .label(format!("@{login} \u{25be}"))
+                .tooltip(s::CMD_SWITCH_ACCOUNT)
+                .on_click(cx.listener(|this, _, w, cx| this.open_account_switcher(w, cx)))
+                .into_any_element(),
+        )
+    }
+
+    /// Opens the switcher's list (also "Switch GitHub account" in the palette), reading the
+    /// accounts again so one just signed in appears.
+    pub(super) fn open_account_switcher(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+        if self.repo.is_none() {
+            return;
+        }
+        app_state::read_gh_accounts(cx);
+        self.open_palette(tools::PaletteKind::Accounts, w, cx);
+    }
+
+    /// The switcher's rows for this tab: every account, then "Add another GitHub account".
+    pub(super) fn switcher_entries(&self, cx: &App) -> Vec<accounts::SwitcherEntry> {
+        let chosen = self
+            .repo
+            .as_ref()
+            .and_then(|st| self.settings.repo(&st.repo.root).gh_account);
+        let list = cx
+            .global::<app_state::AppState>()
+            .gh_accounts
+            .clone()
+            .unwrap_or_default();
+        accounts::switcher_entries(&list, chosen.as_ref())
+    }
+
+    /// Picks `account` for this tab's repository from the switcher: saved, GitHub read again
+    /// as that account, and the terminals follow when that setting is on.
+    pub(super) fn switch_account(&mut self, account: Account, cx: &mut Context<Self>) {
+        let Some(root) = self.repo.as_ref().map(|s| s.repo.root.clone()) else {
+            return;
+        };
+        let pick = GhAccount {
+            login: account.login,
+            config_dir: account.config_dir,
+        };
+        crate::ui::app_state::update_settings(cx, |st| {
+            st.update_repo(&root, |p| p.gh_account = Some(pick))
+        });
+        if let Some(st) = self.repo.as_mut() {
+            st.github = Default::default();
+        }
+        self.settings = crate::ui::app_state::settings(cx).clone();
+        self.refresh_github(true, cx);
+        self.follow_terminal_account(cx);
+        cx.notify();
+    }
+
+    /// "Terminals follow the app's GitHub account": when on, runs `gh auth switch` in the user's
+    /// own gh config to this tab's account (opening a repository, switching tabs, choosing in
+    /// the switcher). Says so when that account is not signed in there.
+    pub(crate) fn follow_terminal_account(&mut self, cx: &mut Context<Self>) {
+        let enabled = app_state::settings(cx).terminals_follow_account;
+        if !enabled {
+            return;
+        }
+        let Some(login) = self.shown_gh_account(cx).map(|a| a.login) else {
+            return;
+        };
+        let (gh, log) = (self.settings.gh(), self.log.clone());
+        cx.spawn(async move |this, cx| {
+            let who = login.clone();
+            let r = cx
+                .background_spawn(
+                    async move { accounts::follow_terminals(&gh, &log, enabled, &who) },
+                )
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                match r {
+                    Ok(accounts::Follow::NotSignedIn) => {
+                        this.op_notice = Some(format!(
+                            "{login} {} gh auth login",
+                            s::ACCT_FOLLOW_NOT_THERE
+                        ))
+                    }
+                    Ok(_) => {}
+                    Err(e) => this.op_error = Some(error_text(&e)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Reads the accounts across gh config folders and the repository's local sign-in settings.
     pub(super) fn read_accounts(&mut self, cx: &mut Context<Self>) {
         let Some(state) = self.repo.as_ref() else {
@@ -73,7 +187,7 @@ impl Workspace {
         );
     }
 
-    fn add_account(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn add_account(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         self.confirm(
             w,
             cx,
@@ -93,10 +207,16 @@ impl Workspace {
                         .background_spawn(async move { accounts::start_login(&gh, &dir, &log) })
                         .await;
                     let _ = this.update(cx, |this, cx| {
-                        if let Some(p) = this.repo_page.as_mut() {
-                            p.login_hint = r.err().map(|_| hint);
-                            cx.notify();
+                        match this.repo_page.as_mut() {
+                            Some(p) => p.login_hint = r.err().map(|_| hint),
+                            // From the top bar's switcher: the command to copy, as a notice.
+                            None => {
+                                if r.is_err() {
+                                    this.op_notice = Some(format!("{} {hint}", s::ACCT_RUN_THIS));
+                                }
+                            }
                         }
+                        cx.notify();
                     });
                 })
                 .detach();

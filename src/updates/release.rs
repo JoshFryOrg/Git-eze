@@ -4,10 +4,11 @@
 //!
 //! **RustyGit's own asset names** (phase 14's packaging publishes these on every release of
 //! `Rix-Group/RustyGit`): `rustygit-<version>-<target>.<ext>` holding the program
-//! (`rustygit.exe` or `rustygit`) anywhere inside, with `<target>` the Rust target triple
+//! (`rustygit` on macOS and Linux) anywhere inside, with `<target>` the Rust target triple
 //! (`x86_64-pc-windows-msvc`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, ...) and
-//! `<ext>` `zip` on Windows, `tar.gz` elsewhere; beside it `<asset>.sha256` whose first word is
-//! the archive's SHA-256 in hex. The version is the tag without its `v`.
+//! `<ext>` `msi` on Windows (the installer, D14 answered 2026-12-15), `tar.gz` elsewhere; beside
+//! it `<asset>.sha256` whose first word is the file's SHA-256 in hex. The version is the tag
+//! without its `v`.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -159,6 +160,8 @@ pub enum Packing {
     Archive,
     /// The program itself.
     Bare,
+    /// A Windows installer (`.msi`), run with `msiexec`.
+    Installer,
 }
 
 /// The asset for this computer, and how its SHA-256 is published.
@@ -188,18 +191,32 @@ pub fn pick_named_for_test(release: &Release, name: &str) -> Pick {
     pick_named(release, name, Packing::Archive).expect("asset in release")
 }
 
-/// RustyGit's own archive name for `version` on `p` (see the module notes).
+/// RustyGit's own asset name for `version` on `p` (see the module notes).
 pub fn rustygit_asset(version: &str, p: Platform) -> String {
-    let ext = if p.os == Os::Windows { "zip" } else { "tar.gz" };
+    let ext = if p.os == Os::Windows { "msi" } else { "tar.gz" };
     format!("rustygit-{version}-{}.{ext}", p.target())
 }
 
 pub fn pick_rustygit(release: &Release, p: Platform) -> Option<Pick> {
-    pick_named(
-        release,
-        &rustygit_asset(&release.version(), p),
-        Packing::Archive,
-    )
+    let packing = if p.os == Os::Windows {
+        Packing::Installer
+    } else {
+        Packing::Archive
+    };
+    pick_named(release, &rustygit_asset(&release.version(), p), packing)
+}
+
+/// `msiexec /i <file> /passive`: the installer with a progress bar and no questions.
+pub fn msiexec_args(msi: &Path) -> Vec<OsString> {
+    vec!["/i".into(), msi.as_os_str().to_owned(), "/passive".into()]
+}
+
+/// How the installer is started so the app can quit while it runs: `cmd /c start "<title>"
+/// msiexec ...` returns at once (an argument vector, no shell string from user text).
+pub fn installer_launch(msi: &Path) -> (std::path::PathBuf, Vec<OsString>) {
+    let mut a: Vec<OsString> = v(&["/c", "start", "RustyGit update", "msiexec"]);
+    a.extend(msiexec_args(msi));
+    ("cmd".into(), a)
 }
 
 /// josh's asset for `p`: `josh-<version>-<target>.zip` on Windows, the bare
@@ -297,7 +314,11 @@ mod tests {
     fn rustygit_asset_names() {
         assert_eq!(
             rustygit_asset("0.2.0", WIN),
-            "rustygit-0.2.0-x86_64-pc-windows-msvc.zip"
+            "rustygit-0.2.0-x86_64-pc-windows-msvc.msi"
+        );
+        assert_eq!(
+            rustygit_asset("0.2.0", WIN_ARM),
+            "rustygit-0.2.0-aarch64-pc-windows-msvc.msi"
         );
         assert_eq!(
             rustygit_asset("0.2.0", MAC),
@@ -311,16 +332,25 @@ mod tests {
             tag_name: "v0.2.0".into(),
             assets: vec![
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.zip".into(),
+                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.msi".into(),
                     digest: None,
                 },
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.zip.sha256".into(),
+                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.msi.sha256".into(),
+                    digest: None,
+                },
+                Asset {
+                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.zip".into(),
                     digest: None,
                 },
             ],
         };
-        assert!(pick_rustygit(&r, WIN).unwrap().sha_asset.is_some());
+        let w = pick_rustygit(&r, WIN).unwrap();
+        assert_eq!(w.packing, Packing::Installer);
+        assert_eq!(
+            w.sha_asset.as_deref(),
+            Some("rustygit-0.2.0-x86_64-pc-windows-msvc.msi.sha256")
+        );
         assert_eq!(pick_rustygit(&r, LINUX), None);
     }
 
@@ -377,6 +407,24 @@ mod tests {
         assert_eq!(
             s(extract(Path::new("a.zip"), Path::new("out"))),
             ["-xf", "a.zip", "-C", "out"]
+        );
+        assert_eq!(
+            s(msiexec_args(Path::new("r.msi"))),
+            ["/i", "r.msi", "/passive"]
+        );
+        let (p, a) = installer_launch(Path::new("r.msi"));
+        assert_eq!(p, std::path::PathBuf::from("cmd"));
+        assert_eq!(
+            s(a),
+            [
+                "/c",
+                "start",
+                "RustyGit update",
+                "msiexec",
+                "/i",
+                "r.msi",
+                "/passive"
+            ]
         );
     }
 }

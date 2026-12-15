@@ -201,7 +201,14 @@ impl Workspace {
             cx,
             ButtonVariant::Primary,
             (s::UPD_SELF_TITLE, s::UPD_SELF_OK),
-            format!("{} {version}", s::UPD_SELF_BODY),
+            format!(
+                "{} {version}",
+                if Platform::current().os == Os::Windows {
+                    s::UPD_SELF_BODY_MSI
+                } else {
+                    s::UPD_SELF_BODY
+                }
+            ),
             |this, w, cx| {
                 let (gh, log) = (this.settings.gh(), this.log.clone());
                 this.run_update(
@@ -216,7 +223,7 @@ impl Workspace {
                         let work = crate::app::settings::data_dir()
                             .unwrap_or_else(std::env::temp_dir)
                             .join("update-download");
-                        updates::self_update(
+                        let done = updates::self_update(
                             &runner,
                             &rel,
                             Platform::current(),
@@ -224,13 +231,20 @@ impl Workspace {
                             &work,
                             &updates::tar_program(),
                         )?;
-                        Ok(exe)
+                        if let updates::SelfUpdate::Installer(msi) = &done {
+                            updates::start_installer(msi, &log)?;
+                        }
+                        Ok((exe, done))
                     },
-                    |_, exe, _, cx| {
-                        // The new program starts with the same session; this one quits. Not git,
-                        // gh or josh: the app relaunching itself, so not through Runner.
-                        if std::process::Command::new(&exe).spawn().is_ok() {
-                            cx.quit();
+                    |_, (exe, done), _, cx| match done {
+                        // The installer replaces the program once this app has quit.
+                        updates::SelfUpdate::Installer(_) => cx.quit(),
+                        // The new program starts with the same session; this one quits. Not
+                        // git, gh or josh: the app relaunching itself, so not through Runner.
+                        updates::SelfUpdate::Swapped => {
+                            if std::process::Command::new(&exe).spawn().is_ok() {
+                                cx.quit();
+                            }
                         }
                     },
                 );

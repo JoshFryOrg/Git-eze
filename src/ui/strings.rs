@@ -790,6 +790,7 @@ pub const UPD_GH_SIGNED_OUT: &str = "gh is needed to update, and it is not signe
 pub const UPD_NO_RELEASE: &str = "No release has been published yet.";
 pub const UPD_SELF_TITLE: &str = "Update RustyGit?";
 pub const UPD_SELF_BODY: &str = "Downloads the release through gh, checks its SHA-256, replaces this program and restarts RustyGit. Open windows are closed and reopened from the session. Version:";
+pub const UPD_SELF_BODY_MSI: &str = "Downloads the installer through gh, checks its SHA-256, then closes RustyGit and runs the installer (msiexec, with a progress bar). Open RustyGit again when it finishes; your windows come back from the session. Version:";
 pub const UPD_SELF_OK: &str = "Update and restart";
 pub const UPD_JOSH_TITLE: &str = "Install josh?";
 pub const UPD_JOSH_BODY: &str = "Downloads josh from github.com/josh-project/josh releases through gh, checks its SHA-256 and puts it in RustyGit's tools folder. Version:";
@@ -805,6 +806,12 @@ pub const UPD_FAILED: &str = "The update did not happen:";
 pub const SET_UPDATE_CHECK: &str = "Check for updates daily";
 
 // ---- Accounts per repository (phase 13d, D15) ----------------------------------------------
+pub const CMD_SWITCH_ACCOUNT: &str = "Switch GitHub account";
+pub const ACCT_SWITCH_PLACEHOLDER: &str = "GitHub account for this repository...";
+pub const ACCT_CURRENT: &str = "(this repository)";
+pub const ACCT_FOLLOW_NOT_THERE: &str = "is not signed in to your terminals' gh, so they were left as they are. To let them follow, run in a terminal:";
+pub const SET_TERMINALS_FOLLOW: &str =
+    "Terminals follow the app's GitHub account (switches gh's active account when you change tabs)";
 pub const ACCT_SECTION: &str = "SIGN-IN FOR THIS REPOSITORY";
 pub const ACCT_GITHUB: &str = "GitHub account";
 pub const ACCT_DEFAULT: &str = "gh's active account";
