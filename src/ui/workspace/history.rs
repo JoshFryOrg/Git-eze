@@ -7,7 +7,7 @@
 
 use std::rc::Rc;
 
-use gpui_kit::component::button::{ButtonVariant, DropdownButton};
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 
@@ -850,42 +850,27 @@ impl Workspace {
         div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap_0p5()
             .child(
-                self.tool(
-                    Button::new("undo"),
-                    gpui_kit::assets::IconName::Undo2,
-                    s::UNDO,
-                )
-                .tooltip(self.undo_tip())
-                .disabled(busy || !can_undo)
-                .on_click(cx.listener(|this, _, w, cx| this.undo(w, cx))),
+                self.tool("undo", gpui_kit::assets::IconName::Undo2, s::UNDO)
+                    .tooltip(self.undo_tip())
+                    .disabled(busy || !can_undo)
+                    .on_click(cx.listener(|this, _, w, cx| this.undo(w, cx))),
             )
             .child(
-                self.tool(
-                    Button::new("redo"),
-                    gpui_kit::assets::IconName::Redo2,
-                    s::REDO,
-                )
-                .tooltip(redo_tip)
-                .disabled(busy || redo.is_none())
-                .on_click(cx.listener(|this, _, w, cx| this.redo(w, cx))),
+                self.tool("redo", gpui_kit::assets::IconName::Redo2, s::REDO)
+                    .tooltip(redo_tip)
+                    .disabled(busy || redo.is_none())
+                    .on_click(cx.listener(|this, _, w, cx| this.redo(w, cx))),
             )
+            .child(crate::ui::toolbar::separator(cx))
             .child(
-                DropdownButton::new("stash")
-                    .button(
-                        self.tool(
-                            Button::new("stash-main"),
-                            gpui_kit::assets::IconName::Archive,
-                            s::STASH,
-                        )
-                        .tooltip(s::STASH_ALL)
-                        .on_click(
-                            cx.listener(|this, _, w, cx| this.stash(String::new(), true, w, cx)),
-                        ),
-                    )
+                self.tool("stash-main", gpui_kit::assets::IconName::Archive, s::STASH)
+                    .tooltip(s::STASH_ALL)
+                    .menu_tip(s::STASH_OPTIONS)
+                    .on_click(cx.listener(|this, _, w, cx| this.stash(String::new(), true, w, cx)))
                     .disabled(busy || bare)
-                    .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
+                    .menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                         let (a, b, c, d) = (weak.clone(), weak.clone(), weak.clone(), weak.clone());
                         menu.item(PopupMenuItem::new(s::STASH_ALL).on_click(move |_, w, cx| {
                             let _ = a.update(cx, |t, cx| t.stash(String::new(), true, w, cx));
@@ -909,13 +894,11 @@ impl Workspace {
                     })),
             )
             .child(
-                self.tool(
-                    Button::new("pop"),
-                    gpui_kit::assets::IconName::ArchiveRestore,
-                    s::POP,
-                )
-                .disabled(busy || !can_pop || bare)
-                .on_click(cx.listener(|this, _, w, cx| this.stash_pop("stash@{0}".into(), w, cx))),
+                self.tool("pop", gpui_kit::assets::IconName::ArchiveRestore, s::POP)
+                    .disabled(busy || !can_pop || bare)
+                    .on_click(
+                        cx.listener(|this, _, w, cx| this.stash_pop("stash@{0}".into(), w, cx)),
+                    ),
             )
     }
 

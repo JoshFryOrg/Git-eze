@@ -3,11 +3,11 @@
 //! Every write goes through `run_write` (or `run_long` for network commands), so the graph, refs
 //! and status are read again after it.
 
+use gpui_kit::component::Sizable as _;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::{ButtonVariant, DropdownButton};
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::*;
 use crate::git::branch_ops::{self, PullMode};
@@ -714,20 +714,19 @@ impl Workspace {
         div()
             .flex()
             .items_center()
-            .gap_2()
+            .gap_0p5()
             .child(
-                self.tool(Button::new("fetch"), IconName::CloudDownload, s::FETCH)
+                self.tool("fetch", IconName::CloudDownload, s::FETCH)
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, w, cx| this.fetch(w, cx))),
             )
             .child(
-                DropdownButton::new("pull")
-                    .button(
-                        self.tool(Button::new("pull-main"), IconName::ArrowDownToLine, s::PULL)
-                            .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx))),
-                    )
+                self.tool("pull-main", IconName::ArrowDownToLine, s::PULL)
+                    .tooltip(s::PULL_TIP)
+                    .menu_tip(s::PULL_OPTIONS)
+                    .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx)))
                     .disabled(busy || bare)
-                    .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
+                    .menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                         let mut menu = menu;
                         for (m, label) in [
                             (PullMode::FfIfPossible, s::PULL_FF),
@@ -747,13 +746,11 @@ impl Workspace {
                     })),
             )
             .child(
-                DropdownButton::new("push")
-                    .button(
-                        self.tool(Button::new("push-main"), IconName::ArrowUpFromLine, s::PUSH)
-                            .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx))),
-                    )
+                self.tool("push-main", IconName::ArrowUpFromLine, s::PUSH)
+                    .menu_tip(s::PUSH_OPTIONS)
+                    .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
                     .disabled(busy)
-                    .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
+                    .menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                         let (a, b) = (weak2.clone(), weak2.clone());
                         menu.item(PopupMenuItem::new(s::PUSH).on_click(move |_, window, cx| {
                             let _ = a.update(cx, |this, cx| this.push(false, window, cx));
@@ -767,8 +764,9 @@ impl Workspace {
                         )
                     })),
             )
+            .child(crate::ui::toolbar::separator(cx))
             .child(
-                self.tool(Button::new("branch"), IconName::GitBranchPlus, s::BRANCH)
+                self.tool("branch", IconName::GitBranchPlus, s::BRANCH)
                     .disabled(busy)
                     .on_click(
                         cx.listener(|this, _, w, cx| this.create_branch_at("HEAD".into(), w, cx)),

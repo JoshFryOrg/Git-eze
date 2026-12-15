@@ -1222,7 +1222,8 @@ impl Workspace {
             .items_center()
             .gap_3()
             .px_3()
-            .h(px(if self.narrow { 40. } else { 52. }))
+            .h(px(if self.narrow { 40. } else { 54. }))
+            .gap_1()
             .border_b_1()
             .border_color(theme.border)
             .bg(theme.title_bar)
@@ -1249,6 +1250,7 @@ impl Workspace {
             }))
             .when(self.repo.is_some(), |d| {
                 d.child(self.render_history_buttons(cx))
+                    .child(crate::ui::toolbar::separator(cx))
                     .child(self.render_remote_buttons(cx))
                     .children(self.render_checks_button(cx))
             })
@@ -1256,45 +1258,37 @@ impl Workspace {
             .when(self.narrow, |d| d.child(self.render_more_menu(cx)))
             .when(!self.narrow, |d| {
                 d.child(
-                    self.tool(Button::new("clone"), IconName::FolderDown, s::TB_CLONE)
+                    self.tool("clone", IconName::FolderDown, s::TB_CLONE)
                         .tooltip(s::CLONE_MENU)
                         .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
                 )
                 .child(
-                    self.tool(Button::new("open"), IconName::FolderOpen, s::TB_OPEN)
+                    self.tool("open", IconName::FolderOpen, s::TB_OPEN)
                         .tooltip(s::OPEN_REPO)
                         .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
                 )
             })
             .when(self.repo.is_some() && !self.narrow, |d| {
                 d.child(
-                    self.tool(
-                        Button::new("repo-settings"),
-                        IconName::FolderCog,
-                        s::TB_REPO,
-                    )
-                    .tooltip(s::REPO_SETTINGS)
-                    .on_click(cx.listener(|this, _, _, cx| this.open_repo_page(cx))),
+                    self.tool("repo-settings", IconName::FolderCog, s::TB_REPO)
+                        .tooltip(s::REPO_SETTINGS)
+                        .on_click(cx.listener(|this, _, _, cx| this.open_repo_page(cx))),
                 )
                 .child(
-                    self.tool(Button::new("refresh"), IconName::RefreshCw, s::REFRESH)
+                    self.tool("refresh", IconName::RefreshCw, s::REFRESH)
                         .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                 )
             })
             .children(self.render_account_switcher(cx))
             .child(self.render_updates_button(cx))
             .child(
-                self.tool(
-                    Button::new("app-settings"),
-                    IconName::Settings,
-                    s::SETTINGS_SHORT,
-                )
-                .tooltip(s::CMD_SETTINGS)
-                .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
+                self.tool("app-settings", IconName::Settings, s::SETTINGS_SHORT)
+                    .tooltip(s::CMD_SETTINGS)
+                    .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
             )
             .when(!self.narrow, |d| {
                 d.child(
-                    self.tool(Button::new("log"), IconName::SquareTerminal, s::TB_LOG)
+                    self.tool("log", IconName::SquareTerminal, s::TB_LOG)
                         .tooltip(if self.show_log {
                             s::HIDE_LOG
                         } else {
@@ -1492,25 +1486,11 @@ impl Workspace {
     /// tooltip instead).
     pub(super) fn tool(
         &self,
-        button: Button,
+        id: &'static str,
         icon: IconName,
         label: impl Into<SharedString>,
-    ) -> Button {
-        let label: SharedString = label.into();
-        if self.narrow {
-            return button.icon(icon).tooltip(label);
-        }
-        // The icon with a short label under it; the tooltip says it again (a caller may give a
-        // longer one).
-        button.h(px(40.)).px_1().tooltip(label.clone()).child(
-            div()
-                .flex()
-                .flex_col()
-                .items_center()
-                .min_w(px(36.))
-                .child(Icon::new(icon).size_4())
-                .child(div().text_size(px(10.)).line_height(px(12.)).child(label)),
-        )
+    ) -> crate::ui::toolbar::ToolbarButton {
+        crate::ui::toolbar::ToolbarButton::new(id, icon, label, self.narrow)
     }
 
     /// The panel widths and graph columns: as being dragged, else as saved.

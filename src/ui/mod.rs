@@ -12,4 +12,5 @@ pub mod menus;
 pub mod shell;
 pub mod status;
 pub mod strings;
+pub mod toolbar;
 pub mod workspace;

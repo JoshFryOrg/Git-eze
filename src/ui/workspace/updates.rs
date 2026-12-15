@@ -291,7 +291,7 @@ impl Workspace {
             .is_some_and(updates::Report::any_waiting);
         let mut b = self
             .tool(
-                Button::new("updates"),
+                "updates",
                 gpui_kit::assets::IconName::Sparkles,
                 if waiting {
                     format!("{} •", s::TB_UPDATES)
