@@ -231,6 +231,29 @@ opt-in terminal follow.
 | 13e. Account switcher, MSI self-update (D14) | built; running-app check owed (see "Owed visual checks") | branch `phase/13e-switcher` |
 | 13f. Platforms (Linux, macOS, other architectures) | built: platform audit, CI cross-builds; see "Platform support" | branch `phase/13f-platforms` |
 | 14 | not started | |
+| 15. Look and feel | built; running-app checks partly done, rest owed (see "Phase 15") | branch `phase/15-look` |
+
+### Phase 15: look and feel (2026-12-15)
+
+Built: gpui-kit icons in toolbars and panels; four themes (RustyGit Dark default, RustyGit Light, Midnight, Paper;
+`assets/themes/`, contrast checked by its generator); status colours and icons (`ui::status`); a tab menu and
+moving any tab, welcome tabs included, to another window (a drag cannot cross windows on Windows: the source keeps
+mouse capture, so dropping a tab on the body tears it off instead); "Loading" before a diff, parsed off the UI
+thread; a collapsible changed-file tree, closed at first, with counts on folders, and Changed / All files;
+ref labels expanding in place; collapsible left sections remembered per repo; panels and graph columns
+resizable and remembered, columns chosen by right-click; the watcher ignores gitignored paths and git's own
+noise (`app::watch_filter`: 592 commands in 60 s of ignored writes before, 0 after); the app icon (exe and
+welcome); responsive breakpoints in `ui::layout` (rail, column drop, More menu, min window 800 x 560); automatic
+`git commit-graph write --reachable` for slow repos (setting on by default); an Accounts section in Settings
+(`github::signin`, `ui/workspace/signin.rs`); lane colours, curves, rings and tip tints in the graph.
+
+Seen running (`scratchpad/look/shots`): themes, status icons, file tree counts, columns, sections, commit-graph
+speedup on the 100k repo, tab menu and move to a new window, title-bar icon, widths 800 / 1280 / 1920 / 2560 and
+1280 x 600, the Accounts section and its "Do it yourself" panel, all four themes.
+
+Owed (not seen): ref-label hover, column right-click menu and drag, panel splitter drag, tree expand by click,
+All files toggle, scrolling smoothness on the 100k repo, the Accounts actions themselves (sign in, sign out,
+setup-git, other host: not run against the maintainer's real accounts on purpose), macOS / Linux looks.
 
 ### Platform support (phase 13f, 2026-12-15)
 

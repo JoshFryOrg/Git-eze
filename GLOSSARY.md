@@ -99,3 +99,10 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | whole file (UI: Whole file / Changes only) | The diff showing every line of the file rather than the changes with three lines around them. | Not blame. |
 | first parent / merges only | Graph modes in the Filter menu: follow only a merge's first parent, or show only merge commits (`Walk`). | Not "show only this branch". |
 | browse (UI: Browse files at this commit) | A commit's whole tree listed in place of the graph, each file shown whole (`PatchSource::Blob`). | Not the commit's changed files. |
+| theme (UI: Dark / Light / Midnight / Paper) | One of the app's colour sets in `assets/themes/rustygit.json`, chosen by `ThemeChoice`; "Dark" is the theme "RustyGit Dark". | Not the interface font or size. |
+| lane colour | The colour a graph lane keeps from its first row to its last (`graph::Row::color`, ten per theme under `lanes`); a freed lane's next branch gets a new one. | Not a branch's label colour in the left panel. |
+| rail | The left panel folded to a column of icons, below the narrow width or by Ctrl+B (`ui::layout::Panels::folded`). | Not a hidden panel: its icons still open each section. |
+| splitter | The thin bar between two panels or graph columns that resizes them by dragging (`ui::layout::Splitter`); sizes are saved in settings. | Not a tab divider. |
+| All files (UI: Changed / All files) | The commit's file panel listing every file in its tree, changed ones marked, instead of only its changes. | Not "Browse files at this commit", which replaces the graph. |
+| speed-up (UI: Speeding up history for this repository) | The one automatic write: `git commit-graph write --reachable` for a slow repo (`RepoView::speedup`, setting "Speed up large repositories automatically"). | Not git maintenance, which is never started. |
+| Accounts (Settings) | The Settings section listing gh accounts and how git signs in, with sign-in actions and their "Do it yourself" commands (`github::signin`). | Not the top-bar account switcher, which picks an account per repo. |

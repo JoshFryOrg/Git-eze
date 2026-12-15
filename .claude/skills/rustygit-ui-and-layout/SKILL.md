@@ -121,9 +121,19 @@ branch with its upstream on the same commit. `ui::labels::label_chip` draws one 
 (`IconName::Laptop`, `Tag`, `CloudOff` from the full catalog, so `main.rs` serves `gpui_kit::assets::AllAssets`;
 the default bundle lacks them) and `remote_face` (the owner's picture from `Workspace::remote_pics`, else a drawn
 initial). `Workspace::render_refs_cell` shows the first label and "+N"; entering sets `hovered_refs`, and a
-`deferred(...)` overlay covering the cell lists every label; only the overlay's hover-out collapses it (the cell
-is occluded by the overlay, so its own hover-out would flicker). Items: click selects, double-click
+`deferred(...)` overlay the row's own height and background (no border) extends the cell to the right with every
+label; only the overlay's hover-out collapses it (the cell is occluded by the overlay, so its own hover-out would
+flicker). A label on a branch tip is tinted with its lane colour (`label_chip(.., tint)`). Items: click selects, double-click
 `activate_ref`, right-click `branches::ref_menu` (the same menu as the left panel).
+
+## Layout, splitters and columns
+
+Sizes and breakpoints are `ui::layout` only. `layout::panels(width, prefs)` decides the left and right panel
+widths (and whether the left one is a rail) for the window's width each frame; `fit_columns` drops graph
+columns (SHA, then date, then author) until the message keeps `MESSAGE_MIN`. A splitter is a `SplitDrag`
+dragged with `on_drag`; the repo view's `on_drag_move` feeds `Splitter::width_at`, and `on_drop` saves the
+width once (`end_split`), so a drag writes settings once, not per frame. Left sections fold through
+`branches::section_header` and are saved per repo (`RepoPrefs.collapsed`).
 
 ## Traps
 

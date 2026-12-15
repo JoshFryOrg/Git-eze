@@ -10,8 +10,9 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   never freeze the window.
 - **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
   added later. Reason: the standard's i18n bar, adapted to a desktop app.
-- **Dark theme by default, light and follow-the-system available** (`theme = "dark" | "light" | "system"` in
-  settings, `ThemeChoice`), maintainer's direction 2026-12-14; fonts and interface scale come from settings
+- **Dark theme by default; Light, Midnight, Paper and follow-the-system available** (`ThemeChoice`), maintainer's
+  direction 2026-12-14, themes added 2026-12-15. The themes are `assets/themes/rustygit.json`, written by
+  `assets/themes/generate.py`, which refuses text under 4.5:1 and lane colours under 3:1; fonts and interface scale come from settings
   through `ui::app_state::apply_appearance`. Colours come from the `Theme` (`cx.theme()`), never a literal colour in a view, so both
   themes work.
 - **Familiar layout** (maintainer's direction, 2026-12-14): things sit where a long-time user of the reference
@@ -37,5 +38,10 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   write-then-rename, applied in every window); new settings fields are defaulted so an older file still loads.
   State that belongs to a repository stays on `RepoState`; a write refreshes every tab showing that repository
   (`Workspace::refresh_soon`).
+- **Status colours come from `ui::status`** (modified yellow, added green, deleted red, renamed blue, conflicted
+  magenta, each with its own icon so colour is never the only sign). Reason: one place, the same everywhere.
+- **Layout sizes live in `ui::layout`** (minimum window, breakpoints, panel and column limits); a view never
+  hard-codes a breakpoint. Below `NARROW` the left panel folds to a rail; columns drop SHA, then date, then author;
+  below `COMPACT` toolbar labels become tooltips and the rest goes in a More menu.
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
