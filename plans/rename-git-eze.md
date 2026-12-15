@@ -1,6 +1,6 @@
 # Rename the project to Git-eze
 
-status: R0-R3 built on `phase/19a-rename` (2026-12-15), pushed; R4 is the maintainer's (steps below). Decisions D1-D3 answered.
+status: R0-R3 built on `phase/19a-rename` (2026-12-15), pushed; R4 done 2026-12-15 (below). Decisions D1-D3 answered.
 branch: `plan/forges-and-next` holds this plan. The build is one branch, `phase/19a-rename`, made from the tip of the
 stack when it runs, so every phase already built is renamed in one go.
 
@@ -175,3 +175,13 @@ the redirect breaks if a new repo later takes the old name.
 **Recommendation:** A, because no one is stranded on an old version.
 
 **Answer:** B, the same day as the code rename (maintainer, 2026-12-15). So the last RustyGit release must also check the new repo name, or rely on GitHub's redirect: R2 adds that fallback in a RustyGit release before the rename.
+
+## R4: done (2026-12-15)
+
+- The maintainer renamed the repository to `Rix-Group/Git-eze`; origin's URL was updated for every worktree.
+- On `phase/21a-diff-polish`: the repo was grepped for `Rix-Group/RustyGit`. README, `RELEASING.md` and the
+  workflows held no repo links (the workflows only name the org's runner). The two plan lines that described the
+  update source now say `Rix-Group/Git-eze`. Left as they are, on purpose: `updates::release::OLD_APP_REPO`
+  (the checker's old-name fallback) and the glossary and rulebook lines that describe that fallback.
+- There were no published releases before the rename, so no old install depends on GitHub's redirect from the old
+  name. Steps 4 (a CI run on the renamed repo) and 6 (dropping `RUSTYGIT_*` fallbacks) stay open.
