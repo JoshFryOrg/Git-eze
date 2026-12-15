@@ -40,6 +40,8 @@ pub struct Settings {
     pub show_private_refs: bool,
     /// Reopen the windows and tabs of the last session at start (on by default).
     pub restore_session: bool,
+    /// Turn off the daily check for new versions of RustyGit, git, gh and josh (phase 13c).
+    pub no_update_check: bool,
     /// Choices remembered for each repository, by its folder ([`Settings::repo`]).
     pub repos: std::collections::BTreeMap<String, RepoPrefs>,
 }
@@ -72,6 +74,7 @@ impl Default for Settings {
             default_pr_base: None,
             show_private_refs: false,
             restore_session: true,
+            no_update_check: false,
             repos: Default::default(),
         }
     }
@@ -307,6 +310,7 @@ fetch_interval_minutes = 5
         assert!(s.restore_session);
         assert!(s.pinned.is_empty());
         assert!(!s.show_private_refs);
+        assert!(!s.no_update_check, "update checks are on unless turned off");
         // A phase 1 file with only the recent list.
         let s: Settings = toml::from_str("recent = []").unwrap();
         assert_eq!(s, Settings::default());

@@ -165,7 +165,7 @@ impl Gh {
 }
 
 /// A runner for `gh` that can never prompt or print an update notice.
-fn runner(program: impl Into<PathBuf>, dir: &Path, log: CommandLog) -> Runner {
+pub(crate) fn runner(program: impl Into<PathBuf>, dir: &Path, log: CommandLog) -> Runner {
     let mut r = Runner::new(program, dir, log);
     for (k, v) in [
         ("GH_PROMPT_DISABLED", "1"),
@@ -224,6 +224,11 @@ pub(crate) mod fake {
                     "@echo off\r\n\
                      >>\"%~dp0args.txt\" echo %*\r\n\
                      >>\"%~dp0env.txt\" echo v%GH_PROMPT_DISABLED%\r\n\
+                     if \"%1 %2\"==\"release download\" (\r\n\
+                       if not exist \"%~dp0assets\\%7\" exit /b 1\r\n\
+                       copy /y \"%~dp0assets\\%7\" \"%~9\\%7\" >nul\r\n\
+                       exit /b 0\r\n\
+                     )\r\n\
                      if exist \"%~dp0%1-%2.err\" (\r\n\
                        type \"%~dp0%1-%2.err\" 1>&2\r\n\
                        exit /b 1\r\n\
@@ -244,6 +249,7 @@ pub(crate) mod fake {
                      d=$(dirname \"$0\")\n\
                      echo \"$*\" >> \"$d/args.txt\"\n\
                      echo \"v$GH_PROMPT_DISABLED\" >> \"$d/env.txt\"\n\
+                     if [ \"$1 $2\" = \"release download\" ]; then cp \"$d/assets/$7\" \"$9/$7\" || exit 1; exit 0; fi\n\
                      if [ -f \"$d/$1-$2.err\" ]; then cat \"$d/$1-$2.err\" >&2; exit 1; fi\n\
                      if [ -f \"$d/$1-$2.json\" ]; then cat \"$d/$1-$2.json\"; fi\n\
                      exit 0\n",
@@ -257,6 +263,14 @@ pub(crate) mod fake {
 
         pub fn answer(&self, cmd: &str, json: &str) {
             std::fs::write(self.dir.path().join(format!("{cmd}.json")), json).unwrap();
+        }
+
+        /// A release asset `gh release download ... --pattern <name> --dir <dir>` copies into
+        /// `<dir>`.
+        pub fn asset(&self, name: &str, bytes: &[u8]) {
+            let d = self.dir.path().join("assets");
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join(name), bytes).unwrap();
         }
 
         pub fn fail(&self, cmd: &str, stderr: &str) {

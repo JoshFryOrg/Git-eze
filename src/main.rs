@@ -9,6 +9,7 @@ mod github;
 mod graph;
 mod josh;
 mod ui;
+mod updates;
 
 use std::path::PathBuf;
 
@@ -24,6 +25,11 @@ fn main() {
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
         )
         .init();
+
+    // The program left aside by the last self-update can go now that it is not running.
+    if let Ok(exe) = std::env::current_exe() {
+        updates::clean_old_binary(&exe);
+    }
 
     let initial = std::env::args_os().nth(1).map(PathBuf::from);
 
