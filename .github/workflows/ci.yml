@@ -15,19 +15,11 @@ concurrency:
 
 jobs:
   check:
-    # Rix-Group's own runner (maintainer's request, 2026-12-14). The job runs in a container so it needs no sudo
-    # and leaves nothing installed on the runner. Windows and macOS are checked locally until runners exist for them.
+    # Rix-Group's own runner (maintainer's request, 2026-12-14). The gate runs inside `docker build` (ci/Dockerfile),
+    # so it needs no sudo, leaves nothing installed on the runner and works whether or not the runner itself runs in
+    # Docker. Windows and macOS are checked locally until runners exist for them.
     runs-on: self-hosted
-    container: rust:1-bookworm
     steps:
-      - uses: actions/checkout@v4
-      - name: Linux packages for GPUI
-        run: |
-          apt-get update
-          apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
-            libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev pkg-config
-      - run: rustup component add rustfmt clippy
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test
+      - uses: actions/checkout@v7
+      - name: Gate (fmt, clippy, test) on Linux
+        run: docker build --progress=plain -f ci/Dockerfile .

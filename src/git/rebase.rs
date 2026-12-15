@@ -752,7 +752,7 @@ mod tests {
                 let me = std::env::current_exe().unwrap();
                 me.ancestors()
                     .map(|a| a.join(&name))
-                    .find(|p| p.exists() && *p != me)
+                    .find(|p| p.is_file() && *p != me)
             })
             .expect("the rustygit binary: run the whole `cargo test`, which builds it");
         assert!(built.exists(), "{} is missing", built.display());

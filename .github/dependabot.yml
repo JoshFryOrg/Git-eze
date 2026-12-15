@@ -25,3 +25,14 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # ci/Dockerfile's base image (rust:1-bookworm).
+  - package-ecosystem: "docker"
+    directory: "/ci"
+    target-branch: "develop"
+    schedule: { interval: "daily", time: "06:00", timezone: "Europe/London" }
+    commit-message: { prefix: "ci(deps)", include: "scope" }
+    cooldown: { default-days: 0 }
+    groups:
+      docker:
+        patterns: ["*"]
