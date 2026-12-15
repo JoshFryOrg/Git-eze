@@ -852,32 +852,37 @@ impl Workspace {
             .items_center()
             .gap_2()
             .child(
-                Button::new("undo")
-                    .icon(gpui_kit::assets::IconName::Undo2)
-                    .label(s::UNDO)
-                    .tooltip(self.undo_tip())
-                    .disabled(busy || !can_undo)
-                    .on_click(cx.listener(|this, _, w, cx| this.undo(w, cx))),
+                self.tool(
+                    Button::new("undo"),
+                    gpui_kit::assets::IconName::Undo2,
+                    s::UNDO,
+                )
+                .tooltip(self.undo_tip())
+                .disabled(busy || !can_undo)
+                .on_click(cx.listener(|this, _, w, cx| this.undo(w, cx))),
             )
             .child(
-                Button::new("redo")
-                    .icon(gpui_kit::assets::IconName::Redo2)
-                    .label(s::REDO)
-                    .tooltip(redo_tip)
-                    .disabled(busy || redo.is_none())
-                    .on_click(cx.listener(|this, _, w, cx| this.redo(w, cx))),
+                self.tool(
+                    Button::new("redo"),
+                    gpui_kit::assets::IconName::Redo2,
+                    s::REDO,
+                )
+                .tooltip(redo_tip)
+                .disabled(busy || redo.is_none())
+                .on_click(cx.listener(|this, _, w, cx| this.redo(w, cx))),
             )
             .child(
                 DropdownButton::new("stash")
                     .button(
-                        Button::new("stash-main")
-                            .label(s::STASH)
-                            .tooltip(s::STASH_ALL)
-                            .on_click(
-                                cx.listener(|this, _, w, cx| {
-                                    this.stash(String::new(), true, w, cx)
-                                }),
-                            ),
+                        self.tool(
+                            Button::new("stash-main"),
+                            gpui_kit::assets::IconName::Archive,
+                            s::STASH,
+                        )
+                        .tooltip(s::STASH_ALL)
+                        .on_click(
+                            cx.listener(|this, _, w, cx| this.stash(String::new(), true, w, cx)),
+                        ),
                     )
                     .disabled(busy || bare)
                     .dropdown_menu(move |menu: PopupMenu, _, _| {
@@ -904,12 +909,13 @@ impl Workspace {
                     }),
             )
             .child(
-                Button::new("pop")
-                    .label(s::POP)
-                    .disabled(busy || !can_pop || bare)
-                    .on_click(
-                        cx.listener(|this, _, w, cx| this.stash_pop("stash@{0}".into(), w, cx)),
-                    ),
+                self.tool(
+                    Button::new("pop"),
+                    gpui_kit::assets::IconName::ArchiveRestore,
+                    s::POP,
+                )
+                .disabled(busy || !can_pop || bare)
+                .on_click(cx.listener(|this, _, w, cx| this.stash_pop("stash@{0}".into(), w, cx))),
             )
     }
 

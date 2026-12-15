@@ -247,6 +247,70 @@ pub fn start_login(gh: &Path, config_dir: &Path, log: &CommandLog) -> Result<(),
     Err(GitError::Other(login_command_text(os, gh, config_dir)))
 }
 
+/// Opens a terminal window running `argv` (a program and its arguments), for a sign-in the user
+/// finishes there; `config_dir` is handed to gh as `GH_CONFIG_DIR`. Tries each terminal the OS
+/// may have, as [`terminal_launches`] does. With none, the error is the command to run by hand.
+pub fn start_in_terminal(
+    argv: &[String],
+    config_dir: Option<&Path>,
+    log: &CommandLog,
+) -> Result<(), GitError> {
+    let os = std::env::consts::OS;
+    let line = argv
+        .iter()
+        .map(|a| {
+            if os == "windows" {
+                a.clone()
+            } else {
+                sh_quote(a)
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    let with = |pre: &[&str]| {
+        let mut a: Vec<String> = pre.iter().map(|s| s.to_string()).collect();
+        a.extend(argv.iter().cloned());
+        a
+    };
+    let launches: Vec<(PathBuf, Vec<String>)> = match os {
+        "windows" => vec![("cmd".into(), with(&["/c", "start", "RustyGit: sign in"]))],
+        "macos" => vec![(
+            "osascript".into(),
+            vec![
+                "-e".into(),
+                "on run argv".into(),
+                "-e".into(),
+                "tell application \"Terminal\" to activate".into(),
+                "-e".into(),
+                "tell application \"Terminal\" to do script (item 1 of argv)".into(),
+                "-e".into(),
+                "end run".into(),
+                line.clone(),
+            ],
+        )],
+        _ => vec![
+            ("x-terminal-emulator".into(), with(&["-e"])),
+            ("gnome-terminal".into(), with(&["--"])),
+            ("konsole".into(), with(&["-e"])),
+            ("xfce4-terminal".into(), with(&["-x"])),
+            ("xterm".into(), with(&["-e"])),
+        ],
+    };
+    for (program, args) in launches {
+        let mut r = Runner::new(program, std::env::temp_dir(), log.clone());
+        if let Some(c) = config_dir {
+            r.env
+                .push((CONFIG_DIR_ENV.into(), c.as_os_str().to_owned()));
+        }
+        match r.run(args, Mode::User) {
+            Err(GitError::Spawn { source, .. })
+                if source.kind() == std::io::ErrorKind::NotFound => {}
+            other => return other.map(|_| ()),
+        }
+    }
+    Err(GitError::Other(line))
+}
+
 /// The folder gh uses for a repository, from what is saved for it: `None` (the user's own gh
 /// config) unless an account in an app folder was chosen.
 pub fn config_dir_for(prefs: &crate::app::settings::RepoPrefs) -> Option<PathBuf> {

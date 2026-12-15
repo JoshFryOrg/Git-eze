@@ -716,7 +716,7 @@ impl Workspace {
             Target::Here => self.open(path, cx),
             Target::NewTab => {
                 let handle = window.window_handle();
-                cx.defer(move |cx| app_state::add_tab_to(handle, path, cx));
+                cx.defer(move |cx| app_state::add_tab_to(handle, Some(path), cx));
             }
             Target::NewWindow => cx.defer(move |cx| {
                 app_state::open_window(
@@ -766,6 +766,8 @@ impl Workspace {
     // ---- Settings page ----------------------------------------------------------------------
 
     pub(super) fn open_settings_page(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.accounts_info = Default::default();
+        self.read_accounts_info(cx);
         let st = self.settings.clone();
         let path = |p: &Option<PathBuf>| {
             p.as_ref()
@@ -982,6 +984,7 @@ impl Workspace {
                     .text_color(theme.muted_foreground)
                     .child(s::SET_NOTE),
             )
+            .child(self.render_accounts_settings(cx))
             .child(heading(s::SET_PROGRAMS))
             .child(row(s::SET_GIT, input(&page.git)))
             .child(row(s::SET_GH, input(&page.gh)))

@@ -1052,6 +1052,16 @@ impl Workspace {
                                             })),
                                     )
                                 })
+                                .when(check, |d| {
+                                    d.child(
+                                        Button::new("gh-open-accounts")
+                                            .xsmall()
+                                            .label(s::ACCTS_OPEN)
+                                            .on_click(cx.listener(|this, _, w, cx| {
+                                                this.open_settings_page(w, cx)
+                                            })),
+                                    )
+                                })
                                 .when(copy, |d| {
                                     d.child(
                                         Button::new("gh-copy-auth")

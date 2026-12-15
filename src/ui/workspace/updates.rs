@@ -289,12 +289,16 @@ impl Workspace {
             .updates
             .as_ref()
             .is_some_and(updates::Report::any_waiting);
-        let mut b = Button::new("updates")
-            .label(if waiting {
-                format!("{} •", s::CMD_UPDATES)
-            } else {
-                s::CMD_UPDATES.to_string()
-            })
+        let mut b = self
+            .tool(
+                Button::new("updates"),
+                gpui_kit::assets::IconName::CircleArrowDown,
+                if waiting {
+                    format!("{} •", s::CMD_UPDATES)
+                } else {
+                    s::CMD_UPDATES.to_string()
+                },
+            )
             .on_click(cx.listener(|this, _, _, cx| this.open_updates_page(cx)));
         if waiting {
             b = b.tooltip(s::UPD_BADGE_TIP);

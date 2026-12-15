@@ -6,6 +6,7 @@
 pub mod accounts;
 pub mod args;
 pub mod model;
+pub mod signin;
 pub mod text;
 
 use std::path::{Path, PathBuf};

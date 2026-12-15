@@ -369,8 +369,8 @@ pub fn other_windows(this: AnyWindowHandle, cx: &App) -> Vec<(AnyWindowHandle, S
         .collect()
 }
 
-/// Adds a tab for `path` to the window `handle` and brings it forward.
-pub fn add_tab_to(handle: AnyWindowHandle, path: PathBuf, cx: &mut App) {
+/// Adds a tab for `path` (a welcome tab when `None`) to the window `handle` and brings it forward.
+pub fn add_tab_to(handle: AnyWindowHandle, path: Option<PathBuf>, cx: &mut App) {
     let shell = cx
         .global::<AppState>()
         .shells
@@ -380,7 +380,7 @@ pub fn add_tab_to(handle: AnyWindowHandle, path: PathBuf, cx: &mut App) {
     if let Some(shell) = shell {
         let _ = handle.update(cx, |_, window, cx| {
             window.activate_window();
-            let _ = shell.update(cx, |s, cx| s.add_tab(Some(path), window, cx));
+            let _ = shell.update(cx, |s, cx| s.add_tab(path, window, cx));
         });
     }
 }

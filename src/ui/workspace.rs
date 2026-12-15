@@ -19,6 +19,7 @@ mod explore;
 mod folders;
 mod github;
 mod history;
+mod signin;
 mod staging;
 mod tools;
 mod updates;
@@ -107,6 +108,10 @@ pub struct Workspace {
     panels: layout::Panels,
     /// The left panel shown in full although the window is narrow enough to fold it.
     sidebar_peek: bool,
+    /// The window is narrow enough that toolbar buttons show their icon only.
+    compact: bool,
+    /// Narrower still: the less used toolbar buttons move into a "More" menu.
+    narrow: bool,
     /// The graph columns that fit at the last render, and the graph column's width.
     graph_cols: Vec<GraphColumn>,
     graph_width: f32,
@@ -181,6 +186,7 @@ pub struct Workspace {
     sheet: bool,
     /// The app settings page, shown in place of the graph.
     settings_page: Option<tools::SettingsPage>,
+    accounts_info: signin::AccountsInfo,
     /// The Updates page, shown in place of the graph.
     updates_page: Option<updates::UpdatesPage>,
     /// Focus for the graph, the file lists and the diff, for keyboard navigation.
@@ -231,6 +237,8 @@ impl Workspace {
             live_layout: None,
             panels: layout::panels(1280., &Default::default()),
             sidebar_peek: false,
+            compact: false,
+            narrow: false,
             graph_cols: GraphColumn::ALL.to_vec(),
             graph_width: graph_view::cell_width(1),
             open_folders: HashMap::new(),
@@ -268,6 +276,7 @@ impl Workspace {
             palette: None,
             sheet: false,
             settings_page: None,
+            accounts_info: Default::default(),
             updates_page: None,
             graph_focus: cx.focus_handle(),
             files_focus: cx.focus_handle(),
@@ -1006,6 +1015,9 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        let width = f32::from(window.viewport_size().width);
+        self.compact = width < layout::COMPACT;
+        self.narrow = width < layout::NARROW;
         let body = if self.updates_page.is_some() {
             self.render_updates_page(cx)
         } else if self.settings_page.is_some() {
@@ -1229,45 +1241,104 @@ impl Workspace {
                     .children(self.render_checks_button(cx))
             })
             .child(div().flex_1())
-            .child(
-                Button::new("clone")
-                    .label(s::CLONE_MENU)
-                    .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
-            )
-            .child(
-                Button::new("open")
-                    .label(s::OPEN_REPO)
-                    .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
-            )
-            .when(self.repo.is_some(), |d| {
+            .when(self.narrow, |d| d.child(self.render_more_menu(cx)))
+            .when(!self.narrow, |d| {
                 d.child(
-                    Button::new("repo-settings")
-                        .label(s::REPO_SETTINGS)
-                        .on_click(cx.listener(|this, _, _, cx| this.open_repo_page(cx))),
+                    self.tool(Button::new("clone"), IconName::FolderDown, s::CLONE_MENU)
+                        .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
                 )
                 .child(
-                    Button::new("refresh")
-                        .label(s::REFRESH)
+                    self.tool(Button::new("open"), IconName::FolderOpen, s::OPEN_REPO)
+                        .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
+                )
+            })
+            .when(self.repo.is_some() && !self.narrow, |d| {
+                d.child(
+                    self.tool(
+                        Button::new("repo-settings"),
+                        IconName::FolderCog,
+                        s::REPO_SETTINGS,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.open_repo_page(cx))),
+                )
+                .child(
+                    self.tool(Button::new("refresh"), IconName::RefreshCw, s::REFRESH)
                         .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                 )
             })
             .children(self.render_account_switcher(cx))
             .child(self.render_updates_button(cx))
             .child(
-                Button::new("app-settings")
-                    .label(s::SETTINGS_SHORT)
-                    .tooltip(s::CMD_SETTINGS)
-                    .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
+                self.tool(
+                    Button::new("app-settings"),
+                    IconName::Settings,
+                    s::SETTINGS_SHORT,
+                )
+                .tooltip(s::CMD_SETTINGS)
+                .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
             )
-            .child(
-                Button::new("log")
-                    .label(if self.show_log {
-                        s::HIDE_LOG
-                    } else {
-                        s::SHOW_LOG
-                    })
+            .when(!self.narrow, |d| {
+                d.child(
+                    self.tool(
+                        Button::new("log"),
+                        IconName::SquareTerminal,
+                        if self.show_log {
+                            s::HIDE_LOG
+                        } else {
+                            s::SHOW_LOG
+                        },
+                    )
+                    .when(self.show_log, |b| b.primary())
                     .on_click(cx.listener(|this, _, w, cx| this.on_toggle_log(&ToggleLog, w, cx))),
-            )
+                )
+            })
+    }
+
+    /// On a narrow window: Clone, Open, Repository settings, Refresh and the command log in one
+    /// menu at the end of the toolbar.
+    fn render_more_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::menu::DropdownMenu as _;
+        let weak = cx.entity().downgrade();
+        let has_repo = self.repo.is_some();
+        let log_label = if self.show_log {
+            s::HIDE_LOG
+        } else {
+            s::SHOW_LOG
+        };
+        Button::new("toolbar-more")
+            .icon(IconName::Ellipsis)
+            .tooltip(s::TOOLBAR_MORE)
+            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu: PopupMenu, _, _| {
+                let item = |label: &'static str,
+                            icon: IconName,
+                            f: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+                    let weak = weak.clone();
+                    PopupMenuItem::new(label)
+                        .icon(icon)
+                        .on_click(move |_, w, cx| {
+                            let _ = weak.update(cx, |t, cx| f(t, w, cx));
+                        })
+                };
+                let mut menu = menu
+                    .item(item(s::CLONE_MENU, IconName::FolderDown, |t, w, cx| {
+                        t.clone_dialog(w, cx)
+                    }))
+                    .item(item(s::OPEN_REPO, IconName::FolderOpen, |t, w, cx| {
+                        t.on_open(&OpenRepo, w, cx)
+                    }));
+                if has_repo {
+                    menu = menu
+                        .item(item(s::REPO_SETTINGS, IconName::FolderCog, |t, _, cx| {
+                            t.open_repo_page(cx)
+                        }))
+                        .item(item(s::REFRESH, IconName::RefreshCw, |t, _, cx| {
+                            t.refresh(cx)
+                        }));
+                }
+                menu.item(item(log_label, IconName::SquareTerminal, |t, w, cx| {
+                    t.on_toggle_log(&ToggleLog, w, cx)
+                }))
+            })
     }
 
     fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1281,6 +1352,7 @@ impl Workspace {
             .items_center()
             .justify_center()
             .gap_4()
+            .child(img(app_icon()).size(px(96.)).flex_none())
             .child(
                 div()
                     .text_xl()
@@ -1397,6 +1469,23 @@ impl Workspace {
                         )
                     })
             }))
+    }
+
+    /// A toolbar button: its icon, and its label beside it (on a narrow window the label is the
+    /// tooltip instead).
+    pub(super) fn tool(
+        &self,
+        button: Button,
+        icon: IconName,
+        label: impl Into<SharedString>,
+    ) -> Button {
+        let label: SharedString = label.into();
+        let b = button.icon(icon);
+        if self.compact {
+            b.tooltip(label)
+        } else {
+            b.label(label)
+        }
     }
 
     /// The panel widths and graph columns: as being dragged, else as saved.
@@ -2801,6 +2890,18 @@ pub fn avatar_face(
         .justify_center()
         .child(avatar::initials(name))
         .into_any_element()
+}
+
+/// The app icon for the welcome screen (`assets/icon`, rendered from `icon.svg`).
+fn app_icon() -> std::sync::Arc<Image> {
+    static ICON: std::sync::OnceLock<std::sync::Arc<Image>> = std::sync::OnceLock::new();
+    ICON.get_or_init(|| {
+        std::sync::Arc::new(Image::from_bytes(
+            ImageFormat::Png,
+            include_bytes!("../../assets/icon/icon-256.png").to_vec(),
+        ))
+    })
+    .clone()
 }
 
 /// What a panel or column splitter drag carries (the drag itself is in `Workspace::splitter`).

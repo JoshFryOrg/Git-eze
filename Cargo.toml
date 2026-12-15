@@ -23,6 +23,10 @@ sha2 = "0.10"
 # rules so the file watcher skips ignored build output.
 ignore = "0.4"
 
+[build-dependencies]
+# MIT; already in the tree (through gpui). Compiles the Windows icon resource in build.rs.
+embed-resource = "3"
+
 [dev-dependencies]
 tempfile = "3"
 

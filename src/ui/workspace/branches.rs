@@ -716,16 +716,14 @@ impl Workspace {
             .items_center()
             .gap_2()
             .child(
-                Button::new("fetch")
-                    .label(s::FETCH)
+                self.tool(Button::new("fetch"), IconName::CloudDownload, s::FETCH)
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, w, cx| this.fetch(w, cx))),
             )
             .child(
                 DropdownButton::new("pull")
                     .button(
-                        Button::new("pull-main")
-                            .label(s::PULL)
+                        self.tool(Button::new("pull-main"), IconName::ArrowDownToLine, s::PULL)
                             .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx))),
                     )
                     .disabled(busy || bare)
@@ -751,8 +749,7 @@ impl Workspace {
             .child(
                 DropdownButton::new("push")
                     .button(
-                        Button::new("push-main")
-                            .label(s::PUSH)
+                        self.tool(Button::new("push-main"), IconName::ArrowUpFromLine, s::PUSH)
                             .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx))),
                     )
                     .disabled(busy)
@@ -771,8 +768,7 @@ impl Workspace {
                     }),
             )
             .child(
-                Button::new("branch")
-                    .label(s::BRANCH)
+                self.tool(Button::new("branch"), IconName::GitBranchPlus, s::BRANCH)
                     .disabled(busy)
                     .on_click(
                         cx.listener(|this, _, w, cx| this.create_branch_at("HEAD".into(), w, cx)),

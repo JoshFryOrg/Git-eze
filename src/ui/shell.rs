@@ -191,17 +191,19 @@ impl Shell {
         cx.notify();
     }
 
-    /// Moves a tab's repository into a new window (GPUI cannot drag an element between windows,
-    /// so this is a menu item and a command).
+    /// Moves a tab into a new window: its repository, or a welcome tab for a tab with none. A
+    /// drag cannot cross windows (the OS keeps the mouse with the window the drag started in),
+    /// so this is a menu item, a command, and dropping a tab onto the window below the tab bar.
     fn move_to_new_window(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(path) = self.tabs.get(ix).and_then(|t| t.read(cx).root()) else {
+        if ix >= self.tabs.len() {
             return;
-        };
+        }
+        let path = self.tabs[ix].read(cx).root();
         self.close(ix, window, cx);
         cx.defer(move |cx| {
             app_state::open_window(
                 WindowSession {
-                    tabs: vec![path],
+                    tabs: path.into_iter().collect(),
                     ..Default::default()
                 },
                 cx,
@@ -216,9 +218,10 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(path) = self.tabs.get(ix).and_then(|t| t.read(cx).root()) else {
+        if ix >= self.tabs.len() {
             return;
-        };
+        }
+        let path = self.tabs[ix].read(cx).root();
         self.close(ix, window, cx);
         cx.defer(move |cx| app_state::add_tab_to(target, path, cx));
     }
@@ -403,6 +406,19 @@ impl Render for Shell {
             }))
             .on_action(|_: &NewWindow, _, cx| app_state::open_window(WindowSession::default(), cx))
             .child(self.render_tabs(window, cx))
-            .child(div().flex_1().min_h_0().children(body))
+            .child(
+                div()
+                    .id("shell-body")
+                    .flex_1()
+                    .min_h_0()
+                    // A tab dragged out of the tab bar and dropped here tears off into a window.
+                    .drag_over::<DraggedTab>(|st, _, _, cx| {
+                        st.border_2().border_color(cx.theme().drag_border)
+                    })
+                    .on_drop(cx.listener(|this, d: &DraggedTab, w, cx| {
+                        this.move_to_new_window(d.ix, w, cx)
+                    }))
+                    .children(body),
+            )
     }
 }
