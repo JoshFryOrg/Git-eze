@@ -268,6 +268,11 @@ phase 10 pushed the same way. How to apply them when building a view:
   (`Some("Workspace")`); `keymap::bind` adds a `NoAction` in `"PopupMenu"` for every context-less key so F1 and
   the rest do nothing while a menu has the keyboard. Window coordinates: posted mouse messages are CLIENT
   coordinates, a PrintWindow shot includes the title bar (about 45px at 150%).
+- **`overflow_y_scrollbar()` fills its maximum height**: its wrapper sizes to the box, so a `max_h` area with a
+  one-line body becomes a tall empty band (the submodule summary). Scroll only when the content is long, or
+  give the box a fixed height on purpose.
+- **A pane header with many buttons scrolls them** (`diff-head-tools`, tracked by `diff_head_h`, shaded by
+  `ui::edges`) and keeps Close outside the scroll; a plain flex row ran past a narrow pane and hid Close.
 - **Single-letter keys in a key context steal typing**: the rebase list binds P R E S F D, so the message box
   sits outside the `"Rebase"` context div; keep text inputs out of any context with letter bindings.
 

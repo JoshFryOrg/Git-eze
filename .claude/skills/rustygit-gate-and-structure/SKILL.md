@@ -42,8 +42,9 @@ cargo test
 - **How the UI looks or behaves.** A UI change is run (`cargo run --release -- <throwaway repo>`, with
   `RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` set to folders under the scratchpad so the maintainer's real
   settings and recent list are never touched) and looked at by
-  screenshot. Input is sent by posted window messages, never the user's real mouse; Ctrl chords cannot be posted,
-  so a Ctrl shortcut is reported as not run by keyboard.
+  screenshot. Input is sent by posted window messages, never the user's real mouse. A Ctrl chord needs the app
+  thread to see Ctrl down: `AttachThreadInput` to its thread, `SetKeyboardState` with `VK_CONTROL` set, post the
+  key messages, then clear the state and detach (this is how the palette was opened, 2026-12-15).
 - **Behaviour against a real remote.** Push is covered by a temp-repo test with a bare remote.
 - **A `gpui-kit` bump.** It compiles and tests pass, and the window may still render wrongly: run it.
 
