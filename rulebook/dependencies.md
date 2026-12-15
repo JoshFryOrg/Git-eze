@@ -14,3 +14,9 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **A `gpui-kit` bump from Dependabot is run and looked at before it is merged**, not merged on green CI alone.
 - **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
 - Version changes that need code changes go in their own commit with the reason in the body.
+- **Hand pins Dependabot cannot move** (maintainer's answer D16, 2026-12-15): `VKD3D_COMMIT` in
+  `packaging/Dockerfile`, the vkd3d-shader commit whose `vkd3d-compiler` compiles gpui's Direct3D shaders for the
+  Windows release on Linux. A commit, not a release, because releases up to 1.19 reject `SV_ClipDistance`, which
+  gpui's sprite shaders use; move it to the first release that accepts it once there is one. The full commit id is
+  the checksum (the build checks `git rev-parse HEAD` after fetching). Move it on purpose, run the release build
+  and launch the Windows exe after. Reason: nothing tells us when it falls behind.

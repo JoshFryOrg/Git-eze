@@ -943,7 +943,7 @@ mod tests {
     #[test]
     fn windows_self_update_leaves_a_checked_installer() {
         let f = FakeGh::new();
-        let name = "rustygit-0.2.0-x86_64-pc-windows-msvc.msi";
+        let name = "rustygit-0.2.0-x86_64-pc-windows-gnu.msi";
         let body = b"msi bytes";
         f.asset(name, body);
         f.asset(&format!("{name}.sha256"), hex(body).as_bytes());

@@ -26,9 +26,10 @@ updates:
       actions:
         patterns: ["*"]
 
-  # ci/Dockerfile's base image (rust:1-bookworm).
+  # Base images: rust:1-bookworm (ci/Dockerfile, packaging/Dockerfile), debian:bookworm-slim (packaging/Dockerfile's
+  # vkd3d stage). VKD3D_COMMIT there is a hand pin (rulebook/dependencies.md).
   - package-ecosystem: "docker"
-    directory: "/ci"
+    directories: ["/ci", "/packaging"]
     target-branch: "develop"
     schedule: { interval: "daily", time: "06:00", timezone: "Europe/London" }
     commit-message: { prefix: "ci(deps)", include: "scope" }

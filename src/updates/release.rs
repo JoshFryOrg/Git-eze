@@ -5,11 +5,13 @@
 //! **The app's own asset names** (phase 14's packaging publishes these on every release of
 //! `Rix-Group/Git-eze`): `git-eze-<version>-<target>.<ext>` holding the program
 //! (`git-eze` on macOS and Linux) anywhere inside, with `<target>` the Rust target triple
-//! (`x86_64-pc-windows-msvc`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, ...) and
+//! (`x86_64-pc-windows-gnu`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, ...) and
 //! `<ext>` `msi` on Windows (the installer, D14 answered 2026-12-15), `tar.gz` elsewhere; beside
 //! it `<asset>.sha256` whose first word is the file's SHA-256 in hex. The version is the tag
 //! without its `v`. Releases made before the rename from RustyGit used `rustygit-` and the
 //! program `rustygit`; both are still accepted ([`pick_app`], [`APP_PROGRAMS`]).
+//! Windows releases are built for the GNU target (mingw-w64, on the Linux runner:
+//! `packaging/Dockerfile`), so an MSVC build made locally updates to the GNU one too.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -208,6 +210,15 @@ pub fn pick_named_for_test(release: &Release, name: &str) -> Pick {
     pick_named(release, name, Packing::Archive).expect("asset in release")
 }
 
+/// The target the app's own releases are built for on `p`: as [`Platform::target`], except
+/// Windows, which is built with the GNU toolchain (`packaging/package.sh`).
+pub fn app_target(p: Platform) -> String {
+    match p.os {
+        Os::Windows => format!("{}-pc-windows-gnu", p.arch),
+        _ => p.target(),
+    }
+}
+
 /// The app's own asset name for `version` on `p` (see the module notes).
 #[cfg(test)]
 pub fn app_asset(version: &str, p: Platform) -> String {
@@ -216,7 +227,7 @@ pub fn app_asset(version: &str, p: Platform) -> String {
 
 fn asset_with_prefix(prefix: &str, version: &str, p: Platform) -> String {
     let ext = if p.os == Os::Windows { "msi" } else { "tar.gz" };
-    format!("{prefix}-{version}-{}.{ext}", p.target())
+    format!("{prefix}-{version}-{}.{ext}", app_target(p))
 }
 
 /// The app's asset for `p`: the new name, else the name releases had before the rename.
@@ -343,11 +354,11 @@ mod tests {
     fn app_asset_names() {
         assert_eq!(
             app_asset("0.2.0", WIN),
-            "git-eze-0.2.0-x86_64-pc-windows-msvc.msi"
+            "git-eze-0.2.0-x86_64-pc-windows-gnu.msi"
         );
         assert_eq!(
             app_asset("0.2.0", WIN_ARM),
-            "git-eze-0.2.0-aarch64-pc-windows-msvc.msi"
+            "git-eze-0.2.0-aarch64-pc-windows-gnu.msi"
         );
         assert_eq!(
             app_asset("0.2.0", MAC),
@@ -361,15 +372,15 @@ mod tests {
             tag_name: "v0.2.0".into(),
             assets: vec![
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.msi".into(),
+                    name: "rustygit-0.2.0-x86_64-pc-windows-gnu.msi".into(),
                     digest: None,
                 },
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.msi.sha256".into(),
+                    name: "rustygit-0.2.0-x86_64-pc-windows-gnu.msi.sha256".into(),
                     digest: None,
                 },
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.zip".into(),
+                    name: "rustygit-0.2.0-x86_64-pc-windows-gnu.zip".into(),
                     digest: None,
                 },
             ],
@@ -378,7 +389,7 @@ mod tests {
         assert_eq!(w.packing, Packing::Installer);
         assert_eq!(
             w.sha_asset.as_deref(),
-            Some("rustygit-0.2.0-x86_64-pc-windows-msvc.msi.sha256")
+            Some("rustygit-0.2.0-x86_64-pc-windows-gnu.msi.sha256")
         );
         assert_eq!(pick_app(&r, LINUX), None);
     }
@@ -411,6 +422,38 @@ mod tests {
             "HTTP 404: Not Found (https://api.github.com/repos/x/y/releases/latest)"
         ));
         assert!(!is_no_repo("release not found"));
+    }
+
+    /// The targets `packaging/package.sh` builds are exactly the ones the updater asks for.
+    #[test]
+    fn package_script_targets_match_the_updater() {
+        let script = include_str!("../../packaging/package.sh");
+        let line = script
+            .lines()
+            .find_map(|l| l.strip_prefix("TARGETS=\""))
+            .expect("TARGETS line");
+        let built: Vec<&str> = line.trim_end_matches('"').split_whitespace().collect();
+        let released = [
+            Platform {
+                os: Os::Linux,
+                arch: "x86_64",
+            },
+            Platform {
+                os: Os::Linux,
+                arch: "aarch64",
+            },
+            Platform {
+                os: Os::Windows,
+                arch: "x86_64",
+            },
+        ];
+        let wanted: Vec<String> = released.iter().map(|p| app_target(*p)).collect();
+        assert_eq!(built, wanted);
+        // The script names each asset git-eze-$version-$t.<ext>, as app_asset does.
+        assert!(script.contains("name=\"rustygit-$version-$t\""));
+        assert!(script.contains("asset=\"$name.msi\""));
+        assert!(script.contains("asset=\"$name.tar.gz\""));
+        assert!(script.contains("sha256sum \"$asset\" > \"$asset.sha256\""));
     }
 
     #[test]

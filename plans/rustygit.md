@@ -207,6 +207,19 @@ status: applied
 (`src/github/accounts.rs`, `gh-accounts/<n>` under the data folder); phase 13e adds the top-bar switcher and the
 opt-in terminal follow.
 
+### D16. How should the Linux runner get gpui's Windows shaders?
+
+status: applied
+
+**Answer:** B, "Compile on Linux" (maintainer, 2026-12-15), replacing the committed `.cso` files first built.
+Landed in phase 14a: `packaging/Dockerfile` builds vkd3d-shader's `vkd3d-compiler` at commit `3d46308`
+(`VKD3D_COMMIT`, a hand pin in `rulebook/dependencies.md`), and `package.sh` compiles the 16 shaders (vs_4_1 /
+ps_4_1, DXBC) from the HLSL in the `gpui_renderer_d3d11` crate `Cargo.lock` picks, with the module list read from
+its `build.rs`. Why a commit: Debian's package is 1.2 (no HLSL), and release 1.19 rejects `SV_ClipDistance`
+("E5013: Invalid semantic", gpui's sprite shaders); master accepts it. dxc was not used: it emits DXIL (SM 6),
+which Direct3D 11 does not load. Proof: all 16 blobs are DXBC (larger than fxc's, 448 to 16172 bytes against 456
+to 11196); the exe from the MSI drew a repository (text, pictures, graph lines, borders) on this machine.
+
 ## Progress
 
 | Phase | State | Where |
@@ -254,6 +267,7 @@ speedup on the 100k repo, tab menu and move to a new window, title-bar icon, wid
 Owed (not seen): ref-label hover, column right-click menu and drag, panel splitter drag, tree expand by click,
 All files toggle, scrolling smoothness on the 100k repo, the Accounts actions themselves (sign in, sign out,
 setup-git, other host: not run against the maintainer's real accounts on purpose), macOS / Linux looks.
+| 14a. Release builds in CI (maintainer's request, 2026-12-15) | built: `release.yml`, `packaging/`, `RELEASING.md`, version 0.1.0; first real release (tag push) is the maintainer's; left: code signing, macOS, Windows arm64 | branch `phase/14a-release` |
 
 ### Platform support (phase 13f, 2026-12-15)
 
@@ -263,9 +277,9 @@ org's one self-hosted x64 Linux runner (no hosted runners). "Linted" is `cargo c
 | OS / arch | Compiled | Linted | Tested | Seen running |
 | --- | --- | --- | --- | --- |
 | Linux x86_64 | CI | CI | CI (`cargo test`, 237 tests) | no |
-| Linux aarch64 | CI (`cargo build`, linked against Debian arm64 libs) | CI | no (no arm64 machine or emulation) | no |
+| Linux aarch64 | CI (`cargo build`, linked against Debian arm64 libs); release `.tar.gz` | CI | no (no arm64 machine or emulation) | no |
 | Windows x86_64 (MSVC) | local | local | local | yes (maintainer's machine, earlier phases) |
-| Windows x86_64 (GNU) | CI (clippy only, no link) | CI | no | no |
+| Windows x86_64 (GNU) | CI clippy; release build (`packaging/Dockerfile`, linked, packed as MSI) | CI | no | yes (release exe launched locally, 2026-12-15) |
 | Windows aarch64 (MSVC) | no | no | no | no |
 | macOS aarch64 / x86_64 | no | no | no | no |
 
@@ -1284,7 +1298,18 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
     MSI** (D14): `rustygit-<version>-<target>.msi` plus `<file>.sha256` for x86_64 and aarch64, e.g. built with
     cargo-wix (WiX). Note: a per-user install (`ALLUSERS=2` / `MSIINSTALLPERUSER=1`, under
     `%LocalAppData%\Programs`) that needs no admin is preferred so updates don't prompt; consider a "launch
-    RustyGit after install" action so the update reopens the app. Delete this plan;
+    RustyGit after install" action so the update reopens the app. **14a done (2026-12-15):** a `vX.Y.Z` tag
+    builds on the self-hosted Linux runner (`.github/workflows/release.yml`, `packaging/Dockerfile`,
+    `packaging/package.sh`): Linux x86_64 and aarch64 `.tar.gz`, Windows x86_64 `.msi` through the GNU target and
+    wixl (per-user, `%LocalAppData%\Programs\RustyGit`, fixed UpgradeCode, MajorUpgrade), each with
+    `<asset>.sha256`; the updater asks for `x86_64-pc-windows-gnu` (`release::rustygit_target`). Local proof: one
+    `docker build` 17m40s of compile (each target 4m40s to 6m20s, apt layer 150s cold), assets 25.5 MB (Linux x64),
+    26.1 MB (Linux arm64), 31.9 MB (MSI); the exe from the MSI opened its window here. Shaders compiled on Linux (D16 B): build 27m28s cold for the
+    vkd3d stage (vkd3d build 183s); the exe drew a repository correctly. Left: code signing (Windows
+    and macOS), macOS assets (no Mac: say so in every release's notes, which the workflow does), Windows arm64
+    (`aarch64-pc-windows-gnullvm` needs an llvm-mingw toolchain; not tried), a "launch after install" action
+    (wixl has no UI sequence for it), moving `VKD3D_COMMIT` to a vkd3d release once one accepts
+    `SV_ClipDistance`. Delete this plan;
     move durable facts into `AGENTS.md` and skills.
 
 Phases 4 and 6 can run in parallel after 3; 10 any time after 2; 8 needs 7; 11-13 after 7.
