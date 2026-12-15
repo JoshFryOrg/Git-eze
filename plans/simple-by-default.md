@@ -170,7 +170,7 @@ pushed in the same direction. This plan sets the rule and then pays down what is
     | Button size systems | 2 (kit `.small()` 41 / `.xsmall()` 40, plus `ui::size` 103) | 1 (`button::Size`, 2 sizes) |
     | Button variants written at call sites | `.primary()` 37, `.ghost()` 16, `.danger()` 5 and `.when(.., primary)` 14, kit default | 0: 8 constructors (primary 16, secondary 80, ghost 16, danger 3, choice 14, split 2, new 2, toolbar) |
     | `Button::new` / `DropdownButton::new` at call sites | 129 / 2 | 0 / 0 |
-    | Direct `IconName::` / `Icon::new` | 77 / ~40 | 0 / 0 (48 constants, each picture once) |
+    | Direct `IconName::` / `Icon::new` | 77 / 28 | 0 / 0 (48 constants, each picture once) |
     | Icon sizes | 3 untokened (`size_4`, kit small, kit xsmall) | 3 tokens (toolbar, row, inline) |
     | Literal control heights | 11 | 0 (4 size tokens, 2 layout constants) |
     | Banner looks | 12 hand-tinted strips in 4 renderers + 2 more | 1 (`pattern::banner`, 3 tones) |
