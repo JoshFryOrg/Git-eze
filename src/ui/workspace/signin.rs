@@ -106,7 +106,7 @@ impl Workspace {
         let here = self.shown_gh_account(cx).map(|a| a.login);
         let mut col = div().id("accounts-settings").flex().flex_col().gap_2();
         if info.accounts.is_none() {
-            col = col.child(div().text_color(theme.muted_foreground).child(s::LOADING));
+            col = col.child(crate::ui::pattern::loading(s::LOADING, cx));
         } else if list.is_empty() {
             col = col.child(div().child(s::ACCTS_NONE));
         }
@@ -156,10 +156,13 @@ impl Workspace {
                     })
                     .when(self.repo.is_some() && !is_here, |d| {
                         d.child(
-                            Button::new(("acct-use", i))
-                                .label(s::ACCTS_USE_HERE)
-                                .map(crate::ui::size::small)
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                            crate::ui::button::secondary(
+                                ("acct-use", i),
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::ACCTS_USE_HERE)
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
                                     this.switch_account(
                                         Account {
                                             login: pick.login.clone(),
@@ -167,14 +170,13 @@ impl Workspace {
                                         },
                                         cx,
                                     )
-                                })),
+                                },
+                            )),
                         )
                     })
                     .child(
-                        Button::new(("acct-out", i))
-                            .ghost()
+                        crate::ui::button::ghost(("acct-out", i), crate::ui::button::Size::Small)
                             .label(s::ACCTS_SIGN_OUT)
-                            .map(crate::ui::size::small)
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.sign_out_github(out.clone(), w, cx)
                             })),
@@ -183,11 +185,9 @@ impl Workspace {
         }
         col = col.child(
             div().flex().child(
-                Button::new("acct-add")
-                    .primary()
+                crate::ui::button::primary("acct-add", crate::ui::button::Size::Regular)
                     .icon(icons::ADD_ACCOUNT)
                     .label(s::ACCTS_ADD_ACCOUNT)
-                    .map(crate::ui::size::regular)
                     .on_click(cx.listener(|this, _, w, cx| this.open_sign_in(None, w, cx))),
             ),
         );

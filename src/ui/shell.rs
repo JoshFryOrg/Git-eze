@@ -5,8 +5,6 @@
 use std::path::PathBuf;
 
 use gpui_kit::component::ActiveTheme;
-use gpui_kit::component::Sizable as _;
-use gpui_kit::component::button::{Button, ButtonVariants};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -265,7 +263,7 @@ impl Shell {
             .flex()
             .flex_none()
             .items_center()
-            .h(px(32.))
+            .map(crate::ui::size::tab_bar)
             .px_1()
             .gap_1()
             .overflow_hidden()
@@ -294,7 +292,7 @@ impl Shell {
                     .flex_shrink(1.)
                     .min_w(px(60.))
                     .max_w(px(220.))
-                    .h(px(26.))
+                    .map(crate::ui::size::header_row)
                     .pl_2()
                     .rounded_md()
                     .cursor_pointer()
@@ -302,8 +300,7 @@ impl Shell {
                     .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
                     .when(linked, |d| {
                         d.child(
-                            gpui_kit::component::Icon::new(crate::ui::icons::WORKTREE)
-                                .xsmall()
+                            crate::ui::icons::inline(crate::ui::icons::WORKTREE)
                                 .mr_1()
                                 .text_color(theme.muted_foreground),
                         )
@@ -313,17 +310,12 @@ impl Shell {
                             .flex_1()
                             .when(!active, |d| d.text_color(theme.muted_foreground)),
                     )
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
+                    .tooltip(crate::ui::menus::tip(tip.clone()))
                     .child(crate::ui::toolbar::pointer(
-                        Button::new(("tab-close", ix))
-                            .ghost()
-                            .xsmall()
+                        crate::ui::button::ghost(("tab-close", ix), crate::ui::button::Size::Small)
                             .label("×")
                             .tooltip(s::CMD_CLOSE_TAB)
-                            .on_click(cx.listener(move |this, _, w, cx| this.close(ix, w, cx)))
-                            .map(crate::ui::size::small),
+                            .on_click(cx.listener(move |this, _, w, cx| this.close(ix, w, cx))),
                         true,
                     ))
                     .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, w, cx)))
@@ -373,13 +365,10 @@ impl Shell {
                     }))
             }))
             .child(crate::ui::toolbar::pointer(
-                Button::new("tab-new")
-                    .ghost()
-                    .xsmall()
+                crate::ui::button::ghost("tab-new", crate::ui::button::Size::Small)
                     .label("+")
                     .tooltip(s::CMD_NEW_TAB)
-                    .on_click(cx.listener(|this, _, w, cx| this.add_tab(None, w, cx)))
-                    .map(crate::ui::size::small),
+                    .on_click(cx.listener(|this, _, w, cx| this.add_tab(None, w, cx))),
                 true,
             ))
     }

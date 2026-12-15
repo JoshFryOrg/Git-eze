@@ -1,9 +1,7 @@
 //! Shared bits for drawing refs and clipped text: a ref label with its "where it exists" icons, and
 //! a text cell that ends in an ellipsis and shows its full value in a tooltip.
 
-use gpui_kit::assets::IconName;
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{Icon, Sizable as _, Theme};
+use gpui_kit::component::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -81,7 +79,7 @@ pub fn clip_with_tip(
         .text_ellipsis()
         .whitespace_nowrap()
         .child(text)
-        .tooltip(move |window, cx| Tooltip::new(tip.clone()).build(window, cx))
+        .tooltip(crate::ui::menus::tip(tip.clone()))
 }
 
 fn color(label: &Label, theme: &Theme) -> Hsla {
@@ -100,8 +98,7 @@ pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyEl
     let mut out: Vec<AnyElement> = Vec::new();
     if label.kind == LabelKind::Stash {
         out.push(
-            Icon::new(IconName::Archive)
-                .xsmall()
+            crate::ui::icons::inline(crate::ui::icons::STASH)
                 .text_color(c)
                 .into_any_element(),
         );
@@ -109,8 +106,7 @@ pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyEl
     }
     if label.kind == LabelKind::Tag {
         out.push(
-            Icon::new(IconName::Tag)
-                .xsmall()
+            crate::ui::icons::inline(crate::ui::icons::TAG)
                 .text_color(c)
                 .into_any_element(),
         );
@@ -118,8 +114,7 @@ pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyEl
     for p in &label.places {
         match p {
             Place::Local if label.kind == LabelKind::Branch => out.push(
-                Icon::new(IconName::Laptop)
-                    .xsmall()
+                crate::ui::icons::inline(crate::ui::icons::LOCAL)
                     .text_color(c)
                     .into_any_element(),
             ),
@@ -129,8 +124,7 @@ pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyEl
     }
     if label.local_only {
         out.push(
-            Icon::new(IconName::CloudOff)
-                .xsmall()
+            crate::ui::icons::inline(crate::ui::icons::LOCAL_ONLY)
                 .text_color(theme.muted_foreground)
                 .into_any_element(),
         );
@@ -184,11 +178,7 @@ pub fn label_chip(
         .when(label.is_head, |d| d.font_weight(FontWeight::BOLD))
         .children(place_icons(label, theme, pics))
         .when(label.elsewhere.is_some(), |d| {
-            d.child(
-                gpui_kit::component::Icon::new(crate::ui::icons::WORKTREE)
-                    .xsmall()
-                    .flex_none(),
-            )
+            d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())
         })
         .child(clip_with_tip(id, label.text.clone(), tip))
         .when(!counts.is_empty(), |d| {

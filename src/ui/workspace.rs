@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use gpui_kit::component::ActiveTheme;
-use gpui_kit::component::button::{Button, ButtonVariants};
+use gpui_kit::component::button::Button;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -51,7 +51,7 @@ use crate::git::repo::{Repo, check_git};
 use crate::git::status::{FileEntry, FileState};
 use crate::git::{CommandLog, GitError};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable as _};
+use gpui_kit::component::Sizable as _;
 use std::collections::HashMap;
 
 /// A right-click menu's builder, boxed so a row can pick one of several.
@@ -1260,7 +1260,7 @@ impl Workspace {
             .items_center()
             .gap_3()
             .px_3()
-            .h(px(if self.narrow { 40. } else { 54. }))
+            .h(px(crate::ui::toolbar::bar_height(self.narrow)))
             .gap_1()
             .border_b_1()
             .border_color(theme.border)
@@ -1296,19 +1296,19 @@ impl Workspace {
             .when(self.narrow, |d| d.child(self.render_more_menu(cx)))
             .when(!self.narrow, |d| {
                 d.child(
-                    self.tool("clone", IconName::FolderDown, s::TB_CLONE)
+                    self.tool("clone", crate::ui::icons::CLONE, s::TB_CLONE)
                         .tooltip(s::CLONE_MENU)
                         .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
                 )
                 .child(
-                    self.tool("open", IconName::FolderOpen, s::TB_OPEN)
+                    self.tool("open", crate::ui::icons::OPEN_REPO, s::TB_OPEN)
                         .tooltip(s::OPEN_REPO)
                         .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
                 )
             })
             .when(self.repo.is_some() && !self.narrow, |d| {
                 d.child(
-                    self.tool("repo-settings", IconName::FolderCog, s::TB_REPO)
+                    self.tool("repo-settings", crate::ui::icons::REPO_SETTINGS, s::TB_REPO)
                         .tooltip(s::REPO_SETTINGS)
                         .on_click(cx.listener(|this, _, w, cx| {
                             this.open_settings_at(
@@ -1319,7 +1319,7 @@ impl Workspace {
                         })),
                 )
                 .child(
-                    self.tool("refresh", IconName::RefreshCw, s::REFRESH)
+                    self.tool("refresh", crate::ui::icons::REFRESH, s::REFRESH)
                         .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                 )
             })
@@ -1334,19 +1334,23 @@ impl Workspace {
             .children(self.render_account_switcher(cx))
             .child(self.render_updates_button(cx))
             .child(
-                self.tool("app-settings", IconName::Settings, s::SETTINGS_SHORT)
-                    .tooltip(s::CMD_SETTINGS)
-                    .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
+                self.tool(
+                    "app-settings",
+                    crate::ui::icons::APP_SETTINGS,
+                    s::SETTINGS_SHORT,
+                )
+                .tooltip(s::CMD_SETTINGS)
+                .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
             )
             .when(!self.narrow, |d| {
                 d.child(
-                    self.tool("log", IconName::SquareTerminal, s::TB_LOG)
+                    self.tool("log", crate::ui::icons::COMMAND_LOG, s::TB_LOG)
                         .tooltip(if self.show_log {
                             s::HIDE_LOG
                         } else {
                             s::SHOW_LOG
                         })
-                        .when(self.show_log, |b| b.primary())
+                        .selected(self.show_log)
                         .on_click(
                             cx.listener(|this, _, w, cx| this.on_toggle_log(&ToggleLog, w, cx)),
                         ),
@@ -1365,8 +1369,8 @@ impl Workspace {
         } else {
             s::SHOW_LOG
         };
-        Button::new("toolbar-more")
-            .icon(IconName::Ellipsis)
+        crate::ui::button::secondary("toolbar-more", crate::ui::button::Size::Regular)
+            .icon(crate::ui::icons::MORE)
             .tooltip(s::TOOLBAR_MORE)
             .dropdown_menu_with_anchor(
                 Anchor::TopRight,
@@ -1382,28 +1386,36 @@ impl Workspace {
                         })
                 };
                     let mut menu = menu
-                        .item(item(s::CLONE_MENU, IconName::FolderDown, |t, w, cx| {
+                        .item(item(s::CLONE_MENU, crate::ui::icons::CLONE, |t, w, cx| {
                             t.clone_dialog(w, cx)
                         }))
-                        .item(item(s::OPEN_REPO, IconName::FolderOpen, |t, w, cx| {
-                            t.on_open(&OpenRepo, w, cx)
-                        }));
+                        .item(item(
+                            s::OPEN_REPO,
+                            crate::ui::icons::OPEN_REPO,
+                            |t, w, cx| t.on_open(&OpenRepo, w, cx),
+                        ));
                     if has_repo {
                         menu = menu
-                            .item(item(s::REPO_SETTINGS, IconName::FolderCog, |t, w, cx| {
-                                t.open_settings_at(
-                                    crate::ui::settings_index::Group::Repository,
-                                    w,
-                                    cx,
-                                )
-                            }))
-                            .item(item(s::REFRESH, IconName::RefreshCw, |t, _, cx| {
+                            .item(item(
+                                s::REPO_SETTINGS,
+                                crate::ui::icons::REPO_SETTINGS,
+                                |t, w, cx| {
+                                    t.open_settings_at(
+                                        crate::ui::settings_index::Group::Repository,
+                                        w,
+                                        cx,
+                                    )
+                                },
+                            ))
+                            .item(item(s::REFRESH, crate::ui::icons::REFRESH, |t, _, cx| {
                                 t.refresh(cx)
                             }));
                     }
-                    menu.item(item(log_label, IconName::SquareTerminal, |t, w, cx| {
-                        t.on_toggle_log(&ToggleLog, w, cx)
-                    }))
+                    menu.item(item(
+                        log_label,
+                        crate::ui::icons::COMMAND_LOG,
+                        |t, w, cx| t.on_toggle_log(&ToggleLog, w, cx),
+                    ))
                 }),
             )
     }
@@ -1457,7 +1469,7 @@ impl Workspace {
         icon: IconName,
         label: impl Into<SharedString>,
     ) -> crate::ui::toolbar::ToolbarButton {
-        crate::ui::toolbar::ToolbarButton::new(id, icon, label, self.narrow)
+        crate::ui::button::toolbar(id, icon, label, self.narrow)
     }
 
     /// The panel widths and graph columns: as being dragged, else as saved.
@@ -1715,7 +1727,7 @@ impl Workspace {
             .id("graph-header")
             .flex_none()
             .w_full()
-            .h(px(26.))
+            .map(crate::ui::size::header_row)
             .flex()
             .items_center()
             .gap_2()
@@ -1744,14 +1756,10 @@ impl Workspace {
                     .items_center()
                     .justify_center()
                     .child(
-                        Icon::new(IconName::GitFork)
-                            .xsmall()
+                        crate::ui::icons::inline(crate::ui::icons::GRAPH)
                             .text_color(theme.muted_foreground),
                     )
-                    .tooltip(|w, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(s::COL_GRAPH_COMPACT)
-                            .build(w, cx)
-                    })
+                    .tooltip(crate::ui::menus::tip(s::COL_GRAPH_COMPACT))
                     .into_any_element()
             } else if c == GraphColumn::Message {
                 div()
@@ -1896,7 +1904,7 @@ impl Workspace {
             .child(graph_bar)
             .children(search_bar)
             .when_some(error, |d, e| {
-                d.child(div().px_3().py_1().bg(theme.danger.opacity(0.15)).child(e))
+                d.child(crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx).child(e))
             })
             .when_some(quiet, |d, (text, color)| {
                 d.child(
@@ -1908,19 +1916,13 @@ impl Workspace {
                         .py_0p5()
                         .text_xs()
                         .text_color(color)
-                        .child(Icon::new(IconName::Zap).xsmall().text_color(color))
+                        .child(crate::ui::icons::inline(crate::ui::icons::QUICK).text_color(color))
                         .child(div().flex_1().min_w_0().child(text)),
                 )
             })
             .when(suggest, |d| {
                 d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .bg(theme.warning.opacity(0.15))
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
                         .child(
                             div()
                                 .flex_1()
@@ -1930,13 +1932,13 @@ impl Workspace {
                                     d.child(div().text_xs().text_color(theme.danger).child(e))
                                 }),
                         )
-                        .child(crate::ui::toolbar::pointer(Button::new("copy-cg").label(s::COPY_COMMAND).on_click(
+                        .child(crate::ui::toolbar::pointer(crate::ui::button::secondary("copy-cg", crate::ui::button::Size::Regular).label(s::COPY_COMMAND).on_click(
                             |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                     COMMIT_GRAPH_CMD.to_string(),
                                 ))
                             },
-                        ).map(crate::ui::size::regular), true)),
+                        ), true)),
                 )
             })
             // The header and rows scroll sideways together when the columns need more room than
@@ -2383,66 +2385,75 @@ impl Workspace {
                     .items_center()
                     .gap_2()
                     .px_3()
-                    .h(px(36.))
+                    .map(crate::ui::size::pane_header)
                     .overflow_hidden()
                     .border_b_1()
                     .border_color(theme.border)
                     .child(clip("diff-path", label).flex_1())
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("diff-find")
+                        crate::ui::button::secondary("diff-find", crate::ui::button::Size::Regular)
                             .label(s::FIND)
                             .tooltip(s::CMD_FIND_IN_DIFF)
-                            .on_click(cx.listener(|this, _, w, cx| this.open_diff_find(w, cx)))
-                            .map(crate::ui::size::regular),
+                            .on_click(cx.listener(|this, _, w, cx| this.open_diff_find(w, cx))),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("diff-words")
-                            .label(words)
-                            .tooltip(s::CMD_WORD_HIGHLIGHT)
-                            .on_click(cx.listener(|this, _, _, cx| this.cycle_word_highlight(cx)))
-                            .map(crate::ui::size::regular),
+                        crate::ui::button::secondary(
+                            "diff-words",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(words)
+                        .tooltip(s::CMD_WORD_HIGHLIGHT)
+                        .on_click(cx.listener(|this, _, _, cx| this.cycle_word_highlight(cx))),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("diff-whole")
-                            .label(if whole {
-                                s::DIFF_CHANGES_ONLY
-                            } else {
-                                s::DIFF_WHOLE_FILE
-                            })
-                            .when(whole, |b| b.primary())
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_whole_file(cx)))
-                            .map(crate::ui::size::regular),
+                        crate::ui::button::choice(
+                            "diff-whole",
+                            whole,
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(if whole {
+                            s::DIFF_CHANGES_ONLY
+                        } else {
+                            s::DIFF_WHOLE_FILE
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_whole_file(cx))),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("diff-unified")
-                            .label(s::UNIFIED)
-                            .when(!split, |b| b.primary())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.diff
-                                    .update(cx, |d, cx| d.set_mode(DiffMode::Unified, cx))
-                            }))
-                            .map(crate::ui::size::regular),
+                        crate::ui::button::choice(
+                            "diff-unified",
+                            !split,
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::UNIFIED)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.diff
+                                .update(cx, |d, cx| d.set_mode(DiffMode::Unified, cx))
+                        })),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("diff-split")
-                            .label(s::SPLIT)
-                            .when(split, |b| b.primary())
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.diff
-                                    .update(cx, |d, cx| d.set_mode(DiffMode::Split, cx))
-                            }))
-                            .map(crate::ui::size::regular),
+                        crate::ui::button::choice(
+                            "diff-split",
+                            split,
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::SPLIT)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.diff
+                                .update(cx, |d, cx| d.set_mode(DiffMode::Split, cx))
+                        })),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("diff-close")
-                            .label(s::CLOSE)
-                            .on_click(cx.listener(|this, _, _, cx| this.close_diff(cx)))
-                            .map(crate::ui::size::regular),
+                        crate::ui::button::secondary(
+                            "diff-close",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::CLOSE)
+                        .on_click(cx.listener(|this, _, _, cx| this.close_diff(cx))),
                         true,
                     )),
             )
@@ -2451,16 +2462,10 @@ impl Workspace {
             .children(extra)
             .child(
                 div().flex_1().min_h_0().child(match &self.diff_error {
-                    Some(e) => div()
-                        .p_3()
-                        .text_color(theme.danger)
-                        .child(e.clone())
-                        .into_any_element(),
-                    None if empty && self.diff_loading => div()
-                        .p_3()
-                        .text_color(theme.muted_foreground)
-                        .child(s::LOADING)
-                        .into_any_element(),
+                    Some(e) => crate::ui::pattern::error(e.clone(), cx).into_any_element(),
+                    None if empty && self.diff_loading => {
+                        crate::ui::pattern::loading(s::LOADING, cx).into_any_element()
+                    }
                     None if empty || hide_text => div()
                         .p_3()
                         .text_color(theme.muted_foreground)
@@ -2573,22 +2578,16 @@ impl Workspace {
                         .cursor_pointer()
                         .hover(|s| s.bg(theme.list_hover))
                         .child(
-                            Icon::new(if opened {
-                                IconName::ChevronDown
+                            crate::ui::icons::inline(if opened {
+                                crate::ui::icons::DISCLOSURE_OPEN
                             } else {
-                                IconName::ChevronRight
+                                crate::ui::icons::DISCLOSURE_CLOSED
                             })
-                            .xsmall()
                             .text_color(theme.muted_foreground),
                         )
                         .child(
-                            Icon::new(if opened {
-                                IconName::FolderOpen
-                            } else {
-                                IconName::Folder
-                            })
-                            .small()
-                            .text_color(theme.muted_foreground),
+                            crate::ui::icons::row(crate::ui::icons::FOLDER)
+                                .text_color(theme.muted_foreground),
                         )
                         .child(clip(SharedString::from(format!("{id}-dir-{key}")), name).flex_1())
                         .when(!opened && counts.total() > 0, |d| {
@@ -2623,25 +2622,29 @@ impl Workspace {
             .flex()
             .gap_1()
             .child(crate::ui::toolbar::pointer(
-                Button::new("path-view")
-                    .label(s::PATH_VIEW)
-                    .when(!self.tree_view, |b| b.primary())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tree_view = false;
-                        cx.notify();
-                    }))
-                    .map(crate::ui::size::regular),
+                crate::ui::button::choice(
+                    "path-view",
+                    !self.tree_view,
+                    crate::ui::button::Size::Regular,
+                )
+                .label(s::PATH_VIEW)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.tree_view = false;
+                    cx.notify();
+                })),
                 true,
             ))
             .child(crate::ui::toolbar::pointer(
-                Button::new("tree-view")
-                    .label(s::TREE_VIEW)
-                    .when(self.tree_view, |b| b.primary())
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.tree_view = true;
-                        cx.notify();
-                    }))
-                    .map(crate::ui::size::regular),
+                crate::ui::button::choice(
+                    "tree-view",
+                    self.tree_view,
+                    crate::ui::button::Size::Regular,
+                )
+                .label(s::TREE_VIEW)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.tree_view = true;
+                    cx.notify();
+                })),
                 true,
             ))
     }
@@ -2829,12 +2832,11 @@ impl Workspace {
                         )),
                 )
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("copy-sha")
+                    crate::ui::button::secondary("copy-sha", crate::ui::button::Size::Regular)
                         .label(s::COPY_SHA)
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
-                        })
-                        .map(crate::ui::size::regular),
+                        }),
                     true,
                 ))
                 .child(
@@ -2860,26 +2862,28 @@ impl Workspace {
                             .flex()
                             .gap_1()
                             .child(crate::ui::toolbar::pointer(
-                                Button::new("files-changed")
-                                    .small()
-                                    .label(s::FILES_CHANGED_ONLY)
-                                    .when(!all, |b| b.primary())
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.set_all_files(false, cx)),
-                                    )
-                                    .map(crate::ui::size::small),
+                                crate::ui::button::choice(
+                                    "files-changed",
+                                    !all,
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::FILES_CHANGED_ONLY)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.set_all_files(false, cx)),
+                                ),
                                 true,
                             ))
                             .child(crate::ui::toolbar::pointer(
-                                Button::new("files-all")
-                                    .small()
-                                    .label(s::FILES_ALL)
-                                    .tooltip(s::FILES_ALL_TIP)
-                                    .when(all, |b| b.primary())
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.set_all_files(true, cx)),
-                                    )
-                                    .map(crate::ui::size::small),
+                                crate::ui::button::choice(
+                                    "files-all",
+                                    all,
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::FILES_ALL)
+                                .tooltip(s::FILES_ALL_TIP)
+                                .on_click(
+                                    cx.listener(|this, _, _, cx| this.set_all_files(true, cx)),
+                                ),
                                 true,
                             )),
                     )
@@ -2889,15 +2893,17 @@ impl Workspace {
                 })
                 .when(comparing, |p| {
                     p.child(crate::ui::toolbar::pointer(
-                        Button::new("end-compare")
-                            .label(s::SHOW_COMMIT_CHANGES)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(st) = this.repo.as_mut() {
-                                    st.compare = None;
-                                }
-                                this.close_diff(cx);
-                            }))
-                            .map(crate::ui::size::regular),
+                        crate::ui::button::secondary(
+                            "end-compare",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::SHOW_COMMIT_CHANGES)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(st) = this.repo.as_mut() {
+                                st.compare = None;
+                            }
+                            this.close_diff(cx);
+                        })),
                         true,
                     ))
                     .when(count == 0, |p| {
@@ -2909,7 +2915,7 @@ impl Workspace {
                     })
                 })
                 .when(loading, |p| {
-                    p.child(div().text_color(theme.muted_foreground).child(s::LOADING))
+                    p.child(crate::ui::pattern::loading(s::LOADING, cx))
                 })
                 .children(rows)
                 .into_any_element()
@@ -2936,7 +2942,7 @@ impl Workspace {
         let entries = self.log.snapshot();
         div()
             .id("command-log")
-            .h(px(200.))
+            .h(px(crate::ui::layout::LOG_HEIGHT))
             .flex_none()
             .border_t_1()
             .border_color(theme.border)
@@ -3182,8 +3188,7 @@ fn commit_menu(
 fn render_zoom_pill(scale: u32) -> impl IntoElement {
     gpui_kit::component::popover::Popover::new("zoom-pill")
         .trigger(
-            Button::new("zoom-pill-button")
-                .small()
+            crate::ui::button::secondary("zoom-pill-button", crate::ui::button::Size::Small)
                 .label(format!("{scale}%"))
                 .tooltip(s::ZOOM_PILL_TIP),
         )

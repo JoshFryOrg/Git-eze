@@ -13,8 +13,7 @@ use crate::ui::zoom::px;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu};
-use gpui_kit::component::tooltip::Tooltip;
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Icon, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -24,6 +23,11 @@ type MenuFn = Rc<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> Popu
 /// The height of every toolbar item with its label, and without.
 pub const HEIGHT: f32 = 44.;
 pub const HEIGHT_NARROW: f32 = 30.;
+
+/// The height of the bar the toolbar sits in, with labels and without.
+pub fn bar_height(narrow: bool) -> f32 {
+    if narrow { 40. } else { 54. }
+}
 
 #[derive(IntoElement)]
 pub struct ToolbarButton {
@@ -78,8 +82,8 @@ impl ToolbarButton {
     }
 
     /// Shown as on (the command log while it is open).
-    pub fn primary(mut self) -> Self {
-        self.selected = true;
+    pub fn selected(mut self, on: bool) -> Self {
+        self.selected = on;
         self
     }
 
@@ -148,8 +152,8 @@ impl RenderOnce for ToolbarButton {
                     .hover(|s| s.bg(theme.secondary_hover))
                     .active(|s| s.bg(theme.secondary_active))
             })
-            .tooltip(move |w, cx| Tooltip::new(tip.clone()).build(w, cx))
-            .child(Icon::new(self.icon).size_4())
+            .tooltip(crate::ui::menus::tip(tip.clone()))
+            .child(crate::ui::icons::toolbar(self.icon))
             .when(!self.narrow, |d| {
                 d.child(
                     div()
@@ -181,7 +185,7 @@ impl RenderOnce for ToolbarButton {
                 let caret = Button::new(caret_id)
                     .ghost()
                     .xsmall()
-                    .icon(IconName::ChevronDown)
+                    .icon(crate::ui::icons::MENU_CARET)
                     .h(height)
                     .w(px(18.))
                     .rounded_none()
@@ -219,7 +223,7 @@ pub fn separator(cx: &App) -> Div {
     div()
         .flex_none()
         .w(px(1.))
-        .h(px(24.))
+        .h_6()
         .mx_1()
         .bg(cx.theme().border)
 }

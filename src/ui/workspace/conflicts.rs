@@ -9,11 +9,11 @@ use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::input::{
     Editor, EditorState, InputEvent, LineDecoration, LineDecorationCollection,
     LineDecorationProvider, Position,
 };
-use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::branches::error_text;
 use super::*;
@@ -462,37 +462,25 @@ impl Workspace {
             .when_some(tool, |d, _| {
                 let p = path.clone();
                 d.child(crate::ui::toolbar::pointer(
-                    Button::new("merge-tool")
-                        .small()
+                    crate::ui::button::secondary("merge-tool", crate::ui::button::Size::Small)
                         .label(s::OPEN_MERGE_TOOL)
                         .tooltip(s::MERGE_TOOL_TIP)
                         .disabled(busy)
                         .on_click(
                             cx.listener(move |t, _, w, cx| t.run_merge_tool(p.clone(), w, cx)),
-                        )
-                        .map(crate::ui::size::small),
+                        ),
                     !(busy),
                 ))
             })
             .child(crate::ui::toolbar::pointer(
-                Button::new("conflict-close")
-                    .small()
+                crate::ui::button::secondary("conflict-close", crate::ui::button::Size::Small)
                     .label(s::CLOSE)
-                    .on_click(cx.listener(|t, _, _, cx| t.close_conflict(cx)))
-                    .map(crate::ui::size::small),
+                    .on_click(cx.listener(|t, _, _, cx| t.close_conflict(cx))),
                 true,
             ));
         let body = match (&ed.error, &ed.conflict) {
-            (Some(e), _) => div()
-                .p_3()
-                .text_color(theme.danger)
-                .child(e.clone())
-                .into_any_element(),
-            (None, None) => div()
-                .p_3()
-                .text_color(theme.muted_foreground)
-                .child(s::LOADING)
-                .into_any_element(),
+            (Some(e), _) => crate::ui::pattern::error(e.clone(), cx).into_any_element(),
+            (None, None) => crate::ui::pattern::loading(s::LOADING, cx).into_any_element(),
             (None, Some(c)) if c.kind == ConflictKind::Text => {
                 self.render_text_conflict(doc.unwrap_or_default(), busy, cx)
             }
@@ -558,8 +546,7 @@ impl Workspace {
                 &ed.theirs_view,
             ));
         let btn = |id: &'static str, label: &'static str, c: Choice| {
-            Button::new(id)
-                .xsmall()
+            crate::ui::button::secondary(id, crate::ui::button::Size::Small)
                 .label(label)
                 .disabled(busy || n == 0)
                 .on_click(cx.listener(move |t, _, w, cx| t.take(c, w, cx)))
@@ -592,21 +579,17 @@ impl Workspace {
                 )))
             })
             .child(crate::ui::toolbar::pointer(
-                Button::new("conflict-prev")
-                    .xsmall()
+                crate::ui::button::secondary("conflict-prev", crate::ui::button::Size::Small)
                     .label(s::PREV_CONFLICT)
                     .disabled(n < 2)
-                    .on_click(cx.listener(|t, _, w, cx| t.step_conflict(-1, w, cx)))
-                    .map(crate::ui::size::small),
+                    .on_click(cx.listener(|t, _, w, cx| t.step_conflict(-1, w, cx))),
                 !(n < 2),
             ))
             .child(crate::ui::toolbar::pointer(
-                Button::new("conflict-next")
-                    .xsmall()
+                crate::ui::button::secondary("conflict-next", crate::ui::button::Size::Small)
                     .label(s::NEXT_CONFLICT)
                     .disabled(n < 2)
-                    .on_click(cx.listener(|t, _, w, cx| t.step_conflict(1, w, cx)))
-                    .map(crate::ui::size::small),
+                    .on_click(cx.listener(|t, _, w, cx| t.step_conflict(1, w, cx))),
                 !(n < 2),
             ))
             .child(btn("take-ours", s::TAKE_OURS, Choice::Ours))
@@ -636,37 +619,30 @@ impl Workspace {
             .border_t_1()
             .border_color(theme.border)
             .child(crate::ui::toolbar::pointer(
-                Button::new("save-resolved")
-                    .small()
-                    .primary()
+                crate::ui::button::primary("save-resolved", crate::ui::button::Size::Small)
                     .label(s::SAVE_RESOLVED)
                     .disabled(busy)
-                    .on_click(cx.listener(|t, _, w, cx| t.save_result(w, cx)))
-                    .map(crate::ui::size::small),
+                    .on_click(cx.listener(|t, _, w, cx| t.save_result(w, cx))),
                 !(busy),
             ))
             .child(crate::ui::toolbar::pointer(
-                Button::new("take-ours-file")
-                    .small()
+                crate::ui::button::secondary("take-ours-file", crate::ui::button::Size::Small)
                     .label(s::TAKE_OURS_FILE)
                     .tooltip(s::TAKE_FILE_TIP)
                     .disabled(busy)
                     .on_click(cx.listener(move |t, _, w, cx| {
                         t.resolve_path(p1.clone(), w, cx, |r, p| r.take_side(p, Side::Ours))
-                    }))
-                    .map(crate::ui::size::small),
+                    })),
                 !(busy),
             ))
             .child(crate::ui::toolbar::pointer(
-                Button::new("take-theirs-file")
-                    .small()
+                crate::ui::button::secondary("take-theirs-file", crate::ui::button::Size::Small)
                     .label(s::TAKE_THEIRS_FILE)
                     .tooltip(s::TAKE_FILE_TIP)
                     .disabled(busy)
                     .on_click(cx.listener(move |t, _, w, cx| {
                         t.resolve_path(p2.clone(), w, cx, |r, p| r.take_side(p, Side::Theirs))
-                    }))
-                    .map(crate::ui::size::small),
+                    })),
                 !(busy),
             ));
         div()
@@ -733,10 +709,8 @@ impl Workspace {
         let mut add = |id: &'static str, label: String, primary: bool, act: ResolveFn| {
             let p = path.clone();
             buttons.push(
-                Button::new(id)
-                    .small()
+                crate::ui::button::choice(id, primary, crate::ui::button::Size::Small)
                     .label(label)
-                    .when(primary, |b| b.primary())
                     .disabled(busy)
                     .on_click(cx.listener(move |t, _, w, cx| {
                         let act = act.clone();

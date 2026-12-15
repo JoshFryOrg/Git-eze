@@ -18,7 +18,6 @@ use crate::git::branch_ops::PullMode;
 use crate::git::lfs;
 use crate::ui::icons;
 use crate::ui::settings_index::{self as index, Group, Item};
-use crate::ui::size;
 use crate::ui::toolbar::pointer;
 use crate::ui::zoom::px;
 
@@ -86,9 +85,8 @@ fn select(id: &'static str, choices: Vec<Choice>) -> AnyElement {
         .unwrap_or_default();
     let choices = Rc::new(choices);
     pointer(
-        Button::new(id)
+        crate::ui::button::secondary(id, crate::ui::button::Size::Small)
             .label(format!("{current} \u{25be}"))
-            .map(size::small)
             .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                 let mut menu = menu;
                 for (label, on, f) in choices.iter() {
@@ -343,14 +341,7 @@ impl Workspace {
                     continue;
                 };
                 if last != Some(g) {
-                    content = content.child(
-                        div()
-                            .pt_3()
-                            .text_sm()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted_foreground)
-                            .child(g.label()),
-                    );
+                    content = content.child(crate::ui::pattern::heading(g.label()));
                     last = Some(g);
                 }
                 content = content.child(el);
@@ -370,16 +361,17 @@ impl Workspace {
             .border_color(theme.border)
             .children(Group::ALL.iter().map(|&g| {
                 pointer(
-                    Button::new(SharedString::from(format!("set-group-{g:?}")))
-                        .ghost()
-                        .selected(query.is_empty() && g == group)
-                        .label(g.label())
-                        .map(size::regular)
-                        .w_full()
-                        .justify_start()
-                        .on_click(
-                            cx.listener(move |this, _, w, cx| this.show_settings_group(g, w, cx)),
-                        ),
+                    crate::ui::button::ghost(
+                        SharedString::from(format!("set-group-{g:?}")),
+                        crate::ui::button::Size::Regular,
+                    )
+                    .selected(query.is_empty() && g == group)
+                    .label(g.label())
+                    .w_full()
+                    .justify_start()
+                    .on_click(
+                        cx.listener(move |this, _, w, cx| this.show_settings_group(g, w, cx)),
+                    ),
                     true,
                 )
             }));
@@ -407,10 +399,9 @@ impl Workspace {
             )
             .child(div().flex_1())
             .child(pointer(
-                Button::new("set-close")
+                crate::ui::button::secondary("set-close", crate::ui::button::Size::Regular)
                     .label(s::CLOSE)
-                    .on_click(cx.listener(|this, _, _, cx| this.close_settings_page(cx)))
-                    .map(size::regular),
+                    .on_click(cx.listener(|this, _, _, cx| this.close_settings_page(cx))),
                 true,
             ));
         let body = div()
@@ -473,10 +464,9 @@ impl Workspace {
                 .into_any_element()
         };
         let small = |id: SharedString, label: &'static str, enabled: bool| {
-            Button::new(id)
+            crate::ui::button::secondary(id, crate::ui::button::Size::Small)
                 .label(label)
                 .disabled(!enabled)
-                .map(size::small)
         };
         let el = match item {
             Item::Pull => {
@@ -770,15 +760,13 @@ impl Workspace {
         f: fn(&mut SettingsPage),
     ) -> AnyElement {
         pointer(
-            Button::new(id)
-                .ghost()
+            crate::ui::button::ghost(id, crate::ui::button::Size::Small)
                 .icon(if open {
                     icons::DISCLOSURE_OPEN
                 } else {
                     icons::DISCLOSURE_CLOSED
                 })
                 .label(label)
-                .map(size::small)
                 .on_click(cx.listener(move |this, _, _, cx| {
                     if let Some(p) = this.settings_page.as_mut() {
                         f(p);
@@ -805,10 +793,9 @@ impl Workspace {
             setting_row(item, label, hint, c, &theme)
         };
         let small = |id: &'static str, label: &'static str, enabled: bool| {
-            Button::new(id)
+            crate::ui::button::secondary(id, crate::ui::button::Size::Small)
                 .label(label)
                 .disabled(!enabled)
-                .map(size::small)
         };
         let mut col = div().flex().flex_col().pl_4();
 
@@ -904,8 +891,9 @@ impl Workspace {
             if l.used {
                 let can = !(busy || l.version.is_none());
                 danger = danger.child(pointer(
-                    small("set-lfs-prune", s::RS_LFS_PRUNE, can)
-                        .danger()
+                    crate::ui::button::danger("set-lfs-prune", crate::ui::button::Size::Small)
+                        .label(s::RS_LFS_PRUNE)
+                        .disabled(!(can))
                         .on_click(cx.listener(|this, _, w, cx| {
                             this.confirm(
                                 w,
@@ -928,8 +916,9 @@ impl Workspace {
             }
             if customised {
                 danger = danger.child(pointer(
-                    small("set-signin-clear", s::ACCT_CLEAR, !busy)
-                        .danger()
+                    crate::ui::button::danger("set-signin-clear", crate::ui::button::Size::Small)
+                        .label(s::ACCT_CLEAR)
+                        .disabled(!(!busy))
                         .on_click(cx.listener(|this, _, w, cx| this.clear_signin(w, cx))),
                     !busy,
                 ));
@@ -937,20 +926,15 @@ impl Workspace {
             if josh_data {
                 let can = !(busy || in_view);
                 danger = danger.child(pointer(
-                    small("set-josh-clear", s::JOSH_CLEAR, can)
-                        .danger()
+                    crate::ui::button::danger("set-josh-clear", crate::ui::button::Size::Small)
+                        .label(s::JOSH_CLEAR)
+                        .disabled(!(can))
                         .on_click(cx.listener(|this, _, w, cx| this.confirm_clear_josh(w, cx))),
                     can,
                 ));
             }
             col = col
-                .child(
-                    div()
-                        .pt_3()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(s::SET_DANGER),
-                )
+                .child(crate::ui::pattern::heading(s::SET_DANGER))
                 .child(danger);
         }
 

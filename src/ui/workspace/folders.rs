@@ -7,7 +7,7 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui_kit::component::{Disableable as _, Sizable as _};
+use gpui_kit::component::Disableable as _;
 
 use super::branches::error_text;
 use super::tools::Target;
@@ -309,18 +309,11 @@ impl Workspace {
 
     /// The banner of a tab showing a folder view: whose view it is, Update and Write back.
     pub(super) fn render_view_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = cx.theme();
         let state = self.repo.as_ref()?;
         let view = state.josh.view.as_ref()?;
         let ready = state.josh.program.is_some() && !self.busy;
         Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_3()
-                .py_1()
-                .bg(theme.info.opacity(0.15))
+            crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
                 .child(
                     clip(
                         "josh-view",
@@ -335,22 +328,17 @@ impl Workspace {
                     .flex_1(),
                 )
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("josh-update")
-                        .small()
+                    crate::ui::button::secondary("josh-update", crate::ui::button::Size::Small)
                         .label(s::JOSH_UPDATE)
                         .disabled(!ready)
-                        .on_click(cx.listener(|this, _, w, cx| this.sync_view(false, w, cx)))
-                        .map(crate::ui::size::small),
+                        .on_click(cx.listener(|this, _, w, cx| this.sync_view(false, w, cx))),
                     !(!ready),
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("josh-write")
-                        .small()
-                        .primary()
+                    crate::ui::button::primary("josh-write", crate::ui::button::Size::Small)
                         .label(format!("{} → {}", s::JOSH_WRITE_BACK, view.branch))
                         .disabled(!ready)
-                        .on_click(cx.listener(|this, _, w, cx| this.sync_view(true, w, cx)))
-                        .map(crate::ui::size::small),
+                        .on_click(cx.listener(|this, _, w, cx| this.sync_view(true, w, cx))),
                     !(!ready),
                 ))
                 .into_any_element(),
@@ -362,32 +350,28 @@ impl Workspace {
         let theme = cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
         let found = state.josh.program.is_some();
-        let mut col = div().flex().flex_col().gap_1().child(
-            div()
-                .pt_3()
-                .text_sm()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(s::JOSH_SECTION),
-        );
+        let mut col = div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .child(crate::ui::pattern::heading(s::JOSH_SECTION));
         let mut buttons = div().flex().flex_wrap().gap_2().pt_1();
         let in_view = state.josh.view.is_some();
         buttons = buttons
             .child(crate::ui::toolbar::pointer(
-                Button::new("rs-josh-combined")
-                    .small()
+                crate::ui::button::secondary("rs-josh-combined", crate::ui::button::Size::Small)
                     .label(s::JOSH_COMBINED)
                     .disabled(!found || self.busy || in_view)
-                    .on_click(cx.listener(|this, _, w, cx| this.prompt_combined_view(w, cx)))
-                    .map(crate::ui::size::small),
+                    .on_click(cx.listener(|this, _, w, cx| this.prompt_combined_view(w, cx))),
                 !(!found || self.busy || in_view),
             ))
             .child(crate::ui::toolbar::pointer(
-                Button::new("rs-josh-split")
-                    .small()
+                crate::ui::button::secondary("rs-josh-split", crate::ui::button::Size::Small)
                     .label(s::JOSH_SPLIT_FOLDER)
                     .disabled(!found || self.busy || in_view)
-                    .on_click(cx.listener(|this, _, w, cx| this.prompt_split(String::new(), w, cx)))
-                    .map(crate::ui::size::small),
+                    .on_click(
+                        cx.listener(|this, _, w, cx| this.prompt_split(String::new(), w, cx)),
+                    ),
                 !(!found || self.busy || in_view),
             ));
         col = col.child(buttons);
@@ -413,13 +397,14 @@ impl Workspace {
                         .flex_1(),
                     )
                     .child(crate::ui::toolbar::pointer(
-                        Button::new(("rs-josh-open", i))
-                            .small()
-                            .label(s::JOSH_OPEN)
-                            .on_click(cx.listener(move |this, _, w, cx| {
-                                this.open_repo_in(work.clone(), Target::NewTab, w, cx)
-                            }))
-                            .map(crate::ui::size::small),
+                        crate::ui::button::secondary(
+                            ("rs-josh-open", i),
+                            crate::ui::button::Size::Small,
+                        )
+                        .label(s::JOSH_OPEN)
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.open_repo_in(work.clone(), Target::NewTab, w, cx)
+                        })),
                         true,
                     )),
             );

@@ -232,34 +232,29 @@ impl Workspace {
             .child(dots)
             .child(div().flex_1())
             .child(crate::ui::toolbar::pointer(
-                Button::new("welcome-skip")
-                    .ghost()
+                crate::ui::button::ghost("welcome-skip", crate::ui::button::Size::Regular)
                     .label(s::WELCOME_SKIP)
                     .tooltip(s::KEY_ESCAPE)
-                    .on_click(cx.listener(|this, _, w, cx| this.close_welcome(w, cx)))
-                    .map(size::regular),
+                    .on_click(cx.listener(|this, _, w, cx| this.close_welcome(w, cx))),
                 true,
             ))
             .when(step > 0, |d| {
                 d.child(crate::ui::toolbar::pointer(
-                    Button::new("welcome-back")
+                    crate::ui::button::secondary("welcome-back", crate::ui::button::Size::Regular)
                         .label(s::WELCOME_BACK)
-                        .on_click(cx.listener(|this, _, _, cx| this.welcome_back(cx)))
-                        .map(size::regular),
+                        .on_click(cx.listener(|this, _, _, cx| this.welcome_back(cx))),
                     true,
                 ))
             })
             .child(crate::ui::toolbar::pointer(
-                Button::new("welcome-next")
-                    .primary()
+                crate::ui::button::primary("welcome-next", crate::ui::button::Size::Regular)
                     .label(if last {
                         s::WELCOME_FINISH
                     } else {
                         s::WELCOME_NEXT
                     })
                     .tooltip(s::KEY_ENTER)
-                    .on_click(cx.listener(|this, _, w, cx| this.welcome_next(w, cx)))
-                    .map(size::regular),
+                    .on_click(cx.listener(|this, _, w, cx| this.welcome_next(w, cx))),
                 true,
             ));
         let git_missing = self.git_version.is_err();
@@ -363,7 +358,7 @@ impl Workspace {
             .gap_1()
             .child(if c.runnable {
                 crate::ui::toolbar::pointer(
-                    Button::new(id)
+                    crate::ui::button::secondary(id, crate::ui::button::Size::Regular)
                         .icon(icons::DOWNLOAD)
                         .label(if w.installing {
                             s::WELCOME_INSTALLING
@@ -373,8 +368,7 @@ impl Workspace {
                         .disabled(w.installing)
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.welcome_install(c.clone(), cx)),
-                        )
-                        .map(size::regular),
+                        ),
                     !w.installing,
                 )
                 .into_any_element()
@@ -463,26 +457,24 @@ impl Workspace {
                             .flex_wrap()
                             .map(size::gap)
                             .child(crate::ui::toolbar::pointer(
-                                Button::new("welcome-signin")
-                                    .primary()
-                                    .icon(icons::ADD_ACCOUNT)
-                                    .label(s::WELCOME_SIGNIN)
-                                    .on_click(
-                                        cx.listener(|this, _, w, cx| {
-                                            this.open_sign_in(None, w, cx)
-                                        }),
-                                    )
-                                    .map(size::regular),
+                                crate::ui::button::primary(
+                                    "welcome-signin",
+                                    crate::ui::button::Size::Regular,
+                                )
+                                .icon(icons::ADD_ACCOUNT)
+                                .label(s::WELCOME_SIGNIN)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.open_sign_in(None, w, cx)),
+                                ),
                                 true,
                             ))
                             .child(crate::ui::toolbar::pointer(
-                                Button::new("welcome-signin-skip")
-                                    .ghost()
-                                    .label(s::WELCOME_SKIP_FOR_NOW)
-                                    .on_click(
-                                        cx.listener(|this, _, w, cx| this.welcome_next(w, cx)),
-                                    )
-                                    .map(size::regular),
+                                crate::ui::button::ghost(
+                                    "welcome-signin-skip",
+                                    crate::ui::button::Size::Regular,
+                                )
+                                .label(s::WELCOME_SKIP_FOR_NOW)
+                                .on_click(cx.listener(|this, _, w, cx| this.welcome_next(w, cx))),
                                 true,
                             )),
                     )
@@ -573,7 +565,7 @@ impl Workspace {
                                     .bg(theme.primary)
                                     .text_color(theme.primary_foreground)
                                     .p(rems(0.1))
-                                    .child(Icon::new(icons::CHOSEN).xsmall()),
+                                    .child(crate::ui::icons::inline(icons::CHOSEN)),
                             )
                         }),
                 )
@@ -604,20 +596,17 @@ impl Workspace {
             .flex_wrap()
             .map(size::gap)
             .child(crate::ui::toolbar::pointer(
-                Button::new((id, 0usize))
-                    .primary()
+                crate::ui::button::primary((id, 0usize), crate::ui::button::Size::Regular)
                     .icon(icons::OPEN_REPO)
                     .label(s::WELCOME_OPEN_FOLDER)
-                    .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx)))
-                    .map(size::regular),
+                    .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
                 true,
             ))
             .child(crate::ui::toolbar::pointer(
-                Button::new((id, 1usize))
+                crate::ui::button::secondary((id, 1usize), crate::ui::button::Size::Regular)
                     .icon(icons::CLONE)
                     .label(s::WELCOME_CLONE)
-                    .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx)))
-                    .map(size::regular),
+                    .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
                 true,
             ))
             .into_any_element()
@@ -665,7 +654,7 @@ impl Workspace {
                     .rounded_md()
                     .cursor_pointer()
                     .hover(|s| s.bg(theme.list_hover))
-                    .child(Icon::new(icons::REPO).text_color(theme.muted_foreground))
+                    .child(icons::toolbar(icons::REPO).text_color(theme.muted_foreground))
                     .child(crate::ui::labels::clip_with_tip((id, i + 10_000), name, tip).flex_1())
                     .on_click(cx.listener({
                         let path = path.clone();

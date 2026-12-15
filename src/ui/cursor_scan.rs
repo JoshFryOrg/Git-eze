@@ -43,6 +43,7 @@ mod tests {
                 let head = lines[j];
                 let control = [
                     "Button::new",
+                    "button::",
                     "PopupMenuItem::new",
                     ".tool(",
                     "Checkbox::new",

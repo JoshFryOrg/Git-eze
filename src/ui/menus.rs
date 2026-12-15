@@ -1,9 +1,20 @@
 //! Every right-click menu and dropdown uses the whole window height before it scrolls
 //! (maintainer, 2026-12-15): gpui-kit caps a menu at half the window by default.
 
+use std::cell::RefCell;
+
 use crate::ui::zoom::px;
 use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::{Context, Window};
+use gpui_kit::component::tooltip::Tooltip;
+use gpui_kit::{
+    AnyView, App, AppContext as _, Context, EmptyView, Focusable as _, SharedString, WeakEntity,
+    Window,
+};
+
+thread_local! {
+    /// Every menu built through [`full`] that may still be on screen (UI thread only).
+    static MENUS: RefCell<Vec<WeakEntity<PopupMenu>>> = const { RefCell::new(Vec::new()) };
+}
 
 /// The gap kept between a menu and the window's top and bottom edges.
 const EDGE: f32 = 16.;
@@ -14,7 +25,37 @@ pub fn full(
     f: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     move |menu, window, cx| {
+        let me = cx.weak_entity();
+        MENUS.with(|m| {
+            let mut m = m.borrow_mut();
+            m.retain(|w| w.upgrade().is_some());
+            m.push(me);
+        });
         let height = window.viewport_size().height - px(EDGE);
         f(menu.scrollable(true).max_h(height), window, cx)
+    }
+}
+
+/// Whether a right-click menu or dropdown is open in `window`: it holds the focus while open.
+pub fn any_open(window: &Window, cx: &App) -> bool {
+    MENUS.with(|m| {
+        m.borrow()
+            .iter()
+            .filter_map(|w| w.upgrade())
+            .any(|menu| menu.read(cx).focus_handle(cx).contains_focused(window, cx))
+    })
+}
+
+/// A hover tooltip that stays hidden while a menu is open, so a row's tooltip never draws over
+/// the menu opened from it (audit item 11). Every tooltip we build ourselves goes through here;
+/// gpui-kit buttons' own tooltips sit under the menu that their press opens.
+pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> AnyView + 'static {
+    let text: SharedString = text.into();
+    move |window, cx| {
+        if any_open(window, cx) {
+            cx.new(|_| EmptyView).into()
+        } else {
+            Tooltip::new(text.clone()).build(window, cx)
+        }
     }
 }

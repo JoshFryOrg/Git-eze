@@ -300,7 +300,7 @@ impl Workspace {
         let mut b = self
             .tool(
                 "updates",
-                gpui_kit::assets::IconName::Sparkles,
+                crate::ui::icons::WHATS_NEW,
                 if waiting {
                     format!("{} •", s::TB_UPDATES)
                 } else {
@@ -361,27 +361,30 @@ impl Workspace {
                     row_action(st, gh_ready, p),
                     RowAction::None | RowAction::ShowCommand(_)
                 );
-                let action: AnyElement = match row_action(st, gh_ready, p) {
-                    RowAction::None => div()
-                        .text_color(theme.muted_foreground)
-                        .child(if st.update_waiting() || st.installed.is_none() {
-                            ""
-                        } else {
-                            s::UPD_UP_TO_DATE
-                        })
-                        .into_any_element(),
-                    RowAction::SelfUpdate(v) => Button::new(("upd-act", 0usize))
-                        .primary()
+                let action: AnyElement =
+                    match row_action(st, gh_ready, p) {
+                        RowAction::None => div()
+                            .text_color(theme.muted_foreground)
+                            .child(if st.update_waiting() || st.installed.is_none() {
+                                ""
+                            } else {
+                                s::UPD_UP_TO_DATE
+                            })
+                            .into_any_element(),
+                        RowAction::SelfUpdate(v) => crate::ui::button::primary(
+                            ("upd-act", 0usize),
+                            crate::ui::button::Size::Small,
+                        )
                         .label(s::UPD_UPDATE)
-                        .map(crate::ui::size::small)
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.confirm_self_update(v.clone(), w, cx)
                         }))
                         .into_any_element(),
-                    RowAction::InstallJosh(v) => Button::new(("upd-act", 3usize))
-                        .primary()
-                        .map(crate::ui::size::small)
+                        RowAction::InstallJosh(v) => crate::ui::button::primary(
+                            ("upd-act", 3usize),
+                            crate::ui::button::Size::Small,
+                        )
                         .label(if st.installed.is_some() {
                             s::UPD_UPDATE
                         } else {
@@ -392,11 +395,13 @@ impl Workspace {
                             this.confirm_install_josh(v.clone(), w, cx)
                         }))
                         .into_any_element(),
-                    RowAction::Command(c) => {
-                        command_lines.push(c.display());
-                        let ix = if st.tool == Tool::Git { 1usize } else { 2 };
-                        Button::new(("upd-act", ix))
-                            .map(crate::ui::size::small)
+                        RowAction::Command(c) => {
+                            command_lines.push(c.display());
+                            let ix = if st.tool == Tool::Git { 1usize } else { 2 };
+                            crate::ui::button::secondary(
+                                ("upd-act", ix),
+                                crate::ui::button::Size::Small,
+                            )
                             .label(if st.update_waiting() {
                                 s::UPD_UPDATE
                             } else {
@@ -407,18 +412,20 @@ impl Workspace {
                                 this.confirm_command(c.clone(), w, cx)
                             }))
                             .into_any_element()
-                    }
-                    RowAction::ShowCommand(c) => clip(
-                        ("upd-cmd", st.tool as usize),
-                        format!("{} {}", s::UPD_CMD_SHOW, c.display()),
-                    )
-                    .into_any_element(),
-                    RowAction::JoshDocs => Button::new(("upd-act", 4usize))
-                        .map(crate::ui::size::small)
+                        }
+                        RowAction::ShowCommand(c) => clip(
+                            ("upd-cmd", st.tool as usize),
+                            format!("{} {}", s::UPD_CMD_SHOW, c.display()),
+                        )
+                        .into_any_element(),
+                        RowAction::JoshDocs => crate::ui::button::secondary(
+                            ("upd-act", 4usize),
+                            crate::ui::button::Size::Small,
+                        )
                         .label(release::JOSH_INSTALL_DOCS)
                         .on_click(|_, _, cx| cx.open_url(release::JOSH_INSTALL_DOCS))
                         .into_any_element(),
-                };
+                    };
                 table = table.child(
                     div()
                         .flex()
@@ -475,8 +482,7 @@ impl Workspace {
                             .child(s::UPD_TITLE),
                     )
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("upd-check")
-                            .primary()
+                        crate::ui::button::primary("upd-check", crate::ui::button::Size::Small)
                             .label(if checking {
                                 s::UPD_CHECKING
                             } else {
@@ -486,18 +492,16 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 app_state::check_updates(this.log.clone(), cx);
                                 cx.notify();
-                            }))
-                            .map(crate::ui::size::small),
+                            })),
                         !(busy),
                     ))
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("upd-close")
+                        crate::ui::button::secondary("upd-close", crate::ui::button::Size::Small)
                             .label(s::CLOSE)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.updates_page = None;
                                 cx.notify();
-                            }))
-                            .map(crate::ui::size::small),
+                            })),
                         true,
                     )),
             )
@@ -517,14 +521,14 @@ impl Workspace {
                         .child(div().text_color(theme.warning).child(t))
                         .when(t == s::UPD_GH_SIGNED_OUT, |d| {
                             d.child(crate::ui::toolbar::pointer(
-                                Button::new("upd-sign-in")
-                                    .label(s::UPD_SIGN_IN)
-                                    .map(crate::ui::size::small)
-                                    .on_click(
-                                        cx.listener(|this, _, w, cx| {
-                                            this.open_sign_in(None, w, cx)
-                                        }),
-                                    ),
+                                crate::ui::button::secondary(
+                                    "upd-sign-in",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::UPD_SIGN_IN)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.open_sign_in(None, w, cx)),
+                                ),
                                 true,
                             ))
                         }),
@@ -556,8 +560,7 @@ impl Workspace {
             .when(report.is_some() && (hidden > 0 || show_all), |d| {
                 d.child(
                     div().pt_2().child(crate::ui::toolbar::pointer(
-                        Button::new("upd-show-all")
-                            .ghost()
+                        crate::ui::button::ghost("upd-show-all", crate::ui::button::Size::Small)
                             .icon(if show_all {
                                 crate::ui::icons::DISCLOSURE_OPEN
                             } else {
@@ -568,7 +571,6 @@ impl Workspace {
                             } else {
                                 s::UPD_SHOW_ALL
                             })
-                            .map(crate::ui::size::small)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 if let Some(p) = this.updates_page.as_mut() {
                                     p.show_all = !p.show_all;

@@ -387,12 +387,14 @@ impl Workspace {
                                             .child(s::CMD_SHORTCUTS),
                                     )
                                     .child(crate::ui::toolbar::pointer(
-                                        Button::new("sheet-close")
-                                            .label(s::CLOSE)
-                                            .on_click(cx.listener(|this, _, w, cx| {
-                                                this.toggle_sheet(w, cx)
-                                            }))
-                                            .map(crate::ui::size::regular),
+                                        crate::ui::button::secondary(
+                                            "sheet-close",
+                                            crate::ui::button::Size::Regular,
+                                        )
+                                        .label(s::CLOSE)
+                                        .on_click(
+                                            cx.listener(|this, _, w, cx| this.toggle_sheet(w, cx)),
+                                        ),
                                         true,
                                     )),
                             )
@@ -668,33 +670,33 @@ impl Workspace {
                 .border_color(theme.border)
                 .child(div().flex_1().min_w(px(120.)).child(Input::new(&f.input)))
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("find-case")
-                        .label(s::MATCH_CASE)
-                        .tooltip(s::MATCH_CASE_TIP)
-                        .when(f.match_case, |b| b.primary())
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(f) = this.diff_find.as_mut() {
-                                f.match_case = !f.match_case;
-                            }
-                            this.update_diff_find(cx);
-                        }))
-                        .map(crate::ui::size::regular),
+                    crate::ui::button::choice(
+                        "find-case",
+                        f.match_case,
+                        crate::ui::button::Size::Regular,
+                    )
+                    .label(s::MATCH_CASE)
+                    .tooltip(s::MATCH_CASE_TIP)
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(f) = this.diff_find.as_mut() {
+                            f.match_case = !f.match_case;
+                        }
+                        this.update_diff_find(cx);
+                    })),
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("find-prev")
+                    crate::ui::button::secondary("find-prev", crate::ui::button::Size::Regular)
                         .label("↑")
                         .tooltip(s::FIND_PREV)
-                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(-1, cx)))
-                        .map(crate::ui::size::regular),
+                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(-1, cx))),
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("find-next")
+                    crate::ui::button::secondary("find-next", crate::ui::button::Size::Regular)
                         .label("↓")
                         .tooltip(s::FIND_NEXT)
-                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(1, cx)))
-                        .map(crate::ui::size::regular),
+                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(1, cx))),
                     true,
                 ))
                 .child(
@@ -705,11 +707,10 @@ impl Workspace {
                         .text_color(theme.muted_foreground),
                 )
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("find-close")
+                    crate::ui::button::secondary("find-close", crate::ui::button::Size::Regular)
                         .label("×")
                         .tooltip(s::CLOSE)
-                        .on_click(cx.listener(|this, _, w, cx| this.close_diff_find(w, cx)))
-                        .map(crate::ui::size::regular),
+                        .on_click(cx.listener(|this, _, w, cx| this.close_diff_find(w, cx))),
                     true,
                 ))
                 .into_any_element(),
@@ -802,33 +803,30 @@ pub(crate) fn scale_controls(scale: u32, id: &'static str) -> Div {
         .items_center()
         .gap_1()
         .child(crate::ui::toolbar::pointer(
-            Button::new((id, 0usize))
+            crate::ui::button::secondary((id, 0usize), crate::ui::button::Size::Regular)
                 .label("−")
                 .tooltip(s::CMD_ZOOM_OUT)
                 .disabled(scale <= MIN_SCALE)
-                .on_click(|_, _, cx| zoom(cx, false))
-                .map(crate::ui::size::regular),
+                .on_click(|_, _, cx| zoom(cx, false)),
             scale > MIN_SCALE,
         ))
         .child(div().w(px(56.)).text_center().child(format!("{scale}%")))
         .child(crate::ui::toolbar::pointer(
-            Button::new((id, 1usize))
+            crate::ui::button::secondary((id, 1usize), crate::ui::button::Size::Regular)
                 .label("+")
                 .tooltip(s::CMD_ZOOM_IN)
                 .disabled(scale >= MAX_SCALE)
-                .on_click(|_, _, cx| zoom(cx, true))
-                .map(crate::ui::size::regular),
+                .on_click(|_, _, cx| zoom(cx, true)),
             scale < MAX_SCALE,
         ))
         .child(crate::ui::toolbar::pointer(
-            Button::new((id, 2usize))
+            crate::ui::button::secondary((id, 2usize), crate::ui::button::Size::Regular)
                 .label(s::SET_RESET)
                 .on_click(|_, _, cx| {
                     app_state::update_settings(cx, |s| {
                         s.ui_scale = crate::app::settings::DEFAULT_SCALE
                     })
-                })
-                .map(crate::ui::size::regular),
+                }),
             true,
         ))
 }

@@ -34,7 +34,7 @@ impl Workspace {
         }
         let login = self.shown_gh_account(cx)?.login;
         Some(
-            Button::new("account-switch")
+            crate::ui::button::secondary("account-switch", crate::ui::button::Size::Regular)
                 .label(format!("@{login} \u{25be}"))
                 .tooltip(s::CMD_SWITCH_ACCOUNT)
                 .on_click(cx.listener(|this, _, w, cx| this.open_account_switcher(w, cx)))

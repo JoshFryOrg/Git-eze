@@ -5,6 +5,7 @@
 pub mod keymap;
 pub mod app_state;
 pub mod autoscroll;
+pub mod button;
 pub mod cursor_scan;
 pub mod edges;
 pub mod graph_view;
@@ -12,6 +13,7 @@ pub mod icons;
 pub mod labels;
 pub mod layout;
 pub mod menus;
+pub mod pattern;
 pub mod settings_index;
 pub mod shell;
 pub mod size;

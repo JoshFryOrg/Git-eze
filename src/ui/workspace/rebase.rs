@@ -6,7 +6,7 @@
 //! operation banner's Continue / Skip / Abort.
 
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::{ButtonVariant, DropdownButton};
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::menu::PopupMenu;
 
@@ -677,21 +677,19 @@ impl Workspace {
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("rebase-cancel")
-                            .small()
-                            .label(s::CANCEL)
-                            .on_click(cx.listener(|t, _, w, cx| t.close_rebase(w, cx)))
-                            .map(crate::ui::size::small),
+                        crate::ui::button::secondary(
+                            "rebase-cancel",
+                            crate::ui::button::Size::Small,
+                        )
+                        .label(s::CANCEL)
+                        .on_click(cx.listener(|t, _, w, cx| t.close_rebase(w, cx))),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("rebase-start")
-                            .small()
-                            .primary()
+                        crate::ui::button::primary("rebase-start", crate::ui::button::Size::Small)
                             .label(s::REBASE_START)
                             .disabled(busy)
-                            .on_click(cx.listener(|t, _, w, cx| t.start_rebase(w, cx)))
-                            .map(crate::ui::size::small),
+                            .on_click(cx.listener(|t, _, w, cx| t.start_rebase(w, cx))),
                         !(busy),
                     )),
             )
@@ -704,10 +702,7 @@ impl Workspace {
                     .child(clip("rebase-help", s::REBASE_HELP)),
             )
             .children(warnings.into_iter().enumerate().map(|(i, w)| {
-                div()
-                    .px_3()
-                    .py_1()
-                    .bg(theme.warning.opacity(0.15))
+                crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
                     .child(clip(("rebase-warn", i), w))
             }))
             .child(
@@ -846,12 +841,14 @@ impl Workspace {
             )
             .child(
                 div().flex_none().w(px(96.)).child(
-                    DropdownButton::new(("rebase-action", ix))
-                        .small()
+                    crate::ui::button::split(("rebase-action", ix), crate::ui::button::Size::Small)
                         .button(
-                            Button::new(("rebase-action-b", ix))
-                                .label(label)
-                                .tooltip(tip),
+                            crate::ui::button::secondary(
+                                ("rebase-action-b", ix),
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(label)
+                            .tooltip(tip),
                         )
                         .dropdown_menu(crate::ui::menus::full(action_menu)),
                 ),
@@ -881,20 +878,15 @@ impl Workspace {
                     }),
             )
             .child(crate::ui::toolbar::pointer(
-                Button::new(("rebase-up", ix))
-                    .small()
-                    .ghost()
+                crate::ui::button::ghost(("rebase-up", ix), crate::ui::button::Size::Small)
                     .label("↑")
                     .tooltip(s::REBASE_MOVE_UP)
                     .disabled(ix + 1 >= ed.items.len())
-                    .on_click(cx.listener(move |t, _, w, cx| t.move_row(ix, ix + 1, w, cx)))
-                    .map(crate::ui::size::small),
+                    .on_click(cx.listener(move |t, _, w, cx| t.move_row(ix, ix + 1, w, cx))),
                 !(ix + 1 >= ed.items.len()),
             ))
             .child(crate::ui::toolbar::pointer(
-                Button::new(("rebase-down", ix))
-                    .small()
-                    .ghost()
+                crate::ui::button::ghost(("rebase-down", ix), crate::ui::button::Size::Small)
                     .label("↓")
                     .tooltip(s::REBASE_MOVE_DOWN)
                     .disabled(ix == 0)
@@ -902,8 +894,7 @@ impl Workspace {
                         if ix > 0 {
                             t.move_row(ix, ix - 1, w, cx)
                         }
-                    }))
-                    .map(crate::ui::size::small),
+                    })),
                 !(ix == 0),
             ))
             .into_any_element()

@@ -6,7 +6,7 @@
 
 use crate::ui::zoom::px;
 use gpui_kit::assets::IconName;
-use gpui_kit::component::{Icon, Sizable, Theme};
+use gpui_kit::component::Theme;
 use gpui_kit::*;
 
 /// What happened to a file, from git's one-letter status (`M`, `A`, `D`, `R`, `C`, `T`, `U`, `?`).
@@ -46,12 +46,12 @@ impl Change {
 
     pub fn icon(self) -> IconName {
         match self {
-            Change::Modified => IconName::FilePen,
-            Change::Added => IconName::FilePlus,
-            Change::Deleted => IconName::FileMinus,
-            Change::Renamed => IconName::FileInput,
-            Change::Conflicted => IconName::FileX,
-            Change::Unchanged => IconName::File,
+            Change::Modified => crate::ui::icons::FILE_MODIFIED,
+            Change::Added => crate::ui::icons::FILE_ADDED,
+            Change::Deleted => crate::ui::icons::FILE_DELETED,
+            Change::Renamed => crate::ui::icons::FILE_RENAMED,
+            Change::Conflicted => crate::ui::icons::FILE_CONFLICTED,
+            Change::Unchanged => crate::ui::icons::FILE_UNCHANGED,
         }
     }
 }
@@ -65,11 +65,7 @@ pub fn mark(letter: &str, theme: &Theme) -> AnyElement {
         .flex()
         .items_center()
         .justify_center()
-        .child(
-            Icon::new(change.icon())
-                .small()
-                .text_color(change.color(theme)),
-        )
+        .child(crate::ui::icons::row(change.icon()).text_color(change.color(theme)))
         .into_any_element()
 }
 
@@ -118,7 +114,7 @@ impl Counts {
                 .gap_0p5()
                 .text_xs()
                 .text_color(c.color(theme))
-                .child(Icon::new(c.icon()).xsmall().text_color(c.color(theme)))
+                .child(crate::ui::icons::inline(c.icon()).text_color(c.color(theme)))
                 .child(n.to_string())
                 .into_any_element()
         })

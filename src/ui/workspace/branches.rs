@@ -3,7 +3,6 @@
 //! Every write goes through `run_write` (or `run_long` for network commands), so the graph, refs
 //! and status are read again after it.
 
-use gpui_kit::component::Sizable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{Input, InputState};
@@ -742,12 +741,12 @@ impl Workspace {
             .items_center()
             .gap_0p5()
             .child(
-                self.tool("fetch", IconName::CloudDownload, s::FETCH)
+                self.tool("fetch", crate::ui::icons::FETCH, s::FETCH)
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, w, cx| this.fetch(w, cx))),
             )
             .child(
-                self.tool("pull-main", IconName::ArrowDownToLine, s::PULL)
+                self.tool("pull-main", crate::ui::icons::PULL, s::PULL)
                     .tooltip(s::PULL_TIP)
                     .menu_tip(s::PULL_OPTIONS)
                     .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx)))
@@ -772,7 +771,7 @@ impl Workspace {
                     })),
             )
             .child(
-                self.tool("push-main", IconName::ArrowUpFromLine, s::PUSH)
+                self.tool("push-main", crate::ui::icons::PUSH, s::PUSH)
                     .menu_tip(s::PUSH_OPTIONS)
                     .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
                     .disabled(busy)
@@ -792,7 +791,7 @@ impl Workspace {
             )
             .child(crate::ui::toolbar::separator(cx))
             .child(
-                self.tool("branch", IconName::GitBranchPlus, s::BRANCH)
+                self.tool("branch", crate::ui::icons::NEW_BRANCH, s::BRANCH)
                     .disabled(busy)
                     .on_click(
                         cx.listener(|this, _, w, cx| this.create_branch_at("HEAD".into(), w, cx)),
@@ -808,13 +807,7 @@ impl Workspace {
             .when_some(self.progress.as_ref(), |d, (label, p)| {
                 let p = p.clone();
                 d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .px_3()
-                        .py_1()
-                        .bg(theme.info.opacity(0.15))
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
                         .child(div().font_weight(FontWeight::SEMIBOLD).child(*label))
                         .child(
                             div()
@@ -825,24 +818,20 @@ impl Workspace {
                                 .child(p.line()),
                         )
                         .child(crate::ui::toolbar::pointer(
-                            Button::new("cancel-op")
-                                .small()
-                                .label(s::CANCEL)
-                                .on_click(move |_, _, _| p.cancel())
-                                .map(crate::ui::size::small),
+                            crate::ui::button::secondary(
+                                "cancel-op",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::CANCEL)
+                            .on_click(move |_, _, _| p.cancel()),
                             true,
                         )),
                 )
             })
             .when_some(self.op_error.clone(), |d, e| {
                 d.child(
-                    div()
-                        .flex()
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
                         .items_start()
-                        .gap_3()
-                        .px_3()
-                        .py_1()
-                        .bg(theme.danger.opacity(0.15))
                         .child(
                             div()
                                 .id("op-error")
@@ -853,14 +842,15 @@ impl Workspace {
                                 .child(e),
                         )
                         .child(crate::ui::toolbar::pointer(
-                            Button::new("dismiss-error")
-                                .small()
-                                .label(s::DISMISS)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.op_error = None;
-                                    cx.notify();
-                                }))
-                                .map(crate::ui::size::small),
+                            crate::ui::button::secondary(
+                                "dismiss-error",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::DISMISS)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.op_error = None;
+                                cx.notify();
+                            })),
                             true,
                         )),
                 )
@@ -917,21 +907,20 @@ impl Workspace {
             .gap_1p5()
             .mt_2()
             .px_1()
-            .h(px(26.))
+            .map(crate::ui::size::header_row)
             .rounded_sm()
             .cursor_pointer()
             .hover(|d| d.bg(theme.list_hover))
             .text_color(theme.muted_foreground)
             .child(
-                Icon::new(if open {
-                    IconName::ChevronDown
+                crate::ui::icons::inline(if open {
+                    crate::ui::icons::DISCLOSURE_OPEN
                 } else {
-                    IconName::ChevronRight
+                    crate::ui::icons::DISCLOSURE_CLOSED
                 })
-                .xsmall()
                 .text_color(theme.muted_foreground),
             )
-            .child(Icon::new(icon).small().text_color(theme.muted_foreground))
+            .child(crate::ui::icons::row(icon).text_color(theme.muted_foreground))
             .child(
                 crate::ui::labels::clip(SharedString::from(format!("section-t-{key}")), title)
                     .flex_1()
@@ -968,10 +957,8 @@ impl Workspace {
                     .justify_end()
                     .pt_1()
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("fold-sidebar")
-                            .ghost()
-                            .xsmall()
-                            .icon(IconName::PanelLeft)
+                        crate::ui::button::ghost("fold-sidebar", crate::ui::button::Size::Small)
+                            .icon(crate::ui::icons::FOLD_PANEL)
                             .tooltip(s::CMD_TOGGLE_SIDEBAR)
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
                         true,
@@ -979,7 +966,7 @@ impl Workspace {
             )
             .child(self.section_header(
                 "local",
-                IconName::Laptop,
+                crate::ui::icons::LOCAL,
                 format!("{} ({})", s::LOCAL, branches.len()),
                 cx,
             ));
@@ -990,7 +977,7 @@ impl Workspace {
         }
         panel = panel.child(self.section_header(
             "remote",
-            IconName::Cloud,
+            crate::ui::icons::REMOTE,
             format!("{} ({})", s::REMOTE, state.remotes.len()),
             cx,
         ));
@@ -1027,7 +1014,7 @@ impl Workspace {
         }
         panel = panel.child(self.section_header(
             "tags",
-            IconName::Tag,
+            crate::ui::icons::TAG,
             format!("{} ({})", s::TAGS, tags.len()),
             cx,
         ));
@@ -1052,26 +1039,31 @@ impl Workspace {
         let items = [
             (
                 "rail-local",
-                IconName::Laptop,
+                crate::ui::icons::LOCAL,
                 s::LOCAL,
                 count(RefKind::Branch),
             ),
             (
                 "rail-remote",
-                IconName::Cloud,
+                crate::ui::icons::REMOTE,
                 s::REMOTE,
                 state.remotes.len(),
             ),
-            ("rail-tags", IconName::Tag, s::TAGS, count(RefKind::Tag)),
+            (
+                "rail-tags",
+                crate::ui::icons::TAG,
+                s::TAGS,
+                count(RefKind::Tag),
+            ),
             (
                 "rail-stashes",
-                IconName::Archive,
+                crate::ui::icons::STASH,
                 s::STASHES,
                 state.stashes.len(),
             ),
             (
                 "rail-prs",
-                IconName::GitPullRequest,
+                crate::ui::icons::PULL_REQUEST,
                 s::PULL_REQUESTS,
                 state.github.prs.len(),
             ),
@@ -1090,18 +1082,14 @@ impl Workspace {
             .border_color(theme.sidebar_border)
             .bg(theme.sidebar)
             .child(crate::ui::toolbar::pointer(
-                Button::new("unfold-sidebar")
-                    .ghost()
-                    .small()
-                    .icon(IconName::PanelLeft)
+                crate::ui::button::ghost("unfold-sidebar", crate::ui::button::Size::Small)
+                    .icon(crate::ui::icons::FOLD_PANEL)
                     .tooltip(s::CMD_TOGGLE_SIDEBAR)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
                 true,
             ))
             .children(items.into_iter().map(|(id, icon, label, n)| {
-                Button::new(id)
-                    .ghost()
-                    .small()
+                crate::ui::button::ghost(id, crate::ui::button::Size::Small)
                     .icon(icon)
                     .tooltip(format!("{label} ({n})"))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
@@ -1159,14 +1147,10 @@ impl Workspace {
                         .id(("unpushed", ix))
                         .flex_none()
                         .child(
-                            gpui_kit::component::Icon::new(gpui_kit::assets::IconName::CloudUpload)
-                                .xsmall()
+                            crate::ui::icons::inline(crate::ui::icons::UNPUSHED)
                                 .text_color(theme.muted_foreground),
                         )
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(s::NOT_PUSHED)
-                                .build(window, cx)
-                        }),
+                        .tooltip(crate::ui::menus::tip(s::NOT_PUSHED)),
                 )
             })
             .when_some(elsewhere, |d, tip| {
@@ -1175,14 +1159,10 @@ impl Workspace {
                         .id(("elsewhere", ix))
                         .flex_none()
                         .child(
-                            gpui_kit::component::Icon::new(crate::ui::icons::WORKTREE)
-                                .xsmall()
+                            crate::ui::icons::inline(crate::ui::icons::WORKTREE)
                                 .text_color(theme.muted_foreground),
                         )
-                        .tooltip(move |window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                .build(window, cx)
-                        }),
+                        .tooltip(crate::ui::menus::tip(tip.clone())),
                 )
             })
             .when(!track.is_empty(), |d| {
@@ -1239,14 +1219,10 @@ impl Workspace {
                         .id(("local-only", ix))
                         .flex_none()
                         .child(
-                            gpui_kit::component::Icon::new(gpui_kit::assets::IconName::CloudOff)
-                                .xsmall()
+                            crate::ui::icons::inline(crate::ui::icons::LOCAL_ONLY)
                                 .text_color(theme.muted_foreground),
                         )
-                        .tooltip(|window, cx| {
-                            gpui_kit::component::tooltip::Tooltip::new(s::LOCAL_ONLY)
-                                .build(window, cx)
-                        }),
+                        .tooltip(crate::ui::menus::tip(s::LOCAL_ONLY)),
                 )
             })
             .context_menu(crate::ui::menus::full(menu))
@@ -1483,8 +1459,14 @@ pub(super) fn ref_menu(
                 .separator()
                 .item(copy(s::COPY_TAG_NAME, n)),
             RefKind::Stash => menu
-                .item(item(s::STASH_APPLY, n.clone(), Workspace::stash_apply))
-                .item(item(s::STASH_POP, n.clone(), Workspace::stash_pop))
+                .item(
+                    item(s::STASH_APPLY, n.clone(), Workspace::stash_apply)
+                        .icon(crate::ui::icons::STASH_POP),
+                )
+                .item(
+                    item(s::STASH_POP, n.clone(), Workspace::stash_pop)
+                        .icon(crate::ui::icons::STASH_POP),
+                )
                 .item(item(s::STASH_VIEW, n.clone(), Workspace::view_stash))
                 .separator()
                 .item(item(s::STASH_DROP, n.clone(), Workspace::stash_drop))

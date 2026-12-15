@@ -4,6 +4,9 @@
 
 use gpui_kit::{Styled, rems};
 
+// Sizes for buttons and the bars that hold controls. A call site never gives a control a fixed
+// height (`ui::scan`).
+
 /// A regular button: about 0.5em by 1em of padding, at least 2.25em tall. Commit and every
 /// labelled button in a panel, dialog, page or banner.
 pub fn regular<B: Styled>(b: B) -> B {
@@ -13,6 +16,27 @@ pub fn regular<B: Styled>(b: B) -> B {
 /// A small button: about 0.35em by 0.75em of padding (list headers, inline actions).
 pub fn small<B: Styled>(b: B) -> B {
     b.h_auto().min_h(rems(1.6)).px(rems(0.75)).py(rems(0.35))
+}
+
+/// A strip of tabs (the window's tab bar): about 2.3em.
+pub fn tab_bar<B: Styled>(b: B) -> B {
+    b.h(rems(2.3))
+}
+
+/// One tab, and a header row in a list (a sidebar section, the graph's column header): about
+/// 1.85em.
+pub fn header_row<B: Styled>(b: B) -> B {
+    b.h(rems(1.85))
+}
+
+/// A pane's title bar (the diff's and an explore view's): about 2.55em.
+pub fn pane_header<B: Styled>(b: B) -> B {
+    b.h(rems(2.55))
+}
+
+/// A dense list row (blame lines): about 1.45em.
+pub fn dense_row<B: Styled>(b: B) -> B {
+    b.h(rems(1.45))
 }
 
 /// The gap between buttons in a row: 0.5em.

@@ -7,9 +7,9 @@
 
 use std::rc::Rc;
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::branches::error_text;
 use super::*;
@@ -853,20 +853,20 @@ impl Workspace {
             .items_center()
             .gap_0p5()
             .child(
-                self.tool("undo", gpui_kit::assets::IconName::Undo2, s::UNDO)
+                self.tool("undo", crate::ui::icons::UNDO, s::UNDO)
                     .tooltip(self.undo_tip())
                     .disabled(busy || !can_undo)
                     .on_click(cx.listener(|this, _, w, cx| this.undo(w, cx))),
             )
             .child(
-                self.tool("redo", gpui_kit::assets::IconName::Redo2, s::REDO)
+                self.tool("redo", crate::ui::icons::REDO, s::REDO)
                     .tooltip(redo_tip)
                     .disabled(busy || redo.is_none())
                     .on_click(cx.listener(|this, _, w, cx| this.redo(w, cx))),
             )
             .child(crate::ui::toolbar::separator(cx))
             .child(
-                self.tool("stash-main", gpui_kit::assets::IconName::Archive, s::STASH)
+                self.tool("stash-main", crate::ui::icons::STASH, s::STASH)
                     .tooltip(s::STASH_ALL)
                     .menu_tip(s::STASH_OPTIONS)
                     .on_click(cx.listener(|this, _, w, cx| this.stash(String::new(), true, w, cx)))
@@ -895,7 +895,7 @@ impl Workspace {
                     })),
             )
             .child(
-                self.tool("pop", gpui_kit::assets::IconName::ArchiveRestore, s::POP)
+                self.tool("pop", crate::ui::icons::STASH_POP, s::POP)
                     .disabled(busy || !can_pop || bare)
                     .on_click(
                         cx.listener(|this, _, w, cx| this.stash_pop("stash@{0}".into(), w, cx)),
@@ -923,9 +923,7 @@ impl Workspace {
             n => format!("{n} {}", s::NEED_YOU_MANY),
         };
         let resolve_btn = |cx: &mut Context<Self>| {
-            Button::new("op-resolve")
-                .small()
-                .primary()
+            crate::ui::button::primary("op-resolve", crate::ui::button::Size::Small)
                 .label(s::RESOLVE_NEXT)
                 .disabled(busy)
                 .on_click(cx.listener(|t, _, w, cx| {
@@ -938,13 +936,7 @@ impl Workspace {
             .flex_none()
             .when(op.is_none() && conflicts > 0, |d| {
                 d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .bg(theme.warning.opacity(0.15))
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
                         .child(
                             clip(
                                 "stash-conflicts",
@@ -974,43 +966,39 @@ impl Workspace {
                     text.to_string()
                 };
                 d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .bg(theme.warning.opacity(0.15))
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
                         .child(clip("in-progress", text).flex_1())
                         .when(conflicts > 0, |d| d.child(resolve_btn(cx)))
                         .child(crate::ui::toolbar::pointer(
-                            Button::new("op-continue")
-                                .small()
-                                .primary()
-                                .label(s::CONTINUE)
-                                .disabled(busy || conflicts > 0)
-                                .on_click(cx.listener(move |t, _, w, cx| t.continue_op(op, w, cx)))
-                                .map(crate::ui::size::small),
+                            crate::ui::button::primary(
+                                "op-continue",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::CONTINUE)
+                            .disabled(busy || conflicts > 0)
+                            .on_click(cx.listener(move |t, _, w, cx| t.continue_op(op, w, cx))),
                             !(busy || conflicts > 0),
                         ))
                         .when(op != InProgress::Merge, |d| {
                             d.child(crate::ui::toolbar::pointer(
-                                Button::new("op-skip")
-                                    .small()
-                                    .label(s::SKIP)
-                                    .disabled(busy)
-                                    .on_click(cx.listener(move |t, _, w, cx| t.skip_op(op, w, cx)))
-                                    .map(crate::ui::size::small),
+                                crate::ui::button::secondary(
+                                    "op-skip",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::SKIP)
+                                .disabled(busy)
+                                .on_click(cx.listener(move |t, _, w, cx| t.skip_op(op, w, cx))),
                                 !(busy),
                             ))
                         })
                         .child(crate::ui::toolbar::pointer(
-                            Button::new("op-abort")
-                                .small()
-                                .label(s::ABORT)
-                                .disabled(busy)
-                                .on_click(cx.listener(move |t, _, w, cx| t.abort_op(op, w, cx)))
-                                .map(crate::ui::size::small),
+                            crate::ui::button::secondary(
+                                "op-abort",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::ABORT)
+                            .disabled(busy)
+                            .on_click(cx.listener(move |t, _, w, cx| t.abort_op(op, w, cx))),
                             !(busy),
                         )),
                 )
@@ -1023,13 +1011,8 @@ impl Workspace {
                     HookedOp::Push => format!("{}.", s::HOOK_PUSH_FAILED),
                 };
                 d.child(
-                    div()
-                        .flex()
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
                         .items_start()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .bg(theme.danger.opacity(0.15))
                         .child(
                             div()
                                 .id("hook-output")
@@ -1047,55 +1030,53 @@ impl Workspace {
                                 ),
                         )
                         .child(crate::ui::toolbar::pointer(
-                            Button::new("hook-retry")
-                                .small()
-                                .label(s::RETRY)
-                                .disabled(busy)
-                                .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(false, w, cx)))
-                                .map(crate::ui::size::small),
+                            crate::ui::button::secondary(
+                                "hook-retry",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::RETRY)
+                            .disabled(busy)
+                            .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(false, w, cx))),
                             !(busy),
                         ))
                         .child(crate::ui::toolbar::pointer(
-                            Button::new("hook-skip")
-                                .small()
-                                .label(s::SKIP_HOOKS_RETRY)
-                                .disabled(busy)
-                                .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(true, w, cx)))
-                                .map(crate::ui::size::small),
+                            crate::ui::button::secondary(
+                                "hook-skip",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::SKIP_HOOKS_RETRY)
+                            .disabled(busy)
+                            .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(true, w, cx))),
                             !(busy),
                         ))
                         .child(crate::ui::toolbar::pointer(
-                            Button::new("hook-dismiss")
-                                .small()
-                                .label(s::DISMISS)
-                                .on_click(cx.listener(|t, _, _, cx| {
-                                    t.hook_failure = None;
-                                    cx.notify();
-                                }))
-                                .map(crate::ui::size::small),
+                            crate::ui::button::secondary(
+                                "hook-dismiss",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::DISMISS)
+                            .on_click(cx.listener(|t, _, _, cx| {
+                                t.hook_failure = None;
+                                cx.notify();
+                            })),
                             true,
                         )),
                 )
             })
             .when_some(self.op_notice.clone(), |d, n| {
                 d.child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .px_3()
-                        .py_1()
-                        .bg(theme.info.opacity(0.15))
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
                         .child(clip("op-notice", n).flex_1())
                         .child(crate::ui::toolbar::pointer(
-                            Button::new("dismiss-notice")
-                                .small()
-                                .label(s::DISMISS)
-                                .on_click(cx.listener(|t, _, _, cx| {
-                                    t.op_notice = None;
-                                    cx.notify();
-                                }))
-                                .map(crate::ui::size::small),
+                            crate::ui::button::secondary(
+                                "dismiss-notice",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::DISMISS)
+                            .on_click(cx.listener(|t, _, _, cx| {
+                                t.op_notice = None;
+                                cx.notify();
+                            })),
                             true,
                         )),
                 )
@@ -1111,7 +1092,7 @@ impl Workspace {
         let mut out = vec![
             self.section_header(
                 "stashes",
-                gpui_kit::assets::IconName::Archive,
+                crate::ui::icons::STASH,
                 format!("{} ({})", s::STASHES, state.stashes.len()),
                 cx,
             )
@@ -1126,7 +1107,7 @@ impl Workspace {
             out.push(
                 self.section_header(
                     "hooks",
-                    gpui_kit::assets::IconName::Workflow,
+                    crate::ui::icons::HOOKS,
                     format!("{} ({})", s::HOOKS, state.hooks.names.len()),
                     cx,
                 )
@@ -1171,8 +1152,7 @@ impl Workspace {
             .cursor_pointer()
             .hover(|d| d.bg(theme.list_hover))
             .child(
-                gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Archive)
-                    .xsmall()
+                crate::ui::icons::inline(crate::ui::icons::STASH)
                     .text_color(theme.muted_foreground),
             )
             .child(crate::ui::labels::clip(("stash-msg", ix), st.message.clone()).flex_1())

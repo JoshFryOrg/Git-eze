@@ -380,8 +380,8 @@ pub const TAKE_THEIRS_COMMIT: &str = "Use their commit";
 pub const SUBMODULE_NOTE: &str = "The submodule's own folder is not changed; run git submodule update afterwards if you need it checked out.";
 
 // ---- GitHub (phase 10) ----------------------------------------------------------------------
-pub const PULL_REQUESTS: &str = "PULL REQUESTS";
-pub const ISSUES: &str = "ISSUES";
+pub const PULL_REQUESTS: &str = "Pull requests";
+pub const ISSUES: &str = "Issues";
 pub const PR_ASSIGNED: &str = "Assigned to you";
 pub const PR_REVIEW: &str = "Review requested from you";
 pub const PR_ALL: &str = "All";
@@ -551,8 +551,8 @@ pub const SAME_REVISIONS: &str = "Both sides are the same commit: nothing differ
 pub const LIMITED_TO: &str = "showing the newest";
 
 // ---- Worktrees, submodules, LFS, bare repositories (phase 12) ----
-pub const WORKTREES: &str = "WORKTREES";
-pub const SUBMODULES: &str = "SUBMODULES";
+pub const WORKTREES: &str = "Worktrees";
+pub const SUBMODULES: &str = "Submodules";
 pub const WT_CURRENT: &str = "This window";
 pub const WT_DETACHED: &str = "detached";
 pub const WT_CLEAN: &str = "No changes";

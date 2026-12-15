@@ -11,10 +11,10 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::{ButtonVariant, DropdownButton};
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputState, Textarea, TextareaState};
-use gpui_kit::component::{Disableable as _, Selectable as _, Sizable as _};
+use gpui_kit::component::{Disableable as _, Selectable as _};
 
 use super::*;
 use crate::app::github_state::{self, Age, PrFilter};
@@ -473,9 +473,8 @@ impl Workspace {
             let (m, d, weak) = (method.clone(), delete.clone(), weak.clone());
             let choice = |id: &'static str, label: &'static str, which: MergeMethod| {
                 let m = m.clone();
-                Button::new(id)
+                crate::ui::button::secondary(id, crate::ui::button::Size::Small)
                     .label(label)
-                    .small()
                     .selected(m.get() == which)
                     .on_click(move |_, window, _| {
                         m.set(which);
@@ -886,25 +885,13 @@ impl Workspace {
         let number = pr.number;
         let tip = format!("#{} {} ({words})", pr.number, pr.title);
         Some(
-            div()
-                .id(("pr-badge", ix))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_0p5()
-                .px_1()
-                .rounded_sm()
-                .border_1()
-                .border_color(theme.border)
-                .text_xs()
+            crate::ui::pattern::badge(("pr-badge", ix), cx)
                 .cursor_pointer()
                 .child(format!("#{number}"))
                 .when(!glyph.is_empty(), |d| {
                     d.child(div().text_color(colour).child(glyph))
                 })
-                .tooltip(move |window, cx| {
-                    gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                })
+                .tooltip(crate::ui::menus::tip(tip.clone()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
                     this.open_pr(number, cx);
@@ -932,9 +919,9 @@ impl Workspace {
             .clone();
         let busy = self.busy;
         Some(
-            DropdownButton::new("checks")
+            crate::ui::button::split("checks", crate::ui::button::Size::Regular)
                 .button(
-                    Button::new("checks-main")
+                    crate::ui::button::secondary("checks-main", crate::ui::button::Size::Regular)
                         .label(format!("{glyph} {}", s::CHECKS_BUTTON))
                         .text_color(colour)
                         .tooltip(words)
@@ -990,16 +977,15 @@ impl Workspace {
         let g = &state.github;
         let header = |title: String, id: &'static str, cx: &mut Context<Self>| {
             let (key, icon) = if id == "gh-pr-head" {
-                ("prs", gpui_kit::assets::IconName::GitPullRequest)
+                ("prs", crate::ui::icons::PULL_REQUEST)
             } else {
-                ("issues", gpui_kit::assets::IconName::CircleDot)
+                ("issues", crate::ui::icons::ISSUE)
             };
             self.section_header(key, icon, title, cx)
                 .when(id == "gh-pr-head", |d| {
                     d.child(crate::ui::toolbar::pointer(
-                        Button::new("gh-refresh")
-                            .xsmall()
-                            .icon(gpui_kit::assets::IconName::RefreshCw)
+                        crate::ui::button::secondary("gh-refresh", crate::ui::button::Size::Small)
+                            .icon(crate::ui::icons::REFRESH)
                             .tooltip(s::GH_REFRESH_TIP)
                             .disabled(g.loading)
                             .on_click(cx.listener(|this, _, _, cx| this.refresh_github(true, cx))),
@@ -1054,45 +1040,50 @@ impl Workspace {
                                 .gap_1()
                                 .when(check, |d| {
                                     d.child(crate::ui::toolbar::pointer(
-                                        Button::new("gh-recheck")
-                                            .xsmall()
-                                            .label(s::GH_CHECK_AGAIN)
-                                            .on_click(
-                                                cx.listener(|this, _, _, cx| {
-                                                    this.recheck_github(cx)
-                                                }),
-                                            )
-                                            .map(crate::ui::size::small),
+                                        crate::ui::button::secondary(
+                                            "gh-recheck",
+                                            crate::ui::button::Size::Small,
+                                        )
+                                        .label(s::GH_CHECK_AGAIN)
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.recheck_github(cx)),
+                                        ),
                                         true,
                                     ))
                                 })
                                 .when(check, |d| {
                                     d.child(crate::ui::toolbar::pointer(
-                                        Button::new("gh-open-accounts")
-                                            .xsmall()
-                                            .label(s::SI_TITLE)
-                                            .on_click(cx.listener(|this, _, w, cx| {
+                                        crate::ui::button::secondary(
+                                            "gh-open-accounts",
+                                            crate::ui::button::Size::Small,
+                                        )
+                                        .label(s::SI_TITLE)
+                                        .on_click(
+                                            cx.listener(|this, _, w, cx| {
                                                 this.open_sign_in(
                                                     Some(super::signin_dialog::After::GitHub),
                                                     w,
                                                     cx,
                                                 )
-                                            }))
-                                            .map(crate::ui::size::small),
+                                            }),
+                                        ),
                                         true,
                                     ))
                                 })
                                 .when(copy, |d| {
                                     d.child(crate::ui::toolbar::pointer(
-                                        Button::new("gh-copy-auth")
-                                            .xsmall()
-                                            .label(s::GH_COPY_AUTH)
-                                            .on_click(|_, _, cx| {
+                                        crate::ui::button::secondary(
+                                            "gh-copy-auth",
+                                            crate::ui::button::Size::Small,
+                                        )
+                                        .label(s::GH_COPY_AUTH)
+                                        .on_click(
+                                            |_, _, cx| {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                                     s::GH_AUTH_CMD.into(),
                                                 ))
-                                            })
-                                            .map(crate::ui::size::small),
+                                            },
+                                        ),
                                         true,
                                     ))
                                 }),
@@ -1107,8 +1098,7 @@ impl Workspace {
                              tip: &'static str,
                              f: PrFilter,
                              cx: &mut Context<Self>| {
-            Button::new(id)
-                .xsmall()
+            crate::ui::button::secondary(id, crate::ui::button::Size::Small)
                 .label(label)
                 .tooltip(tip)
                 .selected(self.pr_filter == f)
@@ -1357,8 +1347,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .gap_2();
-        let close = Button::new("pr-close")
-            .small()
+        let close = crate::ui::button::secondary("pr-close", crate::ui::button::Size::Small)
             .label(s::CLOSE)
             .on_click(cx.listener(|this, _, _, cx| this.close_pr(cx)));
         let Some(d) = view.detail.as_ref() else {
@@ -1438,8 +1427,7 @@ impl Workspace {
              label: &'static str,
              f: fn(&mut Workspace, u64, &mut Window, &mut Context<Workspace>)| {
                 let weak = weak.clone();
-                Button::new(id)
-                    .small()
+                crate::ui::button::secondary(id, crate::ui::button::Size::Small)
                     .label(label)
                     .disabled(busy)
                     .on_click(move |_, window, cx| {
@@ -1453,11 +1441,9 @@ impl Workspace {
                 .gap_1()
                 .child(act("pr-checkout", s::CHECKOUT_PR, Workspace::checkout_pr))
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("pr-browser")
-                        .small()
+                    crate::ui::button::secondary("pr-browser", crate::ui::button::Size::Small)
                         .label(s::OPEN_IN_BROWSER)
-                        .on_click(move |_, _, cx| cx.open_url(&url))
-                        .map(crate::ui::size::small),
+                        .on_click(move |_, _, cx| cx.open_url(&url)),
                     true,
                 ))
                 .child(
@@ -1512,7 +1498,7 @@ impl Workspace {
                     .whitespace_nowrap()
                     .child(t),
                 Line::Text(t) => div().min_w_0().child(t),
-                Line::Blank => div().h(px(8.)),
+                Line::Blank => div().h_2(),
             });
         }
         pane = pane.child(body);
@@ -1628,10 +1614,7 @@ impl Workspace {
                     .rounded_sm()
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.list_hover))
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(s::SHOW_IN_GRAPH)
-                            .build(window, cx)
-                    })
+                    .tooltip(crate::ui::menus::tip(s::SHOW_IN_GRAPH))
                     .on_click(cx.listener(move |this, _, _, cx| this.jump_to_rev(oid.clone(), cx)))
                     .child(
                         div()

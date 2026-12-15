@@ -289,10 +289,9 @@ impl Workspace {
         };
         let field = bar.field;
         let toggle = |id: &'static str, label: &'static str, tip: &'static str, on: bool| {
-            Button::new(id)
+            crate::ui::button::choice(id, on, crate::ui::button::Size::Regular)
                 .label(label)
                 .tooltip(tip)
-                .when(on, |b| b.primary())
         };
         Some(
             div()
@@ -307,9 +306,8 @@ impl Workspace {
                 .border_color(theme.border)
                 .child(div().flex_1().min_w(px(120.)).child(Input::new(&bar.input)))
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("search-field")
+                    crate::ui::button::secondary("search-field", crate::ui::button::Size::Regular)
                         .label(field_label(field))
-                        .map(crate::ui::size::regular)
                         .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                             let mut menu = menu;
                             for f in Field::ALL {
@@ -386,29 +384,26 @@ impl Workspace {
                         }),
                 )
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("search-prev")
+                    crate::ui::button::secondary("search-prev", crate::ui::button::Size::Regular)
                         .label("↑")
                         .tooltip(s::PREV_MATCH)
                         .disabled(bar.results.is_empty())
-                        .on_click(cx.listener(|this, _, _, cx| this.search_step(-1, cx)))
-                        .map(crate::ui::size::regular),
+                        .on_click(cx.listener(|this, _, _, cx| this.search_step(-1, cx))),
                     !(bar.results.is_empty()),
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("search-next")
+                    crate::ui::button::secondary("search-next", crate::ui::button::Size::Regular)
                         .label("↓")
                         .tooltip(s::NEXT_MATCH)
                         .disabled(bar.results.is_empty())
-                        .on_click(cx.listener(|this, _, _, cx| this.search_step(1, cx)))
-                        .map(crate::ui::size::regular),
+                        .on_click(cx.listener(|this, _, _, cx| this.search_step(1, cx))),
                     !(bar.results.is_empty()),
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    Button::new("search-close")
+                    crate::ui::button::secondary("search-close", crate::ui::button::Size::Regular)
                         .label("×")
                         .tooltip(s::CLOSE_SEARCH)
-                        .on_click(cx.listener(|this, _, w, cx| this.close_search(w, cx)))
-                        .map(crate::ui::size::regular),
+                        .on_click(cx.listener(|this, _, w, cx| this.close_search(w, cx))),
                     true,
                 ))
                 .into_any_element(),
@@ -672,55 +667,59 @@ impl Workspace {
             .border_b_1()
             .border_color(theme.border)
             .child(crate::ui::toolbar::pointer(
-                Button::new("graph-search")
-                    .label(s::SEARCH)
-                    .when(self.search.is_some(), |b| b.primary())
-                    .on_click(cx.listener(|this, _, w, cx| this.open_search(w, cx)))
-                    .map(crate::ui::size::regular),
+                crate::ui::button::choice(
+                    "graph-search",
+                    self.search.is_some(),
+                    crate::ui::button::Size::Regular,
+                )
+                .label(s::SEARCH)
+                .on_click(cx.listener(|this, _, w, cx| this.open_search(w, cx))),
                 true,
             ))
             .child(crate::ui::toolbar::pointer(
-                Button::new("graph-filter")
-                    .label(s::FILTER)
-                    .when(filtered, |b| b.primary())
-                    .map(crate::ui::size::regular)
-                    .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
-                        let (a, b, c) = (wa.clone(), wb.clone(), wc.clone());
-                        let (d, e) = (wa.clone(), wa.clone());
-                        menu.item(
-                            PopupMenuItem::new(s::FILTER_AUTHOR).on_click(move |_, w, cx| {
-                                let _ = a.update(cx, |t, cx| t.filter_author(w, cx));
+                crate::ui::button::choice(
+                    "graph-filter",
+                    filtered,
+                    crate::ui::button::Size::Regular,
+                )
+                .label(s::FILTER)
+                .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
+                    let (a, b, c) = (wa.clone(), wb.clone(), wc.clone());
+                    let (d, e) = (wa.clone(), wa.clone());
+                    menu.item(
+                        PopupMenuItem::new(s::FILTER_AUTHOR).on_click(move |_, w, cx| {
+                            let _ = a.update(cx, |t, cx| t.filter_author(w, cx));
+                        }),
+                    )
+                    .item(
+                        PopupMenuItem::new(s::FILTER_DATES).on_click(move |_, w, cx| {
+                            let _ = b.update(cx, |t, cx| t.filter_dates(w, cx));
+                        }),
+                    )
+                    .separator()
+                    .item(
+                        PopupMenuItem::new(s::WALK_FIRST_PARENT)
+                            .checked(first_parent)
+                            .on_click(move |_, _, cx| {
+                                let _ = d.update(cx, |t, cx| t.toggle_first_parent(cx));
                             }),
-                        )
-                        .item(
-                            PopupMenuItem::new(s::FILTER_DATES).on_click(move |_, w, cx| {
-                                let _ = b.update(cx, |t, cx| t.filter_dates(w, cx));
+                    )
+                    .item(
+                        PopupMenuItem::new(s::WALK_MERGES_ONLY)
+                            .checked(merges_only)
+                            .on_click(move |_, _, cx| {
+                                let _ = e.update(cx, |t, cx| t.toggle_merges_only(cx));
                             }),
-                        )
-                        .separator()
-                        .item(
-                            PopupMenuItem::new(s::WALK_FIRST_PARENT)
-                                .checked(first_parent)
-                                .on_click(move |_, _, cx| {
-                                    let _ = d.update(cx, |t, cx| t.toggle_first_parent(cx));
-                                }),
-                        )
-                        .item(
-                            PopupMenuItem::new(s::WALK_MERGES_ONLY)
-                                .checked(merges_only)
-                                .on_click(move |_, _, cx| {
-                                    let _ = e.update(cx, |t, cx| t.toggle_merges_only(cx));
-                                }),
-                        )
-                        .separator()
-                        .item(
-                            PopupMenuItem::new(s::SHOW_EVERYTHING)
-                                .disabled(!filtered)
-                                .on_click(move |_, _, cx| {
-                                    let _ = c.update(cx, |t, cx| t.set_walk(Walk::default(), cx));
-                                }),
-                        )
-                    })),
+                    )
+                    .separator()
+                    .item(
+                        PopupMenuItem::new(s::SHOW_EVERYTHING)
+                            .disabled(!filtered)
+                            .on_click(move |_, _, cx| {
+                                let _ = c.update(cx, |t, cx| t.set_walk(Walk::default(), cx));
+                            }),
+                    )
+                })),
                 !(!filtered),
             ))
             .children(chips.into_iter().enumerate().map(|(i, (text, w))| {
@@ -735,13 +734,13 @@ impl Workspace {
                     .bg(theme.secondary)
                     .child(clip(("filter-chip", i), text).text_xs())
                     .child(crate::ui::toolbar::pointer(
-                        Button::new(("filter-clear", i))
-                            .label("×")
-                            .tooltip(s::CLEAR_FILTER)
-                            .on_click(
-                                cx.listener(move |this, _, _, cx| this.set_walk(w.clone(), cx)),
-                            )
-                            .map(crate::ui::size::regular),
+                        crate::ui::button::secondary(
+                            ("filter-clear", i),
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label("×")
+                        .tooltip(s::CLEAR_FILTER)
+                        .on_click(cx.listener(move |this, _, _, cx| this.set_walk(w.clone(), cx))),
                         true,
                     ))
             }))
@@ -1054,13 +1053,13 @@ impl Workspace {
             } => {
                 let (rev, path, ws) = (rev.clone(), path.clone(), *ignore_ws);
                 let at = rev.as_deref().map_or(s::WORKING_COPY.to_string(), short);
-                let toggle = Button::new("blame-ws")
-                    .label(s::IGNORE_WHITESPACE)
-                    .when(ws, |b| b.primary())
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_blame(rev.clone(), path.clone(), !ws, cx)
-                    }))
-                    .into_any_element();
+                let toggle =
+                    crate::ui::button::choice("blame-ws", ws, crate::ui::button::Size::Regular)
+                        .label(s::IGNORE_WHITESPACE)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_blame(rev.clone(), path.clone(), !ws, cx)
+                        }))
+                        .into_any_element();
                 (
                     format!(
                         "{} {} {} {at}",
@@ -1082,12 +1081,13 @@ impl Workspace {
             ),
             Explore::Compare { a, b, .. } => {
                 let (a2, b2) = (a.clone(), b.clone());
-                let swap = Button::new("compare-swap")
-                    .label(s::SWAP)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.open_compare(b2.clone(), a2.clone(), cx)
-                    }))
-                    .into_any_element();
+                let swap =
+                    crate::ui::button::secondary("compare-swap", crate::ui::button::Size::Regular)
+                        .label(s::SWAP)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.open_compare(b2.clone(), a2.clone(), cx)
+                        }))
+                        .into_any_element();
                 (
                     format!("{} ↔ {}", self.rev_name(a), self.rev_name(b)),
                     self.render_compare(cx),
@@ -1108,7 +1108,7 @@ impl Workspace {
                     .items_center()
                     .gap_2()
                     .px_3()
-                    .h(px(36.))
+                    .map(crate::ui::size::pane_header)
                     .flex_none()
                     .border_b_1()
                     .border_color(theme.border)
@@ -1119,21 +1119,25 @@ impl Workspace {
                     )
                     .children(extra)
                     .child(crate::ui::toolbar::pointer(
-                        Button::new("explore-close")
-                            .label(s::CLOSE)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.explore = None;
-                                this.close_diff(cx);
-                                cx.notify();
-                            }))
-                            .map(crate::ui::size::regular),
+                        crate::ui::button::secondary(
+                            "explore-close",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::CLOSE)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.explore = None;
+                            this.close_diff(cx);
+                            cx.notify();
+                        })),
                         true,
                     )),
             )
             .child(
                 div()
                     .id("explore-body")
-                    .when(with_diff, |d| d.h(px(240.)).flex_none())
+                    .when(with_diff, |d| {
+                        d.h(px(crate::ui::layout::EXPLORE_LIST_HEIGHT)).flex_none()
+                    })
                     .when(!with_diff, |d| d.flex_1().min_h_0())
                     .overflow_hidden()
                     .border_b_1()
@@ -1156,12 +1160,7 @@ impl Workspace {
     }
 
     fn message_line(&self, text: &str, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        div()
-            .p_3()
-            .text_color(theme.muted_foreground)
-            .child(text.to_string())
-            .into_any_element()
+        crate::ui::pattern::empty(text.to_string(), cx).into_any_element()
     }
 
     /// One commit row in the explore lists: picture, short id, subject, author, date.
@@ -1442,10 +1441,7 @@ impl Workspace {
                                     .text_color(theme.muted_foreground),
                                 )
                             })
-                            .tooltip(move |window, cx| {
-                                gpui_kit::component::tooltip::Tooltip::new(tip.clone())
-                                    .build(window, cx)
-                            })
+                            .tooltip(crate::ui::menus::tip(tip.clone()))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 this.jump_to_commit(id.clone(), true, cx)
                             }));
@@ -1454,7 +1450,7 @@ impl Workspace {
                             .map(|g| github_file_url(g, &c.id, &c.filename, Some(line.orig_line)));
                         div()
                             .id(("blame-row", i))
-                            .h(px(20.))
+                            .map(crate::ui::size::dense_row)
                             .w_full()
                             .flex()
                             .items_center()

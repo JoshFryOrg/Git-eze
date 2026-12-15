@@ -8,6 +8,11 @@ use crate::app::settings::{GraphColumn, LayoutPrefs};
 /// The smallest window the app opens or can be resized to.
 pub const MIN_WINDOW: (f32, f32) = (800., 560.);
 
+/// The command log's height.
+pub const LOG_HEIGHT: f32 = 200.;
+/// An explore view's list (file history, blame) when the diff shows below it.
+pub const EXPLORE_LIST_HEIGHT: f32 = 240.;
+
 /// Below this width the left panel folds to a rail of icons.
 pub const NARROW: f32 = 1100.;
 /// Below this width toolbar buttons show their icon only (the label is the tooltip).

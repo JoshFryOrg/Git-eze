@@ -8,8 +8,8 @@ use gpui_kit::component::WindowExt as _;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::branches::error_text;
 use super::*;
@@ -172,7 +172,7 @@ impl Workspace {
             out.push(
                 self.section_header(
                     "submodules",
-                    gpui_kit::assets::IconName::Package,
+                    crate::ui::icons::SUBMODULE,
                     format!("{} ({})", s::SUBMODULES, state.submodules.len()),
                     cx,
                 )
@@ -240,13 +240,11 @@ impl Workspace {
                 d.text_color(theme.muted_foreground)
             })
             .child(
-                gpui_kit::component::Icon::new(crate::ui::icons::WORKTREE)
-                    .xsmall()
-                    .text_color(if current {
-                        theme.primary
-                    } else {
-                        theme.muted_foreground
-                    }),
+                crate::ui::icons::inline(crate::ui::icons::WORKTREE).text_color(if current {
+                    theme.primary
+                } else {
+                    theme.muted_foreground
+                }),
             )
             .child(
                 crate::ui::labels::clip_with_tip(("wt-name", ix), w.name(), tip.clone())
@@ -269,16 +267,13 @@ impl Workspace {
             })
             .when(w.locked.is_some(), |d| {
                 d.child(
-                    gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Lock)
-                        .xsmall()
+                    crate::ui::icons::inline(crate::ui::icons::LOCKED)
                         .text_color(theme.muted_foreground),
                 )
             })
             .when(w.prunable.is_some(), |d| {
                 d.child(
-                    gpui_kit::component::Icon::new(gpui_kit::assets::IconName::TriangleAlert)
-                        .xsmall()
-                        .text_color(theme.warning),
+                    crate::ui::icons::inline(crate::ui::icons::WARNING).text_color(theme.warning),
                 )
             })
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
@@ -359,8 +354,7 @@ impl Workspace {
             .cursor_pointer()
             .hover(|d| d.bg(theme.list_hover))
             .child(
-                gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Package)
-                    .xsmall()
+                crate::ui::icons::inline(crate::ui::icons::SUBMODULE)
                     .text_color(theme.muted_foreground),
             )
             .child(
@@ -428,7 +422,13 @@ impl Workspace {
         window.open_alert_dialog(cx, move |alert, _, _| {
             let choice = |id: &'static str, label: &'static str, target: Target| {
                 let (weak, path) = (weak.clone(), path.clone());
-                Button::new(id).label(label).on_click(move |_, window, cx| {
+                crate::ui::button::choice(
+                    id,
+                    target == Target::Here,
+                    crate::ui::button::Size::Regular,
+                )
+                .label(label)
+                .on_click(move |_, window, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         this.open_worktree(path.clone(), target, window, cx)
                     });
@@ -443,7 +443,7 @@ impl Workspace {
                         .flex()
                         .flex_wrap()
                         .gap_2()
-                        .child(choice("wt-open-here", s::WT_OPEN_HERE, Target::Here).primary())
+                        .child(choice("wt-open-here", s::WT_OPEN_HERE, Target::Here))
                         .child(choice("wt-open-tab", s::WT_NEW_TAB, Target::NewTab))
                         .child(choice(
                             "wt-open-window",
@@ -682,14 +682,10 @@ impl Workspace {
 
     /// The banner when the repository uses LFS and git-lfs is missing or not set up.
     pub(super) fn render_lfs_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let theme = cx.theme().clone();
         let state = self.repo.as_ref()?;
         if state.repo.bare {
             return Some(
-                div()
-                    .px_3()
-                    .py_1()
-                    .bg(theme.info.opacity(0.15))
+                crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
                     .child(s::BARE_BANNER)
                     .into_any_element(),
             );
@@ -700,13 +696,7 @@ impl Workspace {
         }
         let missing = l.version.is_none();
         Some(
-            div()
-                .flex()
-                .items_center()
-                .gap_3()
-                .px_3()
-                .py_1()
-                .bg(theme.warning.opacity(0.15))
+            crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
                 .child(div().flex_1().min_w_0().child(if missing {
                     s::LFS_MISSING
                 } else {
@@ -714,8 +704,7 @@ impl Workspace {
                 }))
                 .when(!missing, |d| {
                     d.child(crate::ui::toolbar::pointer(
-                        Button::new("lfs-install")
-                            .small()
+                        crate::ui::button::secondary("lfs-install", crate::ui::button::Size::Small)
                             .label(s::LFS_SET_UP)
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, w, cx| {
@@ -725,8 +714,7 @@ impl Workspace {
                                     |r| r.lfs_install().map_err(|e| error_text(&e)),
                                     |_, _, _| {},
                                 );
-                            }))
-                            .map(crate::ui::size::small),
+                            })),
                         !(self.busy),
                     ))
                 })
@@ -891,10 +879,7 @@ impl Workspace {
                     .border_color(theme.muted_foreground)
                     .text_color(theme.muted_foreground)
                     .child(s::LFS_BADGE)
-                    .tooltip(|window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(s::LFS_BADGE_TIP)
-                            .build(window, cx)
-                    })
+                    .tooltip(crate::ui::menus::tip(s::LFS_BADGE_TIP))
                     .into_any_element(),
             );
         }
@@ -911,17 +896,13 @@ impl Workspace {
                     .id(SharedString::from(format!("lock-{key}-{path}")))
                     .flex_none()
                     .child(
-                        gpui_kit::component::Icon::new(gpui_kit::assets::IconName::Lock)
-                            .xsmall()
-                            .text_color(if l.ours {
-                                theme.muted_foreground
-                            } else {
-                                theme.warning
-                            }),
+                        crate::ui::icons::inline(crate::ui::icons::LOCKED).text_color(if l.ours {
+                            theme.muted_foreground
+                        } else {
+                            theme.warning
+                        }),
                     )
-                    .tooltip(move |window, cx| {
-                        gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
-                    })
+                    .tooltip(crate::ui::menus::tip(tip.clone()))
                     .into_any_element(),
             );
         }

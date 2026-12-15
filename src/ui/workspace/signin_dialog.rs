@@ -125,7 +125,7 @@ pub(super) fn refusal_text(stderr: &str) -> Option<String> {
 
 /// A regular button: the shared size token.
 fn regular_button(id: impl Into<ElementId>, label: &'static str) -> Button {
-    Button::new(id).label(label).map(crate::ui::size::regular)
+    crate::ui::button::secondary(id, crate::ui::button::Size::Regular).label(label)
 }
 
 impl Workspace {
@@ -596,21 +596,24 @@ impl Workspace {
                 this.signin_closed(cx);
             }));
         let next = |label: &'static str, enabled: bool, cx: &mut Context<Self>| {
-            regular_button("si-next", label)
-                .primary()
+            crate::ui::button::primary("si-next", crate::ui::button::Size::Regular)
+                .label(label)
                 .disabled(!enabled)
                 .on_click(cx.listener(|this, _, w, cx| this.signin_next(w, cx)))
         };
-        let mut footer = row().justify_end().w_full();
+        let mut footer = crate::ui::pattern::dialog_footer();
         match f.screen {
             Screen::NeedGh => {
                 body = body.child(div().child(s::SI_NEED_GH)).child(
                     row()
                         .child(
-                            regular_button("si-install", s::SI_INSTALL)
-                                .icon(icons::DOWNLOAD)
-                                .primary()
-                                .on_click(cx.listener(|this, _, _, cx| this.signin_install(cx))),
+                            crate::ui::button::primary(
+                                "si-install",
+                                crate::ui::button::Size::Regular,
+                            )
+                            .label(s::SI_INSTALL)
+                            .icon(icons::DOWNLOAD)
+                            .on_click(cx.listener(|this, _, _, cx| this.signin_install(cx))),
                         )
                         .child(
                             regular_button(
@@ -689,13 +692,14 @@ impl Workspace {
                                 summary_line(&f.features)
                             )))
                             .child(
-                                Button::new("si-change")
-                                    .ghost()
-                                    .label(s::SI_CHANGE)
-                                    .map(crate::ui::size::small)
-                                    .on_click(cx.listener(|this, _, w, cx| {
-                                        this.signin_go(Screen::Permissions, w, cx)
-                                    })),
+                                crate::ui::button::ghost(
+                                    "si-change",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::SI_CHANGE)
+                                .on_click(cx.listener(
+                                    |this, _, w, cx| this.signin_go(Screen::Permissions, w, cx),
+                                )),
                             ),
                     );
                 if let Some(input) = &f.input {
@@ -722,20 +726,24 @@ impl Workspace {
                 body = body.child(div().child(s::SI_PERMS_TITLE)).child(
                     row()
                         .child(
-                            Button::new("si-preset-read")
-                                .label(s::TOK_PRESET_READ)
-                                .map(crate::ui::size::small)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.signin_set_features(permissions::READ_ONLY.to_vec(), cx)
-                                })),
+                            crate::ui::button::secondary(
+                                "si-preset-read",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::TOK_PRESET_READ)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.signin_set_features(permissions::READ_ONLY.to_vec(), cx)
+                            })),
                         )
                         .child(
-                            Button::new("si-preset-rw")
-                                .label(s::TOK_PRESET_RW)
-                                .map(crate::ui::size::small)
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.signin_set_features(permissions::READ_WRITE.to_vec(), cx)
-                                })),
+                            crate::ui::button::secondary(
+                                "si-preset-rw",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::TOK_PRESET_RW)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.signin_set_features(permissions::READ_WRITE.to_vec(), cx)
+                            })),
                         ),
                 );
                 let mut checks = div().flex().flex_col().gap(rems(0.35));
@@ -758,17 +766,21 @@ impl Workspace {
                     })
                     .child(
                         row().child(
-                            Button::new("si-copy-perms")
-                                .label(s::TOK_COPY_PERMS)
-                                .icon(icons::COPY)
-                                .map(crate::ui::size::small)
-                                .on_click(cx.listener(move |this, _, _, cx| {
+                            crate::ui::button::secondary(
+                                "si-copy-perms",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::TOK_COPY_PERMS)
+                            .icon(icons::COPY)
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                                     if let Some(g) = this.flow() {
                                         g.note = Some(s::TOK_PERMS_COPIED.into());
                                     }
                                     cx.notify();
-                                })),
+                                },
+                            )),
                         ),
                     );
                 footer = footer.child(back).child(next(s::SI_NEXT, true, cx));
@@ -791,11 +803,14 @@ impl Workspace {
                                             .child(code.clone()),
                                     )
                                     .child(
-                                        Button::new("si-copy-code")
-                                            .label(s::SI_COPY_CODE)
-                                            .icon(icons::COPY)
-                                            .map(crate::ui::size::small)
-                                            .on_click(cx.listener(move |this, _, _, cx| {
+                                        crate::ui::button::secondary(
+                                            "si-copy-code",
+                                            crate::ui::button::Size::Small,
+                                        )
+                                        .label(s::SI_COPY_CODE)
+                                        .icon(icons::COPY)
+                                        .on_click(
+                                            cx.listener(move |this, _, _, cx| {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                                     copy.clone(),
                                                 ));
@@ -803,15 +818,18 @@ impl Workspace {
                                                     g.note = Some(s::SI_CODE_COPIED.into());
                                                 }
                                                 cx.notify();
-                                            })),
+                                            }),
+                                        ),
                                     )
                                     .when_some(url, |d, u| {
                                         d.child(
-                                            Button::new("si-open-device")
-                                                .label(s::SI_OPEN_GITHUB)
-                                                .icon(icons::OPEN_LINK)
-                                                .map(crate::ui::size::small)
-                                                .on_click(move |_, _, cx| cx.open_url(&u)),
+                                            crate::ui::button::secondary(
+                                                "si-open-device",
+                                                crate::ui::button::Size::Small,
+                                            )
+                                            .label(s::SI_OPEN_GITHUB)
+                                            .icon(icons::OPEN_LINK)
+                                            .on_click(move |_, _, cx| cx.open_url(&u)),
                                         )
                                     }),
                             )
@@ -830,7 +848,7 @@ impl Workspace {
                     }
                     body = body.child(
                         row()
-                            .child(Icon::new(icons::SIGNED_IN).text_color(theme.green))
+                            .child(icons::toolbar(icons::SIGNED_IN).text_color(theme.green))
                             .child(div().flex_1().min_w_0().child(line)),
                     );
                 }
@@ -862,13 +880,12 @@ impl Workspace {
                 row()
                     .text_sm()
                     .text_color(theme.warning)
-                    .child(Icon::new(icons::WARNING))
+                    .child(icons::toolbar(icons::WARNING))
                     .child(div().flex_1().min_w_0().child(text))
                     .when_some(fix, |d, label| {
                         d.child(
-                            Button::new("si-fix")
+                            crate::ui::button::secondary("si-fix", crate::ui::button::Size::Small)
                                 .label(label)
-                                .map(crate::ui::size::small)
                                 .on_click(cx.listener(|this, _, w, cx| this.signin_fix(w, cx))),
                         )
                     }),
@@ -888,15 +905,13 @@ impl Workspace {
         }
         if !details.is_empty() {
             body = body.child(
-                Button::new("si-details")
-                    .ghost()
+                crate::ui::button::ghost("si-details", crate::ui::button::Size::Small)
                     .label(s::SI_DETAILS)
                     .icon(if f.details {
                         icons::DISCLOSURE_OPEN
                     } else {
                         icons::DISCLOSURE_CLOSED
                     })
-                    .map(crate::ui::size::small)
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(g) = this.flow() {
                             g.details = !g.details;
