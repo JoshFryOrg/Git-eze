@@ -429,6 +429,14 @@ impl Workspace {
     fn welcome_signin_step(&self, w: &Welcome, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let gh = updates::install_command(Tool::Gh, updates::release::Platform::current().os);
+        // Once an account is signed in (here or before), the screen says so instead of offering
+        // the sign-in again.
+        let signed_in = cx
+            .global::<app_state::AppState>()
+            .gh_accounts
+            .as_ref()
+            .and_then(|l| l.first())
+            .map(|a| a.login.clone());
         div()
             .flex()
             .flex_col()
@@ -439,7 +447,16 @@ impl Workspace {
                     .child(s::WELCOME_SIGNIN_BODY),
             )
             .map(|d| {
-                if w.gh_missing {
+                if let Some(login) = signed_in {
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(icons::toolbar(icons::SIGNED_IN).text_color(theme.green))
+                            .child(format!("{} @{login}.", s::SI_SIGNED_IN_AS)),
+                    )
+                } else if w.gh_missing {
                     d.child(div().child(s::WELCOME_GH_MISSING))
                         .children(gh.map(|c| {
                             self.install_control(

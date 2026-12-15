@@ -1011,6 +1011,8 @@ pub const SI_PROBLEM_PLAIN: &str =
     "The token is saved in a plain file, not your system's password store.";
 pub const SI_PROBLEM_OTHER: &str = "GitHub is signed in as a different account.";
 pub const SI_PROBLEM_NONE: &str = "The sign-in did not work.";
+pub const SI_TOKEN_REFUSED: &str =
+    "GitHub did not accept this token. Check that it was copied whole and has not expired.";
 pub const SI_PROBLEM_ENV: &str = "A token set outside RustyGit is used instead:";
 pub const SI_FIX_AGAIN: &str = "Sign in again";
 pub const SI_USE: &str = "Use";

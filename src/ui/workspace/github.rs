@@ -984,7 +984,7 @@ impl Workspace {
             self.section_header(key, icon, title, cx)
                 .when(id == "gh-pr-head", |d| {
                     d.child(crate::ui::toolbar::pointer(
-                        crate::ui::button::secondary("gh-refresh", crate::ui::button::Size::Small)
+                        crate::ui::button::ghost("gh-refresh", crate::ui::button::Size::Small)
                             .icon(crate::ui::icons::REFRESH)
                             .tooltip(s::GH_REFRESH_TIP)
                             .disabled(g.loading)

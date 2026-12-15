@@ -868,10 +868,11 @@ impl Workspace {
             .gap_1()
             .px_3()
             .py_1()
-            .max_h(px(140.))
-            .overflow_y_scrollbar()
             .border_b_1()
             .border_color(theme.border);
+        // Scrolls only when there are many hunks: a scrolling box takes its whole maximum height,
+        // which left an empty band under one or two rows.
+        let many = fp.hunks.len() > 3;
         let selection: Vec<(HunkAction, Result<String, PatchError>)> = actions
             .iter()
             .map(|&a| (a, self.selection_patch(a)))
@@ -949,7 +950,16 @@ impl Workspace {
             }
             bar = bar.child(row);
         }
-        Some(bar.into_any_element())
+        Some(if many {
+            div()
+                .id("hunk-bar-scroll")
+                .max_h(px(140.))
+                .overflow_y_scrollbar()
+                .child(bar)
+                .into_any_element()
+        } else {
+            bar.into_any_element()
+        })
     }
 
     /// The right pane for the working tree: the two lists and the commit box.
@@ -1031,16 +1041,22 @@ impl Workspace {
             .when(clean, |p| {
                 p.child(div().text_color(theme.muted_foreground).child(s::CLEAN))
             })
+            // `heading` grows along a row (beside its button); alone in this column it would grow
+            // downwards and push its files to the bottom, so each sits in a row of its own.
             .when(nc > 0, |p| {
-                p.child(heading(format!("{} ({nc})", s::CONFLICTED)))
-                    .children(conflicted)
+                p.child(
+                    div()
+                        .flex()
+                        .child(heading(format!("{} ({nc})", s::CONFLICTED))),
+                )
+                .children(conflicted)
             })
             .when(!resolved.is_empty(), |p| {
-                p.child(heading(format!(
+                p.child(div().flex().child(heading(format!(
                     "{} ({})",
                     s::RESOLVED_HERE,
                     resolved.len()
-                )))
+                ))))
                 .children(resolved)
             })
             .child(
@@ -1167,18 +1183,21 @@ impl Workspace {
             .child(Textarea::new(&b.description))
             // Amend and skip-checks sit behind "Options", closed by default; it stays open while
             // either is ticked so a choice in effect is never hidden.
+            // In a row of its own so the column does not stretch it and centre its label.
             .child(
-                crate::ui::button::ghost("commit-options", crate::ui::button::Size::Small)
-                    .label(s::COMMIT_OPTIONS)
-                    .icon(if options {
-                        crate::ui::icons::DISCLOSURE_OPEN
-                    } else {
-                        crate::ui::icons::DISCLOSURE_CLOSED
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        this.commit_box.options_open = !this.commit_box.options_open;
-                        cx.notify();
-                    })),
+                div().flex().child(
+                    crate::ui::button::ghost("commit-options", crate::ui::button::Size::Small)
+                        .label(s::COMMIT_OPTIONS)
+                        .icon(if options {
+                            crate::ui::icons::DISCLOSURE_OPEN
+                        } else {
+                            crate::ui::icons::DISCLOSURE_CLOSED
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.commit_box.options_open = !this.commit_box.options_open;
+                            cx.notify();
+                        })),
+                ),
             )
             .when(options, |d| {
                 d.child(
@@ -1248,7 +1267,10 @@ impl Workspace {
                             ),
                             !busy,
                         )
-                        .w_full(),
+                        // The wrapper shares the row, not only the button inside it: two
+                        // full-width wrappers ran past the panel's right edge.
+                        .flex_1()
+                        .min_w_0(),
                     )
                     .child(
                         crate::ui::toolbar::pointer(
@@ -1267,7 +1289,10 @@ impl Workspace {
                             ),
                             !busy,
                         )
-                        .w_full(),
+                        // The wrapper shares the row, not only the button inside it: two
+                        // full-width wrappers ran past the panel's right edge.
+                        .flex_1()
+                        .min_w_0(),
                     ),
             )
     }

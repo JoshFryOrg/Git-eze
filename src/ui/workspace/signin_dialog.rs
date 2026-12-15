@@ -60,6 +60,8 @@ pub(super) struct SignInFlow {
     pub store: Option<Store>,
     pub problem: Option<Problem>,
     pub error: Option<String>,
+    /// gh's own words for the last failed sign-in, shown only under Details.
+    pub raw_error: Option<String>,
     pub note: Option<String>,
     pub details: bool,
     pub then: Option<After>,
@@ -326,6 +328,7 @@ impl Workspace {
         if let Some(g) = self.flow() {
             g.busy = true;
             g.error = None;
+            g.raw_error = None;
         }
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
@@ -412,7 +415,17 @@ impl Workspace {
             if let Some(g) = self.flow() {
                 g.busy = false;
                 g.progress = None;
-                g.error = Some(branches::error_text(&e));
+                // Plain words on screen; gh's own message (HTTP codes, `gh auth` commands) under
+                // Details.
+                g.error = Some(
+                    if g.screen == Screen::Token {
+                        s::SI_TOKEN_REFUSED
+                    } else {
+                        s::SI_PROBLEM_NONE
+                    }
+                    .into(),
+                );
+                g.raw_error = Some(branches::error_text(&e));
             }
             cx.notify();
             return;
@@ -910,21 +923,28 @@ impl Workspace {
         if let Some(n) = &f.note {
             body = body.child(muted(n.clone()));
         }
+        if let Some(raw) = &f.raw_error {
+            details.push(raw.clone());
+        }
         if !details.is_empty() {
+            // In its own row so the column does not stretch it (a stretched button centres its
+            // label, away from the left edge everything else keeps to).
             body = body.child(
-                crate::ui::button::ghost("si-details", crate::ui::button::Size::Small)
-                    .label(s::SI_DETAILS)
-                    .icon(if f.details {
-                        icons::DISCLOSURE_OPEN
-                    } else {
-                        icons::DISCLOSURE_CLOSED
-                    })
-                    .on_click(cx.listener(|this, _, _, cx| {
-                        if let Some(g) = this.flow() {
-                            g.details = !g.details;
-                        }
-                        cx.notify();
-                    })),
+                div().flex().child(
+                    crate::ui::button::ghost("si-details", crate::ui::button::Size::Small)
+                        .label(s::SI_DETAILS)
+                        .icon(if f.details {
+                            icons::DISCLOSURE_OPEN
+                        } else {
+                            icons::DISCLOSURE_CLOSED
+                        })
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            if let Some(g) = this.flow() {
+                                g.details = !g.details;
+                            }
+                            cx.notify();
+                        })),
+                ),
             );
             if f.details {
                 for (i, d) in details.into_iter().enumerate() {

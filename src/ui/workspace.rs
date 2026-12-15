@@ -1376,7 +1376,9 @@ impl Workspace {
         } else {
             s::SHOW_LOG
         };
-        crate::ui::button::secondary("toolbar-more", crate::ui::button::Size::Regular)
+        // Icon-only, so the square ghost: a bordered button's label padding pushed the icon
+        // out of sight and left an empty box.
+        crate::ui::button::ghost("toolbar-more", crate::ui::button::Size::Regular)
             .icon(crate::ui::icons::MORE)
             .tooltip(s::TOOLBAR_MORE)
             .dropdown_menu_with_anchor(
@@ -2473,6 +2475,9 @@ impl Workspace {
                         .line_number(true)
                         .hunk_separator(DiffHunkSeparator::Simple)
                         .span_highlights(highlights)
+                        // The full pane width, so line tints and the file header reach the
+                        // right edge rather than stopping at the longest line.
+                        .size_full()
                         .into_any_element(),
                 }),
             )

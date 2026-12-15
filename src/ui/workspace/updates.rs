@@ -355,7 +355,9 @@ impl Workspace {
                     .unwrap_or_else(|| s::UPD_NOT_INSTALLED.into());
                 let latest = st
                     .latest_version()
-                    .or_else(|| st.latest_note.clone())
+                    // While gh is missing or signed out the banner above says so; the column
+                    // does not repeat gh's own words ("gh is not signed in") on every row.
+                    .or_else(|| st.latest_note.clone().filter(|_| gh_ready))
                     .unwrap_or_else(|| s::UPD_UNKNOWN.into());
                 let clickable = !matches!(
                     row_action(st, gh_ready, p),
