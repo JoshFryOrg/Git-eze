@@ -13,3 +13,4 @@ pub mod repo_view;
 pub mod session;
 pub mod settings;
 pub mod time;
+pub mod watch_filter;

@@ -19,6 +19,9 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 notify = "8"
 ureq = "3"
 sha2 = "0.10"
+# Already in the tree through gpui-kit; MIT/Unlicense, by the ripgrep author. Reads .gitignore
+# rules so the file watcher skips ignored build output.
+ignore = "0.4"
 
 [dev-dependencies]
 tempfile = "3"

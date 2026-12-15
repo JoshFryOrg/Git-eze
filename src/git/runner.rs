@@ -29,6 +29,8 @@ pub struct CommandLog {
 
 impl CommandLog {
     pub fn push(&self, entry: LogEntry) {
+        // One line per command at debug level, so idle activity can be counted from a log file.
+        tracing::debug!(target: "rustygit::cmd", background = entry.background, "{}", entry.display);
         if let Ok(mut log) = self.inner.lock() {
             log.push(entry);
         }

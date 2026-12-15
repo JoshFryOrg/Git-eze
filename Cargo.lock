@@ -6024,6 +6024,7 @@ dependencies = [
  "anyhow",
  "directories",
  "gpui-kit",
+ "ignore",
  "notify 8.2.2",
  "serde",
  "serde_json",

@@ -94,6 +94,8 @@ pub struct Workspace {
     diff: Entity<DiffState>,
     diff_open: Option<PatchSource>,
     diff_error: Option<String>,
+    /// A patch is being read for the open diff: shows "Loading" rather than "No changes".
+    diff_loading: bool,
     /// File lists show folders (true) or full paths (false).
     tree_view: bool,
     /// The open diff's patch, parsed for hunk and line staging (working-tree diffs).
@@ -202,6 +204,7 @@ impl Workspace {
             diff,
             diff_open: None,
             diff_error: None,
+            diff_loading: false,
             tree_view: false,
             diff_patch: None,
             _diff_events: diff_events,
@@ -637,6 +640,7 @@ impl Workspace {
         let context = self.patch_context();
         self.diff_open = Some(source.clone());
         self.diff_error = None;
+        self.diff_loading = true;
         self.line_selection = None;
         if !reload {
             self.diff_patch = None;
@@ -651,6 +655,7 @@ impl Workspace {
                 if this.diff_open.as_ref() != Some(&wanted) {
                     return; // Another file was opened meanwhile.
                 }
+                this.diff_loading = false;
                 match patch {
                     Ok(text) => {
                         this.load_diff_extra(&wanted, &text, cx);
@@ -1703,6 +1708,11 @@ impl Workspace {
                         .p_3()
                         .text_color(theme.danger)
                         .child(e.clone())
+                        .into_any_element(),
+                    None if empty && self.diff_loading => div()
+                        .p_3()
+                        .text_color(theme.muted_foreground)
+                        .child(s::LOADING)
                         .into_any_element(),
                     None if empty || hide_text => div()
                         .p_3()

@@ -19,12 +19,20 @@ fn main() {
     if let Some(code) = git::rebase::helper_main(&args) {
         std::process::exit(code);
     }
-    tracing_subscriber::fmt()
-        .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
-        )
-        .init();
+    let filter = tracing_subscriber::EnvFilter::try_from_default_env()
+        .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn"));
+    // A windowed program on Windows has no console, so `RUSTYGIT_LOG_FILE` sends the log to a file.
+    let log_file = std::env::var_os("RUSTYGIT_LOG_FILE")
+        .and_then(|p| std::fs::File::create(p).ok())
+        .map(std::sync::Mutex::new);
+    match log_file {
+        Some(f) => tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .with_ansi(false)
+            .with_writer(f)
+            .init(),
+        None => tracing_subscriber::fmt().with_env_filter(filter).init(),
+    }
 
     // The program left aside by the last self-update can go now that it is not running.
     if let Ok(exe) = std::env::current_exe() {

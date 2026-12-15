@@ -225,13 +225,16 @@ pub fn repo_changed(root: PathBuf, except: Option<EntityId>, cx: &mut App) {
     }
 }
 
-/// Watches the work tree and git dir; changes are debounced into one refresh of every view.
+/// Watches the work tree and git dir; changes `WatchFilter` finds interesting (not ignored build
+/// output, not git's object store) are debounced into one refresh of every view.
 fn start_watch(root: PathBuf, cx: &mut App) -> Option<(notify::RecommendedWatcher, Task<()>)> {
     use notify::{RecursiveMode, Watcher};
     let (tx, rx) = mpsc::channel::<()>();
+    let mut filter = crate::app::watch_filter::WatchFilter::new(&root);
     let mut watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
         if let Ok(ev) = ev
-            && ev.paths.iter().any(|p| is_interesting(p))
+            && !matches!(ev.kind, notify::EventKind::Access(_))
+            && ev.paths.iter().any(|p| filter.is_interesting(p))
         {
             let _ = tx.send(());
         }
@@ -258,12 +261,6 @@ fn start_watch(root: PathBuf, cx: &mut App) -> Option<(notify::RecommendedWatche
         }
     });
     Some((watcher, task))
-}
-
-/// Changes inside `.git/objects` or lock files never change what is shown on their own.
-pub fn is_interesting(p: &Path) -> bool {
-    let s = p.to_string_lossy().replace('\\', "/");
-    !(s.contains("/.git/objects/") || s.ends_with(".lock") || s.contains("/.git/logs/"))
 }
 
 // ---- Windows and the session -------------------------------------------------------------------
@@ -408,11 +405,10 @@ pub fn session_bounds(b: Bounds<Pixels>) -> session::Bounds {
 
 #[cfg(test)]
 mod tests {
-    use super::{is_interesting, wanted_mode};
+    use super::wanted_mode;
     use crate::app::settings::ThemeChoice;
     use gpui_kit::WindowAppearance;
     use gpui_kit::component::ThemeMode;
-    use std::path::Path;
 
     #[test]
     fn follow_the_os_picks_its_mode() {
@@ -428,7 +424,5 @@ mod tests {
             wanted_mode(ThemeChoice::Dark, WindowAppearance::Light),
             ThemeMode::Dark
         );
-        assert!(!is_interesting(Path::new("/r/.git/objects/ab/cd")));
-        assert!(is_interesting(Path::new("/r/src/main.rs")));
     }
 }
