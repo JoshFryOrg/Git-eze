@@ -156,6 +156,32 @@ pushed in the same direction. This plan sets the rule and then pays down what is
 - **S4: the rest of the audit's list**, a phase per few items, highest-ranked first: likely the toolbar overflow,
   the staging panel's header buttons, the conflict resolver's first screen, the josh folder views and the
   Updates page.
+- **S4a: consistency (fixes 6, 10; audit 11; the banner and header patterns)** (`phase/18e-simple-consistent`,
+  from `phase/18d-simple-settings`). Built `ui::button` (primary, secondary, ghost, danger, plus choice, split
+  and the toolbar pill; Small and Regular from the rem tokens), `ui::icons` as the one action-to-icon map with
+  `toolbar` / `row` / `inline` sizes, `ui::pattern` (banner, heading, empty, loading, error, dialog footer,
+  badge) and `menus::tip` (hover tooltips hidden while a menu is open). Open repository keeps the open folder;
+  the file tree shows one folder picture with its chevron; recent repositories a git folder; the stash row
+  menu's Apply and Pop show the toolbar's Pop icon. Sidebar titles are sentence case. `ui::scan` holds it, with
+  negative controls.
+
+    | Measure (views, outside the component files) | Before | After |
+    | --- | --- | --- |
+    | Button size systems | 2 (kit `.small()` 41 / `.xsmall()` 40, plus `ui::size` 103) | 1 (`button::Size`, 2 sizes) |
+    | Button variants written at call sites | `.primary()` 37, `.ghost()` 16, `.danger()` 5 and `.when(.., primary)` 14, kit default | 0: 8 constructors (primary 16, secondary 80, ghost 16, danger 3, choice 14, split 2, new 2, toolbar) |
+    | `Button::new` / `DropdownButton::new` at call sites | 129 / 2 | 0 / 0 |
+    | Direct `IconName::` / `Icon::new` | 77 / ~40 | 0 / 0 (48 constants, each picture once) |
+    | Icon sizes | 3 untokened (`size_4`, kit small, kit xsmall) | 3 tokens (toolbar, row, inline) |
+    | Literal control heights | 11 | 0 (4 size tokens, 2 layout constants) |
+    | Banner looks | 12 hand-tinted strips in 4 renderers + 2 more | 1 (`pattern::banner`, 3 tones) |
+    | Section header casings | 2 ("Local (3)", "PULL REQUESTS (0)") | 1 (sentence case) |
+    | Tooltips over an open menu | row tooltips drew over the menu | hidden while a menu is open (ours; kit button tooltips unchanged) |
+
+    Not folded yet: the sidebar's small "no pull requests" notes keep their own look (a closure that cannot
+    borrow the window), the four banner functions keep their names (they decide what to show, the strip is
+    shared), and `switch` / `segmented` and the spacing / radius tokens are left for S4e. Gates green. Owed:
+    screenshots of the toolbar, sidebar, banners, conflict view and Settings at desktop and narrow widths; the
+    capture on 2026-12-15 came back black (session locked).
 - **S5: a usability pass.** Ask someone new to the app to do five tasks: clone, commit, push, open a PR, resolve a
   conflict. Note every hesitation. Fix those and repeat.
 
