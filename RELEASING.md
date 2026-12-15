@@ -1,4 +1,4 @@
-# Releasing RustyGit
+# Releasing Git-eze
 
 The maintainer picks every version (maintainer's answer, 2026-12-15). The first release is 0.1.0.
 
@@ -11,9 +11,9 @@ The tag starts `.github/workflows/release.yml` on the org's self-hosted Linux ru
 `v` + the `Cargo.toml` version, builds in Docker (`packaging/Dockerfile`, which runs `packaging/package.sh`) and
 publishes a GitHub release with:
 
-- `rustygit-<version>-x86_64-unknown-linux-gnu.tar.gz` and `rustygit-<version>-aarch64-unknown-linux-gnu.tar.gz`
+- `git-eze-<version>-x86_64-unknown-linux-gnu.tar.gz` and `git-eze-<version>-aarch64-unknown-linux-gnu.tar.gz`
   (the program, `LICENSE`, `README.md`);
-- `rustygit-<version>-x86_64-pc-windows-gnu.msi` (a per-user install into `%LocalAppData%\Programs\RustyGit`, no
+- `git-eze-<version>-x86_64-pc-windows-gnu.msi` (a per-user install into `%LocalAppData%\Programs\Git-eze`, no
   admin prompt, Start menu shortcut; a new version replaces the old);
 - beside each, `<asset>.sha256` (`<hex>  <asset>`), which the in-app updater checks before installing.
 

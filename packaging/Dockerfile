@@ -40,8 +40,8 @@ ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
 COPY --from=vkd3d /opt/vkd3d/bin/vkd3d-compiler /usr/local/bin/vkd3d-compiler
 WORKDIR /w
 COPY . .
-RUN --mount=type=cache,target=/usr/local/cargo/registry,id=rustygit-registry \
-    --mount=type=cache,target=/w/target,id=rustygit-release-target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=git-eze-registry \
+    --mount=type=cache,target=/w/target,id=git-eze-release-target \
     sh packaging/package.sh /dist
 
 FROM scratch AS dist

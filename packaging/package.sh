@@ -1,14 +1,14 @@
 #!/bin/sh
-# Builds RustyGit's release assets into $1 (run by packaging/Dockerfile, inside the build image).
-# Asset names are what src/updates/release.rs looks for (`rustygit_asset`, D14):
-#   rustygit-<version>-<target>.tar.gz (Linux) / .msi (Windows), and beside each <asset>.sha256 holding
+# Builds Git-eze's release assets into $1 (run by packaging/Dockerfile, inside the build image).
+# Asset names are what src/updates/release.rs looks for (`app_asset`, D14; it also accepts the old rustygit- names):
+#   git-eze-<version>-<target>.tar.gz (Linux) / .msi (Windows), and beside each <asset>.sha256 holding
 #   "<hex>  <asset>". A test (`release::tests::package_script_targets_match_the_updater`) reads the TARGETS
 #   line below, so keep it one line.
 set -eu
 TARGETS="x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu x86_64-pc-windows-gnu"
 dist="$1"
 mkdir -p "$dist"
-version=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"name":"rustygit","version":"\([^"]*\)".*/\1/p')
+version=$(cargo metadata --no-deps --format-version 1 | sed -n 's/.*"name":"git-eze","version":"\([^"]*\)".*/\1/p')
 [ -n "$version" ] || { echo "no version in Cargo.toml" >&2; exit 1; }
 # gpui compiles its Direct3D shaders with Microsoft's fxc.exe, which runs only on Windows; a cross build takes them
 # precompiled from GPUI_SHADERS_DIR. They are compiled here from the HLSL in the gpui_renderer_d3d11 crate that
@@ -31,16 +31,16 @@ export GPUI_SHADERS_DIR="$shaders"
 for t in $TARGETS; do
   echo "== $t"
   cargo build --release --locked --target "$t"
-  name="rustygit-$version-$t"
+  name="git-eze-$version-$t"
   case "$t" in
     *windows*)
-      wixl -v -a x64 -D Version="$version" -D Exe="target/$t/release/rustygit.exe" -D License=LICENSE \
-        -o "$dist/$name.msi" packaging/windows/rustygit.wxs
+      wixl -v -a x64 -D Version="$version" -D Exe="target/$t/release/git-eze.exe" -D License=LICENSE \
+        -o "$dist/$name.msi" packaging/windows/git-eze.wxs
       asset="$name.msi" ;;
     *)
       stage=$(mktemp -d)
       mkdir "$stage/$name"
-      cp "target/$t/release/rustygit" LICENSE README.md "$stage/$name/"
+      cp "target/$t/release/git-eze" LICENSE README.md "$stage/$name/"
       tar -C "$stage" -czf "$dist/$name.tar.gz" "$name"
       rm -rf "$stage"
       asset="$name.tar.gz" ;;

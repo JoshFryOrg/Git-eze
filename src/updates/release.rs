@@ -450,7 +450,7 @@ mod tests {
         let wanted: Vec<String> = released.iter().map(|p| app_target(*p)).collect();
         assert_eq!(built, wanted);
         // The script names each asset git-eze-$version-$t.<ext>, as app_asset does.
-        assert!(script.contains("name=\"rustygit-$version-$t\""));
+        assert!(script.contains("name=\"git-eze-$version-$t\""));
         assert!(script.contains("asset=\"$name.msi\""));
         assert!(script.contains("asset=\"$name.tar.gz\""));
         assert!(script.contains("sha256sum \"$asset\" > \"$asset.sha256\""));

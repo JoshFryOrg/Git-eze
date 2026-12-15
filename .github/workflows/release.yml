@@ -52,5 +52,5 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "RustyGit ${TAG#v}" --notes "$notes" --generate-notes --verify-tag
+            gh release create "$TAG" dist/* --title "Git-eze ${TAG#v}" --notes "$notes" --generate-notes --verify-tag
           fi
