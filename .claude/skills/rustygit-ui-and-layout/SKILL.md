@@ -112,6 +112,26 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
 - **Diffs**: `gpui_kit::component::diff::{DiffState, Diff, DiffFile, DiffMode, DiffEvent}` fed patch text from
   `Repo::patch`; syntax colours from the `syntect` feature.
 
+## Buttons, icons and patterns (one set)
+
+The rule is `rulebook/ui.md` "Consistent by default"; `ui::scan` enforces it. How to use the set:
+
+- **A button**: `crate::ui::button::secondary(id, Size::Small).label(s::X).on_click(..)`, wrapped in
+  `ui::toolbar::pointer(.., enabled)` for the pointer cursor. Pick `primary` for the one main action,
+  `danger` for a destructive one, `ghost` for an icon-only one, `choice(id, chosen, size)` for a segmented
+  group, `new(id, Kind, size)` when the variant is decided at run time, `split` for a caret menu. Small in
+  rows, headers, chips and banners; Regular in dialog footers, pages and the commit box. Never call a
+  gpui-kit size (`.small()`, `.xsmall()`, `with_size`) or `.h(px(..))` on a control.
+- **An icon**: add a constant to `ui::icons` with its one meaning in the doc comment (a second name for
+  the same meaning is `pub const B: IconName = A;`), and draw it with `icons::row(icons::X)` (start of a
+  row or header), `icons::inline(..)` (in text, chips, trailing marks) or `icons::toolbar(..)`. A button
+  takes `.icon(icons::X)` and sizes it itself.
+- **A banner**: `ui::pattern::banner(Tone::Warning, cx).child(clip(..).flex_1()).child(buttons)`.
+- **Empty, loading, error**: `pattern::{empty, loading, error}(text, cx)`; a page heading
+  `pattern::heading(text)`; a dialog's own footer `pattern::dialog_footer()` (Cancel first, primary last).
+- **A tooltip on a plain element**: `.tooltip(crate::ui::menus::tip(text))`, never `Tooltip::new` directly:
+  it hides itself while a menu is open (`menus::any_open`, from the menus built through `menus::full`).
+
 ## Text that must not overflow (recipe)
 
 A flex child only shrinks below its content when it has `min_w_0()`, and text only ends in "…" when the cell

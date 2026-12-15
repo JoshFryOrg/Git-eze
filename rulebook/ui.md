@@ -111,3 +111,13 @@ counts what is in use today and lists the migration.
   dialogs (header, body, footer), menus, badges and pills, and spacing and radius tokens. Each is one shared
   function; a second way to draw one is folded into the first. Reason: four banner renderers and two header
   casings already drift apart (maintainer, 2026-12-15).
+- **The set, as built (S4a, 2026-12-15).** Buttons: `ui::button::{primary, secondary, ghost, danger}`, plus
+  `choice` (one of a group, the chosen one primary), `split` (a button with a caret menu) and `toolbar` (the
+  soft toolbar pill, plain or split), each in `Size::{Small, Regular}` from the `ui::size` rem tokens. Icons:
+  the constants in `ui::icons`, drawn at `icons::{toolbar, row, inline}`. Patterns: `ui::pattern::{banner(Tone),
+  heading, empty, loading, error, dialog_footer, badge}`; a sidebar section is `Workspace::section_header`; all
+  titles in sentence case. Bars that hold controls take `ui::size::{tab_bar, header_row, pane_header,
+  dense_row}`; other fixed heights are named constants in `ui::layout`. Hover tooltips we build go through
+  `ui::menus::tip`, hidden while a menu is open. `ui::scan` fails a view that uses gpui-kit button sizes or
+  variants, `Button::new`, `IconName::`/`Icon::new` outside `icons.rs`, a literal control height or its own
+  banner tint, and fails when the icon map gives one picture to two constants.
