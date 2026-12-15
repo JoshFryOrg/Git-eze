@@ -58,6 +58,10 @@ Every feature here keeps the non-negotiables:
   them word by word: a pure function with tests, or `git diff --word-diff=porcelain` where that is simpler to parse.
   It works in unified and split views, staging, commit details, compare and file history. Staging stays correct
   while whitespace is ignored: stage from the full patch, or turn line staging off with a plain note while ignoring.
+  **Landed** (2026-12-15, `phase/20a-diff-view`): Ignore whitespace in every diff header, the other three under
+  More, remembered per repo; word highlights (Words / Letters / Lines) in unified and split; line and hunk staging
+  turn off with a note while anything is hidden. Seen running: unified, split, words, whitespace on and off, a
+  1500-line diff scrolling, selection staged, dark, light, 150%. Not seen: sideways scrolling by eye.
 
 ## Track N3: teams and large repos
 
