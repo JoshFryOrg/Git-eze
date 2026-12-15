@@ -13,6 +13,12 @@ pub fn regular<B: Styled>(b: B) -> B {
     b.h_auto().min_h(rems(2.25)).px(rems(1.)).py(rems(0.5))
 }
 
+/// A one-line text field beside a regular button (the clone dialog's Save in and Choose…):
+/// the same minimum height, so the pair lines up. The kit's own input height is fixed.
+pub fn field<B: Styled>(b: B) -> B {
+    b.h_auto().min_h(rems(2.25))
+}
+
 /// A small button: about 0.35em by 0.75em of padding (list headers, inline actions).
 pub fn small<B: Styled>(b: B) -> B {
     b.h_auto().min_h(rems(1.6)).px(rems(0.75)).py(rems(0.35))

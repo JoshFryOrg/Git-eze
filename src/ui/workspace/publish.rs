@@ -103,7 +103,7 @@ impl Workspace {
 
     /// Whether gh is known to have no account at all (still reading counts as unknown).
     fn publish_needs_sign_in(&self, cx: &App) -> bool {
-        self.gh_config_dir().is_none()
+        self.gh_config_dir(cx).is_none()
             && cx
                 .global::<app_state::AppState>()
                 .gh_accounts
@@ -171,7 +171,7 @@ impl Workspace {
         }
         w.close_dialog(cx);
         self.publish_flow = None;
-        let (gh, log, config_dir) = (self.settings.gh(), self.log.clone(), self.gh_config_dir());
+        let (gh, log, config_dir) = (self.settings.gh(), self.log.clone(), self.gh_config_dir(cx));
         let (github, private) = (f.github, f.private);
         let done = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
         let shown = done.clone();

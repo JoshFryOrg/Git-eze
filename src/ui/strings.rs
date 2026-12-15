@@ -986,6 +986,8 @@ pub const SI_DONE: &str = "Done";
 pub const SI_TOKEN_LINE: &str = "Create a token on GitHub, then paste it here.";
 pub const SI_OPEN_GITHUB: &str = "Open GitHub";
 pub const SI_NEEDS: &str = "This repo needs:";
+/// The same line with no repository open: the token is for GitHub in general.
+pub const SI_NEEDS_NO_REPO: &str = "The token allows:";
 pub const SI_READ_WRITE: &str = "read and write";
 pub const SI_READ: &str = "read-only";
 pub const SI_NOTHING: &str = "nothing yet";

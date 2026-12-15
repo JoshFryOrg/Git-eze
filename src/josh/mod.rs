@@ -78,7 +78,9 @@ pub fn request_install(
 ) -> Result<PathBuf, crate::updates::UpdateError> {
     use crate::updates::{self, UpdateError, release};
     let tools = tools_dir().ok_or_else(|| UpdateError::Failed("no data folder".into()))?;
-    let runner = updates::gh_runner(gh, &std::env::temp_dir(), log);
+    let data = crate::app::settings::data_dir();
+    let acct = updates::account_dir(gh, log, data.as_deref());
+    let runner = updates::gh_runner_in(gh, &std::env::temp_dir(), log, acct.as_deref());
     let rel =
         updates::latest_release(&runner, release::JOSH_REPO)?.ok_or(UpdateError::NoRelease)?;
     updates::install_josh(

@@ -97,7 +97,9 @@ pub fn check_updates(log: crate::git::CommandLog, cx: &mut App) {
         let report = cx
             .background_spawn(async move {
                 let josh = crate::josh::locate();
-                let r = crate::updates::check(&git, &gh, josh.as_deref(), &log);
+                let data = crate::app::settings::data_dir();
+                let acct = crate::updates::account_dir(&gh, &log, data.as_deref());
+                let r = crate::updates::check(&git, &gh, josh.as_deref(), &log, acct.as_deref());
                 if let Some(f) = crate::updates::stamp_file() {
                     crate::updates::write_stamp(&f, crate::updates::now_secs());
                 }

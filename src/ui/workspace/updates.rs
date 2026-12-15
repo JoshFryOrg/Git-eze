@@ -223,7 +223,14 @@ impl Workspace {
                     w,
                     cx,
                     move || {
-                        let runner = updates::gh_runner(&gh, &std::env::temp_dir(), &log);
+                        let data = crate::app::settings::data_dir();
+                        let acct = updates::account_dir(&gh, &log, data.as_deref());
+                        let runner = updates::gh_runner_in(
+                            &gh,
+                            &std::env::temp_dir(),
+                            &log,
+                            acct.as_deref(),
+                        );
                         let rel = updates::latest_release(&runner, release::RUSTYGIT_REPO)?
                             .ok_or(UpdateError::NoRelease)?;
                         let exe = std::env::current_exe()
@@ -344,7 +351,10 @@ impl Workspace {
         if let Some(r) = &report {
             let gh_ready = r.gh == GhState::Ready;
             for st in &r.tools {
-                if !show_all && up_to_date(st) {
+                // josh is optional (folder views): not installed, its row shows only under
+                // "Show all", where Install stays reachable.
+                let josh_absent = st.tool == Tool::Josh && st.installed.is_none();
+                if !show_all && (up_to_date(st) || josh_absent) {
                     hidden += 1;
                     continue;
                 }
@@ -456,6 +466,10 @@ impl Workspace {
                                 .child(crate::ui::toolbar::pointer(action, clickable)),
                         ),
                 );
+            }
+            // Every row hidden ("Everything is up to date"): no column titles over nothing.
+            if hidden == r.tools.len() {
+                table = div();
             }
         }
         let gh_line = report.as_ref().and_then(|r| match r.gh {

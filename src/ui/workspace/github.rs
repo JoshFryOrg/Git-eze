@@ -126,7 +126,7 @@ impl Workspace {
     }
 
     /// The user's `gh` for the open repo, when origin is on GitHub.
-    pub(super) fn gh(&self) -> Option<Gh> {
+    pub(super) fn gh(&self, cx: &App) -> Option<Gh> {
         let st = self.repo.as_ref()?;
         Some(
             Gh::new(
@@ -135,15 +135,21 @@ impl Workspace {
                 self.log.clone(),
                 st.github_repo.as_deref()?,
             )
-            .with_config_dir(self.gh_config_dir().as_deref()),
+            .with_config_dir(self.gh_config_dir(cx).as_deref()),
         )
     }
 
-    /// The gh config folder for the open repository's chosen account (D15); `None` is the
-    /// user's own gh config.
-    pub(super) fn gh_config_dir(&self) -> Option<std::path::PathBuf> {
-        let root = &self.repo.as_ref()?.repo.root;
-        github::accounts::config_dir_for(&self.settings.repo(root))
+    /// The gh config folder for the account this repository uses (D15): the one the account
+    /// switcher shows, so with only an app-added account and nothing chosen, that account is used
+    /// rather than the signed-out own config. `None` is the user's own gh config.
+    pub(super) fn gh_config_dir(&self, cx: &App) -> Option<std::path::PathBuf> {
+        match self.shown_gh_account(cx) {
+            Some(a) => a.config_dir,
+            None => {
+                let root = &self.repo.as_ref()?.repo.root;
+                github::accounts::config_dir_for(&self.settings.repo(root))
+            }
+        }
     }
 
     /// Starts the timer that reads GitHub again every `github_state::INTERVAL`, only while this
@@ -170,7 +176,7 @@ impl Workspace {
     pub(super) fn refresh_github(&mut self, forced: bool, cx: &mut Context<Self>) {
         let program = self.settings.gh();
         let log = self.log.clone();
-        let config_dir = self.gh_config_dir();
+        let config_dir = self.gh_config_dir(cx);
         let Some(state) = self.repo.as_mut() else {
             return;
         };
@@ -336,7 +342,7 @@ impl Workspace {
     // ---- The pull request view ------------------------------------------------------------
 
     pub(super) fn open_pr(&mut self, number: u64, cx: &mut Context<Self>) {
-        let Some(gh) = self.gh() else {
+        let Some(gh) = self.gh(cx) else {
             return;
         };
         self.close_diff(cx);
@@ -394,7 +400,7 @@ impl Workspace {
     }
 
     fn reload_pr(&mut self, cx: &mut Context<Self>) {
-        if let (Some(gh), Some(n)) = (self.gh(), self.pr_view.as_ref().map(|v| v.number)) {
+        if let (Some(gh), Some(n)) = (self.gh(cx), self.pr_view.as_ref().map(|v| v.number)) {
             self.load_pr(gh, n, cx);
         }
         self.refresh_github(true, cx);
@@ -415,7 +421,7 @@ impl Workspace {
         done: String,
         f: impl FnOnce(&Gh) -> Result<(), GitError> + Send + 'static,
     ) {
-        let Some(gh) = self.gh() else {
+        let Some(gh) = self.gh(cx) else {
             return;
         };
         self.run_write(
@@ -832,7 +838,7 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let Some(gh) = self.gh() else {
+        let Some(gh) = self.gh(cx) else {
             return;
         };
         let shared = Arc::new(std::sync::Mutex::new(String::new()));

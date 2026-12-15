@@ -51,7 +51,7 @@ impl Workspace {
                         .flex_col()
                         .gap(rems(0.25))
                         .child(label(s::CLONE_URL))
-                        .child(Input::new(&u)),
+                        .child(crate::ui::size::field(Input::new(&u))),
                 )
                 .child(
                     div()
@@ -64,7 +64,12 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .gap(rems(0.5))
-                                .child(div().flex_1().min_w_0().child(Input::new(&f)))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(crate::ui::size::field(Input::new(&f))),
+                                )
                                 .child(
                                     button::secondary("clone-choose", Size::Regular)
                                         .label(s::CLONE_CHOOSE)

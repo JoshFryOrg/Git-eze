@@ -604,6 +604,7 @@ impl Workspace {
             return dialog;
         };
         let theme = cx.theme().clone();
+        let has_repo = self.repo.is_some();
         let muted = |t: String| div().text_sm().text_color(theme.muted_foreground).child(t);
         let row = || div().flex().flex_wrap().items_center().gap(rems(0.5));
         let mut body = div().flex().flex_col().gap(rems(0.75)).w_full();
@@ -708,7 +709,11 @@ impl Workspace {
                         row()
                             .child(div().flex_1().min_w_0().text_sm().child(format!(
                                 "{} {}",
-                                s::SI_NEEDS,
+                                if has_repo {
+                                    s::SI_NEEDS
+                                } else {
+                                    s::SI_NEEDS_NO_REPO
+                                },
                                 summary_line(&f.features)
                             )))
                             .child(

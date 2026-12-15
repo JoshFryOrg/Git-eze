@@ -197,6 +197,7 @@ pub(crate) fn runner(program: impl Into<PathBuf>, dir: &Path, log: CommandLog) -
 
 /// Decides whether GitHub features can work: origin must be on GitHub (`github_repo`), `gh` must
 /// start, and an account must be signed in to github.com. Reads only (`gh auth status --json`).
+#[cfg(test)]
 pub fn availability(
     program: impl Into<PathBuf>,
     dir: &Path,

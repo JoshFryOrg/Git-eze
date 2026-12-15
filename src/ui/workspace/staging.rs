@@ -69,6 +69,9 @@ const SUMMARY_SOFT_LIMIT: usize = 72;
 
 pub(super) type Then = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 
+/// The least height, in rems, the working tree's file lists keep beside the commit box: about
+/// four rows with their headings.
+const FILES_MIN: f32 = 9.;
 impl Workspace {
     pub(super) fn new_commit_box(window: &mut Window, cx: &mut Context<Self>) -> CommitBox {
         let summary = cx.new(|cx| InputState::new(window, cx).placeholder(s::SUMMARY));
@@ -1031,7 +1034,7 @@ impl Workspace {
         let lists = div()
             .id("wt-lists")
             .flex_1()
-            .min_h_0()
+            .min_h(rems(FILES_MIN))
             .overflow_y_scrollbar()
             .p_3()
             .flex()
@@ -1148,8 +1151,9 @@ impl Workspace {
         let amend = b.amend;
         let options = b.options_open || amend || b.skip_hooks;
         let busy = self.busy;
-        div()
-            .flex_none()
+        // Shrinks and scrolls on a short panel rather than squeezing the file lists above it
+        // (they keep `FILES_MIN`).
+        let inner = div()
             .flex()
             .flex_col()
             .gap_2()
@@ -1294,7 +1298,13 @@ impl Workspace {
                         .flex_1()
                         .min_w_0(),
                     ),
-            )
+            );
+        div()
+            .flex_shrink(1.)
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .child(div().id("commit-box").overflow_y_scrollbar().child(inner))
     }
 
     /// The working-tree row at the top of the graph: the summary being typed (or a placeholder)

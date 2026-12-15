@@ -123,18 +123,45 @@ fn io_err(e: std::io::Error) -> UpdateError {
 }
 
 /// The user's `gh` for update work: never prompts, run from `dir`.
+#[cfg(test)]
 pub fn gh_runner(gh: &Path, dir: &Path, log: &CommandLog) -> Runner {
     github::runner(gh, dir, log.clone())
 }
 
+/// As [`gh_runner`], reading the sign-in in `config_dir` when given (an app account, D15).
+pub fn gh_runner_in(gh: &Path, dir: &Path, log: &CommandLog, config_dir: Option<&Path>) -> Runner {
+    github::accounts::runner_in(gh, dir, log.clone(), config_dir)
+}
+
+/// The gh config folder updates read through: `None` (the user's own gh) while it is signed
+/// in, else the first app account folder under `data_dir` that is. Updates need any signed-in
+/// account, so one added in the app is enough; nothing is changed in either config.
+pub fn account_dir(gh: &Path, log: &CommandLog, data_dir: Option<&Path>) -> Option<PathBuf> {
+    if gh_state_in(gh, log, None) != GhState::SignedOut {
+        return None;
+    }
+    data_dir
+        .map(github::accounts::managed_dirs)
+        .unwrap_or_default()
+        .into_iter()
+        .find(|d| gh_state_in(gh, log, Some(d)) == GhState::Ready)
+}
+
 /// Whether gh can fetch updates: started, and signed in to github.com (the RustyGit repository
 /// is private).
+#[cfg(test)]
 pub fn gh_state(gh: &Path, log: &CommandLog) -> GhState {
-    match github::availability(
+    gh_state_in(gh, log, None)
+}
+
+/// As [`gh_state`], reading the sign-in in `config_dir` when given.
+pub fn gh_state_in(gh: &Path, log: &CommandLog, config_dir: Option<&Path>) -> GhState {
+    match github::availability_in(
         gh,
         &std::env::temp_dir(),
         log.clone(),
         Some(release::RUSTYGIT_REPO),
+        config_dir,
     ) {
         Availability::Missing => GhState::Missing,
         Availability::Ready { .. } => GhState::Ready,
@@ -177,10 +204,16 @@ pub fn source_repo(tool: Tool, p: Platform) -> Option<&'static str> {
 }
 
 /// Checks every program: versions with `--version`, latest releases through gh.
-pub fn check(git: &Path, gh: &Path, josh: Option<&Path>, log: &CommandLog) -> Report {
+pub fn check(
+    git: &Path,
+    gh: &Path,
+    josh: Option<&Path>,
+    log: &CommandLog,
+    config_dir: Option<&Path>,
+) -> Report {
     let p = Platform::current();
-    let gh_st = gh_state(gh, log);
-    let runner = gh_runner(gh, &std::env::temp_dir(), log);
+    let gh_st = gh_state_in(gh, log, config_dir);
+    let runner = gh_runner_in(gh, &std::env::temp_dir(), log, config_dir);
     let tools = Tool::ALL
         .iter()
         .map(|&tool| {
@@ -665,6 +698,16 @@ mod tests {
             include_str!("../github/fixtures/auth_ok.json"),
         );
         assert_eq!(gh_state(&f.program, &log), GhState::Ready);
+        // Signed in on the user's own gh: updates read through it, not an app account.
+        let data = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(data.path().join("gh-accounts/1")).unwrap();
+        assert_eq!(account_dir(&f.program, &log, Some(data.path())), None);
+        // Signed out everywhere: no folder is picked.
+        f.answer(
+            "auth-status",
+            include_str!("../github/fixtures/auth_none.json"),
+        );
+        assert_eq!(account_dir(&f.program, &log, Some(data.path())), None);
     }
 
     /// Makes an archive holding `dir/name` with the system tar, as a release would publish it.

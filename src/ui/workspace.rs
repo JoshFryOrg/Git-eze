@@ -942,7 +942,7 @@ impl Workspace {
                 self.settings.gh(),
                 &s.repo.root,
                 self.log.clone(),
-                self.gh_config_dir().as_deref(),
+                self.gh_config_dir(cx).as_deref(),
             )
         });
         for (email, commit) in wanted {
@@ -1366,8 +1366,8 @@ impl Workspace {
             })
     }
 
-    /// On a narrow window: Clone, Open and the command log in one menu at the end of the
-    /// toolbar.
+    /// On a narrow window: Open, Clone (the wide Open button's menu order) and the command log
+    /// in one menu at the end of the toolbar.
     fn render_more_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
         use gpui_kit::component::menu::DropdownMenu as _;
         let weak = cx.entity().downgrade();
@@ -1376,40 +1376,49 @@ impl Workspace {
         } else {
             s::SHOW_LOG
         };
-        // Icon-only, so the square ghost: a bordered button's label padding pushed the icon
-        // out of sight and left an empty box.
-        crate::ui::button::ghost("toolbar-more", crate::ui::button::Size::Regular)
+        let height = px(crate::ui::toolbar::HEIGHT_NARROW);
+        // Icon-only, so the square ghost (a bordered button's label padding pushed the icon out
+        // of sight), on the same soft pill as the toolbar items beside it.
+        let button = crate::ui::button::ghost("toolbar-more", crate::ui::button::Size::Regular)
             .icon(crate::ui::icons::MORE)
             .tooltip(s::TOOLBAR_MORE)
+            .h(height)
+            .min_w(px(40.))
             .dropdown_menu_with_anchor(
                 Anchor::TopRight,
                 crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let item = |label: &'static str,
-                            icon: IconName,
-                            f: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
-                    let weak = weak.clone();
-                    PopupMenuItem::new(label)
-                        .icon(icon)
-                        .on_click(move |_, w, cx| {
-                            let _ = weak.update(cx, |t, cx| f(t, w, cx));
-                        })
-                };
-                    let menu = menu
-                        .item(item(s::CLONE_MENU, crate::ui::icons::CLONE, |t, w, cx| {
-                            t.clone_dialog(w, cx)
-                        }))
-                        .item(item(
-                            s::OPEN_REPO,
-                            crate::ui::icons::OPEN_REPO,
-                            |t, w, cx| t.on_open(&OpenRepo, w, cx),
-                        ));
+                                icon: IconName,
+                                f: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
+                        let weak = weak.clone();
+                        PopupMenuItem::new(label)
+                            .icon(icon)
+                            .on_click(move |_, w, cx| {
+                                let _ = weak.update(cx, |t, cx| f(t, w, cx));
+                            })
+                    };
                     menu.item(item(
+                        s::OPEN_REPO,
+                        crate::ui::icons::OPEN_REPO,
+                        |t, w, cx| t.on_open(&OpenRepo, w, cx),
+                    ))
+                    .item(item(s::CLONE_MENU, crate::ui::icons::CLONE, |t, w, cx| {
+                        t.clone_dialog(w, cx)
+                    }))
+                    .item(item(
                         log_label,
                         crate::ui::icons::COMMAND_LOG,
                         |t, w, cx| t.on_toggle_log(&ToggleLog, w, cx),
                     ))
                 }),
-            )
+            );
+        div()
+            .flex_none()
+            .h(height)
+            .radius_box()
+            .overflow_hidden()
+            .bg(cx.theme().secondary)
+            .child(button)
     }
 
     /// The empty window (no repository open): Open, Clone and the recent repositories, nothing
@@ -1738,7 +1747,9 @@ impl Workspace {
                 GraphColumn::Sha => prefs.sha_width,
                 GraphColumn::Message => 0.,
             };
-            let inner = if c == GraphColumn::Graph && self.graph_mode == layout::GraphMode::Narrow {
+            let inner = if c == GraphColumn::Graph
+                && (self.graph_mode == layout::GraphMode::Narrow || width < layout::GRAPH_TITLE_MIN)
+            {
                 div()
                     .id("col-graph-compact")
                     .flex_none()

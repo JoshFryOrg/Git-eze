@@ -355,9 +355,17 @@ impl Workspace {
                         crate::ui::button::Size::Regular,
                     )
                     .selected(query.is_empty() && g == group)
-                    .label(g.label())
+                    // A filling child rather than `.label()`: the kit centres a label, and a
+                    // list of pages reads down a left edge.
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .child(g.label()),
+                    )
                     .w_full()
-                    .justify_start()
                     .on_click(
                         cx.listener(move |this, _, w, cx| this.show_settings_group(g, w, cx)),
                     ),

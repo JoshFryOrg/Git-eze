@@ -218,7 +218,14 @@ pub fn commands() -> Vec<Command> {
             ["escape"],
             Some("SearchBar")
         ),
-        cmd!(s::CMD_STOP_AUTOSCROLL, StopAutoScroll, ["escape"], None),
+        // In the window's context, not everywhere: a binding with no context outranks every deeper
+        // one, so it took Escape from an open menu.
+        cmd!(
+            s::CMD_STOP_AUTOSCROLL,
+            StopAutoScroll,
+            ["escape"],
+            Some("Workspace")
+        ),
         cmd!(
             s::CMD_COMMIT,
             CommitStaged,
@@ -285,7 +292,24 @@ pub fn bind(cx: &mut App) {
             }
         }
     }
+    // A window-wide key does nothing while a menu has the keyboard (F1 opened the shortcut sheet
+    // beneath an open menu): a later `NoAction` in the menu's context outranks it.
+    for c in commands().iter().filter(|c| c.context.is_none()) {
+        for k in c.keys {
+            match KeyBinding::load(k, Box::new(NoAction), Some(menu_context()), false, None, cx) {
+                Ok(b) => bindings.push(b),
+                Err(e) => tracing::warn!("bad key binding {k}: {e:?}"),
+            }
+        }
+    }
     cx.bind_keys(bindings);
+}
+
+/// gpui-kit's menu key context.
+fn menu_context() -> std::rc::Rc<KeyBindingContextPredicate> {
+    KeyBindingContextPredicate::parse("PopupMenu")
+        .expect("valid key context")
+        .into()
 }
 
 /// A key as the user reads it: `ctrl-shift-p` becomes `Ctrl+Shift+P`.

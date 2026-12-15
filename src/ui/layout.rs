@@ -93,6 +93,9 @@ pub fn fit_columns(prefs: &LayoutPrefs) -> Vec<GraphColumn> {
 pub const GRAPH_MIN: f32 = 24.;
 /// Below this the graph is [`GraphMode::Narrow`]: about one dot plus padding.
 pub const GRAPH_NARROW: f32 = 36.;
+/// Below this the graph column's header shows its icon rather than the word, which would clip
+/// to an ellipsis (a repository with one lane is narrower than "Graph").
+pub const GRAPH_TITLE_MIN: f32 = 64.;
 
 /// How the graph draws in its column as the column narrows (maintainer, 2026-12-15, taken from
 /// the reference client's behaviour): lanes keep their spacing at every stage and never squash.

@@ -263,6 +263,11 @@ phase 10 pushed the same way. How to apply them when building a view:
   posted window messages (never the real mouse). GPUI tests a mouse-down against the hitbox hovered in the LAST
   frame, so post a move, wait a frame, then the press; a drag needs `WM_MOUSEMOVE` with `MK_LBUTTON` in wParam.
   `WM_MOUSEHWHEEL` takes screen coordinates. In PowerShell, `$h` and `$H` are the same variable.
+- **A binding with no key context outranks every deeper one** (GPUI gives it the full stack depth), so a
+  context-less Escape took Escape from an open menu. Give a key that should yield to menus and inputs a context
+  (`Some("Workspace")`); `keymap::bind` adds a `NoAction` in `"PopupMenu"` for every context-less key so F1 and
+  the rest do nothing while a menu has the keyboard. Window coordinates: posted mouse messages are CLIENT
+  coordinates, a PrintWindow shot includes the title bar (about 45px at 150%).
 - **Single-letter keys in a key context steal typing**: the rebase list binds P R E S F D, so the message box
   sits outside the `"Rebase"` context div; keep text inputs out of any context with letter bindings.
 
