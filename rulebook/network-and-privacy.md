@@ -76,7 +76,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   RustyGit's update is its `.msi`, started as `msiexec /i <file> /passive` through `Runner` while the app quits
   (D14, 2026-12-15); elsewhere the `tar.gz` is unpacked and swapped in. `git` and `gh`
   update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
-  as the exact command first. Checks run at most once a day and are off with `no_update_check = true`.
+  as the exact command first. Checks run at most once a day and are off with the "Check for updates daily" switch in Settings > Advanced (`no_update_check`).
   Archives are unpacked by the system `tar` through `Runner`. Code: `src/updates/`, `ui::workspace::updates`.
 - **Anything else that needs the network goes through `git` or `gh`.** A new network call of the app's own is the
   maintainer's decision, asked first.
