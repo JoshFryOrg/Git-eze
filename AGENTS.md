@@ -65,9 +65,9 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   2026-12-14): public images over HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`,
   `github.com/<login>.png`) or Gravatar (sent a SHA-256 of the email), cached on disk, and off when
   `no_avatars = true` in settings. Anything else that needs the network goes through `git` or `gh`.
-  **One exception to "git work runs the user's git"** (maintainer's decision, 2026-12-14): filtered history views
-  (a folder as its own repo, combined folder views, splitting a folder out) use the built-in `josh-core`, and every
-  josh operation is logged as an entry in the `CommandLog`. Everyday git stays on the user's `git`.
+  Filtered history views (a folder as its own repo) run the `josh` program the same way, through `Runner`
+  (maintainer's decision, 2026-12-15, replacing the built-in `josh-core`). Updates to the app itself and to
+  `git`, `gh` and `josh` are fetched through `gh` (the repo is private), after the user confirms.
 - **MIT licensed, our own code only.** Code under a copyleft licence (AGPL and the like) is read for ideas only,
   never copied or translated. Other clients are a reference for features and workflow, never for look or branding.
 - **Commands are argument vectors**, never shell strings. User text goes in as an argument or a file
@@ -76,11 +76,11 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   a pure function with fixture tests in its own module.
 - **Background reads use `Mode::Background`** (`GIT_OPTIONAL_LOCKS=0`, no prompts) so the app never takes
   `index.lock` behind the user's terminal. Only user actions use `Mode::User`.
-- **Every command is logged** through `Runner` into the `CommandLog`. Never spawn `git`/`gh` any other way.
+- **Every command is logged** through `Runner` into the `CommandLog`. Never spawn `git`/`gh`/`josh` any other way.
 - **Never edit git's pointers or staging area** (refs, HEAD, index, config): those change only through the user's
-  `git`, and in-progress state is found with `git rev-parse --git-path`. The built-in `josh-core` may add objects
-  to the user's object store and keep private refs under `refs/josh/` (never shown as branches, clearable by the
-  app) (maintainer's decision, 2026-12-14; reason in `rulebook/git-integration.md`).
+  `git`, and in-progress state is found with `git rev-parse --git-path`. `josh` may add objects to the user's
+  object store and keep private refs under `refs/josh/` (never shown as branches, clearable by the app)
+  (maintainer's decision, 2026-12-14; reason in `rulebook/git-integration.md`).
 - **Tests never touch a real repo**: they use `tempfile` repos built by `git::repo::testutil`.
 - **No blocking work on the UI thread**: git calls run in `cx.background_spawn`.
 

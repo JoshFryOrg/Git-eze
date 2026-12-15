@@ -18,7 +18,7 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   actions use `Mode::User`. Reason: a plain `git status` refreshes the index and takes `index.lock`, colliding with
   the user's own terminal and retriggering the file watcher in a loop (plan review, 2026-12-14).
 - **RustyGit never edits git's pointers or staging area itself** (refs, HEAD, index, config); those change only
-  through the user's `git`. The built-in `josh-core` may add objects to the user's object store and keep its own
+  through the user's `git`. The `josh` program may add objects to the user's object store and keep its own
   private refs under `refs/josh/`, which never show as branches and which the app can clear (maintainer's decision,
   2026-12-14). In-progress state (merge, rebase, cherry-pick) is found with `git rev-parse --git-path`
   (`Repo::git_path`), never a `.git/` path. Reason: objects are content-addressed and append-only, so adding them
@@ -26,9 +26,12 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   use and make the first open slow on the large repos josh is most useful for; editing refs or the index by hand
   risks lock races with the user's terminal and breaks on newer ref formats (reftable, worktrees). `.git` is also a
   file in worktrees and submodules.
-- **Filtered history views are the one exception to "git work runs the user's git"** (maintainer's decision,
-  2026-12-14): they use the built-in `josh-core`, and every josh operation is logged as an entry in the
-  `CommandLog`. Results reach the user's branches and remotes only through the user's `git`.
+- **Filtered history views run the `josh` program** (maintainer's decision, 2026-12-15, D10, replacing the
+  built-in `josh-core` of 2026-12-14): through `Runner` like `git` and `gh`, so every call is in the
+  `CommandLog`. The app uses the `josh` it installed (app data folder) ahead of one on `PATH`; with neither, the
+  menu items are greyed out with "Install josh" beside them. Results reach the user's branches and remotes only
+  through the user's `git`. Reason: `josh-core` could not be added (a dependency's every version was withdrawn,
+  gitoxide issue #2939), while josh publishes release binaries.
 - **Destructive actions confirm** (hard reset, naming the branch, the commit and how many file changes and commits
   are lost; discard; drop a commit; delete a stash; delete a branch, and a second confirm before `-D` on an
   unmerged one; delete a tag or remote branch; detached checkout; skip hooks and retry); force push is

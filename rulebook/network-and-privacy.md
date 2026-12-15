@@ -21,6 +21,11 @@ Written by agents and can be wrong: the maintainer is the authority.
   no request of its own. Reads back off when GitHub's rate limit is reached and run on a timer only while the
   window is focused. Code: `src/github/`, `ui::workspace::github`.
 - **`no_avatars = true` in settings turns all of it off**; initials on a name-picked colour are shown instead.
+- **Updates go through `gh`** (maintainer's request, 2026-12-15): RustyGit's own releases (the repo is private,
+  so `gh release` with the user's sign-in) and `josh`'s published binaries are downloaded by `gh release
+  download`, checked against their published SHA-256, and installed only after the user confirms. `git` and `gh`
+  update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
+  as the exact command first. Checks run at most once a day and are off with `no_update_check = true`.
 - **Anything else that needs the network goes through `git` or `gh`.** A new network call of the app's own is the
   maintainer's decision, asked first.
 - **Tests make no network calls**: avatar tests cover the pure URL and hash functions only; GitHub tests parse

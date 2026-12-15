@@ -118,107 +118,67 @@ branches and which the app can clear. Reason: objects are content-addressed and 
 damage existing data and git's own gc removes unreferenced ones; a separate copy would double disk use and make the
 first open slow on large repos; editing refs or the index by hand risks lock races with the user's terminal and
 breaks on newer ref formats (reftable, worktrees). Rules amended in `AGENTS.md` and `rulebook/git-integration.md`.
-Built in phase 12b (below), not before; the dependency is not added yet.
+Built in phase 12b (below), not before; the dependency is not added yet. **Superseded by D10 (2026-12-15):** the `josh` program replaces `josh-core`; the `refs/josh/` rule stands.
 
 ### D6. When a commit is stopped by a hook, should the banner name the exact hook that failed?
 
-status: open
+status: applied
 
-**Evidence:** git reports a failed pre-commit or commit-msg hook only through the hook's own output and exit
-code; it does not say which hook stopped the commit. Phase 7b's banner names the commit hooks the repo has
-(`hooks::blocking_hooks`, test `hooks_pass_fail_and_are_skipped_with_output_captured`).
-
-- **A. Name the installed commit hooks (recommended, as built).** Example: "The commit was stopped by a hook
-  (pre-commit, commit-msg)." with the output below. Drawback: with both installed, the user reads the output to
-  see which one it was.
-- **B. Find the exact hook with git's trace output.** Example: "The commit was stopped by commit-msg." Drawback:
-  every commit runs with tracing on and the app parses trace text, which is not a stable machine format.
-
-**Recommendation:** A, because the output already says what went wrong and it needs no unstable parsing.
-
-**Answer:**
+**Answer:** A, name the installed commit hooks (maintainer, 2026-12-15). Landed as built in phase 7b
+(`hooks::blocking_hooks`).
 
 ### D7. Should "Interactive rebase from here" include the commit that was right-clicked?
 
-status: open
+status: applied
 
-**Evidence:** Phase 8 treats the clicked commit as the base, so the list holds only the commits after it
-(`Workspace::rebase_from_here`, `Base::Commit`); `git rebase -i <commit>` behaves the same way.
-
-- **A. Start after it (recommended, as built).** Example: right-click "add b", the list shows "add c" and newer;
-  "add b" stays as it is. Drawback: to change "add b" itself, right-click the commit below it.
-- **B. Include it.** Example: right-click "add b", the list starts with "add b". Drawback: the menu word "from
-  here" then means something different from git's own `rebase -i <commit>`, and the first commit needs `--root`.
-
-**Recommendation:** A, because it matches git and the "Edit commit message", "Move" and "Squash" items already
-cover changing the clicked commit itself.
-
-**Answer:**
+**Answer:** A, start after it, as git does (maintainer, 2026-12-15). Landed as built in phase 8
+(`Workspace::rebase_from_here`).
 
 ### D8. Should "To review" also list pull requests where one of your teams is asked to review?
 
-status: open
+status: answered
 
-**Evidence:** `gh pr list --json reviewRequests` names a requested team but not its members, so the app can
-match only requests to the signed-in user (`PullRequest::wants_review_from`, test
-`filters_by_the_signed_in_account`). Matching teams needs one more `gh api` read of the user's teams.
-
-- **A. Only you (recommended, as built).** Example: a pull request asking "@me" appears; one asking
-  "@org/core" (a team you are in) shows only under All. Drawback: team review requests are easy to miss.
-- **B. You and your teams.** Example: both appear under To review. Drawback: one more GitHub read per refresh,
-  closer to the rate limit on busy accounts.
-
-**Recommendation:** A, because it costs nothing extra and All still shows every request.
-
-**Answer:**
+**Answer:** "Allow filtering to either you're assigned to it, you need to review it, or all" (maintainer,
+2026-12-15). To build (phase 10c below): the pull request list gets a three-way filter, Assigned to you /
+Review requested from you / All. Team requests stay out of "Review requested" (one more GitHub read per refresh);
+All shows them.
 
 ### D9. What should "Pin to left" do in the graph?
 
-status: open
+status: answered
 
-**Evidence:** The phase 11 brief asked for "Solo" and "Pin to left" as the Familiarity section describes, but that
-section names neither (`plans/rustygit.md`, "Familiarity"). Phase 11 built "Show only this branch" (solo),
-"Also show this branch" and "Hide this branch" (`git::log::Walk`, branch menus); nothing pins.
-
-- **A. Keep the branch's line in the leftmost lane (recommended).** Example: pin `main`, and its commits always
-  sit in the first column while feature branches fan out to the right. Drawback: the lane layout
-  (`graph::Layout`) needs a reserved lane, so a pinned branch with many merges draws more crossing lines.
-- **B. Pin means "show it first in the left panel".** Example: pinned branches sit at the top of LOCAL.
-  Drawback: the graph does not change at all.
-- **C. Leave it out.** Example: only show-only and hide exist. Drawback: a habit from the reference client has no
-  home.
-
-**Recommendation:** A, because that is what a graph pin is for: following one line through busy history.
-
-**Answer:**
+**Answer:** A, keep the pinned branch's line in the leftmost lane (maintainer, 2026-12-15). To build (phase 11c
+below): `graph::Layout` reserves lane 0 for the pinned branch's first-parent chain; "Pin to left" / "Unpin" on
+the branch menu, saved per repo.
 
 ### D10. The josh library can't be installed as published; how should folder views go ahead?
 
-status: open
+status: answered
 
-**Evidence:** `cargo add josh-core` (26.8.28, the latest, published 2026-08-31) fails: it needs `gix` ^0.86, whose `gix-protocol` 0.64 needs `bisync` ^0.3, and every `bisync` version on crates.io is yanked (crates.io API, checked 2026-12-14). It builds only with josh's own bundled lock file. The older 26.7.19 uses libgit2 (C code). Both use `sled` 0.34.7, unreleased since 2021. Licence checked: plain MIT in the published crate; the tree has no GPL/AGPL, no libgit2, no OpenSSL.
+**Evidence (web search, 2026-12-15):** josh r26.12.04 (2026-12-08) still needs `gix` 0.86, which needs `bisync`,
+withdrawn by its author on 2026-08-24 (gitoxide issue #2939); gitoxide dropped it from 0.87.1, and josh's update
+PR #2655 was open with failing checks. Both the crates.io release and the git tag fail to resolve (scratch crate).
+josh publishes release binaries with SHA-256 files (Windows x64 and arm64, macOS arm64; no Linux asset in
+r26.12.04).
 
-- **A. Wait for an upstream josh release on a newer `gix` (recommended).** Example: folder views are parked and land once `cargo add josh-core` works. Drawback: no folder views until josh moves, on an unknown timeline.
-- **B. Copy josh's bundled lock entries so the yanked crate is accepted.** Example: folder views are built now on 26.8.28. Drawback: `cargo update` and Dependabot hit the same error, and we ship a crate its author withdrew.
-- **C. Use the older 26.7.19 on libgit2.** Example: it installs today. Drawback: a C git engine in the binary and native build steps on all three CI systems.
-- **D. Use the user's installed `josh` program, like `gh`.** Example: folder views work where josh is installed and are greyed out with a reason where not. Drawback: users have to install josh.
-
-**Recommendation:** A, because B and C each ship something the dependency rules keep out.
-
-**Answer:**
+**Answer:** "Can we build our program to instead use the Josh CLI as we know that'll just have releases. We
+should also then have an easy way to update to the latest git, gh, josh CLIs. And a way to check for upgrades on
+our project itself. This project will be private so it'll require gh to be able to upgrade." (maintainer,
+2026-12-15). To build: phase 12b on the `josh` program, and phase 13c (updates). Rules amended in `AGENTS.md`,
+`rulebook/git-integration.md` and `rulebook/network-and-privacy.md`.
 
 ### D11. Should every window share one copy of a repository's state, or only its watcher and refreshes?
 
-status: open
+status: applied
 
-**Evidence:** Phase 13b built one file watcher per repository and a shared list of every tab showing it (`app::hub::Hub`, `ui::app_state`): a commit, stage or checkout in one window refreshes every other window showing that repository. Each tab still keeps its own copy of what it read (`RepoState` on `Workspace`), because the selection, the open diff and the loaded graph pages live inside that state today (`src/app/repo_view.rs`), so two windows run their own `git status` / `git log` after a change.
+**Answer:** A, keep separate copies (maintainer, 2026-12-15). Landed as built in phase 13b (`app::hub::Hub`).
 
-- **A. Keep it as built (recommended).** Example: two windows on one repository both update within a second of a commit in either; each can sit on a different commit. Drawback: after a change git is asked twice, once per window (each read is the same few commands the app already ran per refresh).
-- **B. Split `RepoState` into a shared part (status, refs, pages) and a per-window part (selection, diff), and read once.** Example: the same behaviour with one set of git reads per change. Drawback: touches every view module (about 100 places read `self.repo`), a large change with no visible difference.
+### D12. How do the stacked phase branches reach `develop`?
 
-**Recommendation:** A, because the visible behaviour asked for (both windows update together) is there, and B costs a rewrite of every view for fewer process spawns.
+status: answered
 
-**Answer:**
+**Answer:** Wait for the visual checks (maintainer, 2026-12-15): no pull request until phases 7 to 13 have been
+seen running and what is wrong is fixed.
 
 ## Progress
 
@@ -1064,11 +1024,14 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
       lists, a push blocked by someone else's lock explained); storage use (`git lfs ls-files`, prune) on a repo
       settings page. Proof: tests where git-lfs is installed, skipped with a clear message where not (said so in
       CI).
-12b. **Folder views with josh** (maintainer's answer D5, 2026-12-14). Built-in `josh-core`: "Open folder as its
-    own repo" (a filtered view with full history; commit there and push back through the user's git), combined
-    views of several folders, "Split folder into a new repo", folder-scoped history. Private refs under
-    `refs/josh/` only, cleared from the app; every josh operation in the command log. Proof: temp-repo tests for
-    each, including a round trip of a commit made in the filtered view.
+12b. **Folder views with josh** (D5, D10). Through the `josh` program, run by `Runner` like `gh`: the
+    app-installed copy first, then `PATH`; without one the items are greyed out with "Install josh". "Open folder
+    as its own repo" (a filtered view with full history; commit there and push back through the user's git),
+    combined views of several folders, "Split folder into a new repo", folder-scoped history. Private refs under
+    `refs/josh/` only, cleared from the app. Proof: temp-repo tests with a fake `josh` for argv and parsing, and a
+    real round trip where josh is installed (skipped with a message where not).
+10c. **Pull request filter** (D8). Assigned to you / Review requested from you / All, remembered per repo.
+11c. **Pin to left** (D9). Lane 0 reserved for the pinned branch's first-parent line; saved per repo.
 13. **Workflow and polish.** Repository tabs, pinned and recent repos, session restore; command palette;
     keyboard-first navigation between graph, files and diff, with a shortcut sheet; back and forward; settings
     page; light, dark and follow-the-OS themes; fonts and interface scale; diff search, word-level highlights,
@@ -1080,6 +1043,14 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
     watcher per repo, refreshes reach every window showing it); session restore reopens every window with its
     position, size and tabs; closing the last window quits on Windows and Linux, stays running on macOS. Proof:
     two windows on one repo update together after a commit in either.
+13c. **Updates** (maintainer's request, 2026-12-15). One "Updates" page (and a quiet badge when one is waiting):
+    RustyGit itself from the private repo's releases (`gh release list/download -R Rix-Group/RustyGit`, SHA-256
+    checked, the running binary swapped and the app restarted after a confirm; "gh is needed to update" with the
+    next step when gh is missing or signed out); `josh` from josh-project/josh releases into the app data folder;
+    `git` and `gh` through their own channel (`git update-git-for-windows`, winget, brew, apt), the exact command
+    shown before it runs. Versions read with `--version`, compared by a pure function; checked at most daily, off
+    with `no_update_check`. Proof: fixture tests for version parsing and release JSON, a fake `gh` for the
+    download and checksum paths, the swap tested on a copy in a temp dir.
 14. **Release.** Packaging (`cargo dist` or similar) and signing for Windows, macOS and Linux. Delete this plan;
     move durable facts into `AGENTS.md` and skills.
 
