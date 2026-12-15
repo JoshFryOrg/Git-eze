@@ -89,26 +89,6 @@ pub fn logout_args(login: &str) -> Vec<String> {
     ])
 }
 
-/// `gh auth setup-git`: makes git ask gh for github.com passwords.
-pub fn setup_git_args() -> Vec<String> {
-    v(&["auth", "setup-git", "--hostname", "github.com"])
-}
-
-/// What `gh auth setup-git` writes to the user's global git config, shown in its confirmation
-/// (gh's own behaviour: an empty helper resets any earlier one for the host, then gh's).
-pub fn setup_git_changes(gh: &Path) -> Vec<String> {
-    let helper = format!("!{} auth git-credential", gh.display());
-    ["github.com", "gist.github.com"]
-        .iter()
-        .flat_map(|host| {
-            [
-                format!("credential.https://{host}.helper = (empty, resets earlier helpers)"),
-                format!("credential.https://{host}.helper = {helper}"),
-            ]
-        })
-        .collect()
-}
-
 /// `git config --get-all <key>` for the credential helpers.
 pub fn helper_args(key: &str) -> Vec<String> {
     v(&["config", "--get-all", key])
@@ -139,58 +119,6 @@ impl GitSignin {
             helpers: lines(helpers),
             github_helpers: lines(github),
         }
-    }
-
-    /// git asks gh for github.com passwords (`gh auth setup-git` was run).
-    pub fn uses_gh(&self) -> bool {
-        self.github_helpers
-            .iter()
-            .any(|h| h.contains("auth git-credential"))
-    }
-
-    /// Git Credential Manager is a helper (`manager`, `manager-core` or its full path).
-    pub fn has_gcm(&self) -> bool {
-        self.helpers.iter().chain(&self.github_helpers).any(|h| {
-            let h = h.to_ascii_lowercase();
-            h == "manager" || h == "manager-core" || h.contains("credential-manager")
-        })
-    }
-}
-
-/// Git Credential Manager's sign-in for a GitHub host (github.com or GitHub Enterprise), in its
-/// own window or browser flow.
-pub fn gcm_login_args(url: &str) -> Vec<String> {
-    v(&["credential-manager", "github", "login", "--url", url])
-}
-
-/// What each Accounts button does, for its "Do it yourself" panel.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Action {
-    SignIn,
-    AddAccount,
-    SignOut,
-    GitUsesGh,
-    OtherHost,
-}
-
-/// The exact commands for `action` on `os`, to copy and run in a terminal.
-pub fn diy_commands(os: &str, action: Action, gh: &Path, extra_dir: &Path) -> Vec<String> {
-    let gh_s = gh.display().to_string();
-    match action {
-        Action::SignIn => vec![format!("{gh_s} {}", accounts::login_args().join(" "))],
-        Action::AddAccount => vec![accounts::login_command_text(os, gh, extra_dir)],
-        Action::SignOut => vec![format!(
-            "{gh_s} auth logout --hostname github.com --user <login>"
-        )],
-        Action::GitUsesGh => vec![format!("{gh_s} {}", setup_git_args().join(" "))],
-        Action::OtherHost => vec![
-            "git credential-manager github login --url https://<host>".into(),
-            if os == "windows" {
-                "(Git Credential Manager comes with Git for Windows; for other hosts, the first git fetch or push asks for your sign-in)".into()
-            } else {
-                "(install Git Credential Manager from https://github.com/git-ecosystem/git-credential-manager; for other hosts, the first git fetch or push asks for your sign-in)".into()
-            },
-        ],
     }
 }
 
@@ -225,12 +153,6 @@ pub fn sign_out(
     r.run(logout_args(login), Mode::User).map(|_| ())
 }
 
-/// Runs `gh auth setup-git` (the user confirmed the global config change first).
-pub fn use_gh_for_git(program: &Path, log: &CommandLog) -> Result<(), GitError> {
-    let r = accounts::runner_in(program, &std::env::temp_dir(), log.clone(), None);
-    r.run(setup_git_args(), Mode::User).map(|_| ())
-}
-
 /// How git signs in, from the user's global and system config.
 pub fn read_git_signin(git: &Path, log: &CommandLog) -> GitSignin {
     let r = Runner::new(git, std::env::temp_dir(), log.clone());
@@ -240,13 +162,6 @@ pub fn read_git_signin(git: &Path, log: &CommandLog) -> GitSignin {
             .unwrap_or_default()
     };
     GitSignin::from_output(&get(HELPER_KEY), &get(GITHUB_HELPER_KEY))
-}
-
-/// Opens a terminal running Git Credential Manager's GitHub sign-in for `url`.
-pub fn start_gcm_login(git: &Path, url: &str, log: &CommandLog) -> Result<(), GitError> {
-    let mut argv = vec![git.display().to_string()];
-    argv.extend(gcm_login_args(url));
-    accounts::start_in_terminal(&argv, None, log)
 }
 
 fn v(a: &[&str]) -> Vec<String> {
@@ -280,53 +195,25 @@ mod tests {
             logout_args("me").join(" "),
             "auth logout --hostname github.com --user me"
         );
-        assert_eq!(
-            setup_git_args().join(" "),
-            "auth setup-git --hostname github.com"
-        );
-        let changes = setup_git_changes(Path::new("gh"));
-        assert!(
-            changes
-                .iter()
-                .any(|c| c.ends_with("= !gh auth git-credential"))
-        );
-        assert_eq!(changes.len(), 4);
-        let dir = Path::new("/data/gh-accounts/2");
-        let win = diy_commands("windows", Action::AddAccount, Path::new("gh"), dir);
-        assert!(win[0].starts_with("set GH_CONFIG_DIR="));
-        let mac = diy_commands("macos", Action::AddAccount, Path::new("gh"), dir);
-        assert!(mac[0].starts_with("GH_CONFIG_DIR='/data/gh-accounts/2'"));
-        let sign = diy_commands("linux", Action::SignIn, Path::new("gh"), dir);
-        assert!(sign[0].contains("auth login --hostname github.com --web"));
-        assert_eq!(
-            gcm_login_args("https://ghe.example.com").join(" "),
-            "credential-manager github login --url https://ghe.example.com"
-        );
     }
 
     #[test]
-    fn git_signin_sees_gh_and_credential_manager() {
+    fn git_signin_reads_both_helper_lists() {
         let g = GitSignin::from_output(b"manager\n", b"\n!'C:/gh.exe' auth git-credential\n");
-        assert!(g.uses_gh());
-        assert!(g.has_gcm());
-        let none = GitSignin::from_output(b"store\n", b"");
-        assert!(!none.uses_gh() && !none.has_gcm());
+        assert!(!g.helpers.is_empty() && !g.github_helpers.is_empty());
     }
 
     #[test]
-    fn fake_gh_flows_list_sign_out_and_set_up_git() {
+    fn fake_gh_flows_list_and_sign_out() {
         let f = FakeGh::new();
         f.answer("auth-status", MIXED);
         f.answer("auth-logout", "");
-        f.answer("auth-setup-git", "");
         let log = CommandLog::default();
         let list = statuses(&f.program, &log, None);
         assert_eq!(list.len(), 2);
         sign_out(&f.program, &log, "old", None).unwrap();
-        use_gh_for_git(&f.program, &log).unwrap();
         let calls = f.calls();
         assert!(calls[0].starts_with("auth status"));
         assert_eq!(calls[1], "auth logout --hostname github.com --user old");
-        assert_eq!(calls[2], "auth setup-git --hostname github.com");
     }
 }

@@ -12,14 +12,26 @@ pub const OPEN_REPO: IconName = IconName::FolderOpen;
 /// Clone a repository: the toolbar's Clone, the welcome and the empty window.
 pub const CLONE: IconName = IconName::FolderDown;
 
-/// Sign in to GitHub.
-pub const SIGN_IN: IconName = IconName::LogIn;
-
-/// Install a missing program (git, gh).
-pub const INSTALL: IconName = IconName::Download;
-
 /// The chosen option among several (the welcome's theme previews).
 pub const CHOSEN: IconName = IconName::Check;
 
 /// A repository in a list (the welcome's and the empty window's recent repositories).
 pub const REPO: IconName = IconName::Folder;
+
+/// Copy to the clipboard (a link, a code, a command).
+pub const COPY: IconName = IconName::Copy;
+/// Open a page in the browser.
+pub const OPEN_LINK: IconName = IconName::ExternalLink;
+/// Check again, read again.
+pub const REFRESH: IconName = IconName::RefreshCw;
+/// Install a missing tool.
+pub const DOWNLOAD: IconName = IconName::Download;
+/// A problem the user can fix.
+pub const WARNING: IconName = IconName::TriangleAlert;
+/// Done, signed in.
+pub const SIGNED_IN: IconName = IconName::CircleCheck;
+/// A closed and an open "Details" disclosure.
+pub const DISCLOSURE_CLOSED: IconName = IconName::ChevronRight;
+pub const DISCLOSURE_OPEN: IconName = IconName::ChevronDown;
+/// Sign in to GitHub, add an account.
+pub const ADD_ACCOUNT: IconName = IconName::UserPlus;

@@ -1,0 +1,3 @@
+To https://github.com/octo-org/project.git
+ ! [rejected]        main -> main (fetch first)
+error: failed to push some refs to 'https://github.com/octo-org/project.git'

@@ -2,9 +2,38 @@
 
 Written by agents and can be wrong: the maintainer is the authority.
 
-- **No login, no tokens.** Git work runs the user's `git`; GitHub work runs the user's `gh`. Nothing reads or
-  stores a credential; credentials stay in git's helpers and `gh`'s store. Reason: the maintainer's founding
-  direction (2026-12-14), and no credential code means no credential bugs.
+- **No credential is kept.** Git work runs the user's `git`; GitHub work runs the user's `gh`. The app never
+  stores, logs or sends a credential anywhere except handing it straight to the user's git or gh, which keep it
+  in git's helpers and gh's store (maintainer's decision, 2026-12-15, replacing "nothing reads a credential" of
+  2026-12-14; `decisions/accounts.md` D1). Reason: pasting into the app is the same as the user pasting it into
+  gh; keeping nothing means no stored secret to leak.
+- **Sign in to GitHub** (phase 18b replaced phase 15b's Accounts card with a dialog, `ui::workspace::signin_dialog`,
+  pure parts `github::signin_flow`, `github::token_login`): "Paste a token" (default) or "Sign in with the browser".
+  The browser way runs `gh auth login --web` with the account's `GH_CONFIG_DIR` and no terminal: gh, run without
+  one, prints the one-time code and the device page and waits (`token_login::browser_login`,
+  `signin_flow::device_prompt`); the app shows the code and opens the page; Cancel kills gh. A fine-grained token pasted into a masked field goes to `gh auth login --hostname github.com --git-protocol
+  https --with-token` on stdin with the account's `GH_CONFIG_DIR`; the field is emptied (which drops its undo
+  history) at once and the string overwritten after gh reads it; `Runner` logs the argv only, never stdin (a
+  test checks the log entry). After either way, without being asked, git
+  in that repository only gets `credential.https://github.com.helper` set with `git config --local`: an empty
+  entry (so a global helper is not asked first), then a guarded `!D='<folder>'; grep -qs '^github[.]com:' "$D/hosts.yml" && GH_CONFIG_DIR="$D" '<gh>' auth git-credential`
+  (git runs `!` helpers through `sh`, Git for Windows too, so both are single-quoted with forward slashes;
+  tested with a real `git credential fill`). The check reads `gh auth status --hostname github.com --json
+  hosts`: host, login and `tokenSource` (`keyring`, a `hosts.yml` path meaning plain text, or a `*TOKEN`
+  variable); the worst finding shows as one line with one Fix (`signin_flow::problem`: plain text or no sign-in,
+  "Sign in again"; another account, "Use @x here"). The account is saved as the repository's choice. Suggested
+  permissions are worked out from the repository (`signin_flow::suggested_features`: a GitHub remote means
+  Contents and Pull requests, read and write), shown as one line, with the checklist behind "Change…". The
+  table is `github::permissions::needs` (Metadata always; Checks is not available to
+  fine-grained tokens, so Actions and Commit statuses read stand in). A write refused for want of a permission
+  (git's 403, gh's "Resource not accessible by personal access token") is shown in plain words by
+  `ui::workspace::signin_dialog::refusal_text`; read features are never hidden.
+- **An account folder with no sign-in gives git nothing** (fixed 2026-12-15). gh's `ActiveToken` falls back to
+  the unkeyed `gh:github.com` entry in the system credential store (`TokenFromKeyring(host)`, empty user,
+  gh 2.103.3 `internal/config/config.go`), which holds whichever account last signed in anywhere, so a fresh
+  `GH_CONFIG_DIR` used to answer with the user's default account. The repo-local helper therefore asks gh only
+  when the folder's `hosts.yml` has a `github.com:` entry (`token_login::helper_value`, tested with a real
+  `git credential fill`). `gh auth status` in such a folder can still show that fallback, so the check stays.
 - **The app's only network of its own is author pictures** (maintainer's request, 2026-12-14): public images over
   HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`, `github.com/<login>.png`) or Gravatar
   (sent a SHA-256 of the normalised email, `d=404`), cached on disk in the OS cache dir, misses remembered 7 days.
@@ -16,14 +45,15 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **GitHub work runs only through `gh`** (phase 10): every call through `Runner` (logged), `-R owner/repo`,
   `--json` output, `GH_PROMPT_DISABLED=1` so gh never prompts; reads `Mode::Background`, actions `Mode::User`.
   Sign-in state comes from `gh auth status --json hosts` (the login only; never `--show-token`). When gh is
-  missing or signed out the panel says so with the next step (`gh auth login` in a terminal); the app never
-  signs in itself. Links (a pull request, a check's logs) open in the OS browser (`cx.open_url`): the app makes
+  missing or signed out the panel says so with a "Sign in to GitHub" button that opens the dialog; a push to
+  GitHub with no account and no git credential helper, or starting a pull request with no account, opens it
+  too and carries on once signed in. Links (a pull request, a check's logs) open in the OS browser (`cx.open_url`): the app makes
   no request of its own. Reads back off when GitHub's rate limit is reached and run on a timer only while the
   window is focused. Code: `src/github/`, `ui::workspace::github`.
 - **Accounts per repository** (maintainer's request, 2026-12-15; D15): an extra GitHub account lives in a gh config
   folder of its own under the app's data folder (`gh-accounts/<n>`), passed to gh as `GH_CONFIG_DIR` through
-  `Runner` for the repositories that chose it (`RepoPrefs::gh_account`). The user signs it in themselves with `gh
-  auth login --web` in a terminal the app opens; gh stores the token in the system credential store. The app reads
+  `Runner` for the repositories that chose it (`RepoPrefs::gh_account`). The user signs it in with
+  the "Sign in to GitHub" dialog above ("Add account…" in the switcher, Add account in Settings); gh stores the token in the system credential store. The app reads
   logins only, never passes `GH_TOKEN` (it would mean reading a token), and runs `gh auth switch` only under the
   terminal-follow setting below. Git sign-in per repository is only a hint to the user's credential
   helper, `credential.<scheme://host>.username` and `credential.useHttpPath` written with `git config --local`;

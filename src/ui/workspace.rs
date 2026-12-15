@@ -21,6 +21,7 @@ mod folders;
 mod github;
 mod history;
 mod signin;
+mod signin_dialog;
 mod staging;
 mod tools;
 mod updates;
@@ -202,6 +203,8 @@ pub struct Workspace {
     /// The app settings page, shown in place of the graph.
     settings_page: Option<tools::SettingsPage>,
     accounts_info: signin::AccountsInfo,
+    /// The "Sign in to GitHub" dialog's state while it is open.
+    signin_flow: Option<signin_dialog::SignInFlow>,
     /// The Updates page, shown in place of the graph.
     updates_page: Option<updates::UpdatesPage>,
     /// The first-launch welcome, drawn over the tab while open (phase 18c).
@@ -297,6 +300,7 @@ impl Workspace {
             sheet: false,
             settings_page: None,
             accounts_info: Default::default(),
+            signin_flow: None,
             updates_page: None,
             welcome: None,
             graph_focus: cx.focus_handle(),
@@ -961,27 +965,36 @@ impl Workspace {
         if self.settings.no_avatars {
             return;
         }
-        let (Some(state), Some(dir)) = (self.repo.as_ref(), avatar::cache_dir()) else {
+        let Some(state) = self.repo.as_ref() else {
             return;
         };
         let owners: Vec<String> = state.remote_owners.values().cloned().collect();
         for owner in owners {
-            let key = avatar::owner_key(&owner);
-            if !self.avatars.begin(&key) {
-                continue;
-            }
-            let (avatars, dir) = (self.avatars.clone(), dir.clone());
-            cx.spawn(async move |this, cx| {
-                let result = {
-                    let owner = owner.clone();
-                    cx.background_spawn(async move { avatar::resolve_owner(&owner, &dir) })
-                        .await
-                };
-                avatars.finish(&key, result);
-                let _ = this.update(cx, |_, cx| cx.notify());
-            })
-            .detach();
+            self.request_owner_picture(owner, cx);
         }
+    }
+
+    /// Starts fetching one GitHub owner's (or account's) picture once (off with `no_avatars`).
+    pub(super) fn request_owner_picture(&mut self, owner: String, cx: &mut Context<Self>) {
+        let Some(dir) = avatar::cache_dir() else {
+            return;
+        };
+        if self.settings.no_avatars {
+            return;
+        }
+        let key = avatar::owner_key(&owner);
+        if !self.avatars.begin(&key) {
+            return;
+        }
+        let avatars = self.avatars.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move { avatar::resolve_owner(&owner, &dir) })
+                .await;
+            avatars.finish(&key, result);
+            let _ = this.update(cx, |_, cx| cx.notify());
+        })
+        .detach();
     }
 
     /// The remote pictures loaded so far, by remote name.
@@ -1109,6 +1122,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &SwitchAccount, w, cx| this.open_account_switcher(w, cx)),
             )
+            .on_action(cx.listener(|this, _: &SignIn, w, cx| this.open_sign_in(None, w, cx)))
             .on_action(|_: &ToggleTheme, _, cx| tools::cycle_theme(cx))
             .on_action(|_: &ZoomIn, _, cx| tools::zoom(cx, true))
             .on_action(|_: &ZoomOut, _, cx| tools::zoom(cx, false))

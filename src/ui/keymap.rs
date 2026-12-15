@@ -63,6 +63,7 @@ actions!(
         OpenUpdates,
         ShowWelcome,
         SwitchAccount,
+        SignIn,
         ToggleTheme,
         ZoomIn,
         ZoomOut,
@@ -148,6 +149,7 @@ pub fn commands() -> Vec<Command> {
         cmd!(s::CMD_UPDATES, OpenUpdates, [], None),
         cmd!(s::CMD_SHOW_WELCOME, ShowWelcome, [], None),
         cmd!(s::CMD_SWITCH_ACCOUNT, SwitchAccount, [], None),
+        cmd!(s::CMD_SIGN_IN, SignIn, [], None),
         cmd!(s::CMD_TOGGLE_THEME, ToggleTheme, [], None),
         cmd!(
             s::CMD_ZOOM_IN,

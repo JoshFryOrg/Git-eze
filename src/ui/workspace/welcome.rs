@@ -364,7 +364,7 @@ impl Workspace {
             .child(if c.runnable {
                 crate::ui::toolbar::pointer(
                     Button::new(id)
-                        .icon(icons::INSTALL)
+                        .icon(icons::DOWNLOAD)
                         .label(if w.installing {
                             s::WELCOME_INSTALLING
                         } else {
@@ -465,9 +465,13 @@ impl Workspace {
                             .child(crate::ui::toolbar::pointer(
                                 Button::new("welcome-signin")
                                     .primary()
-                                    .icon(icons::SIGN_IN)
+                                    .icon(icons::ADD_ACCOUNT)
                                     .label(s::WELCOME_SIGNIN)
-                                    .on_click(|_, w, cx| crate::ui::signin::open_sign_in(w, cx))
+                                    .on_click(
+                                        cx.listener(|this, _, w, cx| {
+                                            this.open_sign_in(None, w, cx)
+                                        }),
+                                    )
                                     .map(size::regular),
                                 true,
                             ))

@@ -19,7 +19,9 @@ use crate::ui::zoom::px;
 /// The text shown for a failed git command: git's own stderr when there is one.
 pub(super) fn error_text(e: &GitError) -> String {
     match e {
-        GitError::Failed { stderr, .. } if !stderr.is_empty() => stderr.clone(),
+        GitError::Failed { stderr, .. } if !stderr.is_empty() => {
+            super::signin_dialog::refusal_text(stderr).unwrap_or_else(|| stderr.clone())
+        }
         GitError::Cancelled => s::CANCELLED.to_string(),
         other => other.to_string(),
     }
@@ -520,8 +522,31 @@ impl Workspace {
         );
     }
 
+    /// Push. To GitHub with no account and no git credential helper, the sign-in dialog opens
+    /// first and the push carries on once signed in (the simplicity plan's "ask at the moment of
+    /// need").
     pub(super) fn push(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.push_with(force, false, window, cx);
+        if !self.needs_sign_in(cx) {
+            self.push_with(force, false, window, cx);
+            return;
+        }
+        let (git, log) = (self.settings.git(), self.log.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let helper = cx
+                .background_spawn(async move {
+                    let g = crate::github::signin::read_git_signin(&git, &log);
+                    !(g.helpers.is_empty() && g.github_helpers.is_empty())
+                })
+                .await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                if helper {
+                    this.push_with(force, false, w, cx);
+                } else {
+                    this.open_sign_in(Some(super::signin_dialog::After::Push { force }), w, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// Push; `skip_hooks` (only from a failed pre-push hook's banner, confirmed) adds

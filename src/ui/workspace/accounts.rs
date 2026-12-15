@@ -188,41 +188,9 @@ impl Workspace {
         );
     }
 
+    /// "Add account…": the sign-in dialog.
     pub(super) fn add_account(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.confirm(
-            w,
-            cx,
-            s::ACCT_ADD_TITLE,
-            s::ACCT_ADD_BODY.into(),
-            s::ACCT_ADD_OK,
-            |this, _, cx| {
-                let Some(data) = crate::app::settings::data_dir() else {
-                    return;
-                };
-                let gh = this.settings.gh();
-                let log = this.log.clone();
-                let dir = accounts::next_dir(&data);
-                let hint = accounts::login_command_text(std::env::consts::OS, &gh, &dir);
-                cx.spawn(async move |this, cx| {
-                    let r = cx
-                        .background_spawn(async move { accounts::start_login(&gh, &dir, &log) })
-                        .await;
-                    let _ = this.update(cx, |this, cx| {
-                        match this.repo_page.as_mut() {
-                            Some(p) => p.login_hint = r.err().map(|_| hint),
-                            // From the top bar's switcher: the command to copy, as a notice.
-                            None => {
-                                if r.is_err() {
-                                    this.op_notice = Some(format!("{} {hint}", s::ACCT_RUN_THIS));
-                                }
-                            }
-                        }
-                        cx.notify();
-                    });
-                })
-                .detach();
-            },
-        );
+        self.open_sign_in(None, w, cx);
     }
 
     fn prompt_git_login(&mut self, url: String, w: &mut Window, cx: &mut Context<Self>) {
@@ -459,12 +427,6 @@ impl Workspace {
                     true,
                 )),
         );
-        if let Some(h) = &page.login_hint {
-            col = col
-                .child(muted(s::ACCT_RUN_THIS.into()))
-                .child(clip("acct-hint", h.clone()));
-        }
-
         // Git sign-in: which saved login the credential helper picks here.
         col = col.child(
             div()
