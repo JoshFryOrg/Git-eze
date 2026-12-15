@@ -54,8 +54,9 @@ replaces the graph while open (`render_rebase`), with rows newest first, an acti
 `on_drop` with `DraggedRow`), keys in the `"Rebase"` key context (Up/Down, Alt+Up/Down, P R E S F D,
 Ctrl+Enter, Escape) and a message box for a reword or a squash group; the commit menu's rebase items come from
 `commit_rebase_items`. Conflicts live in `ui::workspace::conflicts`: `ConflictEditor` (on `Workspace`, per window) replaces the graph
-(`render_conflict`) with ours and theirs `EditorState` panes, the editable result with conflict rows coloured
-by a `LineDecorationProvider`, the hunk bar and the save footer; other kinds get a card (`render_special`).
+(`render_conflict`) with one choice card per conflict ("Keep current (main)" / "Take incoming (feature)" / "Keep
+both", names from `short_names`), and behind Details the current and incoming `EditorState` panes and the editable result
+with conflict rows coloured by a `LineDecorationProvider`; then the save footer; other kinds get a card (`render_special`).
 Resolving goes through `resolve_path`, which records the path on `RepoState::resolved` and opens the next
 conflicted file. GitHub lives in `ui::workspace::github`: the PULL REQUESTS and ISSUES sections (`render_github_sections`,
 filter `Workspace::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`), the pull request view
@@ -95,6 +96,10 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   Next and returns `false` to stay open; `on_cancel` (Escape) cleans up. A masked `Input` also gets Enter through
   its `PressEnter` event. Async steps use `cx.spawn_in(window, ..)` so carrying on (the push that opened it)
   has a window. Folder paths and gh's details go behind a closed "Details" button.
+  "Publish this repository" (`ui::workspace::publish`, Push with no remote) is the same shape with two screens;
+  a step that needs sign-in closes it, opens sign-in with `After::Publish`, and sign-in reopens it.
+- **git errors in words**: `branches::error_text` runs git's stderr through `git::problem::classify` and
+  `plain_error`; add a pattern there (with a fixture) rather than rewording an error at a call site.
 - **Submenus**: `PopupMenu::submenu(label, window, cx, builder)` (reset's soft / mixed / hard).
 - **Context menus**: `.context_menu(...)` from `gpui_kit::component::menu::ContextMenuExt` with `PopupMenuItem`s, on
   commit rows, file rows and branch/remote/tag rows. An item that calls a workspace method holds a
