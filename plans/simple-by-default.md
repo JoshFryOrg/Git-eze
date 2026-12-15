@@ -148,3 +148,95 @@ status: answered
 **Recommendation:** A, because it is the moment people decide whether the app is simple.
 
 **Answer:** A, three screens that can be skipped (maintainer, 2026-12-15).
+
+## Audit (S0)
+
+Done 2026-12-15 on `phase/18a-simple-rules` (branched from `phase/15-look`), release build, throwaway config,
+cache and data folders, against a throwaway repo with three branches, a merge, a tag, a stash and a merge conflict.
+Driven by posted window messages only; screenshots by PrintWindow, 1400x900, dark theme. Screenshot folder (the
+scratchpad, not kept): `C:\Users\Admin\AppData\Local\Temp\claude\67d516b75587fd6b\39f2d85e-4f14-41af-8e4f-e8b3d6a0c6d7\scratchpad\simple\shots`. Screens not reachable on this machine (josh folder views, worktrees list, the
+account switcher with two accounts, the PR panel on a GitHub repo, the command palette, which needs a real Ctrl
+chord) were audited from `src/ui` and `src/ui/strings.rs`. The token sign-in card is on `phase/15b-token-login` and
+is already being redone in S1, so it is not re-audited here: it would rank first.
+
+Clicks are from the screen's starting point to its main task done; words are what is on screen at 1400x900.
+Rules are the eight "Simple by default" rules (R1 to R8) and the three "Consistent by default" rules (C1 buttons,
+C2 icons, C3 patterns) in `rulebook/ui.md`.
+
+### Ranked fixes, highest impact first
+
+| # | Screen | Clicks | Words | Machinery shown | Breaks | Proposed fix | Shot |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | Settings, Accounts block | sign in to a 2nd account: 1 + terminal + 2 | ~110 in the block, ~330 on the page | "Credential helper: manager", "GITHUB (gh)", "your gh", three "Do it yourself" links, "Use GitHub sign-in for git" | R1, R3, R4, R6, R7, C1 | Take Accounts out of Settings into the S1 flow; Settings keeps one line "Signed in as @x  [Change]". | `02-settings.png` |
+| 2 | Push with no remote / no sign-in | Push: 1, then a dead end | 4 | lowercase git error "this repository has no remote" | R5, R7, C3 | Push with no remote opens "Publish this repo" (add a remote or create it on GitHub), then pushes; with no account opens sign-in, then pushes. | `16-push-no-remote.png` |
+| 3 | Repository settings | set identity: 2 | ~120 | the repo's full path twice (clipped), "SIGN-IN FOR THIS REPOSITORY", "origin is not an https remote", "FOLDER VIEWS (JOSH)", "josh program Not found", "Clear josh data" always visible | R3, R4, R7, C3 | Split into Identity (one line), Sign-in (one line + Change), and everything else behind "More options"; hide paths behind Details; show josh only once installed. | `09-repo-settings.png` |
+| 4 | Settings, the rest | change theme: 2 | ~200 | "git on PATH", "gh on PATH", "Fetch every (minutes, 0 = never)", "Show other tools' private refs", a 4-line label about switching gh's active account | R3, R4, R6, C1 | S3 groups (General, Appearance, Accounts, Repository, Advanced) and search; programs, private refs, terminal follow and graph speed-up into Advanced; toggles as switches on the right, not full-width On/Off bars. | `02-settings.png`, `03-settings-3.png` |
+| 5 | Updates page | update gh: 2 + confirm | ~60 | "turn off with no_update_check = true in settings", "Versions are looked up through your gh", "no release has been publis..." | R4, R7, C1 | Drop the config key (it is a Settings switch already); one line per program with a small button on the right; hide rows that are up to date behind "Show all". | `06-updates.png` |
+| 6 | Button sizes and variants (C1) | | | | C1 | Make `ui::button::{primary, secondary, ghost_icon, danger}` x `{small, regular, toolbar}` and migrate every call site (list below). | `08-conflicts.png`, `17-staging-diff.png`, `06-updates.png` |
+| 7 | Conflict resolver | resolve one file: 3 (Resolve, Take ours, Save and mark resolved) | ~60 + file | raw `<<<<<<< HEAD` / `=======` / `>>>>>>>` markers in the result pane; "Ours"/"Theirs" | R4, R7, C1 | Show the result as clean text with the two choices as cards ("Keep main's version / Keep feature's version / Keep both"); markers only under Details; one button size per row. | `08-conflicts.png` |
+| 8 | Commit panel | commit: 2 (type, Commit) | ~30 | "Skip hooks (--no-verify)" always visible; "Amend previous commit" always visible | R3, R4, R7 | Put Amend and Skip checks behind a small "Options" disclosure; label "Skip checks before commit"; keep the flag in the tooltip. | `07-repo-conflict.png` |
+| 9 | Staging diff | stage a hunk: 2 | ~25 | the hunk header `@@ -0,0 +1,1 @@` shown twice; "Stage hunk" in a bar far from the hunk | R4, C3 | One hunk header row with its own Stage button; drop the duplicate bar; hide `@@` numbers (line numbers already show them). | `17-staging-diff.png` |
+| 10 | Icons (C2) | | | | C2 | Move every icon into `ui::icons` (today one entry, `WORKTREE`); give menu items icons all or none (the commit menu has one icon in 30 items). | `13-commit-menu.png` |
+| 11 | Tooltips over open menus | | | a row tooltip ("Merge topic", "On main: WIP stash") draws over the context menu's items | C3 | Hide hover tooltips while a menu or dialog is open. | `12-commit-menu.png`, `13-commit-menu.png` |
+| 12 | Section headers and banners (C3) | | | | C3 | One `section_header` with one casing (sentence case); one `banner(kind)`: today the error banner, the merge banner and the sidebar's PR info box are three looks. | `09-repo-settings.png`, `16-push-no-remote.png` |
+| 13 | Commit context menu | any action: 2 | ~110 (30 items) | "Checkout this commit (detached)", "Interactive rebase from here...", "Cherry-pick commit", "Save as patch file..." | R3, R7 | Keep the ten common items; move patch, rebase, move up/down, compare variants under "More". | `13-commit-menu.png` |
+| 14 | First launch, no repo | open: 2 (button, folder picker) | ~35 | "git version 2.56.0.windows.2", "uses your own git and gh" | R4, R7, S2 | S2's welcome flow; the git version only when git is missing or too old. Clone sits only in the toolbar; give it a second big button. | `01-first-launch.png` |
+| 15 | Toolbar | | 13 labelled buttons + 3 dropdowns | "Repo" next to "Settings" (two settings) | R3, R7, C3 | Fold Repo into Settings' Repository group; Clone and Open into one "Open..." menu; keep Undo/Redo, Stash/Pop, Fetch, Pull, Push, Branch. Show the Log button's state only while the log is open (it stayed highlighted after closing). | `07-repo-conflict.png`, `14-command-log.png` |
+| 16 | Clone dialog | clone: 3 (URL, folder, Clone) | ~20 | "Folder (the repository's name is added when it is not empty)" | R7, C1, C3 | Label "Save in" with the final folder shown as you type; dialog footer per the shared dialog (primary right, regular size; today small). | `18-clone-dialog.png` |
+| 17 | Sidebar | | ~40 | "PULL REQUESTS (0)" upper case beside "Local (3)"; a 3-line note "origin is not on GitHub" | C3, R1 | Same header casing; hide the PR section when the repo is not on GitHub instead of explaining. | `07-repo-conflict.png` |
+| 18 | Strings with commands in them (code) | | | `SLOW_GRAPH` ("Running `git commit-graph write --reachable`"), `GH_SIGNED_OUT` ("Run `gh auth login` in a terminal"), `UPD_GH_SIGNED_OUT`, `JOSH_CLEAR_BODY` ("refs/josh/ ... git update-ref"), `ACCT_ADD_BODY` ("separate gh config folder"), `ACCTS_GIT_GH_OK` ("Change git config"), `MERGE_TOOL_TIP`, `FORCE_PUSH_DESC` | R1, R4, R7 | Each becomes an action ("Speed up" button, "Sign in" flow) with the command only in Details or the command log. | (code) |
+| 19 | Josh folder views (code, `ui/workspace/folders.rs`) | open a view: 3+ | | filter text, "josh program", the view banner | R3, R4, R7 | Hide the whole feature until josh is installed; call it "Folder as its own repo"; filter text behind Details. | (code) |
+| 20 | Worktrees (code, `ui/workspace/worktrees.rs`) | add: 3 | | full paths in every row, "Copy path" | R4 | Show the folder name with the path in the tooltip. | (code) |
+| 21 | Shortcut sheet | | ~120 | | C3 | Fine as is; group by area with headers, and close on Esc (posted Esc did not close it; check with a real key in S4). | `11-shortcut-sheet.png` |
+
+### Consistency inventory (C1 to C3)
+
+**Buttons today** (counted with `rg` over `src/ui`, 2026-12-15): two size systems mixed in the same panels.
+- gpui-kit sizes (on buttons and on icons): `.small()` 62 call sites (13 files), `.xsmall()` 42 (12 files: `staging` 7, `labels`, `branches`,
+  `github`, `worktrees` 5 each, `conflicts`, `shell`, `signin`, `workspace` 3 each).
+- Our tokens: `ui::size::small` 59, `ui::size::regular` 36.
+- Fixed heights at call sites: `h(px(26.))` x3, `h(px(36.))` x2, and one each of 8, 20, 24, 32.
+- Variants: `.primary()` 32, `.ghost()` 11, `.danger()` 5, `.outline()` 2, the rest default.
+- Seen on screen: four heights in one conflict view (xsmall chips, small Close, regular footer), full-width On/Off
+  bars in Settings beside checkboxes in the commit panel, full-width Update/Install bars on the Updates page,
+  three segmented-control looks (Theme, Path/Tree, Unified/Split), and danger buttons always visible (Back to the
+  usual sign-in, Clear josh data).
+- **Target**: `ui::button` with `primary`, `secondary`, `ghost_icon`, `danger` and sizes `small`, `regular`,
+  `toolbar` (the existing `Workspace::tool`); one `switch` for on/off settings; one `segmented`.
+- **Migration list**: every `.xsmall()` site to `small`; every kit `.small()` to the token; the fixed heights in
+  `workspace.rs` and `toolbar.rs` to tokens; Settings toggles to `switch`; Updates bars to small buttons.
+
+**Icons today**: 47 distinct `IconName`s at about 75 call sites, all named directly except `icons::WORKTREE`.
+- One icon, two things: `Package` is the submodule header and nothing else today, but `FolderOpen` is both "Open
+  repository" and an expanded folder in the file tree (`workspace.rs:2646`).
+- Two icons, one thing: stash is `Archive` in the toolbar, rail, sidebar and ref label, but stash pop is
+  `ArchiveRestore` only in the toolbar and plain text in the stash menu; Settings is `Settings` for app settings and
+  `FolderCog` for repository settings, under two names ("Settings", "Repo").
+- Sizes: toolbar uses `size_4`, rows use the kit default, labels their own: three sizes with no tokens.
+- **Target**: an `icons.rs` map from action to icon (`STASH`, `STASH_POP`, `OPEN_REPO`, `SETTINGS`, ...), sizes
+  `icons::{TOOLBAR, ROW, INLINE}`; menus all with icons or none.
+
+**Patterns today**:
+- Banners: four renderers (`branches.rs::render_banners`, `history.rs::render_history_banners`,
+  `folders.rs::render_view_banner`, `worktrees.rs::render_lfs_banner`) plus the sidebar info box.
+- Section headers: `branches.rs::section_header` for the sidebar, ad hoc elsewhere; casing differs ("Local (3)" vs
+  "PULL REQUESTS (0)", "Git LFS" vs "SIGN-IN FOR THIS REPOSITORY", "Programs" vs "GITHUB (gh)").
+- Dialogs: three footers (Clone: Cancel then primary, small; Settings: Save then Close, regular, at the top;
+  conflict: primary first, at the bottom).
+- Error text: three helpers (`branches.rs::error_text`, `github.rs::gh_error`, `updates.rs::error_message`).
+- Radius: `rounded_sm` 17, `rounded_md` 11, `rounded_full` 5, `rounded_lg` 2, `rounded_none` 2: no token.
+- Spacing: `gap_2` 64, `gap_1` 43, `px_3` 34, `py_1` 28, `px_2` 24, `p_3` 17 and nine rarer values.
+- **Target**: `ui::pattern::{section_header, row, empty, loading, error, banner, dialog_footer, badge, pill}` and
+  `ui::size` spacing and radius tokens (`gap`, `pad`, `radius`).
+
+**Scan test idea** (an S4 task): a unit test in `src/ui/mod.rs` that reads every `src/ui/**/*.rs` file (like the
+keymap's double-binding test) and fails on `.xsmall()`, a kit `.small()` on a `Button`, `.h(px(` on a button,
+`IconName::` outside `icons.rs`, `rounded_*` outside `size.rs`, or a new `fn render_*banner`. An allowlist file
+holds the sites not yet migrated, and the test also fails when the allowlist names a site that is already clean, so
+the list only shrinks.
+
+### Suggested S4 order
+
+S1 (sign-in, covers 1) and S3 (Settings, covers 4) as planned; then S4a buttons and the scan test (6, 10, 12);
+S4b push and publish at the moment of need (2); S4c repository settings and updates (3, 5); S4d conflicts and the
+commit panel (7, 8, 9); S4e menus, toolbar, sidebar and strings (11, 13 to 20).
