@@ -13,7 +13,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   history) at once and the string overwritten after gh reads it; `Runner` logs the argv only, never stdin (a
   test checks the log entry). gh's own prompt in a terminal and its browser flow stay as alternatives. Then git
   in that repository only gets `credential.https://github.com.helper` set with `git config --local`: an empty
-  entry (so a global helper is not asked first), then `!GH_CONFIG_DIR='<folder>' '<gh>' auth git-credential`
+  entry (so a global helper is not asked first), then a guarded `!D='<folder>'; grep -qs '^github[.]com:' "$D/hosts.yml" && GH_CONFIG_DIR="$D" '<gh>' auth git-credential`
   (git runs `!` helpers through `sh`, Git for Windows too, so both are single-quoted with forward slashes;
   tested with a real `git credential fill`). The check reads `gh auth status --hostname github.com --json
   hosts`: host, login and `tokenSource` (`keyring`, a `hosts.yml` path meaning plain text, or a `*TOKEN`
@@ -22,10 +22,12 @@ Written by agents and can be wrong: the maintainer is the authority.
   fine-grained tokens, so Actions and Commit statuses read stand in). A write refused for want of a permission
   (git's 403, gh's "Resource not accessible by personal access token") is shown in plain words by
   `ui::workspace::token_login::refusal_text`; read features are never hidden.
-- **Trap: an empty gh config folder is not empty of credentials.** Measured 2026-12-15 with gh 2.103.3: `gh auth
-  git-credential get` and `gh auth token` in a fresh `GH_CONFIG_DIR` still answered with a token from the
-  system credential store (an older host-only keyring entry). So step 5's check, not the folder alone, says
-  which account a folder signs in as.
+- **An account folder with no sign-in gives git nothing** (fixed 2026-12-15). gh's `ActiveToken` falls back to
+  the unkeyed `gh:github.com` entry in the system credential store (`TokenFromKeyring(host)`, empty user,
+  gh 2.103.3 `internal/config/config.go`), which holds whichever account last signed in anywhere, so a fresh
+  `GH_CONFIG_DIR` used to answer with the user's default account. The repo-local helper therefore asks gh only
+  when the folder's `hosts.yml` has a `github.com:` entry (`token_login::helper_value`, tested with a real
+  `git credential fill`). `gh auth status` in such a folder can still show that fallback, so the check stays.
 - **The app's only network of its own is author pictures** (maintainer's request, 2026-12-14): public images over
   HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`, `github.com/<login>.png`) or Gravatar
   (sent a SHA-256 of the normalised email, `d=404`), cached on disk in the OS cache dir, misses remembered 7 days.

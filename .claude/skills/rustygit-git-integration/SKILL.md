@@ -169,8 +169,9 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 
 - **A `!` credential helper runs through `sh`**, on Git for Windows too: quote paths with `rebase::sh_path`;
   an empty `credential.<url>.helper` entry first stops a global helper being asked before ours.
-- **A fresh `GH_CONFIG_DIR` can still hand out a token** from the system credential store (gh 2.103.3,
-  2026-12-15): check who a folder signs in as with `gh auth status --json hosts`, never assume it is empty.
+- **A fresh `GH_CONFIG_DIR` can still hand out a token**: gh falls back to the unkeyed `gh:github.com` keyring
+  entry (the last account signed in anywhere; gh 2.103.3). The helper is guarded on the folder's `hosts.yml`
+  having `github.com:`; keep that guard in any new gh call that must not leak the default account.
 
 ## Adding a git operation (workflow)
 

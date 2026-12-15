@@ -159,13 +159,18 @@ pub fn gh_version(gh: &Path, log: &CommandLog) -> Option<String> {
 /// The repo-local key git reads github.com helpers from.
 pub const HELPER_KEY: &str = "credential.https://github.com.helper";
 
-/// The helper line: git runs a `!` helper through `sh` (Git for Windows too), so the folder and
-/// gh's path are single-quoted with forward slashes, and `GH_CONFIG_DIR` is set for gh alone.
+/// The helper line. git runs a `!` helper through `sh` (Git for Windows too) and appends the
+/// action (`get`, `store`, `erase`) to it, so paths are single-quoted with forward slashes and
+/// the action lands on gh. It fails closed: gh is asked only when the folder's `hosts.yml` has a
+/// github.com sign-in. Without that guard gh falls back to the unkeyed `gh:github.com` entry in
+/// the system credential store, which belongs to whichever account last signed in anywhere
+/// (gh's `AuthConfig::ActiveToken`, then `TokenFromKeyring(host)` with an empty user), so an
+/// unused folder would hand git the user's default account.
 pub fn helper_value(gh: &Path, config_dir: &Path) -> String {
     format!(
-        "!{}={} {} auth git-credential",
-        accounts::CONFIG_DIR_ENV,
+        "!D={}; grep -qs '^github[.]com:' \"$D/hosts.yml\" && {}=\"$D\" {} auth git-credential",
         crate::git::rebase::sh_path(config_dir),
+        accounts::CONFIG_DIR_ENV,
         crate::git::rebase::sh_path(gh)
     )
 }
@@ -400,7 +405,7 @@ mod tests {
         );
         assert_eq!(
             h,
-            r"!GH_CONFIG_DIR='C:/Users/o'\''neil/data/gh-accounts/1' 'C:/Program Files/GitHub CLI/gh.exe' auth git-credential"
+            r#"!D='C:/Users/o'\''neil/data/gh-accounts/1'; grep -qs '^github[.]com:' "$D/hosts.yml" && GH_CONFIG_DIR="$D" 'C:/Program Files/GitHub CLI/gh.exe' auth git-credential"#
         );
         let args = helper_args(Path::new("gh"), Path::new("/d/1"));
         for a in &args {
@@ -523,6 +528,27 @@ mod tests {
         let helpers = local_helpers(&git);
         assert_eq!(helpers.lines().count(), 2, "{helpers}");
         assert!(helper_is_set(&helpers, &gh, &acct));
+        let ask = || {
+            git.run_with_input(
+                v(&["credential", "fill"]),
+                Mode::Background,
+                Some(b"protocol=https\nhost=github.com\npath=o/r.git\n\n"),
+            )
+        };
+        // No sign-in in the folder: gh is never asked, so no credential (and no fallback to
+        // another account's token in the system store).
+        let gave = |r: Result<Vec<u8>, GitError>| {
+            r.is_ok_and(|o| String::from_utf8_lossy(&o).contains("password="))
+        };
+        assert!(!gave(ask()), "an empty folder gives no credential");
+        std::fs::create_dir_all(&acct).unwrap();
+        std::fs::write(acct.join("hosts.yml"), "other.example:\n    user: x\n").unwrap();
+        assert!(!gave(ask()), "a sign-in to another host is not enough");
+        std::fs::write(
+            acct.join("hosts.yml"),
+            "github.com:\n    users:\n        fake:\n    git_protocol: https\n    user: fake\n",
+        )
+        .unwrap();
         let out = git
             .run_with_input(
                 v(&["credential", "fill"]),
