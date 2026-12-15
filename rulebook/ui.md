@@ -61,6 +61,9 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `layout::BUTTON_ROW_MIN` (2026-12-15).
 - **Graph edges turn with rounded right angles** out of and into the dot, never diagonals (maintainer,
   2026-12-15); geometry is pure in `ui::graph_view`.
+- **Diffs are our own view** (maintainer, D2, 2026-12-15): `ui::workspace::diff_view`, never gpui-kit's
+  `Diff`. Tints fill the pane width, hunks are split by a divider in a theme colour, changed words get a stronger
+  tint. Reason: the kit's unified tints stopped at the longest line and its divider could not be seen.
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
 

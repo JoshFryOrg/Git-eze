@@ -45,7 +45,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Lane layout, pure | `graph::Layout::row` producing `graph::Row` |
 | GitHub through `gh` | `github::Gh` (reads Background, actions User, `GH_PROMPT_DISABLED`), `github::args` (argv, `-R` always, bodies via `--body-file`), `github::model` (pure `--json` parsers, `CheckState`, `rollup`), `github::availability` / `problem`; git side in `git::pulls` (`messages_between`, `publish_branch`, `range_files`, `fetch_pr_head`, `PatchSource::Range`); tests through `github::fake::FakeGh` |
 | Graph walk and filters | `git::log::Walk` (`revs`, `limits`, `first_parent`, `merges_only`, `private_refs` from settings: `--exclude=refs/stash --all`), `log::page_args`; first-parent pages keep one parent per commit; `Repo::graph_page(walk, ...)` flattens rows when `!walk.keeps_lines()` |
-| Browse and whole files | `Repo::tree_files` (`ls-tree -r -z --name-only`), `Repo::blob_at` (`cat-file blob rev:path`, `:path` = index), `PatchSource::Blob` (read by `patch_with_context` and shown through `diff::whole_file_patch`), `PatchSource::args_with_context` (`--unified=N`, the diff's Whole file) |
+| Browse and whole files | `Repo::tree_files` (`ls-tree -r -z --name-only`), `Repo::blob_at` (`cat-file blob rev:path`, `:path` = index), `PatchSource::Blob` (read by `patch_with_context` and shown through `diff::whole_file_patch`), `PatchSource::args_with` (`--unified=N` for the diff's Whole file, plus whitespace flags) |
 | Search, history, blame, compare | `git::search` (`args`, `parse_ids`, `keep_whole_words` for whole-word message / author search, `Repo::search` through `run_streaming` so it can be cancelled), `git::file_history`, `git::blame` (porcelain parser, ignore-revs), `git::compare` (`Repo::compare`, `resolve_commit`, `commit_message`, `checkout_file`), `PatchSource::Between` |
 | Worktrees | `git::worktree` (`parse` of `list --porcelain -z`, `held_elsewhere`, `same_path`, `Repo::{worktrees, worktree_changes, add_worktree, remove_worktree, lock_worktree, unlock_worktree, prune_worktrees}`, `is_held_error`, `is_dirty_error`) |
 | Submodules | `git::submodule` (`parse_status`, `subproject_change`, `parse_summary`, `Repo::{submodules, update_submodules, submodule_summary}`); dirt from `status::Status::dirty_submodules` |
@@ -65,8 +65,11 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 - **Unstage before the first commit**: `git restore --staged` needs HEAD, so `unstage` uses `git reset -q --`.
 - **Untracked files have no diff in the index**: `PatchSource::Untracked` uses `git diff --no-index -- /dev/null
   <path>`, which exits 1 (accepted).
-- **Hunk and line staging**: `gpui-kit`'s `DiffFile` does not expose its hunks, so `git::patch` parses the patch
-  text again and builds a patch for `git apply --cached` (`ApplyTo`). It refuses: an empty selection, a partial
+- **Whitespace in diffs**: `diff::Whitespace` (per repo, `RepoPrefs::diff_whitespace`) adds
+  `--ignore-all-space`, `--ignore-space-change`, `--ignore-blank-lines`, `--ignore-cr-at-eol` as separate
+  arguments after the subcommand (`PatchSource::args_with`). While any is on, hunk and line staging is off
+  (`staging::staging_allowed`): the hidden patch is not the change (`ops::tests::a_whitespace_hidden_patch_is_not_the_change`).
+- **Hunk and line staging**: `git::patch` parses the patch (the same parse the diff view draws) and builds a patch for `git apply --cached` (`ApplyTo`). It refuses: an empty selection, a partial
   change in a hunk touching `\ No newline at end of file`, part of a creation undone, part of a deletion done.
   A refused patch is never sent to git.
 - **Commit messages** go through `git commit -F <tempfile>`, never `-m` with user text, so newlines and leading

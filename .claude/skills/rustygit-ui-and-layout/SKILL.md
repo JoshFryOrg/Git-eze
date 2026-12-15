@@ -114,8 +114,13 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
 - **Theme**: `cx.theme()` colours only (`muted_foreground`, `border`, `danger`, `warning`, `success`, `chart_1..5`
   for lanes in `ui::graph_view::lane_color`). `main.rs` maps `ThemeChoice` to `ThemeMode` through `Theme::change`.
 - **Words**: `use super::strings as s;` and `s::NAME`; never a literal in a view.
-- **Diffs**: `gpui_kit::component::diff::{DiffState, Diff, DiffFile, DiffMode, DiffEvent}` fed patch text from
-  `Repo::patch`; syntax colours from the `syntect` feature.
+- **Diffs**: our own view, `ui::workspace::diff_view` (D2, 2026-12-15), not gpui-kit's `Diff`. The patch is
+  parsed once by `git::patch::FilePatch` and laid out off the UI thread by `app::diff_rows::DiffRows::build`
+  (unified rows, split pairs, word marks from `app::word_diff`). One `uniform_list` with
+  `ListHorizontalSizingBehavior::Unconstrained` draws every row at `ui::size::diff_row` (the small button's
+  height, so dividers can hold buttons); each row is `w_full` plus `min_w` of the longest line measured with the
+  mono font's `m` advance, so tints reach the pane edge and past it under sideways scroll. No syntax colours:
+  gpui-kit's syntect highlighter is `pub(crate)`.
 
 ## Buttons, icons and patterns (one set)
 
@@ -276,10 +281,9 @@ phase 10 pushed the same way. How to apply them when building a view:
 - **Single-letter keys in a key context steal typing**: the rebase list binds P R E S F D, so the message box
   sits outside the `"Rebase"` context div; keep text inputs out of any context with letter bindings.
 
-- **The diff component clears its line selection on any click anywhere**, including the press on our own hunk-bar
-  button (its text-selection `Cleared` event). The workspace keeps its own copy, `line_selection`, from
-  `DiffEvent::{SelectionStarted, SelectionEnded, SelectionChanged}` in `on_diff_event`, and ignores a clear while
-  `over_hunk_bar` is set. Read `line_selection`, never the diff's own selection, when building a patch.
+- **Line selection is ours**: `Workspace::line_selection` holds (anchor, head) as (hunk, line index); a press
+  on a row selects, Shift extends, a drag extends while the left button is held. `selected_lines` lists the range
+  in patch order; staging keeps only change lines, Ctrl+C / the menu copies them all.
 - **Ctrl+Enter inside the message inputs** is consumed by the input and arrives as
   `InputEvent::PressEnter { secondary: true }`; the window binding covers the rest. Handle both.
 - **Rows move after a write**: `run_write` clears `hovered_row`, found again on the next pointer move.
@@ -292,8 +296,7 @@ checked (real keyboard chords, light theme by eye).
 
 ## Deliberately not done
 
-- Hunk and line buttons sit in a bar above the diff, not in its gutter (the component offers no gutter hook).
-- **The diff draws no `@@` header**: `Diff::hunk_separator(DiffHunkSeparator::Simple)` gives a thin divider
-  between hunks (S4c). `Metadata`, the default, prints git's `@@ -a,b +c,d @@ scope` line; `LineInfo` prints the
-  kit's own "N hidden lines" words, which are not in `ui/strings.rs`. Our hunk rows name the hunk instead.
+- **The diff draws no `@@` header**: each hunk's divider row says "Lines 10–24 · fn name" (`hunk_label`) in a
+  band of the theme's `border` colour and holds that hunk's Stage / Unstage / Discard; the bar above the diff
+  holds only the selected-lines buttons, or the note that staging is off while whitespace is hidden.
 - English only; the catalog exists so translation can come later.

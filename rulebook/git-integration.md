@@ -81,6 +81,8 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   on a timer; `git lfs install` is `--local` and asked first. A bare repository opens read-only for the work
   tree: actions that need files are off with the reason shown. Reason: the same promise as every other command
   (logged, pasteable), and no surprise network or config changes.
+- **No hunk or line staging while a diff hides whitespace** (2026-12-15): the buttons are off with a plain note.
+  Reason: a `-w` patch skips lines that did change, so a patch built from it stages the wrong thing or fails.
 - **Tests never touch a real repo**: they use `tempfile` repos built by `git::repo::testutil` (`init`,
   `user_repo`, which fences off system and global config with a fixed identity). Tests needing "not a repo" set
   `GIT_CEILING_DIRECTORIES` through `Runner::env`. Reason: the maintainer's home folder is itself a git repo, and
