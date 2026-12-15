@@ -493,40 +493,54 @@ Fixed in `b742832`. Not seen: gh-missing sign-in, 150%/75%/200% zoom, the other 
 rebase, cherry-pick/revert, search, blame, compare, worktrees, submodules, LFS, PR panel, account switcher, the
 palette (Ctrl chords are not postable), moving tabs between windows. josh was not installed.
 
-### Defects left (small, safe; next pass)
+### Second pass (2026-12-15)
 
-1. Settings nav labels are centred; the clone "Save in" field is shorter than its Choose button.
-2. Narrow More ghost has no pill surface beside its neighbours; its menu order (Clone, Open) differs from the wide one.
-3. Updates says "Sign in" while an app account exists (updates use the user's own gh); the josh row shows uninstalled.
-4. The sidebar shows the signed-out PR note while an app account exists.
-5. The graph column header shows an ellipsis when there is one lane.
-6. A context menu stays open after Escape, and F1 opens the sheet beneath it.
-7. Token screen says "This repo needs" with no repo open.
+Screenshots: `C:\Users\Admin\AppData\Local\Temp\claude\67d516b75587fd6b\39f2d85e-4f14-41af-8e4f-e8b3d6a0c6d7\scratchpad\verify\shots2` (temporary).
+Commits on `phase/18h-simple-verify`: `f2bcbcf` (all seven defects above, the narrow file-list squeeze, Updates
+table), `9cec24a` (D1), `7fadaf1` (toolbar at 200%).
 
-### Visual improvements (ranked; look changes need the maintainer)
+- Fixed: Settings nav left-aligned; clone fields as tall as Choose; narrow More on the pill, menu Open then Clone;
+  Updates and the PR panel read through an app-added account when the user's own gh is signed out (no "Sign in"
+  while signed in); josh row only once installed (or under Show all); graph header icon below 64px; Escape closes
+  a menu and window-wide keys (F1) do nothing while one is open (a context-less binding outranked the menu);
+  "The token allows:" with no repo; the commit box scrolls and the file lists keep about four rows; at 200% the
+  toolbar scrolls sideways instead of pushing Settings off the window.
+- Seen, ok: zoom 75/150/200 (main window), Light, Midnight, Paper, clone dialog, Settings, Updates, commit
+  context menu, branch menu in Light, search bar in Light, welcome steps 1-3.
+- Not fixed, gpui-kit: unified tints stop at the longest line, and the simple hunk divider is nearly invisible
+  (`issues/gpui-kit-diff-unified-width-and-divider.md`; D2 below).
+- Small, left: the branch menu shows an icon only on "Create worktree from here"; typing in the search bar showed
+  no highlight in the shot (may need Enter; not confirmed); at 200% the scrolled toolbar has no edge shade.
+- Not seen yet: gh-missing sign-in, dialogs in Light other than menus, stash, interactive rebase,
+  cherry-pick/revert, blame, file history, compare, worktrees, submodules, LFS, PR panel and account switcher
+  with the fake gh, moving tabs between windows, the command palette (Ctrl chords not tried; review from code).
 
-1. Unified diff tints stop at the longest line instead of the pane edge (kit; split is fine). Before: 110.
-2. The hunk divider is barely visible. Before: 110.
-3. Welcome card height changes per step, so the footer buttons jump; step 2 has both "Skip for now" and "Skip".
-4. The narrow right panel squeezes the file list. Before: 71n.
-
-### D1. Should the welcome card keep one height on every step?
+### D2. How should the diff show where one hunk ends and the next begins?
 
 status: open
 
-**Evidence:** shots 01-03: the card grows and shrinks, so Back/Next move under the pointer.
+**Evidence:** shot `a13`: the kit's 4px divider is `muted` at 35% opacity, a shade off the background; the kit has no
+option for its colour (`issues/gpui-kit-diff-unified-width-and-divider.md`).
 
-- **A. Fixed height, footer pinned (recommended).** Example: Next stays in the same place on steps 1-3. Drawback: short steps show empty space.
-- **B. Leave as is.** Example: the card fits each step tightly. Drawback: the buttons jump.
+- **A. A stronger muted colour in the themes (recommended).** Example: a line the colour of the panel borders
+  between hunks. Drawback: inline code in PR text and empty-state circles get a little darker too.
+- **B. Show "N lines hidden" rows.** Example: `12 lines hidden` in small grey text between hunks. Drawback: a
+  24px row per hunk, more text.
+- **C. Wait for gpui-kit.** Example: nothing changes now. Drawback: hunks run together until upstream acts.
 
 ```text
-A:  +----------------+      B:  +-------+   +------------+
-    | step content   |          | step  |   | longer     |
-    |                |          | [Next]|   | step       |
-    | [Back]  [Next] |          +-------+   | [Next]     |
-    +----------------+                      +------------+
+A:  9  row 9          B:  9  row 9
+    ─────────────         ··· 12 lines hidden ···
+    22 row 22             22 row 22
 ```
 
-**Recommendation:** A, because buttons that stay put are easier to click through.
+**Recommendation:** A, because it keeps the thin divider the maintainer chose and only makes it visible.
 
 **Answer:**
+
+### D1. Should the welcome card keep one height on every step?
+
+status: applied
+
+**Answer:** A, fixed height with the footer pinned; and only one Skip on step 2 (maintainer, 2026-12-15).
+Landed in `9cec24a` (`WELCOME_CARD_H`, shots `d-welcome1`-`3`).
