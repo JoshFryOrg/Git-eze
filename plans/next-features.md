@@ -63,6 +63,25 @@ Every feature here keeps the non-negotiables:
   turn off with a note while anything is hidden. Seen running: unified, split, words, whitespace on and off, a
   1500-line diff scrolling, selection staged, dark, light, 150%. Not seen: sideways scrolling by eye.
 
+- **N2j. Diff header: icon buttons with tooltips** (maintainer, 2026-12-15; next after the rename). Unified / Split,
+  Words / Letters / Lines, Ignore whitespace, More, Find, Close and the staging actions become compact icon buttons
+  (ghost variant) with tooltips naming each, using the icons map. Choices stay grouped in a segmented control, and
+  the chosen one stays visible. Nothing is lost when narrow: the header stays on one row.
+- **N2k. Show invisible and unusual characters** (maintainer, 2026-12-15). As code editors do, characters a person
+  can't see or could mistake are drawn as a small box outlined in warning yellow, with a tooltip naming the
+  character and its code point. That covers zero-width space, joiner and non-joiner, BOM, non-breaking space, other
+  Unicode spaces, bidirectional controls (the "trojan source" ones), control characters and confusable homoglyphs in
+  ASCII-looking text. One pure classifier with tests. It works in the diff, blame, file view and the editor, with a
+  setting to turn it off, and is on by default.
+- **N2l. Edit a file in place, with basic autocomplete** (maintainer, 2026-12-15).
+  - An "Edit" action on a working-tree file (from staging, the file tree or blame) opens it in an editor pane,
+    using gpui-kit's code editor if suitable, otherwise our own.
+  - Save writes the file. The watcher then refreshes staging and the diff. Unsaved changes ask before closing.
+  - Extremely basic autocomplete: words already in the file and in other open files, offered as you type, accepted
+    with Tab or Enter. No language server.
+  - Large and binary files are refused with a plain note. Line endings and encoding are kept as they are.
+  - Only working-tree files can be edited, never git's own files. "Open in external editor" is also offered.
+
 ## Track N3: teams and large repos
 
 - **N3a. Review in the app.** A change request's diff with inline comments, suggested changes, approve or request
