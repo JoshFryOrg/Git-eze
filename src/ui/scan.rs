@@ -35,6 +35,19 @@ mod tests {
         ("IconName::", "a ui::icons constant"),
         ("Icon::new(", "ui::icons::{toolbar, row, inline}"),
         (".opacity(0.15))", "ui::pattern::banner"),
+        ("Switch::new(", "ui::button::switch"),
+        (".rounded_sm()", "ui::size::Radius::radius_row"),
+        (".rounded_md()", "ui::size::Radius::radius_box"),
+        (".rounded_lg()", "ui::size::Radius::radius_overlay"),
+    ];
+
+    /// Spacing methods, and the steps off the scale (`ui::size`: `_0` to `_4`).
+    const SPACING: &[&str] = &[
+        "gap", "gap_x", "gap_y", "p", "px", "py", "pt", "pb", "pl", "pr", "m", "mx", "my", "mt",
+        "mb", "ml", "mr",
+    ];
+    const OFF_SCALE: &[&str] = &[
+        "0p5", "1p5", "2p5", "3p5", "5", "6", "7", "8", "9", "10", "11", "12", "16", "20", "24",
     ];
 
     /// Every rule broken in `text`, as `file:line: found (use ...)`.
@@ -45,6 +58,32 @@ mod tests {
             for (bad, instead) in RULES {
                 if code.contains(bad) {
                     out.push(format!("{file}:{}: {bad} (use {instead})", i + 1));
+                }
+            }
+            // Spacing off the scale: `.gap_1p5()`, `.p_8()`, or literal pixels `.px(px(6.))`.
+            for m in SPACING {
+                for step in OFF_SCALE {
+                    if code.contains(&format!(".{m}_{step}()")) {
+                        out.push(format!(
+                            "{file}:{}: .{m}_{step}() (spacing uses the steps _0 to _4)",
+                            i + 1
+                        ));
+                    }
+                }
+                if let Some(at) = code.find(&format!(".{m}(px(")) {
+                    // Only a bare number (`px(6.))`); a computed indent (`px(4. + depth * 14.)`)
+                    // follows content and is fine.
+                    let rest = &code[at + m.len() + 5..];
+                    let num: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit() || *c == '.')
+                        .collect();
+                    if !num.is_empty() && rest[num.len()..].starts_with("))") {
+                        out.push(format!(
+                            "{file}:{}: literal spacing (spacing uses the steps _0 to _4)",
+                            i + 1
+                        ));
+                    }
                 }
             }
             // A fixed height on a control: `.h(px(26.))` or `.h(px(if ..))`. Computed heights
@@ -121,14 +160,21 @@ mod tests {
                    Icon::new(IconName::Folder).small()\n\
                    div().h(px(26.)).bg(theme.info.opacity(0.15))\n\
                    div().h(px(if narrow { 40. } else { 54. }))\n\
-                   b.primary().danger()";
+                   b.primary().danger()\n\
+                   Switch::new(\"s\").rounded_sm().rounded_md().rounded_lg()\n\
+                   div().gap_1p5().p_8()\n\
+                   div().py(px(2.))";
         let v = violations("bad.rs", bad);
         for (rule, _) in RULES {
             assert!(v.iter().any(|l| l.contains(rule)), "missed {rule}: {v:?}");
         }
         assert_eq!(v.iter().filter(|l| l.contains("fixed height")).count(), 2);
+        assert!(v.iter().any(|l| l.contains(".gap_1p5()")));
+        assert!(v.iter().any(|l| l.contains(".p_8()")));
+        assert!(v.iter().any(|l| l.contains("literal spacing")));
         let good = "crate::ui::button::ghost(\"x\", Size::Small)\n\
-                    div().h(px(row_h)).max_h(px(140.))\n\
+                    div().h(px(row_h)).max_h(px(140.)).gap_2().px_4().pl(px(4. + depth * 12.))\n\
+                    div().rounded_full().radius_row()\n\
                     // Button::new( in a comment";
         assert!(violations("good.rs", good).is_empty());
     }

@@ -121,3 +121,9 @@ counts what is in use today and lists the migration.
   `ui::menus::tip`, hidden while a menu is open. `ui::scan` fails a view that uses gpui-kit button sizes or
   variants, `Button::new`, `IconName::`/`Icon::new` outside `icons.rs`, a literal control height or its own
   banner tint, and fails when the icon map gives one picture to two constants.
+- **Switch, segmented, radius and spacing (S4c, 2026-12-15).** An on/off setting is `ui::button::switch`; a group
+  of two or three exclusive options (Path / Tree, Unified / Split, Changed / All files) is
+  `ui::button::segmented` with `Segment`s. Corners are `ui::size::Radius::{radius_row, radius_box,
+  radius_overlay}` (a circle stays `rounded_full`); spacing uses the scale steps `_0` to `_4` only, no half steps
+  and no literal pixel padding (a computed indent is fine). `ui::scan` fails `Switch::new`, a kit `rounded_sm/md/lg`
+  and spacing off the scale in a view.

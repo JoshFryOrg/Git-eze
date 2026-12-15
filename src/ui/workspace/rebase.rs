@@ -84,7 +84,7 @@ impl Render for DraggedRow {
         div()
             .px_2()
             .py_1()
-            .rounded_md()
+            .radius_box()
             .border_1()
             .border_color(theme.border)
             .bg(theme.list_active)

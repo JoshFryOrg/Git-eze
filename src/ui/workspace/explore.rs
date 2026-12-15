@@ -730,7 +730,7 @@ impl Workspace {
                     .items_center()
                     .gap_1()
                     .px_2()
-                    .rounded_md()
+                    .radius_box()
                     .bg(theme.secondary)
                     .child(clip(("filter-chip", i), text).text_xs())
                     .child(crate::ui::toolbar::pointer(

@@ -2,6 +2,7 @@
 //! `Workspace`; the repository state behind it is shared with every other window showing the
 //! same repository (`app_state`).
 
+use crate::ui::size::Radius as _;
 use std::path::PathBuf;
 
 use gpui_kit::component::ActiveTheme;
@@ -30,7 +31,7 @@ impl Render for DraggedTab {
         div()
             .px_3()
             .py_1()
-            .rounded_md()
+            .radius_box()
             .bg(theme.secondary)
             .border_1()
             .border_color(theme.border)
@@ -294,7 +295,7 @@ impl Shell {
                     .max_w(px(220.))
                     .map(crate::ui::size::header_row)
                     .pl_2()
-                    .rounded_md()
+                    .radius_box()
                     .cursor_pointer()
                     .when(active, |d| d.bg(theme.background))
                     .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))

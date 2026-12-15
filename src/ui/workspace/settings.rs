@@ -8,8 +8,7 @@ use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::menu::DropdownMenu as _;
-use gpui_kit::component::switch::Switch;
-use gpui_kit::component::{Disableable as _, Selectable as _, Size};
+use gpui_kit::component::{Disableable as _, Selectable as _};
 
 use super::branches::error_text;
 use super::*;
@@ -56,19 +55,9 @@ fn field(
     })
 }
 
-/// A switch, sized with the zoom (gpui-kit's switch has fixed sizes).
+/// A settings switch (`ui::button::switch`) that changes one setting.
 fn switch(id: &'static str, on: bool, f: fn(&mut crate::app::settings::Settings)) -> AnyElement {
-    let z = crate::ui::zoom::factor();
-    let size = if z >= 1.5 {
-        Size::Large
-    } else if z < 0.9 {
-        Size::Small
-    } else {
-        Size::Medium
-    };
-    Switch::new(id)
-        .checked(on)
-        .with_size(size)
+    crate::ui::button::switch(id, on)
         .on_click(move |_, _, cx| app_state::update_settings(cx, f))
         .into_any_element()
 }

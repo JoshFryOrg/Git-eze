@@ -325,7 +325,7 @@ impl Workspace {
                             .bg(theme.popover)
                             .border_1()
                             .border_color(theme.border)
-                            .rounded_lg()
+                            .radius_overlay()
                             .shadow_lg()
                             .occlude()
                             .child(command),
@@ -362,7 +362,7 @@ impl Workspace {
                 div()
                     .flex()
                     .gap_3()
-                    .py(px(2.))
+                    .py_1()
                     .child(clip(("sheet-label", i), c.label.to_string()).flex_1())
                     .child(
                         div()
@@ -405,7 +405,7 @@ impl Workspace {
                             .bg(theme.popover)
                             .border_1()
                             .border_color(theme.border)
-                            .rounded_lg()
+                            .radius_overlay()
                             .shadow_lg()
                             .occlude()
                             .child(

@@ -43,3 +43,26 @@ pub fn dense_row<B: Styled>(b: B) -> B {
 pub fn gap<B: Styled>(b: B) -> B {
     b.gap(rems(0.5))
 }
+
+// Spacing: gaps and padding use the four steps of the scale, `_1` to `_4` (0.25, 0.5, 0.75 and
+// 1em), and `_0`. Half steps (`_0p5`, `_1p5`), larger steps and literal pixel padding are not
+// used in views (`ui::scan`); a length that follows content (a tree's indent) is computed.
+
+/// The corner radius tokens. A view rounds a corner only through these (`ui::scan`); a circle is
+/// `rounded_full`, a shape rather than a radius.
+pub trait Radius: Styled + Sized {
+    /// A row, a chip, a badge, a small inline box: about 2px.
+    fn radius_row(self) -> Self {
+        self.rounded_sm()
+    }
+    /// A card, a panel, a callout, a pill: about 6px.
+    fn radius_box(self) -> Self {
+        self.rounded_md()
+    }
+    /// A floating sheet or popover drawn over the window: about 8px.
+    fn radius_overlay(self) -> Self {
+        self.rounded_lg()
+    }
+}
+
+impl<T: Styled> Radius for T {}

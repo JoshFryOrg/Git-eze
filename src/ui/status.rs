@@ -111,7 +111,7 @@ impl Counts {
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap_0p5()
+                .gap_1()
                 .text_xs()
                 .text_color(c.color(theme))
                 .child(crate::ui::icons::inline(c.icon()).text_color(c.color(theme)))

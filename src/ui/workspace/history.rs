@@ -851,7 +851,7 @@ impl Workspace {
         div()
             .flex()
             .items_center()
-            .gap_0p5()
+            .gap_1()
             .child(
                 self.tool("undo", crate::ui::icons::UNDO, s::UNDO)
                     .tooltip(self.undo_tip())
@@ -1148,7 +1148,7 @@ impl Workspace {
             .items_center()
             .gap_1()
             .px_2()
-            .rounded_sm()
+            .radius_row()
             .cursor_pointer()
             .hover(|d| d.bg(theme.list_hover))
             .child(

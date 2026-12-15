@@ -1,6 +1,7 @@
 //! Shared bits for drawing refs and clipped text: a ref label with its "where it exists" icons, and
 //! a text cell that ends in an ellipsis and shows its full value in a tooltip.
 
+use crate::ui::size::Radius as _;
 use gpui_kit::component::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -168,8 +169,8 @@ pub fn label_chip(
         .max_w(max)
         .items_center()
         .gap_1()
-        .px_1p5()
-        .rounded_sm()
+        .px_2()
+        .radius_row()
         .text_xs()
         .border_1()
         .border_color(c)

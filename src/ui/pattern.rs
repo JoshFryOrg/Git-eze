@@ -107,7 +107,7 @@ pub fn badge(id: impl Into<ElementId>, cx: &App) -> Stateful<Div> {
         .flex_none()
         .flex()
         .items_center()
-        .gap_0p5()
+        .gap_1()
         .px_1()
         .rounded_sm()
         .border_1()

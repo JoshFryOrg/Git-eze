@@ -597,7 +597,7 @@ impl Workspace {
                 .child(
                     div()
                         .p_2()
-                        .rounded_sm()
+                        .radius_row()
                         .bg(theme.muted)
                         .text_xs()
                         .font_family(theme.mono_font_family.clone())
@@ -638,7 +638,7 @@ impl Workspace {
                     .flex_col()
                     .gap_2()
                     .p_3()
-                    .rounded_md()
+                    .radius_box()
                     .border_1()
                     .border_color(if ix == ed.current {
                         theme.warning

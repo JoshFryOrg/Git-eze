@@ -1,5 +1,6 @@
 //! The main window: welcome screen, or one repository with sidebar, graph, detail pane and command log.
 
+use crate::ui::size::Radius as _;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -53,7 +54,6 @@ use crate::git::repo::{Repo, check_git};
 use crate::git::status::{FileEntry, FileState};
 use crate::git::{CommandLog, GitError};
 use gpui_kit::assets::IconName;
-use gpui_kit::component::Sizable as _;
 use std::collections::HashMap;
 
 /// A right-click menu's builder, boxed so a row can pick one of several.
@@ -1278,7 +1278,7 @@ impl Workspace {
                     .min_w(px(48.))
                     .max_w(px(220.))
                     .px_1()
-                    .rounded_md()
+                    .radius_box()
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.list_hover))
                     .child(clip("repo-title", title).font_weight(FontWeight::SEMIBOLD))
@@ -1901,7 +1901,7 @@ impl Workspace {
                         .items_center()
                         .gap_2()
                         .px_3()
-                        .py_0p5()
+                        .py_1()
                         .text_xs()
                         .text_color(color)
                         .child(crate::ui::icons::inline(crate::ui::icons::QUICK).text_color(color))
@@ -2079,7 +2079,7 @@ impl Workspace {
             }));
         if ix == 0 {
             return base
-                .pl(px(6.))
+                .pl_2()
                 .children(self.wip_row_content(cx))
                 .into_any_element();
         }
@@ -2419,32 +2419,27 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_whole_file(cx))),
                         true,
                     ))
-                    .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::choice(
-                            "diff-unified",
-                            !split,
+                    .child({
+                        let weak = cx.entity().downgrade();
+                        crate::ui::button::segmented(
+                            "diff-mode",
+                            vec![
+                                crate::ui::button::Segment::new(s::UNIFIED, !split),
+                                crate::ui::button::Segment::new(s::SPLIT, split),
+                            ],
                             crate::ui::button::Size::Regular,
+                            move |i, _, cx| {
+                                let mode = if i == 1 {
+                                    DiffMode::Split
+                                } else {
+                                    DiffMode::Unified
+                                };
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.diff.update(cx, |d, cx| d.set_mode(mode, cx))
+                                });
+                            },
                         )
-                        .label(s::UNIFIED)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.diff
-                                .update(cx, |d, cx| d.set_mode(DiffMode::Unified, cx))
-                        })),
-                        true,
-                    ))
-                    .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::choice(
-                            "diff-split",
-                            split,
-                            crate::ui::button::Size::Regular,
-                        )
-                        .label(s::SPLIT)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.diff
-                                .update(cx, |d, cx| d.set_mode(DiffMode::Split, cx))
-                        })),
-                        true,
-                    ))
+                    })
                     .child(crate::ui::toolbar::pointer(
                         crate::ui::button::secondary(
                             "diff-close",
@@ -2510,7 +2505,7 @@ impl Workspace {
                 .gap_2()
                 .px_1()
                 .pl(px(4. + depth as f32 * 14.))
-                .rounded_sm()
+                .radius_row()
                 .cursor_pointer()
                 .when(active, |d| d.bg(theme.list_active))
                 .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
@@ -2572,7 +2567,7 @@ impl Workspace {
                         .gap_1()
                         .pr_1()
                         .pl(px(4. + depth as f32 * 14.))
-                        .rounded_sm()
+                        .radius_row()
                         .cursor_pointer()
                         .hover(|s| s.bg(theme.list_hover))
                         .child(
@@ -2616,35 +2611,21 @@ impl Workspace {
     }
 
     fn view_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .flex()
-            .gap_1()
-            .child(crate::ui::toolbar::pointer(
-                crate::ui::button::choice(
-                    "path-view",
-                    !self.tree_view,
-                    crate::ui::button::Size::Regular,
-                )
-                .label(s::PATH_VIEW)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.tree_view = false;
+        let weak = cx.entity().downgrade();
+        crate::ui::button::segmented(
+            "file-view",
+            vec![
+                crate::ui::button::Segment::new(s::PATH_VIEW, !self.tree_view),
+                crate::ui::button::Segment::new(s::TREE_VIEW, self.tree_view),
+            ],
+            crate::ui::button::Size::Regular,
+            move |i, _, cx| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.tree_view = i == 1;
                     cx.notify();
-                })),
-                true,
-            ))
-            .child(crate::ui::toolbar::pointer(
-                crate::ui::button::choice(
-                    "tree-view",
-                    self.tree_view,
-                    crate::ui::button::Size::Regular,
-                )
-                .label(s::TREE_VIEW)
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.tree_view = true;
-                    cx.notify();
-                })),
-                true,
-            ))
+                });
+            },
+        )
     }
 
     fn render_detail(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2855,36 +2836,19 @@ impl Workspace {
                         .when(!all, |d| d.child(self.view_toggle(cx))),
                 )
                 .when(!comparing, |p| {
-                    p.child(
-                        div()
-                            .flex()
-                            .gap_1()
-                            .child(crate::ui::toolbar::pointer(
-                                crate::ui::button::choice(
-                                    "files-changed",
-                                    !all,
-                                    crate::ui::button::Size::Small,
-                                )
-                                .label(s::FILES_CHANGED_ONLY)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.set_all_files(false, cx)),
-                                ),
-                                true,
-                            ))
-                            .child(crate::ui::toolbar::pointer(
-                                crate::ui::button::choice(
-                                    "files-all",
-                                    all,
-                                    crate::ui::button::Size::Small,
-                                )
-                                .label(s::FILES_ALL)
-                                .tooltip(s::FILES_ALL_TIP)
-                                .on_click(
-                                    cx.listener(|this, _, _, cx| this.set_all_files(true, cx)),
-                                ),
-                                true,
-                            )),
-                    )
+                    let weak = cx.entity().downgrade();
+                    p.child(crate::ui::button::segmented(
+                        "files-scope",
+                        vec![
+                            crate::ui::button::Segment::new(s::FILES_CHANGED_ONLY, !all),
+                            crate::ui::button::Segment::new(s::FILES_ALL, all)
+                                .tip(s::FILES_ALL_TIP),
+                        ],
+                        crate::ui::button::Size::Small,
+                        move |i, _, cx| {
+                            let _ = weak.update(cx, |this, cx| this.set_all_files(i == 1, cx));
+                        },
+                    ))
                 })
                 .when_some(all_error, |p, e| {
                     p.child(div().text_color(theme.danger).child(e))
@@ -3017,7 +2981,7 @@ impl Workspace {
                                     )
                                     .when(!ok && !e.stderr.is_empty(), |d| {
                                         d.child(
-                                            div().pl_8().text_color(theme.danger).child(e.stderr),
+                                            div().pl_4().text_color(theme.danger).child(e.stderr),
                                         )
                                     })
                             }),

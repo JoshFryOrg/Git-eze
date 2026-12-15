@@ -108,3 +108,70 @@ pub fn toolbar(
 ) -> ToolbarButton {
     ToolbarButton::new(id, icon, label, narrow)
 }
+
+/// An on/off setting: gpui-kit's switch, sized with the zoom (its own sizes are fixed). The one
+/// switch of the app; a setting never uses a full-width On/Off button or a checkbox for this.
+pub fn switch(id: impl Into<ElementId>, on: bool) -> gpui_kit::component::switch::Switch {
+    let z = crate::ui::zoom::factor();
+    let size = if z >= 1.5 {
+        gpui_kit::component::Size::Large
+    } else if z < 0.9 {
+        gpui_kit::component::Size::Small
+    } else {
+        gpui_kit::component::Size::Medium
+    };
+    gpui_kit::component::switch::Switch::new(id)
+        .checked(on)
+        .with_size(size)
+}
+
+/// One option of a [`segmented`] control: its words, an optional tooltip, and whether it is the
+/// one chosen.
+pub struct Segment {
+    pub label: SharedString,
+    pub tip: Option<SharedString>,
+    pub chosen: bool,
+}
+
+impl Segment {
+    pub fn new(label: impl Into<SharedString>, chosen: bool) -> Self {
+        Self {
+            label: label.into(),
+            tip: None,
+            chosen,
+        }
+    }
+
+    pub fn tip(mut self, tip: impl Into<SharedString>) -> Self {
+        self.tip = Some(tip.into());
+        self
+    }
+}
+
+type OnPick = std::rc::Rc<dyn Fn(usize, &mut gpui_kit::Window, &mut gpui_kit::App)>;
+
+/// The one segmented control (Path / Tree, Unified / Split, Changed / All files): a row of
+/// [`choice`] buttons, the chosen one primary; `on_pick` gets the index clicked.
+pub fn segmented(
+    id: &'static str,
+    options: Vec<Segment>,
+    size: Size,
+    on_pick: impl Fn(usize, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+) -> gpui_kit::Div {
+    use gpui_kit::ParentElement as _;
+    let on_pick: OnPick = std::rc::Rc::new(on_pick);
+    gpui_kit::div()
+        .flex()
+        .flex_none()
+        .gap_1()
+        .children(options.into_iter().enumerate().map(|(i, o)| {
+            let f = on_pick.clone();
+            let mut b = choice((id, i), o.chosen, size)
+                .label(o.label)
+                .on_click(move |_, w, cx| f(i, w, cx));
+            if let Some(t) = o.tip {
+                b = b.tooltip(t);
+            }
+            crate::ui::toolbar::pointer(b, true)
+        }))
+}
