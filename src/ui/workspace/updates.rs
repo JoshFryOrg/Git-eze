@@ -464,7 +464,8 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 app_state::check_updates(this.log.clone(), cx);
                                 cx.notify();
-                            })),
+                            }))
+                            .map(crate::ui::size::regular),
                         !(busy),
                     ))
                     .child(crate::ui::toolbar::pointer(
@@ -473,7 +474,8 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.updates_page = None;
                                 cx.notify();
-                            })),
+                            }))
+                            .map(crate::ui::size::regular),
                         true,
                     )),
             )

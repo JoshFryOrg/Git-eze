@@ -399,9 +399,12 @@ impl Workspace {
                                             .child(s::CMD_SHORTCUTS),
                                     )
                                     .child(crate::ui::toolbar::pointer(
-                                        Button::new("sheet-close").label(s::CLOSE).on_click(
-                                            cx.listener(|this, _, w, cx| this.toggle_sheet(w, cx)),
-                                        ),
+                                        Button::new("sheet-close")
+                                            .label(s::CLOSE)
+                                            .on_click(cx.listener(|this, _, w, cx| {
+                                                this.toggle_sheet(w, cx)
+                                            }))
+                                            .map(crate::ui::size::regular),
                                         true,
                                     )),
                             )
@@ -686,21 +689,24 @@ impl Workspace {
                                 f.match_case = !f.match_case;
                             }
                             this.update_diff_find(cx);
-                        })),
+                        }))
+                        .map(crate::ui::size::regular),
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
                     Button::new("find-prev")
                         .label("↑")
                         .tooltip(s::FIND_PREV)
-                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(-1, cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(-1, cx)))
+                        .map(crate::ui::size::regular),
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
                     Button::new("find-next")
                         .label("↓")
                         .tooltip(s::FIND_NEXT)
-                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(1, cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(1, cx)))
+                        .map(crate::ui::size::regular),
                     true,
                 ))
                 .child(
@@ -714,7 +720,8 @@ impl Workspace {
                     Button::new("find-close")
                         .label("×")
                         .tooltip(s::CLOSE)
-                        .on_click(cx.listener(|this, _, w, cx| this.close_diff_find(w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.close_diff_find(w, cx)))
+                        .map(crate::ui::size::regular),
                     true,
                 ))
                 .into_any_element(),
@@ -973,7 +980,8 @@ impl Workspace {
                         Button::new("set-save")
                             .primary()
                             .label(s::SET_SAVE)
-                            .on_click(cx.listener(|this, _, _, cx| this.save_settings_page(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.save_settings_page(cx)))
+                            .map(crate::ui::size::regular),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
@@ -982,7 +990,8 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.settings_page = None;
                                 cx.notify();
-                            })),
+                            }))
+                            .map(crate::ui::size::regular),
                         true,
                     )),
             )
@@ -1060,7 +1069,8 @@ pub(crate) fn scale_controls(scale: u32, id: &'static str) -> Div {
                 .label("−")
                 .tooltip(s::CMD_ZOOM_OUT)
                 .disabled(scale <= MIN_SCALE)
-                .on_click(|_, _, cx| zoom(cx, false)),
+                .on_click(|_, _, cx| zoom(cx, false))
+                .map(crate::ui::size::regular),
             scale > MIN_SCALE,
         ))
         .child(div().w(px(56.)).text_center().child(format!("{scale}%")))
@@ -1069,7 +1079,8 @@ pub(crate) fn scale_controls(scale: u32, id: &'static str) -> Div {
                 .label("+")
                 .tooltip(s::CMD_ZOOM_IN)
                 .disabled(scale >= MAX_SCALE)
-                .on_click(|_, _, cx| zoom(cx, true)),
+                .on_click(|_, _, cx| zoom(cx, true))
+                .map(crate::ui::size::regular),
             scale < MAX_SCALE,
         ))
         .child(crate::ui::toolbar::pointer(
@@ -1079,7 +1090,8 @@ pub(crate) fn scale_controls(scale: u32, id: &'static str) -> Div {
                     app_state::update_settings(cx, |s| {
                         s.ui_scale = crate::app::settings::DEFAULT_SCALE
                     })
-                }),
+                })
+                .map(crate::ui::size::regular),
             true,
         ))
 }

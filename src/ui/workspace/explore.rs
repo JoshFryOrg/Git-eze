@@ -309,6 +309,7 @@ impl Workspace {
                 .child(crate::ui::toolbar::pointer(
                     Button::new("search-field")
                         .label(field_label(field))
+                        .map(crate::ui::size::regular)
                         .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                             let mut menu = menu;
                             for f in Field::ALL {
@@ -389,7 +390,8 @@ impl Workspace {
                         .label("↑")
                         .tooltip(s::PREV_MATCH)
                         .disabled(bar.results.is_empty())
-                        .on_click(cx.listener(|this, _, _, cx| this.search_step(-1, cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.search_step(-1, cx)))
+                        .map(crate::ui::size::regular),
                     !(bar.results.is_empty()),
                 ))
                 .child(crate::ui::toolbar::pointer(
@@ -397,14 +399,16 @@ impl Workspace {
                         .label("↓")
                         .tooltip(s::NEXT_MATCH)
                         .disabled(bar.results.is_empty())
-                        .on_click(cx.listener(|this, _, _, cx| this.search_step(1, cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.search_step(1, cx)))
+                        .map(crate::ui::size::regular),
                     !(bar.results.is_empty()),
                 ))
                 .child(crate::ui::toolbar::pointer(
                     Button::new("search-close")
                         .label("×")
                         .tooltip(s::CLOSE_SEARCH)
-                        .on_click(cx.listener(|this, _, w, cx| this.close_search(w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.close_search(w, cx)))
+                        .map(crate::ui::size::regular),
                     true,
                 ))
                 .into_any_element(),
@@ -671,13 +675,15 @@ impl Workspace {
                 Button::new("graph-search")
                     .label(s::SEARCH)
                     .when(self.search.is_some(), |b| b.primary())
-                    .on_click(cx.listener(|this, _, w, cx| this.open_search(w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.open_search(w, cx)))
+                    .map(crate::ui::size::regular),
                 true,
             ))
             .child(crate::ui::toolbar::pointer(
                 Button::new("graph-filter")
                     .label(s::FILTER)
                     .when(filtered, |b| b.primary())
+                    .map(crate::ui::size::regular)
                     .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                         let (a, b, c) = (wa.clone(), wb.clone(), wc.clone());
                         let (d, e) = (wa.clone(), wa.clone());
@@ -734,7 +740,8 @@ impl Workspace {
                             .tooltip(s::CLEAR_FILTER)
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.set_walk(w.clone(), cx)),
-                            ),
+                            )
+                            .map(crate::ui::size::regular),
                         true,
                     ))
             }))
@@ -1118,7 +1125,8 @@ impl Workspace {
                                 this.explore = None;
                                 this.close_diff(cx);
                                 cx.notify();
-                            })),
+                            }))
+                            .map(crate::ui::size::regular),
                         true,
                     )),
             )

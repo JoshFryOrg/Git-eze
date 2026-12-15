@@ -340,7 +340,8 @@ impl Workspace {
                         .small()
                         .label(s::JOSH_UPDATE)
                         .disabled(!ready)
-                        .on_click(cx.listener(|this, _, w, cx| this.sync_view(false, w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.sync_view(false, w, cx)))
+                        .map(crate::ui::size::small),
                     !(!ready),
                 ))
                 .child(crate::ui::toolbar::pointer(
@@ -349,7 +350,8 @@ impl Workspace {
                         .primary()
                         .label(format!("{} → {}", s::JOSH_WRITE_BACK, view.branch))
                         .disabled(!ready)
-                        .on_click(cx.listener(|this, _, w, cx| this.sync_view(true, w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.sync_view(true, w, cx)))
+                        .map(crate::ui::size::small),
                     !(!ready),
                 ))
                 .into_any_element(),
@@ -399,7 +401,8 @@ impl Workspace {
                     .small()
                     .primary()
                     .label(s::JOSH_INSTALL)
-                    .on_click(cx.listener(|this, _, w, cx| this.install_josh(w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.install_josh(w, cx)))
+                    .map(crate::ui::size::small),
                 true,
             ));
         }
@@ -410,7 +413,8 @@ impl Workspace {
                     .small()
                     .label(s::JOSH_COMBINED)
                     .disabled(!found || self.busy || in_view)
-                    .on_click(cx.listener(|this, _, w, cx| this.prompt_combined_view(w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.prompt_combined_view(w, cx)))
+                    .map(crate::ui::size::small),
                 !(!found || self.busy || in_view),
             ))
             .child(crate::ui::toolbar::pointer(
@@ -418,9 +422,8 @@ impl Workspace {
                     .small()
                     .label(s::JOSH_SPLIT_FOLDER)
                     .disabled(!found || self.busy || in_view)
-                    .on_click(
-                        cx.listener(|this, _, w, cx| this.prompt_split(String::new(), w, cx)),
-                    ),
+                    .on_click(cx.listener(|this, _, w, cx| this.prompt_split(String::new(), w, cx)))
+                    .map(crate::ui::size::small),
                 !(!found || self.busy || in_view),
             ))
             .child(crate::ui::toolbar::pointer(
@@ -429,7 +432,8 @@ impl Workspace {
                     .danger()
                     .label(s::JOSH_CLEAR)
                     .disabled(self.busy || in_view)
-                    .on_click(cx.listener(|this, _, w, cx| this.confirm_clear_josh(w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.confirm_clear_josh(w, cx)))
+                    .map(crate::ui::size::small),
                 !(self.busy || in_view),
             ));
         col = col.child(buttons);
@@ -460,7 +464,8 @@ impl Workspace {
                             .label(s::JOSH_OPEN)
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.open_repo_in(work.clone(), Target::NewTab, w, cx)
-                            })),
+                            }))
+                            .map(crate::ui::size::small),
                         true,
                     )),
             );

@@ -891,7 +891,8 @@ impl Workspace {
                         if let Ok(p) = this.selection_patch(a) {
                             this.apply_patch(p, a, window, cx);
                         }
-                    })),
+                    }))
+                    .map(crate::ui::size::small),
                 !(!ok || self.busy),
             ));
         }
@@ -932,7 +933,8 @@ impl Workspace {
                             {
                                 this.apply_patch(p, a, window, cx);
                             }
-                        })),
+                        }))
+                        .map(crate::ui::size::small),
                     !(self.busy),
                 ));
             }
@@ -1035,7 +1037,10 @@ impl Workspace {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
+                    .gap_x_2()
+                    .gap_y_1()
                     .pt_2()
                     .child(heading(format!("{} ({nu})", s::UNSTAGED_FILES)))
                     .child(crate::ui::toolbar::pointer(
@@ -1043,7 +1048,8 @@ impl Workspace {
                             .label(s::STAGE_ALL)
                             .xsmall()
                             .disabled(nu + nc == 0 || self.busy)
-                            .on_click(cx.listener(|this, _, w, cx| this.stage_all(w, cx))),
+                            .on_click(cx.listener(|this, _, w, cx| this.stage_all(w, cx)))
+                            .map(crate::ui::size::small),
                         !(nu + nc == 0 || self.busy),
                     )),
             )
@@ -1051,7 +1057,10 @@ impl Workspace {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
+                    .gap_x_2()
+                    .gap_y_1()
                     .pt_3()
                     .child(heading(format!("{} ({ns})", s::STAGED_FILES)))
                     .child(crate::ui::toolbar::pointer(
@@ -1059,7 +1068,8 @@ impl Workspace {
                             .label(s::UNSTAGE_ALL)
                             .xsmall()
                             .disabled(ns == 0 || self.busy)
-                            .on_click(cx.listener(|this, _, w, cx| this.unstage_all(w, cx))),
+                            .on_click(cx.listener(|this, _, w, cx| this.unstage_all(w, cx)))
+                            .map(crate::ui::size::small),
                         !(ns == 0 || self.busy),
                     )),
             )
@@ -1103,7 +1113,8 @@ impl Workspace {
                             .disabled(self.busy)
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.reopen_conflict(p.clone(), w, cx)
-                            })),
+                            }))
+                            .map(crate::ui::size::small),
                         !(self.busy),
                     ))
                     .into_any_element()
@@ -1180,7 +1191,8 @@ impl Workspace {
                             s::COMMIT_BTN
                         })
                         .disabled(busy)
-                        .on_click(cx.listener(|this, _, w, cx| this.commit(false, false, w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.commit(false, false, w, cx)))
+                        .map(crate::ui::size::regular),
                     !busy,
                 )
                 .w_full(),
@@ -1191,7 +1203,7 @@ impl Workspace {
             .child(
                 div()
                     .flex()
-                    .gap_2()
+                    .map(crate::ui::size::gap)
                     .when(self.panels.detail < layout::BUTTON_ROW_MIN, |d| {
                         d.flex_col()
                     })
@@ -1207,7 +1219,8 @@ impl Workspace {
                                 .disabled(busy)
                                 .on_click(
                                     cx.listener(|this, _, w, cx| this.commit(true, false, w, cx)),
-                                ),
+                                )
+                                .map(crate::ui::size::small),
                             !busy,
                         )
                         .w_full(),
@@ -1224,7 +1237,8 @@ impl Workspace {
                                 .disabled(busy)
                                 .on_click(
                                     cx.listener(|this, _, w, cx| this.commit(false, true, w, cx)),
-                                ),
+                                )
+                                .map(crate::ui::size::small),
                             !busy,
                         )
                         .w_full(),

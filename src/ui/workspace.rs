@@ -1410,13 +1410,15 @@ impl Workspace {
                 Button::new("welcome-open")
                     .primary()
                     .label(s::OPEN_REPO)
-                    .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx)))
+                    .map(crate::ui::size::regular),
                 true,
             ))
             .child(crate::ui::toolbar::pointer(
                 Button::new("welcome-settings")
                     .label(s::CMD_SETTINGS)
-                    .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx)))
+                    .map(crate::ui::size::regular),
                 true,
             ))
             .when(!pinned.is_empty(), |d| {
@@ -1469,7 +1471,8 @@ impl Workspace {
                             .on_click(move |_, _, cx| {
                                 let p = p2.clone();
                                 app_state::update_settings(cx, |s| s.toggle_pin(&p));
-                            }),
+                            })
+                            .map(crate::ui::size::regular),
                         true,
                     ))
                     .on_click(cx.listener(move |this, _, w, cx| {
@@ -1887,7 +1890,7 @@ impl Workspace {
                                     COMMIT_GRAPH_CMD.to_string(),
                                 ))
                             },
-                        ), true)),
+                        ).map(crate::ui::size::regular), true)),
                 )
             })
             // The header and rows scroll sideways together when the columns need more room than
@@ -2341,14 +2344,16 @@ impl Workspace {
                         Button::new("diff-find")
                             .label(s::FIND)
                             .tooltip(s::CMD_FIND_IN_DIFF)
-                            .on_click(cx.listener(|this, _, w, cx| this.open_diff_find(w, cx))),
+                            .on_click(cx.listener(|this, _, w, cx| this.open_diff_find(w, cx)))
+                            .map(crate::ui::size::regular),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
                         Button::new("diff-words")
                             .label(words)
                             .tooltip(s::CMD_WORD_HIGHLIGHT)
-                            .on_click(cx.listener(|this, _, _, cx| this.cycle_word_highlight(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.cycle_word_highlight(cx)))
+                            .map(crate::ui::size::regular),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
@@ -2359,7 +2364,8 @@ impl Workspace {
                                 s::DIFF_WHOLE_FILE
                             })
                             .when(whole, |b| b.primary())
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_whole_file(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_whole_file(cx)))
+                            .map(crate::ui::size::regular),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
@@ -2369,7 +2375,8 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.diff
                                     .update(cx, |d, cx| d.set_mode(DiffMode::Unified, cx))
-                            })),
+                            }))
+                            .map(crate::ui::size::regular),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
@@ -2379,13 +2386,15 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.diff
                                     .update(cx, |d, cx| d.set_mode(DiffMode::Split, cx))
-                            })),
+                            }))
+                            .map(crate::ui::size::regular),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
                         Button::new("diff-close")
                             .label(s::CLOSE)
-                            .on_click(cx.listener(|this, _, _, cx| this.close_diff(cx))),
+                            .on_click(cx.listener(|this, _, _, cx| this.close_diff(cx)))
+                            .map(crate::ui::size::regular),
                         true,
                     )),
             )
@@ -2572,7 +2581,8 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.tree_view = false;
                         cx.notify();
-                    })),
+                    }))
+                    .map(crate::ui::size::regular),
                 true,
             ))
             .child(crate::ui::toolbar::pointer(
@@ -2582,7 +2592,8 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.tree_view = true;
                         cx.notify();
-                    })),
+                    }))
+                    .map(crate::ui::size::regular),
                 true,
             ))
     }
@@ -2774,7 +2785,8 @@ impl Workspace {
                         .label(s::COPY_SHA)
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
-                        }),
+                        })
+                        .map(crate::ui::size::regular),
                     true,
                 ))
                 .child(
@@ -2806,7 +2818,8 @@ impl Workspace {
                                     .when(!all, |b| b.primary())
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.set_all_files(false, cx)),
-                                    ),
+                                    )
+                                    .map(crate::ui::size::small),
                                 true,
                             ))
                             .child(crate::ui::toolbar::pointer(
@@ -2817,7 +2830,8 @@ impl Workspace {
                                     .when(all, |b| b.primary())
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.set_all_files(true, cx)),
-                                    ),
+                                    )
+                                    .map(crate::ui::size::small),
                                 true,
                             )),
                     )
@@ -2834,7 +2848,8 @@ impl Workspace {
                                     st.compare = None;
                                 }
                                 this.close_diff(cx);
-                            })),
+                            }))
+                            .map(crate::ui::size::regular),
                         true,
                     ))
                     .when(count == 0, |p| {

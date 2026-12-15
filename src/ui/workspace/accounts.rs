@@ -368,7 +368,8 @@ impl Workspace {
                         .small()
                         .label(s::ACCT_DEFAULT)
                         .when(chosen.is_none(), |b| b.primary())
-                        .on_click(cx.listener(|this, _, w, cx| this.choose_account(None, w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.choose_account(None, w, cx)))
+                        .map(crate::ui::size::small),
                     true,
                 ));
             for (i, a) in list.iter().enumerate() {
@@ -388,7 +389,8 @@ impl Workspace {
                         .when(on, |b| b.primary())
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.choose_account(Some(pick.clone()), w, cx)
-                        })),
+                        }))
+                        .map(crate::ui::size::small),
                     true,
                 ));
             }
@@ -426,7 +428,8 @@ impl Workspace {
                                     p.signin_open = true;
                                 }
                                 cx.notify();
-                            })),
+                            }))
+                            .map(crate::ui::size::small),
                         true,
                     )),
                 )
@@ -443,14 +446,16 @@ impl Workspace {
                     Button::new("acct-add")
                         .small()
                         .label(s::ACCT_ADD)
-                        .on_click(cx.listener(|this, _, w, cx| this.add_account(w, cx))),
+                        .on_click(cx.listener(|this, _, w, cx| this.add_account(w, cx)))
+                        .map(crate::ui::size::small),
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
                     Button::new("acct-recheck")
                         .small()
                         .label(s::ACCT_RECHECK)
-                        .on_click(cx.listener(|this, _, _, cx| this.read_accounts(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.read_accounts(cx)))
+                        .map(crate::ui::size::small),
                     true,
                 )),
         );
@@ -494,7 +499,8 @@ impl Workspace {
                                 .disabled(self.busy)
                                 .on_click(cx.listener(move |this, _, w, cx| {
                                     this.prompt_git_login(url.clone(), w, cx)
-                                })),
+                                }))
+                                .map(crate::ui::size::small),
                             !(self.busy),
                         )),
                     );
@@ -528,7 +534,8 @@ impl Workspace {
                             .small()
                             .label(s::ACCT_IDENTITY_SET)
                             .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, w, cx| this.prompt_identity(w, cx))),
+                            .on_click(cx.listener(|this, _, w, cx| this.prompt_identity(w, cx)))
+                            .map(crate::ui::size::small),
                         !(self.busy),
                     ))
                     .when(customised, |d| {
@@ -538,7 +545,8 @@ impl Workspace {
                                 .danger()
                                 .label(s::ACCT_CLEAR)
                                 .disabled(self.busy)
-                                .on_click(cx.listener(|this, _, w, cx| this.clear_signin(w, cx))),
+                                .on_click(cx.listener(|this, _, w, cx| this.clear_signin(w, cx)))
+                                .map(crate::ui::size::small),
                             !(self.busy),
                         ))
                     }),

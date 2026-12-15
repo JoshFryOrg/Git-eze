@@ -803,7 +803,8 @@ impl Workspace {
                             Button::new("cancel-op")
                                 .small()
                                 .label(s::CANCEL)
-                                .on_click(move |_, _, _| p.cancel()),
+                                .on_click(move |_, _, _| p.cancel())
+                                .map(crate::ui::size::small),
                             true,
                         )),
                 )
@@ -833,7 +834,8 @@ impl Workspace {
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.op_error = None;
                                     cx.notify();
-                                })),
+                                }))
+                                .map(crate::ui::size::small),
                             true,
                         )),
                 )

@@ -322,7 +322,8 @@ impl Shell {
                             .xsmall()
                             .label("×")
                             .tooltip(s::CMD_CLOSE_TAB)
-                            .on_click(cx.listener(move |this, _, w, cx| this.close(ix, w, cx))),
+                            .on_click(cx.listener(move |this, _, w, cx| this.close(ix, w, cx)))
+                            .map(crate::ui::size::small),
                         true,
                     ))
                     .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, w, cx)))
@@ -377,7 +378,8 @@ impl Shell {
                     .xsmall()
                     .label("+")
                     .tooltip(s::CMD_NEW_TAB)
-                    .on_click(cx.listener(|this, _, w, cx| this.add_tab(None, w, cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.add_tab(None, w, cx)))
+                    .map(crate::ui::size::small),
                 true,
             ))
     }

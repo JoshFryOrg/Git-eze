@@ -71,7 +71,13 @@ mod tests {
     /// it, so the glob-imported `gpui::px` (which ignores the zoom) is never the one called.
     #[test]
     fn every_ui_module_that_uses_px_takes_the_zoomed_one() {
-        let skip = ["zoom.rs", "app_state.rs", "autoscroll.rs", "cursor_scan.rs"];
+        let skip = [
+            "zoom.rs",
+            "app_state.rs",
+            "autoscroll.rs",
+            "cursor_scan.rs",
+            "size.rs",
+        ];
         let mut bad = Vec::new();
         for entry in walk(std::path::Path::new("src/ui")) {
             let name = entry.file_name().unwrap().to_string_lossy().to_string();

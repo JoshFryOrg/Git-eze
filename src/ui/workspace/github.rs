@@ -1049,9 +1049,12 @@ impl Workspace {
                                         Button::new("gh-recheck")
                                             .xsmall()
                                             .label(s::GH_CHECK_AGAIN)
-                                            .on_click(cx.listener(|this, _, _, cx| {
-                                                this.recheck_github(cx)
-                                            })),
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| {
+                                                    this.recheck_github(cx)
+                                                }),
+                                            )
+                                            .map(crate::ui::size::small),
                                         true,
                                     ))
                                 })
@@ -1062,7 +1065,8 @@ impl Workspace {
                                             .label(s::ACCTS_OPEN)
                                             .on_click(cx.listener(|this, _, w, cx| {
                                                 this.open_settings_page(w, cx)
-                                            })),
+                                            }))
+                                            .map(crate::ui::size::small),
                                         true,
                                     ))
                                 })
@@ -1075,7 +1079,8 @@ impl Workspace {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                                     s::GH_AUTH_CMD.into(),
                                                 ))
-                                            }),
+                                            })
+                                            .map(crate::ui::size::small),
                                         true,
                                     ))
                                 }),
@@ -1439,7 +1444,8 @@ impl Workspace {
                     Button::new("pr-browser")
                         .small()
                         .label(s::OPEN_IN_BROWSER)
-                        .on_click(move |_, _, cx| cx.open_url(&url)),
+                        .on_click(move |_, _, cx| cx.open_url(&url))
+                        .map(crate::ui::size::small),
                     true,
                 ))
                 .child(

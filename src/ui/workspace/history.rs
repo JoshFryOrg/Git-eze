@@ -989,7 +989,8 @@ impl Workspace {
                                 .primary()
                                 .label(s::CONTINUE)
                                 .disabled(busy || conflicts > 0)
-                                .on_click(cx.listener(move |t, _, w, cx| t.continue_op(op, w, cx))),
+                                .on_click(cx.listener(move |t, _, w, cx| t.continue_op(op, w, cx)))
+                                .map(crate::ui::size::small),
                             !(busy || conflicts > 0),
                         ))
                         .when(op != InProgress::Merge, |d| {
@@ -998,7 +999,8 @@ impl Workspace {
                                     .small()
                                     .label(s::SKIP)
                                     .disabled(busy)
-                                    .on_click(cx.listener(move |t, _, w, cx| t.skip_op(op, w, cx))),
+                                    .on_click(cx.listener(move |t, _, w, cx| t.skip_op(op, w, cx)))
+                                    .map(crate::ui::size::small),
                                 !(busy),
                             ))
                         })
@@ -1007,7 +1009,8 @@ impl Workspace {
                                 .small()
                                 .label(s::ABORT)
                                 .disabled(busy)
-                                .on_click(cx.listener(move |t, _, w, cx| t.abort_op(op, w, cx))),
+                                .on_click(cx.listener(move |t, _, w, cx| t.abort_op(op, w, cx)))
+                                .map(crate::ui::size::small),
                             !(busy),
                         )),
                 )
@@ -1048,7 +1051,8 @@ impl Workspace {
                                 .small()
                                 .label(s::RETRY)
                                 .disabled(busy)
-                                .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(false, w, cx))),
+                                .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(false, w, cx)))
+                                .map(crate::ui::size::small),
                             !(busy),
                         ))
                         .child(crate::ui::toolbar::pointer(
@@ -1056,7 +1060,8 @@ impl Workspace {
                                 .small()
                                 .label(s::SKIP_HOOKS_RETRY)
                                 .disabled(busy)
-                                .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(true, w, cx))),
+                                .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(true, w, cx)))
+                                .map(crate::ui::size::small),
                             !(busy),
                         ))
                         .child(crate::ui::toolbar::pointer(
@@ -1066,7 +1071,8 @@ impl Workspace {
                                 .on_click(cx.listener(|t, _, _, cx| {
                                     t.hook_failure = None;
                                     cx.notify();
-                                })),
+                                }))
+                                .map(crate::ui::size::small),
                             true,
                         )),
                 )
@@ -1088,7 +1094,8 @@ impl Workspace {
                                 .on_click(cx.listener(|t, _, _, cx| {
                                     t.op_notice = None;
                                     cx.notify();
-                                })),
+                                }))
+                                .map(crate::ui::size::small),
                             true,
                         )),
                 )

@@ -219,7 +219,8 @@ impl Workspace {
                             .label(s::ACCTS_SIGN_OUT)
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.sign_out_github(acct.clone(), w, cx)
-                            })),
+                            }))
+                            .map(crate::ui::size::small),
                         true,
                     )),
             );
@@ -235,7 +236,8 @@ impl Workspace {
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.accounts_info.diy = (!out_open).then_some(Action::SignOut);
                         cx.notify();
-                    })),
+                    }))
+                    .map(crate::ui::size::small),
                 true,
             )),
         );
@@ -286,7 +288,8 @@ impl Workspace {
                             Action::GitUsesGh => this.use_gh_for_git(w, cx),
                             Action::OtherHost => this.sign_in_other_host(w, cx),
                             Action::SignOut => {}
-                        })),
+                        }))
+                        .map(crate::ui::size::small),
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
@@ -298,7 +301,8 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.accounts_info.diy = if open { None } else { Some(act) };
                             cx.notify();
-                        })),
+                        }))
+                        .map(crate::ui::size::small),
                     true,
                 ))
         };
@@ -380,7 +384,8 @@ impl Workspace {
                                 .label(s::COPY_COMMAND)
                                 .on_click(move |_, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(all.clone()))
-                                }),
+                                })
+                                .map(crate::ui::size::small),
                             true,
                         )),
                     ),

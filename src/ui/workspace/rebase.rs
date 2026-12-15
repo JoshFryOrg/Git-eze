@@ -680,7 +680,8 @@ impl Workspace {
                         Button::new("rebase-cancel")
                             .small()
                             .label(s::CANCEL)
-                            .on_click(cx.listener(|t, _, w, cx| t.close_rebase(w, cx))),
+                            .on_click(cx.listener(|t, _, w, cx| t.close_rebase(w, cx)))
+                            .map(crate::ui::size::small),
                         true,
                     ))
                     .child(crate::ui::toolbar::pointer(
@@ -689,7 +690,8 @@ impl Workspace {
                             .primary()
                             .label(s::REBASE_START)
                             .disabled(busy)
-                            .on_click(cx.listener(|t, _, w, cx| t.start_rebase(w, cx))),
+                            .on_click(cx.listener(|t, _, w, cx| t.start_rebase(w, cx)))
+                            .map(crate::ui::size::small),
                         !(busy),
                     )),
             )
@@ -885,7 +887,8 @@ impl Workspace {
                     .label("↑")
                     .tooltip(s::REBASE_MOVE_UP)
                     .disabled(ix + 1 >= ed.items.len())
-                    .on_click(cx.listener(move |t, _, w, cx| t.move_row(ix, ix + 1, w, cx))),
+                    .on_click(cx.listener(move |t, _, w, cx| t.move_row(ix, ix + 1, w, cx)))
+                    .map(crate::ui::size::small),
                 !(ix + 1 >= ed.items.len()),
             ))
             .child(crate::ui::toolbar::pointer(
@@ -899,7 +902,8 @@ impl Workspace {
                         if ix > 0 {
                             t.move_row(ix, ix - 1, w, cx)
                         }
-                    })),
+                    }))
+                    .map(crate::ui::size::small),
                 !(ix == 0),
             ))
             .into_any_element()

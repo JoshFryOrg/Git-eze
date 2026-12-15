@@ -729,7 +729,8 @@ impl Workspace {
                                     |r| r.lfs_install().map_err(|e| error_text(&e)),
                                     |_, _, _| {},
                                 );
-                            })),
+                            }))
+                            .map(crate::ui::size::small),
                         !(self.busy),
                     ))
                 })
@@ -1326,7 +1327,8 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.repo_page = None;
                                 cx.notify();
-                            })),
+                            }))
+                            .map(crate::ui::size::regular),
                         true,
                     )),
             )
@@ -1366,7 +1368,8 @@ impl Workspace {
                                 .disabled(self.busy || l.version.is_none() || state.repo.bare)
                                 .on_click(cx.listener(|this, _, w, cx| {
                                     this.run_long(s::LFS_DOWNLOADING, w, cx, |r, p| r.lfs_pull(p))
-                                })),
+                                }))
+                                .map(crate::ui::size::small),
                             !(self.busy || l.version.is_none() || state.repo.bare),
                         ))
                         .child(crate::ui::toolbar::pointer(
@@ -1391,7 +1394,8 @@ impl Workspace {
                                             )
                                         },
                                     )
-                                })),
+                                }))
+                                .map(crate::ui::size::small),
                             !(self.busy || l.version.is_none()),
                         )),
                 )
@@ -1400,7 +1404,8 @@ impl Workspace {
                     Button::new("rs-locks")
                         .small()
                         .label(s::RS_LOCKS_LOAD)
-                        .on_click(cx.listener(|this, _, _, cx| this.read_lfs_locks(cx))),
+                        .on_click(cx.listener(|this, _, _, cx| this.read_lfs_locks(cx)))
+                        .map(crate::ui::size::small),
                     true,
                 ));
             match &l.locks {
