@@ -1036,3 +1036,40 @@ pub const TOK_REFUSED_ISSUE: &str = "Changing issues";
 pub const TOK_REFUSED_OTHER: &str = "GitHub refused this change for want of a token permission.";
 pub const TOK_REFUSED_FIX: &str =
     "Sign in again with a token that has that permission (Sign in to GitHub, Change…), made here:";
+
+// Plain sentences for git failures the app recognises (`git::problem`, S4b). git's own text stays
+// in the command log.
+pub const ERR_NO_REMOTE: &str =
+    "This repository isn't connected to a server yet. Publish it first.";
+pub const ERR_BEHIND: &str =
+    "The branch on the server has changes you don't have yet. Pull first, then push again.";
+pub const ERR_STALE_LEASE: &str = "The branch on the server changed since you last fetched. Fetch, check what changed, then try again.";
+pub const ERR_SIGN_IN: &str = "The server didn't accept your sign-in. Sign in again, then retry.";
+pub const ERR_SSH_KEY: &str =
+    "The server didn't accept your SSH key. Check that the key is added to your account.";
+pub const ERR_NOT_FOUND: &str =
+    "The repository wasn't found on the server. Check its address and that you can see it.";
+pub const ERR_OFFLINE: &str = "Couldn't reach the server. Check your internet connection.";
+pub const ERR_REMOTE_EXISTS: &str = "This repository already has a remote with that name.";
+pub const ERR_NO_COMMITS: &str = "There's nothing to push yet. Make a commit first.";
+pub const ERR_LOCAL_CHANGES: &str =
+    "Your uncommitted changes would be overwritten. Commit or stash them first.";
+pub const ERR_LOCKED: &str =
+    "Another git program is working in this repository. Wait for it to finish, then try again.";
+
+// Publish this repository (push with no remote, S4b).
+pub const PUB_TITLE: &str = "Publish this repository";
+pub const PUB_LINE: &str = "Put this repository on a server so you can push to it.";
+pub const PUB_WAY_GITHUB: &str = "Create it on GitHub";
+pub const PUB_WAY_URL: &str = "Use an existing remote address";
+pub const PUB_NAME: &str = "Name";
+pub const PUB_PRIVATE: &str = "Private (only you and people you invite can see it)";
+pub const PUB_URL: &str = "Remote address";
+pub const PUB_URL_HINT: &str = "https://github.com/you/project.git";
+pub const PUB_PUBLISH: &str = "Publish";
+pub const PUB_WORKING: &str = "Publishing…";
+pub const PUB_NEED_NAME: &str = "Type a name using letters, digits, dashes or dots.";
+pub const PUB_NEED_URL: &str = "Type the remote's address.";
+pub const PUB_NAME_TAKEN: &str =
+    "You already have a repository with that name on GitHub. Pick another name.";
+pub const PUB_DONE: &str = "Published. Pushes from this branch now go to";

@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod args;
 pub mod model;
 pub mod permissions;
+pub mod publish;
 pub mod signin;
 pub mod signin_flow;
 pub mod text;

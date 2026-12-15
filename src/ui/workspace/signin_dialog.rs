@@ -37,6 +37,8 @@ pub(super) enum After {
     },
     /// Read GitHub again (the GitHub sections in the sidebar).
     GitHub,
+    /// Back to "Publish this repository", on its name screen.
+    Publish,
 }
 
 /// The dialog's state, on the workspace while it is open.
@@ -497,6 +499,11 @@ impl Workspace {
                 After::Push { force } => self.push(force, w, cx),
                 After::PullRequest { branch } => self.start_pull_request(branch, w, cx),
                 After::GitHub => {}
+                After::Publish => {
+                    w.close_dialog(cx);
+                    self.signin_flow = None;
+                    self.open_publish(true, w, cx);
+                }
             }
         }
     }

@@ -20,6 +20,7 @@ mod explore;
 mod folders;
 mod github;
 mod history;
+mod publish;
 mod signin;
 mod signin_dialog;
 mod staging;
@@ -206,6 +207,7 @@ pub struct Workspace {
     accounts_info: signin::AccountsInfo,
     /// The "Sign in to GitHub" dialog's state while it is open.
     signin_flow: Option<signin_dialog::SignInFlow>,
+    publish_flow: Option<publish::PublishFlow>,
     /// The Updates page, shown in place of the graph.
     updates_page: Option<updates::UpdatesPage>,
     /// The first-launch welcome, drawn over the tab while open (phase 18c).
@@ -302,6 +304,7 @@ impl Workspace {
             settings_page: None,
             accounts_info: Default::default(),
             signin_flow: None,
+            publish_flow: None,
             updates_page: None,
             welcome: None,
             graph_focus: cx.focus_handle(),

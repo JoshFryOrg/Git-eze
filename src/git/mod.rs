@@ -13,6 +13,7 @@ pub mod lfs;
 pub mod log;
 pub mod ops;
 pub mod patch;
+pub mod problem;
 pub mod pulls;
 pub mod rebase;
 pub mod reflog;

@@ -19,11 +19,33 @@ use crate::ui::zoom::px;
 pub(super) fn error_text(e: &GitError) -> String {
     match e {
         GitError::Failed { stderr, .. } if !stderr.is_empty() => {
-            super::signin_dialog::refusal_text(stderr).unwrap_or_else(|| stderr.clone())
+            super::signin_dialog::refusal_text(stderr)
+                .or_else(|| plain_error(stderr).map(str::to_string))
+                .unwrap_or_else(|| stderr.clone())
         }
         GitError::Cancelled => s::CANCELLED.to_string(),
+        GitError::Other(m) => plain_error(m).map_or_else(|| m.clone(), str::to_string),
         other => other.to_string(),
     }
+}
+
+/// git's failure in one plain sentence, when [`problem::classify`] recognises it; git's own text
+/// stays in the command log.
+pub(super) fn plain_error(stderr: &str) -> Option<&'static str> {
+    use crate::git::problem::{self, Problem};
+    Some(match problem::classify(stderr)? {
+        Problem::NoRemote => s::ERR_NO_REMOTE,
+        Problem::Behind => s::ERR_BEHIND,
+        Problem::StaleLease => s::ERR_STALE_LEASE,
+        Problem::SignIn => s::ERR_SIGN_IN,
+        Problem::SshKey => s::ERR_SSH_KEY,
+        Problem::NotFound => s::ERR_NOT_FOUND,
+        Problem::Offline => s::ERR_OFFLINE,
+        Problem::RemoteExists => s::ERR_REMOTE_EXISTS,
+        Problem::NoCommits => s::ERR_NO_COMMITS,
+        Problem::LocalChanges => s::ERR_LOCAL_CHANGES,
+        Problem::Locked => s::ERR_LOCKED,
+    })
 }
 
 type Menu = PopupMenu;
@@ -525,6 +547,11 @@ impl Workspace {
     /// first and the push carries on once signed in (the simplicity plan's "ask at the moment of
     /// need").
     pub(super) fn push(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // No remote yet: publish it (create on GitHub or add an address), then push.
+        if self.repo.as_ref().is_some_and(|s| s.remotes.is_empty()) {
+            self.open_publish(false, window, cx);
+            return;
+        }
         if !self.needs_sign_in(cx) {
             self.push_with(force, false, window, cx);
             return;
@@ -1474,5 +1501,34 @@ pub(super) fn ref_menu(
                 .item(copy(s::COPY_STASH_NAME, n)),
         };
         super::explore::ref_explore_items(built, &weak, &r, soloing)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GitError, error_text, plain_error, s};
+
+    #[test]
+    fn git_failures_read_as_plain_sentences() {
+        let failed = |stderr: &str| GitError::Failed {
+            command: "git push".into(),
+            code: Some(1),
+            stderr: stderr.into(),
+        };
+        assert_eq!(
+            error_text(&failed(" ! [rejected]        main -> main (fetch first)")),
+            s::ERR_BEHIND
+        );
+        assert_eq!(
+            error_text(&GitError::Other("this repository has no remote".into())),
+            s::ERR_NO_REMOTE
+        );
+        assert_eq!(error_text(&failed("hook said no")), "hook said no");
+        assert_eq!(error_text(&GitError::Cancelled), s::CANCELLED);
+        assert_eq!(
+            plain_error("fatal: Could not resolve host: x"),
+            Some(s::ERR_OFFLINE)
+        );
+        assert_eq!(plain_error("something else"), None);
     }
 }

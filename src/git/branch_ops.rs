@@ -175,6 +175,18 @@ impl Repo {
             .map(|_| ())
     }
 
+    /// Adds a remote `name` at `url` (`git remote add -- <name> <url>`), the user's git writing
+    /// the config.
+    pub fn add_remote(&self, name: &str, url: &str) -> Result<(), GitError> {
+        self.user(vec![
+            "remote".into(),
+            "add".into(),
+            "--".into(),
+            name.into(),
+            url.into(),
+        ])
+    }
+
     /// Sets `branch` to track `upstream` (`origin/main`).
     pub fn set_upstream(&self, branch: &str, upstream: &str) -> Result<(), GitError> {
         self.user(vec![
@@ -381,6 +393,43 @@ mod tests {
         repo.push_branch(false, false, &Progress::default())
             .unwrap();
         (dir, remote, repo)
+    }
+
+    /// Publish with an address: a repo with no remote gets `origin`, and the first push sets
+    /// the upstream by itself.
+    #[test]
+    fn add_remote_then_push_sets_the_upstream() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("work");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        git(
+            tmp.path(),
+            &["init", "-q", "--bare", "-b", "main", "remote.git"],
+        );
+        commit(&dir, "f", "one");
+        let repo = user_repo(&dir);
+        let err = repo
+            .push_branch(false, false, &Progress::default())
+            .unwrap_err();
+        assert_eq!(
+            crate::git::problem::classify(&err.to_string()),
+            Some(crate::git::problem::Problem::NoRemote)
+        );
+        let url = tmp.path().join("remote.git");
+        repo.add_remote("origin", url.to_str().unwrap()).unwrap();
+        assert_eq!(repo.remotes().unwrap(), vec!["origin".to_string()]);
+        repo.push_branch(false, false, &Progress::default())
+            .unwrap();
+        let up = git(&dir, &["rev-parse", "--abbrev-ref", "main@{upstream}"]);
+        assert_eq!(up.trim(), "origin/main");
+        let again = repo
+            .add_remote("origin", url.to_str().unwrap())
+            .unwrap_err();
+        assert_eq!(
+            crate::git::problem::classify(&again.to_string()),
+            Some(crate::git::problem::Problem::RemoteExists)
+        );
     }
 
     #[test]
