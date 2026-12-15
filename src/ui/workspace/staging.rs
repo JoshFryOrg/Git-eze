@@ -901,6 +901,10 @@ impl Workspace {
                 !(!ok || self.busy),
             ));
         }
+        // With nothing selected the line buttons are not drawn, only the hint.
+        if !any_ok {
+            sel_row = div().flex().items_center();
+        }
         let reason = match self.selection_patch(actions[0]) {
             Err(PatchError::NothingSelected) | Ok(_) if !any_ok => {
                 Some(s::SELECT_LINES_HINT.to_string())
@@ -918,13 +922,9 @@ impl Workspace {
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .font_family(theme.mono_font_family.clone())
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(format!(
-                        "@@ -{},{} +{},{} @@{}",
-                        h.old_start, h.old_count, h.new_start, h.new_count, h.section
-                    )),
+                    .child(hunk_label(h.new_start, h.new_count, &h.section)),
             );
             for &a in actions {
                 row = row.child(crate::ui::toolbar::pointer(
@@ -1326,6 +1326,20 @@ impl Workspace {
     }
 }
 
+/// A hunk's header row in plain words: "Lines 10–24", "Line 3", or "Lines removed near line 7",
+/// then the function or section git names, if any. The raw `@@` numbers stay in the diff.
+pub(super) fn hunk_label(new_start: usize, new_count: usize, section: &str) -> String {
+    let lines = match new_count {
+        0 => format!("{} {new_start}", s::HUNK_REMOVED),
+        1 => format!("{} {new_start}", s::HUNK_LINE),
+        n => format!("{} {new_start}\u{2013}{}", s::HUNK_LINES, new_start + n - 1),
+    };
+    match section.trim() {
+        "" => lines,
+        sec => format!("{lines} \u{b7} {sec}"),
+    }
+}
+
 /// Splits a commit message into its summary line and the body after the blank line.
 pub(super) fn split_message(m: &str) -> (String, String) {
     match m.split_once('\n') {
@@ -1341,7 +1355,14 @@ pub(super) fn parse_patch(text: &str) -> Option<FilePatch> {
 
 #[cfg(test)]
 mod tests {
-    use super::split_message;
+    use super::{hunk_label, split_message};
+
+    #[test]
+    fn hunk_rows_say_which_lines() {
+        assert_eq!(hunk_label(10, 15, ""), "Lines 10\u{2013}24");
+        assert_eq!(hunk_label(3, 1, " fn main()"), "Line 3 \u{b7} fn main()");
+        assert_eq!(hunk_label(7, 0, ""), "Lines removed near line 7");
+    }
 
     #[test]
     fn splits_summary_and_body() {
