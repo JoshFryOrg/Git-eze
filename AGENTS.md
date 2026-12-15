@@ -51,9 +51,10 @@ that makes one wrong updates it in the same commit.
 | `src/git/` | `runner.rs` (spawning, `Mode`, `CommandLog`), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`, `patch.rs`), `repo.rs` (typed reads, `testutil`), `ops.rs` and `branch_ops.rs` (typed writes), `history.rs` (reset, revert, cherry-pick, drop, patches, in-progress operations), `reflog.rs` (undo/redo), `stash.rs`, `hooks.rs`, `rebase.rs` (interactive rebase; the binary is its own sequence editor, `--sequence-editor`), `conflict.rs` (unmerged stages, conflict markers as bytes, resolutions), `search.rs` (commit search), `blame.rs`, `file_history.rs`, `compare.rs` (two revisions, checkout a file from one), `worktree.rs`, `submodule.rs`, `lfs.rs` (Git LFS through `git lfs`). |
 | `src/graph/` | Pure lane layout, paged. |
 | `src/github/` | GitHub through the user's `gh`: `args.rs` (argv), `model.rs` (`--json` parsers, fixtures in `fixtures/`), `text.rs`, `Gh` and `availability`. |
+| `src/josh/` | Folder views through the `josh` program: `locate` (app tools folder, then `PATH`), `args.rs` (argv, filter text), views in an app folder (`staging.git` + josh's `work` clone), `open_view`, `update`, `write_back`, `split`, `clear`; `fake::FakeJosh`. UI in `ui/workspace/folders.rs`. |
 | `src/avatar/` | Author pictures: GitHub noreply, then `gh api` commit author, then Gravatar; disk cache. |
 | `src/app/` | Settings (TOML in the OS config dir), the session (`session.rs`), which tabs show which repo (`hub.rs`), per-repo state, file tree layout, time formatting, links in messages (`links.rs`), fuzzy ranking (`palette.rs`), back / forward (`nav.rs`), text finding (`find.rs`). |
-| `src/ui/` | `app_state.rs` (what every window shares: settings, repo watchers, windows, session), `shell.rs` (a window: its tabs), `keymap.rs` (every command and its keys: one table for bindings, palette and shortcut sheet). Views (`workspace.rs`, `workspace/{staging,branches,history,rebase,conflicts,github,explore,worktrees,tools}.rs`, `graph_view.rs`, `autoscroll.rs`). All user-visible words in `ui/strings.rs`. |
+| `src/ui/` | `app_state.rs` (what every window shares: settings, repo watchers, windows, session), `shell.rs` (a window: its tabs), `keymap.rs` (every command and its keys: one table for bindings, palette and shortcut sheet). Views (`workspace.rs`, `workspace/{staging,branches,history,rebase,conflicts,github,explore,worktrees,folders,tools}.rs`, `graph_view.rs`, `autoscroll.rs`). All user-visible words in `ui/strings.rs`. |
 
 ## Non-negotiables
 
@@ -96,7 +97,7 @@ lines.
 **Running and checking** (full text in `rulebook/project-and-stack.md`)
 - **The gates**: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. CI runs them on
   Linux on the org's runner (`ci/Dockerfile`); Windows is checked locally.
-- **App runs use throwaway data**: set `RUSTYGIT_CONFIG_DIR` and `RUSTYGIT_CACHE_DIR` under the scratchpad; a
+- **App runs use throwaway data**: set `RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` under the scratchpad; a
   leak into the real data is removed at once and the maintainer told (`rulebook/project-and-stack.md`).
 - **Verified means** the gates are green AND a UI change has been run and looked at. Say what was run and what was
   not. A run over 30 minutes is asked for first.

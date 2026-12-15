@@ -51,6 +51,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Submodules | `git::submodule` (`parse_status`, `subproject_change`, `parse_summary`, `Repo::{submodules, update_submodules, submodule_summary}`); dirt from `status::Status::dirty_submodules` |
 | Git LFS | `git::lfs` (attributes, pointers, `pointer_change`, JSON parsers, `Repo::lfs_*`), all through `Runner` |
 | Bare repositories | `Repo::bare` (from `rev-parse --is-bare-repository`), empty `status` |
+| Folder views (josh) | `josh::Josh::{open_view, update, write_back, split}`, `josh::clear`, `josh::args` (argv, `filter`), `josh::{locate, view_of, list_views, parse_meta, parse_refs, parse_counts}`; tests through `josh::fake::FakeJosh` and the real round trip with `RUSTYGIT_TEST_JOSH` |
 | Test repos | `git::repo::testutil::{init, user_repo, git}` |
 
 ## Traps
@@ -156,6 +157,14 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
   upload too).
 - **LFS tests** run `git lfs install --local` in the temp repo with global config fenced off, and print
   `SKIPPED` when git-lfs is missing. Locks use recorded JSON only: no LFS server.
+
+- **josh push uses the base it last fetched**: push without a `josh fetch` first is refused as non-fast-forward
+  once the repository moved on, even in another folder. `Josh::write_back` refreshes staging and runs `josh
+  fetch` first (measured with josh r26.12.04).
+- **josh refuses a quoted folder name inside `:[...]`** (r26.12.04): a single folder is quoted (`:/"my dir"`), a
+  combined view refuses names outside letters, digits, `.`, `_`, `-`, `/` (`FilterError::Unsupported`).
+- **josh runs git itself**: its runner copies the git runner's environment (test fences) and puts the configured
+  git's folder first on `PATH`.
 
 ## Adding a git operation (workflow)
 

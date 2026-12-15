@@ -32,6 +32,18 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   menu items are greyed out with "Install josh" beside them. Results reach the user's branches and remotes only
   through the user's `git`. Reason: `josh-core` could not be added (a dependency's every version was withdrawn,
   gitoxide issue #2939), while josh publishes release binaries.
+- **josh never runs inside the user's repository** (phase 12b, D13 in the plan): josh's CLI works on a clone
+  (`josh clone <url> <filter> <dir>`, its filter and refs kept in that clone's `.git/josh` and `refs/josh/`), and
+  `josh remote add` would write the user's config. So each view lives in an app folder
+  (`<data>/josh-views/<repo>/<view>/`): `staging.git`, made by the user's `git clone --bare --shared` (it borrows
+  the repository's objects) and refreshed by `git fetch` run inside it, and `work`, josh's filtered clone of it.
+  Write back is `josh push` into `staging.git`, then the user's `git fetch` of that branch as a fast-forward
+  (`merge --ff-only` when it is checked out); a folder that moved on is refused with "rebase the view first".
+  Every josh call has `--no-distributed-cache` (the cache reads and writes refs on the remote) and clones have
+  `--no-forge`. josh prints human text only, so its output is never parsed: results are read back with git's
+  machine formats (`rev-list --left-right --count`, `for-each-ref`). "Clear josh data" deletes `refs/josh/` in
+  the repository through `git update-ref --stdin` and removes its views, confirmed. Reason: keeps the user's refs,
+  index and config untouched by anything but their git, at the cost of josh's work clone copying the objects.
 - **Destructive actions confirm** (hard reset, naming the branch, the commit and how many file changes and commits
   are lost; discard; drop a commit; delete a stash; delete a branch, and a second confirm before `-D` on an
   unmerged one; delete a tag or remote branch; detached checkout; skip hooks and retry); force push is

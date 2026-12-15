@@ -35,7 +35,7 @@ cargo test
 ## What the gate cannot see
 
 - **How the UI looks or behaves.** A UI change is run (`cargo run --release -- <throwaway repo>`, with
-  `RUSTYGIT_CONFIG_DIR` and `RUSTYGIT_CACHE_DIR` set to folders under the scratchpad so the maintainer's real
+  `RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` set to folders under the scratchpad so the maintainer's real
   settings and recent list are never touched) and looked at by
   screenshot. Input is sent by posted window messages, never the user's real mouse; Ctrl chords cannot be posted,
   so a Ctrl shortcut is reported as not run by keyboard.

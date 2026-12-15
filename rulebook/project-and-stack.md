@@ -35,8 +35,9 @@ Written by agents and can be wrong: the maintainer is the authority.
   local run.
 - **An agent's app run never touches the user's real settings** (maintainer's request, 2026-12-14, after phase 6
   testing put scratch repos into the real recent list): every agent's app run sets `RUSTYGIT_CONFIG_DIR` and
-  `RUSTYGIT_CACHE_DIR` to a throwaway folder under the scratchpad, and never reads or writes the OS config dir's
-  `RustyGit` folder. Both are read once at start (`app::settings::{config_dir, cache_dir}`).
+  `RUSTYGIT_CACHE_DIR` (and `RUSTYGIT_DATA_DIR`, phase 12b: installed tools and folder views) to a throwaway folder
+  under the scratchpad, and never reads or writes the OS config dir's `RustyGit` folder. All are read once at start
+  (`app::settings::{config_dir, cache_dir, data_dir}`).
 - **If testing ever leaks into the maintainer's real RustyGit data** (settings, recent list, avatar cache), the
   leaked entries are removed straight away and the maintainer told; everything else in the file is left as it
   was. Standing answer: always remove (maintainer, 2026-12-14).

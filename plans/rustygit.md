@@ -2,7 +2,7 @@
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b parked (D10); phase 13 and 13b on `phase/13-polish`. Next: phase 14 (release), or 12b once D10 is answered. The phase list was widened on 2026-12-14 to cover the features of
+`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b on `phase/12b-josh`; phase 13 and 13b on `phase/13-polish`. Next: phase 13c (updates, which wires "Install josh"), then phase 14 (release); D13 waits on the maintainer. The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -182,6 +182,31 @@ status: answered
 **Answer:** Wait for the visual checks (maintainer, 2026-12-15): no pull request until phases 7 to 13 have been
 seen running and what is wrong is fixed.
 
+### D13. Folder views keep a separate copy of the repository's files; is that acceptable?
+
+status: open
+
+**Evidence:** josh r26.12.04's CLI only works on a clone it makes (`josh clone <url> <filter> <dir>`, `josh
+--help`); its filter and refs live in that clone, and `josh remote add` writes the repository's git config. Run in
+the user's repository it would edit their config and refs, which the rules forbid. Measured in a scratch repo
+(2026-12-15): a view needs josh's clone to hold the whole history's objects (the user's git's
+`clone --bare --shared` staging copy costs almost nothing, but josh's own clone copies the objects).
+
+- **A. A filtered clone in the app's data folder (recommended, built).** Example: right-click `frontend/`, "Open
+  folder as its own repo" opens a tab of `.../josh-views/<repo>/frontend-<key>/work` with only frontend's history;
+  "Write back" puts its commits on your branch through your git. Drawback: the first view of a large repository
+  copies its objects once (disk and time), and commits made in a view live there until written back.
+- **B. Run josh inside the user's repository.** Example: the same, with no copy. Drawback: josh writes the
+  repository's git config (a josh remote) and refs outside `refs/josh/`, which breaks "only the user's git edits
+  refs, index and config".
+- **C. Show folder history only, no commit or write back.** Example: "Folder history" lists the folder's commits
+  with `git log -- <folder>`, without josh. Drawback: no folder-as-repo, no split, no combined views.
+
+**Recommendation:** A, because it keeps every pointer, index and config of the user's repository changed only by
+their git, and the cost is disk, which "Clear josh data" gives back.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
@@ -198,7 +223,7 @@ seen running and what is wrong is fixed.
 | 10. GitHub via `gh` | built; running-app check owed (see "Owed visual checks") | branch `phase/10-github` |
 | 11. History power (search, filters, file history, blame, compare) | built; running-app check owed (see "Owed visual checks") | branch `phase/11-explore` |
 | 12. Worktrees, submodules, LFS, bare repositories | built; running-app check owed (see "Owed visual checks") | branch `phase/12-worktrees` |
-| 12b. Folder views with josh | parked (D10) | |
+| 12b. Folder views with josh | built (D13 open, recommended option built); running-app check owed (see "Owed visual checks") | branch `phase/12b-josh` |
 | 13. Workflow and polish, 13b. Multiple windows | built; running-app check owed (see "Owed visual checks") | branch `phase/13-polish` |
 | 10c. Pull request filter, 11c. Pin to left | built; running-app check owed (see "Owed visual checks") | branch `phase/10c-11c-filter-pin` |
 | 14 | not started | |
@@ -501,6 +526,36 @@ Phase 8, what landed and what diverged:
     requests: ..." commands); "Pin to left" / "Unpin" on a local and a remote branch's menu, the pinned line in
     the leftmost lane after scrolling past the first page, another tab of the same repository following, and
     the pin back after a restart.
+  - phase 12b (2026-12-15: screenshots black, not looked at; the debug build was started with scratch
+    `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR` / `RUSTYGIT_DATA_DIR` on a throwaway repo with josh in the
+    scratch tools folder and stayed up): the folder menu on a Tree-view folder row (three items; greyed out with
+    "Install josh" when josh is missing, and its notice); "Open folder as its own repo" opening a new tab with the
+    view banner (clipping on a narrow window), a commit there, then "Write back → branch" and the repository's
+    graph showing it; "Update from repo" after a commit in the repository; the FOLDER VIEWS section of the
+    repository settings page (program path and version, combined view prompt, split prompt, the views list and
+    Open, "Clear josh data" and its confirm) in both themes.
+
+Phase 12b, what landed and what diverged:
+- `src/josh/` runs the separate `josh` program through `Runner` (no crate added): `locate` (app tools folder
+  `<data>/tools`, then `PATH`), `args.rs` (every call `--no-distributed-cache`, clones `--no-forge`; the filter
+  text `:/dir`, `:/"my dir"`, `:[::a/,::b/]`), views under `<data>/josh-views/<repo key>/<view key>/` with
+  `staging.git` (the user's git `clone --bare --shared`), `work` (josh's filtered clone) and `view.txt`.
+  **Diverged** from "josh adds objects and refs/josh/ to the user's repo": josh never runs in it (D13, rule in
+  `rulebook/git-integration.md`). Folder history is the view's own graph (the same view as "Open folder as its own
+  repo", reached from its own menu item). "Clear josh data" still deletes `refs/josh/` in the repository (left by
+  josh run there by hand) through `git update-ref --stdin`, plus the app's views.
+- New setting folder `app::settings::data_dir` (`RUSTYGIT_DATA_DIR`): views can hold commits not yet written back,
+  so they are not in the cache.
+- "Install josh" is a placeholder (`josh::request_install`, a notice naming the tools folder): phase 13c replaces
+  it with `gh release download` into `josh::tools_dir()` after a confirm.
+- Tests: 202 (10 new): argv, filters, versions; view folders and `view.txt` round trip with a fixture;
+  `for-each-ref` and count parsers; `locate` order; a fake josh (`josh::fake::FakeJosh`) failing a clone, logged,
+  the repository unchanged; clear deleting only `refs/josh/` and this repository's views; the folder list prompt
+  parser; and the real round trip (`RUSTYGIT_TEST_JOSH`): open a view of `frontend/`, commit in it while the
+  repository commits in `backend/`, write back (fast-forward of the checked-out branch, no `refs/josh/` left in the
+  repository), update after a repository commit, a combined view, split into a new repository with no remote.
+  Run with josh r26.12.04 (Windows x64 release asset, SHA-256 checked): passed. Without the variable it prints
+  `SKIPPED: set RUSTYGIT_TEST_JOSH ...`; CI has no josh, so it is skipped there.
 
 Phase 10, what landed and what diverged:
 - `src/github/`: `args.rs` builds every `gh` argument vector (always `-R owner/repo`, so gh never asks which
