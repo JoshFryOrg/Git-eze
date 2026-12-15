@@ -292,13 +292,14 @@ impl Workspace {
         let mut b = self
             .tool(
                 Button::new("updates"),
-                gpui_kit::assets::IconName::CircleArrowDown,
+                gpui_kit::assets::IconName::Sparkles,
                 if waiting {
-                    format!("{} •", s::CMD_UPDATES)
+                    format!("{} •", s::TB_UPDATES)
                 } else {
-                    s::CMD_UPDATES.to_string()
+                    s::TB_UPDATES.to_string()
                 },
             )
+            .tooltip(s::CMD_UPDATES)
             .on_click(cx.listener(|this, _, _, cx| this.open_updates_page(cx)));
         if waiting {
             b = b.tooltip(s::UPD_BADGE_TIP);

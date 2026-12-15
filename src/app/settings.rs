@@ -99,11 +99,11 @@ impl Default for LayoutPrefs {
     fn default() -> Self {
         Self {
             sidebar_width: 240.,
-            detail_width: 360.,
+            detail_width: 320.,
             hidden_columns: Vec::new(),
-            refs_width: 190.,
-            author_width: 120.,
-            date_width: 110.,
+            refs_width: 170.,
+            author_width: 110.,
+            date_width: 100.,
             sidebar_folded: false,
         }
     }

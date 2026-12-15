@@ -910,3 +910,9 @@ pub const ACCTS_DIY: &str = "Do it yourself";
 pub const ACCTS_DIY_INTRO: &str = "Run these in a terminal:";
 pub const ACCTS_OPEN: &str = "Open Accounts";
 pub const ACCTS_SIGN_OUT_DIY: &str = "Do it yourself: sign out";
+// Toolbar: the short label under each icon (the tooltip carries the long name).
+pub const TB_CLONE: &str = "Clone";
+pub const TB_OPEN: &str = "Open";
+pub const TB_REPO: &str = "Repo";
+pub const TB_LOG: &str = "Log";
+pub const TB_UPDATES: &str = "Updates";

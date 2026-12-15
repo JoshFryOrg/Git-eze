@@ -11,8 +11,8 @@ use gpui_kit::*;
 use super::workspace::ROW_HEIGHT;
 use crate::graph::Row;
 
-const LANE: f32 = 16.;
-const PAD: f32 = 12.;
+const LANE: f32 = 20.;
+const PAD: f32 = 14.;
 /// A merge commit's plain dot.
 const DOT: f32 = 8.;
 /// The author's picture, inside a ring of the lane's colour.
@@ -77,15 +77,15 @@ pub fn cell_width(lanes: usize) -> f32 {
 }
 
 /// One row of the graph. `face` is the author's picture (drawn inside a ring of the lane's
-/// colour); a merge commit gets a small plain dot instead. `tip` draws a short line from the cell's
-/// left edge to the dot, joining the row's branch label to its commit.
+/// colour); a merge commit gets a small plain dot instead. A branch tip's
+/// link to its label is the row's lane tint, not a line: a line to the left edge would cross other
+/// lanes or stop short of the label.
 pub fn graph_cell(
     row: Row,
     palette: &[Hsla],
     theme: &Theme,
     face: AnyElement,
     merge: bool,
-    tip: bool,
 ) -> impl IntoElement {
     let width = cell_width(row.width);
     let commit_color = lane_color(palette, row.color);
@@ -140,13 +140,6 @@ pub fn graph_cell(
                     }
                     for &((a, b), color) in &bottom {
                         line(point(x(a), mid), point(x(b), bottom_y), color);
-                    }
-                    if tip {
-                        line(
-                            point(bounds.left(), mid),
-                            point(x(column), mid),
-                            commit_color,
-                        );
                     }
                     let (size_px, inset) = if merge {
                         (DOT, 0.)

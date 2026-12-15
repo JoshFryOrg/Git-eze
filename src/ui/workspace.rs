@@ -1210,7 +1210,7 @@ impl Workspace {
             .items_center()
             .gap_3()
             .px_3()
-            .h(px(40.))
+            .h(px(if self.narrow { 40. } else { 52. }))
             .border_b_1()
             .border_color(theme.border)
             .bg(theme.title_bar)
@@ -1244,11 +1244,13 @@ impl Workspace {
             .when(self.narrow, |d| d.child(self.render_more_menu(cx)))
             .when(!self.narrow, |d| {
                 d.child(
-                    self.tool(Button::new("clone"), IconName::FolderDown, s::CLONE_MENU)
+                    self.tool(Button::new("clone"), IconName::FolderDown, s::TB_CLONE)
+                        .tooltip(s::CLONE_MENU)
                         .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
                 )
                 .child(
-                    self.tool(Button::new("open"), IconName::FolderOpen, s::OPEN_REPO)
+                    self.tool(Button::new("open"), IconName::FolderOpen, s::TB_OPEN)
+                        .tooltip(s::OPEN_REPO)
                         .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
                 )
             })
@@ -1257,8 +1259,9 @@ impl Workspace {
                     self.tool(
                         Button::new("repo-settings"),
                         IconName::FolderCog,
-                        s::REPO_SETTINGS,
+                        s::TB_REPO,
                     )
+                    .tooltip(s::REPO_SETTINGS)
                     .on_click(cx.listener(|this, _, _, cx| this.open_repo_page(cx))),
                 )
                 .child(
@@ -1279,17 +1282,16 @@ impl Workspace {
             )
             .when(!self.narrow, |d| {
                 d.child(
-                    self.tool(
-                        Button::new("log"),
-                        IconName::SquareTerminal,
-                        if self.show_log {
+                    self.tool(Button::new("log"), IconName::SquareTerminal, s::TB_LOG)
+                        .tooltip(if self.show_log {
                             s::HIDE_LOG
                         } else {
                             s::SHOW_LOG
-                        },
-                    )
-                    .when(self.show_log, |b| b.primary())
-                    .on_click(cx.listener(|this, _, w, cx| this.on_toggle_log(&ToggleLog, w, cx))),
+                        })
+                        .when(self.show_log, |b| b.primary())
+                        .on_click(
+                            cx.listener(|this, _, w, cx| this.on_toggle_log(&ToggleLog, w, cx)),
+                        ),
                 )
             })
     }
@@ -1480,12 +1482,20 @@ impl Workspace {
         label: impl Into<SharedString>,
     ) -> Button {
         let label: SharedString = label.into();
-        let b = button.icon(icon);
-        if self.compact {
-            b.tooltip(label)
-        } else {
-            b.label(label)
+        if self.narrow {
+            return button.icon(icon).tooltip(label);
         }
+        // The icon with a short label under it; the tooltip says it again (a caller may give a
+        // longer one).
+        button.h(px(40.)).px_1().tooltip(label.clone()).child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .min_w(px(36.))
+                .child(Icon::new(icon).size_4())
+                .child(div().text_size(px(10.)).line_height(px(12.)).child(label)),
+        )
     }
 
     /// The panel widths and graph columns: as being dragged, else as saved.
@@ -1515,13 +1525,14 @@ impl Workspace {
             .hover(|d| d.bg(theme.drag_border.opacity(0.6)))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                cx.listener(move |this, e: &MouseDownEvent, _, _| {
                     this.splitter = Some(layout::Splitter {
                         edge,
                         start_x: f32::from(e.position.x),
                         start_width: width,
                     });
-                    cx.stop_propagation();
+                    // No stop_propagation: GPUI's own drag listener on this element must also
+                    // see the press, or the drag never starts.
                 }),
             )
             .on_drag(SplitDrag, |d, _, _, cx| cx.new(|_| d.clone()))
@@ -1668,23 +1679,35 @@ impl Workspace {
                     .items_center()
                     .child(cell(c).flex_1())
             } else {
+                // A resizable column's splitter sits beside its title, inside the same width, so
+                // the title can never push it out of reach.
+                let title_w = if resizable {
+                    width - layout::SPLITTER
+                } else {
+                    width
+                };
                 div()
                     .flex_none()
-                    .w(px(width))
+                    .w(px(title_w))
                     .h_full()
                     .flex()
                     .items_center()
                     .pl_1()
-                    .child(cell(c).flex_1())
+                    .overflow_hidden()
+                    .child(cell(c).flex_1().min_w_0())
             };
-            row = row.child(inner.when(resizable, |d| {
-                d.child(self.splitter(
-                    SharedString::from(format!("col-split-{c:?}")),
-                    layout::Edge::Column(c),
-                    width,
-                    cx,
-                ))
-            }));
+            if resizable {
+                row = row.child(div().flex_none().h_full().flex().child(inner).child(
+                    self.splitter(
+                        SharedString::from(format!("col-split-{c:?}")),
+                        layout::Edge::Column(c),
+                        width,
+                        cx,
+                    ),
+                ));
+            } else {
+                row = row.child(inner);
+            }
         }
         let weak = cx.entity().downgrade();
         let hidden = prefs.hidden_columns.clone();
@@ -1728,7 +1751,7 @@ impl Workspace {
             .repo
             .as_ref()
             .map_or(1, |s| s.rows.iter().map(|r| r.width).max().unwrap_or(1));
-        self.graph_width = graph_view::cell_width(lanes.min(14));
+        self.graph_width = graph_view::cell_width(lanes.min(10));
         self.graph_cols = layout::fit_columns(centre, self.graph_width, &self.layout_prefs(cx));
         let header = self.render_graph_header(cx);
         let state = self.repo.as_ref().expect("repo open");
@@ -2020,7 +2043,6 @@ impl Workspace {
                             theme,
                             face.take().unwrap_or_else(|| div().into_any_element()),
                             merge,
-                            tip,
                         )),
                 ),
                 GraphColumn::Message => out.child(

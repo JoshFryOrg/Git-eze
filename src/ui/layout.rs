@@ -22,7 +22,7 @@ pub const DETAIL_MAX: f32 = 720.;
 /// The narrowest the centre (graph or diff) may get before side panels give way.
 pub const CENTRE_MIN: f32 = 360.;
 /// The commit message column never shrinks below this.
-pub const MESSAGE_MIN: f32 = 160.;
+pub const MESSAGE_MIN: f32 = 220.;
 pub const SHA_WIDTH: f32 = 72.;
 pub const COLUMN_MIN: f32 = 60.;
 pub const COLUMN_MAX: f32 = 420.;
@@ -142,7 +142,7 @@ mod tests {
         let prefs = LayoutPrefs::default();
         let wide = panels(1920., &prefs);
         assert!(!wide.folded && wide.labels);
-        assert_eq!((wide.sidebar, wide.detail), (240., 360.));
+        assert_eq!((wide.sidebar, wide.detail), (240., 320.));
         let laptop = panels(1280., &prefs);
         assert!(!laptop.folded && !laptop.labels);
         let small = panels(800., &prefs);
@@ -157,7 +157,7 @@ mod tests {
         let prefs = LayoutPrefs::default();
         let all = fit_columns(2000., 40., &prefs);
         assert_eq!(all.len(), 6);
-        let no_sha = fit_columns(190. + 40. + 160. + 120. + 110. + 10., 40., &prefs);
+        let no_sha = fit_columns(170. + 40. + MESSAGE_MIN + 110. + 100. + 10., 40., &prefs);
         assert!(!no_sha.contains(&GraphColumn::Sha) && no_sha.contains(&GraphColumn::Date));
         let tight = fit_columns(400., 40., &prefs);
         assert_eq!(
