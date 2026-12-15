@@ -467,3 +467,66 @@ no credential helper. Many people push through a credential manager and never se
 **Recommendation:** A, because it never blocks a push that works today.
 
 **Answer:**
+
+## Seen running (2026-12-15)
+
+Release build of `phase/18h-simple-verify` on Windows 11 at 150% DPI, throwaway config, cache and data dirs, a fake
+`gh` (signed in as `octo-dev`, nothing real touched). Captured by PrintWindow, driven by posted window messages.
+Screenshots: `C:\Users\Admin\AppData\Local\Temp\claude\67d516b75587fd6b\39f2d85e-4f14-41af-8e4f-e8b3d6a0c6d7\scratchpad\verify\shots` (temporary; re-take before relying on them).
+
+| Screen | Shots | Result |
+| --- | --- | --- |
+| Welcome 1-3, light 3, empty window (wide, narrow) | 01-04n | ok after fix (signed-in state on step 2) |
+| Sign-in: start, token, details, Done, failed + Details | 10-14 | ok after fix (plain refusal text, Details left) |
+| Settings, each group, search (wide, narrow) | 20-25n | ok; nav labels centred (left) |
+| Open menu, narrow More menu, clone (typed, Esc) | 30-31c | ok after fix (More drew an empty box) |
+| Updates | 40 | ok after fix (repeated "not signed in" note) |
+| Main window, commit Options | 50, 60 | ok after fix (Options centred, buttons overflowed) |
+| Conflict cards and Details (wide, narrow) | 70-71n | ok after fix (big gap above the files) |
+| Commit menu and More | 80-81 | ok |
+| Shortcut sheet: F1, search, Esc | 90-92 | ok |
+| No-remote repo, hunk rows, split diff | 100-111 | ok after fix (empty band under the hunk bar) |
+| Publish, publish to GitHub | 120-121 | ok |
+| Commit detail, ref hover, command log | 130-140 | ok |
+
+Fixed in `b742832`. Not seen: gh-missing sign-in, 150%/75%/200% zoom, the other themes, branch menus, stash,
+rebase, cherry-pick/revert, search, blame, compare, worktrees, submodules, LFS, PR panel, account switcher, the
+palette (Ctrl chords are not postable), moving tabs between windows. josh was not installed.
+
+### Defects left (small, safe; next pass)
+
+1. Settings nav labels are centred; the clone "Save in" field is shorter than its Choose button.
+2. Narrow More ghost has no pill surface beside its neighbours; its menu order (Clone, Open) differs from the wide one.
+3. Updates says "Sign in" while an app account exists (updates use the user's own gh); the josh row shows uninstalled.
+4. The sidebar shows the signed-out PR note while an app account exists.
+5. The graph column header shows an ellipsis when there is one lane.
+6. A context menu stays open after Escape, and F1 opens the sheet beneath it.
+7. Token screen says "This repo needs" with no repo open.
+
+### Visual improvements (ranked; look changes need the maintainer)
+
+1. Unified diff tints stop at the longest line instead of the pane edge (kit; split is fine). Before: 110.
+2. The hunk divider is barely visible. Before: 110.
+3. Welcome card height changes per step, so the footer buttons jump; step 2 has both "Skip for now" and "Skip".
+4. The narrow right panel squeezes the file list. Before: 71n.
+
+### D1. Should the welcome card keep one height on every step?
+
+status: open
+
+**Evidence:** shots 01-03: the card grows and shrinks, so Back/Next move under the pointer.
+
+- **A. Fixed height, footer pinned (recommended).** Example: Next stays in the same place on steps 1-3. Drawback: short steps show empty space.
+- **B. Leave as is.** Example: the card fits each step tightly. Drawback: the buttons jump.
+
+```text
+A:  +----------------+      B:  +-------+   +------------+
+    | step content   |          | step  |   | longer     |
+    |                |          | [Next]|   | step       |
+    | [Back]  [Next] |          +-------+   | [Next]     |
+    +----------------+                      +------------+
+```
+
+**Recommendation:** A, because buttons that stay put are easier to click through.
+
+**Answer:**
