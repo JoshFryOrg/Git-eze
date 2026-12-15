@@ -342,7 +342,7 @@ machines sign in fastest through the browser (`gh auth login --web`).
 
 **Recommendation:** C with A as the first-time default, because each machine soon opens on the way it uses.
 
-**Answer:** Build our own diff component if gpui-kit can't do it (maintainer, 2026-12-15). Tints reach the right edge, and the divider between hunks is drawn by us in a theme colour that is easy to see. This lands together with N2i (whitespace and word-level diffs), which needs the same control over rendering. Paste a token is the default, and the browser login is still offered (maintainer, 2026-12-15). S1's first screen therefore opens on "Paste a token".
+**Answer:** Paste a token is the default, and the browser login is still offered (maintainer, 2026-12-15). S1's first screen therefore opens on "Paste a token".
 
 ### D3. Should the welcome flow show on first launch?
 
@@ -517,7 +517,7 @@ table), `9cec24a` (D1), `7fadaf1` (toolbar at 200%).
 
 ### D2. How should the diff show where one hunk ends and the next begins?
 
-status: open
+status: answered
 
 **Evidence:** shot `a13`: the kit's 4px divider is `muted` at 35% opacity, a shade off the background; the kit has no
 option for its colour (`issues/gpui-kit-diff-unified-width-and-divider.md`).
@@ -536,7 +536,7 @@ A:  9  row 9          B:  9  row 9
 
 **Recommendation:** A, because it keeps the thin divider the maintainer chose and only makes it visible.
 
-**Answer:**
+**Answer:** Build our own diff component if gpui-kit can't do it (maintainer, 2026-12-15). Tints reach the right edge, and the divider between hunks is drawn by us in a theme colour that is easy to see. This lands together with N2i (whitespace and word-level diffs), which needs the same control over rendering.
 
 ### D1. Should the welcome card keep one height on every step?
 
