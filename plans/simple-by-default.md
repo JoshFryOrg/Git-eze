@@ -219,14 +219,94 @@ pushed in the same direction. This plan sets the rule and then pays down what is
 
     One more click to amend or reach a rare commit-menu item, for the closed-by-default rule. Fixed on the way: the
     zoom scan failed on `ui::scan` itself on 18e (its `px(` are patterns); it is skipped with the reason. Not done
-    here (left for S4c to S4e): the toolbar, clone dialog, sidebar, strings with commands, josh, worktrees, the
+    here (done in S4c): the toolbar, clone dialog, sidebar, strings with commands, josh, worktrees, the
     shortcut sheet, and S4a's leftovers (switch / segmented, spacing and radius tokens, the sidebar's small notes).
     Owed: screenshots of both publish screens, the conflict cards and Details, the commit panel with Options
     open and closed, the hunk rows, and the commit menu, at desktop and narrow widths; the capture on 2026-12-15
     came back black (session locked). Gates green (`cargo fmt --check`, clippy `-D warnings`, `cargo test`: 296
     passed).
+- **S4c: the rest of the audit (15 to 21), S4a's leftovers and the `@@` header** (`phase/18g-simple-rest`, from
+  `phase/18f-simple-fixes`).
+  - **Toolbar (15).** Clone and Open are one Open button: a click picks a folder, its caret (or a right-click)
+    offers "Open repository…" and "Clone…". The Repo button is gone (Settings' Repository group), and so is
+    Refresh (F5, Ctrl+R, the palette). The narrow More menu drops the same two. The Log button's "stays
+    highlighted" was checked in code: it shows `selected` only while the log is open.
+  - **Clone dialog (16).** Its own dialog: "Address", "Save in" with Choose…, and a quiet "Clones into
+    C:\Users\me\tool" line updated as you type (the name is added inside a folder that already holds files,
+    `branch_ops::clone_target`, tested). The shared footer: Cancel, then Clone (primary, regular), off until there
+    is an address; Enter clones.
+  - **Sidebar (17).** A repository not on GitHub has no pull request or issue section at all. Signed out reads
+    "Sign in to GitHub to see pull requests." with Sign in; the `gh auth login` text and its Copy button are gone.
+    The warning box is `pattern::banner`; the small notes are `pattern::note`.
+  - **Strings with commands (18).** The slow-history banner has a Speed up button (it writes the commit-graph; the
+    command only in its tooltip and the log) instead of Copy command. Force push, force delete, apply patch,
+    skip checks, merge tool, submodule, PR, folder-view clearing, updates and account texts are plain words; the
+    commands stay in the command log. The skip-checks tooltip keeps `--no-verify` (S4b's choice).
+  - **josh folder views (19).** A folder's menu shows no folder-view items until josh is installed (was three
+    greyed items and "Install josh"); "Folder history" (the same as "Open folder as its own repo") is gone. The
+    view banner names the repository and folders, the path in its tooltip. "josh data" reads "folder views".
+  - **Worktrees (20).** Rows already showed the folder name; the created dialog, both remove confirmations and
+    the "open in another worktree" question now name the folder too. Copy path stays in the menu.
+  - **Shortcut sheet (21).** A "Find a shortcut" box takes the keys when the sheet opens and narrows by name or
+    key, in the table's order ("No shortcut matches"). Esc is caught before the box, so it closes the sheet from
+    the box or the sheet (code path checked; a real key press is owed with the screenshots). Not done: grouping
+    the rows under area headings (the keymap table has no area field yet).
+  - **S4a's leftovers.** `ui::button::switch` (Settings' switches) and `ui::button::segmented` (Path / Tree,
+    Unified / Split, Changed / All files). Radius tokens `ui::size::Radius::{radius_row, radius_box,
+    radius_overlay}`, 37 sites moved; spacing keeps to the steps `_0` to `_4`, 9 sites moved. `ui::scan` now
+    fails `Switch::new`, kit `rounded_sm/md/lg` and off-scale spacing (with negative controls). The sidebar notes
+    are `pattern::note`.
+  - **The `@@` header (S4b's follow-up).** gpui-kit's `Diff::hunk_separator` has `Simple` (a thin divider);
+    every diff uses it, so `@@ -0,0 +1,1 @@` no longer shows. No change to the kit was needed.
+
+    | Measure | Before | After |
+    | --- | --- | --- |
+    | Toolbar buttons, wide, repo open | 13 labelled + 3 menus (Clone, Open, Repo, Refresh among them) | 10 labelled + 3 menus (one Open with a caret) |
+    | Open a folder | 1 (Open) | 1 (Open) |
+    | Start a clone | 1 (Clone) | 2 (Open's caret, Clone…), or the welcome's Clone… |
+    | Clone | 3 (URL, folder, Clone) | 3 (address, folder, Clone), or 2 keeping the home folder plus Enter |
+    | Words, clone dialog | ~20 ("Folder (the repository's name is added when it is not empty)") | ~10 + the "Clones into" line |
+    | Sidebar, repo not on GitHub | header + 3-line note (~20 words) | nothing |
+    | Sidebar, gh signed out | ~30 words, 3 buttons, a command | 8 words, 1 button |
+    | Folder menu without josh | 3 greyed items + Install josh | none |
+    | Find a shortcut | scroll a list of ~60 | type 2 to 3 letters |
+    | Machinery shown | `git commit-graph write`, `gh auth login`, `git am`/`apply`, `--force-with-lease`, `refs/josh/`, full worktree paths, `@@` | none outside tooltips, Details and the command log |
+
+    One more click to start a clone from the toolbar, for one Open button instead of two (the welcome screen
+    still has Clone… beside Open folder). Gates green (`cargo fmt --check`, clippy `-D warnings`, `cargo test`:
+    298 passed). Screenshots: the capture worked this time (2026-12-15, the session was not locked; the first-run
+    welcome came back clear), but the app was not driven to the toolbar, clone dialog, sidebar, sheet, folder
+    menu and diff, so those screenshots are owed, at desktop and narrow widths, with Esc on the sheet pressed for
+    real.
 - **S5: a usability pass.** Ask someone new to the app to do five tasks: clone, commit, push, open a PR, resolve a
   conflict. Note every hesitation. Fix those and repeat.
+
+  **Usability script (for the maintainer to run).** About 20 minutes. Use a person who uses git but has not seen
+  RustyGit. Use a fresh profile (`RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` set to empty
+  folders) and a throwaway GitHub repository they may push to. Prepare a second clone that already pushed a change
+  to the same line of `README.md`, so task 5 has a conflict. Read each task aloud as written. Don't point, and
+  don't name buttons. Ask them to think aloud. If they are stuck for two minutes, help them, and count it as a
+  stop.
+
+  1. **Clone**: "Make a copy of this repository on your computer: <address>."
+  2. **Commit**: "Change one line of README.md in any editor, then save that change in the history with a
+     message."
+  3. **Push**: "Send your change to GitHub."
+  4. **Open a PR**: "Make a new branch, commit something on it, and ask for it to be reviewed on GitHub."
+  5. **Resolve a conflict**: "Bring in the latest from GitHub. When the two versions disagree, keep both lines,
+     and finish."
+
+  **What to watch for:** where the eyes go first; any pause over three seconds; a wrong click (and what was
+  expected there); words they read aloud twice or ask about; a trip to Settings or the terminal; a dialog closed
+  without finishing; a message they don't understand; anything that changes on screen without them noticing.
+
+  **Where to record:** one row per hesitation in the table below: the task, what they did or said, the screen
+  (and screenshot), and a guess at the cause (which rule, R1 to R8 or C1 to C3). Then rank them like the S0 audit,
+  and the fixes become S5a.
+
+  | Task | What happened (their words) | Screen / shot | Cause (rule) | Fix |
+  | --- | --- | --- | --- | --- |
+  | | | | | |
 
 ## Maintainer decisions
 
@@ -312,13 +392,13 @@ C2 icons, C3 patterns) in `rulebook/ui.md`.
 | 12 | Section headers and banners (C3) | | | | C3 | One `section_header` with one casing (sentence case); one `banner(kind)`: today the error banner, the merge banner and the sidebar's PR info box are three looks. | `09-repo-settings.png`, `16-push-no-remote.png` |
 | 13 | Commit context menu | any action: 2 | ~110 (30 items) | "Checkout this commit (detached)", "Interactive rebase from here...", "Cherry-pick commit", "Save as patch file..." | R3, R7 | Keep the ten common items; move patch, rebase, move up/down, compare variants under "More". **Done (S4b).** | `13-commit-menu.png` |
 | 14 | First launch, no repo | open: 2 (button, folder picker) | ~35 | "git version 2.56.0.windows.2", "uses your own git and gh" | R4, R7, S2 | S2's welcome flow; the git version only when git is missing or too old. Clone sits only in the toolbar; give it a second big button. | `01-first-launch.png` |
-| 15 | Toolbar | | 13 labelled buttons + 3 dropdowns | "Repo" next to "Settings" (two settings) | R3, R7, C3 | Fold Repo into Settings' Repository group; Clone and Open into one "Open..." menu; keep Undo/Redo, Stash/Pop, Fetch, Pull, Push, Branch. Show the Log button's state only while the log is open (it stayed highlighted after closing). | `07-repo-conflict.png`, `14-command-log.png` |
-| 16 | Clone dialog | clone: 3 (URL, folder, Clone) | ~20 | "Folder (the repository's name is added when it is not empty)" | R7, C1, C3 | Label "Save in" with the final folder shown as you type; dialog footer per the shared dialog (primary right, regular size; today small). | `18-clone-dialog.png` |
-| 17 | Sidebar | | ~40 | "PULL REQUESTS (0)" upper case beside "Local (3)"; a 3-line note "origin is not on GitHub" | C3, R1 | Same header casing; hide the PR section when the repo is not on GitHub instead of explaining. | `07-repo-conflict.png` |
-| 18 | Strings with commands in them (code) | | | `SLOW_GRAPH` ("Running `git commit-graph write --reachable`"), `GH_SIGNED_OUT` ("Run `gh auth login` in a terminal"), `UPD_GH_SIGNED_OUT`, `JOSH_CLEAR_BODY` ("refs/josh/ ... git update-ref"), `ACCT_ADD_BODY` ("separate gh config folder"), `ACCTS_GIT_GH_OK` ("Change git config"), `MERGE_TOOL_TIP`, `FORCE_PUSH_DESC` | R1, R4, R7 | Each becomes an action ("Speed up" button, "Sign in" flow) with the command only in Details or the command log. | (code) |
-| 19 | Josh folder views (code, `ui/workspace/folders.rs`) | open a view: 3+ | | filter text, "josh program", the view banner | R3, R4, R7 | Hide the whole feature until josh is installed; call it "Folder as its own repo"; filter text behind Details. | (code) |
-| 20 | Worktrees (code, `ui/workspace/worktrees.rs`) | add: 3 | | full paths in every row, "Copy path" | R4 | Show the folder name with the path in the tooltip. | (code) |
-| 21 | Shortcut sheet | | ~120 | | C3 | Fine as is; group by area with headers, and close on Esc (posted Esc did not close it; check with a real key in S4). | `11-shortcut-sheet.png` |
+| 15 | Toolbar | | 13 labelled buttons + 3 dropdowns | "Repo" next to "Settings" (two settings) | R3, R7, C3 | Fold Repo into Settings' Repository group; Clone and Open into one "Open..." menu; keep Undo/Redo, Stash/Pop, Fetch, Pull, Push, Branch. Show the Log button's state only while the log is open (it stayed highlighted after closing). **Done (S4c).** | `07-repo-conflict.png`, `14-command-log.png` |
+| 16 | Clone dialog | clone: 3 (URL, folder, Clone) | ~20 | "Folder (the repository's name is added when it is not empty)" | R7, C1, C3 | Label "Save in" with the final folder shown as you type; dialog footer per the shared dialog (primary right, regular size; today small). **Done (S4c).** | `18-clone-dialog.png` |
+| 17 | Sidebar | | ~40 | "PULL REQUESTS (0)" upper case beside "Local (3)"; a 3-line note "origin is not on GitHub" | C3, R1 | Same header casing; hide the PR section when the repo is not on GitHub instead of explaining. **Done (S4c).** | `07-repo-conflict.png` |
+| 18 | Strings with commands in them (code) | | | `SLOW_GRAPH` ("Running `git commit-graph write --reachable`"), `GH_SIGNED_OUT` ("Run `gh auth login` in a terminal"), `UPD_GH_SIGNED_OUT`, `JOSH_CLEAR_BODY` ("refs/josh/ ... git update-ref"), `ACCT_ADD_BODY` ("separate gh config folder"), `ACCTS_GIT_GH_OK` ("Change git config"), `MERGE_TOOL_TIP`, `FORCE_PUSH_DESC` | R1, R4, R7 | Each becomes an action ("Speed up" button, "Sign in" flow) with the command only in Details or the command log. **Done (S4c).** | (code) |
+| 19 | Josh folder views (code, `ui/workspace/folders.rs`) | open a view: 3+ | | filter text, "josh program", the view banner | R3, R4, R7 | Hide the whole feature until josh is installed; call it "Folder as its own repo"; filter text behind Details. **Done (S4c).** | (code) |
+| 20 | Worktrees (code, `ui/workspace/worktrees.rs`) | add: 3 | | full paths in every row, "Copy path" | R4 | Show the folder name with the path in the tooltip. **Done (S4c).** | (code) |
+| 21 | Shortcut sheet | | ~120 | | C3 | Fine as is; group by area with headers, and close on Esc (posted Esc did not close it; check with a real key in S4). **Done (S4c).** | `11-shortcut-sheet.png` |
 
 ### Consistency inventory (C1 to C3)
 
