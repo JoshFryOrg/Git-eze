@@ -12,6 +12,7 @@ use gpui_kit::*;
 use gpui_kit::component::diff::{Diff, DiffEvent, DiffFile, DiffMode, DiffState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 
+mod accounts;
 mod branches;
 mod conflicts;
 mod explore;

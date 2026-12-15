@@ -3,6 +3,7 @@
 //! gh is told never to prompt (`GH_PROMPT_DISABLED`). Output is `--json`, read by the pure parsers
 //! in [`model`]; argument vectors are built in [`args`].
 
+pub mod accounts;
 pub mod args;
 pub mod model;
 pub mod text;
@@ -75,6 +76,17 @@ impl Gh {
             runner: runner(program, dir, log),
             repo: repo.to_string(),
         }
+    }
+
+    /// Points every later call at `config_dir` (an app-managed gh config folder for this
+    /// repository's account, D15); `None` keeps the user's own gh config.
+    pub fn with_config_dir(mut self, config_dir: Option<&Path>) -> Self {
+        if let Some(c) = config_dir {
+            self.runner
+                .env
+                .push((accounts::CONFIG_DIR_ENV.into(), c.as_os_str().to_owned()));
+        }
+        self
     }
 
     fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
@@ -186,10 +198,21 @@ pub fn availability(
     log: CommandLog,
     github_repo: Option<&str>,
 ) -> Availability {
+    availability_in(program, dir, log, github_repo, None)
+}
+
+/// As [`availability`], reading the sign-in in `config_dir` when given (D15).
+pub fn availability_in(
+    program: impl Into<PathBuf>,
+    dir: &Path,
+    log: CommandLog,
+    github_repo: Option<&str>,
+    config_dir: Option<&Path>,
+) -> Availability {
     if github_repo.is_none() {
         return Availability::NotGitHub;
     }
-    let r = runner(program, dir, log);
+    let r = accounts::runner_in(program, dir, log, config_dir);
     match r.run(args::auth_status(), Mode::Background) {
         Err(GitError::Spawn { .. }) => Availability::Missing,
         Err(_) => Availability::SignedOut,
@@ -224,6 +247,7 @@ pub(crate) mod fake {
                     "@echo off\r\n\
                      >>\"%~dp0args.txt\" echo %*\r\n\
                      >>\"%~dp0env.txt\" echo v%GH_PROMPT_DISABLED%\r\n\
+                     >>\"%~dp0cfg.txt\" echo c%GH_CONFIG_DIR%\r\n\
                      if \"%1 %2\"==\"release download\" (\r\n\
                        if not exist \"%~dp0assets\\%7\" exit /b 1\r\n\
                        copy /y \"%~dp0assets\\%7\" \"%~9\\%7\" >nul\r\n\
@@ -249,6 +273,7 @@ pub(crate) mod fake {
                      d=$(dirname \"$0\")\n\
                      echo \"$*\" >> \"$d/args.txt\"\n\
                      echo \"v$GH_PROMPT_DISABLED\" >> \"$d/env.txt\"\n\
+                     echo \"c$GH_CONFIG_DIR\" >> \"$d/cfg.txt\"\n\
                      if [ \"$1 $2\" = \"release download\" ]; then cp \"$d/assets/$7\" \"$9/$7\" || exit 1; exit 0; fi\n\
                      if [ -f \"$d/$1-$2.err\" ]; then cat \"$d/$1-$2.err\" >&2; exit 1; fi\n\
                      if [ -f \"$d/$1-$2.json\" ]; then cat \"$d/$1-$2.json\"; fi\n\
@@ -280,6 +305,11 @@ pub(crate) mod fake {
         /// Every call's arguments, one line each.
         pub fn calls(&self) -> Vec<String> {
             read_lines(&self.dir.path().join("args.txt"))
+        }
+
+        /// `GH_CONFIG_DIR` of every call, `c<value>` each (`c` alone when unset).
+        pub fn config_dirs(&self) -> Vec<String> {
+            read_lines(&self.dir.path().join("cfg.txt"))
         }
 
         pub fn envs(&self) -> Vec<String> {
@@ -408,6 +438,34 @@ mod tests {
         assert_eq!(calls[5], "pr checkout 99 -R o/r");
         assert_eq!(calls[6], "run rerun 5 -R o/r --failed");
         assert!(log.snapshot().iter().all(|e| !e.background));
+    }
+
+    #[test]
+    fn a_chosen_account_folder_reaches_every_call() {
+        let log = CommandLog::default();
+        let f = FakeGh::new();
+        let cfg = f.dir.path().join("acct");
+        f.answer("auth-status", include_str!("fixtures/auth_ok.json"));
+        assert!(matches!(
+            availability_in(
+                &f.program,
+                f.dir.path(),
+                log.clone(),
+                Some("o/r"),
+                Some(&cfg)
+            ),
+            Availability::Ready { .. }
+        ));
+        let g = gh(&f, &log).with_config_dir(Some(&cfg));
+        g.prs().unwrap_or_default();
+        g.checkout(1).unwrap();
+        gh(&f, &log).checkout(2).unwrap();
+        let want = format!("c{}", cfg.display());
+        assert_eq!(
+            f.config_dirs(),
+            vec![want.clone(), want.clone(), want, "c".into()]
+        );
+        assert_eq!(log.len(), 4, "every call logged");
     }
 
     #[test]

@@ -55,6 +55,17 @@ pub struct RepoPrefs {
     /// The full ref (`refs/heads/main`) whose first-parent line keeps the graph's leftmost lane
     /// ("Pin to left", D9).
     pub pinned_branch: Option<String>,
+    /// The GitHub account gh uses for this repository (D15); `None` is gh's own active account.
+    pub gh_account: Option<GhAccount>,
+}
+
+/// A GitHub account chosen for one repository: its login (shown) and the gh config folder it is
+/// signed in to (`None` for the user's own gh config). Never a token.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GhAccount {
+    pub login: String,
+    pub config_dir: Option<PathBuf>,
 }
 
 impl Default for Settings {
@@ -369,6 +380,25 @@ fetch_interval_minutes = 5
         assert_eq!(back.repo(Path::new("/other")), RepoPrefs::default());
         s.update_repo(a, |p| p.pr_filter = PrFilter::All);
         assert_eq!(s.repos.len(), 1);
+    }
+
+    #[test]
+    fn a_repo_account_round_trips_and_old_entries_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("settings.toml");
+        let mut s = Settings::default();
+        let a = Path::new("/r/a");
+        s.update_repo(a, |p| {
+            p.gh_account = Some(GhAccount {
+                login: "work".into(),
+                config_dir: Some("/data/gh-accounts/1".into()),
+            })
+        });
+        s.save_to(&f).unwrap();
+        assert_eq!(Settings::load_from(&f), s);
+        let old: Settings =
+            toml::from_str("[repos.\"/r/b\"]\npinned_branch = \"refs/heads/x\"\n").unwrap();
+        assert_eq!(old.repo(Path::new("/r/b")).gh_account, None);
     }
 
     #[test]

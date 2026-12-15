@@ -803,3 +803,43 @@ pub const UPD_CMD_DONE: &str = "The update command finished:";
 pub const UPD_WORKING: &str = "Working…";
 pub const UPD_FAILED: &str = "The update did not happen:";
 pub const SET_UPDATE_CHECK: &str = "Check for updates daily";
+
+// ---- Accounts per repository (phase 13d, D15) ----------------------------------------------
+pub const ACCT_SECTION: &str = "SIGN-IN FOR THIS REPOSITORY";
+pub const ACCT_GITHUB: &str = "GitHub account";
+pub const ACCT_DEFAULT: &str = "gh's active account";
+pub const ACCT_YOUR_GH: &str = "(your gh)";
+pub const ACCT_ADD: &str = "Add another GitHub account";
+pub const ACCT_ADD_TITLE: &str = "Add another GitHub account?";
+pub const ACCT_ADD_BODY: &str = "Opens a terminal running gh auth login with a separate gh config folder kept by RustyGit. Follow gh's steps in your browser; RustyGit never sees the token. The account your terminals use does not change. Then choose Check again.";
+pub const ACCT_ADD_OK: &str = "Open sign-in";
+pub const ACCT_RUN_THIS: &str = "Run this in a terminal, then choose Check again:";
+pub const ACCT_RECHECK: &str = "Check again";
+pub const ACCT_USE_TITLE: &str = "Use this GitHub account for this repository?";
+pub const ACCT_USE_BODY: &str = "GitHub reads and actions in this repository will run as";
+pub const ACCT_USE_OK: &str = "Use it";
+pub const ACCT_CHOSEN_GONE: &str =
+    "The chosen account is no longer signed in; choose another or sign it in again.";
+pub const ACCT_DIFFERENT: &str = "Use a different sign-in for this repository";
+pub const ACCT_GIT_SIGNIN: &str = "Git sign-in";
+pub const ACCT_GIT_USER: &str = "Saved login for";
+pub const ACCT_GIT_NONE: &str = "(the credential helper's usual login)";
+pub const ACCT_GIT_SSH: &str =
+    "origin is not an https remote, so git signs in with SSH keys, not saved logins.";
+pub const ACCT_GIT_SET: &str = "Choose saved login";
+pub const ACCT_GIT_TITLE: &str = "Choose the saved login for this repository";
+pub const ACCT_GIT_FIELD: &str = "User name of the saved login (blank: the usual one)";
+pub const ACCT_GIT_PATH_FIELD: &str =
+    "Tell logins apart by repository path on this host (yes / no)";
+pub const ACCT_GIT_OK: &str = "Save to this repository";
+pub const ACCT_HTTP_PATH: &str = "Logins told apart by repository path";
+pub const ACCT_IDENTITY: &str = "Commit identity";
+pub const ACCT_IDENTITY_GLOBAL: &str = "(your global name and email)";
+pub const ACCT_IDENTITY_SET: &str = "Set identity for this repository";
+pub const ACCT_IDENTITY_TITLE: &str = "Commit identity for this repository";
+pub const ACCT_NAME_FIELD: &str = "Name (blank: global)";
+pub const ACCT_EMAIL_FIELD: &str = "Email (blank: global)";
+pub const ACCT_CLEAR: &str = "Back to the usual sign-in";
+pub const ACCT_CLEAR_TITLE: &str = "Remove this repository's own sign-in settings?";
+pub const ACCT_CLEAR_BODY: &str = "Removes the saved-login choice and commit identity from this repository's git config, and uses gh's active account again. Nothing is signed out.";
+pub const YES: &str = "yes";

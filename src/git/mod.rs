@@ -4,6 +4,7 @@ pub mod blame;
 pub mod branch_ops;
 pub mod compare;
 pub mod conflict;
+pub mod credentials;
 pub mod diff;
 pub mod file_history;
 pub mod history;

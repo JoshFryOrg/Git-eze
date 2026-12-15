@@ -111,6 +111,14 @@ pub(super) struct RepoPage {
     store_bytes: Option<u64>,
     /// `josh --version`, read when the page opens.
     josh_version: Option<String>,
+    /// GitHub accounts across gh config folders, once read (phase 13d).
+    pub(super) accounts: Option<Vec<crate::github::accounts::Account>>,
+    /// This repository's local sign-in and identity settings, once read.
+    pub(super) signin: Option<crate::git::credentials::LocalSignin>,
+    /// The "Use a different sign-in for this repository" part is open.
+    pub(super) signin_open: bool,
+    /// The command to run by hand when no terminal could be opened.
+    pub(super) login_hint: Option<String>,
 }
 
 /// What is shown above (or instead of) a diff for a submodule or an LFS file.
@@ -1162,6 +1170,7 @@ impl Workspace {
         self.pr_view = None;
         self.repo_page = Some(RepoPage::default());
         self.read_lfs_locks(cx);
+        self.read_accounts(cx);
         let Some(state) = self.repo.as_ref() else {
             return;
         };
@@ -1361,6 +1370,7 @@ impl Workspace {
                 }
             }
         }
+        col = col.child(self.render_accounts_section(cx));
         col = col.child(self.render_josh_section(cx));
         col = col.child(section(s::RS_WORKTREES));
         for (i, w) in state.worktrees.iter().enumerate() {

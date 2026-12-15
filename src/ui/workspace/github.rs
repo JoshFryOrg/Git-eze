@@ -127,12 +127,22 @@ impl Workspace {
     /// The user's `gh` for the open repo, when origin is on GitHub.
     pub(super) fn gh(&self) -> Option<Gh> {
         let st = self.repo.as_ref()?;
-        Some(Gh::new(
-            self.settings.gh(),
-            &st.repo.root,
-            self.log.clone(),
-            st.github_repo.as_deref()?,
-        ))
+        Some(
+            Gh::new(
+                self.settings.gh(),
+                &st.repo.root,
+                self.log.clone(),
+                st.github_repo.as_deref()?,
+            )
+            .with_config_dir(self.gh_config_dir().as_deref()),
+        )
+    }
+
+    /// The gh config folder for the open repository's chosen account (D15); `None` is the
+    /// user's own gh config.
+    pub(super) fn gh_config_dir(&self) -> Option<std::path::PathBuf> {
+        let root = &self.repo.as_ref()?.repo.root;
+        github::accounts::config_dir_for(&self.settings.repo(root))
     }
 
     /// Starts the timer that reads GitHub again every `github_state::INTERVAL`, only while this
@@ -159,6 +169,7 @@ impl Workspace {
     pub(super) fn refresh_github(&mut self, forced: bool, cx: &mut Context<Self>) {
         let program = self.settings.gh();
         let log = self.log.clone();
+        let config_dir = self.gh_config_dir();
         let Some(state) = self.repo.as_mut() else {
             return;
         };
@@ -181,15 +192,21 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_spawn(async move {
-                    let availability =
-                        github::availability(&program, &dir, log.clone(), Some(&repo_name));
+                    let availability = github::availability_in(
+                        &program,
+                        &dir,
+                        log.clone(),
+                        Some(&repo_name),
+                        config_dir.as_deref(),
+                    );
                     if !matches!(availability, Availability::Ready { .. }) {
                         return GhRead {
                             availability,
                             lists: None,
                         };
                     }
-                    let gh = Gh::new(&program, &dir, log, &repo_name);
+                    let gh = Gh::new(&program, &dir, log, &repo_name)
+                        .with_config_dir(config_dir.as_deref());
                     let lists = (|| {
                         let prs = gh.prs()?;
                         let issues = gh.issues()?;
