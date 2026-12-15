@@ -52,7 +52,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Git LFS | `git::lfs` (attributes, pointers, `pointer_change`, JSON parsers, `Repo::lfs_*`), all through `Runner` |
 | Bare repositories | `Repo::bare` (from `rev-parse --is-bare-repository`), empty `status` |
 | Folder views (josh) | `josh::Josh::{open_view, update, write_back, split}`, `josh::clear`, `josh::args` (argv, `filter`), `josh::{locate, view_of, list_views, parse_meta, parse_refs, parse_counts}`; tests through `josh::fake::FakeJosh` and the real round trip with `RUSTYGIT_TEST_JOSH` |
-| Token sign-in | `github::token_login` (`paste_login` to gh's stdin, `helper_value` / `use_account_for_git` repo-local helper, `parse_status` / `findings`), `github::permissions` (`needs`, `minimum`, `refusal`) |
+| Sign-in | `github::signin_flow` (`Screen`, `suggested_features`, `summary`, `device_prompt`, `problem`), `github::token_login` (`paste_login` to gh's stdin, `browser_login` with no terminal, `install_argv`, `helper_value` / `use_account_for_git` repo-local helper, `parse_status` / `findings`), `github::permissions` (`needs`, `minimum`, `refusal`) |
 | Test repos | `git::repo::testutil::{init, user_repo, git}` |
 
 ## Traps

@@ -88,6 +88,13 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   and gives `on_ok` the trimmed values.
 - **Confirmations**: `Workspace::confirm` opens `window.open_alert_dialog` with a danger OK button; every destructive
   action uses it. `confirm_as` with `ButtonVariant::Primary` is a preview before a safe action (apply a patch).
+- **Step-by-step dialogs** (the sign-in dialog, `ui::workspace::signin_dialog`, the model for any setup flow):
+  state on the workspace (`signin_flow`), the screen machine pure (`github::signin_flow::Screen`), and
+  `window.open_dialog` whose builder re-runs every frame and calls back into the workspace
+  (`render_sign_in(dialog, ..)`), so `cx.listener` works and a `cx.notify()` redraws it. `on_ok` (Enter) runs
+  Next and returns `false` to stay open; `on_cancel` (Escape) cleans up. A masked `Input` also gets Enter through
+  its `PressEnter` event. Async steps use `cx.spawn_in(window, ..)` so carrying on (the push that opened it)
+  has a window. Folder paths and gh's details go behind a closed "Details" button.
 - **Submenus**: `PopupMenu::submenu(label, window, cx, builder)` (reset's soft / mixed / hard).
 - **Context menus**: `.context_menu(...)` from `gpui_kit::component::menu::ContextMenuExt` with `PopupMenuItem`s, on
   commit rows, file rows and branch/remote/tag rows. An item that calls a workspace method holds a
