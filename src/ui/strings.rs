@@ -719,7 +719,7 @@ pub const BROWSE_FILES: &str = "Browse files at this commit";
 pub const BROWSE_AT: &str = "Files at";
 pub const NO_FILES: &str = "No files.";
 pub const SET_NOTE: &str =
-    "Saved in the app's own settings file. Nothing here changes git's configuration.";
+    "Saved in the app's own settings file. Nothing here changes git's configuration, except an Accounts button you confirm.";
 pub const SET_PROGRAMS: &str = "Programs";
 pub const SET_GIT: &str = "git program";
 pub const SET_GH: &str = "gh program";

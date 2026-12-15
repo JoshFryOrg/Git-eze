@@ -225,7 +225,7 @@ impl Workspace {
         }
         let out_open = info.diy == Some(Action::SignOut);
         col = col.child(
-            div().child(
+            div().flex().child(
                 Button::new("acct-out-diy")
                     .xsmall()
                     .ghost()
@@ -369,13 +369,15 @@ impl Workspace {
                             .child(l)
                     }))
                     .child(
-                        Button::new("diy-copy")
-                            .xsmall()
-                            .icon(IconName::Copy)
-                            .label(s::COPY_COMMAND)
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(all.clone()))
-                            }),
+                        div().flex().child(
+                            Button::new("diy-copy")
+                                .xsmall()
+                                .icon(IconName::Copy)
+                                .label(s::COPY_COMMAND)
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(all.clone()))
+                                }),
+                        ),
                     ),
             );
         }
