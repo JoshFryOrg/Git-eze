@@ -1327,7 +1327,7 @@ impl Workspace {
 }
 
 /// A hunk's header row in plain words: "Lines 10–24", "Line 3", or "Lines removed near line 7",
-/// then the function or section git names, if any. The raw `@@` numbers stay in the diff.
+/// then the function or section git names, if any. The diff shows a thin divider, not `@@`.
 pub(super) fn hunk_label(new_start: usize, new_count: usize, section: &str) -> String {
     let lines = match new_count {
         0 => format!("{} {new_start}", s::HUNK_REMOVED),

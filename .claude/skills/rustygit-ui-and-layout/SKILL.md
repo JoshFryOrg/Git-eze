@@ -283,4 +283,7 @@ checked (real keyboard chords, light theme by eye).
 ## Deliberately not done
 
 - Hunk and line buttons sit in a bar above the diff, not in its gutter (the component offers no gutter hook).
+- **The diff draws no `@@` header**: `Diff::hunk_separator(DiffHunkSeparator::Simple)` gives a thin divider
+  between hunks (S4c). `Metadata`, the default, prints git's `@@ -a,b +c,d @@ scope` line; `LineInfo` prints the
+  kit's own "N hidden lines" words, which are not in `ui/strings.rs`. Our hunk rows name the hunk instead.
 - English only; the catalog exists so translation can come later.

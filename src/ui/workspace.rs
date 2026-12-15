@@ -11,7 +11,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::ui::zoom::px;
-use gpui_kit::component::diff::{Diff, DiffEvent, DiffFile, DiffMode, DiffState};
+use gpui_kit::component::diff::{
+    Diff, DiffEvent, DiffFile, DiffHunkSeparator, DiffMode, DiffState,
+};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 
 mod accounts;
@@ -2464,8 +2466,12 @@ impl Workspace {
                         .text_color(theme.muted_foreground)
                         .when(!hide_text, |d| d.child(s::NO_DIFF))
                         .into_any_element(),
+                    // A thin divider between hunks, not git's `@@ -10,6 +10,7 @@` header: the
+                    // line numbers already say where a hunk is, and the staging rows name it
+                    // ("Lines 10–24 · fn name").
                     None => Diff::new(&self.diff)
                         .line_number(true)
+                        .hunk_separator(DiffHunkSeparator::Simple)
                         .span_highlights(highlights)
                         .into_any_element(),
                 }),
