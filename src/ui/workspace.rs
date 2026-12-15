@@ -2085,7 +2085,6 @@ impl Workspace {
         let palette = graph_view::lane_palette(theme);
         let lane = graph_view::lane_color(&palette, row.color);
         let tip = !labels.is_empty();
-        let merge = commit.parents.len() > 1;
         // The row of a branch tip carries a faint tint of its lane's colour.
         let base = base.when(tip && !selected && !marked && !hit, |d| {
             d.bg(lane.opacity(0.10))
@@ -2109,7 +2108,6 @@ impl Workspace {
                             &palette,
                             theme,
                             face.take().unwrap_or_else(|| div().into_any_element()),
-                            merge,
                             self.graph_mode,
                             self.graph_width,
                         ))

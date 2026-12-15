@@ -15,8 +15,6 @@ use crate::ui::zoom::px;
 
 const LANE: f32 = 20.;
 const PAD: f32 = 14.;
-/// A merge commit's plain dot.
-const DOT: f32 = 8.;
 /// The author's picture, inside a ring of the lane's colour.
 const FACE: f32 = 18.;
 const RING: f32 = 2.;
@@ -184,7 +182,7 @@ pub fn cell_width(lanes: usize) -> f32 {
 }
 
 /// One row of the graph. `face` is the author's picture (drawn inside a ring of the lane's
-/// colour); a merge commit gets a small plain dot instead. A branch tip's
+/// colour); merge commits too (maintainer, 2026-12-15). A branch tip's
 /// link to its label is the row's lane tint, not a line: a line to the left edge would cross other
 /// lanes or stop short of the label.
 pub fn graph_cell(
@@ -192,7 +190,6 @@ pub fn graph_cell(
     palette: &[Hsla],
     theme: &Theme,
     face: AnyElement,
-    merge: bool,
     mode: GraphMode,
     col_w: f32,
 ) -> impl IntoElement {
@@ -286,37 +283,30 @@ pub fn graph_cell(
                             );
                         }
                     }
-                    let (size_px, inset) = if merge {
-                        (DOT, 0.)
-                    } else {
-                        (FACE + RING * 2., RING)
-                    };
+                    let (size_px, inset) = (FACE + RING * 2., RING);
                     let dot = Bounds::new(
                         point(x(column) - px(size_px / 2.), mid - px(size_px / 2.)),
                         size(px(size_px), px(size_px)),
                     );
-                    let quad = fill(dot, if merge { commit_color } else { background })
-                        .corner_radii(px(size_px / 2.));
-                    window.paint_quad(if merge {
-                        quad
-                    } else {
-                        quad.border_widths(px(inset)).border_color(commit_color)
-                    });
+                    window.paint_quad(
+                        fill(dot, background)
+                            .corner_radii(px(size_px / 2.))
+                            .border_widths(px(inset))
+                            .border_color(commit_color),
+                    );
                 },
             )
             .w(px(width))
             .h(px(row_h))
             .flex_none(),
         )
-        .when(!merge, |d| {
-            d.child(
-                div()
-                    .absolute()
-                    .left(face_left)
-                    .top(px((row_h - FACE) / 2.))
-                    .child(face),
-            )
-        })
+        .child(
+            div()
+                .absolute()
+                .left(face_left)
+                .top(px((row_h - FACE) / 2.))
+                .child(face),
+        )
         .when(mode == GraphMode::Narrow, |d| {
             d.child(
                 div()
