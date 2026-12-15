@@ -257,3 +257,19 @@ the list only shrinks.
 S1 (sign-in, covers 1) and S3 (Settings, covers 4) as planned; then S4a buttons and the scan test (6, 10, 12);
 S4b push and publish at the moment of need (2); S4c repository settings and updates (3, 5); S4d conflicts and the
 commit panel (7, 8, 9); S4e menus, toolbar, sidebar and strings (11, 13 to 20).
+
+### D4. Should a push to GitHub open the sign-in dialog when git already has a login?
+
+status: open
+
+**Evidence:** In S1 (`phase/18b-simple-signin`), a push opens the dialog only when there is no gh account AND git has
+no credential helper. Many people push through a credential manager and never set up gh.
+
+- **A. Only when git has no login either (recommended, as built).** Example: someone using a credential manager pushes
+  as before, and sees sign-in only when starting a pull request. Drawback: their repo isn't tied to a chosen gh account.
+- **B. Always, when there is no gh account for the repo.** Example: every push from a repo without an account
+  offers sign-in first. Drawback: it gets in the way of people whose pushes already work.
+
+**Recommendation:** A, because it never blocks a push that works today.
+
+**Answer:**
