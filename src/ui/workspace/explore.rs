@@ -1409,6 +1409,7 @@ impl Workspace {
             count,
             cx.processor(move |this, range: std::ops::Range<usize>, _, cx| {
                 let theme = cx.theme().clone();
+                let show_unusual = this.settings.show_unusual_chars;
                 range
                     .map(|i| {
                         let line = &b.lines[i];
@@ -1517,7 +1518,13 @@ impl Workspace {
                                     .whitespace_nowrap()
                                     .font_family(theme.mono_font_family.clone())
                                     .text_xs()
-                                    .child(line.text.replace('\t', "    ")),
+                                    .child(crate::ui::unusual::line(
+                                        format!("blame-u-{i}"),
+                                        line.text.replace('\t', "    ").into(),
+                                        Vec::new(),
+                                        show_unusual,
+                                        cx,
+                                    )),
                             )
                             .context_menu(crate::ui::menus::full({
                                 let path = path.clone();

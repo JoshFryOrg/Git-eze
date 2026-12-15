@@ -559,6 +559,13 @@ impl Workspace {
             ),
             Item::UiFont => row(s::SET_UI_FONT, None, input(&page.ui_font)),
             Item::MonoFont => row(s::SET_MONO_FONT, None, input(&page.mono_font)),
+            Item::Unusual => row(
+                s::SET_UNUSUAL,
+                hint(s::SETH_UNUSUAL),
+                switch("set-unusual", st.show_unusual_chars, |s| {
+                    s.show_unusual_chars = !s.show_unusual_chars
+                }),
+            ),
             Item::Avatars => row(
                 s::SET_AVATARS,
                 hint(s::SETH_AVATARS),

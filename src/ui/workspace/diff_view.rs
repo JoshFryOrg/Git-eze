@@ -305,7 +305,13 @@ impl Workspace {
     }
 
     /// A line's text with its changed words and Find matches painted.
-    fn line_text(c: &Cell, found: &Found, theme: &gpui_kit::component::Theme) -> StyledText {
+    fn line_text(
+        c: &Cell,
+        found: &Found,
+        theme: &gpui_kit::component::Theme,
+        show_unusual: bool,
+        cx: &App,
+    ) -> AnyElement {
         let word = Self::tints(c.kind, theme).map(|t| t.1);
         let none = Vec::new();
         let runs = diff_rows::paint_runs(c.text.len(), &c.words, found.get(&c.at).unwrap_or(&none));
@@ -326,7 +332,13 @@ impl Workspace {
                 ))
             })
             .collect();
-        StyledText::new(c.text.clone()).with_highlights(highlights)
+        crate::ui::unusual::line(
+            format!("diff-u-{}-{}", c.at.0, c.at.1),
+            c.text.clone().into(),
+            highlights,
+            show_unusual,
+            cx,
+        )
     }
 
     fn gutter(no: Option<usize>, m: Metrics, theme: &gpui_kit::component::Theme) -> Div {
@@ -413,7 +425,13 @@ impl Workspace {
                     .flex_none()
                     .whitespace_nowrap()
                     .pr_2()
-                    .child(Self::line_text(c, found, &theme)),
+                    .child(Self::line_text(
+                        c,
+                        found,
+                        &theme,
+                        self.settings.show_unusual_chars,
+                        cx,
+                    )),
             );
         Self::line_events(row, c.at, cx).into_any_element()
     }
@@ -452,7 +470,13 @@ impl Workspace {
                     .flex_none()
                     .whitespace_nowrap()
                     .pr_2()
-                    .child(Self::line_text(c, found, &theme)),
+                    .child(Self::line_text(
+                        c,
+                        found,
+                        &theme,
+                        self.settings.show_unusual_chars,
+                        cx,
+                    )),
             );
         Self::line_events(half, c.at, cx).into_any_element()
     }

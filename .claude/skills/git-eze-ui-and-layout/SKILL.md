@@ -283,6 +283,9 @@ phase 10 pushed the same way. How to apply them when building a view:
 - **Single-letter keys in a key context steal typing**: the rebase list binds P R E S F D, so the message box
   sits outside the `"Rebase"` context div; keep text inputs out of any context with letter bindings.
 
+- **Unusual characters split a line into pieces**: `ui::unusual::line` turns a line with any into a flex row of
+  `StyledText` pieces and boxes, rebasing the word / Find highlights onto each piece (a box takes a highlight's
+  background). A line with none stays one `StyledText`. A new text view calls it rather than drawing its own.
 - **Line selection is ours**: `Workspace::line_selection` holds (anchor, head) as (hunk, line index); a press
   on a row selects, Shift extends, a drag extends while the left button is held. `selected_lines` lists the range
   in patch order; staging keeps only change lines, Ctrl+C / the menu copies them all.

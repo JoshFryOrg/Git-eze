@@ -1129,3 +1129,51 @@ pub fn object_format(f: &crate::git::ObjectFormat) -> String {
         _ => "SHA-1".into(),
     }
 }
+
+// ---- Invisible and unusual characters (N2k) ---------------------------------------------------
+
+pub const SET_UNUSUAL: &str = "Show invisible and unusual characters";
+pub const SETH_UNUSUAL: &str =
+    "Zero-width and odd spaces, direction controls and look-alike letters show as small boxes";
+pub const SETK_UNUSUAL: &str =
+    "invisible whitespace unicode zero width nbsp bom bidi control confusable homoglyph";
+pub const UNUSUAL_LOOKS_LIKE: &str = "looks like";
+
+/// The short label drawn in an unusual character's box.
+pub fn unusual_label(kind: crate::app::unusual::Kind, ch: char) -> String {
+    use crate::app::unusual::Kind::*;
+    match kind {
+        ZeroWidthSpace => "ZWSP".into(),
+        ZeroWidthNonJoiner => "ZWNJ".into(),
+        ZeroWidthJoiner => "ZWJ".into(),
+        WordJoiner => "WJ".into(),
+        ByteOrderMark => "BOM".into(),
+        NoBreakSpace => "NBSP".into(),
+        SoftHyphen => "SHY".into(),
+        Confusable => ch.to_string(),
+        OtherSpace | Bidi | Control => crate::app::unusual::code_point(ch),
+    }
+}
+
+/// The tooltip of an unusual character: its name and code point.
+pub fn unusual_name(kind: crate::app::unusual::Kind, ch: char) -> String {
+    use crate::app::unusual::Kind::*;
+    let name = match kind {
+        ZeroWidthSpace => "Zero-width space",
+        ZeroWidthNonJoiner => "Zero-width non-joiner",
+        ZeroWidthJoiner => "Zero-width joiner",
+        WordJoiner => "Word joiner",
+        ByteOrderMark => "Byte order mark",
+        NoBreakSpace => "No-break space",
+        OtherSpace => "Unicode space",
+        Bidi => "Text direction control",
+        Control => "Control character",
+        SoftHyphen => "Soft hyphen",
+        Confusable => "Look-alike letter",
+    };
+    let code = crate::app::unusual::code_point(ch);
+    match crate::app::unusual::confusable(ch).filter(|_| kind == Confusable) {
+        Some(a) => format!("{name} ({code}), {UNUSUAL_LOOKS_LIKE} \"{a}\""),
+        None => format!("{name} ({code})"),
+    }
+}

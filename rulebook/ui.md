@@ -64,6 +64,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **Diffs are our own view** (maintainer, D2, 2026-12-15): `ui::workspace::diff_view`, never gpui-kit's
   `Diff`. Tints fill the pane width, hunks are split by a divider in a theme colour, changed words get a stronger
   tint. Reason: the kit's unified tints stopped at the longest line and its divider could not be seen.
+- **Invisible and unusual characters are shown** (N2k, maintainer, 2026-12-15): zero-width characters, the BOM,
+  odd spaces, direction controls, control characters but tab, the soft hyphen and look-alike letters in otherwise
+  ASCII lines are drawn as small boxes outlined in the theme's `warning`, with the name and code point in a
+  tooltip. One classifier (`app::unusual`), one renderer (`ui::unusual::line`), used by the diff (and so the file
+  view) and blame; `show_unusual_chars` under Appearance, on by default. The text is never changed, so copying and
+  staging use the real characters. Reason: trojan-source and pasted invisibles hide in plain sight.
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
 

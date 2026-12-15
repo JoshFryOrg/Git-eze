@@ -14,5 +14,6 @@ pub mod repo_view;
 pub mod session;
 pub mod settings;
 pub mod time;
+pub mod unusual;
 pub mod watch_filter;
 pub mod word_diff;

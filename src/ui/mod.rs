@@ -21,5 +21,6 @@ pub mod size;
 pub mod status;
 pub mod strings;
 pub mod toolbar;
+pub mod unusual;
 pub mod workspace;
 pub mod zoom;

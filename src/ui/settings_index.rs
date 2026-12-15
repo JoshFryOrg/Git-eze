@@ -53,6 +53,7 @@ pub enum Item {
     Scale,
     UiFont,
     MonoFont,
+    Unusual,
     Avatars,
     AccountList,
     Identity,
@@ -97,6 +98,13 @@ pub fn entries() -> Vec<Entry> {
         e(Scale, Appearance, s::SET_SCALE, "", s::SETK_SCALE),
         e(UiFont, Appearance, s::SET_UI_FONT, "", s::SETK_FONT),
         e(MonoFont, Appearance, s::SET_MONO_FONT, "", s::SETK_FONT),
+        e(
+            Unusual,
+            Appearance,
+            s::SET_UNUSUAL,
+            s::SETH_UNUSUAL,
+            s::SETK_UNUSUAL,
+        ),
         e(
             Avatars,
             Appearance,

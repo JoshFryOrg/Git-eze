@@ -59,6 +59,10 @@ pub struct Settings {
     pub welcome_done: bool,
     /// Diffs show the old and new side by side ("Split") instead of one column ("Unified").
     pub diff_split: bool,
+    /// Draw invisible and unusual characters (zero-width, odd spaces, direction controls,
+    /// look-alike letters) as small outlined boxes in diffs, blame and file views (N2k). On by
+    /// default.
+    pub show_unusual_chars: bool,
 }
 
 /// A column of the commit graph.
@@ -205,6 +209,7 @@ impl Default for Settings {
             auto_commit_graph: true,
             welcome_done: false,
             diff_split: false,
+            show_unusual_chars: true,
         }
     }
 }
@@ -635,6 +640,7 @@ fetch_interval_minutes = 5
             default_pr_base: Some("develop".into()),
             show_private_refs: true,
             restore_session: false,
+            show_unusual_chars: false,
             ..Default::default()
         };
         s.toggle_pin(Path::new("/p"));
