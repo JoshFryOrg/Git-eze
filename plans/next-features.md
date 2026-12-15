@@ -73,6 +73,13 @@ Every feature here keeps the non-negotiables:
   Unicode spaces, bidirectional controls (the "trojan source" ones), control characters and confusable homoglyphs in
   ASCII-looking text. One pure classifier with tests. It works in the diff, blame, file view and the editor, with a
   setting to turn it off, and is on by default.
+  - **Landed (2026-12-15, `phase/21a-diff-polish`, N2j + N2k, after merging 13g SHA-256 and the CI learnings):**
+    N2j: `ui::button::{icon, icon_segmented}`; the diff header, hunk and selected-line staging buttons are ghost
+    icons with tooltips from `strings.rs`; the one-row sideways scroll stays as a last resort. N2k: `app::unusual`
+    (pure, tested) and `ui::unusual::line`, in the diff (so the file view) and blame, setting
+    `show_unusual_chars` under Appearance, on by default. Not done: the editor (N2l does not exist yet), the
+    conflict view. Unverified: no screenshots (the screen was locked, PrintWindow returned black), so the header at
+    narrow widths, the tooltips, the boxes in dark and light, and the box height within a diff row are owed.
 - **N2l. Edit a file in place, with basic autocomplete** (maintainer, 2026-12-15).
   - An "Edit" action on a working-tree file (from staging, the file tree or blame) opens it in an editor pane,
     using gpui-kit's code editor if suitable, otherwise our own.
