@@ -21,18 +21,40 @@ pub fn remote_face(remote: &str, pics: &RemotePics, size: Pixels, theme: &Theme)
             .rounded_full()
             .into_any_element();
     }
+    circle_badge(
+        remote_initial(remote),
+        size,
+        theme.info,
+        theme.background,
+        0.62,
+    )
+}
+
+/// A filled circle with a short text (an initial, initials) centred in it. One place for every
+/// round badge: a flex box centres the text, and a line height equal to the circle's size keeps the
+/// font's line spacing from pushing the glyphs low, whatever the font. `ratio` is the text size as a
+/// share of the circle.
+pub fn circle_badge(
+    text: impl Into<SharedString>,
+    size: Pixels,
+    bg: Hsla,
+    fg: Hsla,
+    ratio: f32,
+) -> AnyElement {
     div()
         .flex_none()
         .size(size)
         .rounded_full()
-        .bg(theme.info)
-        .text_color(theme.background)
-        .text_size(size * 0.62)
+        .overflow_hidden()
+        .bg(bg)
+        .text_color(fg)
+        .text_size(size * ratio)
+        .line_height(size)
         .font_weight(FontWeight::BOLD)
         .flex()
         .items_center()
         .justify_center()
-        .child(remote_initial(remote))
+        .child(div().line_height(size).child(text.into()))
         .into_any_element()
 }
 use crate::app::ref_labels::{Label, LabelKind, Place, remote_initial};

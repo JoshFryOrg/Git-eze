@@ -809,7 +809,7 @@ impl Workspace {
         };
         div()
             .id(("rebase-row", ix))
-            .h(px(ROW_HEIGHT + 4.))
+            .h(px(super::row_height(cx.theme()) + 4.))
             .w_full()
             .flex()
             .items_center()

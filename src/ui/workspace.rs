@@ -56,6 +56,12 @@ type MenuBuilder = Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -
 
 pub const ROW_HEIGHT: f32 = 26.;
 
+/// A list row's height: `ROW_HEIGHT` at the default 16 px font, and taller as the theme's font
+/// grows (a bigger UI font, zoom), so taller fonts never clip. Every fixed-height row uses this.
+pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
+    ROW_HEIGHT.max(f32::from(theme.font_size) * 1.625)
+}
+
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
 /// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
@@ -116,7 +122,7 @@ pub struct Workspace {
     graph_cols: Vec<GraphColumn>,
     graph_width: f32,
     /// The graph column is narrower than its lanes: one column of dots, no lines.
-    graph_compact: bool,
+    graph_mode: layout::GraphMode,
     /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
     linked_worktree: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
@@ -245,7 +251,7 @@ impl Workspace {
             narrow: false,
             graph_cols: GraphColumn::ALL.to_vec(),
             graph_width: graph_view::cell_width(1),
-            graph_compact: false,
+            graph_mode: layout::GraphMode::Full { margin: 0. },
             linked_worktree: false,
             open_folders: HashMap::new(),
             all_files: false,
@@ -1669,7 +1675,7 @@ impl Workspace {
                 GraphColumn::Sha => prefs.sha_width,
                 GraphColumn::Message => 0.,
             };
-            let inner = if c == GraphColumn::Graph && self.graph_compact {
+            let inner = if c == GraphColumn::Graph && self.graph_mode == layout::GraphMode::Narrow {
                 div()
                     .id("col-graph-compact")
                     .flex_none()
@@ -1772,8 +1778,11 @@ impl Workspace {
             .as_ref()
             .map_or(1, |s| s.rows.iter().map(|r| r.width).max().unwrap_or(1));
         let prefs = self.layout_prefs(cx);
-        (self.graph_width, self.graph_compact) =
-            layout::graph_column(graph_view::cell_width(lanes.min(10)), prefs.graph_width);
+        (self.graph_width, self.graph_mode) = layout::graph_column(
+            graph_view::cell_width(lanes.min(10)),
+            graph_view::cell_width(2),
+            prefs.graph_width,
+        );
         self.graph_cols = layout::fit_columns(&prefs);
         let table_w = layout::table_width(centre, &self.graph_cols, self.graph_width, &prefs);
         let header = self.render_graph_header(cx);
@@ -1974,7 +1983,7 @@ impl Workspace {
         let base = div()
             .id(("row", ix))
             .w_full()
-            .h(px(ROW_HEIGHT))
+            .h(px(row_height(theme)))
             .flex()
             .items_center()
             .gap_2()
@@ -2077,6 +2086,7 @@ impl Workspace {
                 }
                 GraphColumn::Graph => out.child(
                     div()
+                        .relative()
                         .flex_none()
                         .w(px(self.graph_width))
                         .h_full()
@@ -2087,8 +2097,19 @@ impl Workspace {
                             theme,
                             face.take().unwrap_or_else(|| div().into_any_element()),
                             merge,
-                            self.graph_compact,
-                        )),
+                            self.graph_mode,
+                            self.graph_width,
+                        ))
+                        // Clipped lanes fade into a shade at the column's right edge.
+                        .when(self.graph_mode == layout::GraphMode::Clipped, |d| {
+                            d.child(div().absolute().top_0().right_0().h_full().w(px(18.)).bg(
+                                linear_gradient(
+                                    90.,
+                                    linear_color_stop(theme.overlay.opacity(0.), 0.),
+                                    linear_color_stop(theme.overlay, 1.),
+                                ),
+                            ))
+                        }),
                 ),
                 // A thin rule in the commit's lane colour at the message's left edge.
                 GraphColumn::Message => out.child(
@@ -2240,7 +2261,7 @@ impl Workspace {
         let expansion = div()
             .id(("refs-pop", ix))
             .absolute()
-            .top(px((ROW_HEIGHT - CHIP) / 2.))
+            .top(px((row_height(&theme) - CHIP) / 2.))
             .left_0()
             .pl_1()
             .flex()
@@ -2967,19 +2988,13 @@ pub fn avatar_face(
     let pick = name
         .bytes()
         .fold(0usize, |a, b| a.wrapping_mul(31).wrapping_add(b as usize));
-    div()
-        .size(size)
-        .flex_none()
-        .rounded_full()
-        .bg(palette[pick % palette.len()])
-        .text_color(gpui_kit::white())
-        .text_size(size * 0.45)
-        .font_weight(FontWeight::SEMIBOLD)
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(avatar::initials(name))
-        .into_any_element()
+    crate::ui::labels::circle_badge(
+        avatar::initials(name),
+        size,
+        palette[pick % palette.len()],
+        gpui_kit::white(),
+        0.45,
+    )
 }
 
 /// The app icon for the welcome screen (`assets/icon`, rendered from `icon.svg`).

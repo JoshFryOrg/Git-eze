@@ -78,19 +78,51 @@ pub fn fit_columns(prefs: &LayoutPrefs) -> Vec<GraphColumn> {
         .collect()
 }
 
-/// The narrowest the graph column can be dragged: one column of commit dots.
-pub const GRAPH_MIN: f32 = 32.;
+/// The narrowest the graph column can be dragged: one dot and its lane bar.
+pub const GRAPH_MIN: f32 = 24.;
+/// Below this the graph is [`GraphMode::Narrow`]: about one dot plus padding.
+pub const GRAPH_NARROW: f32 = 36.;
 
-/// The graph column's width and whether it is compact: as wide as the lanes `needed`, or the
-/// width the user dragged it to; narrower than the lanes need, the graph shows one column of
-/// commit dots and no lines (maintainer, 2026-12-15).
-pub fn graph_column(needed: f32, dragged: f32) -> (f32, bool) {
-    if dragged <= 0. {
-        (needed, false)
-    } else {
-        let w = dragged.max(GRAPH_MIN);
-        (w, w < needed)
+/// How the graph draws in its column as the column narrows (maintainer, 2026-12-15, taken from
+/// the reference client's behaviour): lanes keep their spacing at every stage and never squash.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GraphMode {
+    /// Wider than the lanes: the extra room is a left margin before lane 0.
+    Full { margin: f32 },
+    /// Narrower than the lanes: lane 0 stays put, the right-hand lanes slide under the column's
+    /// right edge, clipped and shaded.
+    Clipped,
+    /// Narrower than two lanes: every dot on one line, ringed in its lane colour, no edges.
+    Compact,
+    /// About one dot wide: the header becomes an icon, the dots sit at the right edge beside the
+    /// message, each row with a thin lane bar.
+    Narrow,
+}
+
+impl GraphMode {
+    /// One column of dots and no edges.
+    pub fn single(self) -> bool {
+        matches!(self, GraphMode::Compact | GraphMode::Narrow)
     }
+}
+
+/// The graph column's width and mode: as wide as the lanes `needed`, or the width the user
+/// dragged it to. `two_lanes` is the width two lanes take, below which the graph is compact.
+pub fn graph_column(needed: f32, two_lanes: f32, dragged: f32) -> (f32, GraphMode) {
+    if dragged <= 0. {
+        return (needed, GraphMode::Full { margin: 0. });
+    }
+    let w = dragged.max(GRAPH_MIN);
+    let mode = if w >= needed {
+        GraphMode::Full { margin: w - needed }
+    } else if w >= two_lanes {
+        GraphMode::Clipped
+    } else if w >= GRAPH_NARROW {
+        GraphMode::Compact
+    } else {
+        GraphMode::Narrow
+    };
+    (w, mode)
 }
 
 /// The gap between graph columns and the table's end padding, as the header and rows draw them.
@@ -199,12 +231,17 @@ mod tests {
     }
 
     #[test]
-    fn a_graph_column_narrower_than_its_lanes_turns_compact() {
-        assert_eq!(graph_column(88., 0.), (88., false));
-        assert_eq!(graph_column(88., 120.), (120., false));
-        assert_eq!(graph_column(88., 88.), (88., false));
-        assert_eq!(graph_column(88., 60.), (60., true));
-        assert_eq!(graph_column(88., 5.), (GRAPH_MIN, true));
+    fn the_graph_column_goes_through_four_stages_as_it_narrows() {
+        use GraphMode::*;
+        assert_eq!(graph_column(88., 48., 0.), (88., Full { margin: 0. }));
+        assert_eq!(graph_column(88., 48., 120.), (120., Full { margin: 32. }));
+        assert_eq!(graph_column(88., 48., 88.), (88., Full { margin: 0. }));
+        assert_eq!(graph_column(88., 48., 60.), (60., Clipped));
+        assert_eq!(graph_column(88., 48., 48.), (48., Clipped));
+        assert_eq!(graph_column(88., 48., 40.), (40., Compact));
+        assert_eq!(graph_column(88., 48., 30.), (30., Narrow));
+        assert_eq!(graph_column(88., 48., 5.), (GRAPH_MIN, Narrow));
+        assert!(Narrow.single() && Compact.single() && !Clipped.single());
     }
 
     #[test]

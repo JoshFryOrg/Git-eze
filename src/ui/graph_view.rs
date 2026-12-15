@@ -8,7 +8,8 @@ use gpui_kit::component::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::workspace::ROW_HEIGHT;
+use super::layout::GraphMode;
+use super::workspace::row_height;
 use crate::graph::Row;
 
 const LANE: f32 = 20.;
@@ -22,6 +23,8 @@ const RING: f32 = 2.;
 /// quarter circle (capped by `elbow` to the room there is: half a row, the gap between lanes).
 const CORNER: f32 = LANE * 0.45;
 const LINE: f32 = 2.;
+/// The lane bar at a narrow graph's right edge.
+const NARROW_BAR: f32 = 3.;
 
 /// Each theme's ten lane colours (the `lanes` list of every theme in
 /// `assets/themes/rustygit.json`, checked for 3:1 contrast on its background by `generate.py`).
@@ -189,10 +192,21 @@ pub fn graph_cell(
     theme: &Theme,
     face: AnyElement,
     merge: bool,
-    compact: bool,
+    mode: GraphMode,
+    col_w: f32,
 ) -> impl IntoElement {
-    // Compact: one column of dots, every commit at the first lane, and no lines.
-    let width = cell_width(if compact { 1 } else { row.width });
+    // Compact and narrow: one column of dots, every commit at the first lane, and no lines.
+    let compact = mode.single();
+    let lanes_w = cell_width(if compact { 1 } else { row.width });
+    // Where lane 0 starts: after the spare room when wide; at the right edge, before the lane
+    // bar, when narrow.
+    let offset = match mode {
+        GraphMode::Full { margin } => margin,
+        GraphMode::Narrow => col_w - NARROW_BAR - 2. - (PAD + FACE / 2. + RING),
+        _ => 0.,
+    };
+    let width = (lanes_w + offset).max(col_w);
+    let row_h = row_height(theme);
     let commit_color = lane_color(palette, row.color);
     let top: Vec<((usize, usize), Hsla)> = row
         .top
@@ -214,18 +228,18 @@ pub fn graph_cell(
         .filter(|&&(a, b)| a != column && a != b)
         .map(|&(a, _)| a)
         .collect();
-    let face_left = px(PAD + LANE * column as f32 - FACE / 2.);
+    let face_left = px(offset + PAD + LANE * column as f32 - FACE / 2.);
     div()
         .relative()
         .w(px(width))
-        .h(px(ROW_HEIGHT))
+        .h(px(row_h))
         .flex_none()
         .child(
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
-                    let x = |lane: usize| bounds.left() + px(PAD + LANE * lane as f32);
-                    let mid = bounds.top() + px(ROW_HEIGHT / 2.);
+                    let x = |lane: usize| bounds.left() + px(offset + PAD + LANE * lane as f32);
+                    let mid = bounds.top() + px(row_h / 2.);
                     // Straight down within a lane; a lane change is a rounded right angle that
                     // leaves or enters the commit's dot horizontally (see `elbow`).
                     let o = (f32::from(bounds.left()), f32::from(bounds.top()));
@@ -240,8 +254,8 @@ pub fn graph_cell(
                             window.paint_path(path, color);
                         }
                     };
-                    let lx = |lane: usize| PAD + LANE * lane as f32;
-                    let (top_e, mid_e, bottom_e) = (0., ROW_HEIGHT / 2., ROW_HEIGHT);
+                    let lx = |lane: usize| offset + PAD + LANE * lane as f32;
+                    let (top_e, mid_e, bottom_e) = (0., row_h / 2., row_h);
                     // Into the dot: down the source lane, turn, then across to the dot.
                     let (top, bottom) = if compact {
                         (&[][..], &[][..])
@@ -289,7 +303,7 @@ pub fn graph_cell(
                 },
             )
             .w(px(width))
-            .h(px(ROW_HEIGHT))
+            .h(px(row_h))
             .flex_none(),
         )
         .when(!merge, |d| {
@@ -297,12 +311,22 @@ pub fn graph_cell(
                 div()
                     .absolute()
                     .left(face_left)
-                    .top(px((ROW_HEIGHT - FACE) / 2.))
+                    .top(px((row_h - FACE) / 2.))
                     .child(face),
             )
         })
+        .when(mode == GraphMode::Narrow, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(col_w - NARROW_BAR))
+                    .w(px(NARROW_BAR))
+                    .h_full()
+                    .bg(commit_color),
+            )
+        })
 }
-
 #[cfg(test)]
 mod elbow_tests {
     use super::elbow;
