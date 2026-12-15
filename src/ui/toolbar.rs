@@ -100,8 +100,19 @@ impl ToolbarButton {
 }
 
 impl RenderOnce for ToolbarButton {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
+        // Tab reaches the main part on its own; Enter or Space presses it (GPUI sends a keyboard
+        // click to a focused element with a click handler), and focus draws a ring.
+        let focus = window
+            .use_keyed_state(
+                SharedString::from(format!("{:?}-focus", self.id)),
+                cx,
+                |_, cx| cx.focus_handle().tab_stop(true),
+            )
+            .read(cx)
+            .clone();
+        let focused = focus.is_focused(window);
         let enabled = !self.disabled;
         let tip = self.tip.clone();
         let height = px(if self.narrow { HEIGHT_NARROW } else { HEIGHT });
@@ -119,7 +130,19 @@ impl RenderOnce for ToolbarButton {
             .min_w(px(40.))
             .px_1p5()
             .text_color(theme.foreground)
+            .relative()
             .when(self.selected, |d| d.bg(theme.list_active))
+            .when(enabled, |d| d.track_focus(&focus))
+            .when(focused, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .inset_0()
+                        .rounded_md()
+                        .border_2()
+                        .border_color(theme.ring),
+                )
+            })
             .when(enabled, |d| {
                 d.cursor_pointer()
                     .hover(|s| s.bg(theme.secondary_hover))
@@ -168,7 +191,17 @@ impl RenderOnce for ToolbarButton {
                 let pill = pill
                     .child(main)
                     .child(div().w(px(1.)).my_2().bg(theme.border))
-                    .child(caret)
+                    // Its own hover, as strong as the main part's (the ghost button's is faint).
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("{:?}-caret-box", self.id)))
+                            .h_full()
+                            .when(enabled, |d| {
+                                d.hover(|s| s.bg(theme.secondary_hover))
+                                    .active(|s| s.bg(theme.secondary_active))
+                            })
+                            .child(crate::ui::toolbar::pointer(caret, enabled).h_full()),
+                    )
                     .id(SharedString::from(format!("{:?}-pill", self.id)));
                 if enabled {
                     pill.context_menu(crate::ui::menus::full(move |m, w, cx| m2(m, w, cx)))
