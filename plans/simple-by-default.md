@@ -511,9 +511,65 @@ table), `9cec24a` (D1), `7fadaf1` (toolbar at 200%).
   (`issues/gpui-kit-diff-unified-width-and-divider.md`; D2 below).
 - Small, left: the branch menu shows an icon only on "Create worktree from here"; typing in the search bar showed
   no highlight in the shot (may need Enter; not confirmed); at 200% the scrolled toolbar has no edge shade.
-- Not seen yet: gh-missing sign-in, dialogs in Light other than menus, stash, interactive rebase,
-  cherry-pick/revert, blame, file history, compare, worktrees, submodules, LFS, PR panel and account switcher
-  with the fake gh, moving tabs between windows, the command palette (Ctrl chords not tried; review from code).
+- Not seen yet after the second pass: covered in the third pass below.
+
+### Third pass (2026-12-15)
+
+Screenshots: `C:\Users\Admin\AppData\Local\Temp\claude\67d516b75587fd6b\39f2d85e-4f14-41af-8e4f-e8b3d6a0c6d7\scratchpad\verify\shots3` (temporary).
+A scratch repo with a topic branch, an LFS file (git-lfs 3.8.0), a local submodule and a linked worktree; the
+fake `gh` answers `pr list/view/checks`, `repo view`, `run list`, `issue list` from `src/github/fixtures` and
+lists two accounts. Commits on `phase/18h-simple-verify`: `603a3e7`, `b20def0`, `9b54c98`.
+
+| Flow | Shots | Result |
+| --- | --- | --- |
+| Search: typing highlights live | 01 | fixed: searches 300ms after typing pauses (was Enter only); match rows no longer shift the graph 2px; "1 of 5" no longer clipped |
+| Stash: menu, with message, toolbar, apply, pop (refused, then ok), delete with confirmation | 10-19 | ok |
+| Worktrees: menu, open in new tab, new window, remove | 20-29 | fixed: menu icons on some items only; removing a worktree open in another window left that tab on "could not start git (os error 267)", now its tabs close |
+| Submodules: section, menu, update, commit diff | 30-34 | fixed: an added submodule said "Submodule moved", "(was at" lost its bracket, a tall empty band under the summary |
+| LFS: badge, LFS view, file menu | 35-37 | ok |
+| File history, blame | 40-42 | ok (narrow pane clips the date and blame code; not changed) |
+| Compare with current branch | 44 | ok |
+| Cherry-pick, clean and conflicting (Resolve, take incoming, Continue) | 45-50 | ok; the bar lags the app's own write by about 2s |
+| Revert, conflicting (Abort) and clean | 51-55 | fixed: Abort ran at once and threw away resolved conflicts; it now asks (87) |
+| Interactive rebase from here, Drop, Start, on a throwaway branch | 57-62 | ok |
+| Diff header on a narrow pane | 34, 36 | fixed: buttons ran past the edge and hid Close; they scroll with an edge shade, Close stays |
+| Command palette (Ctrl+P), fuzzy "stsh" | 70-71, 74-75 | ok; Escape clears the query, a second Escape closes |
+| Moving a tab to another window | 72-73 | ok |
+| Light: account switcher, PR panel and PR view, comment dialog, Abort confirmation, conflict cards | 80-89 | fixed: PR filter's chosen button was pale grey, now the shared `choice` (primary) |
+| gh missing: sign-in dialog, Details | 91-92 | ok (Escape did not close it after opening from the palette; Cancel does) |
+| Toolbar at 200% | 95 | fixed: an edge shade while buttons are hidden (faint in Dark: the theme's `overlay`) |
+
+Also fixed: branch, stash and worktree right-click menus carry no icons (rule in `rulebook/ui.md`); tooltips wrap
+at 480px (the hooks path ran off the window); the commit panel's two buttons stack below 360px ("Stage all and
+commit" was clipped at the default width).
+
+Small, left: the removed worktree stays in Recent; the right-clicked graph row is not marked while its menu is
+open; a section header shows a tooltip even when its text fits; "Command palette" is listed inside the palette.
+Not run: creating a worktree through the app (it needs the OS folder picker), josh (not installed).
+
+### D3. When git stops for conflicts, should the window show one bar or two?
+
+status: open
+
+**Evidence:** shots `47` and `52`: a red bar ("Stopped for conflicts. Press Resolve ... or press Abort ...") sits
+above the yellow bar ("A cherry-pick is in progress. 1 file needs you." with Resolve, Continue, Skip, Abort);
+both say what to do next (`history.rs` `explain`, and the in-progress bar).
+
+- **A. One bar: the yellow one (recommended).** Example: only "A cherry-pick is in progress. 1 file needs you."
+  with its buttons. Drawback: the plain "press Resolve, then Continue" hint goes; the buttons carry it.
+- **B. Keep both.** Example: as now. Drawback: two bars and about 90px say the same thing.
+- **C. One bar with the longer text.** Example: the yellow bar reads "Stopped for conflicts: press Resolve, then
+  Continue." with its buttons. Drawback: a longer line wraps on narrow windows.
+
+```text
+A:  [ A cherry-pick is in progress. 1 file needs you.   Resolve  Continue  Skip  Abort ]
+B:  [ Stopped for conflicts. Press Resolve ... or press Abort ...           Dismiss ]
+    [ A cherry-pick is in progress. 1 file needs you.   Resolve  Continue  Skip  Abort ]
+```
+
+**Recommendation:** A, because the buttons already say the next step and one bar keeps the graph higher.
+
+**Answer:**
 
 ### D2. How should the diff show where one hunk ends and the next begins?
 
