@@ -136,7 +136,7 @@ status: applied
 
 ### D8. Should "To review" also list pull requests where one of your teams is asked to review?
 
-status: answered
+status: applied (phase 10c, branch `phase/10c-11c-filter-pin`: `github_state::filter_prs`, `Settings::repos`)
 
 **Answer:** "Allow filtering to either you're assigned to it, you need to review it, or all" (maintainer,
 2026-12-15). To build (phase 10c below): the pull request list gets a three-way filter, Assigned to you /
@@ -145,7 +145,7 @@ All shows them.
 
 ### D9. What should "Pin to left" do in the graph?
 
-status: answered
+status: applied (phase 11c, branch `phase/10c-11c-filter-pin`: `graph::Layout::pinned`, branch menu)
 
 **Answer:** A, keep the pinned branch's line in the leftmost lane (maintainer, 2026-12-15). To build (phase 11c
 below): `graph::Layout` reserves lane 0 for the pinned branch's first-parent chain; "Pin to left" / "Unpin" on
@@ -200,6 +200,7 @@ seen running and what is wrong is fixed.
 | 12. Worktrees, submodules, LFS, bare repositories | built; running-app check owed (see "Owed visual checks") | branch `phase/12-worktrees` |
 | 12b. Folder views with josh | parked (D10) | |
 | 13. Workflow and polish, 13b. Multiple windows | built; running-app check owed (see "Owed visual checks") | branch `phase/13-polish` |
+| 10c. Pull request filter, 11c. Pin to left | built; running-app check owed (see "Owed visual checks") | branch `phase/10c-11c-filter-pin` |
 | 14 | not started | |
 
 What diverged from the plan, for the next agent:
@@ -494,6 +495,12 @@ Phase 8, what landed and what diverged:
     Filter menu's First parent only and Merge commits only (chips, the flat-list note); the search bar's W
     (whole words) on message and author; "Browse files at this commit" and a file opened from it; a narrow
     window (tab bar, diff header buttons, settings rows clipping).
+  - phases 10c and 11c (2026-12-15: screenshots still black, the app was not run): the PULL REQUESTS
+    filter buttons Assigned to you / Review requested from you / All (labels clipping in a narrow left panel,
+    the selected one marked, the choice back after reopening the repository, the palette's three "Pull
+    requests: ..." commands); "Pin to left" / "Unpin" on a local and a remote branch's menu, the pinned line in
+    the leftmost lane after scrolling past the first page, another tab of the same repository following, and
+    the pin back after a restart.
 
 Phase 10, what landed and what diverged:
 - `src/github/`: `args.rs` builds every `gh` argument vector (always `-R owner/repo`, so gh never asks which
