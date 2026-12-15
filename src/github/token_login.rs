@@ -30,15 +30,6 @@ pub enum Method {
     Browser,
 }
 
-/// Where the token is entered (see the module notes).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Entry {
-    /// The app's masked field, handed to gh on standard input.
-    Paste,
-    /// A terminal running `gh auth login`.
-    Terminal(Method),
-}
-
 /// `gh auth login ... --with-token`: gh reads the token from standard input. The token is never
 /// an argument, so it is never in the command log.
 pub fn paste_args() -> Vec<String> {
@@ -75,6 +66,21 @@ pub fn paste_login(
     out.map(|_| ())
 }
 
+/// gh's browser sign-in into `config_dir` (created first), without a terminal: gh prints the
+/// one-time code and the page into `progress` (read with `signin_flow::device_prompt`) and waits
+/// until the browser finishes or `progress.cancel()` kills it. No token passes through the app.
+pub fn browser_login(
+    gh: &Path,
+    log: &CommandLog,
+    config_dir: &Path,
+    progress: &crate::git::runner::Progress,
+) -> Result<(), GitError> {
+    std::fs::create_dir_all(config_dir).map_err(|e| GitError::Other(e.to_string()))?;
+    let r = accounts::runner_in(gh, &std::env::temp_dir(), log.clone(), Some(config_dir));
+    r.run_streaming(login_args(Method::Browser), Mode::User, progress)
+        .map(|_| ())
+}
+
 /// `gh auth login` for `method`. The host and protocol are answered by flags, so gh asks only
 /// "Authenticate Git with your GitHub credentials?" and how to sign in.
 pub fn login_args(method: Method) -> Vec<String> {
@@ -89,24 +95,6 @@ pub fn login_args(method: Method) -> Vec<String> {
             "https",
         ]),
     }
-}
-
-/// gh's questions and the answer to give, in order, for the table on the page. The first two
-/// are already answered by [`login_args`] but are listed so a user on an older gh knows them.
-pub fn expected_answers(method: Method) -> Vec<(&'static str, &'static str)> {
-    let how = match method {
-        Method::Token => "Paste an authentication token",
-        Method::Browser => "Login with a web browser",
-    };
-    vec![
-        ("Where do you use GitHub?", "GitHub.com"),
-        (
-            "What is your preferred protocol for Git operations on this host?",
-            "HTTPS",
-        ),
-        ("Authenticate Git with your GitHub credentials?", "Yes"),
-        ("How would you like to authenticate GitHub CLI?", how),
-    ]
 }
 
 /// The OS families the install commands are written for.
@@ -145,6 +133,24 @@ pub fn install_commands(current: Os) -> Vec<(&'static str, &'static str)> {
     let mut out: Vec<_> = all.iter().filter(|a| a.0 == current).collect();
     out.extend(all.iter().filter(|a| a.0 != current));
     out.into_iter().map(|a| (a.1, a.2)).collect()
+}
+
+/// The install command for `os` as an argument vector the app can start in a terminal, when it
+/// needs no administrator password (winget, Homebrew); `None` on Linux, where the command is
+/// shown to copy instead.
+pub fn install_argv(os: Os) -> Option<Vec<String>> {
+    match os {
+        Os::Windows => Some(v(&[
+            "winget",
+            "install",
+            "--id",
+            "GitHub.cli",
+            "--source",
+            "winget",
+        ])),
+        Os::Macos => Some(v(&["brew", "install", "gh"])),
+        Os::Linux => None,
+    }
 }
 
 /// Whether gh is installed, and its version: `gh --version` through `Runner`.
@@ -199,15 +205,6 @@ pub fn helper_is_set(local_helpers: &str, gh: &Path, config_dir: &Path) -> bool 
     local_helpers.lines().any(|l| l.trim() == want)
 }
 
-/// Sets the helper in the repository at `git`'s folder (`git` runs there, `Mode::User`).
-pub fn use_account_for_git(git: &Runner, gh: &Path, config_dir: &Path) -> Result<(), GitError> {
-    let [unset, empty, helper] = helper_args(gh, config_dir);
-    // Exit 5: nothing to remove.
-    git.run_accepting(unset, Mode::User, None, &[0, 5])?;
-    git.run(empty, Mode::User)?;
-    git.run(helper, Mode::User).map(|_| ())
-}
-
 /// The repo-local github.com helpers, one per line (empty when none).
 pub fn local_helpers(git: &Runner) -> String {
     git.run_accepting(
@@ -218,6 +215,15 @@ pub fn local_helpers(git: &Runner) -> String {
     )
     .map(|o| String::from_utf8_lossy(&o).into_owned())
     .unwrap_or_default()
+}
+
+/// Sets the helper in the repository at `git`'s folder (`git` runs there, `Mode::User`).
+pub fn use_account_for_git(git: &Runner, gh: &Path, config_dir: &Path) -> Result<(), GitError> {
+    let [unset, empty, helper] = helper_args(gh, config_dir);
+    // Exit 5: nothing to remove.
+    git.run_accepting(unset, Mode::User, None, &[0, 5])?;
+    git.run(empty, Mode::User)?;
+    git.run(helper, Mode::User).map(|_| ())
 }
 
 // ---- The check ---------------------------------------------------------------------------
@@ -371,6 +377,17 @@ mod tests {
     use super::*;
     use crate::git::repo::testutil;
 
+    #[test]
+    fn install_runs_without_a_password_only_where_it_can() {
+        let w = install_argv(Os::Windows).unwrap();
+        assert_eq!(w.join(" "), install_commands(Os::Windows)[0].1);
+        assert_eq!(
+            install_argv(Os::Macos).unwrap().join(" "),
+            "brew install gh"
+        );
+        assert_eq!(install_argv(Os::Linux), None);
+    }
+
     const KEYRING: &str = include_str!("fixtures/auth-status-token-keyring.json");
     const PLAIN: &str = include_str!("fixtures/auth-status-token-plain.json");
 
@@ -383,9 +400,6 @@ mod tests {
         );
         assert!(!a.iter().any(|x| x.contains("token") || x == "--web"));
         assert!(login_args(Method::Browser).contains(&"--web".to_string()));
-        let t = expected_answers(Method::Token);
-        assert_eq!(t[3].1, "Paste an authentication token");
-        assert_eq!(t[2].1, "Yes");
     }
 
     #[test]

@@ -158,93 +158,9 @@ pub fn login_args() -> Vec<String> {
     .collect()
 }
 
-/// The ways to show `gh auth login` to the user in a terminal window of its own, so they can
-/// follow gh's one-time code and browser steps, tried in order until one starts: a program and
-/// its arguments (no shell string from the app's side). Windows and Linux terminals inherit
-/// `GH_CONFIG_DIR` from the environment the caller sets; macOS Terminal starts a fresh login
-/// shell, so there the variable is part of the line it runs ([`login_command_text`], quoted).
-/// Empty where the app knows no terminal; the command is then shown to copy.
-pub fn terminal_launches(os: &str, gh: &Path, config_dir: &Path) -> Vec<(PathBuf, Vec<String>)> {
-    let ghs = gh.to_string_lossy().into_owned();
-    let with = |pre: &[&str]| {
-        let mut a: Vec<String> = pre.iter().map(|s| s.to_string()).collect();
-        a.push(ghs.clone());
-        a.extend(login_args());
-        a
-    };
-    match os {
-        // `start` opens a new console window that inherits our environment.
-        "windows" => vec![(
-            "cmd".into(),
-            with(&["/c", "start", "RustyGit: gh auth login"]),
-        )],
-        // Debian's chooser first, then the common desktops' own terminals, then xterm.
-        // gnome-terminal takes the command after `--`; the others after `-e`.
-        "linux" | "freebsd" | "openbsd" | "netbsd" => vec![
-            ("x-terminal-emulator".into(), with(&["-e"])),
-            ("gnome-terminal".into(), with(&["--"])),
-            ("konsole".into(), with(&["-e"])),
-            ("xfce4-terminal".into(), with(&["-x"])),
-            ("xterm".into(), with(&["-e"])),
-        ],
-        // The line goes to AppleScript as an argument (`item 1 of argv`), never spliced into
-        // the script itself.
-        "macos" => vec![(
-            "osascript".into(),
-            vec![
-                "-e".into(),
-                "on run argv".into(),
-                "-e".into(),
-                "tell application \"Terminal\" to activate".into(),
-                "-e".into(),
-                "tell application \"Terminal\" to do script (item 1 of argv)".into(),
-                "-e".into(),
-                "end run".into(),
-                login_command_text(os, gh, config_dir),
-            ],
-        )],
-        _ => Vec::new(),
-    }
-}
-
 /// `s` as one word for a POSIX shell: single-quoted, a `'` inside closed, escaped and reopened.
 fn sh_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
-}
-
-/// The command for the user to run themselves, shown beside the button.
-pub fn login_command_text(os: &str, gh: &Path, config_dir: &Path) -> String {
-    if os == "windows" {
-        let cmd = format!("{} {}", gh.display(), login_args().join(" "));
-        format!("set GH_CONFIG_DIR={}&& {cmd}", config_dir.display())
-    } else {
-        format!(
-            "GH_CONFIG_DIR={} {} {}",
-            sh_quote(&config_dir.to_string_lossy()),
-            sh_quote(&gh.to_string_lossy()),
-            login_args().join(" ")
-        )
-    }
-}
-
-/// Opens a terminal running `gh auth login` against `config_dir` (created first), trying each of
-/// [`terminal_launches`] until one is installed. Logged through a [`Runner`] like every other
-/// command; returns once the terminal has been started. With none, the error is the command to
-/// run by hand.
-pub fn start_login(gh: &Path, config_dir: &Path, log: &CommandLog) -> Result<(), GitError> {
-    std::fs::create_dir_all(config_dir).map_err(|e| GitError::Other(e.to_string()))?;
-    let os = std::env::consts::OS;
-    for (program, args) in terminal_launches(os, gh, config_dir) {
-        let mut r = Runner::new(program, std::env::temp_dir(), log.clone());
-        r.env
-            .push((CONFIG_DIR_ENV.into(), config_dir.as_os_str().to_owned()));
-        match r.run(args, Mode::User) {
-            Err(GitError::Spawn { source, .. })
-                if source.kind() == std::io::ErrorKind::NotFound => {}
-            other => return other.map(|_| ()),
-        }
-    }
-    Err(GitError::Other(login_command_text(os, gh, config_dir)))
 }
 
 /// Opens a terminal window running `argv` (a program and its arguments), for a sign-in the user
@@ -517,61 +433,6 @@ mod tests {
         let a = login_args();
         assert!(a.contains(&"--web".to_string()));
         assert!(!a.iter().any(|x| x.contains("token")));
-        let d = Path::new("/d/1");
-        let win = terminal_launches("windows", Path::new("gh"), d);
-        let (p, args) = &win[0];
-        assert_eq!(p, &PathBuf::from("cmd"));
-        assert_eq!(
-            &args[..4],
-            &["/c", "start", "RustyGit: gh auth login", "gh"]
-        );
-        assert_eq!(&args[4..], &a[..]);
-        let t = login_command_text("macos", Path::new("gh"), d);
-        assert_eq!(
-            t,
-            "GH_CONFIG_DIR='/d/1' 'gh' auth login --hostname github.com --web --git-protocol https --skip-ssh-key"
-        );
-        assert!(terminal_launches("plan9", Path::new("gh"), d).is_empty());
-    }
-
-    #[test]
-    fn linux_tries_each_terminal_with_its_own_flag() {
-        let l = terminal_launches("linux", Path::new("/usr/bin/gh"), Path::new("/d"));
-        let names: Vec<_> = l
-            .iter()
-            .map(|(p, a)| (p.to_string_lossy().into_owned(), a[0].clone()))
-            .collect();
-        assert_eq!(
-            names,
-            [
-                ("x-terminal-emulator".to_string(), "-e".to_string()),
-                ("gnome-terminal".into(), "--".into()),
-                ("konsole".into(), "-e".into()),
-                ("xfce4-terminal".into(), "-x".into()),
-                ("xterm".into(), "-e".into()),
-            ]
-        );
-        assert!(
-            l.iter()
-                .all(|(_, a)| a[1] == "/usr/bin/gh" && a[2] == "auth")
-        );
-    }
-
-    #[test]
-    fn mac_passes_the_quoted_line_to_terminal_as_an_argument() {
-        let d = Path::new("/Users/o'neil/Library/RustyGit/gh/1");
-        let m = terminal_launches("macos", Path::new("/opt/homebrew/bin/gh"), d);
-        let (p, args) = &m[0];
-        assert_eq!(p, &PathBuf::from("osascript"));
-        assert!(
-            args.iter()
-                .take(args.len() - 1)
-                .all(|a| !a.contains("o'neil"))
-        );
-        assert_eq!(
-            args.last().unwrap(),
-            "GH_CONFIG_DIR='/Users/o'\\''neil/Library/RustyGit/gh/1' '/opt/homebrew/bin/gh' auth login --hostname github.com --web --git-protocol https --skip-ssh-key"
-        );
     }
 
     #[test]

@@ -638,6 +638,14 @@ impl Workspace {
             cx.notify();
             return;
         }
+        if self.needs_sign_in(cx) {
+            self.open_sign_in(
+                Some(super::signin_dialog::After::PullRequest { branch }),
+                window,
+                cx,
+            );
+            return;
+        }
         // A remote branch (`origin/feat`) starts a pull request for `feat`.
         let branch = match crate::git::refs::split_remote(&branch, &state.remotes) {
             Some((_, b)) if !state.refs_of(RefKind::Branch).any(|r| r.name == branch) => {
@@ -1062,9 +1070,13 @@ impl Workspace {
                                     d.child(crate::ui::toolbar::pointer(
                                         Button::new("gh-open-accounts")
                                             .xsmall()
-                                            .label(s::ACCTS_OPEN)
+                                            .label(s::SI_TITLE)
                                             .on_click(cx.listener(|this, _, w, cx| {
-                                                this.open_settings_page(w, cx)
+                                                this.open_sign_in(
+                                                    Some(super::signin_dialog::After::GitHub),
+                                                    w,
+                                                    cx,
+                                                )
                                             }))
                                             .map(crate::ui::size::small),
                                         true,

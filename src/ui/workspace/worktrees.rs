@@ -119,8 +119,6 @@ pub(super) struct RepoPage {
     pub(super) signin: Option<crate::git::credentials::LocalSignin>,
     /// The "Use a different sign-in for this repository" part is open.
     pub(super) signin_open: bool,
-    /// The command to run by hand when no terminal could be opened.
-    pub(super) login_hint: Option<String>,
 }
 
 /// What is shown above (or instead of) a diff for a submodule or an LFS file.

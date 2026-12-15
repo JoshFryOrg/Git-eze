@@ -54,6 +54,8 @@ mod tests {
                     "choice(",
                     "toggle(",
                     "commit_line(",
+                    "regular_button(",
+                    "RadioGroup::",
                 ];
                 let span = lines[j..=i].join("\n");
                 let _ = head;

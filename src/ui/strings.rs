@@ -845,11 +845,7 @@ pub const ACCT_SECTION: &str = "SIGN-IN FOR THIS REPOSITORY";
 pub const ACCT_GITHUB: &str = "GitHub account";
 pub const ACCT_DEFAULT: &str = "gh's active account";
 pub const ACCT_YOUR_GH: &str = "(your gh)";
-pub const ACCT_ADD: &str = "Add another GitHub account";
-pub const ACCT_ADD_TITLE: &str = "Add another GitHub account?";
-pub const ACCT_ADD_BODY: &str = "Opens a terminal running gh auth login with a separate gh config folder kept by RustyGit. Follow gh's steps in your browser; RustyGit never sees the token. The account your terminals use does not change. Then choose Check again.";
-pub const ACCT_ADD_OK: &str = "Open sign-in";
-pub const ACCT_RUN_THIS: &str = "Run this in a terminal, then choose Check again:";
+pub const ACCT_ADD: &str = "Add account…";
 pub const ACCT_RECHECK: &str = "Check again";
 pub const ACCT_USE_TITLE: &str = "Use this GitHub account for this repository?";
 pub const ACCT_USE_BODY: &str = "GitHub reads and actions in this repository will run as";
@@ -882,41 +878,16 @@ pub const YES: &str = "yes";
 
 // Settings: Accounts.
 pub const ACCTS_HEADING: &str = "Accounts";
-pub const ACCTS_INTRO: &str = "How git and GitHub sign you in. RustyGit never stores a password or token: it hands one straight to gh or git, which keep it.";
-pub const ACCTS_GITHUB: &str = "GITHUB (gh)";
-pub const ACCTS_GIT: &str = "GIT";
 pub const ACCTS_NONE: &str = "No GitHub account is signed in.";
-pub const ACCTS_SIGNED_IN: &str = "Signed in";
 pub const ACCTS_EXPIRED: &str = "Sign-in expired";
-pub const ACCTS_APP_FOLDER: &str = "extra account";
-pub const ACCTS_YOUR_GH: &str = "your gh";
 pub const ACCTS_SIGN_OUT: &str = "Sign out";
 pub const ACCTS_SIGN_OUT_TITLE: &str = "Sign out of GitHub?";
 pub const ACCTS_SIGN_OUT_BODY: &str = "gh forgets this account's sign-in. Sign out";
 pub const ACCTS_SIGNED_OUT: &str = "Signed out.";
-pub const ACCTS_HELPER: &str = "Credential helper:";
-pub const ACCTS_NO_HELPER: &str = "none set";
-pub const ACCTS_GIT_USES_GH: &str = "git uses your GitHub sign-in for github.com over HTTPS.";
-pub const ACCTS_GIT_NOT_GH: &str = "git does not use your GitHub sign-in for github.com.";
-pub const ACCTS_SIGN_IN: &str = "Sign in to GitHub";
-pub const ACCTS_ADD: &str = "Add another GitHub account";
-pub const ACCTS_GIT_GH: &str = "Use GitHub sign-in for git";
-pub const ACCTS_GIT_GH_TITLE: &str = "Let git use your GitHub sign-in?";
-pub const ACCTS_GIT_GH_BODY: &str =
-    "This runs gh auth setup-git, which changes your global git config:";
-pub const ACCTS_GIT_GH_OK: &str = "Change git config";
-pub const ACCTS_GIT_GH_DONE: &str = "git now uses your GitHub sign-in.";
-pub const ACCTS_OTHER: &str = "Sign in to another git host";
-pub const ACCTS_OTHER_TITLE: &str = "Sign in to a git host";
-pub const ACCTS_OTHER_URL: &str = "Host address, such as https://gitlab.example.com";
-pub const ACCTS_OTHER_OK: &str = "Open sign-in";
-pub const ACCTS_OTHER_STEPS: &str = "Another git host: install Git Credential Manager, then git asks for your sign-in the first time you fetch or push there.";
-pub const ACCTS_TERMINAL_OPENED: &str =
-    "A terminal opened: finish signing in there, then come back.";
-pub const ACCTS_DIY: &str = "Do it yourself";
-pub const ACCTS_DIY_INTRO: &str = "Run these in a terminal:";
-pub const ACCTS_OPEN: &str = "Open Accounts";
-pub const ACCTS_SIGN_OUT_DIY: &str = "Do it yourself: sign out";
+pub const ACCTS_USED_BY: &str = "Used by";
+pub const ACCTS_UNUSED: &str = "Not used by a repo yet";
+pub const ACCTS_USE_HERE: &str = "Use here";
+pub const ACCTS_ADD_ACCOUNT: &str = "Add account";
 // Toolbar: the short label under each icon (the tooltip carries the long name).
 pub const TB_CLONE: &str = "Clone";
 pub const TB_OPEN: &str = "Open";
@@ -933,28 +904,55 @@ pub const STASH_OPTIONS: &str = "Stash options…";
 // ---- Zoom ----
 pub const ZOOM_PILL_TIP: &str = "Zoom (Ctrl+0 resets)";
 
-// ---- Sign in with a token (phase 15b) ----
-pub const TOK_HEADING: &str = "Sign in with a token";
-pub const TOK_INTRO: &str = "For a fine-grained GitHub token, such as on a locked-down machine. RustyGit hands the token straight to gh, which keeps it; RustyGit never stores, logs or sends it anywhere else.";
-pub const TOK_STEP_GH: &str = "1. gh, the GitHub command-line tool";
-pub const TOK_GH_FOUND: &str = "gh is installed:";
-pub const TOK_GH_MISSING: &str = "gh is not installed. Install it, then press Check again:";
-pub const TOK_GH_CHECKING: &str = "Looking for gh…";
-pub const TOK_STEP_TOKEN: &str = "2. Create the token";
+// ---- Sign in to GitHub (phase 18b; the token permissions from 15b) ----
+pub const SI_TITLE: &str = "Sign in to GitHub";
+pub const SI_WAY_TOKEN: &str = "Paste a token";
+pub const SI_WAY_BROWSER: &str = "Sign in with the browser";
+pub const SI_NEXT: &str = "Next";
+pub const SI_BACK: &str = "Back";
+pub const SI_DONE: &str = "Done";
+pub const SI_TOKEN_LINE: &str = "Create a token on GitHub, then paste it here.";
+pub const SI_OPEN_GITHUB: &str = "Open GitHub";
+pub const SI_NEEDS: &str = "This repo needs:";
+pub const SI_READ_WRITE: &str = "read and write";
+pub const SI_READ: &str = "read-only";
+pub const SI_NOTHING: &str = "nothing yet";
+pub const SI_CHANGE: &str = "Change…";
+pub const SI_TOKEN: &str = "Token";
+pub const SI_PERMS_TITLE: &str = "What should this token allow?";
+pub const SI_CODE: &str = "Enter this code on GitHub:";
+pub const SI_COPY_CODE: &str = "Copy code";
+pub const SI_CODE_COPIED: &str = "Code copied.";
+pub const SI_STARTING: &str = "Starting…";
+pub const SI_WAITING: &str = "Waiting for the browser…";
+pub const SI_SIGNED_IN_AS: &str = "Signed in as";
+pub const SI_PUSHES_USE: &str = "Pushes from this repo now use";
+pub const SI_NEED_GH: &str = "GitHub sign-in needs the gh tool.";
+pub const SI_INSTALL: &str = "Install";
+pub const SI_CHECK_AGAIN: &str = "Check again";
+pub const SI_CHECKING: &str = "Checking…";
+pub const SI_INSTALL_STARTED: &str =
+    "The installer is running in a terminal. When it finishes, press Check again.";
+pub const SI_INSTALL_COPIED: &str =
+    "Install command copied. Run it in a terminal, then press Check again.";
+pub const SI_PROBLEM_PLAIN: &str =
+    "The token is saved in a plain file, not your system's password store.";
+pub const SI_PROBLEM_OTHER: &str = "GitHub is signed in as a different account.";
+pub const SI_PROBLEM_NONE: &str = "The sign-in did not work.";
+pub const SI_PROBLEM_ENV: &str = "A token set outside RustyGit is used instead:";
+pub const SI_FIX_AGAIN: &str = "Sign in again";
+pub const SI_USE: &str = "Use";
+pub const SI_HERE: &str = "here";
+pub const SI_HELPER_NOT_SET: &str = "Pushes from this repo could not be set to use this account.";
+pub const SI_DETAILS: &str = "Details";
+pub const SI_DETAIL_FOLDER: &str = "Account folder:";
+pub const SI_DETAIL_STORE: &str = "Token kept in:";
+pub const SI_DETAIL_INSTALL: &str = "Install command:";
+pub const CMD_SIGN_IN: &str = "Sign in to GitHub…";
 pub const TOK_COPY_LINK: &str = "Copy link";
 pub const TOK_LINK_COPIED: &str = "Link copied.";
-pub const TOK_OPEN_PAGE: &str = "Open in browser";
-pub const TOK_GUIDE: [&str; 5] = [
-    "Pick the owner, then \"Only select repositories\" and choose just the project.",
-    "Set the permissions below (Metadata: Read-only is added by GitHub).",
-    "Set a short expiry.",
-    "Keep the token in a password manager.",
-    "If the owner requires approval, the token shows as Pending until it is approved.",
-];
-pub const TOK_WANT: &str = "What should RustyGit do with this token?";
 pub const TOK_PRESET_READ: &str = "Read only";
 pub const TOK_PRESET_RW: &str = "Read and write";
-pub const TOK_PERMS: &str = "Suggested permissions:";
 pub const TOK_COPY_PERMS: &str = "Copy permissions";
 pub const TOK_PERMS_COPIED: &str = "Permissions copied.";
 pub const TOK_CHECKS_NOTE: &str = "Fine-grained tokens cannot read check runs made by other apps; workflow runs and commit statuses still show.";
@@ -966,38 +964,11 @@ pub const TOK_FEATURE_READ_ISSUES: &str = "View issues";
 pub const TOK_FEATURE_WRITE_ISSUES: &str = "Create or comment on issues";
 pub const TOK_FEATURE_CHECKS: &str = "Actions and status checks";
 pub const TOK_FEATURE_UPDATES: &str = "Releases and app updates";
-pub const TOK_STEP_SIGNIN: &str = "3. Sign in";
-pub const TOK_FOLDER: &str = "Account folder:";
 pub const TOK_PASTE_HINT: &str = "Paste the token here";
 pub const TOK_SIGN_IN: &str = "Sign in";
 pub const TOK_SIGNING_IN: &str = "Signing in…";
 pub const TOK_EMPTY: &str = "Paste a token first.";
-pub const TOK_SIGNED_IN: &str = "gh accepted the token.";
-pub const TOK_OR: &str = "Or sign in in gh itself:";
-pub const TOK_TERMINAL: &str = "Sign in in a terminal";
-pub const TOK_BROWSER: &str = "Sign in with the browser";
-pub const TOK_ANSWERS: &str = "Answer gh's questions like this:";
-pub const TOK_STEP_GIT: &str = "4. Let git push through this account (this repository only)";
-pub const TOK_GIT_NO_REPO: &str = "Open a repository first; this sets its own config only.";
-pub const TOK_GIT_SET: &str = "Use this account for git here";
-pub const TOK_GIT_IS_SET: &str =
-    "git in this repository signs in to github.com through this account.";
-pub const TOK_GIT_NOT_SET: &str = "git in this repository does not use this account yet.";
-pub const TOK_GIT_DONE: &str = "git in this repository now uses this account.";
-pub const TOK_STEP_CHECK: &str = "5. Check";
-pub const TOK_CHECK: &str = "Check";
-pub const TOK_HOST: &str = "Host:";
-pub const TOK_USER: &str = "Account:";
-pub const TOK_STORE: &str = "Token kept in:";
 pub const TOK_STORE_KEYRING: &str = "the system credential store";
-pub const TOK_WARN_NONE: &str = "No account is signed in in this folder yet.";
-pub const TOK_WARN_ERROR: &str = "gh reports a problem with this sign-in:";
-pub const TOK_WARN_ACCOUNT: &str =
-    "Signed in as a different account than this repository uses. Expected:";
-pub const TOK_WARN_PLAIN: &str = "The token is in a plain text file, not the system credential store. Sign out and sign in again so gh can use the credential store:";
-pub const TOK_WARN_ENV: &str = "A token from this environment variable is used instead:";
-pub const TOK_ALL_GOOD: &str = "All good.";
-pub const TOK_AI_NOTE: &str = "Using an AI coding tool? Tell it to stop at the pull request: never merge, and never print or copy the token.";
 pub const TOK_REFUSED_READ_ONLY: &str = "This account can only read.";
 pub const TOK_REFUSED_NEEDS: &str = "needs";
 pub const TOK_REFUSED_PUSH: &str = "Pushing";
@@ -1005,10 +976,4 @@ pub const TOK_REFUSED_PR: &str = "Changing pull requests";
 pub const TOK_REFUSED_ISSUE: &str = "Changing issues";
 pub const TOK_REFUSED_OTHER: &str = "GitHub refused this change for want of a token permission.";
 pub const TOK_REFUSED_FIX: &str =
-    "Give the token that permission (Settings, Accounts, Sign in with a token), or make a new one:";
-pub const CMD_TOK_COPY_LINK: &str = "Token sign-in: copy the token page link";
-pub const CMD_TOK_OPEN_PAGE: &str = "Token sign-in: open the token page";
-pub const CMD_TOK_PASTE: &str = "Token sign-in: paste a token";
-pub const CMD_TOK_TERMINAL: &str = "Token sign-in: sign in in a terminal";
-pub const CMD_TOK_GIT: &str = "Token sign-in: use this account for git here";
-pub const CMD_TOK_CHECK: &str = "Token sign-in: check";
+    "Sign in again with a token that has that permission (Sign in to GitHub, Change…), made here:";
