@@ -196,8 +196,8 @@ impl Workspace {
                     w,
                     cx,
                     |r| josh::clear(r, josh::views_root().as_deref()).map_err(|e| error_text(&e)),
-                    |this, n: usize, _, cx| {
-                        this.op_notice = Some(format!("{} {n}", s::JOSH_CLEARED));
+                    |this, _: usize, _, cx| {
+                        this.op_notice = Some(s::JOSH_CLEARED.to_string());
                         this.refresh_soon(cx);
                     },
                 )
@@ -255,8 +255,9 @@ impl Workspace {
         );
     }
 
-    /// The folder menu of a file tree: folder views when josh is found, greyed out with
-    /// "Install josh" when not. Nothing inside a view's own tab (no view of a view).
+    /// The folder menu of a file tree: "Open folder as its own repo" and "Split folder" once josh
+    /// is installed (S4c: hidden until then; Settings' Repository group installs it). Nothing
+    /// inside a view's own tab (no view of a view).
     pub(super) fn folder_menu(
         &self,
         folder: String,
@@ -265,45 +266,30 @@ impl Workspace {
         let weak = cx.entity().downgrade();
         let state = self.repo.as_ref();
         let in_view = state.is_some_and(|s| s.josh.view.is_some());
-        let found = state.is_some_and(|s| s.josh.program.is_some()) && !self.busy;
+        let found = state.is_some_and(|s| s.josh.program.is_some());
+        let busy = self.busy;
         move |menu, _, _| {
-            if in_view {
+            if in_view || !found {
                 return menu;
             }
             let item = |label: &'static str, f: super::staging::Then| {
                 let weak = weak.clone();
                 PopupMenuItem::new(label)
-                    .disabled(!found)
+                    .disabled(busy)
                     .on_click(move |_, w, cx| {
                         let f = f.clone();
                         let _ = weak.update(cx, |this, cx| f(this, w, cx));
                     })
             };
-            let (a, b, c) = (folder.clone(), folder.clone(), folder.clone());
-            let mut menu = menu
-                .item(item(
-                    s::JOSH_OPEN_FOLDER,
-                    std::rc::Rc::new(move |t, w, cx| t.open_folder_view(vec![a.clone()], w, cx)),
-                ))
-                .item(item(
-                    s::JOSH_FOLDER_HISTORY,
-                    std::rc::Rc::new(move |t, w, cx| t.open_folder_view(vec![b.clone()], w, cx)),
-                ))
-                .item(item(
-                    s::JOSH_SPLIT_FOLDER,
-                    std::rc::Rc::new(move |t, w, cx| t.prompt_split(c.clone(), w, cx)),
-                ));
-            if !found {
-                let weak = weak.clone();
-                menu = menu
-                    .separator()
-                    .item(
-                        PopupMenuItem::new(s::JOSH_INSTALL).on_click(move |_, w, cx| {
-                            let _ = weak.update(cx, |this, cx| this.install_josh(w, cx));
-                        }),
-                    );
-            }
-            menu
+            let (a, c) = (folder.clone(), folder.clone());
+            menu.item(item(
+                s::JOSH_OPEN_FOLDER,
+                std::rc::Rc::new(move |t, w, cx| t.open_folder_view(vec![a.clone()], w, cx)),
+            ))
+            .item(item(
+                s::JOSH_SPLIT_FOLDER,
+                std::rc::Rc::new(move |t, w, cx| t.prompt_split(c.clone(), w, cx)),
+            ))
         }
     }
 
@@ -315,17 +301,24 @@ impl Workspace {
         Some(
             crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
                 .child(
-                    clip(
-                        "josh-view",
-                        format!(
-                            "{} {} ({}), {}",
-                            s::JOSH_VIEW_OF,
-                            view.source.display(),
-                            view.label(),
-                            view.branch
-                        ),
-                    )
-                    .flex_1(),
+                    // The repository's name and the folders; its full path is in the tooltip.
+                    div()
+                        .id("josh-view-box")
+                        .flex_1()
+                        .min_w_0()
+                        .tooltip(crate::ui::menus::tip(view.source.display().to_string()))
+                        .child(clip(
+                            "josh-view",
+                            format!(
+                                "{} {}: {}",
+                                s::JOSH_VIEW_OF,
+                                view.source
+                                    .file_name()
+                                    .map(|n| n.to_string_lossy().to_string())
+                                    .unwrap_or_default(),
+                                view.label(),
+                            ),
+                        )),
                 )
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::secondary("josh-update", crate::ui::button::Size::Small)
