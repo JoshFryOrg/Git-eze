@@ -125,6 +125,8 @@ pub struct Workspace {
     graph_width: f32,
     /// The graph column is narrower than its lanes: one column of dots, no lines.
     graph_mode: layout::GraphMode,
+    /// The graph table's sideways scroll, for its scrollbar and its edge shades.
+    graph_h: ScrollHandle,
     /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
     linked_worktree: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
@@ -254,6 +256,7 @@ impl Workspace {
             graph_cols: GraphColumn::ALL.to_vec(),
             graph_width: graph_view::cell_width(1),
             graph_mode: layout::GraphMode::Full { margin: 0. },
+            graph_h: ScrollHandle::new(),
             linked_worktree: false,
             open_folders: HashMap::new(),
             all_files: false,
@@ -1904,7 +1907,8 @@ impl Workspace {
                         div()
                             .id("graph-h")
                             .size_full()
-                            .overflow_x_scrollbar()
+                            .overflow_x_scroll()
+                            .track_scroll(&self.graph_h)
                             .child(
                                 div()
                                     .w(px(table_w))
@@ -1966,6 +1970,13 @@ impl Workspace {
                                     ),
                             ),
                     )
+                    // A soft shade on an edge while columns are hidden past it.
+                    .map(|d| {
+                        let off = -f32::from(self.graph_h.offset().x);
+                        let max = f32::from(self.graph_h.max_offset().x);
+                        d.children(crate::ui::edges::shades(off > 0.5, off < max - 0.5, &theme))
+                    })
+                    .horizontal_scrollbar(&self.graph_h)
                     .vertical_scrollbar(&self.graph_scroll),
             )
             .when_some(footer, |d, f| {
@@ -2112,15 +2123,11 @@ impl Workspace {
                             self.graph_width,
                         ))
                         // Clipped lanes fade into a shade at the column's right edge.
-                        .when(self.graph_mode == layout::GraphMode::Clipped, |d| {
-                            d.child(div().absolute().top_0().right_0().h_full().w(px(18.)).bg(
-                                linear_gradient(
-                                    90.,
-                                    linear_color_stop(theme.overlay.opacity(0.), 0.),
-                                    linear_color_stop(theme.overlay, 1.),
-                                ),
-                            ))
-                        }),
+                        .children(crate::ui::edges::shades(
+                            false,
+                            self.graph_mode == layout::GraphMode::Clipped,
+                            theme,
+                        )),
                 ),
                 // A thin rule in the commit's lane colour at the message's left edge.
                 GraphColumn::Message => out.child(
