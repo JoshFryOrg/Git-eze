@@ -19,8 +19,7 @@ From the RustyGit folder (the one this README is in):
 cargo run --release
 ```
 
-That reopens the windows and tabs from last time, or the welcome screen with your pinned and recent repos. To open a repo straight away, add its path:
-`cargo run --release -- C:/path/to/repo` (or `.` for the folder you are in).
+That reopens the windows and tabs from last time, or the welcome screen with your pinned and recent repos.
 
 Settings and the recent list live in the OS config folder, author pictures in the OS cache folder. Set
 `RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` to use other folders (a test run, or trying the app without
