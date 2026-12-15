@@ -24,6 +24,7 @@ mod signin;
 mod staging;
 mod tools;
 mod updates;
+mod welcome;
 mod worktrees;
 
 use staging::{CommitBox, ListKind};
@@ -203,6 +204,8 @@ pub struct Workspace {
     accounts_info: signin::AccountsInfo,
     /// The Updates page, shown in place of the graph.
     updates_page: Option<updates::UpdatesPage>,
+    /// The first-launch welcome, drawn over the tab while open (phase 18c).
+    welcome: Option<welcome::Welcome>,
     /// Focus for the graph, the file lists and the diff, for keyboard navigation.
     graph_focus: FocusHandle,
     files_focus: FocusHandle,
@@ -295,6 +298,7 @@ impl Workspace {
             settings_page: None,
             accounts_info: Default::default(),
             updates_page: None,
+            welcome: None,
             graph_focus: cx.focus_handle(),
             files_focus: cx.focus_handle(),
             diff_focus: cx.focus_handle(),
@@ -329,8 +333,10 @@ impl Workspace {
         this.start_github_timer(window, cx);
         // A tab opened for a folder (session restore, a moved tab) opens it even when another
         // window shows it too; asking to open is what brings an open one forward.
-        if let Some(path) = initial {
-            this.open_with(path, false, cx);
+        match initial {
+            Some(path) => this.open_with(path, false, cx),
+            None if app_state::take_first_launch(cx) => this.open_welcome(window, cx),
+            None => {}
         }
         this
     }
@@ -413,7 +419,10 @@ impl Workspace {
 
     /// Gives this tab the keyboard.
     pub fn focus(&self, window: &mut Window, cx: &mut Context<Self>) {
-        window.focus(&self.focus, cx);
+        match &self.welcome {
+            Some(w) => window.focus(&w.focus, cx),
+            None => window.focus(&self.focus, cx),
+        }
     }
 
     /// Re-reads status, refs and the first graph page off the UI thread.
@@ -1041,6 +1050,7 @@ impl Render for Workspace {
         let width = crate::ui::zoom::unzoom(window.viewport_size().width);
         self.compact = width < layout::COMPACT;
         self.narrow = width < layout::NARROW;
+        self.welcome_follow_repo();
         let body = if self.updates_page.is_some() {
             self.render_updates_page(cx)
         } else if self.settings_page.is_some() {
@@ -1050,7 +1060,8 @@ impl Render for Workspace {
         } else {
             self.render_welcome(cx).into_any_element()
         };
-        let overlays = self.render_overlays(cx);
+        let mut overlays = self.render_overlays(cx);
+        overlays.extend(self.render_welcome_flow(cx));
         div()
             .id("workspace")
             .track_focus(&self.focus)
@@ -1094,6 +1105,7 @@ impl Render for Workspace {
             )
             .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.open_settings_page(w, cx)))
             .on_action(cx.listener(|this, _: &OpenUpdates, _, cx| this.open_updates_page(cx)))
+            .on_action(cx.listener(|this, _: &ShowWelcome, w, cx| this.open_welcome(w, cx)))
             .on_action(
                 cx.listener(|this, _: &SwitchAccount, w, cx| this.open_account_switcher(w, cx)),
             )
@@ -1371,140 +1383,45 @@ impl Workspace {
             )
     }
 
+    /// The empty window (no repository open): Open, Clone and the recent repositories, nothing
+    /// else (phase 18c). git's version shows only when git is missing or too old.
     fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let pinned = self.settings.pinned.clone();
-        let recent: Vec<PathBuf> = self.settings.unpinned_recent().cloned().collect();
         div()
+            .id("empty-window")
             .size_full()
             .flex()
             .flex_col()
             .items_center()
             .justify_center()
             .gap_4()
-            .child(img(app_icon()).size(px(96.)).flex_none())
+            .p_4()
+            .overflow_y_scrollbar()
+            .child(img(app_icon()).size(px(72.)).flex_none())
             .child(
                 div()
                     .text_xl()
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(s::APP_NAME),
             )
-            .child(
-                div()
-                    .max_w(px(520.))
-                    .text_color(theme.muted_foreground)
-                    .child(s::WELCOME),
-            )
             .when_some(self.git_version.as_ref().err(), |d, e| {
-                d.child(div().text_color(theme.danger).child(e.clone()))
-            })
-            .when_some(self.git_version.as_ref().ok(), |d, v| {
                 d.child(
                     div()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .child(v.clone()),
+                        .max_w(rems(30.))
+                        .text_color(theme.danger)
+                        .child(e.clone()),
                 )
             })
             .when_some(self.open_error.clone(), |d, e| {
-                d.child(div().text_color(theme.danger).child(e))
+                d.child(div().max_w(rems(30.)).text_color(theme.danger).child(e))
             })
-            .child(crate::ui::toolbar::pointer(
-                Button::new("welcome-open")
-                    .primary()
-                    .label(s::OPEN_REPO)
-                    .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx)))
-                    .map(crate::ui::size::regular),
-                true,
-            ))
-            .child(crate::ui::toolbar::pointer(
-                Button::new("welcome-settings")
-                    .label(s::CMD_SETTINGS)
-                    .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx)))
-                    .map(crate::ui::size::regular),
-                true,
-            ))
-            .when(!pinned.is_empty(), |d| {
-                d.child(self.repo_list("pinned", s::PINNED, pinned, true, cx))
-            })
-            .child(self.repo_list("recent", s::RECENT, recent, false, cx))
-    }
-
-    /// A list of repositories on the welcome screen: click opens here; the menu pins, unpins,
-    /// or opens in a new tab or window.
-    fn repo_list(
-        &self,
-        id: &'static str,
-        title: &'static str,
-        paths: Vec<PathBuf>,
-        pinned: bool,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let theme = cx.theme().clone();
-        let weak = cx.entity().downgrade();
-        let empty = paths.is_empty();
-        div()
-            .w(px(520.))
-            .max_w_full()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
-            .when(empty, |d| {
-                d.child(div().text_color(theme.muted_foreground).child(s::NO_RECENT))
-            })
-            .children(paths.into_iter().enumerate().map(|(i, path)| {
-                let label = path.display().to_string();
-                let (p1, p2, w1) = (path.clone(), path.clone(), weak.clone());
+            .child(self.open_buttons("empty", cx))
+            .child(
                 div()
-                    .id((id, i))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(theme.list_hover))
-                    .child(clip((id, i + 10_000), label).flex_1())
-                    .child(crate::ui::toolbar::pointer(
-                        Button::new((id, i + 20_000))
-                            .ghost()
-                            .label(if pinned { s::UNPIN } else { s::PIN })
-                            .on_click(move |_, _, cx| {
-                                let p = p2.clone();
-                                app_state::update_settings(cx, |s| s.toggle_pin(&p));
-                            })
-                            .map(crate::ui::size::regular),
-                        true,
-                    ))
-                    .on_click(cx.listener(move |this, _, w, cx| {
-                        this.open_repo_in(p1.clone(), tools::Target::Here, w, cx)
-                    }))
-                    .context_menu(crate::ui::menus::full(move |menu, _, _| {
-                        let (a, b, c) = (w1.clone(), w1.clone(), w1.clone());
-                        let (pa, pb, pc) = (path.clone(), path.clone(), path.clone());
-                        menu.item(PopupMenuItem::new(s::OPEN_HERE).on_click(move |_, w, cx| {
-                            let _ = a.update(cx, |t, cx| {
-                                t.open_repo_in(pa.clone(), tools::Target::Here, w, cx)
-                            });
-                        }))
-                        .item(
-                            PopupMenuItem::new(s::OPEN_NEW_TAB).on_click(move |_, w, cx| {
-                                let _ = b.update(cx, |t, cx| {
-                                    t.open_repo_in(pb.clone(), tools::Target::NewTab, w, cx)
-                                });
-                            }),
-                        )
-                        .item(
-                            PopupMenuItem::new(s::OPEN_NEW_WINDOW).on_click(move |_, w, cx| {
-                                let _ = c.update(cx, |t, cx| {
-                                    t.open_repo_in(pc.clone(), tools::Target::NewWindow, w, cx)
-                                });
-                            }),
-                        )
-                    }))
-            }))
+                    .w(rems(24.))
+                    .max_w_full()
+                    .child(self.recent_list("empty-recent", 8, cx)),
+            )
     }
 
     /// A toolbar button: its icon, and its label beside it (on a narrow window the label is the

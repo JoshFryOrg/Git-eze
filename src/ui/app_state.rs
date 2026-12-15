@@ -33,6 +33,9 @@ pub struct AppState {
     /// again on request; `None` until the first read lands.
     pub gh_accounts: Option<Vec<crate::github::accounts::Account>>,
     pub gh_accounts_reading: bool,
+    /// This start is the first launch: no repository given, no session to restore and the
+    /// welcome never finished. The first empty tab takes it and shows the welcome (phase 18c).
+    pub first_launch: bool,
 }
 
 impl Global for AppState {}
@@ -56,6 +59,7 @@ pub fn init(cx: &mut App) {
         update_log: Default::default(),
         gh_accounts: None,
         gh_accounts_reading: false,
+        first_launch: false,
     });
     read_gh_accounts(cx);
     apply_appearance(cx);
@@ -346,7 +350,9 @@ pub fn open_window(win: WindowSession, cx: &mut App) {
 /// (when the setting allows), else one welcome window.
 pub fn open_initial(initial: Option<PathBuf>, cx: &mut App) {
     let restore = settings(cx).restore_session;
-    let windows = match initial {
+    let initial_is_none_and_no_session =
+        |restored: bool| initial.is_none() && (restored || Session::load().windows.is_empty());
+    let windows = match initial.clone() {
         Some(p) => vec![WindowSession {
             tabs: vec![p],
             ..Default::default()
@@ -355,11 +361,20 @@ pub fn open_initial(initial: Option<PathBuf>, cx: &mut App) {
         None => Vec::new(),
     };
     if windows.is_empty() {
+        // The welcome shows only when there is no repository and no session at all, not merely
+        // when restoring is turned off.
+        let first = initial_is_none_and_no_session(restore) && !settings(cx).welcome_done;
+        cx.global_mut::<AppState>().first_launch = first;
         open_window(WindowSession::default(), cx);
     }
     for w in windows {
         open_window(w, cx);
     }
+}
+
+/// Takes the first-launch mark: true once, for the first empty tab of the first start.
+pub fn take_first_launch(cx: &mut App) -> bool {
+    std::mem::take(&mut cx.global_mut::<AppState>().first_launch)
 }
 
 /// The other windows, for "Move tab to" menus: (handle, title).

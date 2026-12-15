@@ -54,6 +54,9 @@ pub struct Settings {
     /// (on by default; `git commit-graph write --reachable` only adds files under
     /// `objects/info`).
     pub auto_commit_graph: bool,
+    /// The first-launch welcome (open a repository, sign in, pick a theme) was finished or
+    /// skipped, so it never shows by itself again (phase 18c).
+    pub welcome_done: bool,
 }
 
 /// A column of the commit graph.
@@ -196,6 +199,7 @@ impl Default for Settings {
             repos: Default::default(),
             layout: LayoutPrefs::default(),
             auto_commit_graph: true,
+            welcome_done: false,
         }
     }
 }

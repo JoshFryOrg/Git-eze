@@ -4,8 +4,6 @@ pub const APP_NAME: &str = "RustyGit";
 pub const OPEN_REPO: &str = "Open repository…";
 pub const OPEN_PROMPT: &str = "Choose a Git repository";
 pub const RECENT: &str = "Recent";
-pub const NO_RECENT: &str = "No recent repositories yet.";
-pub const WELCOME: &str = "Open a Git repository to begin. RustyGit uses your own git and gh, so there is nothing to sign in to.";
 pub const REFRESH: &str = "Refresh";
 pub const TAGS: &str = "Tags";
 pub const STAGED: &str = "Staged";
@@ -656,7 +654,6 @@ pub const BARE_NO_WORK_TREE: &str = "Needs working files: this repository is bar
 
 // ---- Phase 13: tabs, windows, palette, keyboard, settings, diff tools ----
 pub const NEW_TAB: &str = "New tab";
-pub const PINNED: &str = "Pinned";
 pub const PIN: &str = "Pin";
 pub const UNPIN: &str = "Unpin";
 pub const OPEN_HERE: &str = "Open here";
@@ -932,3 +929,33 @@ pub const STASH_OPTIONS: &str = "Stash options…";
 
 // ---- Zoom ----
 pub const ZOOM_PILL_TIP: &str = "Zoom (Ctrl+0 resets)";
+
+// ---- The first-launch welcome and the empty window (phase 18c) --------------------------------
+pub const WELCOME_OF: &str = "of";
+pub const WELCOME_NEXT: &str = "Next";
+pub const WELCOME_BACK: &str = "Back";
+pub const WELCOME_SKIP: &str = "Skip";
+pub const WELCOME_FINISH: &str = "Finish";
+pub const WELCOME_OPEN_TITLE: &str = "Open a repository";
+pub const WELCOME_OPEN_BODY: &str =
+    "Open a folder on this computer, or copy a repository from a server.";
+pub const WELCOME_OPEN_FOLDER: &str = "Open folder…";
+pub const WELCOME_CLONE: &str = "Clone…";
+pub const WELCOME_OPENED: &str = "Opened";
+pub const WELCOME_SIGNIN_TITLE: &str = "Sign in to GitHub";
+pub const WELCOME_SIGNIN_BODY: &str = "Signing in lets you push, and see pull requests and checks.";
+pub const WELCOME_SIGNIN: &str = "Sign in";
+pub const WELCOME_SKIP_FOR_NOW: &str = "Skip for now";
+pub const WELCOME_GH_MISSING: &str =
+    "Signing in needs the GitHub app for the terminal, which is not installed yet.";
+pub const WELCOME_INSTALL_GH: &str = "Install it";
+pub const WELCOME_THEME_TITLE: &str = "Pick a theme";
+pub const WELCOME_THEME_BODY: &str = "You can change it any time in Settings.";
+pub const WELCOME_GIT_MISSING: &str = "RustyGit needs Git, and it is not installed.";
+pub const WELCOME_INSTALL_GIT: &str = "Install Git";
+pub const WELCOME_RUN_IN_TERMINAL: &str = "Run this in a terminal:";
+pub const WELCOME_INSTALLING: &str = "Installing…";
+pub const WELCOME_INSTALLED: &str = "Installed. Restart RustyGit to use it.";
+pub const CMD_SHOW_WELCOME: &str = "Show welcome again";
+pub const KEY_ENTER: &str = "Enter";
+pub const KEY_ESCAPE: &str = "Esc";

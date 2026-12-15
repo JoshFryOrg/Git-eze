@@ -13,6 +13,7 @@ pub mod labels;
 pub mod layout;
 pub mod menus;
 pub mod shell;
+pub mod signin;
 pub mod size;
 pub mod status;
 pub mod strings;
