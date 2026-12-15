@@ -76,6 +76,8 @@ mod tests {
             "app_state.rs",
             "autoscroll.rs",
             "cursor_scan.rs",
+            // The consistency scan: `px(` appears only in its patterns and fixtures.
+            "scan.rs",
             "size.rs",
         ];
         let mut bad = Vec::new();
