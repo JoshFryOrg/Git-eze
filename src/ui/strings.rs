@@ -80,8 +80,11 @@ pub const DISCARD_LINES: &str = "Discard selected lines";
 pub const SELECT_LINES_HINT: &str = "Select lines by dragging over the line numbers.";
 pub const SUMMARY: &str = "Summary";
 pub const DESCRIPTION: &str = "Description";
-pub const AMEND: &str = "Amend previous commit";
-pub const SKIP_HOOKS: &str = "Skip hooks (--no-verify)";
+pub const AMEND: &str = "Change the last commit instead";
+pub const SKIP_HOOKS: &str = "Skip checks before commit";
+pub const SKIP_HOOKS_TIP: &str =
+    "Commits without running this repository's commit checks (git commit --no-verify).";
+pub const COMMIT_OPTIONS: &str = "Options";
 pub const COMMIT_BTN: &str = "Commit";
 pub const AMEND_BTN: &str = "Amend commit";
 pub const STAGE_AND_COMMIT: &str = "Stage all and commit";

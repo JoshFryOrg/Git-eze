@@ -59,6 +59,8 @@ pub(super) struct CommitBox {
     pub description: Entity<TextareaState>,
     pub amend: bool,
     pub skip_hooks: bool,
+    /// The "Options" disclosure (amend, skip checks) is open; closed by default.
+    pub options_open: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -101,6 +103,7 @@ impl Workspace {
             description,
             amend: false,
             skip_hooks: false,
+            options_open: false,
             _subscriptions: subs,
         }
     }
@@ -1127,6 +1130,7 @@ impl Workspace {
         let b = &self.commit_box;
         let len = b.summary.read(cx).value().chars().count();
         let amend = b.amend;
+        let options = b.options_open || amend || b.skip_hooks;
         let busy = self.busy;
         div()
             .flex_none()
@@ -1161,23 +1165,45 @@ impl Workspace {
             )
             .child(Input::new(&b.summary))
             .child(Textarea::new(&b.description))
+            // Amend and skip-checks sit behind "Options", closed by default; it stays open while
+            // either is ticked so a choice in effect is never hidden.
             .child(
-                Checkbox::new("amend")
-                    .label(s::AMEND)
-                    .checked(amend)
-                    .on_click(
-                        cx.listener(|this, checked: &bool, w, cx| this.set_amend(*checked, w, cx)),
-                    ),
-            )
-            .child(
-                Checkbox::new("skip-hooks")
-                    .label(s::SKIP_HOOKS)
-                    .checked(b.skip_hooks)
-                    .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                        this.commit_box.skip_hooks = *checked;
+                crate::ui::button::ghost("commit-options", crate::ui::button::Size::Small)
+                    .label(s::COMMIT_OPTIONS)
+                    .icon(if options {
+                        crate::ui::icons::DISCLOSURE_OPEN
+                    } else {
+                        crate::ui::icons::DISCLOSURE_CLOSED
+                    })
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        this.commit_box.options_open = !this.commit_box.options_open;
                         cx.notify();
                     })),
             )
+            .when(options, |d| {
+                d.child(
+                    Checkbox::new("amend")
+                        .label(s::AMEND)
+                        .checked(amend)
+                        .on_click(cx.listener(|this, checked: &bool, w, cx| {
+                            this.set_amend(*checked, w, cx)
+                        })),
+                )
+                .child(
+                    div()
+                        .id("skip-hooks-wrap")
+                        .tooltip(crate::ui::menus::tip(s::SKIP_HOOKS_TIP))
+                        .child(
+                            Checkbox::new("skip-hooks")
+                                .label(s::SKIP_HOOKS)
+                                .checked(b.skip_hooks)
+                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                                    this.commit_box.skip_hooks = *checked;
+                                    cx.notify();
+                                })),
+                        ),
+                )
+            })
             .child(
                 crate::ui::toolbar::pointer(
                     crate::ui::button::primary("commit", crate::ui::button::Size::Regular)
