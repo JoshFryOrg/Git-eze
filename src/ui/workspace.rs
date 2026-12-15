@@ -72,6 +72,7 @@ const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
 const COMMIT_GRAPH_CMD: &str = "git commit-graph write --reachable";
 
 mod rebase;
+mod settings;
 
 pub fn bind_keys(cx: &mut App) {
     rebase::bind_rebase_keys(cx);
@@ -201,7 +202,7 @@ pub struct Workspace {
     /// The shortcut sheet is open.
     sheet: bool,
     /// The app settings page, shown in place of the graph.
-    settings_page: Option<tools::SettingsPage>,
+    settings_page: Option<settings::SettingsPage>,
     accounts_info: signin::AccountsInfo,
     /// The "Sign in to GitHub" dialog's state while it is open.
     signin_flow: Option<signin_dialog::SignInFlow>,
@@ -1309,7 +1310,13 @@ impl Workspace {
                 d.child(
                     self.tool("repo-settings", IconName::FolderCog, s::TB_REPO)
                         .tooltip(s::REPO_SETTINGS)
-                        .on_click(cx.listener(|this, _, _, cx| this.open_repo_page(cx))),
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.open_settings_at(
+                                crate::ui::settings_index::Group::Repository,
+                                w,
+                                cx,
+                            )
+                        })),
                 )
                 .child(
                     self.tool("refresh", IconName::RefreshCw, s::REFRESH)
@@ -1383,8 +1390,12 @@ impl Workspace {
                         }));
                     if has_repo {
                         menu = menu
-                            .item(item(s::REPO_SETTINGS, IconName::FolderCog, |t, _, cx| {
-                                t.open_repo_page(cx)
+                            .item(item(s::REPO_SETTINGS, IconName::FolderCog, |t, w, cx| {
+                                t.open_settings_at(
+                                    crate::ui::settings_index::Group::Repository,
+                                    w,
+                                    cx,
+                                )
                             }))
                             .item(item(s::REFRESH, IconName::RefreshCw, |t, _, cx| {
                                 t.refresh(cx)
@@ -1673,8 +1684,6 @@ impl Workspace {
                         self.render_diff(cx).into_any_element()
                     } else if self.pr_view.is_some() {
                         self.render_pr(cx)
-                    } else if self.repo_page.is_some() {
-                        self.render_repo_page(cx)
                     } else {
                         self.render_graph(window, cx).into_any_element()
                     })

@@ -106,19 +106,17 @@ pub(super) enum LfsItem {
     Break(String, String),
 }
 
-/// The repository settings page, shown in place of the graph.
+/// What Settings' Repository group shows, read when Settings opens (phase S3).
 #[derive(Default)]
 pub(super) struct RepoPage {
     /// Bytes in the local LFS store, once measured.
-    store_bytes: Option<u64>,
+    pub(super) store_bytes: Option<u64>,
     /// `josh --version`, read when the page opens.
-    josh_version: Option<String>,
+    pub(super) josh_version: Option<String>,
     /// GitHub accounts across gh config folders, once read (phase 13d).
     pub(super) accounts: Option<Vec<crate::github::accounts::Account>>,
     /// This repository's local sign-in and identity settings, once read.
     pub(super) signin: Option<crate::git::credentials::LocalSignin>,
-    /// The "Use a different sign-in for this repository" part is open.
-    pub(super) signin_open: bool,
 }
 
 /// What is shown above (or instead of) a diff for a submodule or an LFS file.
@@ -1222,16 +1220,10 @@ impl Workspace {
         }
     }
 
-    // ---- Repository settings page ----------------------------------------------------------
+    // ---- Settings' Repository group: its data ----------------------------------------------------------
 
-    pub(super) fn repo_page_josh_version(&self) -> Option<String> {
-        self.repo_page.as_ref()?.josh_version.clone()
-    }
-
-    pub(super) fn open_repo_page(&mut self, cx: &mut Context<Self>) {
-        self.close_diff(cx);
-        self.explore = None;
-        self.pr_view = None;
+    /// Reads what Settings' Repository group shows (LFS, sign-in, josh) into `repo_page`.
+    pub(super) fn load_repo_page(&mut self, cx: &mut Context<Self>) {
         self.repo_page = Some(RepoPage::default());
         self.read_lfs_locks(cx);
         self.read_accounts(cx);
@@ -1275,187 +1267,6 @@ impl Workspace {
         })
         .detach();
         cx.notify();
-    }
-
-    pub(super) fn render_repo_page(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let state = self.repo.as_ref().expect("repo open");
-        let page = self.repo_page.as_ref().expect("page open");
-        let l = &state.lfs;
-        let section = |t: &'static str| {
-            div()
-                .pt_3()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted_foreground)
-                .child(t)
-        };
-        let row = |id: &'static str, k: &'static str, v: String| {
-            div()
-                .flex()
-                .gap_2()
-                .child(div().w(px(220.)).flex_none().child(k))
-                .child(clip(id, v).flex_1())
-        };
-        let mut col = div()
-            .id("repo-page")
-            .flex_1()
-            .min_w_0()
-            .h_full()
-            .overflow_y_scrollbar()
-            .p_3()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        clip(
-                            "rs-title",
-                            format!("{}: {}", s::REPO_SETTINGS, state.repo.name()),
-                        )
-                        .flex_1(),
-                    )
-                    .child(crate::ui::toolbar::pointer(
-                        Button::new("rs-close")
-                            .label(s::CLOSE)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.repo_page = None;
-                                cx.notify();
-                            }))
-                            .map(crate::ui::size::regular),
-                        true,
-                    )),
-            )
-            .child(row("rs-path", "", state.repo.root.display().to_string()))
-            .when(state.repo.bare, |d| {
-                d.child(row("rs-bare", s::RS_BARE, s::BARE_NO_WORK_TREE.into()))
-            })
-            .child(section(s::RS_LFS));
-        if !l.used {
-            col = col.child(
-                div()
-                    .text_color(theme.muted_foreground)
-                    .child(s::RS_LFS_NONE),
-            );
-        } else {
-            col = col
-                .child(row(
-                    "rs-lfs-v",
-                    s::RS_LFS_VERSION,
-                    l.version.clone().unwrap_or_else(|| s::LFS_MISSING.into()),
-                ))
-                .child(row("rs-lfs-n", s::RS_LFS_FILES, l.files.len().to_string()))
-                .child(row(
-                    "rs-lfs-store",
-                    s::RS_LFS_STORE,
-                    page.store_bytes.map_or("…".into(), lfs::human_size),
-                ))
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .pt_1()
-                        .child(crate::ui::toolbar::pointer(
-                            Button::new("rs-lfs-pull")
-                                .small()
-                                .label(s::RS_LFS_PULL)
-                                .disabled(self.busy || l.version.is_none() || state.repo.bare)
-                                .on_click(cx.listener(|this, _, w, cx| {
-                                    this.run_long(s::LFS_DOWNLOADING, w, cx, |r, p| r.lfs_pull(p))
-                                }))
-                                .map(crate::ui::size::small),
-                            !(self.busy || l.version.is_none() || state.repo.bare),
-                        ))
-                        .child(crate::ui::toolbar::pointer(
-                            Button::new("rs-lfs-prune")
-                                .small()
-                                .danger()
-                                .label(s::RS_LFS_PRUNE)
-                                .disabled(self.busy || l.version.is_none())
-                                .on_click(cx.listener(|this, _, w, cx| {
-                                    this.confirm(
-                                        w,
-                                        cx,
-                                        s::RS_LFS_PRUNE_TITLE,
-                                        s::RS_LFS_PRUNE_BODY.into(),
-                                        s::RS_LFS_PRUNE,
-                                        |this, w, cx| {
-                                            this.run_write(
-                                                w,
-                                                cx,
-                                                |r| r.lfs_prune().map_err(|e| error_text(&e)),
-                                                |this, _, cx| this.open_repo_page(cx),
-                                            )
-                                        },
-                                    )
-                                }))
-                                .map(crate::ui::size::small),
-                            !(self.busy || l.version.is_none()),
-                        )),
-                )
-                .child(section(s::RS_LOCKS))
-                .child(crate::ui::toolbar::pointer(
-                    Button::new("rs-locks")
-                        .small()
-                        .label(s::RS_LOCKS_LOAD)
-                        .on_click(cx.listener(|this, _, _, cx| this.read_lfs_locks(cx)))
-                        .map(crate::ui::size::small),
-                    true,
-                ));
-            match &l.locks {
-                None => {}
-                Some(Err(e)) => {
-                    col = col.child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .child(format!("{} {e}", s::RS_LOCKS_ERROR)),
-                    )
-                }
-                Some(Ok(m)) if m.is_empty() => {
-                    col = col.child(
-                        div()
-                            .text_color(theme.muted_foreground)
-                            .child(s::RS_LOCKS_NONE),
-                    )
-                }
-                Some(Ok(m)) => {
-                    let mut locks: Vec<_> = m.values().cloned().collect();
-                    locks.sort_by(|a, b| a.path.cmp(&b.path));
-                    for (i, lk) in locks.into_iter().enumerate() {
-                        let who = if lk.ours {
-                            s::LFS_LOCKED_BY_YOU.to_string()
-                        } else {
-                            format!("{} {}", s::LFS_LOCKED_BY, lk.owner)
-                        };
-                        col = col.child(
-                            div()
-                                .flex()
-                                .gap_2()
-                                .child(clip(("rs-lock", i), lk.path.clone()).flex_1())
-                                .child(clip(("rs-lock-who", i), who).w(px(200.)).flex_none()),
-                        );
-                    }
-                }
-            }
-        }
-        col = col.child(self.render_accounts_section(cx));
-        col = col.child(self.render_josh_section(cx));
-        col = col.child(section(s::RS_WORKTREES));
-        for (i, w) in state.worktrees.iter().enumerate() {
-            col = col.child(clip(
-                ("rs-wt", i),
-                format!(
-                    "{}  ({})",
-                    w.path.display(),
-                    w.branch.clone().unwrap_or_else(|| s::WT_DETACHED.into())
-                ),
-            ));
-        }
-        col.into_any_element()
     }
 }
 

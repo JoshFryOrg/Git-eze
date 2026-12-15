@@ -55,6 +55,8 @@ mod tests {
                     "toggle(",
                     "commit_line(",
                     "regular_button(",
+                    // Settings' small-button helper (`ui::workspace::settings`).
+                    "small(\"set-",
                     "RadioGroup::",
                 ];
                 let span = lines[j..=i].join("\n");

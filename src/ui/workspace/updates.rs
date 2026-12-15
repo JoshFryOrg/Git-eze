@@ -3,8 +3,8 @@
 //! in `crate::updates`; everything runs off the UI thread, and every install or command asks
 //! first.
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::ButtonVariant;
-use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::*;
 use crate::ui::zoom::px;
@@ -17,6 +17,13 @@ pub(super) struct UpdatesPage {
     busy: bool,
     notice: Option<String>,
     error: Option<String>,
+    /// Programs that are up to date are listed too.
+    show_all: bool,
+}
+
+/// A program that is installed with nothing newer waiting: listed only after "Show all".
+fn up_to_date(st: &ToolStatus) -> bool {
+    st.installed.is_some() && !st.update_waiting()
 }
 
 fn tool_name(t: Tool) -> &'static str {
@@ -332,9 +339,15 @@ impl Workspace {
             .child(div().flex_1().child(""));
         let mut table = div().flex().flex_col().child(header);
         let mut command_lines: Vec<String> = Vec::new();
+        let show_all = page.show_all;
+        let mut hidden = 0usize;
         if let Some(r) = &report {
             let gh_ready = r.gh == GhState::Ready;
             for st in &r.tools {
+                if !show_all && up_to_date(st) {
+                    hidden += 1;
+                    continue;
+                }
                 let id = tool_name(st.tool);
                 let installed = st
                     .installed
@@ -344,6 +357,10 @@ impl Workspace {
                     .latest_version()
                     .or_else(|| st.latest_note.clone())
                     .unwrap_or_else(|| s::UPD_UNKNOWN.into());
+                let clickable = !matches!(
+                    row_action(st, gh_ready, p),
+                    RowAction::None | RowAction::ShowCommand(_)
+                );
                 let action: AnyElement = match row_action(st, gh_ready, p) {
                     RowAction::None => div()
                         .text_color(theme.muted_foreground)
@@ -354,17 +371,17 @@ impl Workspace {
                         })
                         .into_any_element(),
                     RowAction::SelfUpdate(v) => Button::new(("upd-act", 0usize))
-                        .small()
                         .primary()
                         .label(s::UPD_UPDATE)
+                        .map(crate::ui::size::small)
                         .disabled(busy)
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.confirm_self_update(v.clone(), w, cx)
                         }))
                         .into_any_element(),
                     RowAction::InstallJosh(v) => Button::new(("upd-act", 3usize))
-                        .small()
                         .primary()
+                        .map(crate::ui::size::small)
                         .label(if st.installed.is_some() {
                             s::UPD_UPDATE
                         } else {
@@ -379,7 +396,7 @@ impl Workspace {
                         command_lines.push(c.display());
                         let ix = if st.tool == Tool::Git { 1usize } else { 2 };
                         Button::new(("upd-act", ix))
-                            .small()
+                            .map(crate::ui::size::small)
                             .label(if st.update_waiting() {
                                 s::UPD_UPDATE
                             } else {
@@ -397,7 +414,7 @@ impl Workspace {
                     )
                     .into_any_element(),
                     RowAction::JoshDocs => Button::new(("upd-act", 4usize))
-                        .small()
+                        .map(crate::ui::size::small)
                         .label(release::JOSH_INSTALL_DOCS)
                         .on_click(|_, _, cx| cx.open_url(release::JOSH_INSTALL_DOCS))
                         .into_any_element(),
@@ -423,7 +440,12 @@ impl Workspace {
                             180.,
                             clip(("upd-l", st.tool as usize), latest).into_any_element(),
                         ))
-                        .child(div().flex_1().min_w_0().child(action)),
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(crate::ui::toolbar::pointer(action, clickable)),
+                        ),
                 );
             }
         }
@@ -465,7 +487,7 @@ impl Workspace {
                                 app_state::check_updates(this.log.clone(), cx);
                                 cx.notify();
                             }))
-                            .map(crate::ui::size::regular),
+                            .map(crate::ui::size::small),
                         !(busy),
                     ))
                     .child(crate::ui::toolbar::pointer(
@@ -475,7 +497,7 @@ impl Workspace {
                                 this.updates_page = None;
                                 cx.notify();
                             }))
-                            .map(crate::ui::size::regular),
+                            .map(crate::ui::size::small),
                         true,
                     )),
             )
@@ -486,7 +508,27 @@ impl Workspace {
                     .child(s::UPD_NOTE),
             )
             .when_some(gh_line, |d, t| {
-                d.child(div().pt_2().text_color(theme.warning).child(t))
+                d.child(
+                    div()
+                        .pt_2()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .child(div().text_color(theme.warning).child(t))
+                        .when(t == s::UPD_GH_SIGNED_OUT, |d| {
+                            d.child(crate::ui::toolbar::pointer(
+                                Button::new("upd-sign-in")
+                                    .label(s::UPD_SIGN_IN)
+                                    .map(crate::ui::size::small)
+                                    .on_click(
+                                        cx.listener(|this, _, w, cx| {
+                                            this.open_sign_in(None, w, cx)
+                                        }),
+                                    ),
+                                true,
+                            ))
+                        }),
+                )
             })
             .when_some(page.error.clone(), |d, e| {
                 d.child(div().pt_2().text_color(theme.danger).child(e))
@@ -498,13 +540,52 @@ impl Workspace {
                 d.child(div().pt_2().child(s::UPD_NEVER))
             })
             .child(div().pt_3().child(table))
+            .when(report.is_some() && hidden > 0 && !show_all, |d| {
+                d.when(
+                    hidden == report.as_ref().map_or(0, |r| r.tools.len()),
+                    |d| {
+                        d.child(
+                            div()
+                                .pt_2()
+                                .text_color(theme.muted_foreground)
+                                .child(s::UPD_ALL_CURRENT),
+                        )
+                    },
+                )
+            })
+            .when(report.is_some() && (hidden > 0 || show_all), |d| {
+                d.child(
+                    div().pt_2().child(crate::ui::toolbar::pointer(
+                        Button::new("upd-show-all")
+                            .ghost()
+                            .icon(if show_all {
+                                crate::ui::icons::DISCLOSURE_OPEN
+                            } else {
+                                crate::ui::icons::DISCLOSURE_CLOSED
+                            })
+                            .label(if show_all {
+                                s::UPD_SHOW_FEWER
+                            } else {
+                                s::UPD_SHOW_ALL
+                            })
+                            .map(crate::ui::size::small)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                if let Some(p) = this.updates_page.as_mut() {
+                                    p.show_all = !p.show_all;
+                                }
+                                cx.notify();
+                            })),
+                        true,
+                    )),
+                )
+            })
             .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Os, Platform, RowAction, Tool, ToolStatus, row_action};
+    use super::{Os, Platform, RowAction, Tool, ToolStatus, row_action, up_to_date};
     use crate::updates::release::Release;
 
     fn st(tool: Tool, installed: Option<&str>, tag: Option<&str>) -> ToolStatus {
@@ -527,6 +608,14 @@ mod tests {
         os: Os::Linux,
         arch: "x86_64",
     };
+
+    #[test]
+    fn only_programs_with_nothing_to_do_are_folded() {
+        assert!(up_to_date(&st(Tool::Gh, Some("2.2.0"), Some("v2.2.0"))));
+        assert!(up_to_date(&st(Tool::Git, Some("2.47.0"), None)));
+        assert!(!up_to_date(&st(Tool::Gh, Some("2.1.0"), Some("v2.2.0"))));
+        assert!(!up_to_date(&st(Tool::Josh, None, Some("r1"))));
+    }
 
     #[test]
     fn actions_follow_the_versions_and_platform() {

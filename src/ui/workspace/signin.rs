@@ -3,8 +3,6 @@
 //! and an Add account button that opens the sign-in dialog (`signin_dialog`). Pure parts in
 //! `github::signin`.
 
-use gpui_kit::component::Sizable as _;
-
 use super::*;
 use crate::github::accounts::Account;
 use crate::github::signin::{self, AccountStatus, SigninState};
@@ -106,25 +104,7 @@ impl Workspace {
         let info = self.accounts_info.clone();
         let list = info.accounts.clone().unwrap_or_default();
         let here = self.shown_gh_account(cx).map(|a| a.login);
-        let mut col = div()
-            .id("accounts-settings")
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded_md()
-            .border_1()
-            .border_color(theme.border)
-            .bg(theme.muted)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(Icon::new(IconName::Users).small())
-                    .child(s::ACCTS_HEADING),
-            );
+        let mut col = div().id("accounts-settings").flex().flex_col().gap_2();
         if info.accounts.is_none() {
             col = col.child(div().text_color(theme.muted_foreground).child(s::LOADING));
         } else if list.is_empty() {

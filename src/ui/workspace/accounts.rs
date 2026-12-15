@@ -4,13 +4,10 @@
 //! different sign-in for this repository", the saved git login and commit identity written to the
 //! repository's local config through the user's git. Nothing here reads a token or a password.
 
-use gpui_kit::component::{Disableable as _, Sizable as _};
-
 use super::branches::error_text;
 use super::*;
 use crate::app::settings::GhAccount;
 use crate::github::accounts::{self, Account};
-use crate::ui::zoom::px;
 
 impl Workspace {
     // ---- The account switcher in the top bar (phase 13e) ------------------------------------
@@ -156,44 +153,7 @@ impl Workspace {
         .detach();
     }
 
-    fn choose_account(&mut self, choice: Option<Account>, w: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.repo.as_ref().map(|s| s.repo.root.clone()) else {
-            return;
-        };
-        let who = choice
-            .as_ref()
-            .map_or(s::ACCT_DEFAULT.to_string(), |a| a.login.clone());
-        self.confirm(
-            w,
-            cx,
-            s::ACCT_USE_TITLE,
-            format!("{} {who}.", s::ACCT_USE_BODY),
-            s::ACCT_USE_OK,
-            move |this, _, cx| {
-                let pick = choice.clone().map(|a| GhAccount {
-                    login: a.login,
-                    config_dir: a.config_dir,
-                });
-                crate::ui::app_state::update_settings(cx, |st| {
-                    st.update_repo(&root, |p| p.gh_account = pick)
-                });
-                // Read GitHub again as the new account once the shared settings have arrived.
-                if let Some(st) = this.repo.as_mut() {
-                    st.github = Default::default();
-                }
-                this.settings = crate::ui::app_state::settings(cx).clone();
-                this.refresh_github(true, cx);
-                cx.notify();
-            },
-        );
-    }
-
-    /// "Add account…": the sign-in dialog.
-    pub(super) fn add_account(&mut self, w: &mut Window, cx: &mut Context<Self>) {
-        self.open_sign_in(None, w, cx);
-    }
-
-    fn prompt_git_login(&mut self, url: String, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn prompt_git_login(&mut self, url: String, w: &mut Window, cx: &mut Context<Self>) {
         let (user, path) = self
             .repo_page
             .as_ref()
@@ -231,7 +191,7 @@ impl Workspace {
         );
     }
 
-    fn prompt_identity(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn prompt_identity(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let (name, email) = self
             .repo_page
             .as_ref()
@@ -265,7 +225,7 @@ impl Workspace {
         );
     }
 
-    fn clear_signin(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn clear_signin(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let url = self
             .repo_page
             .as_ref()
@@ -305,214 +265,5 @@ impl Workspace {
                 );
             },
         );
-    }
-
-    pub(super) fn render_accounts_section(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let state = self.repo.as_ref().expect("repo open");
-        let page = self.repo_page.as_ref().expect("page open");
-        let chosen = self.settings.repo(&state.repo.root).gh_account;
-        let list = page.accounts.clone().unwrap_or_default();
-        let si = page.signin.clone().unwrap_or_default();
-        let row = |k: &'static str| div().w(px(220.)).flex_none().child(k);
-        let muted = |t: String| div().text_color(theme.muted_foreground).child(t);
-        let mut col = div().flex().flex_col().gap_1().child(
-            div()
-                .pt_3()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted_foreground)
-                .child(s::ACCT_SECTION),
-        );
-
-        // The GitHub account picker: only when there is a choice (or one was made).
-        if accounts::show_picker(&list, chosen.is_some()) {
-            let mut picks = div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .child(crate::ui::toolbar::pointer(
-                    Button::new("acct-default")
-                        .small()
-                        .label(s::ACCT_DEFAULT)
-                        .when(chosen.is_none(), |b| b.primary())
-                        .on_click(cx.listener(|this, _, w, cx| this.choose_account(None, w, cx)))
-                        .map(crate::ui::size::small),
-                    true,
-                ));
-            for (i, a) in list.iter().enumerate() {
-                let on = chosen.as_ref().is_some_and(|c| {
-                    c.login.eq_ignore_ascii_case(&a.login) && c.config_dir == a.config_dir
-                });
-                let label = if a.config_dir.is_none() {
-                    format!("{} {}", a.login, s::ACCT_YOUR_GH)
-                } else {
-                    a.login.clone()
-                };
-                let pick = a.clone();
-                picks = picks.child(crate::ui::toolbar::pointer(
-                    Button::new(("acct-pick", i))
-                        .small()
-                        .label(label)
-                        .when(on, |b| b.primary())
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.choose_account(Some(pick.clone()), w, cx)
-                        }))
-                        .map(crate::ui::size::small),
-                    true,
-                ));
-            }
-            col = col.child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(row(s::ACCT_GITHUB))
-                    .child(picks.flex_1()),
-            );
-            if let Some(c) = &chosen
-                && page.accounts.is_some()
-                && !list
-                    .iter()
-                    .any(|a| a.login.eq_ignore_ascii_case(&c.login) && a.config_dir == c.config_dir)
-            {
-                col = col.child(muted(s::ACCT_CHOSEN_GONE.into()));
-            }
-        }
-
-        let customised = chosen.is_some()
-            || si.username.is_some()
-            || si.use_http_path
-            || si.user_name.is_some()
-            || si.user_email.is_some();
-        if !(page.signin_open || customised) {
-            return col
-                .child(
-                    div().child(crate::ui::toolbar::pointer(
-                        Button::new("acct-open")
-                            .small()
-                            .label(s::ACCT_DIFFERENT)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(p) = this.repo_page.as_mut() {
-                                    p.signin_open = true;
-                                }
-                                cx.notify();
-                            }))
-                            .map(crate::ui::size::small),
-                        true,
-                    )),
-                )
-                .into_any_element();
-        }
-
-        // Adding a GitHub account.
-        col = col.child(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_2()
-                .child(crate::ui::toolbar::pointer(
-                    Button::new("acct-add")
-                        .small()
-                        .label(s::ACCT_ADD)
-                        .on_click(cx.listener(|this, _, w, cx| this.add_account(w, cx)))
-                        .map(crate::ui::size::small),
-                    true,
-                ))
-                .child(crate::ui::toolbar::pointer(
-                    Button::new("acct-recheck")
-                        .small()
-                        .label(s::ACCT_RECHECK)
-                        .on_click(cx.listener(|this, _, _, cx| this.read_accounts(cx)))
-                        .map(crate::ui::size::small),
-                    true,
-                )),
-        );
-        // Git sign-in: which saved login the credential helper picks here.
-        col = col.child(
-            div()
-                .pt_1()
-                .font_weight(FontWeight::SEMIBOLD)
-                .child(s::ACCT_GIT_SIGNIN),
-        );
-        match si.credential_url.clone() {
-            None => col = col.child(muted(s::ACCT_GIT_SSH.into())),
-            Some(url) => {
-                col = col
-                    .child(
-                        div()
-                            .flex()
-                            .gap_2()
-                            .child(clip("acct-git-url", format!("{} {url}", s::ACCT_GIT_USER)))
-                            .child(clip(
-                                "acct-git-user",
-                                si.username
-                                    .clone()
-                                    .unwrap_or_else(|| s::ACCT_GIT_NONE.into()),
-                            )),
-                    )
-                    .when(si.use_http_path, |d| {
-                        d.child(muted(s::ACCT_HTTP_PATH.into()))
-                    })
-                    .child(
-                        div().child(crate::ui::toolbar::pointer(
-                            Button::new("acct-git-set")
-                                .small()
-                                .label(s::ACCT_GIT_SET)
-                                .disabled(self.busy)
-                                .on_click(cx.listener(move |this, _, w, cx| {
-                                    this.prompt_git_login(url.clone(), w, cx)
-                                }))
-                                .map(crate::ui::size::small),
-                            !(self.busy),
-                        )),
-                    );
-            }
-        }
-
-        // Commit identity in the local config.
-        let ident = match (&si.user_name, &si.user_email) {
-            (None, None) => s::ACCT_IDENTITY_GLOBAL.to_string(),
-            (n, e) => format!(
-                "{} <{}>",
-                n.clone().unwrap_or_default(),
-                e.clone().unwrap_or_default()
-            ),
-        };
-        col = col
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(row(s::ACCT_IDENTITY))
-                    .child(clip("acct-ident", ident).flex_1()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(crate::ui::toolbar::pointer(
-                        Button::new("acct-ident-set")
-                            .small()
-                            .label(s::ACCT_IDENTITY_SET)
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, w, cx| this.prompt_identity(w, cx)))
-                            .map(crate::ui::size::small),
-                        !(self.busy),
-                    ))
-                    .when(customised, |d| {
-                        d.child(crate::ui::toolbar::pointer(
-                            Button::new("acct-clear")
-                                .small()
-                                .danger()
-                                .label(s::ACCT_CLEAR)
-                                .disabled(self.busy)
-                                .on_click(cx.listener(|this, _, w, cx| this.clear_signin(w, cx)))
-                                .map(crate::ui::size::small),
-                            !(self.busy),
-                        ))
-                    }),
-            );
-        col.into_any_element()
     }
 }

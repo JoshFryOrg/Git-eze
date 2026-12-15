@@ -13,7 +13,6 @@ use super::branches::error_text;
 use super::tools::Target;
 use super::*;
 use crate::josh::{self, FilterError, Josh, Sync, View, WriteBack};
-use crate::ui::zoom::px;
 
 /// Splits "frontend, backend/api" into folders.
 fn folder_list(text: &str) -> Vec<String> {
@@ -358,54 +357,19 @@ impl Workspace {
         )
     }
 
-    /// The FOLDER VIEWS section of the repository settings page.
+    /// Settings' folder views, under the repository's "More options" once josh is installed.
     pub(super) fn render_josh_section(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
         let found = state.josh.program.is_some();
-        let mut col = div()
-            .flex()
-            .flex_col()
-            .gap_1()
-            .child(
-                div()
-                    .pt_3()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(theme.muted_foreground)
-                    .child(s::JOSH_SECTION),
-            )
-            .child(
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(div().w(px(220.)).flex_none().child(s::JOSH_PROGRAM))
-                    .child(
-                        clip(
-                            "rs-josh",
-                            state.josh.program.as_ref().map_or(
-                                s::JOSH_NOT_FOUND.to_string(),
-                                |p| match self.repo_page_josh_version() {
-                                    Some(v) => format!("{} ({v})", p.display()),
-                                    None => p.display().to_string(),
-                                },
-                            ),
-                        )
-                        .flex_1(),
-                    ),
-            );
+        let mut col = div().flex().flex_col().gap_1().child(
+            div()
+                .pt_3()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(s::JOSH_SECTION),
+        );
         let mut buttons = div().flex().flex_wrap().gap_2().pt_1();
-        if !found {
-            buttons = buttons.child(crate::ui::toolbar::pointer(
-                Button::new("rs-josh-install")
-                    .small()
-                    .primary()
-                    .label(s::JOSH_INSTALL)
-                    .on_click(cx.listener(|this, _, w, cx| this.install_josh(w, cx)))
-                    .map(crate::ui::size::small),
-                true,
-            ));
-        }
         let in_view = state.josh.view.is_some();
         buttons = buttons
             .child(crate::ui::toolbar::pointer(
@@ -425,16 +389,6 @@ impl Workspace {
                     .on_click(cx.listener(|this, _, w, cx| this.prompt_split(String::new(), w, cx)))
                     .map(crate::ui::size::small),
                 !(!found || self.busy || in_view),
-            ))
-            .child(crate::ui::toolbar::pointer(
-                Button::new("rs-josh-clear")
-                    .small()
-                    .danger()
-                    .label(s::JOSH_CLEAR)
-                    .disabled(self.busy || in_view)
-                    .on_click(cx.listener(|this, _, w, cx| this.confirm_clear_josh(w, cx)))
-                    .map(crate::ui::size::small),
-                !(self.busy || in_view),
             ));
         col = col.child(buttons);
         if state.josh.views.is_empty() {

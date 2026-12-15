@@ -233,12 +233,6 @@ pub fn config_dir_for(prefs: &crate::app::settings::RepoPrefs) -> Option<PathBuf
     prefs.gh_account.as_ref().and_then(|a| a.config_dir.clone())
 }
 
-/// Whether the account picker is worth showing: only when there is a choice to make, or a choice
-/// was already made (so it can be undone).
-pub fn show_picker(accounts: &[Account], chosen: bool) -> bool {
-    accounts.len() > 1 || chosen
-}
-
 // ---- The account switcher in the top bar (phase 13e) -----------------------------------------
 
 /// One row of the account switcher's list.
@@ -386,17 +380,6 @@ mod tests {
                 },
             ]
         );
-    }
-
-    #[test]
-    fn picker_shows_only_with_a_choice() {
-        let one = vec![Account {
-            login: "me".into(),
-            config_dir: None,
-        }];
-        assert!(!show_picker(&one, false));
-        assert!(show_picker(&one, true));
-        assert!(!show_picker(&[], false));
     }
 
     #[test]

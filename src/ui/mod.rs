@@ -12,6 +12,7 @@ pub mod icons;
 pub mod labels;
 pub mod layout;
 pub mod menus;
+pub mod settings_index;
 pub mod shell;
 pub mod size;
 pub mod status;

@@ -60,6 +60,9 @@ actions!(
         ToggleWholeFile,
         CycleWordHighlight,
         OpenSettings,
+        SettingsSearch,
+        SettingsNextGroup,
+        SettingsPrevGroup,
         OpenUpdates,
         ShowWelcome,
         SwitchAccount,
@@ -146,6 +149,24 @@ pub fn commands() -> Vec<Command> {
         cmd!(s::REFRESH, Refresh, ["f5", concat!(MOD!(), "-r")], None),
         cmd!(s::CMD_TOGGLE_LOG, ToggleLog, [concat!(MOD!(), "-`")], None),
         cmd!(s::CMD_SETTINGS, OpenSettings, [concat!(MOD!(), "-,")], None),
+        cmd!(
+            s::CMD_SETTINGS_SEARCH,
+            SettingsSearch,
+            [concat!(MOD!(), "-f")],
+            Some("Settings")
+        ),
+        cmd!(
+            s::CMD_SETTINGS_NEXT,
+            SettingsNextGroup,
+            ["alt-down", "ctrl-pagedown"],
+            Some("Settings")
+        ),
+        cmd!(
+            s::CMD_SETTINGS_PREV,
+            SettingsPrevGroup,
+            ["alt-up", "ctrl-pageup"],
+            Some("Settings")
+        ),
         cmd!(s::CMD_UPDATES, OpenUpdates, [], None),
         cmd!(s::CMD_SHOW_WELCOME, ShowWelcome, [], None),
         cmd!(s::CMD_SWITCH_ACCOUNT, SwitchAccount, [], None),
@@ -289,6 +310,8 @@ pub fn pretty(keys: &str) -> String {
             "right" => "→".into(),
             "up" => "↑".into(),
             "down" => "↓".into(),
+            "pagedown" => "PgDn".into(),
+            "pageup" => "PgUp".into(),
             other => other.to_uppercase(),
         })
         .collect();
