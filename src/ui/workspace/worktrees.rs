@@ -437,7 +437,11 @@ impl Workspace {
             };
             alert
                 .title(s::WT_CREATED_TITLE)
-                .description(path.display().to_string())
+                .description(
+                    path.file_name()
+                        .map(|n| n.to_string_lossy().to_string())
+                        .unwrap_or_else(|| path.display().to_string()),
+                )
                 .child(
                     div()
                         .flex()
@@ -513,7 +517,7 @@ impl Workspace {
     /// Remove, confirmed; when git refuses because of changes, a second confirm forces it.
     fn remove_worktree(&mut self, w: Worktree, window: &mut Window, cx: &mut Context<Self>) {
         let branch = w.branch.clone().unwrap_or_else(|| s::WT_DETACHED.into());
-        let desc = format!("{}\n{}\n{branch}", w.path.display(), s::WT_REMOVE_BODY);
+        let desc = format!("{}\n{}\n{branch}", w.name(), s::WT_REMOVE_BODY);
         self.confirm(
             window,
             cx,
@@ -541,7 +545,13 @@ impl Workspace {
                                 window,
                                 cx,
                                 s::WT_FORCE_TITLE,
-                                format!("{} {}", path.display(), s::WT_FORCE_BODY),
+                                format!(
+                                    "{} {}",
+                                    path.file_name()
+                                        .map(|n| n.to_string_lossy().to_string())
+                                        .unwrap_or_else(|| path.display().to_string()),
+                                    s::WT_FORCE_BODY
+                                ),
                                 s::WT_FORCE_OK,
                                 move |this, window, cx| {
                                     let path = path.clone();
@@ -672,7 +682,7 @@ impl Workspace {
             cx,
             ButtonVariant::Primary,
             (s::WT_HELD_TITLE, s::WT_HELD_OK),
-            format!("{} {}", s::WT_HELD_BODY, w.path.display()),
+            format!("{} {}.", s::WT_HELD_BODY, w.name()),
             move |this, w, cx| this.open_worktree(path.clone(), super::tools::Target::Here, w, cx),
         );
         true
