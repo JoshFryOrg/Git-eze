@@ -17,6 +17,7 @@ use super::labels::clip;
 use super::strings as s;
 use super::workspace::{Workspace, WorkspaceEvent};
 use crate::app::session::WindowSession;
+use crate::ui::zoom::px;
 
 /// A tab being dragged along the tab bar.
 #[derive(Clone)]
@@ -416,6 +417,26 @@ impl Render for Shell {
                 this.move_to_new_window(ix, w, cx)
             }))
             .on_action(|_: &NewWindow, _, cx| app_state::open_window(WindowSession::default(), cx))
+            // Ctrl+wheel (Cmd on macOS) zooms, caught before any list scrolls.
+            .child(
+                canvas(
+                    |_, _, _| {},
+                    |_, _, window, _| {
+                        window.on_mouse_event(|e: &ScrollEvent, phase, _, cx| {
+                            if phase != DispatchPhase::Capture || !e.modifiers.secondary(cx) {
+                                return;
+                            }
+                            let dy = f32::from(e.delta.pixel_delta(gpui_kit::px(20.)).y);
+                            if dy != 0. {
+                                crate::ui::workspace::zoom_step(cx, dy > 0.);
+                                cx.stop_propagation();
+                            }
+                        })
+                    },
+                )
+                .absolute()
+                .size_0(),
+            )
             .child(self.render_tabs(window, cx))
             .child(
                 div()

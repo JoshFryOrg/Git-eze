@@ -18,6 +18,7 @@ use crate::git::hooks::HookedOp;
 use crate::git::ops::{self, ApplyTo, CommitOptions, IgnoreKind};
 use crate::git::patch::{Direction, FilePatch, PatchError, Side};
 use crate::git::repo::Repo;
+use crate::ui::zoom::px;
 
 /// Which list a file row belongs to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

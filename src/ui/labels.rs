@@ -8,6 +8,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::strings as s;
+use crate::ui::zoom::px;
 
 /// Each remote's picture on disk (the GitHub owner's), when loaded; others get a drawn circle.
 pub type RemotePics = std::collections::HashMap<String, std::path::PathBuf>;

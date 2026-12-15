@@ -166,8 +166,8 @@ impl Default for Settings {
 
 /// The interface scale bounds, in percent.
 pub const DEFAULT_SCALE: u32 = 100;
-pub const MIN_SCALE: u32 = 70;
-pub const MAX_SCALE: u32 = 200;
+pub const MIN_SCALE: u32 = 50;
+pub const MAX_SCALE: u32 = 300;
 
 /// Overrides the settings folder, so a test run or an agent's run of the app never touches the user's real
 /// settings and recent list.

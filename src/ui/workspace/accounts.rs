@@ -10,6 +10,7 @@ use super::branches::error_text;
 use super::*;
 use crate::app::settings::GhAccount;
 use crate::github::accounts::{self, Account};
+use crate::ui::zoom::px;
 
 impl Workspace {
     // ---- The account switcher in the top bar (phase 13e) ------------------------------------

@@ -153,7 +153,12 @@ pub fn commands() -> Vec<Command> {
             [concat!(MOD!(), "-="), concat!(MOD!(), "-shift-=")],
             None
         ),
-        cmd!(s::CMD_ZOOM_OUT, ZoomOut, [concat!(MOD!(), "--")], None),
+        cmd!(
+            s::CMD_ZOOM_OUT,
+            ZoomOut,
+            [concat!(MOD!(), "--"), concat!(MOD!(), "-shift-_")],
+            None
+        ),
         cmd!(s::CMD_ZOOM_RESET, ZoomReset, [concat!(MOD!(), "-0")], None),
         cmd!(
             s::CMD_FOCUS_GRAPH,

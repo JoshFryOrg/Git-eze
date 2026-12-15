@@ -19,6 +19,7 @@ use crate::git::log::{self, Walk};
 use crate::git::runner::Progress;
 use crate::git::search::{Field, Query};
 use crate::ui::labels::clip_with_tip;
+use crate::ui::zoom::px;
 
 type Menu = PopupMenu;
 /// A menu item's action on the workspace.

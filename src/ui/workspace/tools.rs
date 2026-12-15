@@ -14,6 +14,7 @@ use crate::app::session::WindowSession;
 use crate::app::settings::{MAX_SCALE, MIN_SCALE, ThemeChoice};
 use crate::git::branch_ops::PullMode;
 use crate::ui::keymap;
+use crate::ui::zoom::px;
 
 /// More context than any file has: the diff then holds the whole file.
 const WHOLE_FILE_CONTEXT: u32 = 1_000_000;
@@ -918,36 +919,7 @@ impl Workspace {
                 choice(id, label, st.theme == c)
                     .on_click(move |_, _, cx| app_state::update_settings(cx, |s| s.theme = c))
             }));
-        let scale_row = div()
-            .flex()
-            .items_center()
-            .gap_1()
-            .child(crate::ui::toolbar::pointer(
-                Button::new("set-scale-down")
-                    .label("−")
-                    .disabled(st.scale() <= MIN_SCALE)
-                    .on_click(|_, _, cx| zoom(cx, -10)),
-                !(st.scale() <= MIN_SCALE),
-            ))
-            .child(
-                div()
-                    .w(px(56.))
-                    .text_center()
-                    .child(format!("{}%", st.scale())),
-            )
-            .child(crate::ui::toolbar::pointer(
-                Button::new("set-scale-up")
-                    .label("+")
-                    .disabled(st.scale() >= MAX_SCALE)
-                    .on_click(|_, _, cx| zoom(cx, 10)),
-                !(st.scale() >= MAX_SCALE),
-            ))
-            .child(crate::ui::toolbar::pointer(
-                Button::new("set-scale-reset")
-                    .label(s::SET_RESET)
-                    .on_click(set(|s| s.ui_scale = crate::app::settings::DEFAULT_SCALE)),
-                true,
-            ));
+        let scale_row = scale_controls(st.scale(), "set");
         let pull_row = div()
             .flex()
             .gap_1()
@@ -1076,10 +1048,46 @@ impl Workspace {
     }
 }
 
-/// Changes the interface scale by `delta` percent.
-pub(super) fn zoom(cx: &mut App, delta: i32) {
+/// The zoom's controls: −, the percentage, + and Reset. Used on the settings page and in the
+/// toolbar's zoom pill; `id` keeps their element ids apart.
+pub(crate) fn scale_controls(scale: u32, id: &'static str) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_1()
+        .child(crate::ui::toolbar::pointer(
+            Button::new((id, 0usize))
+                .label("−")
+                .tooltip(s::CMD_ZOOM_OUT)
+                .disabled(scale <= MIN_SCALE)
+                .on_click(|_, _, cx| zoom(cx, false)),
+            scale > MIN_SCALE,
+        ))
+        .child(div().w(px(56.)).text_center().child(format!("{scale}%")))
+        .child(crate::ui::toolbar::pointer(
+            Button::new((id, 1usize))
+                .label("+")
+                .tooltip(s::CMD_ZOOM_IN)
+                .disabled(scale >= MAX_SCALE)
+                .on_click(|_, _, cx| zoom(cx, true)),
+            scale < MAX_SCALE,
+        ))
+        .child(crate::ui::toolbar::pointer(
+            Button::new((id, 2usize))
+                .label(s::SET_RESET)
+                .on_click(|_, _, cx| {
+                    app_state::update_settings(cx, |s| {
+                        s.ui_scale = crate::app::settings::DEFAULT_SCALE
+                    })
+                }),
+            true,
+        ))
+}
+
+/// Moves the zoom one step up or down the list (`zoom::STEPS`).
+pub(crate) fn zoom(cx: &mut App, up: bool) {
     app_state::update_settings(cx, |s| {
-        s.ui_scale = (s.scale() as i32 + delta).clamp(MIN_SCALE as i32, MAX_SCALE as i32) as u32
+        s.ui_scale = crate::ui::zoom::step(s.scale(), up).clamp(MIN_SCALE, MAX_SCALE)
     });
 }
 

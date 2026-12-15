@@ -11,6 +11,7 @@ use gpui_kit::*;
 use super::layout::GraphMode;
 use super::workspace::row_height;
 use crate::graph::Row;
+use crate::ui::zoom::px;
 
 const LANE: f32 = 20.;
 const PAD: f32 = 14.;
@@ -242,9 +243,10 @@ pub fn graph_cell(
                     let mid = bounds.top() + px(row_h / 2.);
                     // Straight down within a lane; a lane change is a rounded right angle that
                     // leaves or enters the commit's dot horizontally (see `elbow`).
-                    let o = (f32::from(bounds.left()), f32::from(bounds.top()));
+                    // The origin is in real pixels; the lane geometry is unzoomed (`px` zooms it).
+                    let o = bounds.origin;
                     let mut draw = |pts: &[(f32, f32)], color: Hsla| {
-                        let p = |(x, y): (f32, f32)| point(px(o.0 + x), px(o.1 + y));
+                        let p = |(x, y): (f32, f32)| point(o.x + px(x), o.y + px(y));
                         let mut path = PathBuilder::stroke(px(LINE));
                         path.move_to(p(pts[0]));
                         for &q in &pts[1..] {

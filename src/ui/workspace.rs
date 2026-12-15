@@ -9,6 +9,7 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use crate::ui::zoom::px;
 use gpui_kit::component::diff::{Diff, DiffEvent, DiffFile, DiffMode, DiffState};
 use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 
@@ -59,7 +60,8 @@ pub const ROW_HEIGHT: f32 = 26.;
 /// A list row's height: `ROW_HEIGHT` at the default 16 px font, and taller as the theme's font
 /// grows (a bigger UI font, zoom), so taller fonts never clip. Every fixed-height row uses this.
 pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
-    ROW_HEIGHT.max(f32::from(theme.font_size) * 1.625)
+    // The theme font size is already zoomed; rows are sized in unzoomed pixels.
+    ROW_HEIGHT.max(crate::ui::zoom::unzoom(theme.font_size) * 1.625)
 }
 
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
@@ -1033,7 +1035,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let width = f32::from(window.viewport_size().width);
+        let width = crate::ui::zoom::unzoom(window.viewport_size().width);
         self.compact = width < layout::COMPACT;
         self.narrow = width < layout::NARROW;
         let body = if self.updates_page.is_some() {
@@ -1093,8 +1095,8 @@ impl Render for Workspace {
                 cx.listener(|this, _: &SwitchAccount, w, cx| this.open_account_switcher(w, cx)),
             )
             .on_action(|_: &ToggleTheme, _, cx| tools::cycle_theme(cx))
-            .on_action(|_: &ZoomIn, _, cx| tools::zoom(cx, 10))
-            .on_action(|_: &ZoomOut, _, cx| tools::zoom(cx, -10))
+            .on_action(|_: &ZoomIn, _, cx| tools::zoom(cx, true))
+            .on_action(|_: &ZoomOut, _, cx| tools::zoom(cx, false))
             .on_action(|_: &ZoomReset, _, cx| {
                 app_state::update_settings(cx, |s| s.ui_scale = crate::app::settings::DEFAULT_SCALE)
             })
@@ -1285,6 +1287,14 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                 )
             })
+            .when(
+                cx.global::<app_state::AppState>().settings.scale() != 100,
+                |d| {
+                    d.child(render_zoom_pill(
+                        cx.global::<app_state::AppState>().settings.scale(),
+                    ))
+                },
+            )
             .children(self.render_account_switcher(cx))
             .child(self.render_updates_button(cx))
             .child(
@@ -1536,7 +1546,7 @@ impl Workspace {
                 cx.listener(move |this, e: &MouseDownEvent, _, _| {
                     this.splitter = Some(layout::Splitter {
                         edge,
-                        start_x: f32::from(e.position.x),
+                        start_x: crate::ui::zoom::unzoom(e.position.x),
                         start_width: width,
                     });
                     // No stop_propagation: GPUI's own drag listener on this element must also
@@ -1550,7 +1560,7 @@ impl Workspace {
         let Some(s) = self.splitter else {
             return;
         };
-        let w = s.width_at(f32::from(e.event.position.x));
+        let w = s.width_at(crate::ui::zoom::unzoom(e.event.position.x));
         let mut prefs = self.layout_prefs(cx);
         s.apply(w, &mut prefs);
         self.live_layout = Some(prefs);
@@ -1578,7 +1588,7 @@ impl Workspace {
     }
 
     fn render_repo(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let width = f32::from(window.viewport_size().width);
+        let width = crate::ui::zoom::unzoom(window.viewport_size().width);
         let mut panels = layout::panels(width, &self.layout_prefs(cx));
         if self.sidebar_peek && panels.folded {
             panels.folded = false;
@@ -1768,7 +1778,7 @@ impl Workspace {
     fn render_graph(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         // Which columns fit: the centre's width is the window's less both side panels.
-        let centre = f32::from(window.viewport_size().width)
+        let centre = crate::ui::zoom::unzoom(window.viewport_size().width)
             - self.panels.sidebar
             - self.panels.detail
             - layout::SPLITTER * 2.
@@ -3104,6 +3114,27 @@ fn commit_menu(
 }
 
 /// A commit-menu item that calls a workspace action with the commit id.
+/// The toolbar's zoom pill, shown while the zoom is not 100%: the percentage, opening the zoom
+/// controls.
+fn render_zoom_pill(scale: u32) -> impl IntoElement {
+    gpui_kit::component::popover::Popover::new("zoom-pill")
+        .trigger(
+            Button::new("zoom-pill-button")
+                .small()
+                .label(format!("{scale}%"))
+                .tooltip(s::ZOOM_PILL_TIP),
+        )
+        .content(move |_, _, cx| {
+            let scale = cx.global::<app_state::AppState>().settings.scale();
+            tools::scale_controls(scale, "zoom-pop")
+        })
+}
+
+/// One zoom step up or down (Ctrl+wheel in `shell`).
+pub fn zoom_step(cx: &mut App, up: bool) {
+    tools::zoom(cx, up)
+}
+
 fn commit_action(
     weak: &WeakEntity<Workspace>,
     label: &'static str,

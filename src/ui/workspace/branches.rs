@@ -14,6 +14,7 @@ use crate::git::branch_ops::{self, PullMode};
 use crate::git::refs::{Ref, split_remote};
 use crate::git::runner::Progress;
 use crate::git::{GitError, Mode};
+use crate::ui::zoom::px;
 
 /// The text shown for a failed git command: git's own stderr when there is one.
 pub(super) fn error_text(e: &GitError) -> String {

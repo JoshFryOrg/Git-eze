@@ -929,3 +929,6 @@ pub const PULL_TIP: &str = "Pull (fetch and merge)";
 pub const PULL_OPTIONS: &str = "Pull options…";
 pub const PUSH_OPTIONS: &str = "Push options…";
 pub const STASH_OPTIONS: &str = "Stash options…";
+
+// ---- Zoom ----
+pub const ZOOM_PILL_TIP: &str = "Zoom (Ctrl+0 resets)";

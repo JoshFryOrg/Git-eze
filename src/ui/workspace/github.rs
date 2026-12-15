@@ -25,6 +25,7 @@ use crate::github::{
     self, Availability, CheckState, Gh, MergeMethod, NewPr, Problem, PullRequest, ReviewKind, Run,
 };
 use crate::ui::labels::clip_with_tip;
+use crate::ui::zoom::px;
 
 /// How often the timer looks whether a read is due (the interval itself is
 /// `github_state::INTERVAL`).

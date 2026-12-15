@@ -1,8 +1,9 @@
 //! Every right-click menu and dropdown uses the whole window height before it scrolls
 //! (maintainer, 2026-12-15): gpui-kit caps a menu at half the window by default.
 
+use crate::ui::zoom::px;
 use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::{Context, Window, px};
+use gpui_kit::{Context, Window};
 
 /// The gap kept between a menu and the window's top and bottom edges.
 const EDGE: f32 = 16.;

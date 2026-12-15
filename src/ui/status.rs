@@ -4,6 +4,7 @@
 //! WCAG AA as text on its backgrounds; each kind also has its own icon, so colour is never the only
 //! sign.
 
+use crate::ui::zoom::px;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{Icon, Sizable, Theme};
 use gpui_kit::*;

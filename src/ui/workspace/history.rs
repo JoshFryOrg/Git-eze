@@ -18,6 +18,7 @@ use crate::git::history::{self, InProgress, ResetMode};
 use crate::git::hooks::{self, HookedOp, Hooks};
 use crate::git::reflog::{self, Action, NoUndo, Plan};
 use crate::git::stash::Stash;
+use crate::ui::zoom::px;
 
 /// Retry after a failed hook: `true` skips hooks.
 pub(super) type RetryFn = Rc<dyn Fn(&mut Workspace, bool, &mut Window, &mut Context<Workspace>)>;

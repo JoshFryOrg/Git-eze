@@ -16,6 +16,7 @@ use super::*;
 use crate::git::rebase::{
     self, Base, RangeProblem, RebaseRange, TodoAction, TodoError, TodoItem, shortcuts,
 };
+use crate::ui::zoom::px;
 
 actions!(
     rebase_editor,

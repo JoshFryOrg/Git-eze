@@ -13,6 +13,7 @@ use super::branches::error_text;
 use super::tools::Target;
 use super::*;
 use crate::josh::{self, FilterError, Josh, Sync, View, WriteBack};
+use crate::ui::zoom::px;
 
 /// Splits "frontend, backend/api" into folders.
 fn folder_list(text: &str) -> Vec<String> {

@@ -7,6 +7,7 @@ use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::*;
+use crate::ui::zoom::px;
 use crate::updates::release::{self, Os, Platform};
 use crate::updates::{self, GhState, Tool, ToolStatus, UpdateError};
 
