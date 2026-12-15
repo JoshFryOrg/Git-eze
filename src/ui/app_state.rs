@@ -149,11 +149,15 @@ pub fn update_settings(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     cx.refresh_windows();
 }
 
+/// The app's own themes (`assets/themes/rustygit.json`, made by `generate.py` there, which checks
+/// text contrast against WCAG AA).
+const THEMES: &str = include_str!("../../assets/themes/rustygit.json");
+
 /// The theme mode the settings ask for (following the OS when set to).
 pub fn wanted_mode(choice: ThemeChoice, os: WindowAppearance) -> ThemeMode {
     match choice {
-        ThemeChoice::Dark => ThemeMode::Dark,
-        ThemeChoice::Light => ThemeMode::Light,
+        ThemeChoice::Dark | ThemeChoice::Midnight => ThemeMode::Dark,
+        ThemeChoice::Light | ThemeChoice::Paper => ThemeMode::Light,
         ThemeChoice::System => match os {
             WindowAppearance::Dark | WindowAppearance::VibrantDark => ThemeMode::Dark,
             _ => ThemeMode::Light,
@@ -161,14 +165,43 @@ pub fn wanted_mode(choice: ThemeChoice, os: WindowAppearance) -> ThemeMode {
     }
 }
 
+/// The name of the theme in `THEMES` the settings ask for.
+pub fn theme_name(choice: ThemeChoice, os: WindowAppearance) -> &'static str {
+    match choice {
+        ThemeChoice::Midnight => "Midnight",
+        ThemeChoice::Paper => "Paper",
+        other => match wanted_mode(other, os) {
+            ThemeMode::Dark => "RustyGit Dark",
+            ThemeMode::Light => "RustyGit Light",
+        },
+    }
+}
+
 /// Applies theme, fonts and interface scale from the settings.
 pub fn apply_appearance(cx: &mut App) {
+    use gpui_kit::component::theme::ThemeRegistry;
     let state = cx.global::<AppState>();
     let s = state.settings.clone();
     let (ui, mono, size) = state.base_font.clone();
-    let mode = wanted_mode(s.theme, cx.window_appearance());
-    if Theme::global(cx).mode != mode {
-        Theme::change(mode, None, cx);
+    let name = theme_name(s.theme, cx.window_appearance());
+    if !ThemeRegistry::global(cx).themes().contains_key(name)
+        && let Err(e) = ThemeRegistry::global_mut(cx).load_themes_from_str(THEMES)
+    {
+        tracing::warn!("could not load the app's themes: {e}");
+    }
+    let config = ThemeRegistry::global(cx).themes().get(name).cloned();
+    match config {
+        Some(config) => {
+            if Theme::global(cx).theme_name() != name {
+                Theme::update(cx, |t| t.apply_config(&config));
+            }
+        }
+        None => {
+            let mode = wanted_mode(s.theme, cx.window_appearance());
+            if Theme::global(cx).mode != mode {
+                Theme::change(mode, None, cx);
+            }
+        }
     }
     Theme::update(cx, |t| {
         t.font_family = s.ui_font.clone().map_or(ui.clone(), SharedString::from);

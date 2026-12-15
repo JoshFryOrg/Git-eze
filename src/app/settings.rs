@@ -164,8 +164,29 @@ pub enum ThemeChoice {
     #[default]
     Dark,
     Light,
-    /// Follow the operating system's light or dark appearance.
+    /// A deep blue dark theme.
+    Midnight,
+    /// A warm, paper-coloured light theme.
+    Paper,
+    /// Follow the operating system's light or dark appearance (Dark or Light).
     System,
+}
+
+impl ThemeChoice {
+    /// Every choice, in the order the settings page and the cycle command use.
+    pub const ALL: [ThemeChoice; 5] = [
+        ThemeChoice::Dark,
+        ThemeChoice::Light,
+        ThemeChoice::Midnight,
+        ThemeChoice::Paper,
+        ThemeChoice::System,
+    ];
+
+    /// The next choice in [`Self::ALL`], wrapping round.
+    pub fn next(self) -> ThemeChoice {
+        let i = Self::ALL.iter().position(|c| *c == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
 }
 
 impl Settings {

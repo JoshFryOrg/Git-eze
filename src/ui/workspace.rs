@@ -31,6 +31,7 @@ use super::autoscroll::{self, AutoScroll};
 use super::graph_view::graph_cell;
 use super::keymap::*;
 use super::labels::{RemotePics, clip, label_chip};
+use super::status;
 use super::strings as s;
 use crate::app::file_tree::{self, TreeRow};
 use crate::app::ref_labels::{self, Label};
@@ -43,6 +44,8 @@ use crate::git::refs::RefKind;
 use crate::git::repo::{Repo, check_git};
 use crate::git::status::{FileEntry, FileState};
 use crate::git::{CommandLog, GitError};
+use gpui_kit::assets::IconName;
+use gpui_kit::component::{Icon, Sizable as _};
 use std::collections::HashMap;
 
 /// A right-click menu's builder, boxed so a row can pick one of several.
@@ -98,6 +101,13 @@ pub struct Workspace {
     diff_loading: bool,
     /// File lists show folders (true) or full paths (false).
     tree_view: bool,
+    /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
+    /// other folder starts closed.
+    open_folders: HashMap<(&'static str, String), bool>,
+    /// The commit's file panel lists every file at the commit, not only the changed ones.
+    all_files: bool,
+    /// Every file at the commit shown, once read (`git ls-tree`).
+    all_files_list: Option<(String, Result<Vec<String>, String>)>,
     /// The open diff's patch, parsed for hunk and line staging (working-tree diffs).
     diff_patch: Option<crate::git::patch::FilePatch>,
     _diff_events: Subscription,
@@ -206,6 +216,9 @@ impl Workspace {
             diff_error: None,
             diff_loading: false,
             tree_view: false,
+            open_folders: HashMap::new(),
+            all_files: false,
+            all_files_list: None,
             diff_patch: None,
             _diff_events: diff_events,
             commit_box,
@@ -593,6 +606,12 @@ impl Workspace {
         };
         let id = commit.id.clone();
         self.record_visit(id.clone());
+        // Another commit's tree starts closed again.
+        self.open_folders
+            .retain(|(list, _), _| *list != "cfile" && *list != "afile");
+        if self.all_files {
+            self.load_all_files(id.clone(), cx);
+        }
         let Some(state) = self.repo.as_mut() else {
             return;
         };
@@ -629,6 +648,53 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Reads every file at commit `id` for the "All files" view of its file panel.
+    fn load_all_files(&mut self, id: String, cx: &mut Context<Self>) {
+        if self.all_files_list.as_ref().is_some_and(|(c, _)| *c == id) {
+            return;
+        }
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        self.all_files_list = None;
+        cx.spawn(async move |this, cx| {
+            let list = {
+                let id = id.clone();
+                cx.background_spawn(async move { repo.tree_files(&id) })
+                    .await
+                    .map_err(|e| e.to_string())
+            };
+            let _ = this.update(cx, |this, cx| {
+                let current = this
+                    .repo
+                    .as_ref()
+                    .and_then(|s| s.selected_commit())
+                    .is_some_and(|c| c.id == id);
+                if current {
+                    this.all_files_list = Some((id, list));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Switches a commit's file panel between its changed files and every file at it.
+    fn set_all_files(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.all_files = on;
+        if on
+            && let Some(id) = self
+                .repo
+                .as_ref()
+                .and_then(|s| s.selected_commit())
+                .map(|c| c.id.clone())
+        {
+            self.load_all_files(id, cx);
+        }
+        cx.notify();
+    }
+
     /// Shows one file's diff in place of the graph.
     fn open_diff(&mut self, source: PatchSource, cx: &mut Context<Self>) {
         let Some(state) = self.repo.as_ref() else {
@@ -646,10 +712,17 @@ impl Workspace {
             self.diff_patch = None;
             self.diff.update(cx, |d, cx| d.set_files([], cx));
         }
+        let started = std::time::Instant::now();
         cx.spawn(async move |this, cx| {
             let wanted = source.clone();
+            // Parsing a large patch is real work too: it happens off the UI thread with the read.
             let patch = cx
-                .background_spawn(async move { repo.patch_with_context(&source, context) })
+                .background_spawn(async move {
+                    repo.patch_with_context(&source, context).map(|text| {
+                        let files = DiffFile::parse(&text).map_err(|e| e.to_string());
+                        (text, files)
+                    })
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if this.diff_open.as_ref() != Some(&wanted) {
@@ -657,7 +730,7 @@ impl Workspace {
                 }
                 this.diff_loading = false;
                 match patch {
-                    Ok(text) => {
+                    Ok((text, files)) => {
                         this.load_diff_extra(&wanted, &text, cx);
                         // Hunk and line staging need git's own hunks, not the whole file.
                         this.diff_patch = if this.whole_file {
@@ -665,14 +738,15 @@ impl Workspace {
                         } else {
                             staging::parse_patch(&text)
                         };
-                        match DiffFile::parse(&text) {
+                        match files {
                             Ok(files) => this.diff.update(cx, |d, cx| d.set_files(files, cx)),
-                            Err(e) => this.diff_error = Some(e.to_string()),
+                            Err(e) => this.diff_error = Some(e),
                         }
                         this.update_diff_find(cx);
                     }
                     Err(e) => this.diff_error = Some(e.to_string()),
                 }
+                tracing::debug!(target: "rustygit::timing", "diff ready in {:?}", started.elapsed());
                 cx.notify();
             });
         })
@@ -1764,14 +1838,7 @@ impl Workspace {
                 .cursor_pointer()
                 .when(active, |d| d.bg(theme.list_active))
                 .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
-                .child(
-                    div()
-                        .w(px(14.))
-                        .flex_none()
-                        .font_family(theme.mono_font_family.clone())
-                        .text_color(badge_color(&badge, &theme))
-                        .child(badge),
-                )
+                .child(super::status::mark(&badge, &theme))
                 .child(clip(SharedString::from(format!("{id}-label-{key}")), label).flex_1())
                 .children(self.lfs_marks(&path_for_marks, key, cx))
                 .children(action)
@@ -1794,27 +1861,85 @@ impl Workspace {
                 .context_menu(menu)
                 .into_any_element()
         };
-        if !self.tree_view {
+        if !self.tree_view && id != "afile" {
             return entries
                 .into_iter()
                 .enumerate()
                 .map(|(i, (b, p, src))| row(i, 0, b, p, src, cx))
                 .collect();
         }
-        file_tree::build(entries.iter().map(|(_, p, _)| p.as_str()))
+        let rows = file_tree::build(entries.iter().map(|(_, p, _)| p.as_str()));
+        let active = open.as_ref().map(|s| format!("{}/", s.path()));
+        // Folders start closed; one the user has not touched opens when it holds the open file.
+        let is_open = |p: &str| match self.open_folders.get(&(id, p.to_string())) {
+            Some(open) => *open,
+            None => active
+                .as_deref()
+                .is_some_and(|a| a.starts_with(&format!("{p}/"))),
+        };
+        file_tree::visible(&rows, is_open)
             .into_iter()
-            .enumerate()
-            .map(|(key, r)| match r {
-                TreeRow::Folder { depth, name, path } => div()
-                    .id((id, key))
-                    .pl(px(4. + depth as f32 * 14.))
-                    .text_color(theme.muted_foreground)
-                    .child(format!("▾ {name}"))
-                    .context_menu(self.folder_menu(path, cx))
-                    .into_any_element(),
+            .map(|key| match rows[key].clone() {
+                TreeRow::Folder { depth, name, path } => {
+                    let opened = is_open(&path);
+                    let mut counts = status::Counts::default();
+                    let under = file_tree::files_under(&rows, key);
+                    for i in &under {
+                        counts.add(&entries[*i].0);
+                    }
+                    let total = under.len();
+                    let toggle_path = path.clone();
+                    div()
+                        .id((id, key))
+                        .flex()
+                        .items_center()
+                        .gap_1()
+                        .pr_1()
+                        .pl(px(4. + depth as f32 * 14.))
+                        .rounded_sm()
+                        .cursor_pointer()
+                        .hover(|s| s.bg(theme.list_hover))
+                        .child(
+                            Icon::new(if opened {
+                                IconName::ChevronDown
+                            } else {
+                                IconName::ChevronRight
+                            })
+                            .xsmall()
+                            .text_color(theme.muted_foreground),
+                        )
+                        .child(
+                            Icon::new(if opened {
+                                IconName::FolderOpen
+                            } else {
+                                IconName::Folder
+                            })
+                            .small()
+                            .text_color(theme.muted_foreground),
+                        )
+                        .child(clip(SharedString::from(format!("{id}-dir-{key}")), name).flex_1())
+                        .when(!opened && counts.total() > 0, |d| {
+                            d.children(counts.chips(&theme))
+                        })
+                        .when(!opened && counts.total() == 0, |d| {
+                            d.child(
+                                div()
+                                    .text_xs()
+                                    .text_color(theme.muted_foreground)
+                                    .child(total.to_string()),
+                            )
+                        })
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            let key = (id, toggle_path.clone());
+                            this.open_folders.insert(key, !opened);
+                            cx.notify();
+                        }))
+                        .context_menu(self.folder_menu(path, cx))
+                        .into_any_element()
+                }
                 TreeRow::File { depth, name, index } => {
                     let (b, _, src) = entries[index].clone();
-                    row(key, depth, b, name, src, cx)
+                    row(key, depth + 1, b, name, src, cx)
                 }
             })
             .collect()
@@ -1908,10 +2033,54 @@ impl Workspace {
                         _ => Vec::new(),
                     },
                 };
-                let loading =
-                    !comparing && !matches!(&state.commit_files, Some((cid, _)) if *cid == c.id);
+                let all = self.all_files && !comparing;
+                let mut all_error = None;
+                let files = if all {
+                    let changed: HashMap<&str, char> = match &state.commit_files {
+                        Some((cid, f)) if *cid == c.id => {
+                            f.iter().map(|f| (f.path.as_str(), f.status)).collect()
+                        }
+                        _ => HashMap::new(),
+                    };
+                    match &self.all_files_list {
+                        Some((cid, Ok(list))) if *cid == c.id => list
+                            .iter()
+                            .map(|p| {
+                                (
+                                    changed
+                                        .get(p.as_str())
+                                        .map(|c| c.to_string())
+                                        .unwrap_or_default(),
+                                    p.clone(),
+                                    PatchSource::Blob {
+                                        rev: c.id.clone(),
+                                        path: p.clone(),
+                                    },
+                                )
+                            })
+                            .collect(),
+                        Some((cid, Err(e))) if *cid == c.id => {
+                            all_error = Some(e.clone());
+                            Vec::new()
+                        }
+                        _ => Vec::new(),
+                    }
+                } else {
+                    files
+                };
+                let loading = if all {
+                    all_error.is_none()
+                        && !matches!(&self.all_files_list, Some((cid, _)) if *cid == c.id)
+                } else {
+                    !comparing && !matches!(&state.commit_files, Some((cid, _)) if *cid == c.id)
+                };
                 let count = files.len();
-                let rows = self.file_rows("cfile", ListKind::Commit, files, cx);
+                let rows = self.file_rows(
+                    if all { "afile" } else { "cfile" },
+                    ListKind::Commit,
+                    files,
+                    cx,
+                );
                 let message = match &state.commit_message {
                     Some((mid, m)) if *mid == c.id => {
                         let (subject, body) = m.split_once('\n').unwrap_or((m.as_str(), ""));
@@ -1998,12 +2167,43 @@ impl Workspace {
                             "{} ({count})",
                             if comparing {
                                 s::COMPARED_WITH_WORKTREE
+                            } else if all {
+                                s::ALL_FILES
                             } else {
                                 s::CHANGED_FILES
                             }
                         )))
-                        .child(self.view_toggle(cx)),
+                        .when(!all, |d| d.child(self.view_toggle(cx))),
                 )
+                .when(!comparing, |p| {
+                    p.child(
+                        div()
+                            .flex()
+                            .gap_1()
+                            .child(
+                                Button::new("files-changed")
+                                    .small()
+                                    .label(s::FILES_CHANGED_ONLY)
+                                    .when(!all, |b| b.primary())
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.set_all_files(false, cx)),
+                                    ),
+                            )
+                            .child(
+                                Button::new("files-all")
+                                    .small()
+                                    .label(s::FILES_ALL)
+                                    .tooltip(s::FILES_ALL_TIP)
+                                    .when(all, |b| b.primary())
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.set_all_files(true, cx)),
+                                    ),
+                            ),
+                    )
+                })
+                .when_some(all_error, |p, e| {
+                    p.child(div().text_color(theme.danger).child(e))
+                })
                 .when(comparing, |p| {
                     p.child(
                         Button::new("end-compare")
@@ -2270,14 +2470,4 @@ fn commit_action(
     PopupMenuItem::new(label).on_click(move |_, window, cx| {
         let _ = weak.update(cx, |this, cx| f(this, id.clone(), window, cx));
     })
-}
-
-fn badge_color(badge: &str, theme: &gpui_kit::component::Theme) -> Hsla {
-    match badge {
-        "A" | "?" => theme.success,
-        "D" => theme.danger,
-        "U" => theme.warning,
-        "R" | "C" => theme.info,
-        _ => theme.foreground,
-    }
 }

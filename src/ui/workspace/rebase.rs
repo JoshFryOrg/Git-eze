@@ -5,10 +5,10 @@
 //! itself is `Repo::interactive_rebase`; a stop (edit, conflicts) is handled by the paused-
 //! operation banner's Continue / Skip / Abort.
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::{ButtonVariant, DropdownButton};
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::menu::PopupMenu;
-use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::branches::error_text;
 use super::history::explain;

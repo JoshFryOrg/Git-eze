@@ -1584,14 +1584,7 @@ impl Workspace {
                     .cursor_pointer()
                     .when(active, |d| d.bg(theme.list_active))
                     .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
-                    .child(
-                        div()
-                            .w(px(14.))
-                            .flex_none()
-                            .font_family(theme.mono_font_family.clone())
-                            .text_color(badge_color(&f.status.to_string(), &theme))
-                            .child(f.status.to_string()),
-                    )
+                    .child(crate::ui::status::mark(&f.status.to_string(), &theme))
                     .child(clip(("cmp-file-label", i), label).flex_1())
                     .on_click(cx.listener(move |this, _, _, cx| this.open_diff(source.clone(), cx)))
                     .context_menu(move |menu, _, _| items(menu)),

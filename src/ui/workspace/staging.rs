@@ -1244,13 +1244,13 @@ impl Workspace {
             },
         ];
         if m > 0 {
-            out.push(count("✎ ", m, theme.warning));
+            out.push(count("✎ ", m, theme.yellow));
         }
         if a > 0 {
-            out.push(count("+ ", a, theme.success));
+            out.push(count("+ ", a, theme.green));
         }
         if d > 0 {
-            out.push(count("− ", d, theme.danger));
+            out.push(count("− ", d, theme.red));
         }
         out
     }

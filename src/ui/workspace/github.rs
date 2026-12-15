@@ -1662,13 +1662,7 @@ impl Workspace {
                             .rounded_sm()
                             .cursor_pointer()
                             .hover(|d| d.bg(theme.list_hover))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .w(px(14.))
-                                    .text_color(badge_color(&f.status.to_string(), &theme))
-                                    .child(f.status.to_string()),
-                            )
+                            .child(crate::ui::status::mark(&f.status.to_string(), &theme))
                             .child(clip(("pr-file-path", i), f.path.clone()).flex_1())
                             .child(
                                 div()

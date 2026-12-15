@@ -869,23 +869,19 @@ impl Workspace {
         };
         let theme_row = div()
             .flex()
+            .flex_wrap()
             .gap_1()
-            .child(
-                choice("set-dark", s::THEME_DARK, st.theme == ThemeChoice::Dark)
-                    .on_click(set(|s| s.theme = ThemeChoice::Dark)),
-            )
-            .child(
-                choice("set-light", s::THEME_LIGHT, st.theme == ThemeChoice::Light)
-                    .on_click(set(|s| s.theme = ThemeChoice::Light)),
-            )
-            .child(
-                choice(
-                    "set-system",
-                    s::THEME_SYSTEM,
-                    st.theme == ThemeChoice::System,
-                )
-                .on_click(set(|s| s.theme = ThemeChoice::System)),
-            );
+            .children(ThemeChoice::ALL.iter().map(|&c| {
+                let (id, label) = match c {
+                    ThemeChoice::Dark => ("set-dark", s::THEME_DARK),
+                    ThemeChoice::Light => ("set-light", s::THEME_LIGHT),
+                    ThemeChoice::Midnight => ("set-midnight", s::THEME_MIDNIGHT),
+                    ThemeChoice::Paper => ("set-paper", s::THEME_PAPER),
+                    ThemeChoice::System => ("set-system", s::THEME_SYSTEM),
+                };
+                choice(id, label, st.theme == c)
+                    .on_click(move |_, _, cx| app_state::update_settings(cx, |s| s.theme = c))
+            }));
         let scale_row = div()
             .flex()
             .items_center()
@@ -1039,15 +1035,9 @@ pub(super) fn zoom(cx: &mut App, delta: i32) {
     });
 }
 
-/// Dark, then light, then follow the OS.
+/// The next theme: dark, light, midnight, paper, follow the OS.
 pub(super) fn cycle_theme(cx: &mut App) {
-    app_state::update_settings(cx, |s| {
-        s.theme = match s.theme {
-            ThemeChoice::Dark => ThemeChoice::Light,
-            ThemeChoice::Light => ThemeChoice::System,
-            ThemeChoice::System => ThemeChoice::Dark,
-        }
-    });
+    app_state::update_settings(cx, |s| s.theme = s.theme.next());
 }
 
 #[cfg(test)]

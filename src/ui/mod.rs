@@ -8,5 +8,6 @@ pub mod autoscroll;
 pub mod graph_view;
 pub mod labels;
 pub mod shell;
+pub mod status;
 pub mod strings;
 pub mod workspace;
