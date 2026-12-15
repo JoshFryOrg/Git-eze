@@ -5,10 +5,11 @@
 //! **RustyGit's own asset names** (phase 14's packaging publishes these on every release of
 //! `Rix-Group/RustyGit`): `rustygit-<version>-<target>.<ext>` holding the program
 //! (`rustygit` on macOS and Linux) anywhere inside, with `<target>` the Rust target triple
-//! (`x86_64-pc-windows-msvc`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, ...) and
+//! (`x86_64-pc-windows-gnu`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, ...) and
 //! `<ext>` `msi` on Windows (the installer, D14 answered 2026-12-15), `tar.gz` elsewhere; beside
 //! it `<asset>.sha256` whose first word is the file's SHA-256 in hex. The version is the tag
-//! without its `v`.
+//! without its `v`. Windows releases are built for the GNU target (mingw-w64, on the Linux
+//! runner: `packaging/Dockerfile`), so an MSVC build made locally updates to the GNU one too.
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -191,10 +192,19 @@ pub fn pick_named_for_test(release: &Release, name: &str) -> Pick {
     pick_named(release, name, Packing::Archive).expect("asset in release")
 }
 
+/// The target RustyGit's own releases are built for on `p`: as [`Platform::target`], except
+/// Windows, which is built with the GNU toolchain (`packaging/package.sh`).
+pub fn rustygit_target(p: Platform) -> String {
+    match p.os {
+        Os::Windows => format!("{}-pc-windows-gnu", p.arch),
+        _ => p.target(),
+    }
+}
+
 /// RustyGit's own asset name for `version` on `p` (see the module notes).
 pub fn rustygit_asset(version: &str, p: Platform) -> String {
     let ext = if p.os == Os::Windows { "msi" } else { "tar.gz" };
-    format!("rustygit-{version}-{}.{ext}", p.target())
+    format!("rustygit-{version}-{}.{ext}", rustygit_target(p))
 }
 
 pub fn pick_rustygit(release: &Release, p: Platform) -> Option<Pick> {
@@ -314,11 +324,11 @@ mod tests {
     fn rustygit_asset_names() {
         assert_eq!(
             rustygit_asset("0.2.0", WIN),
-            "rustygit-0.2.0-x86_64-pc-windows-msvc.msi"
+            "rustygit-0.2.0-x86_64-pc-windows-gnu.msi"
         );
         assert_eq!(
             rustygit_asset("0.2.0", WIN_ARM),
-            "rustygit-0.2.0-aarch64-pc-windows-msvc.msi"
+            "rustygit-0.2.0-aarch64-pc-windows-gnu.msi"
         );
         assert_eq!(
             rustygit_asset("0.2.0", MAC),
@@ -332,15 +342,15 @@ mod tests {
             tag_name: "v0.2.0".into(),
             assets: vec![
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.msi".into(),
+                    name: "rustygit-0.2.0-x86_64-pc-windows-gnu.msi".into(),
                     digest: None,
                 },
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.msi.sha256".into(),
+                    name: "rustygit-0.2.0-x86_64-pc-windows-gnu.msi.sha256".into(),
                     digest: None,
                 },
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-msvc.zip".into(),
+                    name: "rustygit-0.2.0-x86_64-pc-windows-gnu.zip".into(),
                     digest: None,
                 },
             ],
@@ -349,9 +359,41 @@ mod tests {
         assert_eq!(w.packing, Packing::Installer);
         assert_eq!(
             w.sha_asset.as_deref(),
-            Some("rustygit-0.2.0-x86_64-pc-windows-msvc.msi.sha256")
+            Some("rustygit-0.2.0-x86_64-pc-windows-gnu.msi.sha256")
         );
         assert_eq!(pick_rustygit(&r, LINUX), None);
+    }
+
+    /// The targets `packaging/package.sh` builds are exactly the ones the updater asks for.
+    #[test]
+    fn package_script_targets_match_the_updater() {
+        let script = include_str!("../../packaging/package.sh");
+        let line = script
+            .lines()
+            .find_map(|l| l.strip_prefix("TARGETS=\""))
+            .expect("TARGETS line");
+        let built: Vec<&str> = line.trim_end_matches('"').split_whitespace().collect();
+        let released = [
+            Platform {
+                os: Os::Linux,
+                arch: "x86_64",
+            },
+            Platform {
+                os: Os::Linux,
+                arch: "aarch64",
+            },
+            Platform {
+                os: Os::Windows,
+                arch: "x86_64",
+            },
+        ];
+        let wanted: Vec<String> = released.iter().map(|p| rustygit_target(*p)).collect();
+        assert_eq!(built, wanted);
+        // The script names each asset rustygit-$version-$t.<ext>, as rustygit_asset does.
+        assert!(script.contains("name=\"rustygit-$version-$t\""));
+        assert!(script.contains("asset=\"$name.msi\""));
+        assert!(script.contains("asset=\"$name.tar.gz\""));
+        assert!(script.contains("sha256sum \"$asset\" > \"$asset.sha256\""));
     }
 
     #[test]
