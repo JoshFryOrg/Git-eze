@@ -1055,21 +1055,27 @@ impl Workspace {
         let short = |id: &str| id[..id.len().min(8)].to_string();
         match self.diff_extra.as_ref()? {
             DiffExtra::Submodule { path, summary } => {
+                // Only a long list of commits scrolls: the scrollbar wrapper always fills its
+                // maximum height, which left a tall empty band under a one-line summary.
+                let long = matches!(summary, Some(Summary::Commits(c)) if c.len() > SUB_LIST_ROWS);
+                let heading = match summary {
+                    Some(Summary::Added(_) | Summary::Removed(_)) => s::SUB_HEADING,
+                    _ => s::SUB_CHANGE,
+                };
                 let mut col = div()
                     .id("sub-summary")
                     .flex()
                     .flex_col()
+                    .flex_none()
                     .gap_1()
                     .px_3()
                     .py_2()
-                    .max_h(px(220.))
-                    .overflow_y_scrollbar()
                     .border_b_1()
                     .border_color(theme.border)
                     .child(
                         div()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("{} {path}", s::SUB_CHANGE)),
+                            .child(format!("{heading} {path}")),
                     );
                 match summary {
                     None => {}
@@ -1077,7 +1083,7 @@ impl Workspace {
                         col = col.child(format!("{} {}", s::SUB_ADDED, short(id)))
                     }
                     Some(Summary::Removed(id)) => {
-                        col = col.child(format!("{} {})", s::SUB_REMOVED, short(id)))
+                        col = col.child(format!("{} {}", s::SUB_REMOVED, short(id)))
                     }
                     Some(Summary::Unavailable) => {
                         col = col.child(
@@ -1115,7 +1121,14 @@ impl Workspace {
                         }
                     }
                 }
-                Some((col.into_any_element(), false))
+                let col = if long {
+                    col.max_h(px(220.))
+                        .overflow_y_scrollbar()
+                        .into_any_element()
+                } else {
+                    col.into_any_element()
+                };
+                Some((col, false))
             }
             DiffExtra::Image { old, new, loaded } => {
                 let side = |label: &'static str, p: &Option<Result<PathBuf, String>>| {
@@ -1403,3 +1416,6 @@ fn worktree_menu(
         )
     }
 }
+
+/// Above this many commits a submodule's summary scrolls.
+const SUB_LIST_ROWS: usize = 8;

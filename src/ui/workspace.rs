@@ -135,6 +135,8 @@ pub struct Workspace {
     graph_h: ScrollHandle,
     /// The toolbar's sideways scroll (at high zoom it is wider than the window).
     toolbar_h: ScrollHandle,
+    /// The diff header's buttons scroll sideways when the pane is narrow.
+    diff_head_h: ScrollHandle,
     /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
     linked_worktree: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
@@ -273,6 +275,7 @@ impl Workspace {
             graph_mode: layout::GraphMode::Full { margin: 0. },
             graph_h: ScrollHandle::new(),
             toolbar_h: ScrollHandle::new(),
+            diff_head_h: ScrollHandle::new(),
             linked_worktree: false,
             open_folders: HashMap::new(),
             all_files: false,
@@ -2427,59 +2430,97 @@ impl Workspace {
                     .overflow_hidden()
                     .border_b_1()
                     .border_color(theme.border)
-                    .child(clip("diff-path", label).flex_1())
-                    .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::secondary("diff-find", crate::ui::button::Size::Regular)
-                            .label(s::FIND)
-                            .tooltip(s::CMD_FIND_IN_DIFF)
-                            .on_click(cx.listener(|this, _, w, cx| this.open_diff_find(w, cx))),
-                        true,
-                    ))
-                    .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::secondary(
-                            "diff-words",
-                            crate::ui::button::Size::Regular,
-                        )
-                        .label(words)
-                        .tooltip(s::CMD_WORD_HIGHLIGHT)
-                        .on_click(cx.listener(|this, _, _, cx| this.cycle_word_highlight(cx))),
-                        true,
-                    ))
-                    .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::choice(
-                            "diff-whole",
-                            whole,
-                            crate::ui::button::Size::Regular,
-                        )
-                        .label(if whole {
-                            s::DIFF_CHANGES_ONLY
-                        } else {
-                            s::DIFF_WHOLE_FILE
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_whole_file(cx))),
-                        true,
-                    ))
-                    .child({
-                        let weak = cx.entity().downgrade();
-                        crate::ui::button::segmented(
-                            "diff-mode",
-                            vec![
-                                crate::ui::button::Segment::new(s::UNIFIED, !split),
-                                crate::ui::button::Segment::new(s::SPLIT, split),
-                            ],
-                            crate::ui::button::Size::Regular,
-                            move |i, _, cx| {
-                                let mode = if i == 1 {
-                                    DiffMode::Split
-                                } else {
-                                    DiffMode::Unified
-                                };
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.diff.update(cx, |d, cx| d.set_mode(mode, cx))
-                                });
-                            },
-                        )
-                    })
+                    .child(clip("diff-path", label).flex_1().min_w(px(48.)))
+                    // On a narrow pane the buttons scroll sideways (shaded at a hidden edge) and
+                    // Close stays in reach; they used to run past the pane's edge, Close with them.
+                    .child(
+                        div()
+                            .relative()
+                            .flex_shrink(1.)
+                            .min_w_0()
+                            .child(
+                                div()
+                                    .id("diff-head-tools")
+                                    .overflow_x_scroll()
+                                    .track_scroll(&self.diff_head_h)
+                                    .flex()
+                                    .items_center()
+                                    .gap_2()
+                                    .child(crate::ui::toolbar::pointer(
+                                        crate::ui::button::secondary(
+                                            "diff-find",
+                                            crate::ui::button::Size::Regular,
+                                        )
+                                        .label(s::FIND)
+                                        .tooltip(s::CMD_FIND_IN_DIFF)
+                                        .on_click(
+                                            cx.listener(|this, _, w, cx| {
+                                                this.open_diff_find(w, cx)
+                                            }),
+                                        ),
+                                        true,
+                                    ))
+                                    .child(crate::ui::toolbar::pointer(
+                                        crate::ui::button::secondary(
+                                            "diff-words",
+                                            crate::ui::button::Size::Regular,
+                                        )
+                                        .label(words)
+                                        .tooltip(s::CMD_WORD_HIGHLIGHT)
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.cycle_word_highlight(cx)
+                                            }),
+                                        ),
+                                        true,
+                                    ))
+                                    .child(crate::ui::toolbar::pointer(
+                                        crate::ui::button::choice(
+                                            "diff-whole",
+                                            whole,
+                                            crate::ui::button::Size::Regular,
+                                        )
+                                        .label(if whole {
+                                            s::DIFF_CHANGES_ONLY
+                                        } else {
+                                            s::DIFF_WHOLE_FILE
+                                        })
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| {
+                                                this.toggle_whole_file(cx)
+                                            }),
+                                        ),
+                                        true,
+                                    ))
+                                    .child({
+                                        let weak = cx.entity().downgrade();
+                                        crate::ui::button::segmented(
+                                            "diff-mode",
+                                            vec![
+                                                crate::ui::button::Segment::new(s::UNIFIED, !split),
+                                                crate::ui::button::Segment::new(s::SPLIT, split),
+                                            ],
+                                            crate::ui::button::Size::Regular,
+                                            move |i, _, cx| {
+                                                let mode = if i == 1 {
+                                                    DiffMode::Split
+                                                } else {
+                                                    DiffMode::Unified
+                                                };
+                                                let _ = weak.update(cx, |this, cx| {
+                                                    this.diff
+                                                        .update(cx, |d, cx| d.set_mode(mode, cx))
+                                                });
+                                            },
+                                        )
+                                    }),
+                            )
+                            .children({
+                                let off = -f32::from(self.diff_head_h.offset().x);
+                                let max = f32::from(self.diff_head_h.max_offset().x);
+                                crate::ui::edges::shades(off > 0.5, off < max - 0.5, &theme)
+                            }),
+                    )
                     .child(crate::ui::toolbar::pointer(
                         crate::ui::button::secondary(
                             "diff-close",

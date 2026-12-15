@@ -1064,10 +1064,10 @@ impl Workspace {
                              tip: &'static str,
                              f: PrFilter,
                              cx: &mut Context<Self>| {
-            crate::ui::button::secondary(id, crate::ui::button::Size::Small)
+            // One of a group: the shared `choice` look (the chosen one primary), like Path / Tree.
+            crate::ui::button::choice(id, self.pr_filter == f, crate::ui::button::Size::Small)
                 .label(label)
                 .tooltip(tip)
-                .selected(self.pr_filter == f)
                 .on_click(cx.listener(move |this, _, _, cx| this.set_pr_filter(f, cx)))
         };
         out.push(

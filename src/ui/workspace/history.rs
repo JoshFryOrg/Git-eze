@@ -553,12 +553,22 @@ impl Workspace {
         );
     }
 
+    /// Abort throws away every conflict resolved so far, so it asks first.
     fn abort_op(&mut self, op: InProgress, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_write(
+        self.confirm(
             window,
             cx,
-            move |r| r.abort_op(op).map_err(|e| error_text(&e)),
-            |_, _, _| {},
+            s::ABORT_TITLE,
+            s::ABORT_BODY.into(),
+            s::ABORT,
+            move |this, window, cx| {
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.abort_op(op).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
         );
     }
 
