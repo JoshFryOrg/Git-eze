@@ -131,6 +131,9 @@ lines.
 **Product** (full text in `rulebook/ui.md`)
 - All user-visible words in `src/ui/strings.rs`; colours from the theme; dark by default, light available.
 - Every action reachable by keyboard; a confirmation for every destructive action.
+- **Simple by default** (maintainer, 2026-12-15): do it, don't explain it; one question at a time; good defaults with
+  "More options"; no machinery on screen; ask at the moment of need; Settings is for changing your mind; plain
+  words; count clicks and words. The eight rules: `rulebook/ui.md`, "Simple by default".
 - **`gpui-kit` 1.0 is the single UI dependency**; move its version on purpose, in its own commit, and run the app
   after (`rulebook/dependencies.md`). A new dependency is vetted first and a new manifest owes a Dependabot entry.
 

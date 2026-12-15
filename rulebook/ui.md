@@ -63,3 +63,33 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   2026-12-15); geometry is pure in `ui::graph_view`.
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
+
+## Simple by default (maintainer, 2026-12-15)
+
+The maintainer's direction after the token sign-in card: RustyGit must be simple to use and to configure. These
+eight rules bind every new screen and every change to an old one. Reasoning and examples: the
+`rustygit-ui-and-layout` skill, "Simple by default".
+
+1. **Do it, don't explain it.** If the app can take a step safely, it takes it, and one short line says what
+   happened ("Pushes from this repo now use @alice"). Reason: a button for a step that should simply happen is work
+   handed back to the user (maintainer, 2026-12-15).
+2. **One question at a time.** A setup is a short flow in a dialog: one decision per screen, a sensible answer
+   already chosen, Back and Next. Never a long form. Reason: a page of choices makes the user read everything to
+   find the one that matters (maintainer, 2026-12-15).
+3. **Good defaults, hidden choices.** Show the one path most people need; everything else goes behind "More
+   options", closed by default. Reason: the rare choices drown the common path (maintainer, 2026-12-15).
+4. **No machinery in the main view.** No folder paths, environment variables, config keys or CLI prompts on screen
+   unless the user opens "Details" (or the command log, which shows every command). Reason: the user wants the
+   result, not how it is wired (maintainer, 2026-12-15).
+5. **Ask at the moment of need.** Set-up happens when a feature first needs it: "Push" with no sign-in opens the
+   sign-in flow, then carries on and pushes. No settings tour first. Reason: set-up out of context is skipped or
+   forgotten, and the user loses the task they came for (maintainer, 2026-12-15).
+6. **Settings is for changing your mind**, not first-time setup: short, grouped, searchable, each setting one line
+   with its control on the right. Reason: a long Settings page that doubles as setup jumps and buries the
+   setting you came to change (maintainer, 2026-12-15).
+7. **Words a non-git-expert understands**: "Sign in to GitHub", not "Configure the credential helper". `GLOSSARY.md`
+   gets a "UI word" column where it differs from the code word. Reason: the app is for people who use git, not
+   people who know its internals (maintainer, 2026-12-15).
+8. **Measured**: every flow has a click count and a word count in its phase. A change that adds steps or words to
+   an existing flow needs a reason. Reason: screens grow a line at a time unless someone counts (maintainer,
+   2026-12-15).

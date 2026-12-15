@@ -170,6 +170,29 @@ skipped: drawn as a straight half plus an across-first edge it meets at a square
 brown and green lines at "docs" and "feat(git)"). Turns are short line segments of a quarter circle:
 `PathBuilder::cubic_bezier_to` drew the leftward turns square. The radius is `CORNER` (45% of a lane).
 
+## Simple by default (2026-12-15)
+
+The rules are `rulebook/ui.md`, "Simple by default"; the plan and its audit are `simple-by-default.md` on the
+`plan/forges-and-next` branch. Why they exist: the token sign-in card (phase 15b) showed five numbered steps, eleven
+checkboxes, a raw folder path and a table of gh's prompts on one scrolling Settings page. Every feature since
+phase 10 pushed the same way. How to apply them when building a view:
+
+- **Before writing a hint, ask whether the app could do the step.** Detecting gh, choosing the account folder,
+  setting the git helper, checking status: do them, then show one line ("Signed in as @alice"). A problem is one
+  plain line with one "Fix" button, never a paragraph of causes.
+- **A setup is a dialog, not a Settings section.** One decision per screen with a default already picked, Back and
+  Next. If a screen needs a scrollbar it is two screens.
+- **Count before and after.** Note the clicks to finish the main task and the words on screen in the phase. If the
+  change raises either, the phase says why.
+- **Machinery goes behind "Details".** A path, an env var (`GH_CONFIG_DIR`), a config key, a git or gh command
+  line belongs in a closed disclosure or in the command log, which already shows every command.
+- **Open set-up where it is needed.** Push with no account opens sign-in, then pushes; the PR panel with no gh
+  offers to install it. Settings only changes a choice already made.
+- **Settings rows are one line**: label on the left, control on the right, a tooltip or "Learn more" for the
+  explanation. Rare settings go in Advanced.
+- **Words**: say what the user gets ("Sign in to GitHub"), not the mechanism ("credential helper"). A new UI word
+  that differs from the code word gets the glossary's UI word column.
+
 ## Traps
 
 - **`use super::*` in a test module under a file that has `use gpui_kit::*` imports GPUI's own `test`
