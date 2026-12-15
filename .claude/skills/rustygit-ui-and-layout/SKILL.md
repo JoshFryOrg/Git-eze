@@ -40,7 +40,7 @@ commands). The graph, file list and diff each track their own focus handle with 
 
 `ui::workspace::Workspace` is one tab's view. It owns the open repo (`RepoState` from `src/app/repo_view.rs`),
 the command log, the diff entity, the commit box and transient UI state. Rendering is split by region:
-`render_toolbar`, `render_welcome`, `render_repo`, `render_sidebar`, `render_graph` / `render_graph_row`,
+`render_toolbar`, `render_welcome` (the empty window: Open / Clone / recents; the first-launch welcome flow is `ui::workspace::welcome`, an overlay that takes the tab's focus while open), `render_repo`, `render_sidebar`, `render_graph` / `render_graph_row`,
 `render_diff`, `render_detail`, `render_log`. Staging lives in the child module `ui::workspace::staging`
 (`render_working_tree`, `render_hunk_bar`, `render_commit_box`, `run_write`, `confirm`, `refresh_soon`,
 `on_diff_event`), sharing the struct. Branches, tags and remotes live in `ui::workspace::branches`
