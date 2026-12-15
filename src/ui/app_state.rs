@@ -151,7 +151,7 @@ pub fn update_settings(cx: &mut App, f: impl FnOnce(&mut Settings)) {
 
 /// The app's own themes (`assets/themes/rustygit.json`, made by `generate.py` there, which checks
 /// text contrast against WCAG AA).
-const THEMES: &str = include_str!("../../assets/themes/rustygit.json");
+pub const THEMES: &str = include_str!("../../assets/themes/rustygit.json");
 
 /// The theme mode the settings ask for (following the OS when set to).
 pub fn wanted_mode(choice: ThemeChoice, os: WindowAppearance) -> ThemeMode {
@@ -317,6 +317,10 @@ pub fn open_window(win: WindowSession, cx: &mut App) {
             title: Some(super::strings::APP_NAME.into()),
             ..Default::default()
         }),
+        window_min_size: Some(size(
+            px(super::layout::MIN_WINDOW.0),
+            px(super::layout::MIN_WINDOW.1),
+        )),
         ..Default::default()
     };
     let task = gpui_kit::open_window(options, cx, move |window, cx| {

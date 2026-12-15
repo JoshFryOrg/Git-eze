@@ -7,6 +7,13 @@
 //!
 //! A pinned branch ("Pin to left", D9) keeps lane 0: from its tip, every commit on its first-parent
 //! chain is drawn in lane 0, and no other line takes that lane while the chain lasts.
+//!
+//! Colours are part of the layout: a lane gets a colour (an index into the theme's lane palette,
+//! [`COLORS`] of them) when a new line starts in it, keeps it while the line lasts, across pages,
+//! and a new line takes the next colour not already on screen. The pinned chain is always colour 0.
+
+/// How many lane colours the palette has.
+pub const COLORS: u8 = 10;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Row {
@@ -17,6 +24,12 @@ pub struct Row {
     pub bottom: Vec<(usize, usize)>,
     /// Lanes in use across this row, for sizing the graph column.
     pub width: usize,
+    /// The commit's colour (its lane's), an index below [`COLORS`].
+    pub color: u8,
+    /// The colour of each line in `top`, in the same order.
+    pub top_colors: Vec<u8>,
+    /// The colour of each line in `bottom`, in the same order.
+    pub bottom_colors: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -27,6 +40,10 @@ pub struct Layout {
     /// out); `None` without a pin or once the chain has reached its root. Lane 0 is reserved
     /// while it is set.
     pin: Option<String>,
+    /// Each lane's colour, alongside `lanes` (meaningful while the lane is waiting).
+    colors: Vec<u8>,
+    /// Where the search for the next new line's colour starts.
+    next_color: u8,
 }
 
 impl Layout {
@@ -37,8 +54,8 @@ impl Layout {
     /// A layout that keeps lane 0 for the first-parent chain starting at commit `tip`.
     pub fn pinned(tip: Option<String>) -> Self {
         Self {
-            lanes: Vec::new(),
             pin: tip,
+            ..Self::default()
         }
     }
 
@@ -74,19 +91,29 @@ impl Layout {
             Some(&c) => c,
             None => self.free_lane(),
         };
+        let color = if on_pin {
+            0
+        } else if waiting.contains(&column) {
+            self.colors[column]
+        } else {
+            self.new_color()
+        };
         if on_pin {
             self.pin = parents.first().cloned();
             if self.lanes.is_empty() {
                 self.lanes.push(None);
+                self.colors.push(0);
             }
         }
         // Lanes passing straight through, and lanes converging on this commit.
+        let mut top_colors = Vec::new();
         for (i, lane) in self.lanes.iter().enumerate() {
             match lane {
                 Some(want) if want == id => top.push((i, column)),
                 Some(_) => top.push((i, i)),
-                None => {}
+                None => continue,
             }
+            top_colors.push(self.colors[i]);
         }
         for &i in &waiting {
             self.lanes[i] = None;
@@ -95,6 +122,7 @@ impl Layout {
         // Parents: the first continues this column; others join a lane already waiting for them or
         // take a new one.
         // Lanes that pass through this row from above keep going, unless moved below.
+        let before = self.colors.clone();
         let mut through: Vec<Option<usize>> = self
             .lanes
             .iter()
@@ -112,18 +140,19 @@ impl Layout {
                 // column so the line that started first keeps the lower lane.
                 (0, Some(l)) if l > column => {
                     self.lanes[l] = None;
-                    self.set(column, parent);
+                    self.set(column, parent, color);
                     through[l] = Some(column);
                     column
                 }
                 (_, Some(l)) => l,
                 (0, None) => {
-                    self.set(column, parent);
+                    self.set(column, parent, color);
                     column
                 }
                 (_, None) => {
                     let l = self.free_lane();
-                    self.set(l, parent);
+                    let c = self.new_color();
+                    self.set(l, parent, c);
                     l
                 }
             };
@@ -131,17 +160,21 @@ impl Layout {
                 edges.push(lane);
             }
         }
+        // A line into a parent's lane wears that lane's colour; one moving across keeps its own.
         let mut bottom: Vec<(usize, usize)> = edges.iter().map(|&l| (column, l)).collect();
+        let mut bottom_colors: Vec<u8> = edges.iter().map(|&l| self.colors[l]).collect();
         for (i, to) in through.iter().enumerate() {
             if let Some(to) = to
                 && !bottom.contains(&(i, *to))
             {
                 bottom.push((i, *to));
+                bottom_colors.push(if i == *to { self.colors[i] } else { before[i] });
             }
         }
 
         while matches!(self.lanes.last(), Some(None)) {
             self.lanes.pop();
+            self.colors.pop();
         }
         let width = top
             .iter()
@@ -155,28 +188,54 @@ impl Layout {
             top,
             bottom,
             width,
+            color,
+            top_colors,
+            bottom_colors,
         }
+    }
+
+    /// The colour for a line starting now: the next one in turn that no waiting lane wears (any
+    /// one in turn when all are worn). Colour 0 stays with the pinned chain while it lasts.
+    fn new_color(&mut self) -> u8 {
+        let worn: Vec<u8> = self
+            .lanes
+            .iter()
+            .zip(&self.colors)
+            .filter(|(l, _)| l.is_some())
+            .map(|(_, c)| *c)
+            .collect();
+        let reserved = |c: u8| c == 0 && self.pin.is_some();
+        let pick = (0..COLORS)
+            .map(|k| (self.next_color + k) % COLORS)
+            .find(|c| !worn.contains(c) && !reserved(*c))
+            .unwrap_or(self.next_color % COLORS);
+        self.next_color = (pick + 1) % COLORS;
+        pick
     }
 
     fn free_lane(&mut self) -> usize {
         let start = self.first_free();
         if self.lanes.len() < start {
             self.lanes.resize(start, None);
+            self.colors.resize(start, 0);
         }
         match self.lanes.iter().skip(start).position(Option::is_none) {
             Some(i) => i + start,
             None => {
                 self.lanes.push(None);
+                self.colors.push(0);
                 self.lanes.len() - 1
             }
         }
     }
 
-    fn set(&mut self, lane: usize, id: &str) {
+    fn set(&mut self, lane: usize, id: &str, color: u8) {
         if lane >= self.lanes.len() {
             self.lanes.resize(lane + 1, None);
+            self.colors.resize(lane + 1, 0);
         }
         self.lanes[lane] = Some(id.to_string());
+        self.colors[lane] = color;
     }
 }
 
@@ -235,6 +294,61 @@ mod tests {
         assert_eq!(rows[0].bottom, vec![(0, 0), (0, 1), (0, 2)]);
         assert_eq!(rows[0].width, 3);
         assert_eq!(rows[3].column, 2);
+    }
+
+    #[test]
+    fn a_line_keeps_its_colour_and_new_lines_take_unworn_ones() {
+        // m merges s into main; s and b both come from a.
+        let rows = lay(&[("m", &["b", "s"]), ("s", &["a"]), ("b", &["a"]), ("a", &[])]);
+        let main = rows[0].color;
+        let side = rows[1].color;
+        assert_ne!(main, side, "the merged branch gets its own colour");
+        assert_eq!(rows[0].bottom_colors, vec![main, side]);
+        assert_eq!(rows[2].color, main, "main keeps its colour down its lane");
+        assert_eq!(rows[3].color, main);
+        // Every line's colour list matches its line list.
+        for r in &rows {
+            assert_eq!(r.top.len(), r.top_colors.len());
+            assert_eq!(r.bottom.len(), r.bottom_colors.len());
+        }
+    }
+
+    #[test]
+    fn a_freed_lane_reused_by_a_new_line_gets_a_new_colour() {
+        let rows = lay(&[("x", &["a"]), ("y", &[]), ("z", &["a"]), ("a", &[])]);
+        assert_eq!(rows[1].column, 1);
+        assert_eq!(rows[2].column, 1, "y's lane is reused by z");
+        assert_ne!(
+            rows[1].color, rows[2].color,
+            "z is a new line: a new colour"
+        );
+        assert_ne!(
+            rows[2].color, rows[0].color,
+            "not the colour on screen beside it"
+        );
+    }
+
+    #[test]
+    fn colours_stay_the_same_across_page_boundaries() {
+        let all: Vec<(String, Vec<String>)> = (0..40)
+            .map(|i| {
+                let parents = match i % 7 {
+                    0 if i + 3 < 40 => vec![format!("c{}", i + 1), format!("c{}", i + 3)],
+                    _ if i + 1 < 40 => vec![format!("c{}", i + 1)],
+                    _ => vec![],
+                };
+                (format!("c{i}"), parents)
+            })
+            .collect();
+        let whole = Layout::new().push(all.iter().map(|(i, p)| (i.as_str(), p.as_slice())));
+        for page in [1, 3, 7, 13] {
+            let mut l = Layout::new();
+            let paged: Vec<Row> = all
+                .chunks(page)
+                .flat_map(|c| l.push(c.iter().map(|(i, p)| (i.as_str(), p.as_slice()))))
+                .collect();
+            assert_eq!(paged, whole, "page size {page}");
+        }
     }
 
     #[test]

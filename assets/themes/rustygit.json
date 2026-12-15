@@ -68,11 +68,11 @@
         "drop_target.background": "#3d6fb833",
         "window.border": "#2c313b",
         "overlay": "#00000055",
-        "chart.1": "#62aefc",
-        "chart.2": "#56c98f",
-        "chart.3": "#e5be4a",
-        "chart.4": "#c58af9",
-        "chart.5": "#f0883e",
+        "chart.1": "#4f9dff",
+        "chart.2": "#e8763c",
+        "chart.3": "#3fc58a",
+        "chart.4": "#d36ad6",
+        "chart.5": "#e5be4a",
         "success.background": "#56c98f",
         "success.foreground": "#17191e",
         "danger.background": "#ff8f8f",
@@ -203,7 +203,19 @@
             "color": "#419CFF"
           }
         }
-      }
+      },
+      "lanes": [
+        "#4f9dff",
+        "#e8763c",
+        "#3fc58a",
+        "#d36ad6",
+        "#e5be4a",
+        "#2ec4c4",
+        "#ff6b8b",
+        "#9b8cff",
+        "#a3d65c",
+        "#f29e4c"
+      ]
     },
     {
       "name": "RustyGit Light",
@@ -272,10 +284,10 @@
         "window.border": "#dadee4",
         "overlay": "#00000022",
         "chart.1": "#0a63c9",
-        "chart.2": "#1a7f37",
-        "chart.3": "#a36b00",
-        "chart.4": "#8250df",
-        "chart.5": "#c2571a",
+        "chart.2": "#c2571a",
+        "chart.3": "#1a7f37",
+        "chart.4": "#a33ea6",
+        "chart.5": "#8c6400",
         "success.background": "#166c2f",
         "success.foreground": "#ffffff",
         "danger.background": "#b42228",
@@ -397,7 +409,19 @@
             "color": "#C5060B"
           }
         }
-      }
+      },
+      "lanes": [
+        "#0a63c9",
+        "#c2571a",
+        "#1a7f37",
+        "#a33ea6",
+        "#8c6400",
+        "#0e7c86",
+        "#c7254e",
+        "#5b4fd6",
+        "#4d7a12",
+        "#b35900"
+      ]
     },
     {
       "name": "Midnight",
@@ -466,10 +490,10 @@
         "window.border": "#223150",
         "overlay": "#00000055",
         "chart.1": "#6fb0ff",
-        "chart.2": "#4fd1a0",
-        "chart.3": "#f2c84b",
-        "chart.4": "#d199ff",
-        "chart.5": "#ff9f5a",
+        "chart.2": "#ff9f5a",
+        "chart.3": "#4fd1a0",
+        "chart.4": "#e07ee6",
+        "chart.5": "#f2c84b",
         "success.background": "#4fd1a0",
         "success.foreground": "#0b1220",
         "danger.background": "#ff7b86",
@@ -600,7 +624,19 @@
             "color": "#419CFF"
           }
         }
-      }
+      },
+      "lanes": [
+        "#6fb0ff",
+        "#ff9f5a",
+        "#4fd1a0",
+        "#e07ee6",
+        "#f2c84b",
+        "#3fd0d6",
+        "#ff7b9c",
+        "#a99bff",
+        "#b4e06a",
+        "#ffb86b"
+      ]
     },
     {
       "name": "Paper",
@@ -669,10 +705,10 @@
         "window.border": "#e0d8c7",
         "overlay": "#00000022",
         "chart.1": "#1e5bb8",
-        "chart.2": "#2c7330",
-        "chart.3": "#865b00",
-        "chart.4": "#7a3fb0",
-        "chart.5": "#b04e14",
+        "chart.2": "#b04e14",
+        "chart.3": "#2c7330",
+        "chart.4": "#93368f",
+        "chart.5": "#7a5a00",
         "success.background": "#25652a",
         "success.foreground": "#ffffff",
         "danger.background": "#b0281f",
@@ -794,7 +830,19 @@
             "color": "#C5060B"
           }
         }
-      }
+      },
+      "lanes": [
+        "#1e5bb8",
+        "#b04e14",
+        "#2c7330",
+        "#93368f",
+        "#7a5a00",
+        "#0b6f78",
+        "#b0263f",
+        "#5a48c2",
+        "#4b6e10",
+        "#9c4d00"
+      ]
     }
   ]
 }

@@ -24,6 +24,20 @@ pub enum Selection {
     Commit(usize),
 }
 
+/// The automatic commit-graph write for a slow repository.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Speedup {
+    #[default]
+    Idle,
+    Running,
+    /// Finished: "History will now load faster" shows until the next refresh after a while.
+    Done,
+    /// Git refused: its stderr, and the copy-the-command suggestion stays.
+    Failed(String),
+    /// Not allowed here (bare, read-only, an operation in progress): only the suggestion.
+    Skipped,
+}
+
 pub struct RepoState {
     pub repo: Repo,
     pub status: Option<Status>,
@@ -44,6 +58,8 @@ pub struct RepoState {
     pub refreshing: bool,
     /// The first page was slow and the repo has no commit-graph file: suggest writing one.
     pub suggest_commit_graph: bool,
+    /// Writing the commit-graph cache by itself (`Settings::auto_commit_graph`).
+    pub speedup: Speedup,
     pub selection: Selection,
     pub error: Option<String>,
     /// `owner/repo` when origin is on GitHub (for author pictures and, later, pull requests).
@@ -119,6 +135,12 @@ pub struct LfsState {
 }
 
 impl RepoState {
+    /// Whether to write the commit-graph cache now: the first page was slow (and there is no
+    /// cache), the setting allows it, and it has not been tried for this repository yet.
+    pub fn should_speed_up(&self, slow: bool, allowed: bool) -> bool {
+        slow && allowed && self.speedup == Speedup::Idle
+    }
+
     /// The worktree other than this one holding `branch`, if any.
     pub fn held_elsewhere(&self, branch: &str) -> Option<&crate::git::worktree::Worktree> {
         crate::git::worktree::held_elsewhere(&self.worktrees, branch, &self.repo.root)
@@ -161,6 +183,7 @@ impl RepoState {
             loading_page: false,
             refreshing: false,
             suggest_commit_graph: false,
+            speedup: Speedup::Idle,
             selection: Selection::WorkingTree,
             error: None,
             github_repo: None,
@@ -305,6 +328,24 @@ mod tests {
             git: crate::git::Runner::new("git", ".", log),
             bare: false,
         })
+    }
+
+    #[test]
+    fn the_commit_graph_is_written_once_and_only_when_allowed() {
+        let mut s = state();
+        assert!(
+            !s.should_speed_up(true, false),
+            "the setting off means no run"
+        );
+        assert!(
+            !s.should_speed_up(false, true),
+            "a fast first page needs nothing"
+        );
+        assert!(s.should_speed_up(true, true));
+        s.speedup = Speedup::Running;
+        assert!(!s.should_speed_up(true, true), "never twice at once");
+        s.speedup = Speedup::Failed("no".into());
+        assert!(!s.should_speed_up(true, true), "a failure is not retried");
     }
 
     #[test]

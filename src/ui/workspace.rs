@@ -28,14 +28,16 @@ use staging::{CommitBox, ListKind};
 
 use super::app_state;
 use super::autoscroll::{self, AutoScroll};
-use super::graph_view::graph_cell;
+use super::graph_view::{self, graph_cell};
 use super::keymap::*;
 use super::labels::{RemotePics, clip, label_chip};
+use super::layout;
 use super::status;
 use super::strings as s;
 use crate::app::file_tree::{self, TreeRow};
 use crate::app::ref_labels::{self, Label};
-use crate::app::repo_view::{PAGE, RepoState, Selection};
+use crate::app::repo_view::{PAGE, RepoState, Selection, Speedup};
+use crate::app::settings::GraphColumn;
 use crate::app::settings::Settings;
 use crate::app::time;
 use crate::avatar::{self, Avatar, Avatars, Lookup};
@@ -52,9 +54,6 @@ use std::collections::HashMap;
 type MenuBuilder = Box<dyn Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu>;
 
 pub const ROW_HEIGHT: f32 = 26.;
-
-/// Width of the graph's refs column.
-const REFS_WIDTH: f32 = 190.;
 
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
 /// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
@@ -101,6 +100,16 @@ pub struct Workspace {
     diff_loading: bool,
     /// File lists show folders (true) or full paths (false).
     tree_view: bool,
+    /// A panel or column edge being dragged, and the layout as dragged so far (saved on drop).
+    splitter: Option<layout::Splitter>,
+    live_layout: Option<crate::app::settings::LayoutPrefs>,
+    /// Panel widths fitted to the window at the last render.
+    panels: layout::Panels,
+    /// The left panel shown in full although the window is narrow enough to fold it.
+    sidebar_peek: bool,
+    /// The graph columns that fit at the last render, and the graph column's width.
+    graph_cols: Vec<GraphColumn>,
+    graph_width: f32,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
     /// other folder starts closed.
     open_folders: HashMap<(&'static str, String), bool>,
@@ -145,6 +154,8 @@ pub struct Workspace {
     conflict: Option<conflicts::ConflictEditor>,
     /// Which pull requests the left panel lists (per window).
     pr_filter: crate::app::github_state::PrFilter,
+    /// Left panel sections closed in this repository (remembered in its settings).
+    collapsed: std::collections::HashSet<String>,
     /// The pull request shown in place of the graph, per window.
     pr_view: Option<github::PrView>,
     /// The timer that reads GitHub again while the window is focused.
@@ -216,6 +227,12 @@ impl Workspace {
             diff_error: None,
             diff_loading: false,
             tree_view: false,
+            splitter: None,
+            live_layout: None,
+            panels: layout::panels(1280., &Default::default()),
+            sidebar_peek: false,
+            graph_cols: GraphColumn::ALL.to_vec(),
+            graph_width: graph_view::cell_width(1),
             open_folders: HashMap::new(),
             all_files: false,
             all_files_list: None,
@@ -238,6 +255,7 @@ impl Workspace {
             marked: Vec::new(),
             conflict: None,
             pr_filter: Default::default(),
+            collapsed: Default::default(),
             pr_view: None,
             _gh_task: None,
             search: None,
@@ -330,6 +348,7 @@ impl Workspace {
                 self.nav.clear();
                 let prefs = app_state::settings(cx).repo(&root);
                 self.pr_filter = prefs.pr_filter;
+                self.collapsed = prefs.collapsed.iter().cloned().collect();
                 let mut state = RepoState::new(repo);
                 state.pinned_branch = prefs.pinned_branch;
                 self.repo = Some(state);
@@ -410,6 +429,7 @@ impl Workspace {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                let mut start_speedup = false;
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
                     match result {
@@ -423,6 +443,12 @@ impl Workspace {
                             history,
                         )) => {
                             state.suggest_commit_graph = slow;
+                            if state
+                                .should_speed_up(slow, app_state::settings(cx).auto_commit_graph)
+                            {
+                                state.speedup = Speedup::Running;
+                                start_speedup = true;
+                            }
                             state.github_repo = github;
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
@@ -446,6 +472,9 @@ impl Workspace {
                     }
                 }
                 this.request_owner_pictures(cx);
+                if start_speedup {
+                    this.speed_up_history(cx);
+                }
                 // The first read of GitHub for this repo; later ones come from the focused
                 // window's timer, a fetch or the section's refresh button.
                 if this
@@ -648,6 +677,53 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Writes git's commit-graph cache for a repository whose history loads slowly, then reloads
+    /// the graph. Skipped (the suggestion stays) where `Repo::may_write_commit_graph` says no.
+    fn speed_up_history(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    if !repo.may_write_commit_graph() {
+                        return None;
+                    }
+                    Some(repo.write_commit_graph().map_err(|e| e.to_string()))
+                })
+                .await;
+            let done = matches!(result, Some(Ok(())));
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut() {
+                    state.speedup = match result {
+                        None => Speedup::Skipped,
+                        Some(Ok(())) => Speedup::Done,
+                        Some(Err(e)) => Speedup::Failed(e),
+                    };
+                }
+                if done {
+                    this.refresh(cx);
+                }
+                cx.notify();
+            });
+            if done {
+                // "History will now load faster" stays a few seconds.
+                cx.background_executor().timer(Duration::from_secs(6)).await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(state) = this.repo.as_mut()
+                        && state.speedup == Speedup::Done
+                    {
+                        state.speedup = Speedup::Skipped;
+                        state.suggest_commit_graph = false;
+                        cx.notify();
+                    }
+                });
+            }
+        })
+        .detach();
+    }
+
     /// Reads every file at commit `id` for the "All files" view of its file panel.
     fn load_all_files(&mut self, id: String, cx: &mut Context<Self>) {
         if self.all_files_list.as_ref().is_some_and(|(c, _)| *c == id) {
@@ -678,6 +754,38 @@ impl Workspace {
             });
         })
         .detach();
+    }
+
+    /// Opens or closes every folder of the file trees on screen (keys Right / Left in the file
+    /// list). Closing forgets the user's choices, so every folder starts closed again.
+    fn set_all_folders(&mut self, open: bool, cx: &mut Context<Self>) {
+        if !open {
+            self.open_folders.clear();
+            cx.notify();
+            return;
+        }
+        let mut paths: Vec<String> = Vec::new();
+        if let Some(state) = self.repo.as_ref() {
+            if let Some((_, files)) = &state.commit_files {
+                paths.extend(files.iter().map(|f| f.path.clone()));
+            }
+            if let Some(st) = &state.status {
+                paths.extend(st.files.iter().map(|f| f.path.clone()));
+            }
+        }
+        if let Some((_, Ok(list))) = &self.all_files_list {
+            paths.extend(list.iter().cloned());
+        }
+        for p in paths {
+            let mut dir = p.as_str();
+            while let Some((parent, _)) = dir.rsplit_once('/') {
+                for list in ["cfile", "afile", "unstaged", "staged", "conflicted"] {
+                    self.open_folders.insert((list, parent.to_string()), true);
+                }
+                dir = parent;
+            }
+        }
+        cx.notify();
     }
 
     /// Switches a commit's file panel between its changed files and every file at it.
@@ -995,6 +1103,17 @@ impl Render for Workspace {
                 cx.listener(|this, _: &ToggleFirstParent, _, cx| this.toggle_first_parent(cx)),
             )
             .on_action(cx.listener(|this, _: &ToggleMergesOnly, _, cx| this.toggle_merges_only(cx)))
+            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
+            .on_action(
+                cx.listener(|this, _: &CollapseSections, _, cx| this.set_all_sections(false, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &ExpandSections, _, cx| this.set_all_sections(true, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &CollapseFolders, _, cx| this.set_all_folders(false, cx)),
+            )
+            .on_action(cx.listener(|this, _: &ExpandFolders, _, cx| this.set_all_folders(true, cx)))
             .on_action(cx.listener(|this, _: &PrFilterAssigned, _, cx| {
                 this.set_pr_filter(crate::app::github_state::PrFilter::Assigned, cx)
             }))
@@ -1280,11 +1399,94 @@ impl Workspace {
             }))
     }
 
+    /// The panel widths and graph columns: as being dragged, else as saved.
+    pub(super) fn layout_prefs(&self, cx: &App) -> crate::app::settings::LayoutPrefs {
+        self.live_layout
+            .clone()
+            .unwrap_or_else(|| app_state::settings(cx).layout.clone())
+    }
+
+    /// The strip between two panels (or two column headers) that the mouse drags to resize.
+    pub(super) fn splitter(
+        &self,
+        id: impl Into<ElementId>,
+        edge: layout::Edge,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = cx.theme();
+        let dragging = self.splitter.is_some_and(|s| s.edge == edge);
+        div()
+            .id(id)
+            .flex_none()
+            .w(px(layout::SPLITTER))
+            .h_full()
+            .cursor_col_resize()
+            .when(dragging, |d| d.bg(theme.drag_border))
+            .hover(|d| d.bg(theme.drag_border.opacity(0.6)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    this.splitter = Some(layout::Splitter {
+                        edge,
+                        start_x: f32::from(e.position.x),
+                        start_width: width,
+                    });
+                    cx.stop_propagation();
+                }),
+            )
+            .on_drag(SplitDrag, |d, _, _, cx| cx.new(|_| d.clone()))
+    }
+
+    fn on_split_move(&mut self, e: &DragMoveEvent<SplitDrag>, cx: &mut Context<Self>) {
+        let Some(s) = self.splitter else {
+            return;
+        };
+        let w = s.width_at(f32::from(e.event.position.x));
+        let mut prefs = self.layout_prefs(cx);
+        s.apply(w, &mut prefs);
+        self.live_layout = Some(prefs);
+        cx.notify();
+    }
+
+    /// The drag ended: the new widths are saved for every window.
+    fn end_split(&mut self, cx: &mut Context<Self>) {
+        self.splitter = None;
+        if let Some(prefs) = self.live_layout.take() {
+            app_state::update_settings(cx, |s| s.layout = prefs);
+        }
+        cx.notify();
+    }
+
+    /// Folds or unfolds the left panel (on a narrow window, shows it in full for now).
+    pub(super) fn toggle_sidebar(&mut self, cx: &mut Context<Self>) {
+        let forced = self.panels.folded && !self.layout_prefs(cx).sidebar_folded;
+        if forced || self.sidebar_peek {
+            self.sidebar_peek = !self.sidebar_peek;
+        } else {
+            app_state::update_settings(cx, |s| s.layout.sidebar_folded = !s.layout.sidebar_folded);
+        }
+        cx.notify();
+    }
+
     fn render_repo(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let width = f32::from(window.viewport_size().width);
+        let mut panels = layout::panels(width, &self.layout_prefs(cx));
+        if self.sidebar_peek && panels.folded {
+            panels.folded = false;
+            panels.sidebar = self
+                .layout_prefs(cx)
+                .sidebar_width
+                .clamp(layout::SIDEBAR_MIN, layout::SIDEBAR_MAX);
+        }
+        self.panels = panels;
+        let (sidebar_w, detail_w) = (panels.sidebar, panels.detail);
         div()
             .size_full()
             .flex()
             .flex_col()
+            .on_drag_move::<SplitDrag>(cx.listener(|this, e, _, cx| this.on_split_move(e, cx)))
+            .on_drop::<SplitDrag>(cx.listener(|this, _, _, cx| this.end_split(cx)))
             .child(self.render_banners(cx))
             .children(self.render_view_banner(cx))
             .child(self.render_history_banners(cx))
@@ -1295,6 +1497,14 @@ impl Workspace {
                     .min_h_0()
                     .flex()
                     .child(self.render_sidebar(cx))
+                    .when(!panels.folded, |d| {
+                        d.child(self.splitter(
+                            "split-sidebar",
+                            layout::Edge::Sidebar,
+                            sidebar_w,
+                            cx,
+                        ))
+                    })
                     .child(if self.rebase.is_some() {
                         self.render_rebase(cx)
                     } else if self.conflict.is_some() {
@@ -1310,12 +1520,128 @@ impl Workspace {
                     } else {
                         self.render_graph(window, cx).into_any_element()
                     })
+                    .child(self.splitter("split-detail", layout::Edge::Detail, detail_w, cx))
                     .child(self.render_detail(cx)),
             )
     }
 
-    fn render_graph(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The column headers over the graph: right-click picks the columns, the edges between
+    /// headers drag to resize (both remembered).
+    fn render_graph_header(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
+        let prefs = self.layout_prefs(cx);
+        let title = |c: GraphColumn| match c {
+            GraphColumn::Refs => s::COL_REFS,
+            GraphColumn::Graph => s::COL_GRAPH,
+            GraphColumn::Message => s::COL_MESSAGE,
+            GraphColumn::Author => s::COL_AUTHOR,
+            GraphColumn::Date => s::COL_DATE,
+            GraphColumn::Sha => s::COL_SHA,
+        };
+        let cell = |c: GraphColumn| {
+            clip(SharedString::from(format!("col-{c:?}")), title(c))
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.muted_foreground)
+        };
+        let mut row = div()
+            .id("graph-header")
+            .flex_none()
+            .w_full()
+            .h(px(26.))
+            .flex()
+            .items_center()
+            .gap_2()
+            .pr_3()
+            .border_b_1()
+            .border_color(theme.border)
+            .bg(theme.sidebar)
+            .overflow_hidden();
+        for c in self.graph_cols.clone() {
+            let resizable = matches!(
+                c,
+                GraphColumn::Refs | GraphColumn::Author | GraphColumn::Date
+            );
+            let width = match c {
+                GraphColumn::Refs => prefs.refs_width,
+                GraphColumn::Graph => self.graph_width,
+                GraphColumn::Author => prefs.author_width,
+                GraphColumn::Date => prefs.date_width,
+                GraphColumn::Sha => layout::SHA_WIDTH,
+                GraphColumn::Message => 0.,
+            };
+            let inner = if c == GraphColumn::Message {
+                div()
+                    .flex_1()
+                    .min_w(px(layout::MESSAGE_MIN / 2.))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .child(cell(c).flex_1())
+            } else {
+                div()
+                    .flex_none()
+                    .w(px(width))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .pl_1()
+                    .child(cell(c).flex_1())
+            };
+            row = row.child(inner.when(resizable, |d| {
+                d.child(self.splitter(
+                    SharedString::from(format!("col-split-{c:?}")),
+                    layout::Edge::Column(c),
+                    width,
+                    cx,
+                ))
+            }));
+        }
+        let weak = cx.entity().downgrade();
+        let hidden = prefs.hidden_columns.clone();
+        row.context_menu(move |mut menu, _, _| {
+            menu = menu.label(s::COLUMNS_MENU);
+            for c in GraphColumn::ALL {
+                if c == GraphColumn::Message {
+                    continue;
+                }
+                let shown = !hidden.contains(&c);
+                let weak = weak.clone();
+                menu = menu.item(PopupMenuItem::new(title(c)).checked(shown).on_click(
+                    move |_, _, cx| {
+                        let _ = weak.update(cx, |_, cx| {
+                            app_state::update_settings(cx, |s| {
+                                let h = &mut s.layout.hidden_columns;
+                                if shown {
+                                    h.push(c);
+                                } else {
+                                    h.retain(|x| *x != c);
+                                }
+                            })
+                        });
+                    },
+                ));
+            }
+            menu
+        })
+        .into_any_element()
+    }
+
+    fn render_graph(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        // Which columns fit: the centre's width is the window's less both side panels.
+        let centre = f32::from(window.viewport_size().width)
+            - self.panels.sidebar
+            - self.panels.detail
+            - layout::SPLITTER * 2.
+            - 24.;
+        let lanes = self
+            .repo
+            .as_ref()
+            .map_or(1, |s| s.rows.iter().map(|r| r.width).max().unwrap_or(1));
+        self.graph_width = graph_view::cell_width(lanes.min(14));
+        self.graph_cols = layout::fit_columns(centre, self.graph_width, &self.layout_prefs(cx));
+        let header = self.render_graph_header(cx);
         let state = self.repo.as_ref().expect("repo open");
         let count = state.commits.len() + 1;
         let footer = if state.loading_page {
@@ -1328,7 +1654,25 @@ impl Workspace {
             None
         };
         let error = state.error.clone();
-        let suggest = state.suggest_commit_graph;
+        // While the cache is being written, or just after, a quiet line; the suggestion with its
+        // copy button only when the automatic write is off, not allowed here or failed.
+        let quiet = match &state.speedup {
+            Speedup::Running => Some((s::SPEEDING_UP, theme.muted_foreground)),
+            Speedup::Done => Some((s::SPED_UP, theme.green)),
+            _ => None,
+        };
+        let failed = match &state.speedup {
+            Speedup::Failed(e) => Some(e.clone()),
+            _ => None,
+        };
+        let suggest = state.suggest_commit_graph
+            && matches!(
+                state.speedup,
+                Speedup::Idle | Speedup::Skipped | Speedup::Failed(_)
+            )
+            && (failed.is_some()
+                || state.speedup == Speedup::Skipped
+                || !app_state::settings(cx).auto_commit_graph);
         let graph_bar = self.render_graph_bar(cx);
         let search_bar = self.render_search_bar(cx);
         div()
@@ -1348,8 +1692,23 @@ impl Workspace {
             .on_action(cx.listener(Self::on_prev))
             .child(graph_bar)
             .children(search_bar)
+            .child(header)
             .when_some(error, |d, e| {
                 d.child(div().px_3().py_1().bg(theme.danger.opacity(0.15)).child(e))
+            })
+            .when_some(quiet, |d, (text, color)| {
+                d.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .px_3()
+                        .py_0p5()
+                        .text_xs()
+                        .text_color(color)
+                        .child(Icon::new(IconName::Zap).xsmall().text_color(color))
+                        .child(div().flex_1().min_w_0().child(text)),
+                )
             })
             .when(suggest, |d| {
                 d.child(
@@ -1360,7 +1719,15 @@ impl Workspace {
                         .px_3()
                         .py_1()
                         .bg(theme.warning.opacity(0.15))
-                        .child(div().flex_1().min_w_0().child(s::SLOW_GRAPH))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(s::SLOW_GRAPH)
+                                .when_some(failed, |d, e| {
+                                    d.child(div().text_xs().text_color(theme.danger).child(e))
+                                }),
+                        )
                         .child(Button::new("copy-cg").label(s::COPY_COMMAND).on_click(
                             |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(
@@ -1536,52 +1903,93 @@ impl Workspace {
                 state.github_repo.clone(),
             )),
         };
-        let refs_cell = self.render_refs_cell(ix, &labels, cx);
-        base.child(refs_cell)
-            .child(graph_cell(row, theme, face))
-            // The message keeps a floor; author and date give way first on a narrow window.
-            .child(
-                clip(("subject", ix), commit.subject.clone())
-                    .flex_1()
-                    .min_w(px(120.)),
-            )
-            .child(
-                clip(("author", ix), commit.author_name.clone())
-                    .flex_shrink(1.)
-                    .w(px(110.))
-                    .text_color(theme.muted_foreground),
-            )
-            .child(
-                clip(("date", ix), time::relative(commit.author_time, now))
-                    .flex_shrink(1.)
-                    .w(px(96.))
-                    .text_color(theme.muted_foreground),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .overflow_hidden()
-                    .w(px(64.))
-                    .font_family(theme.mono_font_family.clone())
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(commit.id[..8].to_string()),
-            )
-            .context_menu(menu)
-            .into_any_element()
+        let prefs = self.layout_prefs(cx);
+        let palette = graph_view::lane_palette(theme);
+        let lane = graph_view::lane_color(&palette, row.color);
+        let tip = !labels.is_empty();
+        let merge = commit.parents.len() > 1;
+        // The row of a branch tip carries a faint tint of its lane's colour.
+        let base = base.when(tip && !selected && !marked && !hit, |d| {
+            d.bg(lane.opacity(0.10))
+        });
+        let mut out = base;
+        let mut face = Some(face);
+        for col in self.graph_cols.clone() {
+            out = match col {
+                GraphColumn::Refs => {
+                    out.child(self.render_refs_cell(ix, &labels, prefs.refs_width, lane, cx))
+                }
+                GraphColumn::Graph => out.child(
+                    div()
+                        .flex_none()
+                        .w(px(self.graph_width))
+                        .h_full()
+                        .overflow_hidden()
+                        .child(graph_cell(
+                            row.clone(),
+                            &palette,
+                            theme,
+                            face.take().unwrap_or_else(|| div().into_any_element()),
+                            merge,
+                            tip,
+                        )),
+                ),
+                GraphColumn::Message => out.child(
+                    clip(("subject", ix), commit.subject.clone())
+                        .flex_1()
+                        .min_w(px(layout::MESSAGE_MIN / 2.)),
+                ),
+                GraphColumn::Author => out.child(
+                    clip(("author", ix), commit.author_name.clone())
+                        .flex_none()
+                        .w(px(prefs.author_width))
+                        .text_color(theme.muted_foreground),
+                ),
+                GraphColumn::Date => out.child(
+                    clip(("date", ix), time::relative(commit.author_time, now))
+                        .flex_none()
+                        .w(px(prefs.date_width))
+                        .text_color(theme.muted_foreground),
+                ),
+                GraphColumn::Sha => out.child(
+                    div()
+                        .flex_none()
+                        .overflow_hidden()
+                        .w(px(layout::SHA_WIDTH))
+                        .font_family(theme.mono_font_family.clone())
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(commit.id[..8].to_string()),
+                ),
+            };
+        }
+        out.context_menu(menu).into_any_element()
     }
 
-    /// The refs column: the most relevant label and "+N"; hovering expands it in place, above the
-    /// next columns, to list every ref with its menu (click selects, double-click checks out).
-    fn render_refs_cell(&self, ix: usize, labels: &[Label], cx: &mut Context<Self>) -> AnyElement {
+    /// The refs column: the most relevant label and "+N", tinted with the commit's lane colour.
+    /// Hovering expands it in place: the same row of labels, now unclipped and followed by every
+    /// other ref, painted over the next columns at the same height (no box, nothing moves).
+    /// Click selects, double-click checks out, right-click opens the ref's menu.
+    fn render_refs_cell(
+        &self,
+        ix: usize,
+        labels: &[Label],
+        width: f32,
+        lane: Hsla,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme().clone();
         let expanded = self.hovered_refs == Some(ix) && !labels.is_empty();
         let pics = self.remote_pics();
+        let selected = self
+            .repo
+            .as_ref()
+            .is_some_and(|s| s.selection == Selection::Commit(ix - 1));
         let mut cell = div()
             .id(("refs", ix))
             .relative()
             .flex_none()
-            .w(px(REFS_WIDTH))
+            .w(px(width))
             .h_full()
             .flex()
             .items_center()
@@ -1598,7 +2006,8 @@ impl Workspace {
                     first,
                     &theme,
                     &pics,
-                    px(REFS_WIDTH - room),
+                    px((width - room).max(40.)),
+                    Some(lane),
                 ))
                 .when(labels.len() > 1, |d| {
                     d.child(
@@ -1609,7 +2018,7 @@ impl Workspace {
                             .child(format!("+{}", labels.len() - 1)),
                     )
                 })
-                // Only entering expands; leaving is seen by the overlay, which covers the cell.
+                // Only entering expands; leaving is seen by the expansion, which covers the cell.
                 .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                     if *hovered && this.hovered_refs != Some(ix) {
                         this.hovered_refs = Some(ix);
@@ -1627,15 +2036,14 @@ impl Workspace {
             div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
                 .flex()
-                .rounded_sm()
-                .p_0p5()
-                .hover(|d| d.bg(theme.list_hover))
+                .flex_none()
                 .child(label_chip(
                     SharedString::from(format!("ref-chip-{ix}-{i}")),
                     l,
                     &theme,
                     &pics,
-                    px(400.),
+                    px(360.),
+                    Some(lane),
                 ))
                 .on_click(cx.listener({
                     let r = r.clone();
@@ -1650,22 +2058,26 @@ impl Workspace {
                 }))
                 .context_menu(branches::ref_menu(weak.clone(), r))
         });
-        let overlay = div()
+        // The row's own background, so the labels read as the same row grown wider.
+        let bg = if selected {
+            theme.list_active
+        } else {
+            theme.background
+        };
+        let expansion = div()
             .id(("refs-pop", ix))
             .absolute()
             .top_0()
             .left_0()
-            .min_w(px(REFS_WIDTH))
-            .max_w(px(440.))
-            .p_1()
+            .h_full()
+            .min_w(px(width))
             .flex()
-            .flex_col()
+            .items_center()
             .gap_1()
-            .bg(theme.popover)
-            .border_1()
-            .border_color(theme.border)
-            .rounded_md()
-            .shadow_md()
+            .pl_1()
+            .pr_2()
+            .bg(bg)
+            .child(div().absolute().inset_0().bg(lane.opacity(0.10)))
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !*hovered {
                     this.hovered_refs = None;
@@ -1673,7 +2085,7 @@ impl Workspace {
                 }
             }))
             .children(items);
-        cell.child(deferred(overlay).with_priority(1))
+        cell.child(deferred(expansion).with_priority(1))
             .into_any_element()
     }
 
@@ -1980,7 +2392,7 @@ impl Workspace {
                 MouseButton::Left,
                 cx.listener(|this, _, w, cx| window_focus(w, &this.files_focus, cx)),
             )
-            .w(px(360.))
+            .w(px(self.panels.detail))
             .flex_none()
             .h_full()
             .overflow_y_scroll()
@@ -2231,7 +2643,7 @@ impl Workspace {
             }
             None => div()
                 .id("detail")
-                .w(px(360.))
+                .w(px(self.panels.detail))
                 .flex_none()
                 .h_full()
                 .border_l_1()
@@ -2390,6 +2802,29 @@ pub fn avatar_face(
         .child(avatar::initials(name))
         .into_any_element()
 }
+
+/// What a panel or column splitter drag carries (the drag itself is in `Workspace::splitter`).
+#[derive(Clone)]
+pub(super) struct SplitDrag;
+
+impl Render for SplitDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// Every left panel section's key, for "Collapse all" / "Expand all".
+const SECTIONS: [&str; 9] = [
+    "local",
+    "remote",
+    "tags",
+    "stashes",
+    "hooks",
+    "worktrees",
+    "submodules",
+    "prs",
+    "issues",
+];
 
 /// The right-click menu on a commit row: copy, create branch or tag here, checkout, then the
 /// history operations (`history::commit_history_items`).

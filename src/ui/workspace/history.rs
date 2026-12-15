@@ -1104,26 +1104,32 @@ impl Workspace {
         let Some(state) = self.repo.as_ref() else {
             return Vec::new();
         };
-        let header = |title: String| {
-            div()
-                .pt_3()
-                .pb_1()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted_foreground)
-                .child(title)
-                .into_any_element()
-        };
-        let mut out = vec![header(format!("{} ({})", s::STASHES, state.stashes.len()))];
-        for (ix, st) in state.stashes.iter().enumerate() {
-            out.push(self.stash_row(ix, st.clone(), cx));
+        let mut out = vec![
+            self.section_header(
+                "stashes",
+                gpui_kit::assets::IconName::Archive,
+                format!("{} ({})", s::STASHES, state.stashes.len()),
+                cx,
+            )
+            .into_any_element(),
+        ];
+        if self.section_open("stashes") {
+            for (ix, st) in state.stashes.iter().enumerate() {
+                out.push(self.stash_row(ix, st.clone(), cx));
+            }
         }
         if !state.hooks.names.is_empty() {
-            out.push(header(format!(
-                "{} ({})",
-                s::HOOKS,
-                state.hooks.names.len()
-            )));
+            out.push(
+                self.section_header(
+                    "hooks",
+                    gpui_kit::assets::IconName::Workflow,
+                    format!("{} ({})", s::HOOKS, state.hooks.names.len()),
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        if !state.hooks.names.is_empty() && self.section_open("hooks") {
             let tip = format!("{} {}", s::HOOKS_TIP, state.hooks.dir.display());
             for (ix, name) in state.hooks.names.iter().enumerate() {
                 out.push(

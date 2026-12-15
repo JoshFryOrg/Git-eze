@@ -1019,6 +1019,12 @@ impl Workspace {
                 }),
             ))
             .child(row(
+                s::SET_AUTO_COMMIT_GRAPH,
+                toggle("set-auto-cg", st.auto_commit_graph, |s| {
+                    s.auto_commit_graph = !s.auto_commit_graph
+                }),
+            ))
+            .child(row(
                 s::SET_TERMINALS_FOLLOW,
                 toggle("set-terminals-follow", st.terminals_follow_account, |s| {
                     s.terminals_follow_account = !s.terminals_follow_account

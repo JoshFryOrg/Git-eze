@@ -980,24 +980,17 @@ impl Workspace {
         };
         let g = &state.github;
         let header = |title: String, id: &'static str, cx: &mut Context<Self>| {
-            div()
-                .flex()
-                .items_center()
-                .gap_1()
-                .pt_3()
-                .pb_1()
-                .child(
-                    clip(id, title)
-                        .flex_1()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.muted_foreground),
-                )
+            let (key, icon) = if id == "gh-pr-head" {
+                ("prs", gpui_kit::assets::IconName::GitPullRequest)
+            } else {
+                ("issues", gpui_kit::assets::IconName::CircleDot)
+            };
+            self.section_header(key, icon, title, cx)
                 .when(id == "gh-pr-head", |d| {
                     d.child(
                         Button::new("gh-refresh")
                             .xsmall()
-                            .label("↻")
+                            .icon(gpui_kit::assets::IconName::RefreshCw)
                             .tooltip(s::GH_REFRESH_TIP)
                             .disabled(g.loading)
                             .on_click(cx.listener(|this, _, _, cx| this.refresh_github(true, cx))),
@@ -1147,6 +1140,11 @@ impl Workspace {
             out.push(note("gh-no-prs", s::NO_PRS).into_any_element());
         }
         let open = self.pr_view.as_ref().map(|v| v.number);
+        let filtered = if self.section_open("prs") {
+            filtered
+        } else {
+            Vec::new()
+        };
         for (i, pr) in filtered.into_iter().enumerate() {
             out.push(self.pr_row(i, pr, open == Some(pr.number), cx));
         }
@@ -1162,7 +1160,12 @@ impl Workspace {
         if g.issues.is_empty() && g.updated.is_some() {
             out.push(note("gh-no-issues", s::NO_ISSUES).into_any_element());
         }
-        for (i, issue) in g.issues.iter().enumerate() {
+        let issues: &[github::Issue] = if self.section_open("issues") {
+            &g.issues
+        } else {
+            &[]
+        };
+        for (i, issue) in issues.iter().enumerate() {
             let url = issue.url.clone();
             let (u1, u2, n) = (url.clone(), url.clone(), issue.number);
             out.push(

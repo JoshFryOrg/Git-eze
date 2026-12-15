@@ -1,4 +1,5 @@
-# Generates assets/themes/rustygit.json from four palettes, reusing gpui-component's own syntax
+# Usage: python generate.py <gpui-component default-theme.json> <out rustygit.json>
+# Generates assets/themes/rustygit.json from four palettes (plus ten graph lane colours each), reusing gpui-component's own syntax
 # highlight blocks, and checks WCAG contrast of the text tokens.
 import json, sys
 src = json.load(open(sys.argv[1], encoding='utf-8'))
@@ -15,19 +16,19 @@ P = {
  "RustyGit Dark": dict(mode="dark", bg="#17191e", side="#1c1f26", panel="#20242c", border="#2c313b", fg="#e6e9ee", muted="#a0a8b4",
    hover="#252a33", active="#2a3d5c", activeb="#3d6fb8", primary="#e8763c", pfg="#17191e", ring="#3d6fb8", input="#323844",
    yellow="#e5be4a", green="#56c98f", red="#ff8f8f", blue="#62aefc", magenta="#c58af9",
-   lanes=["#62aefc","#56c98f","#e5be4a","#c58af9","#f0883e"]),
+   lanes=["#4f9dff","#e8763c","#3fc58a","#d36ad6","#e5be4a","#2ec4c4","#ff6b8b","#9b8cff","#a3d65c","#f29e4c"]),
  "RustyGit Light": dict(mode="light", bg="#ffffff", side="#f5f6f8", panel="#f8f9fa", border="#dadee4", fg="#1f2328", muted="#57606a",
    hover="#eef1f4", active="#dbe8fc", activeb="#2f6fd6", primary="#b84f1a", pfg="#ffffff", ring="#2f6fd6", input="#cfd5dc",
    yellow="#8c5e00", green="#166c2f", red="#b42228", blue="#0a63c9", magenta="#8250df",
-   lanes=["#0a63c9","#1a7f37","#a36b00","#8250df","#c2571a"]),
+   lanes=["#0a63c9","#c2571a","#1a7f37","#a33ea6","#8c6400","#0e7c86","#c7254e","#5b4fd6","#4d7a12","#b35900"]),
  "Midnight": dict(mode="dark", bg="#0e1525", side="#111a2d", panel="#142035", border="#223150", fg="#e4eaf5", muted="#98a6c0",
    hover="#18253f", active="#1e3a68", activeb="#4f8cff", primary="#5b95ff", pfg="#0b1220", ring="#4f8cff", input="#2a3b5e",
    yellow="#f2c84b", green="#4fd1a0", red="#ff7b86", blue="#6fb0ff", magenta="#d199ff",
-   lanes=["#6fb0ff","#4fd1a0","#f2c84b","#d199ff","#ff9f5a"]),
+   lanes=["#6fb0ff","#ff9f5a","#4fd1a0","#e07ee6","#f2c84b","#3fd0d6","#ff7b9c","#a99bff","#b4e06a","#ffb86b"]),
  "Paper": dict(mode="light", bg="#fbf8f1", side="#f3eee3", panel="#f7f3ea", border="#e0d8c7", fg="#2b2620", muted="#625949",
    hover="#efe8da", active="#eadcbf", activeb="#9a6a1f", primary="#80520f", pfg="#ffffff", ring="#9a6a1f", input="#d6ccb7",
    yellow="#7a5200", green="#25652a", red="#b0281f", blue="#1e5bb8", magenta="#7a3fb0",
-   lanes=["#1e5bb8","#2c7330","#865b00","#7a3fb0","#b04e14"]),
+   lanes=["#1e5bb8","#b04e14","#2c7330","#93368f","#7a5a00","#0b6f78","#b0263f","#5a48c2","#4b6e10","#9c4d00"]),
 }
 themes=[]
 for name,p in P.items():
@@ -36,6 +37,8 @@ for name,p in P.items():
         for bgk in ("bg","side","active"):
             r=ratio(p[k],p[bgk]); need=4.5
             if r<need: print(f"LOW {name} {k} on {bgk}: {r:.2f}", file=sys.stderr)
+    for lc in p["lanes"]:
+        if ratio(lc, p["bg"]) < 3.0: print(f"LOW lane {name} {lc}: {ratio(lc,p['bg']):.2f}", file=sys.stderr)
     print(f"{name}: primary text {ratio(p['pfg'],p['primary']):.2f}", file=sys.stderr)
     c = {
       "background": p["bg"], "foreground": p["fg"], "border": p["border"],
@@ -84,6 +87,6 @@ for name,p in P.items():
     h = json.loads(json.dumps(hl[p["mode"]]))
     h["editor.background"] = p["bg"]; h["editor.active_line.background"] = p["hover"]
     h["created"] = p["green"]; h["deleted"] = p["red"]; h["modified"] = p["yellow"]
-    themes.append({"name": name, "mode": p["mode"], "colors": c, "highlight": h})
+    themes.append({"name": name, "mode": p["mode"], "colors": c, "highlight": h, "lanes": p["lanes"]})
 out = {"name": "RustyGit", "author": "RustyGit", "themes": themes}
 json.dump(out, open(sys.argv[2], 'w', encoding='utf-8', newline='\n'), indent=2)

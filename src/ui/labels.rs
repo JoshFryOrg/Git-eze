@@ -123,8 +123,11 @@ pub fn label_chip(
     theme: &Theme,
     pics: &RemotePics,
     max: Pixels,
+    tint: Option<Hsla>,
 ) -> Div {
-    let c = color(label, theme);
+    // In the graph a label wears its lane's colour (border, wash and icons); the name stays in
+    // the text colour so it reads at AA on any lane.
+    let c = tint.unwrap_or_else(|| color(label, theme));
     let mut counts = String::new();
     if label.ahead > 0 {
         counts.push_str(&format!("↑{}", label.ahead));
@@ -153,10 +156,9 @@ pub fn label_chip(
         .text_xs()
         .border_1()
         .border_color(c)
-        .text_color(c)
-        .when(label.is_head, |d| {
-            d.font_weight(FontWeight::BOLD).bg(c.opacity(0.15))
-        })
+        .bg(c.opacity(if label.is_head { 0.30 } else { 0.16 }))
+        .text_color(if tint.is_some() { theme.foreground } else { c })
+        .when(label.is_head, |d| d.font_weight(FontWeight::BOLD))
         .children(place_icons(label, theme, pics))
         .when(label.elsewhere.is_some(), |d| {
             d.child(

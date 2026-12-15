@@ -7,6 +7,7 @@ pub mod app_state;
 pub mod autoscroll;
 pub mod graph_view;
 pub mod labels;
+pub mod layout;
 pub mod shell;
 pub mod status;
 pub mod strings;

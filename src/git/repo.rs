@@ -240,6 +240,50 @@ impl Repo {
             .any(|p| p.exists())
     }
 
+    /// Whether the app may write git's commit-graph cache here by itself: not a bare repository,
+    /// no operation (merge, rebase, ...) in progress, and its `objects/info` folder writable.
+    pub fn may_write_commit_graph(&self) -> bool {
+        if self.bare || self.in_progress().ok().flatten().is_some() {
+            return false;
+        }
+        let Ok(info) = self.git_path("objects/info") else {
+            return false;
+        };
+        let dir = if info.exists() {
+            info
+        } else {
+            match info.parent() {
+                Some(p) => p.to_path_buf(),
+                None => return false,
+            }
+        };
+        std::fs::metadata(&dir).is_ok_and(|m| !m.permissions().readonly())
+    }
+
+    /// Writes git's commit-graph cache (`git commit-graph write --reachable`), which makes the
+    /// graph's `--topo-order` walk fast. It only adds files under `objects/info`; refs, HEAD,
+    /// the staging area and config are untouched. At most one run per repository at a time.
+    pub fn write_commit_graph(&self) -> Result<(), GitError> {
+        static RUNNING: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
+        let key = self.root.clone();
+        {
+            let mut running = RUNNING.lock().unwrap_or_else(|e| e.into_inner());
+            if running.contains(&key) {
+                return Ok(());
+            }
+            running.push(key.clone());
+        }
+        let out = self
+            .git
+            .run(["commit-graph", "write", "--reachable"], Mode::Background)
+            .map(|_| ());
+        RUNNING
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .retain(|p| *p != key);
+        out
+    }
+
     /// The `.git`-relative path git uses for `name` (handles linked worktrees and `$GIT_DIR`).
     pub fn git_path(&self, name: &str) -> Result<PathBuf, GitError> {
         let out = self.git.run(
@@ -308,6 +352,60 @@ pub(crate) mod testutil {
 mod tests {
     use super::testutil::{git, init};
     use super::*;
+
+    #[test]
+    fn writing_the_commit_graph_only_adds_files_under_objects_info() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        for i in 0..3 {
+            std::fs::write(dir.join("f.txt"), format!("{i}\n")).unwrap();
+            git(dir, &["add", "f.txt"]);
+            git(dir, &["commit", "-q", "-m", &format!("c{i}")]);
+        }
+        let repo = Repo::open(Path::new("git"), dir, &CommandLog::default()).unwrap();
+        assert!(!repo.has_commit_graph());
+        assert!(repo.may_write_commit_graph());
+        let git_dir = dir.join(".git");
+        let snapshot = |root: &Path| {
+            let mut out = Vec::new();
+            let mut stack = vec![root.to_path_buf()];
+            while let Some(d) = stack.pop() {
+                for e in std::fs::read_dir(&d).unwrap().flatten() {
+                    let p = e.path();
+                    if p.is_dir() {
+                        stack.push(p);
+                    } else {
+                        let bytes = std::fs::read(&p).unwrap_or_default();
+                        out.push((p.strip_prefix(root).unwrap().to_path_buf(), bytes));
+                    }
+                }
+            }
+            out.sort();
+            out
+        };
+        let info = Path::new("objects").join("info");
+        let outside = |v: Vec<(PathBuf, Vec<u8>)>| -> Vec<(PathBuf, Vec<u8>)> {
+            v.into_iter()
+                .filter(|(p, _)| !p.starts_with(&info))
+                .collect()
+        };
+        let before = outside(snapshot(&git_dir));
+        repo.write_commit_graph().unwrap();
+        assert!(repo.has_commit_graph());
+        assert_eq!(
+            before,
+            outside(snapshot(&git_dir)),
+            "nothing else in .git changed"
+        );
+        // Never during a merge or rebase.
+        std::fs::write(
+            git_dir.join("MERGE_HEAD"),
+            repo.git_path("HEAD").is_ok().to_string(),
+        )
+        .unwrap();
+        assert!(!repo.may_write_commit_graph());
+    }
 
     #[test]
     fn reads_a_real_throwaway_repo() {

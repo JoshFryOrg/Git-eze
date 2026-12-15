@@ -148,17 +148,6 @@ pub(super) fn source_path(source: &PatchSource) -> String {
 }
 
 impl Workspace {
-    fn header(&self, title: String, cx: &mut Context<Self>) -> AnyElement {
-        div()
-            .pt_3()
-            .pb_1()
-            .text_xs()
-            .font_weight(FontWeight::SEMIBOLD)
-            .text_color(cx.theme().muted_foreground)
-            .child(title)
-            .into_any_element()
-    }
-
     /// WORKTREES (when there is more than the main one) and SUBMODULES (when there are any).
     pub(super) fn render_worktree_sections(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(state) = self.repo.as_ref() else {
@@ -166,18 +155,35 @@ impl Workspace {
         };
         let mut out = Vec::new();
         if state.worktrees.len() > 1 {
-            out.push(self.header(format!("{} ({})", s::WORKTREES, state.worktrees.len()), cx));
-            for (ix, w) in state.worktrees.iter().enumerate() {
-                out.push(self.worktree_row(ix, w.clone(), cx));
+            out.push(
+                self.section_header(
+                    "worktrees",
+                    gpui_kit::assets::IconName::FolderGit2,
+                    format!("{} ({})", s::WORKTREES, state.worktrees.len()),
+                    cx,
+                )
+                .into_any_element(),
+            );
+            if self.section_open("worktrees") {
+                for (ix, w) in state.worktrees.iter().enumerate() {
+                    out.push(self.worktree_row(ix, w.clone(), cx));
+                }
             }
         }
         if !state.submodules.is_empty() {
-            out.push(self.header(
-                format!("{} ({})", s::SUBMODULES, state.submodules.len()),
-                cx,
-            ));
-            for (ix, sm) in state.submodules.iter().enumerate() {
-                out.push(self.submodule_row(ix, sm.clone(), cx));
+            out.push(
+                self.section_header(
+                    "submodules",
+                    gpui_kit::assets::IconName::Package,
+                    format!("{} ({})", s::SUBMODULES, state.submodules.len()),
+                    cx,
+                )
+                .into_any_element(),
+            );
+            if self.section_open("submodules") {
+                for (ix, sm) in state.submodules.iter().enumerate() {
+                    out.push(self.submodule_row(ix, sm.clone(), cx));
+                }
             }
         }
         out

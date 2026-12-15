@@ -48,6 +48,65 @@ pub struct Settings {
     pub terminals_follow_account: bool,
     /// Choices remembered for each repository, by its folder ([`Settings::repo`]).
     pub repos: std::collections::BTreeMap<String, RepoPrefs>,
+    /// Panel widths and graph columns, as the user last dragged and chose them.
+    pub layout: LayoutPrefs,
+    /// Write git's commit-graph cache by itself when a large repository's history loads slowly
+    /// (on by default; `git commit-graph write --reachable` only adds files under
+    /// `objects/info`).
+    pub auto_commit_graph: bool,
+}
+
+/// A column of the commit graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GraphColumn {
+    Refs,
+    Graph,
+    Message,
+    Author,
+    Date,
+    Sha,
+}
+
+impl GraphColumn {
+    /// Every column, left to right.
+    pub const ALL: [GraphColumn; 6] = [
+        GraphColumn::Refs,
+        GraphColumn::Graph,
+        GraphColumn::Message,
+        GraphColumn::Author,
+        GraphColumn::Date,
+        GraphColumn::Sha,
+    ];
+}
+
+/// Panel widths and graph columns (`[layout]` in settings).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayoutPrefs {
+    pub sidebar_width: f32,
+    pub detail_width: f32,
+    /// Columns the user hid (the message column is always shown).
+    pub hidden_columns: Vec<GraphColumn>,
+    pub refs_width: f32,
+    pub author_width: f32,
+    pub date_width: f32,
+    /// The left panel is folded to a rail of icons (also forced on a narrow window).
+    pub sidebar_folded: bool,
+}
+
+impl Default for LayoutPrefs {
+    fn default() -> Self {
+        Self {
+            sidebar_width: 240.,
+            detail_width: 360.,
+            hidden_columns: Vec::new(),
+            refs_width: 190.,
+            author_width: 120.,
+            date_width: 110.,
+            sidebar_folded: false,
+        }
+    }
 }
 
 /// What the app remembers about one repository.
@@ -61,6 +120,8 @@ pub struct RepoPrefs {
     pub pinned_branch: Option<String>,
     /// The GitHub account gh uses for this repository (D15); `None` is gh's own active account.
     pub gh_account: Option<GhAccount>,
+    /// Left panel sections the user closed (`local`, `remote`, `tags`, ...).
+    pub collapsed: Vec<String>,
 }
 
 /// A GitHub account chosen for one repository: its login (shown) and the gh config folder it is
@@ -92,6 +153,8 @@ impl Default for Settings {
             no_update_check: false,
             terminals_follow_account: false,
             repos: Default::default(),
+            layout: LayoutPrefs::default(),
+            auto_commit_graph: true,
         }
     }
 }

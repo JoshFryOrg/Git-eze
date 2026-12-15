@@ -843,26 +843,94 @@ impl Workspace {
             })
     }
 
-    /// The left panel: local branches with ahead/behind, each remote with its branches, tags.
-    pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Whether the left panel section `key` is open (sections start open; closing one is
+    /// remembered for the repository).
+    pub(super) fn section_open(&self, key: &str) -> bool {
+        !self.collapsed.contains(key)
+    }
+
+    /// Opens or closes a left panel section and remembers it for this repository.
+    pub(super) fn toggle_section(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(key) {
+            self.collapsed.insert(key.to_string());
+        }
+        let list: Vec<String> = self.collapsed.iter().cloned().collect();
+        if let Some(root) = self.repo.as_ref().map(|s| s.repo.root.clone()) {
+            crate::ui::app_state::update_settings(cx, |st| {
+                st.update_repo(&root, |p| {
+                    p.collapsed = list;
+                    p.collapsed.sort();
+                })
+            });
+        }
+        cx.notify();
+    }
+
+    /// Opens or closes every left panel section at once (keyboard: the command palette).
+    pub(super) fn set_all_sections(&mut self, open: bool, cx: &mut Context<Self>) {
+        for key in SECTIONS {
+            if self.section_open(key) != open {
+                self.toggle_section(key, cx);
+            }
+        }
+    }
+
+    /// A left panel section's header: chevron, icon, title with its count; a click opens or
+    /// closes the section. Callers may add buttons on the right.
+    pub(super) fn section_header(
+        &self,
+        key: &'static str,
+        icon: IconName,
+        title: String,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let theme = cx.theme().clone();
+        let open = self.section_open(key);
+        div()
+            .id(SharedString::from(format!("section-{key}")))
+            .flex()
+            .items_center()
+            .gap_1p5()
+            .mt_2()
+            .px_1()
+            .h(px(26.))
+            .rounded_sm()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.list_hover))
+            .text_color(theme.muted_foreground)
+            .child(
+                Icon::new(if open {
+                    IconName::ChevronDown
+                } else {
+                    IconName::ChevronRight
+                })
+                .xsmall()
+                .text_color(theme.muted_foreground),
+            )
+            .child(Icon::new(icon).small().text_color(theme.muted_foreground))
+            .child(
+                crate::ui::labels::clip(SharedString::from(format!("section-t-{key}")), title)
+                    .flex_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
+    }
+
+    /// The left panel: local branches with ahead/behind, each remote with its branches, tags.
+    pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        if self.panels.folded {
+            return self.render_rail(cx);
+        }
         let state = self.repo.as_ref().expect("repo open");
-        let header = |title: String| {
-            div()
-                .pt_3()
-                .pb_1()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted_foreground)
-                .child(title)
-        };
         let branches: Vec<Ref> = state.refs_of(RefKind::Branch).cloned().collect();
         let remote_refs: Vec<Ref> = state.refs_of(RefKind::Remote).cloned().collect();
         let tags: Vec<Ref> = state.refs_of(RefKind::Tag).cloned().collect();
         let pics = self.remote_pics();
         let mut panel = div()
             .id("sidebar")
-            .w(px(240.))
+            .w(px(self.panels.sidebar))
             .flex_none()
             .h_full()
             .overflow_y_scroll()
@@ -870,12 +938,39 @@ impl Workspace {
             .border_r_1()
             .border_color(theme.sidebar_border)
             .bg(theme.sidebar)
-            .child(header(format!("{} ({})", s::LOCAL, branches.len())));
-        for (i, r) in branches.into_iter().enumerate() {
-            panel = panel.child(self.branch_row(i, r, cx));
+            .child(
+                div().flex().justify_end().pt_1().child(
+                    Button::new("fold-sidebar")
+                        .ghost()
+                        .xsmall()
+                        .icon(IconName::PanelLeft)
+                        .tooltip(s::CMD_TOGGLE_SIDEBAR)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                ),
+            )
+            .child(self.section_header(
+                "local",
+                IconName::Laptop,
+                format!("{} ({})", s::LOCAL, branches.len()),
+                cx,
+            ));
+        if self.section_open("local") {
+            for (i, r) in branches.into_iter().enumerate() {
+                panel = panel.child(self.branch_row(i, r, cx));
+            }
         }
-        panel = panel.child(header(format!("{} ({})", s::REMOTE, state.remotes.len())));
-        for remote in &state.remotes {
+        panel = panel.child(self.section_header(
+            "remote",
+            IconName::Cloud,
+            format!("{} ({})", s::REMOTE, state.remotes.len()),
+            cx,
+        ));
+        let remotes: &[String] = if self.section_open("remote") {
+            &state.remotes
+        } else {
+            &[]
+        };
+        for remote in remotes {
             panel = panel.child(
                 div()
                     .flex()
@@ -901,14 +996,87 @@ impl Workspace {
                 panel = panel.child(self.remote_row(i, r.clone(), remote.len(), cx));
             }
         }
-        panel = panel.child(header(format!("{} ({})", s::TAGS, tags.len())));
-        for (i, r) in tags.into_iter().enumerate() {
-            panel = panel.child(self.tag_row(i, r, cx));
+        panel = panel.child(self.section_header(
+            "tags",
+            IconName::Tag,
+            format!("{} ({})", s::TAGS, tags.len()),
+            cx,
+        ));
+        if self.section_open("tags") {
+            for (i, r) in tags.into_iter().enumerate() {
+                panel = panel.child(self.tag_row(i, r, cx));
+            }
         }
         panel
             .children(self.render_stash_and_hooks(cx))
             .children(self.render_worktree_sections(cx))
             .children(self.render_github_sections(cx))
+            .into_any_element()
+    }
+
+    /// The folded left panel: one icon per section with its count in the tooltip; any of them
+    /// unfolds the panel.
+    fn render_rail(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let count = |k| state.refs_of(k).count();
+        let items = [
+            (
+                "rail-local",
+                IconName::Laptop,
+                s::LOCAL,
+                count(RefKind::Branch),
+            ),
+            (
+                "rail-remote",
+                IconName::Cloud,
+                s::REMOTE,
+                state.remotes.len(),
+            ),
+            ("rail-tags", IconName::Tag, s::TAGS, count(RefKind::Tag)),
+            (
+                "rail-stashes",
+                IconName::Archive,
+                s::STASHES,
+                state.stashes.len(),
+            ),
+            (
+                "rail-prs",
+                IconName::GitPullRequest,
+                s::PULL_REQUESTS,
+                state.github.prs.len(),
+            ),
+        ];
+        div()
+            .id("sidebar")
+            .w(px(self.panels.sidebar))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+            .pt_1()
+            .border_r_1()
+            .border_color(theme.sidebar_border)
+            .bg(theme.sidebar)
+            .child(
+                Button::new("unfold-sidebar")
+                    .ghost()
+                    .small()
+                    .icon(IconName::PanelLeft)
+                    .tooltip(s::CMD_TOGGLE_SIDEBAR)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+            )
+            .children(items.into_iter().map(|(id, icon, label, n)| {
+                Button::new(id)
+                    .ghost()
+                    .small()
+                    .icon(icon)
+                    .tooltip(format!("{label} ({n})"))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
+            }))
+            .into_any_element()
     }
 
     fn row_base(&self, id: (&'static str, usize), cx: &mut Context<Self>) -> Stateful<Div> {

@@ -26,6 +26,14 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   use and make the first open slow on the large repos josh is most useful for; editing refs or the index by hand
   risks lock races with the user's terminal and breaks on newer ref formats (reftable, worktrees). `.git` is also a
   file in worktrees and submodules.
+- **The one write the app starts by itself: git's commit-graph cache** (maintainer's request, 2026-12-15). When
+  the first graph page is slow and there is no commit-graph file, `Repo::write_commit_graph` runs `git
+  commit-graph write --reachable` (`Mode::Background`, logged), once per repository at a time, never while a
+  merge, rebase or other operation is in progress, nor in a bare or read-only repository
+  (`Repo::may_write_commit_graph`); `auto_commit_graph = false` in settings turns it off. Reason: it only adds
+  cache files under `objects/info`, the same "objects may be added" ground as above; refs, HEAD, the index and
+  config are untouched, and every git reads the file. Nothing that changes config, registers scheduled tasks or
+  starts daemons (`git maintenance start`, `core.fsmonitor`) is ever run by the app.
 - **Filtered history views run the `josh` program** (maintainer's decision, 2026-12-15, D10, replacing the
   built-in `josh-core` of 2026-12-14): through `Runner` like `git` and `gh`, so every call is in the
   `CommandLog`. The app uses the `josh` it installed (app data folder) ahead of one on `PATH`; with neither, the
