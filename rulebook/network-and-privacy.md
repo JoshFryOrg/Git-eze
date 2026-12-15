@@ -26,6 +26,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   download`, checked against their published SHA-256, and installed only after the user confirms. `git` and `gh`
   update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
   as the exact command first. Checks run at most once a day and are off with `no_update_check = true`.
+  Archives are unpacked by the system `tar` through `Runner`. Code: `src/updates/`, `ui::workspace::updates`.
 - **Anything else that needs the network goes through `git` or `gh`.** A new network call of the app's own is the
   maintainer's decision, asked first.
 - **Tests make no network calls**: avatar tests cover the pure URL and hash functions only; GitHub tests parse

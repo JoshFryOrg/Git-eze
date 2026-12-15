@@ -2,7 +2,7 @@
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b on `phase/12b-josh`; phase 13 and 13b on `phase/13-polish`. Next: phase 13c (updates, which wires "Install josh"), then phase 14 (release); D13 waits on the maintainer. The phase list was widened on 2026-12-14 to cover the features of
+`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b on `phase/12b-josh`; phase 13 and 13b on `phase/13-polish`; phase 13c on `phase/13c-updates`. Next: phase 14 (release); D13 and D14 wait on the maintainer. The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -207,6 +207,29 @@ their git, and the cost is disk, which "Clear josh data" gives back.
 
 **Answer:**
 
+### D14. How should RustyGit's own release files be named and packed?
+
+status: open
+
+**Evidence:** `Rix-Group/RustyGit` has no releases yet (`gh release list` returned `[]`, 2026-12-15), so phase
+14's packaging decides what the self-update downloads. josh publishes `josh-<version>-<target>.zip` with a
+`.sha256` beside it (r26.12.04), and GitHub records a `sha256:` digest per asset.
+
+- **A. `rustygit-<version>-<target>.zip` on Windows, `.tar.gz` elsewhere, each with `<file>.sha256`
+  (recommended, built).** Example: `rustygit-0.2.0-x86_64-pc-windows-msvc.zip` and
+  `rustygit-0.2.0-x86_64-pc-windows-msvc.zip.sha256`; the update unpacks it with the system `tar` and swaps in
+  `rustygit.exe`. Drawback: phase 14 must publish exactly these names; an installer (`.msi`) would need a second
+  path.
+- **B. An installer per platform (`.msi`, `.dmg`, `.deb`) run by the update.** Example: the update downloads
+  `RustyGit-0.2.0.msi` and opens it. Drawback: an installer window and admin prompt on every update; no in-place
+  swap.
+- **C. The bare program per platform, no archive.** Example: `rustygit-0.2.0-x86_64-pc-windows-msvc.exe`.
+  Drawback: no room for extra files (icons, a licence) beside the program.
+
+**Recommendation:** A, because it matches josh's proven layout and updates in place with one confirm.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
@@ -226,6 +249,7 @@ their git, and the cost is disk, which "Clear josh data" gives back.
 | 12b. Folder views with josh | built (D13 open, recommended option built); running-app check owed (see "Owed visual checks") | branch `phase/12b-josh` |
 | 13. Workflow and polish, 13b. Multiple windows | built; running-app check owed (see "Owed visual checks") | branch `phase/13-polish` |
 | 10c. Pull request filter, 11c. Pin to left | built; running-app check owed (see "Owed visual checks") | branch `phase/10c-11c-filter-pin` |
+| 13c. Updates | built (D14 open, recommended option built); running-app check owed (see "Owed visual checks") | branch `phase/13c-updates` |
 | 14 | not started | |
 
 What diverged from the plan, for the next agent:
@@ -534,6 +558,40 @@ Phase 8, what landed and what diverged:
     graph showing it; "Update from repo" after a commit in the repository; the FOLDER VIEWS section of the
     repository settings page (program path and version, combined view prompt, split prompt, the views list and
     Open, "Clear josh data" and its confirm) in both themes.
+  - phase 13c (2026-12-15: the app was not run): the toolbar's Updates button and its dot when an update waits;
+    the Updates page (four rows, Installed / Latest columns clipping on a narrow window, "gh is needed to update"
+    with gh missing and signed out, "No release has been published yet" for RustyGit, Check now / Checking…);
+    each confirm (Update and restart, Install josh, Run with the exact command) in both themes; "Install josh"
+    from the folder menu opening the page and the confirm, then the folder items turning on; the settings page's
+    "Check for updates daily" toggle; the palette's "Updates" command.
+
+Phase 13c, what landed and what diverged:
+- `src/updates/` (no crate added: `sha2` was already a dependency; archives are unpacked by the system `tar`,
+  `%SystemRoot%\System32\tar.exe` on Windows, through `Runner`). Latest versions come from `gh release view -R
+  <repo> --json tagName,assets` for `Rix-Group/RustyGit`, `cli/cli`, `josh-project/josh` and (Windows only)
+  `git-for-windows/git`; off Windows git's latest is shown as Unknown with the update command still offered.
+  "release not found" is "No release has been published yet".
+- **Asset naming for phase 14** (D14 A): `rustygit-<version>-<target>.zip` (Windows) / `.tar.gz` (macOS, Linux)
+  holding `rustygit[.exe]` anywhere inside, plus `<asset>.sha256` (first word the hex). `<version>` is the tag
+  without `v`; `<target>` the Rust triple. A release without a checksum (no `.sha256`, no GitHub digest) is refused.
+- josh: the `.sha256` asset, else GitHub's `digest` (macOS's bare binary has no `.sha256` file); Linux and macOS
+  x86_64 have no asset and get josh's install guide link. `josh::request_install` now installs; "Install josh" in
+  the folder menu and repository page opens the Updates page and asks.
+- Self-update: download into `<data>/update-download`, unpack, rename the running exe to `<exe>.old`, copy the new
+  one in (put back on failure), relaunch with `std::process::Command` (the app itself, not git/gh/josh) and quit;
+  `main` removes `<exe>.old` at start.
+- git/gh: Windows `git update-git-for-windows -y` (through the configured git) and `winget upgrade --id GitHub.cli
+  -e --accept-source-agreements --accept-package-agreements`; macOS `brew upgrade git|gh`; Linux shown only (`sudo
+  apt install --only-upgrade ...`). Each shown in the confirm before it runs.
+- Daily: `<data>/update-check.txt` holds the last check time; the startup check is skipped within a day or with
+  `no_update_check = true` (also a toggle on the settings page). Its commands go to an app-wide `CommandLog`
+  (`AppState::update_log`), not a window's log panel; checks from the page go to that window's log.
+- Tests: 218 (16 new): version parse/compare, tags, release JSON (recorded josh r26.12.04), asset choice per
+  platform, checksum files and digests, argv, FakeGh (now answering `release download` from prepared assets)
+  download pass/mismatch/no-checksum, no release / missing / signed-out gh, josh install from a real `tar`-made
+  archive into a temp tools folder, the binary swap and restore on a temp copy, update commands per OS, the daily
+  stamp, row actions. Not run against a real release (none exist) and winget/brew/update-git-for-windows were never
+  run.
 
 Phase 12b, what landed and what diverged:
 - `src/josh/` runs the separate `josh` program through `Runner` (no crate added): `locate` (app tools folder

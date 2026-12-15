@@ -40,7 +40,7 @@ that makes one wrong updates it in the same commit.
 | Structure, toolchain, the gates, licence | `Cargo.toml`, `src/main.rs` | `rulebook/project-and-stack.md` | `rustygit-gate-and-structure` |
 | Git runner, parsers, typed reads and writes | `src/git/`, `src/graph/` | `rulebook/git-integration.md` | `rustygit-git-integration` |
 | UI: views, layout, theme, strings, keys | `src/ui/`, `src/app/` | `rulebook/ui.md` | `rustygit-ui-and-layout` |
-| Network and privacy: no login, author pictures | `src/avatar/`, `src/app/settings.rs` | `rulebook/network-and-privacy.md` | |
+| Network and privacy: no login, author pictures, updates | `src/avatar/`, `src/updates/`, `src/app/settings.rs` | `rulebook/network-and-privacy.md` | |
 | Dependencies, Dependabot, moving `gpui-kit` | `Cargo.toml`, `.github/dependabot.yml` | `rulebook/dependencies.md` | |
 
 ### Code map
@@ -52,9 +52,10 @@ that makes one wrong updates it in the same commit.
 | `src/graph/` | Pure lane layout, paged. |
 | `src/github/` | GitHub through the user's `gh`: `args.rs` (argv), `model.rs` (`--json` parsers, fixtures in `fixtures/`), `text.rs`, `Gh` and `availability`. |
 | `src/josh/` | Folder views through the `josh` program: `locate` (app tools folder, then `PATH`), `args.rs` (argv, filter text), views in an app folder (`staging.git` + josh's `work` clone), `open_view`, `update`, `write_back`, `split`, `clear`; `fake::FakeJosh`. UI in `ui/workspace/folders.rs`. |
+| `src/updates/` | Updates through `gh`: `version.rs` (`--version` and tag parsing, compare), `release.rs` (`gh release --json`, asset names per platform, argv), download + SHA-256 check, `tar` unpack, josh install, self-update swap, git/gh update commands, the daily stamp. UI in `ui/workspace/updates.rs`. |
 | `src/avatar/` | Author pictures: GitHub noreply, then `gh api` commit author, then Gravatar; disk cache. |
 | `src/app/` | Settings (TOML in the OS config dir), the session (`session.rs`), which tabs show which repo (`hub.rs`), per-repo state, file tree layout, time formatting, links in messages (`links.rs`), fuzzy ranking (`palette.rs`), back / forward (`nav.rs`), text finding (`find.rs`). |
-| `src/ui/` | `app_state.rs` (what every window shares: settings, repo watchers, windows, session), `shell.rs` (a window: its tabs), `keymap.rs` (every command and its keys: one table for bindings, palette and shortcut sheet). Views (`workspace.rs`, `workspace/{staging,branches,history,rebase,conflicts,github,explore,worktrees,folders,tools}.rs`, `graph_view.rs`, `autoscroll.rs`). All user-visible words in `ui/strings.rs`. |
+| `src/ui/` | `app_state.rs` (what every window shares: settings, repo watchers, windows, session), `shell.rs` (a window: its tabs), `keymap.rs` (every command and its keys: one table for bindings, palette and shortcut sheet). Views (`workspace.rs`, `workspace/{staging,branches,history,rebase,conflicts,github,explore,worktrees,folders,updates,tools}.rs`, `graph_view.rs`, `autoscroll.rs`). All user-visible words in `ui/strings.rs`. |
 
 ## Non-negotiables
 

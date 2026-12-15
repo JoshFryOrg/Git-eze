@@ -77,6 +77,9 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | write back (UI: Write back → branch) | Putting a view's new commits on its branch in the repository: `josh push` into the staging copy, then the user's git fetching the branch as a fast-forward (`Josh::write_back`). | Not a push to a remote. |
 | split (UI: "Split folder into a new repo…") | A new repository holding only a folder's history, cloned by the user's git from the view, with no remote (`Josh::split`). | Not a folder view: it does not follow the repository. |
 | josh data (UI: Clear josh data) | `refs/josh/` refs in the repository plus the app's views of it; cleared by `josh::clear`. | Not branches or tags, which are never touched. |
+| update (UI: Updates page) | A newer release of RustyGit, git, gh or josh found through the user's `gh` (`updates::check` into `updates::Report`); the toolbar's Updates button gains a dot while one waits. | Not a fetch or pull of a repository. |
+| self-update | Replacing the running RustyGit with a release from the private repository: downloaded by `gh release download`, SHA-256 checked, swapped in by `updates::swap_binary` (the old file renamed to `<exe>.old`, removed next start), then a restart. | Not an update of git or gh, which run their own updater. |
+| tools folder | `<data>/tools`: programs the app installs for the user (josh), found before `PATH` (`josh::tools_dir`). | Not the cache, and not a system install. |
 | tab | One repository (or the welcome screen) in a window's tab bar: a `Workspace` inside the window's `ui::shell::Shell`. | Not a window: a window holds several tabs. |
 | window | One OS window with its own tabs, selection and layout; listed in `AppState` and the session. | Not a repository: one repository can be in several windows. |
 | session | Every window's position, size and tabs, in `session.toml` (`app::session::Session`), reopened at start. | Not the recent list. |
