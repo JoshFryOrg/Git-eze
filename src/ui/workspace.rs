@@ -1520,9 +1520,107 @@ impl Workspace {
 
     /// The panel widths and graph columns: as being dragged, else as saved.
     pub(super) fn layout_prefs(&self, cx: &App) -> crate::app::settings::LayoutPrefs {
-        self.live_layout
-            .clone()
-            .unwrap_or_else(|| app_state::settings(cx).layout.clone())
+        if let Some(live) = &self.live_layout {
+            return live.clone();
+        }
+        let st = app_state::settings(cx);
+        // Column widths are remembered per repository; panels are shared by every window.
+        match self.root().and_then(|r| st.repo(&r).columns) {
+            Some(c) => st.layout.clone().with_columns(c),
+            None => st.layout.clone(),
+        }
+    }
+
+    /// Saves `prefs`: the panels for every window, the column widths for this repository too.
+    fn save_layout(&mut self, prefs: crate::app::settings::LayoutPrefs, cx: &mut Context<Self>) {
+        let root = self.root();
+        app_state::update_settings(cx, |s| {
+            if let Some(root) = &root {
+                s.update_repo(root, |p| p.columns = Some(prefs.columns()));
+            }
+            s.layout = prefs;
+        });
+    }
+
+    /// Double-clicking a column's splitter fits the column to its widest cell among the loaded
+    /// commits (the graph column goes back to fitting its lanes).
+    fn auto_fit(&mut self, c: GraphColumn, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let theme = cx.theme().clone();
+        let now = time::now();
+        let commits = state.commits.iter().take(2000);
+        let (texts, mono, extra): (Vec<String>, bool, f32) = match c {
+            GraphColumn::Graph | GraphColumn::Message => (Vec::new(), false, 0.),
+            GraphColumn::Author => (
+                commits.map(|m| m.author_name.to_string()).collect(),
+                false,
+                0.,
+            ),
+            GraphColumn::Date => (
+                commits
+                    .map(|m| time::relative(m.author_time, now))
+                    .collect(),
+                false,
+                0.,
+            ),
+            GraphColumn::Sha => (
+                commits.map(|m| m.id.chars().take(8).collect()).collect(),
+                true,
+                0.,
+            ),
+            // A ref pill: its name plus its icons and padding.
+            GraphColumn::Refs => (
+                state
+                    .refs_by_target
+                    .values()
+                    .flatten()
+                    .map(|r| r.name.to_string())
+                    .collect(),
+                false,
+                56.,
+            ),
+        };
+        let mut style = window.text_style();
+        if mono {
+            style.font_family = theme.mono_font_family.clone();
+        }
+        let size = if mono {
+            theme.font_size * 0.75
+        } else {
+            theme.font_size
+        };
+        let font = style.font();
+        let widest = texts
+            .into_iter()
+            .map(|t| {
+                let run = TextRun {
+                    len: t.len(),
+                    font: font.clone(),
+                    color: theme.foreground,
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                crate::ui::zoom::unzoom(
+                    window
+                        .text_system()
+                        .shape_line(t.into(), size, &[run], None)
+                        .width,
+                )
+            })
+            .fold(0f32, f32::max);
+        let mut prefs = self.layout_prefs(cx);
+        let width = layout::fit_width(widest + extra);
+        layout::Splitter {
+            edge: layout::Edge::Column(c),
+            start_x: 0.,
+            start_width: width,
+        }
+        .apply(if c == GraphColumn::Graph { 0. } else { width }, &mut prefs);
+        self.save_layout(prefs, cx);
+        cx.notify();
     }
 
     /// The strip between two panels (or two column headers) that the mouse drags to resize.
@@ -1549,7 +1647,12 @@ impl Workspace {
             .hover(|d| d.bg(theme.drag_border.opacity(0.6)))
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(move |this, e: &MouseDownEvent, _, _| {
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    // A double-click on a column's splitter fits the column to its content.
+                    if let (2, layout::Edge::Column(c)) = (e.click_count, edge) {
+                        this.auto_fit(c, window, cx);
+                        return;
+                    }
                     this.splitter = Some(layout::Splitter {
                         edge,
                         start_x: crate::ui::zoom::unzoom(e.position.x),
@@ -1577,7 +1680,7 @@ impl Workspace {
     fn end_split(&mut self, cx: &mut Context<Self>) {
         self.splitter = None;
         if let Some(prefs) = self.live_layout.take() {
-            app_state::update_settings(cx, |s| s.layout = prefs);
+            self.save_layout(prefs, cx);
         }
         cx.notify();
     }

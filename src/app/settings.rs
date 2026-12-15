@@ -127,6 +127,42 @@ pub struct RepoPrefs {
     pub gh_account: Option<GhAccount>,
     /// Left panel sections the user closed (`local`, `remote`, `tags`, ...).
     pub collapsed: Vec<String>,
+    /// The graph table's column widths in this repository, once the user resized one.
+    pub columns: Option<ColumnWidths>,
+}
+
+/// The graph table's resizable column widths, remembered per repository.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColumnWidths {
+    pub refs: f32,
+    pub author: f32,
+    pub date: f32,
+    pub graph: f32,
+    pub sha: f32,
+}
+
+impl LayoutPrefs {
+    /// The column widths in these prefs.
+    pub fn columns(&self) -> ColumnWidths {
+        ColumnWidths {
+            refs: self.refs_width,
+            author: self.author_width,
+            date: self.date_width,
+            graph: self.graph_width,
+            sha: self.sha_width,
+        }
+    }
+
+    /// These prefs with `c`'s column widths.
+    pub fn with_columns(mut self, c: ColumnWidths) -> Self {
+        self.refs_width = c.refs;
+        self.author_width = c.author;
+        self.date_width = c.date;
+        self.graph_width = c.graph;
+        self.sha_width = c.sha;
+        self
+    }
 }
 
 /// A GitHub account chosen for one repository: its login (shown) and the gh config folder it is

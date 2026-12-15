@@ -25,6 +25,12 @@ pub const CENTRE_MIN: f32 = 360.;
 pub const MESSAGE_MIN: f32 = 220.;
 pub const COLUMN_MIN: f32 = 60.;
 pub const COLUMN_MAX: f32 = 420.;
+
+/// A column's width fitted to its widest cell (`content`): that plus the cell's padding, within
+/// the column limits.
+pub fn fit_width(content: f32) -> f32 {
+    (content.ceil() + COLUMN_GAP * 2.).clamp(COLUMN_MIN, COLUMN_MAX)
+}
 /// Below this right-panel width, a row of two buttons stacks them full width.
 pub const BUTTON_ROW_MIN: f32 = 320.;
 /// The thin strip between panels that the mouse drags.
@@ -197,6 +203,13 @@ impl Splitter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fitted_column_is_its_widest_cell_plus_padding_within_limits() {
+        assert_eq!(fit_width(100.2), 117.);
+        assert_eq!(fit_width(5.), COLUMN_MIN);
+        assert_eq!(fit_width(900.), COLUMN_MAX);
+    }
 
     #[test]
     fn narrow_windows_fold_the_left_panel_and_shrink_the_right() {
