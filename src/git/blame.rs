@@ -93,7 +93,7 @@ pub fn parse(bytes: &[u8]) -> Result<Blame, GitError> {
         if current.is_none() {
             let mut f = line.split(' ');
             let id = f.next().unwrap_or_default();
-            if id.len() < 40 || !id.chars().all(|c| c.is_ascii_hexdigit()) {
+            if !super::oid::is_full_id(id) {
                 return Err(bad(&line));
             }
             let num = |s: Option<&str>| s.and_then(|s| s.parse::<u32>().ok());

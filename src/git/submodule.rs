@@ -44,7 +44,7 @@ pub fn parse_status(out: &[u8]) -> Result<Vec<Submodule>, GitError> {
         let flag = chars.next().ok_or_else(bad)?;
         let rest = chars.as_str();
         let (commit, after) = rest.split_once(' ').ok_or_else(bad)?;
-        if commit.len() < 40 || !commit.chars().all(|c| c.is_ascii_hexdigit()) {
+        if !super::oid::is_full_id(commit) {
             return Err(bad());
         }
         let state = match flag {

@@ -1265,6 +1265,11 @@ impl Workspace {
                     ),
             )
             .child(row("rs-path", "", state.repo.root.display().to_string()))
+            .child(row(
+                "rs-format",
+                s::RS_OBJECT_FORMAT,
+                crate::ui::strings::object_format(&state.repo.format),
+            ))
             .when(state.repo.bare, |d| {
                 d.child(row("rs-bare", s::RS_BARE, s::BARE_NO_WORK_TREE.into()))
             })

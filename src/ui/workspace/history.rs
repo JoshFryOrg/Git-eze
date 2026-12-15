@@ -13,11 +13,11 @@ use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::branches::error_text;
 use super::*;
-use crate::git::GitError;
 use crate::git::history::{self, InProgress, ResetMode};
 use crate::git::hooks::{self, HookedOp, Hooks};
 use crate::git::reflog::{self, Action, NoUndo, Plan};
 use crate::git::stash::Stash;
+use crate::git::{GitError, oid};
 
 /// Retry after a failed hook: `true` skips hooks.
 pub(super) type RetryFn = Rc<dyn Fn(&mut Workspace, bool, &mut Window, &mut Context<Workspace>)>;
@@ -81,10 +81,6 @@ impl HistoryRead {
 }
 
 /// The first eight characters of a commit id.
-fn short(id: &str) -> &str {
-    &id[..id.len().min(8)]
-}
-
 /// After a failed write: when git stopped part-way (conflicts), say so in plain words with the next
 /// step; otherwise git's own message.
 pub(super) fn explain(r: &Repo, e: GitError) -> String {
@@ -115,9 +111,16 @@ impl Workspace {
     /// The commit as the user knows it: short id and subject.
     pub(super) fn describe(&self, id: &str) -> String {
         match self.commit_by_id(id) {
-            Some(c) => format!("{} \"{}\"", short(id), c.subject),
-            None => short(id).to_string(),
+            Some(c) => format!("{} \"{}\"", oid::short(id, self.abbrev()), c.subject),
+            None => oid::short(id, self.abbrev()).to_string(),
         }
+    }
+
+    /// Digits in a short id for the open repository, as git abbreviates (`Repo::abbrev`).
+    pub(super) fn abbrev(&self) -> usize {
+        self.repo
+            .as_ref()
+            .map_or(oid::DEFAULT_ABBREV, |s| s.repo.abbrev)
     }
 
     // ---- Reset, revert, cherry-pick -----------------------------------------------------

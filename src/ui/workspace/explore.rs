@@ -1131,8 +1131,8 @@ impl Workspace {
 
     /// A short name for a revision: a branch or tag name as typed, else the short id.
     fn rev_name(&self, rev: &str) -> String {
-        if rev.len() >= 40 && rev.chars().all(|c| c.is_ascii_hexdigit()) {
-            short(rev)
+        if crate::git::oid::is_full_id(rev) {
+            crate::git::oid::short(rev, self.abbrev()).to_string()
         } else {
             rev.to_string()
         }

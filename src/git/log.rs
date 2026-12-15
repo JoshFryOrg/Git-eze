@@ -211,7 +211,7 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Commit>, GitError> {
             continue;
         }
         let f: Vec<&str> = rec.split(FS).collect();
-        if f.len() != 6 || f[0].len() < 40 {
+        if f.len() != 6 || !super::oid::is_full_id(f[0]) {
             return Err(GitError::Parse {
                 what: "log",
                 detail: rec.chars().take(200).collect(),

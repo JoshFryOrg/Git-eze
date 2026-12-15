@@ -1021,11 +1021,10 @@ mod tests {
                 ],
             );
         };
-        let (a, b, c) = (
-            "1111111111111111111111111111111111111111",
-            "2222222222222222222222222222222222222222",
-            "3333333333333333333333333333333333333333",
-        );
+        // Fake gitlink ids of the suite's object format (40 or 64 digits).
+        let n = crate::git::repo::testutil::test_format().hex_len();
+        let (a, b, c) = ("1".repeat(n), "2".repeat(n), "3".repeat(n));
+        let (a, b, c) = (a.as_str(), b.as_str(), c.as_str());
         gitlink(a);
         git(dir, &["commit", "-qm", "sub a"]);
         git(dir, &["switch", "-qc", "feature"]);

@@ -58,7 +58,7 @@ pub fn parse(bytes: &[u8], path: &str) -> Result<Vec<FileCommit>, GitError> {
     for rec in text.split(RS).filter(|r| !r.trim().is_empty()) {
         let (header, rest) = rec.split_once('\0').unwrap_or((rec, ""));
         let f: Vec<&str> = header.split(FS).collect();
-        if f.len() != 6 || f[0].len() < 40 {
+        if f.len() != 6 || !super::oid::is_full_id(f[0]) {
             return Err(bad(header));
         }
         let commit = Commit {

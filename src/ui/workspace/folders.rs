@@ -35,6 +35,9 @@ impl Workspace {
     /// The josh program, the views folder and the branch a new view follows, or why not.
     fn josh_ready(&self) -> Result<(PathBuf, PathBuf, String), String> {
         let state = self.repo.as_ref().ok_or_else(String::new)?;
+        if !state.repo.format.is_sha1() {
+            return Err(s::JOSH_SHA1_ONLY.to_string());
+        }
         let program = state
             .josh
             .program
@@ -265,7 +268,9 @@ impl Workspace {
         let weak = cx.entity().downgrade();
         let state = self.repo.as_ref();
         let in_view = state.is_some_and(|s| s.josh.view.is_some());
-        let found = state.is_some_and(|s| s.josh.program.is_some()) && !self.busy;
+        // josh reads objects as SHA-1 only (git `rulebook/git-integration.md`, phase 13g).
+        let sha1 = state.is_none_or(|s| s.repo.format.is_sha1());
+        let found = sha1 && state.is_some_and(|s| s.josh.program.is_some()) && !self.busy;
         move |menu, _, _| {
             if in_view {
                 return menu;
@@ -293,7 +298,11 @@ impl Workspace {
                     s::JOSH_SPLIT_FOLDER,
                     std::rc::Rc::new(move |t, w, cx| t.prompt_split(c.clone(), w, cx)),
                 ));
-            if !found {
+            if !sha1 {
+                menu = menu
+                    .separator()
+                    .item(PopupMenuItem::new(s::JOSH_SHA1_ONLY).disabled(true));
+            } else if !found {
                 let weak = weak.clone();
                 menu = menu
                     .separator()
@@ -312,7 +321,7 @@ impl Workspace {
         let theme = cx.theme();
         let state = self.repo.as_ref()?;
         let view = state.josh.view.as_ref()?;
-        let ready = state.josh.program.is_some() && !self.busy;
+        let ready = state.josh.program.is_some() && state.repo.format.is_sha1() && !self.busy;
         Some(
             div()
                 .flex()

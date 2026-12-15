@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 
 use super::{
-    CommandLog, GitError, MIN_VERSION, Mode, Runner, diff, log, parse_version, refs, status,
+    CommandLog, GitError, MIN_VERSION, Mode, ObjectFormat, Runner, diff, log, parse_version, refs,
+    status,
 };
 
 #[derive(Clone)]
@@ -14,6 +15,13 @@ pub struct Repo {
     /// A bare repository: no work tree, `root` is the git folder itself. Actions that need files
     /// on disk are turned off with a reason.
     pub bare: bool,
+    /// SHA-1 or SHA-256 (`git rev-parse --show-object-format`), read once when the repository
+    /// opens. Ids are never assumed to be 40 long: see `git::oid`.
+    pub format: ObjectFormat,
+    /// How many digits git shows for a short id here (`git rev-parse --short HEAD`, which
+    /// follows `core.abbrev` and grows with the repository), read when it opens; 7 when HEAD is
+    /// unborn. Shorten ids with `git::oid::short(id, repo.abbrev)`, never a fixed slice.
+    pub abbrev: usize,
 }
 
 /// Checks the `git` binary runs and is new enough; returns its version text.
@@ -44,21 +52,36 @@ impl Repo {
             )));
         }
         let probe = Runner::new(git, path, log.clone());
-        // One call answers both: inside a work tree, or a bare repository (and its folder).
+        // One call answers all three: inside a work tree, or a bare repository (and its folder),
+        // and the object format (SHA-1 or SHA-256), each on its own line in argument order.
         let out = probe.run(
             [
                 "rev-parse",
                 "--is-bare-repository",
                 "--path-format=absolute",
                 "--git-dir",
+                "--show-object-format",
             ],
             Mode::Background,
         )?;
         let text = String::from_utf8_lossy(&out);
         let mut lines = text.lines();
         let bare = lines.next() == Some("true");
+        let git_dir = lines.next().unwrap_or_default().trim().to_string();
+        let format_name = lines.next().unwrap_or_default().to_string();
+        // A format this build does not know by name: learn its id length from an id git makes
+        // (the empty blob's), never a table.
+        let sample = if ObjectFormat::needs_sample(&format_name) {
+            probe
+                .run_with_input(["hash-object", "--stdin"], Mode::Background, Some(b""))
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o).into_owned())
+        } else {
+            None
+        };
+        let format = ObjectFormat::from_git(&format_name, sample.as_deref());
         let root = if bare {
-            PathBuf::from(lines.next().unwrap_or_default().trim())
+            PathBuf::from(git_dir)
         } else {
             let out = probe.run(["rev-parse", "--show-toplevel"], Mode::Background)?;
             PathBuf::from(String::from_utf8_lossy(&out).trim())
@@ -67,6 +90,13 @@ impl Repo {
             git: Runner::new(git, &root, log.clone()),
             root,
             bare,
+            format,
+            abbrev: probe
+                .run(["rev-parse", "--short", "HEAD"], Mode::Background)
+                .ok()
+                .map(|o| String::from_utf8_lossy(&o).trim().len())
+                .filter(|&n| n >= super::oid::MIN_ABBREV)
+                .unwrap_or(super::oid::DEFAULT_ABBREV),
         })
     }
 
@@ -255,8 +285,41 @@ pub(crate) mod testutil {
     use std::path::Path;
     use std::process::Command;
 
-    /// Runs git in a throwaway repo with a fixed identity, panicking on failure.
+    /// The object format test repositories are made with: SHA-1, or SHA-256 when
+    /// `RUSTYGIT_TEST_OBJECT_FORMAT=sha256` (the whole suite then runs against SHA-256 repos;
+    /// `rulebook/git-integration.md`).
+    pub fn test_format() -> super::ObjectFormat {
+        super::ObjectFormat::from_git(
+            &std::env::var("RUSTYGIT_TEST_OBJECT_FORMAT").unwrap_or_default(),
+            None,
+        )
+    }
+
+    /// Whether the installed git can make SHA-256 repositories (2.29 and newer). Tests that need
+    /// one return early with a message when it cannot.
+    pub fn sha256_supported() -> bool {
+        let tmp = tempfile::tempdir().unwrap();
+        let ok = Command::new("git")
+            .current_dir(tmp.path())
+            .args(["init", "-q", "--object-format=sha256", "probe"])
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .output()
+            .is_ok_and(|o| o.status.success());
+        if !ok {
+            eprintln!("skipped: the installed git cannot make SHA-256 repositories (needs 2.29+)");
+        }
+        ok
+    }
+
+    /// Runs git in a throwaway repo with a fixed identity, panicking on failure. `git init`
+    /// (and `clone` of nothing else) takes the suite's object format from [`test_format`].
     pub fn git(dir: &Path, args: &[&str]) -> String {
+        let format = format!("--object-format={}", test_format().name());
+        let mut args: Vec<&str> = args.to_vec();
+        if args.first() == Some(&"init") && !args.iter().any(|a| a.starts_with("--object-format")) {
+            args.insert(1, &format);
+        }
+        let args = &args[..];
         let out = Command::new("git")
             .current_dir(dir)
             .args([
@@ -281,6 +344,11 @@ pub(crate) mod testutil {
 
     pub fn init(dir: &Path) {
         git(dir, &["init", "-q", "-b", "main"]);
+    }
+
+    /// A SHA-256 repository whatever the suite's format.
+    pub fn init_sha256(dir: &Path) {
+        git(dir, &["init", "-q", "--object-format=sha256", "-b", "main"]);
     }
 
     /// A `Repo` for the app's own write operations, fenced from the user's git config: a fixed
