@@ -222,6 +222,7 @@ impl Runner {
                     break;
                 }
                 all.extend_from_slice(&chunk[..n]);
+                lines.set_text(String::from_utf8_lossy(&all).into_owned());
                 if let Some(line) = last_progress_line(&all) {
                     lines.set_line(line);
                 }
@@ -302,11 +303,22 @@ impl Runner {
 #[derive(Clone, Default)]
 pub struct Progress {
     inner: Arc<(Mutex<String>, std::sync::atomic::AtomicBool)>,
+    /// Everything written to stderr so far (gh's browser sign-in prints its one-time code there).
+    text: Arc<Mutex<String>>,
 }
 
 impl Progress {
     pub fn line(&self) -> String {
         self.inner.0.lock().map(|l| l.clone()).unwrap_or_default()
+    }
+    /// Everything the command has written to stderr so far.
+    pub fn text(&self) -> String {
+        self.text.lock().map(|t| t.clone()).unwrap_or_default()
+    }
+    fn set_text(&self, text: String) {
+        if let Ok(mut t) = self.text.lock() {
+            *t = text;
+        }
     }
     fn set_line(&self, line: String) {
         if let Ok(mut l) = self.inner.0.lock() {
