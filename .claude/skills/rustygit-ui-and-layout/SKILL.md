@@ -7,7 +7,7 @@ description: >-
   rustygit-git-integration.
 ---
 
-last-verified: 2026-12-14
+last-verified: 2026-12-15
 
 # RustyGit: UI and layout
 
@@ -132,8 +132,31 @@ Sizes and breakpoints are `ui::layout` only. `layout::panels(width, prefs)` deci
 widths (and whether the left one is a rail) for the window's width each frame; `fit_columns` returns the
 columns the user chose and never drops one for room (maintainer, 2026-12-15): `table_width` makes the header and
 rows wider than the centre and the `graph-h` area scrolls them sideways together, with the vertical scrollbar on
-the outer div so it stays at the visible edge. `graph_column(needed, dragged)` turns the graph compact (one
-column of dots, no lines, an icon header) when dragged narrower than its lanes. A splitter is a `SplitDrag`
+the outer div so it stays at the visible edge. `graph_column(needed, two_lanes, dragged)` returns the width and
+a `GraphMode`: `Full { margin }` (extra room is a left margin before lane 0), `Clipped` (lane 0 stays, the right
+lanes slide under the edge into a shade), `Compact` (under two lanes: one line of ringed dots, no edges) and
+`Narrow` (under `GRAPH_NARROW`: icon header, dots at the right edge, a lane bar per row). Lanes never squash.
+Column widths are saved per repo (`RepoPrefs::columns`) and as the shared default (`save_layout`); a double-click
+on a column's splitter fits it (`auto_fit`, read from the mouse-down's `click_count` because the press also starts
+the drag). The graph table's sideways scroll is a `ScrollHandle` (`graph_h`) so `ui::edges::shades` can shade
+whichever edge hides columns.
+
+## Zoom, sizes and fonts (2026-12-15)
+
+- **Zoom** is `ui::zoom`: every fixed length goes through `zoom::px`, imported by name in each UI module so it
+  shadows the glob-imported `gpui::px` (a test refuses a module that writes `px(` without it). Rems follow the
+  theme font size, which `app_state` scales by the same zoom (gpui-kit's root sets the rem to it). **Layout maths
+  is in unzoomed pixels**: `zoom::unzoom` a window width or pointer position before comparing it with anything in
+  `ui::layout`, so breakpoints, column widths and graph stages all scale. Canvas painting adds `px(geometry)` to
+  the real `bounds.origin`; never pass a real pixel value through `zoom::px`. `app_state.rs` and `autoscroll.rs`
+  work in real pixels and keep `gpui::px`.
+- **Buttons** take `ui::size::regular` or `small` (rem padding and a minimum height, no fixed height) and rows of
+  them `size::gap`; gpui-kit's own sizes are fixed heights that clip a taller font. A token goes before
+  `.dropdown_menu(..)` (the wrapper is not `Styled`).
+- **Rows** take their height from `workspace::row_height(theme)`; round badges are `labels::circle_badge` (line
+  height equal to the circle, so the letter centres in any font); one icon per idea lives in `ui::icons`
+  (`WORKTREE` is a pine tree).
+- **A list header with a button** wraps (`flex_wrap`, `gap_x_2`) so the button drops below the title when narrow. A splitter is a `SplitDrag`
 dragged with `on_drag`; the repo view's `on_drag_move` feeds `Splitter::width_at`, and `on_drop` saves the
 width once (`end_split`), so a drag writes settings once, not per frame. Left sections fold through
 `branches::section_header` and are saved per repo (`RepoPrefs.collapsed`).
@@ -166,6 +189,13 @@ brown and green lines at "docs" and "feat(git)"). Turns are short line segments 
   half-window cap to the window height and turns on scrolling.
 - **Scrollbars**: use `.overflow_y_scrollbar()` (gpui-kit), never `.overflow_y_scroll()`; the theme's
   `scrollbar_mode` is `Always` (`app_state::apply_appearance`).
+- **Posted mouse coordinates are client coordinates**: a `PrintWindow` shot includes the frame, so subtract
+  about 8 px from x and 31 px from the shot's y (a 6 px splitter is missed otherwise).
+- **A focus ring on our own element**: keep a `FocusHandle` per element with `window.use_keyed_state(id, ..)`
+  (`tab_stop(true)`), `track_focus` it, and draw the ring as an absolute `inset_0` bordered child so it does not
+  move the layout; GPUI turns Enter or Space on a focused element with `on_click` into a keyboard click.
+- **Ctrl+wheel without scrolling the list underneath**: register `window.on_mouse_event` for `ScrollEvent` in the
+  capture phase from a zero-size `canvas` and `stop_propagation` (`shell.rs`).
 - **Testing the running app on Windows**: screenshots by `PrintWindow` with `PW_RENDERFULLCONTENT`; input by
   posted window messages (never the real mouse). GPUI tests a mouse-down against the hitbox hovered in the LAST
   frame, so post a move, wait a frame, then the press; a drag needs `WM_MOUSEMOVE` with `MK_LBUTTON` in wParam.

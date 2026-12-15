@@ -41,10 +41,20 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **Status colours come from `ui::status`** (modified yellow, added green, deleted red, renamed blue, conflicted
   magenta, each with its own icon so colour is never the only sign). Reason: one place, the same everywhere.
 - **Layout sizes live in `ui::layout`** (minimum window, breakpoints, panel and column limits); a view never
-  hard-codes a breakpoint. Below `NARROW` the left panel folds to a rail; columns drop SHA, then date, then author;
-  below `COMPACT` toolbar labels become tooltips and the rest goes in a More menu.
+  hard-codes a breakpoint, and compares only unzoomed widths. Below `NARROW` the left panel folds to a rail; below
+  `COMPACT` toolbar labels become tooltips and the rest goes in a More menu.
+- **Zoom scales everything** (maintainer, 2026-12-15): every fixed length through `ui::zoom::px`, steps
+  `zoom::STEPS` (50-300%), keys in `ui::keymap`, Ctrl+wheel, and a toolbar pill while not at 100%. Reason: a
+  length outside the helper stays small at 200%.
+- **Sizes follow the font**: buttons use `ui::size` tokens, rows `row_height`, badges `circle_badge`; text clips
+  with `min_w_0` and an ellipsis, never a fixed width that a wider font overflows (2026-12-15).
+- **One icon per idea** in `ui::icons` (a worktree is a tree, maintainer, 2026-12-15).
+- **Clipped content shows a soft shade** on the edge it hides behind (`ui::edges`, theme `overlay`), only while
+  something is hidden (2026-12-15).
+- **Merge commits show the author's face** like every commit (maintainer, 2026-12-15).
 - **Graph columns are never dropped for room** (maintainer, 2026-12-15): the table scrolls sideways; every column
-  but the message is resizable and remembered; the graph turns compact when narrower than its lanes.
+  but the message is resizable, remembered per repository and fitted by a double-click on its splitter; as the graph
+  column narrows it goes through the four `GraphMode` stages (maintainer, 2026-12-15).
 - **Menus use the whole window height** (`ui::menus::full`) and **scrollbars always show** while content
   overflows (`overflow_y_scrollbar`, theme `scrollbar_mode = Always`), maintainer, 2026-12-15.
 - **A row of buttons never overflows**: each `flex_1` button has `min_w_0` and a tooltip, or the row stacks below
