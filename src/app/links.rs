@@ -60,7 +60,7 @@ pub fn find(text: &str) -> Vec<(Range<usize>, Link)> {
             let len = rest.bytes().take_while(u8::is_ascii_hexdigit).count();
             let end = i + len;
             let word_ends = end == bytes.len() || !is_word(bytes[end]);
-            if (7..=40).contains(&len)
+            if (7..=crate::git::oid::MAX_ID_LEN).contains(&len)
                 && word_ends
                 && text[i..end].bytes().any(|b| b.is_ascii_digit())
             {

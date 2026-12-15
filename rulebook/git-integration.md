@@ -14,6 +14,15 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   output. **Each parser is a pure function with fixture tests in its own module** (`status.rs`, `log.rs`,
   `refs.rs`, `diff.rs`, `patch.rs`). Reason: human output changes with locale, colour and version; a format
   change shows up as a failing parser test.
+- **Never assume an object id's length or a fixed set of formats** (maintainer's requests, 2026-12-15: SHA-256
+  natively, and be ready for future formats). Parsers take ids as git printed them; a check uses
+  `git::oid::is_full_id` (any even hex length 40..=128); a length the repository needs (the null id) comes from
+  `Repo::format.hex_len()`, read from git when the repository opens; short ids use `Repo::abbrev` (from
+  `git rev-parse --short`), never a fixed slice. The format's name decides nothing except a feature known not to
+  work with it (folder views need SHA-1); an unknown format gets everything else, marked untested. During an
+  interop transition (`extensions.compatObjectFormat`) the main format drives everything. Tests run against both
+  formats (`GIT_EZE_TEST_OBJECT_FORMAT=sha256`). Reason: git 3.0 plans SHA-256 as the default for new repositories,
+  and an id check that hard-codes 40 fails silently on every SHA-256 repository.
 - **Background reads use `Mode::Background`** (`GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`). Only user
   actions use `Mode::User`. Reason: a plain `git status` refreshes the index and takes `index.lock`, colliding with
   the user's own terminal and retriggering the file watcher in a loop (plan review, 2026-12-14).

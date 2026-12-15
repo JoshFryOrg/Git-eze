@@ -243,6 +243,7 @@ to 11196); the exe from the MSI drew a repository (text, pictures, graph lines, 
 | 13d. Accounts per repo | built (D15 B applied); running-app check owed | branch `phase/13d-accounts` |
 | 13e. Account switcher, MSI self-update (D14) | built; running-app check owed (see "Owed visual checks") | branch `phase/13e-switcher` |
 | 13f. Platforms (Linux, macOS, other architectures) | built: platform audit, CI cross-builds; see "Platform support" | branch `phase/13f-platforms` |
+| 13g. SHA-256 and future object formats | built: id audit, `git::oid`, both-format test runs; running-app check owed (settings row, josh greyed); see "Object formats" | branch `phase/13g-sha256` |
 | 14 | not started | |
 | 15. Look and feel | built; running-app checks partly done, rest owed (see "Phase 15") | branch `phase/15-look` |
 
@@ -268,6 +269,29 @@ Owed (not seen): ref-label hover, column right-click menu and drag, panel splitt
 All files toggle, scrolling smoothness on the 100k repo, the Accounts actions themselves (sign in, sign out,
 setup-git, other host: not run against the maintainer's real accounts on purpose), macOS / Linux looks.
 | 14a. Release builds in CI (maintainer's request, 2026-12-15) | built: `release.yml`, `packaging/`, `RELEASING.md`, version 0.1.0; first real release (tag push) is the maintainer's; left: code signing, macOS, Windows arm64 | branch `phase/14a-release` |
+
+### Object formats (phase 13g, 2026-12-15)
+
+Maintainer's requests: "Make sure we support SHA256 repos also natively" and "be ready for future which may
+introduce other commit formats".
+
+- [x] `git::oid::ObjectFormat` (`Sha1`, `Sha256`, `Other { name, hex_len }`), read once by `Repo::open` in the
+  same `rev-parse` call (`--show-object-format`); an unknown name's length comes from `git hash-object --stdin`.
+  `Repo::abbrev` from `git rev-parse --short HEAD`; `oid::short(id, abbrev)`.
+- [x] Audit: the 40-only checks in `log::parse`, `file_history::parse`, `blame::parse`, `search::parse_ids` and
+  `search` whole-word filter, `submodule::parse_status`, `Search::id_prefix`, explore's `rev_name` and the
+  links regex (7..=40) now accept any even hex length 40..=128 (`oid::is_full_id`). Status, refs, diff, patch,
+  reflog, stash, conflict, worktree, rebase todo, LFS and compare were already field-split.
+- [x] Tests: `oid::tests::parsers_take_ids_of_any_length` (40, 64, synthetic 96), a SHA-256 end-to-end test, and
+  the whole suite runs against SHA-256 with `GIT_EZE_TEST_OBJECT_FORMAT=sha256`.
+- [x] UI: "Object format" row on the repository settings page; folder views (josh) greyed with a reason outside
+  SHA-1 (josh's git library builds SHA-256 only as an experiment).
+- [ ] Short ids still sliced to 8 in the graph detail, commit menu and explore rows (`ui/workspace.rs`,
+  `explore.rs::short`): left for after the UI pass to avoid conflicts; switch to `oid::short(id, repo.abbrev)`.
+- [ ] Running-app check of the settings row and the greyed josh items on a SHA-256 repo.
+
+GitHub hosts SHA-256 repositories in public preview since 2026-12-03 (secondary reports), so GitHub features are
+not turned off for SHA-256; the hosting site refuses a push it cannot take and the app shows git's message.
 
 ### Platform support (phase 13f, 2026-12-15)
 

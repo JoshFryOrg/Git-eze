@@ -671,6 +671,9 @@ pub const RS_LOCKS_LOAD: &str = "Read locks";
 pub const RS_LOCKS_NONE: &str = "No files are locked.";
 pub const RS_LOCKS_ERROR: &str = "Could not read locks (the LFS server may not support them):";
 pub const RS_BARE: &str = "Bare repository";
+pub const RS_OBJECT_FORMAT: &str = "Object format";
+pub const RS_FORMAT_UNTESTED: &str =
+    "not tested with Git-eze: anything that does not depend on id length works";
 pub const BARE_BANNER: &str = "This is a bare repository: it has no working files, so staging, committing, checkout, pull and stashes are off. Branches, tags, history and push still work.";
 pub const BARE_NO_WORK_TREE: &str = "Needs working files: this repository is bare.";
 
@@ -834,6 +837,7 @@ pub const JOSH_OPEN_FOLDER: &str = "Open folder as its own repo";
 pub const JOSH_SPLIT_FOLDER: &str = "Split folder into a new repo…";
 pub const JOSH_COMBINED: &str = "Open several folders as one repo…";
 pub const JOSH_INSTALL: &str = "Install folder views";
+pub const JOSH_SHA1_ONLY: &str = "Folder views work only in SHA-1 repositories.";
 pub const JOSH_NEEDED: &str =
     "Folder views are not installed. Install them in Settings, Repository.";
 pub const JOSH_OPENING: &str = "Making the folder view…";
@@ -1106,3 +1110,20 @@ pub const PUB_NEED_URL: &str = "Type the remote's address.";
 pub const PUB_NAME_TAKEN: &str =
     "You already have a repository with that name on GitHub. Pick another name.";
 pub const PUB_DONE: &str = "Published. Pushes from this branch now go to";
+
+/// The object format as shown on the repository settings page: "SHA-1", "SHA-256", or git's
+/// name for a format this build does not know, with a note that it is untested.
+pub fn object_format(f: &crate::git::ObjectFormat) -> String {
+    use crate::git::ObjectFormat;
+    if f.is_untested() {
+        return format!(
+            "{} ({}-digit ids, {RS_FORMAT_UNTESTED})",
+            f.name(),
+            f.hex_len()
+        );
+    }
+    match f {
+        ObjectFormat::Sha256 => "SHA-256".into(),
+        _ => "SHA-1".into(),
+    }
+}

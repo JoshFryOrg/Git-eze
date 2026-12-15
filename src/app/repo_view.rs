@@ -327,6 +327,8 @@ mod tests {
             root: ".".into(),
             git: crate::git::Runner::new("git", ".", log),
             bare: false,
+            format: Default::default(),
+            abbrev: 7,
         })
     }
 

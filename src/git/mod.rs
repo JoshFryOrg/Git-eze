@@ -11,6 +11,7 @@ pub mod history;
 pub mod hooks;
 pub mod lfs;
 pub mod log;
+pub mod oid;
 pub mod ops;
 pub mod patch;
 pub mod problem;
@@ -28,6 +29,7 @@ pub mod worktree;
 
 use std::path::PathBuf;
 
+pub use oid::ObjectFormat;
 pub use runner::{CommandLog, Mode, Runner};
 
 /// Oldest git whose machine formats the parsers are written against.

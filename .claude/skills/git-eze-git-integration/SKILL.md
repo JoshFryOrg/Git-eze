@@ -53,7 +53,8 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Bare repositories | `Repo::bare` (from `rev-parse --is-bare-repository`), empty `status` |
 | Folder views (josh) | `josh::Josh::{open_view, update, write_back, split}`, `josh::clear`, `josh::args` (argv, `filter`), `josh::{locate, view_of, list_views, parse_meta, parse_refs, parse_counts}`; tests through `josh::fake::FakeJosh` and the real round trip with `GIT_EZE_TEST_JOSH` |
 | Sign-in | `github::signin_flow` (`Screen`, `suggested_features`, `summary`, `device_prompt`, `problem`), `github::token_login` (`paste_login` to gh's stdin, `browser_login` with no terminal, `install_argv`, `helper_value` / `use_account_for_git` repo-local helper, `parse_status` / `findings`), `github::permissions` (`needs`, `minimum`, `refusal`) |
-| Test repos | `git::repo::testutil::{init, user_repo, git}` |
+| Object ids and format | `git::oid` (`ObjectFormat`, `is_full_id`, `is_id_prefix`, `short`), `Repo::{format, abbrev}` read in `Repo::open` |
+| Test repos | `git::repo::testutil::{init, init_sha256, user_repo, git, test_format, sha256_supported}`; `GIT_EZE_TEST_OBJECT_FORMAT=sha256` makes every `git init` in tests SHA-256 |
 
 ## Traps
 
@@ -115,6 +116,10 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
   `cargo test --bin git-eze` on a clean tree fails those tests with a message saying so.
 - **Onto another branch** lists `branch...HEAD --cherry-pick --right-only`, the same commits git's own todo would,
   so commits the branch already has are not picked twice.
+
+- **Ids are not 40 long.** SHA-256 ids are 64 digits and git may add formats; a `len() < 40` check happens to
+  pass on 64 but `7..=40` (links) or `[..40]` breaks. Use `oid::is_full_id`, and run the suite once with
+  `GIT_EZE_TEST_OBJECT_FORMAT=sha256` after touching a parser. josh (via libgit2) is SHA-1 only.
 
 - **Conflict files are bytes, not strings.** Parse markers on the raw file so CRLF, mixed endings and other
   encodings survive; only the resolved hunks change. The editor shows `\r\n` as `\n`, so a hand edit is mapped

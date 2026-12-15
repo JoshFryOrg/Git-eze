@@ -959,6 +959,11 @@ impl Workspace {
                 s::SET_FOLDER,
                 state.repo.root.display().to_string(),
             ));
+            col = col.child(line(
+                "set-d-format",
+                s::RS_OBJECT_FORMAT,
+                crate::ui::strings::object_format(&state.repo.format),
+            ));
             if state.repo.bare {
                 col = col.child(line("set-d-bare", s::RS_BARE, s::BARE_NO_WORK_TREE.into()));
             }

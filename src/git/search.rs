@@ -64,8 +64,7 @@ impl Query {
     /// An id search only takes hex digits.
     pub fn id_prefix(&self) -> Option<String> {
         let t = self.text.trim().to_ascii_lowercase();
-        (self.field == Field::Id && !t.is_empty() && t.chars().all(|c| c.is_ascii_hexdigit()))
-            .then_some(t)
+        (self.field == Field::Id && !t.is_empty() && super::oid::is_id_prefix(&t)).then_some(t)
     }
 }
 
@@ -163,8 +162,9 @@ pub fn keep_whole_words(bytes: &[u8], q: &Query) -> Vec<String> {
             } else {
                 message
             };
-            (id.len() >= 40 && crate::app::find::contains_word(hay, needle, q.match_case))
-                .then(|| id.to_string())
+            (super::oid::is_full_id(id)
+                && crate::app::find::contains_word(hay, needle, q.match_case))
+            .then(|| id.to_string())
         })
         .collect()
 }
@@ -174,7 +174,7 @@ pub fn parse_ids(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<String>, GitE
     let text = String::from_utf8_lossy(bytes);
     let mut out = Vec::new();
     for line in text.lines().map(str::trim).filter(|l| !l.is_empty()) {
-        if line.len() < 40 || !line.chars().all(|c| c.is_ascii_hexdigit()) {
+        if !super::oid::is_full_id(line) {
             return Err(GitError::Parse {
                 what: "search",
                 detail: line.chars().take(80).collect(),
