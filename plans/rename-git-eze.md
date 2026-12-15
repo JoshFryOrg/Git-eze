@@ -94,7 +94,9 @@ Made from `origin/phase/20a-diff-view`, with `origin/phase/14a-release` merged i
 Verified: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test` (326 + 1) green on Windows
 MSVC. The release build was run with throwaway `GIT_EZE_*` folders: the title bar reads "New tab - Git-eze" and the
 welcome shows "Git-eze" (screenshots in the session scratchpad). There is no About screen in the app yet, so none
-was shot. The migration was not run against real folders on purpose (tests only).
+was shot. The migration was not run against real folders on purpose (tests only). The release Docker build
+ran locally (`packaging/Dockerfile`, 14 min) and produced `git-eze-0.1.0-{x86_64,aarch64}-unknown-linux-gnu.tar.gz`
+and `git-eze-0.1.0-x86_64-pc-windows-gnu.msi`, each with its `.sha256`; the MSI was not installed.
 
 What still says RustyGit, on purpose: the `RUSTYGIT_*` fallbacks, `OLD_APP_DIR` and the migration notice, the
 `OLD_APP_REPO` update fallback and `rustygit-` asset/program names, old reflog and josh headers, tests of those,
