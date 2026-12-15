@@ -6,4 +6,4 @@
 | [forges](forges.md) | Planned (2026-12-15), nothing built | F0: put GitHub behind one `Forge` interface | D3 open; D1-D2 answered |
 | [next-features](next-features.md) | Planned (2026-12-15), nothing built | N1: safety (undo timeline, previews, backup refs) | D1-D3 answered |
 | [simple-by-default](simple-by-default.md) | Planned (2026-12-15), nothing built | S0: write the rules and audit every screen | D1-D3 answered |
-| [rename-git-eze](rename-git-eze.md) | Planned (2026-12-15), nothing built | R0: check the name | D1-D3 |
+| [rename-git-eze](rename-git-eze.md) | Planned (2026-12-15), nothing built | R0: check the name | D1-D3 answered |

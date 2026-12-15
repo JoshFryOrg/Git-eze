@@ -22,11 +22,11 @@ Every place the name RustyGit appears, in four groups:
    - the release asset names;
    - the README.
 2. **Programs and code:**
-   - the Cargo package and binary names (`gitez`, D2), and the CLI plan's second program (`gitez-cli`);
-   - the Claude Code plugin and skill name (`gitez`);
-   - the `RUSTYGIT_*` environment variables, which become `GITEZ_*`, with the old names still read for one release;
+   - the Cargo package and binary names (`git-eze`, D2), and the CLI plan's second program (`git-eze-cli`);
+   - the Claude Code plugin and skill name (`git-eze`);
+   - the `RUSTYGIT_*` environment variables, which become `GIT_EZE_*`, with the old names still read for one release;
    - the josh private ref namespace stays `refs/josh/`, and the backup-ref namespace (next-features N1c), which is not
-     built yet, becomes `refs/gitez/backup/`.
+     built yet, becomes `refs/git-eze/backup/`.
 3. **The user's data, which must not be lost:**
    - The config, cache and data folders move from `RustyGit` to `Git-eze` in the OS folders.
    - On first start of the renamed app, if the old folder exists and the new one does not, it is copied (never moved),
@@ -34,7 +34,7 @@ Every place the name RustyGit appears, in four groups:
    - Settings, the session, gh account folders, josh views and the avatar cache all carry over.
    - A test covers the migration with throwaway folders.
 4. **Repo and docs:**
-   - `AGENTS.md`, the rulebook, skills (`rustygit-*` become `gitez-*`), `GLOSSARY.md`, `decisions/` and `plans/`;
+   - `AGENTS.md`, the rulebook, skills (`rustygit-*` become `git-eze-*`), `GLOSSARY.md`, `decisions/` and `plans/`;
    - `.github` workflows and the update checker's release repo name;
    - the repository name on GitHub (D3). GitHub redirects the old URL, but the update checker should use the new
      name, with the old one as a fallback.
@@ -45,20 +45,20 @@ repo name stays the same until after that release, or the old release checks bot
 ## Phases
 
 - **R0:** Check the name. Search for existing products, crates.io, GitHub, and the package managers (winget, Homebrew)
-  for "Git-eze" and "gitez". Record what was found. This also covers D1's trademark question.
+  for "Git-eze" and "git-eze". Record what was found. This also covers D1's trademark question.
 - **R1:** Rename the code and the user-visible text, and migrate the data folders. Rename the env vars, keeping the
   old names as fallbacks. Run the gates and screenshots.
 - **R2:** Rename packaging and releases (MSI, assets, release workflow, update checker with fallback). Dry-run the
   release Docker build.
 - **R3:** Rename the docs and skills, and update the glossary row with "RustyGit (retired name)".
-- **R4:** The maintainer renames the GitHub repository, on the agreed day. Agents then update the remote URLs and
-  the fallbacks.
+- **R4:** The maintainer renames the GitHub repository on the same day as R1 lands (D3). Agents then update the remote
+  URLs, and the update checker tries the new name first, then the old one.
 
 ## Maintainer decisions
 
 ### D1. Should the "nod to Rust-eze" be written anywhere public?
 
-status: open
+status: answered
 
 **Evidence:** Rust-eze is a brand from Pixar's *Cars* films (Disney). A similar product name is usually fine for an
 unrelated product, but writing the reference into the README or About screen links the two in public.
@@ -70,11 +70,11 @@ unrelated product, but writing the reference into the README or About screen lin
 
 **Recommendation:** A, because the name works without explanation and carries no brand risk.
 
-**Answer:**
+**Answer:** A: in public it says "Git made easy"; the nod stays in this plan only (maintainer, 2026-12-15).
 
 ### D2. What should the program be called on the command line?
 
-status: open
+status: answered
 
 **Evidence:** A hyphen in a binary name is legal, but awkward to type. The CLI plan adds a second program for
 scripting.
@@ -86,11 +86,11 @@ scripting.
 
 **Recommendation:** A, because it is short and doesn't hook into git's subcommand lookup.
 
-**Answer:**
+**Answer:** B, `git-eze` and `git-eze-cli` (maintainer, 2026-12-15). `git eze` working as a git subcommand is accepted.
 
 ### D3. When should the GitHub repository be renamed?
 
-status: open
+status: answered
 
 **Evidence:** The update checker finds releases by repo name (`src/updates/`). GitHub redirects renamed repos, but
 the redirect breaks if a new repo later takes the old name.
@@ -103,4 +103,4 @@ the redirect breaks if a new repo later takes the old name.
 
 **Recommendation:** A, because no one is stranded on an old version.
 
-**Answer:**
+**Answer:** B, the same day as the code rename (maintainer, 2026-12-15). So the last RustyGit release must also check the new repo name, or rely on GitHub's redirect: R2 adds that fallback in a RustyGit release before the rename.
