@@ -7,7 +7,6 @@
 use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
-use gpui_kit::component::menu::DropdownMenu as _;
 use gpui_kit::component::{Disableable as _, Selectable as _};
 
 use super::branches::error_text;

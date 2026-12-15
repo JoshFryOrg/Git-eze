@@ -11,15 +11,13 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::ui::zoom::px;
-use gpui_kit::component::diff::{
-    Diff, DiffEvent, DiffFile, DiffHunkSeparator, DiffMode, DiffState,
-};
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 
 mod accounts;
 mod branches;
 mod clone;
 mod conflicts;
+mod diff_view;
 mod explore;
 mod folders;
 mod github;
@@ -108,7 +106,16 @@ pub struct Workspace {
     _autoscroll_task: Option<Task<()>>,
     avatars: Avatars,
     /// The diff shown in place of the graph, and where it came from.
-    diff: Entity<DiffState>,
+    /// The open diff's rows as drawn, and the patch they came from (for copying and labels).
+    diff_rows: Option<std::rc::Rc<crate::app::diff_rows::DiffRows>>,
+    diff_shown: Option<std::rc::Rc<crate::git::patch::FilePatch>>,
+    /// Old and new side by side rather than one column.
+    diff_split: bool,
+    /// How finely changed lines are compared (`None`: whole lines only).
+    diff_words: Option<crate::app::word_diff::Unit>,
+    diff_scroll: UniformListScrollHandle,
+    /// A line selection is being dragged.
+    diff_drag: bool,
     diff_open: Option<PatchSource>,
     diff_error: Option<String>,
     /// A patch is being read for the open diff: shows "Loading" rather than "No changes".
@@ -148,7 +155,6 @@ pub struct Workspace {
     all_files_list: Option<(String, Result<Vec<String>, String>)>,
     /// The open diff's patch, parsed for hunk and line staging (working-tree diffs).
     diff_patch: Option<crate::git::patch::FilePatch>,
-    _diff_events: Subscription,
     commit_box: CommitBox,
     /// A write is running.
     busy: bool,
@@ -160,9 +166,7 @@ pub struct Workspace {
     hovered_row: Option<(&'static str, usize)>,
     /// The diff's line selection, kept here because any click (a hunk-bar button included)
     /// clears the diff's own copy.
-    line_selection: Option<gpui_kit::component::diff::DiffLineRange>,
-    /// The pointer is over the hunk bar: a selection clear now comes from pressing its buttons.
-    over_hunk_bar: bool,
+    line_selection: Option<(diff_view::LineAt, diff_view::LineAt)>,
     /// The graph row whose ref labels are expanded (the pointer is over them).
     hovered_refs: Option<usize>,
     /// The long command running now (fetch, pull, push, clone) and its progress.
@@ -239,12 +243,6 @@ impl Workspace {
         let git_version = check_git(&settings.git(), &log).map_err(|e| e.to_string());
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
-        let diff = cx.new(|cx| DiffState::new([], cx));
-        // Re-render when the line selection changes, so the line buttons follow it.
-        let diff_events = cx.subscribe(&diff, |this: &mut Self, _, ev: &DiffEvent, cx| {
-            this.on_diff_event(ev);
-            cx.notify();
-        });
         let commit_box = Self::new_commit_box(window, cx);
         let mut this = Self {
             id: cx.entity_id(),
@@ -259,7 +257,12 @@ impl Workspace {
             autoscroll: None,
             _autoscroll_task: None,
             avatars: Avatars::default(),
-            diff,
+            diff_rows: None,
+            diff_shown: None,
+            diff_split: false,
+            diff_words: Some(crate::app::word_diff::Unit::Words),
+            diff_scroll: UniformListScrollHandle::new(),
+            diff_drag: false,
             diff_open: None,
             diff_error: None,
             diff_loading: false,
@@ -281,14 +284,12 @@ impl Workspace {
             all_files: false,
             all_files_list: None,
             diff_patch: None,
-            _diff_events: diff_events,
             commit_box,
             busy: false,
             op_error: None,
             refresh_pending: false,
             hovered_row: None,
             line_selection: None,
-            over_hunk_bar: false,
             hovered_refs: None,
             progress: None,
             _progress_task: None,
@@ -878,17 +879,26 @@ impl Workspace {
         self.line_selection = None;
         if !reload {
             self.diff_patch = None;
-            self.diff.update(cx, |d, cx| d.set_files([], cx));
+            self.diff_rows = None;
+            self.diff_shown = None;
+            self.diff_scroll = UniformListScrollHandle::new();
         }
+        let ws = self.diff_ws();
+        let unit = self.diff_words;
         let started = std::time::Instant::now();
         cx.spawn(async move |this, cx| {
             let wanted = source.clone();
-            // Parsing a large patch is real work too: it happens off the UI thread with the read.
+            // Parsing a large patch and laying out its rows is real work too: it happens off the
+            // UI thread with the read.
             let patch = cx
                 .background_spawn(async move {
-                    repo.patch_with_context(&source, context).map(|text| {
-                        let files = DiffFile::parse(&text).map_err(|e| e.to_string());
-                        (text, files)
+                    repo.patch_with_context(&source, context, ws).map(|text| {
+                        let fp = crate::git::patch::FilePatch::parse(&text);
+                        let rows = fp
+                            .as_ref()
+                            .ok()
+                            .map(|p| crate::app::diff_rows::DiffRows::build(p, unit));
+                        (text, fp, rows)
                     })
                 })
                 .await;
@@ -898,17 +908,23 @@ impl Workspace {
                 }
                 this.diff_loading = false;
                 match patch {
-                    Ok((text, files)) => {
+                    Ok((text, fp, rows)) => {
+                        use crate::git::patch::PatchError;
                         this.load_diff_extra(&wanted, &text, cx);
-                        // Hunk and line staging need git's own hunks, not the whole file.
-                        this.diff_patch = if this.whole_file {
-                            None
-                        } else {
-                            staging::parse_patch(&text)
-                        };
-                        match files {
-                            Ok(files) => this.diff.update(cx, |d, cx| d.set_files(files, cx)),
-                            Err(e) => this.diff_error = Some(e),
+                        match fp {
+                            Ok(fp) => {
+                                // Hunk and line staging need git's own hunks, not the whole file.
+                                this.diff_patch = (!this.whole_file).then(|| fp.clone());
+                                this.diff_shown = Some(std::rc::Rc::new(fp));
+                                this.diff_rows = rows.map(std::rc::Rc::new);
+                            }
+                            // Nothing to draw: a binary file, a mode change, an empty file.
+                            Err(PatchError::Empty | PatchError::Binary) => {
+                                this.diff_patch = None;
+                                this.diff_shown = None;
+                                this.diff_rows = None;
+                            }
+                            Err(e) => this.diff_error = Some(e.to_string()),
                         }
                         this.update_diff_find(cx);
                     }
@@ -927,8 +943,9 @@ impl Workspace {
         self.diff_find = None;
         if self.diff_open.take().is_some() {
             self.diff_patch = None;
+            self.diff_rows = None;
+            self.diff_shown = None;
             self.line_selection = None;
-            self.diff.update(cx, |d, cx| d.set_files([], cx));
             cx.notify();
         }
     }
@@ -1127,6 +1144,12 @@ impl Render for Workspace {
                 window_focus(w, &this.graph_focus, cx);
             }))
             .on_action(cx.listener(|this, _: &FindInDiff, w, cx| this.open_diff_find(w, cx)))
+            .on_action(cx.listener(|this, _: &NextHunk, _, cx| this.step_hunk(true, cx)))
+            .on_action(cx.listener(|this, _: &PrevHunk, _, cx| this.step_hunk(false, cx)))
+            .on_action(cx.listener(|this, _: &CopyDiffLines, _, cx| this.copy_diff_lines(cx)))
+            .on_action(cx.listener(|this, _: &ToggleIgnoreWhitespace, _, cx| {
+                this.toggle_ignore_whitespace(cx)
+            }))
             .on_action(cx.listener(|this, _: &ToggleWholeFile, _, cx| this.toggle_whole_file(cx)))
             .on_action(
                 cx.listener(|this, _: &CycleWordHighlight, _, cx| this.cycle_word_highlight(cx)),
@@ -2384,8 +2407,8 @@ impl Workspace {
     fn render_diff(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let source = self.diff_open.clone().expect("diff open");
-        let split = self.diff.read(cx).mode() == DiffMode::Split;
-        let empty = self.diff.read(cx).files().is_empty();
+        let split = self.diff_split;
+        let ws = self.diff_ws();
         // A submodule's summary sits above its diff; an LFS file's view replaces the pointer text.
         let (extra, hide_text) = match self.render_diff_extra(cx) {
             Some((e, hide)) => (Some(e), hide),
@@ -2402,8 +2425,7 @@ impl Workspace {
             }
             PatchSource::Blob { rev, path } => format!("{path} ({})", &rev[..rev.len().min(8)]),
         };
-        let highlights = self.diff_find_highlights(cx);
-        let words = self.word_highlight_label(cx);
+        let words = self.word_highlight_label();
         let whole = self.whole_file;
         let find_bar = self.render_diff_find(cx);
         div()
@@ -2476,6 +2498,51 @@ impl Workspace {
                                     ))
                                     .child(crate::ui::toolbar::pointer(
                                         crate::ui::button::choice(
+                                            "diff-ws",
+                                            ws.all,
+                                            crate::ui::button::Size::Regular,
+                                        )
+                                        .label(s::IGNORE_WHITESPACE)
+                                        .tooltip(s::IGNORE_WHITESPACE_TIP)
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_ignore_whitespace(cx)
+                                        })),
+                                        true,
+                                    ))
+                                    .child({
+                                        let weak = cx.entity().downgrade();
+                                        crate::ui::toolbar::pointer(
+                                            crate::ui::button::choice(
+                                                "diff-ws-more",
+                                                ws.space_change || ws.blank_lines || ws.cr_at_eol,
+                                                crate::ui::button::Size::Regular,
+                                            )
+                                            .label(s::WHITESPACE_MORE)
+                                            .tooltip(s::WHITESPACE_MORE_TIP)
+                                            .dropdown_menu(crate::ui::menus::full(
+                                                move |menu: PopupMenu, _, _| {
+                                                    let item = |label: &'static str,
+                                                                on: bool,
+                                                                f: fn(&mut crate::git::diff::Whitespace, bool)| {
+                                                        let weak = weak.clone();
+                                                        PopupMenuItem::new(label).checked(on).on_click(
+                                                            move |_, _, cx| {
+                                                                let _ = weak.update(cx, |this, cx| {
+                                                                    this.set_diff_ws(move |w| f(w, !on), cx)
+                                                                });
+                                                            },
+                                                        )
+                                                    };
+                                                    menu.item(item(s::IGNORE_SPACE_CHANGE, ws.space_change, |w, v| w.space_change = v))
+                                                        .item(item(s::IGNORE_BLANK_LINES, ws.blank_lines, |w, v| w.blank_lines = v))
+                                                        .item(item(s::IGNORE_CR_AT_EOL, ws.cr_at_eol, |w, v| w.cr_at_eol = v))
+                                                },
+                                            )),
+                                            true,
+                                        )
+                                    })
+                                    .child(crate::ui::toolbar::pointer(
+                                        crate::ui::button::choice(
                                             "diff-whole",
                                             whole,
                                             crate::ui::button::Size::Regular,
@@ -2502,14 +2569,8 @@ impl Workspace {
                                             ],
                                             crate::ui::button::Size::Regular,
                                             move |i, _, cx| {
-                                                let mode = if i == 1 {
-                                                    DiffMode::Split
-                                                } else {
-                                                    DiffMode::Unified
-                                                };
                                                 let _ = weak.update(cx, |this, cx| {
-                                                    this.diff
-                                                        .update(cx, |d, cx| d.set_mode(mode, cx))
+                                                    this.set_diff_split(i == 1, cx)
                                                 });
                                             },
                                         )
@@ -2534,30 +2595,25 @@ impl Workspace {
             .children(find_bar)
             .children(self.render_hunk_bar(cx))
             .children(extra)
-            .child(
-                div().flex_1().min_h_0().child(match &self.diff_error {
-                    Some(e) => crate::ui::pattern::error(e.clone(), cx).into_any_element(),
-                    None if empty && self.diff_loading => {
+            .child({
+                let rows = if self.diff_error.is_none() && !hide_text {
+                    self.render_diff_rows(cx)
+                } else {
+                    None
+                };
+                div().flex_1().min_h_0().child(match (&self.diff_error, rows) {
+                    (Some(e), _) => crate::ui::pattern::error(e.clone(), cx).into_any_element(),
+                    (None, Some(rows)) => rows,
+                    (None, None) if self.diff_loading => {
                         crate::ui::pattern::loading(s::LOADING, cx).into_any_element()
                     }
-                    None if empty || hide_text => div()
+                    (None, None) => div()
                         .p_3()
                         .text_color(theme.muted_foreground)
                         .when(!hide_text, |d| d.child(s::NO_DIFF))
                         .into_any_element(),
-                    // A thin divider between hunks, not git's `@@ -10,6 +10,7 @@` header: the
-                    // line numbers already say where a hunk is, and the staging rows name it
-                    // ("Lines 10–24 · fn name").
-                    None => Diff::new(&self.diff)
-                        .line_number(true)
-                        .hunk_separator(DiffHunkSeparator::Simple)
-                        .span_highlights(highlights)
-                        // The full pane width, so line tints and the file header reach the
-                        // right edge rather than stopping at the longest line.
-                        .size_full()
-                        .into_any_element(),
-                }),
-            )
+                })
+            })
     }
 
     /// A clickable file list, as paths or as a folder tree. Each entry: (badge, path, source).

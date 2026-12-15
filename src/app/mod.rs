@@ -1,6 +1,7 @@
 //! App-level state that is not tied to drawing: settings, the session, which views show which
 //! repository, one open repository, time formatting, fuzzy matching.
 
+pub mod diff_rows;
 pub mod file_tree;
 pub mod find;
 pub mod github_state;
@@ -14,3 +15,4 @@ pub mod session;
 pub mod settings;
 pub mod time;
 pub mod watch_filter;
+pub mod word_diff;

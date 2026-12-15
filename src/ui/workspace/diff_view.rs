@@ -1,0 +1,498 @@
+//! RustyGit's own diff view (D2 in `simple-by-default.md`): one virtualised list of same-height
+//! rows, unified or split, built from `app::diff_rows`. Line-number gutters, added and removed
+//! tints that fill the pane's width (past the end of a line and under sideways scrolling), a
+//! divider before each hunk naming its lines with that hunk's buttons, changed words in a stronger
+//! tint, line selection for staging and copying, and next / previous hunk keys.
+//!
+//! Syntax colours are not drawn: gpui-kit keeps its highlighter crate-private when built with the
+//! `syntect` feature (`highlighter::capture_names` is `pub(crate)`), so lines are plain text.
+
+use std::collections::HashMap;
+use std::ops::Range;
+use std::rc::Rc;
+
+use gpui_kit::component::scroll::ScrollbarAxis;
+
+use super::*;
+use crate::app::diff_rows::{self, Cell, DiffRows, Paint, Row, SplitRow};
+use crate::app::word_diff::Unit;
+use crate::git::diff::Whitespace;
+use crate::git::patch::LineKind;
+
+/// A line in the open diff: its hunk and its index in that hunk.
+pub(super) type LineAt = (usize, usize);
+
+/// Find matches by line, each with whether it is the current one.
+type Found = HashMap<LineAt, Vec<(Range<usize>, bool)>>;
+
+/// Sizes measured once per frame for laying rows out.
+#[derive(Clone, Copy)]
+struct Metrics {
+    /// A line-number column.
+    gutter: Pixels,
+    /// The `+` / `-` column.
+    sign: Pixels,
+    /// The longest line's text.
+    text: Pixels,
+    /// The sideways scroll, to keep a divider's words in view.
+    scroll_x: Pixels,
+}
+
+impl Workspace {
+    /// The whitespace the open repository's diffs leave out.
+    pub(super) fn diff_ws(&self) -> Whitespace {
+        self.repo
+            .as_ref()
+            .map(|st| self.settings.repo(&st.repo.root).diff_whitespace)
+            .unwrap_or_default()
+    }
+
+    /// Changes which whitespace diffs leave out, remembers it for this repository and reads the
+    /// open diff again.
+    pub(super) fn set_diff_ws(
+        &mut self,
+        f: impl Fn(&mut Whitespace) + 'static,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(root) = self.repo.as_ref().map(|st| st.repo.root.clone()) else {
+            return;
+        };
+        let mut ws = self.diff_ws();
+        f(&mut ws);
+        self.settings.update_repo(&root, |p| p.diff_whitespace = ws);
+        crate::ui::app_state::update_settings(cx, move |st| {
+            st.update_repo(&root, |p| p.diff_whitespace = ws)
+        });
+        if let Some(src) = self.diff_open.clone() {
+            self.diff_open = None;
+            self.open_diff(src, cx);
+        }
+        cx.notify();
+    }
+
+    pub(super) fn toggle_ignore_whitespace(&mut self, cx: &mut Context<Self>) {
+        let on = !self.diff_ws().all;
+        self.set_diff_ws(move |w| w.all = on, cx);
+    }
+
+    /// Words, then letters, then whole lines only.
+    pub(super) fn cycle_word_highlight(&mut self, cx: &mut Context<Self>) {
+        self.diff_words = match self.diff_words {
+            Some(Unit::Words) => Some(Unit::Letters),
+            Some(Unit::Letters) => None,
+            None => Some(Unit::Words),
+        };
+        if let Some(fp) = &self.diff_shown {
+            self.diff_rows = Some(Rc::new(DiffRows::build(fp, self.diff_words)));
+        }
+        cx.notify();
+    }
+
+    pub(super) fn word_highlight_label(&self) -> &'static str {
+        match self.diff_words {
+            Some(Unit::Words) => s::HIGHLIGHT_WORDS,
+            Some(Unit::Letters) => s::HIGHLIGHT_LETTERS,
+            None => s::HIGHLIGHT_LINES,
+        }
+    }
+
+    pub(super) fn set_diff_split(&mut self, split: bool, cx: &mut Context<Self>) {
+        self.diff_split = split;
+        cx.notify();
+    }
+
+    /// Scrolls to the next or previous hunk's divider (F7, Shift+F7).
+    pub(super) fn step_hunk(&mut self, forward: bool, cx: &mut Context<Self>) {
+        let Some(rows) = &self.diff_rows else {
+            return;
+        };
+        let from = self
+            .diff_scroll
+            .0
+            .borrow()
+            .base_handle
+            .logical_scroll_top()
+            .0;
+        if let Some(ix) = rows.step_hunk(from, forward, self.diff_split) {
+            self.diff_scroll
+                .scroll_to_item_strict(ix, ScrollStrategy::Top);
+            cx.notify();
+        }
+    }
+
+    /// Scrolls the line at `at` into the middle of the diff.
+    pub(super) fn scroll_diff_to(&mut self, at: LineAt) {
+        if let Some(ix) = self
+            .diff_rows
+            .as_ref()
+            .and_then(|r| r.row_of(at, self.diff_split))
+        {
+            self.diff_scroll.scroll_to_item(ix, ScrollStrategy::Center);
+        }
+    }
+
+    /// Every line from the selection's start to its end, in patch order.
+    pub(super) fn selected_lines(&self) -> Vec<LineAt> {
+        let (Some((a, b)), Some(fp)) = (self.line_selection, self.diff_shown.as_ref()) else {
+            return Vec::new();
+        };
+        let (lo, hi) = (a.min(b), a.max(b));
+        fp.hunks
+            .iter()
+            .enumerate()
+            .flat_map(|(h, hunk)| (0..hunk.lines.len()).map(move |i| (h, i)))
+            .filter(|at| *at >= lo && *at <= hi)
+            .collect()
+    }
+
+    /// Copies the selected lines' text (Ctrl+C in the diff, or its menu).
+    pub(super) fn copy_diff_lines(&mut self, cx: &mut Context<Self>) {
+        let Some(fp) = &self.diff_shown else {
+            return;
+        };
+        let text = diff_rows::copy_text(fp, &self.selected_lines());
+        if !text.is_empty() {
+            cx.write_to_clipboard(ClipboardItem::new_string(text));
+        }
+    }
+
+    fn select_line(&mut self, at: LineAt, extend: bool, cx: &mut Context<Self>) {
+        self.line_selection = match (self.line_selection, extend) {
+            (Some((anchor, _)), true) => Some((anchor, at)),
+            _ => Some((at, at)),
+        };
+        self.diff_drag = true;
+        cx.notify();
+    }
+
+    fn drag_line(&mut self, at: LineAt, pressed: bool, cx: &mut Context<Self>) {
+        if !pressed {
+            self.diff_drag = false;
+            return;
+        }
+        if let (true, Some((anchor, head))) = (self.diff_drag, self.line_selection)
+            && head != at
+        {
+            self.line_selection = Some((anchor, at));
+            cx.notify();
+        }
+    }
+
+    /// The Find bar's matches, by line.
+    fn found(&self) -> Found {
+        let mut out: Found = HashMap::new();
+        if let Some(f) = self.diff_find.as_ref() {
+            for (i, (at, r)) in f.matches.iter().enumerate() {
+                out.entry(*at)
+                    .or_default()
+                    .push((r.clone(), i == f.current));
+            }
+        }
+        out
+    }
+
+    /// The rows of the open diff, or `None` when there is nothing to draw.
+    pub(super) fn render_diff_rows(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let rows = self.diff_rows.clone()?;
+        if rows.unified.is_empty() {
+            return None;
+        }
+        let split = self.diff_split;
+        let count = if split {
+            rows.split.len()
+        } else {
+            rows.unified.len()
+        };
+        let digits = rows.max_no.max(1).to_string().len();
+        let longest = rows.longest;
+        let list = uniform_list(
+            "diff-rows",
+            count,
+            cx.processor(move |this, range: Range<usize>, window, cx| {
+                let theme = cx.theme().clone();
+                let font_size = window.rem_size() * 0.875;
+                let font_id = window
+                    .text_system()
+                    .resolve_font(&font(theme.mono_font_family.clone()));
+                let ch = window
+                    .text_system()
+                    .advance(font_id, font_size, 'm')
+                    .map(|s| s.width)
+                    .unwrap_or(font_size * 0.6);
+                let pad = window.rem_size();
+                let m = Metrics {
+                    gutter: ch * digits as f32 + pad,
+                    sign: ch * 2.,
+                    text: ch * longest as f32 + pad,
+                    scroll_x: -this.diff_scroll.0.borrow().base_handle.offset().x,
+                };
+                let found = this.found();
+                let selected = this.selected_lines();
+                let sel = |c: &Cell| selected.binary_search(&c.at).is_ok();
+                range
+                    .map(|ix| {
+                        if split {
+                            match &rows.split[ix] {
+                                SplitRow::Hunk(h) => this.render_divider(ix, *h, m, cx),
+                                SplitRow::Pair(l, r) => {
+                                    let half =
+                                        |c: &Option<Cell>, side: usize, cx: &mut Context<Self>| {
+                                            this.render_half(
+                                                c.as_ref(),
+                                                side,
+                                                m,
+                                                &found,
+                                                c.as_ref().is_some_and(sel),
+                                                cx,
+                                            )
+                                        };
+                                    let left = half(l, 0, cx);
+                                    let right = half(r, 1, cx);
+                                    div()
+                                        .id(("diff-row", ix))
+                                        .map(crate::ui::size::diff_row)
+                                        .w_full()
+                                        .min_w((m.gutter + m.sign + m.text) * 2.)
+                                        .flex()
+                                        .child(left)
+                                        .child(right)
+                                        .into_any_element()
+                                }
+                            }
+                        } else {
+                            match &rows.unified[ix] {
+                                Row::Hunk(h) => this.render_divider(ix, *h, m, cx),
+                                Row::Line(c) => this.render_line(ix, c, m, &found, sel(c), cx),
+                            }
+                        }
+                    })
+                    .collect::<Vec<_>>()
+            }),
+        )
+        .track_scroll(&self.diff_scroll)
+        .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+        .size_full();
+        let weak = cx.entity().downgrade();
+        Some(
+            div()
+                .id("diff-body")
+                .relative()
+                .size_full()
+                .font_family(cx.theme().mono_font_family.clone())
+                .text_sm()
+                .child(list)
+                .scrollbar(&self.diff_scroll, ScrollbarAxis::Both)
+                .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
+                    let weak = weak.clone();
+                    menu.item(PopupMenuItem::new(s::COPY_LINES).on_click(move |_, _, cx| {
+                        let _ = weak.update(cx, |this, cx| this.copy_diff_lines(cx));
+                    }))
+                }))
+                .into_any_element(),
+        )
+    }
+
+    /// The tints for a line of `kind`: the row's, and its changed words'.
+    fn tints(kind: LineKind, theme: &gpui_kit::component::Theme) -> Option<(Hsla, Hsla)> {
+        match kind {
+            LineKind::Added => Some((theme.success.opacity(0.14), theme.success.opacity(0.4))),
+            LineKind::Removed => Some((theme.danger.opacity(0.14), theme.danger.opacity(0.4))),
+            LineKind::Context => None,
+        }
+    }
+
+    /// A line's text with its changed words and Find matches painted.
+    fn line_text(c: &Cell, found: &Found, theme: &gpui_kit::component::Theme) -> StyledText {
+        let word = Self::tints(c.kind, theme).map(|t| t.1);
+        let none = Vec::new();
+        let runs = diff_rows::paint_runs(c.text.len(), &c.words, found.get(&c.at).unwrap_or(&none));
+        let highlights: Vec<(Range<usize>, HighlightStyle)> = runs
+            .into_iter()
+            .filter_map(|(r, p)| {
+                let bg = match p {
+                    Paint::Word => word?,
+                    Paint::Found => theme.warning.opacity(0.3),
+                    Paint::Current => theme.warning.opacity(0.65),
+                };
+                Some((
+                    r,
+                    HighlightStyle {
+                        background_color: Some(bg),
+                        ..Default::default()
+                    },
+                ))
+            })
+            .collect();
+        StyledText::new(c.text.clone()).with_highlights(highlights)
+    }
+
+    fn gutter(no: Option<usize>, m: Metrics, theme: &gpui_kit::component::Theme) -> Div {
+        div()
+            .flex_none()
+            .w(m.gutter)
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_end()
+            .px_2()
+            .text_color(theme.muted_foreground)
+            .children(no.map(|n| n.to_string()))
+    }
+
+    fn sign(kind: LineKind, m: Metrics, theme: &gpui_kit::component::Theme) -> Div {
+        let (mark, color) = match kind {
+            LineKind::Added => ("+", theme.success),
+            LineKind::Removed => ("-", theme.danger),
+            LineKind::Context => ("", theme.muted_foreground),
+        };
+        div()
+            .flex_none()
+            .w(m.sign)
+            .flex()
+            .justify_center()
+            .text_color(color)
+            .child(mark)
+    }
+
+    /// A selected line's overlay, over its tint.
+    fn selection_mark(theme: &gpui_kit::component::Theme) -> Div {
+        div()
+            .absolute()
+            .inset_0()
+            .bg(theme.primary.opacity(0.18))
+            .border_l_2()
+            .border_color(theme.primary)
+    }
+
+    fn line_events<E: InteractiveElement>(el: E, at: LineAt, cx: &mut Context<Self>) -> E {
+        el.on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                this.select_line(at, e.modifiers.shift, cx)
+            }),
+        )
+        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+            this.drag_line(at, e.pressed_button == Some(MouseButton::Left), cx)
+        }))
+    }
+
+    /// A unified row: old and new numbers, the sign, the text; the tint fills the whole row.
+    fn render_line(
+        &self,
+        ix: usize,
+        c: &Cell,
+        m: Metrics,
+        found: &Found,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let (old, new) = match c.kind {
+            LineKind::Removed => (Some(c.no), None),
+            LineKind::Added => (None, Some(c.no)),
+            LineKind::Context => (c.old_no, Some(c.no)),
+        };
+        let row = div()
+            .id(("diff-row", ix))
+            .relative()
+            .map(crate::ui::size::diff_row)
+            .w_full()
+            .min_w(m.gutter * 2. + m.sign + m.text)
+            .flex()
+            .items_center()
+            .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
+            .when(selected, |d| d.child(Self::selection_mark(&theme)))
+            .child(Self::gutter(old, m, &theme))
+            .child(Self::gutter(new, m, &theme))
+            .child(Self::sign(c.kind, m, &theme))
+            .child(
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .pr_2()
+                    .child(Self::line_text(c, found, &theme)),
+            );
+        Self::line_events(row, c.at, cx).into_any_element()
+    }
+
+    /// One side of a split row; an empty side is shaded so the gap reads as "nothing here".
+    fn render_half(
+        &self,
+        c: Option<&Cell>,
+        side: usize,
+        m: Metrics,
+        found: &Found,
+        selected: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let base = div()
+            .relative()
+            .flex_1()
+            .flex_basis(relative(0.))
+            .min_w(m.gutter + m.sign + m.text)
+            .h_full()
+            .flex()
+            .items_center()
+            .when(side == 1, |d| d.border_l_1().border_color(theme.border));
+        let Some(c) = c else {
+            return base.bg(theme.muted.opacity(0.5)).into_any_element();
+        };
+        let half = base
+            .id(("diff-half", side * 1_000_000 + c.at.0 * 100_000 + c.at.1))
+            .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
+            .when(selected, |d| d.child(Self::selection_mark(&theme)))
+            .child(Self::gutter(Some(c.no), m, &theme))
+            .child(Self::sign(c.kind, m, &theme))
+            .child(
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .pr_2()
+                    .child(Self::line_text(c, found, &theme)),
+            );
+        Self::line_events(half, c.at, cx).into_any_element()
+    }
+
+    /// The divider before hunk `h`: "Lines 10–24 · fn name" and its Stage / Unstage / Discard
+    /// buttons, in a band of the theme's border colour across the pane.
+    fn render_divider(
+        &self,
+        ix: usize,
+        h: usize,
+        m: Metrics,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let label = self
+            .diff_shown
+            .as_ref()
+            .and_then(|fp| fp.hunks.get(h))
+            .map(|hk| staging::hunk_label(hk.new_start, hk.new_count, &hk.section))
+            .unwrap_or_default();
+        let buttons = self.hunk_buttons(h, cx);
+        div()
+            .id(("diff-row", ix))
+            .map(crate::ui::size::diff_row)
+            .w_full()
+            .flex()
+            .items_center()
+            .bg(theme.border.opacity(0.45))
+            .border_y_1()
+            .border_color(theme.border)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .ml(m.scroll_x)
+                    .px_2()
+                    .font_family(theme.font_family.clone())
+                    .text_xs()
+                    .text_color(theme.foreground)
+                    .child(div().whitespace_nowrap().child(label))
+                    .children(buttons),
+            )
+            .into_any_element()
+    }
+}

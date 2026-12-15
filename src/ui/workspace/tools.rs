@@ -5,7 +5,6 @@
 
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::command::{Command, CommandItem, CommandState};
-use gpui_kit::component::diff::{DiffInlineUnit, DiffLinePosition, DiffSpanHighlight};
 use gpui_kit::component::input::{Input, InputEvent, InputState};
 
 use super::*;
@@ -66,8 +65,8 @@ pub(super) fn opening(open_elsewhere: bool, shown_here: bool, target: Target) ->
 pub(super) struct DiffFind {
     input: Entity<InputState>,
     match_case: bool,
-    matches: Vec<(DiffLinePosition, std::ops::Range<usize>)>,
-    current: usize,
+    pub(super) matches: Vec<(super::diff_view::LineAt, std::ops::Range<usize>)>,
+    pub(super) current: usize,
     _sub: Subscription,
 }
 
@@ -580,31 +579,11 @@ impl Workspace {
 
     pub(super) fn toggle_whole_file(&mut self, cx: &mut Context<Self>) {
         self.whole_file = !self.whole_file;
-        let ctx = if self.whole_file { None } else { Some(3) };
-        self.diff.update(cx, |d, cx| d.set_context_lines(ctx, cx));
         if let Some(src) = self.diff_open.clone() {
             self.diff_open = None;
             self.open_diff(src, cx);
         }
         cx.notify();
-    }
-
-    pub(super) fn cycle_word_highlight(&mut self, cx: &mut Context<Self>) {
-        let next = match self.diff.read(cx).inline_unit() {
-            Some(DiffInlineUnit::Word) => Some(DiffInlineUnit::Character),
-            Some(_) => None,
-            None => Some(DiffInlineUnit::Word),
-        };
-        self.diff.update(cx, |d, cx| d.set_inline_unit(next, cx));
-        cx.notify();
-    }
-
-    pub(super) fn word_highlight_label(&self, cx: &App) -> &'static str {
-        match self.diff.read(cx).inline_unit() {
-            Some(DiffInlineUnit::Word) => s::HIGHLIGHT_WORDS,
-            Some(_) => s::HIGHLIGHT_LETTERS,
-            None => s::HIGHLIGHT_LINES,
-        }
     }
 
     pub(super) fn open_diff_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -642,10 +621,10 @@ impl Workspace {
         let query = f.input.read(cx).value().to_string();
         let case = f.match_case;
         let mut matches = Vec::new();
-        for file in self.diff.read(cx).files() {
-            for (pos, text) in file.source_lines() {
-                for r in crate::app::find::find_all(text, &query, case) {
-                    matches.push((pos.clone(), r));
+        if let Some(rows) = &self.diff_rows {
+            for c in rows.lines() {
+                for r in crate::app::find::find_all(&c.text, &query, case) {
+                    matches.push((c.at, r));
                 }
             }
         }
@@ -666,8 +645,8 @@ impl Workspace {
         }
         let n = f.matches.len() as isize;
         f.current = (f.current as isize + delta).rem_euclid(n) as usize;
-        let pos = f.matches[f.current].0.clone();
-        self.diff.update(cx, |d, cx| d.scroll_to_line(pos, cx));
+        let at = f.matches[f.current].0;
+        self.scroll_diff_to(at);
         cx.notify();
     }
 
@@ -676,23 +655,6 @@ impl Workspace {
             window.focus(&self.diff_focus, cx);
             cx.notify();
         }
-    }
-
-    /// The highlights for the Find bar's matches, the current one stronger.
-    pub(super) fn diff_find_highlights(&self, cx: &App) -> Vec<DiffSpanHighlight> {
-        let Some(f) = self.diff_find.as_ref() else {
-            return Vec::new();
-        };
-        let theme = cx.theme();
-        f.matches
-            .iter()
-            .enumerate()
-            .map(|(i, (pos, r))| {
-                let strength = if i == f.current { 0.6 } else { 0.25 };
-                DiffSpanHighlight::new(pos.clone(), r.clone())
-                    .with_background(theme.warning.opacity(strength))
-            })
-            .collect()
     }
 
     pub(super) fn render_diff_find(&self, cx: &mut Context<Self>) -> Option<AnyElement> {

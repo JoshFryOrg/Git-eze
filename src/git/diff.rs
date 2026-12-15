@@ -111,14 +111,22 @@ impl PatchSource {
     }
 
     /// The patch arguments with `context` lines around each change instead of git's 3 (the
-    /// diff's "Whole file" shows everything by asking for more context than any file has).
-    pub fn args_with_context(&self, context: Option<u32>) -> (Vec<String>, bool) {
+    /// diff's "Whole file" shows everything by asking for more context than any file has), and
+    /// the whitespace the diff ignores (`-w` and the like), each flag its own argument after the
+    /// subcommand.
+    pub fn args_with(&self, context: Option<u32>, ws: Whitespace) -> (Vec<String>, bool) {
         let (mut a, ok) = self.args();
-        if let Some(n) = context {
-            // After `-c core.quotepath=false <subcommand>`.
-            let at = a.len().min(3);
-            a.insert(at, format!("--unified={n}"));
+        if matches!(self, PatchSource::Blob { .. }) {
+            return (a, ok); // Read with `cat-file`, not a diff.
         }
+        // After `-c core.quotepath=false <subcommand>`.
+        let at = a.len().min(3);
+        let mut extra: Vec<String> = context
+            .map(|n| format!("--unified={n}"))
+            .into_iter()
+            .collect();
+        extra.extend(ws.flags().iter().map(|f| f.to_string()));
+        a.splice(at..at, extra);
         (a, ok)
     }
 
@@ -235,6 +243,43 @@ impl PatchSource {
     }
 }
 
+/// Which whitespace differences a diff leaves out, remembered per repository. Each maps to one
+/// `git diff` flag; ignoring all whitespace (`-w`) is the toggle in the diff header, the rest sit
+/// under its More menu.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Whitespace {
+    /// `--ignore-all-space` (`-w`).
+    pub all: bool,
+    /// `--ignore-space-change` (`-b`).
+    pub space_change: bool,
+    /// `--ignore-blank-lines`.
+    pub blank_lines: bool,
+    /// `--ignore-cr-at-eol`.
+    pub cr_at_eol: bool,
+}
+
+impl Whitespace {
+    /// The `git diff` flags, in a fixed order.
+    pub fn flags(&self) -> Vec<&'static str> {
+        [
+            (self.all, "--ignore-all-space"),
+            (self.space_change, "--ignore-space-change"),
+            (self.blank_lines, "--ignore-blank-lines"),
+            (self.cr_at_eol, "--ignore-cr-at-eol"),
+        ]
+        .into_iter()
+        .filter_map(|(on, f)| on.then_some(f))
+        .collect()
+    }
+
+    /// Whether anything is ignored: the shown patch is then not the real change, so it must not
+    /// be staged from by hunk or line.
+    pub fn any(&self) -> bool {
+        self.all || self.space_change || self.blank_lines || self.cr_at_eol
+    }
+}
+
 /// Git understands `/dev/null` as "no file" on every platform, Windows included.
 const NULL_FILE: &str = "/dev/null";
 
@@ -321,16 +366,16 @@ mod tests {
         assert!(split_z(b"").is_empty());
         let p = whole_file_patch("x.txt", "one\ntwo");
         assert!(p.contains("@@ -0,0 +1,2 @@\n+one\n+two\n\\ No newline at end of file\n"));
-        let files = gpui_kit::component::diff::DiffFile::parse(&p).unwrap();
-        assert_eq!(files.len(), 1);
-        assert_eq!(files[0].additions(), 2);
+        let fp = crate::git::patch::FilePatch::parse(&p).unwrap();
+        assert_eq!(fp.hunks.len(), 1);
+        assert_eq!(fp.hunks[0].lines.len(), 2);
         assert!(whole_file_patch("e", "").ends_with("+++ b/e\n"));
     }
 
     #[test]
     fn whole_file_asks_for_more_context() {
         let src = PatchSource::Unstaged { path: "a b".into() };
-        let (a, _) = src.args_with_context(Some(100_000));
+        let (a, _) = src.args_with(Some(100_000), Whitespace::default());
         assert_eq!(
             a,
             [
@@ -344,7 +389,60 @@ mod tests {
                 "a b"
             ]
         );
-        assert_eq!(src.args_with_context(None), src.args());
+        assert_eq!(src.args_with(None, Whitespace::default()), src.args());
         assert_eq!(src.path(), "a b");
+    }
+
+    #[test]
+    fn whitespace_flags_follow_the_subcommand_as_their_own_arguments() {
+        let ws = Whitespace {
+            all: true,
+            blank_lines: true,
+            cr_at_eol: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            ws.flags(),
+            [
+                "--ignore-all-space",
+                "--ignore-blank-lines",
+                "--ignore-cr-at-eol"
+            ]
+        );
+        assert!(ws.any() && !Whitespace::default().any());
+        let src = PatchSource::Staged { path: "-x".into() };
+        let (a, _) = src.args_with(Some(5), ws);
+        assert_eq!(
+            &a[..7],
+            [
+                "-c",
+                "core.quotepath=false",
+                "diff",
+                "--unified=5",
+                "--ignore-all-space",
+                "--ignore-blank-lines",
+                "--ignore-cr-at-eol",
+            ]
+        );
+        // The path stays after `--`.
+        assert_eq!(&a[a.len() - 2..], ["--", "-x"]);
+        let change = Whitespace {
+            space_change: true,
+            ..Default::default()
+        };
+        let commit = PatchSource::Commit {
+            id: "abc".into(),
+            file: ChangedFile {
+                status: 'M',
+                path: "f".into(),
+                old_path: None,
+            },
+        };
+        assert_eq!(commit.args_with(None, change).0[3], "--ignore-space-change");
+        let blob = PatchSource::Blob {
+            rev: "abc".into(),
+            path: "f".into(),
+        };
+        assert_eq!(blob.args_with(None, ws), blob.args());
     }
 }

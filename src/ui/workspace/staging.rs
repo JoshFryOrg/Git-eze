@@ -9,14 +9,13 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::checkbox::Checkbox;
-use gpui_kit::component::diff::{DiffLineRange, DiffSide};
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
 use gpui_kit::component::menu::PopupMenu;
 
 use super::*;
 use crate::git::hooks::HookedOp;
 use crate::git::ops::{self, ApplyTo, CommitOptions, IgnoreKind};
-use crate::git::patch::{Direction, FilePatch, PatchError, Side};
+use crate::git::patch::{Direction, FilePatch, PatchError};
 use crate::git::repo::Repo;
 use crate::ui::zoom::px;
 
@@ -389,37 +388,68 @@ impl Workspace {
     }
 
     /// The patch for the lines selected in the diff, or why there is none.
-    pub(super) fn on_diff_event(&mut self, ev: &DiffEvent) {
-        match ev {
-            DiffEvent::SelectionStarted(r) | DiffEvent::SelectionEnded(r) => {
-                self.line_selection = Some(r.clone())
-            }
-            DiffEvent::SelectionChanged(Some(r)) => self.line_selection = Some(r.clone()),
-            DiffEvent::SelectionChanged(None) if !self.over_hunk_bar => self.line_selection = None,
-            _ => {}
+    fn selection_patch(&self, action: HunkAction) -> Result<String, PatchError> {
+        let fp = self.staging_patch().ok_or(PatchError::Empty)?;
+        let lines: Vec<_> = self
+            .selected_lines()
+            .into_iter()
+            .filter(|&(h, i)| fp.hunks[h].lines.get(i).is_some_and(|l| l.is_change()))
+            .collect();
+        if lines.is_empty() {
+            return Err(PatchError::NothingSelected);
+        }
+        fp.select(&lines, action.direction())
+    }
+
+    /// The patch hunk and line staging build from: only while the diff shows the real change
+    /// (not the whole file, and no whitespace left out).
+    fn staging_patch(&self) -> Option<&FilePatch> {
+        staging_allowed(self.diff_ws())
+            .then_some(self.diff_patch.as_ref())
+            .flatten()
+    }
+
+    /// Which hunk and line buttons the open diff gets: working-tree diffs only.
+    fn hunk_actions(&self) -> &'static [HunkAction] {
+        match self.diff_open.as_ref() {
+            Some(PatchSource::Unstaged { .. }) => &[HunkAction::Stage, HunkAction::Discard],
+            Some(PatchSource::Untracked { .. }) => &[HunkAction::Stage],
+            Some(PatchSource::Staged { .. }) => &[HunkAction::Unstage],
+            _ => &[],
         }
     }
 
-    fn selection_patch(&self, action: HunkAction) -> Result<String, PatchError> {
-        self.patch_for_range(action, self.line_selection.clone())
-    }
-
-    fn patch_for_range(
-        &self,
-        action: HunkAction,
-        range: Option<DiffLineRange>,
-    ) -> Result<String, PatchError> {
-        let fp = self.diff_patch.as_ref().ok_or(PatchError::Empty)?;
-        let range = range.ok_or(PatchError::NothingSelected)?;
-        let side = |s: DiffSide| match s {
-            DiffSide::Original => Side::Old,
-            DiffSide::Modified => Side::New,
-        };
-        let lines = fp.lines_between(
-            (side(range.side()), range.start()),
-            (side(range.end_side()), range.end()),
-        );
-        fp.select(&lines, action.direction())
+    /// The buttons on hunk `ix`'s divider (none outside the working tree, or while staging by
+    /// hunk is off).
+    pub(super) fn hunk_buttons(&self, ix: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        if self.staging_patch().is_none() {
+            return Vec::new();
+        }
+        self.hunk_actions()
+            .iter()
+            .map(|&a| {
+                crate::ui::toolbar::pointer(
+                    crate::ui::button::new(
+                        SharedString::from(format!("hunk-{a:?}-{ix}")),
+                        if a == HunkAction::Discard {
+                            crate::ui::button::Kind::Danger
+                        } else {
+                            crate::ui::button::Kind::Secondary
+                        },
+                        crate::ui::button::Size::Small,
+                    )
+                    .label(hunk_button_label(a, false))
+                    .disabled(self.busy)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if let Some(p) = this.staging_patch().and_then(|f| f.hunk_patch(ix)) {
+                            this.apply_patch(p, a, window, cx);
+                        }
+                    })),
+                    !self.busy,
+                )
+                .into_any_element()
+            })
+            .collect()
     }
 
     fn apply_patch(
@@ -437,7 +467,7 @@ impl Workspace {
                 move |r| r.apply(&patch, action.target()).map_err(|e| e.to_string()),
                 |this, _, cx| {
                     this.line_selection = None;
-                    this.diff.update(cx, |d, cx| d.set_selected_lines(None, cx));
+                    cx.notify();
                 },
             );
         };
@@ -838,54 +868,47 @@ impl Workspace {
         }
     }
 
-    /// Hunk and line buttons above a working-tree diff.
+    /// The line buttons above a working-tree diff (each hunk's own buttons sit on its divider),
+    /// or why staging by line is off.
     pub(super) fn render_hunk_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
-        let source = self.diff_open.as_ref()?;
-        let actions: &[HunkAction] = match source {
-            PatchSource::Unstaged { .. } => &[HunkAction::Stage, HunkAction::Discard],
-            PatchSource::Untracked { .. } => &[HunkAction::Stage],
-            PatchSource::Staged { .. } => &[HunkAction::Unstage],
-            PatchSource::Commit { .. }
-            | PatchSource::Compare { .. }
-            | PatchSource::Range { .. }
-            | PatchSource::Between { .. }
-            | PatchSource::Blob { .. } => {
-                return None;
-            }
-        };
-        let fp = self.diff_patch.as_ref()?;
-        let label = |a: HunkAction, lines: bool| match (a, lines) {
-            (HunkAction::Stage, false) => s::STAGE_HUNK,
-            (HunkAction::Unstage, false) => s::UNSTAGE_HUNK,
-            (HunkAction::Discard, false) => s::DISCARD_HUNK_BTN,
-            (HunkAction::Stage, true) => s::STAGE_LINES,
-            (HunkAction::Unstage, true) => s::UNSTAGE_LINES,
-            (HunkAction::Discard, true) => s::DISCARD_LINES,
-        };
-        let mut bar = div()
+        let actions = self.hunk_actions();
+        if actions.is_empty() {
+            return None;
+        }
+        let bar = div()
             .id("hunk-bar")
-            .on_hover(cx.listener(|this, over: &bool, _, _| this.over_hunk_bar = *over))
             .flex()
-            .flex_col()
-            .gap_1()
+            .items_center()
+            .gap_2()
             .px_3()
             .py_1()
             .border_b_1()
             .border_color(theme.border);
-        // Scrolls only when there are many hunks: a scrolling box takes its whole maximum height,
-        // which left an empty band under one or two rows.
-        let many = fp.hunks.len() > 3;
+        let note = |t: String| div().text_xs().text_color(theme.muted_foreground).child(t);
+        // Hiding whitespace changes the hunks: built from them, a patch would not match the file.
+        if !staging_allowed(self.diff_ws()) {
+            return Some(
+                bar.child(note(s::STAGING_OFF_WHITESPACE.to_string()))
+                    .into_any_element(),
+            );
+        }
+        self.diff_patch.as_ref()?;
         let selection: Vec<(HunkAction, Result<String, PatchError>)> = actions
             .iter()
             .map(|&a| (a, self.selection_patch(a)))
             .collect();
-        let mut sel_row = div().flex().items_center().gap_2();
-        let mut any_ok = false;
+        if !selection.iter().any(|(_, p)| p.is_ok()) {
+            let reason = match &selection[0].1 {
+                Err(PatchError::NothingSelected) | Ok(_) => s::SELECT_LINES_HINT.to_string(),
+                Err(e) => e.to_string(),
+            };
+            return Some(bar.child(note(reason)).into_any_element());
+        }
+        let mut bar = bar;
         for (a, patch) in selection {
             let ok = patch.is_ok();
-            any_ok |= ok;
-            sel_row = sel_row.child(crate::ui::toolbar::pointer(
+            bar = bar.child(crate::ui::toolbar::pointer(
                 crate::ui::button::new(
                     SharedString::from(format!("sel-{a:?}")),
                     if a == HunkAction::Discard {
@@ -895,74 +918,17 @@ impl Workspace {
                     },
                     crate::ui::button::Size::Small,
                 )
-                .label(label(a, true))
+                .label(hunk_button_label(a, true))
                 .disabled(!ok || self.busy)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     if let Ok(p) = this.selection_patch(a) {
                         this.apply_patch(p, a, window, cx);
                     }
                 })),
-                !(!ok || self.busy),
+                ok && !self.busy,
             ));
         }
-        // With nothing selected the line buttons are not drawn, only the hint.
-        if !any_ok {
-            sel_row = div().flex().items_center();
-        }
-        let reason = match self.selection_patch(actions[0]) {
-            Err(PatchError::NothingSelected) | Ok(_) if !any_ok => {
-                Some(s::SELECT_LINES_HINT.to_string())
-            }
-            Err(e) if !any_ok => Some(e.to_string()),
-            _ => None,
-        };
-        sel_row = sel_row.when_some(reason, |d, r| {
-            d.child(div().text_xs().text_color(theme.muted_foreground).child(r))
-        });
-        bar = bar.child(sel_row);
-        for (ix, h) in fp.hunks.iter().enumerate() {
-            let mut row = div().flex().items_center().gap_2().child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(hunk_label(h.new_start, h.new_count, &h.section)),
-            );
-            for &a in actions {
-                row = row.child(crate::ui::toolbar::pointer(
-                    crate::ui::button::new(
-                        SharedString::from(format!("hunk-{a:?}-{ix}")),
-                        if a == HunkAction::Discard {
-                            crate::ui::button::Kind::Danger
-                        } else {
-                            crate::ui::button::Kind::Secondary
-                        },
-                        crate::ui::button::Size::Small,
-                    )
-                    .label(label(a, false))
-                    .disabled(self.busy)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        if let Some(p) = this.diff_patch.as_ref().and_then(|f| f.hunk_patch(ix)) {
-                            this.apply_patch(p, a, window, cx);
-                        }
-                    })),
-                    !(self.busy),
-                ));
-            }
-            bar = bar.child(row);
-        }
-        Some(if many {
-            div()
-                .id("hunk-bar-scroll")
-                .max_h(px(140.))
-                .overflow_y_scrollbar()
-                .child(bar)
-                .into_any_element()
-        } else {
-            bar.into_any_element()
-        })
+        Some(bar.into_any_element())
     }
 
     /// The right pane for the working tree: the two lists and the commit box.
@@ -1383,14 +1349,54 @@ pub(super) fn split_message(m: &str) -> (String, String) {
     }
 }
 
-/// Parses the patch text the diff view shows, for hunk and line staging.
-pub(super) fn parse_patch(text: &str) -> Option<FilePatch> {
-    FilePatch::parse(text).ok()
+/// A hunk or line button's words.
+fn hunk_button_label(a: HunkAction, lines: bool) -> &'static str {
+    match (a, lines) {
+        (HunkAction::Stage, false) => s::STAGE_HUNK,
+        (HunkAction::Unstage, false) => s::UNSTAGE_HUNK,
+        (HunkAction::Discard, false) => s::DISCARD_HUNK_BTN,
+        (HunkAction::Stage, true) => s::STAGE_LINES,
+        (HunkAction::Unstage, true) => s::UNSTAGE_LINES,
+        (HunkAction::Discard, true) => s::DISCARD_LINES,
+    }
+}
+
+/// Whether hunk and line staging may run. While whitespace is left out the shown hunks are not
+/// the real change (their context and counts skip lines that did change), so a patch built from
+/// them would stage the wrong thing or fail: the buttons are off and a note says why.
+pub(super) fn staging_allowed(ws: crate::git::diff::Whitespace) -> bool {
+    !ws.any()
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{hunk_label, split_message};
+    use super::{hunk_label, split_message, staging_allowed};
+    use crate::git::diff::Whitespace;
+
+    #[test]
+    fn staging_by_hunk_is_off_while_any_whitespace_is_hidden() {
+        assert!(staging_allowed(Whitespace::default()));
+        for ws in [
+            Whitespace {
+                all: true,
+                ..Default::default()
+            },
+            Whitespace {
+                space_change: true,
+                ..Default::default()
+            },
+            Whitespace {
+                blank_lines: true,
+                ..Default::default()
+            },
+            Whitespace {
+                cr_at_eol: true,
+                ..Default::default()
+            },
+        ] {
+            assert!(!staging_allowed(ws), "{ws:?}");
+        }
+    }
 
     #[test]
     fn hunk_rows_say_which_lines() {

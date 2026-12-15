@@ -183,14 +183,16 @@ impl Repo {
     /// [`Self::patch_with_context`]).
     #[cfg(test)]
     pub fn patch(&self, source: &diff::PatchSource) -> Result<String, GitError> {
-        self.patch_with_context(source, None)
+        self.patch_with_context(source, None, diff::Whitespace::default())
     }
 
-    /// The patch text with `context` lines around each change (`None`: git's default).
+    /// The patch text with `context` lines around each change (`None`: git's default), leaving
+    /// out the whitespace differences `ws` names.
     pub fn patch_with_context(
         &self,
         source: &diff::PatchSource,
         context: Option<u32>,
+        ws: diff::Whitespace,
     ) -> Result<String, GitError> {
         if let diff::PatchSource::Blob { rev, path } = source {
             let bytes = self.blob_at(rev, path)?;
@@ -202,7 +204,7 @@ impl Repo {
                 &String::from_utf8_lossy(&bytes),
             ));
         }
-        let (args, one_ok) = source.args_with_context(context);
+        let (args, one_ok) = source.args_with(context, ws);
         let ok: &[i32] = if one_ok { &[0, 1] } else { &[0] };
         let out = self.git.run_accepting(args, Mode::Background, None, ok)?;
         Ok(String::from_utf8_lossy(&out).into_owned())

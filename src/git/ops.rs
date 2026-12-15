@@ -538,4 +538,46 @@ mod tests {
             "*.log\n"
         );
     }
+
+    /// Why hunk and line staging is off while whitespace is hidden: the hidden patch is not the
+    /// change. Staging its hunk would leave the re-indented lines unstaged, and the full patch
+    /// still stages everything.
+    #[test]
+    fn a_whitespace_hidden_patch_is_not_the_change() {
+        use crate::git::diff::Whitespace;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let repo = user_repo(dir);
+        std::fs::write(dir.join("f.txt"), "fn a() {\nx\n}\nkeep\n").unwrap();
+        git(dir, &["add", "f.txt"]);
+        git(dir, &["commit", "-qm", "one"]);
+        std::fs::write(dir.join("f.txt"), "fn a() {\n    x\n}\nkeep\nnew\n").unwrap();
+        let src = PatchSource::Unstaged {
+            path: "f.txt".into(),
+        };
+        let ws = Whitespace {
+            all: true,
+            ..Default::default()
+        };
+        let hidden = FilePatch::parse(&repo.patch_with_context(&src, None, ws).unwrap()).unwrap();
+        let full = FilePatch::parse(&repo.patch(&src).unwrap()).unwrap();
+        let changes = |p: &FilePatch| {
+            p.hunks
+                .iter()
+                .flat_map(|h| &h.lines)
+                .filter(|l| l.is_change())
+                .count()
+        };
+        // The re-indented line is missing from the hidden patch.
+        assert_eq!(changes(&hidden), 1);
+        assert_eq!(changes(&full), 3);
+        // Staging every hunk of the full patch stages the whole change.
+        for i in 0..full.hunks.len() {
+            repo.apply(&full.hunk_patch(i).unwrap(), ApplyTo::Index)
+                .unwrap();
+        }
+        assert_eq!(git(dir, &["diff", "--name-only"]).trim(), "");
+        let _ = Direction::Forward;
+    }
 }

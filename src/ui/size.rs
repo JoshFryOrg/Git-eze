@@ -45,6 +45,12 @@ pub fn dense_row<B: Styled>(b: B) -> B {
     b.h(rems(1.45))
 }
 
+/// A diff row (a line, or a hunk divider holding small buttons): about 1.6em, the small button's
+/// height, so every row of the virtualised list is the same.
+pub fn diff_row<B: Styled>(b: B) -> B {
+    b.h(rems(1.6))
+}
+
 /// The gap between buttons in a row: 0.5em.
 pub fn gap<B: Styled>(b: B) -> B {
     b.gap(rems(0.5))

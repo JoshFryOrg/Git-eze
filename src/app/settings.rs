@@ -132,6 +132,8 @@ pub struct RepoPrefs {
     pub collapsed: Vec<String>,
     /// The graph table's column widths in this repository, once the user resized one.
     pub columns: Option<ColumnWidths>,
+    /// The whitespace differences diffs leave out ("Ignore whitespace" and its More menu).
+    pub diff_whitespace: crate::git::diff::Whitespace,
 }
 
 /// The graph table's resizable column widths, remembered per repository.

@@ -61,13 +61,6 @@ pub enum Direction {
     Reverse,
 }
 
-/// A side of the diff, for finding a line by its number.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Side {
-    Old,
-    New,
-}
-
 #[derive(Debug, PartialEq, Eq, thiserror::Error)]
 pub enum PatchError {
     #[error("there is no patch text")]
@@ -171,32 +164,6 @@ impl FilePatch {
         let mut out = self.header_text();
         render_hunk(&mut out, h.old_start, h.new_start, &h.section, &h.lines);
         Some(out)
-    }
-
-    /// The `(hunk, line)` change lines between two positions, inclusive and in either order. Each
-    /// position is a side and a line number on it, as a diff view's selection gives it.
-    pub fn lines_between(&self, a: (Side, usize), b: (Side, usize)) -> Vec<(usize, usize)> {
-        let flat: Vec<(usize, usize, &PatchLine)> = self
-            .hunks
-            .iter()
-            .enumerate()
-            .flat_map(|(hi, h)| h.lines.iter().enumerate().map(move |(li, l)| (hi, li, l)))
-            .collect();
-        let find = |(side, n): (Side, usize)| {
-            flat.iter().position(|(_, _, l)| match side {
-                Side::Old => l.old_no == Some(n),
-                Side::New => l.new_no == Some(n),
-            })
-        };
-        let (Some(x), Some(y)) = (find(a), find(b)) else {
-            return Vec::new();
-        };
-        let (lo, hi) = (x.min(y), x.max(y));
-        flat[lo..=hi]
-            .iter()
-            .filter(|(_, _, l)| l.is_change())
-            .map(|&(h, i, _)| (h, i))
-            .collect()
     }
 
     /// A patch holding only the selected change lines, for applying in `dir`. Refused when it
@@ -475,22 +442,6 @@ index 1111111..2222222 100644
             FilePatch::parse("diff --git a/x b/x\nBinary files a/x and b/x differ\n"),
             Err(PatchError::Binary)
         );
-    }
-
-    #[test]
-    fn finds_change_lines_between_positions() {
-        let p = FilePatch::parse(TWO_HUNKS).unwrap();
-        // From old line 1 (context `a`) to new line 2 (`B`), in either order.
-        assert_eq!(
-            p.lines_between((Side::Old, 1), (Side::New, 2)),
-            vec![(0, 1), (0, 2)]
-        );
-        assert_eq!(
-            p.lines_between((Side::New, 2), (Side::Old, 1)),
-            vec![(0, 1), (0, 2)]
-        );
-        assert!(p.lines_between((Side::Old, 3), (Side::Old, 4)).is_empty());
-        assert!(p.lines_between((Side::Old, 99), (Side::Old, 1)).is_empty());
     }
 
     #[test]
