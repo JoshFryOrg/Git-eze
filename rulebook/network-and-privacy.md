@@ -20,6 +20,16 @@ Written by agents and can be wrong: the maintainer is the authority.
   signs in itself. Links (a pull request, a check's logs) open in the OS browser (`cx.open_url`): the app makes
   no request of its own. Reads back off when GitHub's rate limit is reached and run on a timer only while the
   window is focused. Code: `src/github/`, `ui::workspace::github`.
+- **Accounts per repository** (maintainer's request, 2026-12-15; D15): an extra GitHub account lives in a gh config
+  folder of its own under the app's data folder (`gh-accounts/<n>`), passed to gh as `GH_CONFIG_DIR` through
+  `Runner` for the repositories that chose it (`RepoPrefs::gh_account`). The user signs it in themselves with `gh
+  auth login --web` in a terminal the app opens; gh stores the token in the system credential store. The app reads
+  logins only, never runs `gh auth switch` (it would change the account of every terminal) and never passes
+  `GH_TOKEN` (it would mean reading a token). Git sign-in per repository is only a hint to the user's credential
+  helper, `credential.<scheme://host>.username` and `credential.useHttpPath` written with `git config --local`;
+  the commit identity likewise (`user.name`, `user.email`, local). No password is read or stored, and nothing
+  outside that repository's local config changes. With one account and one login nothing shows. Code:
+  `src/github/accounts.rs`, `src/git/credentials.rs`, `ui::workspace::accounts`.
 - **`no_avatars = true` in settings turns all of it off**; initials on a name-picked colour are shown instead.
 - **Updates go through `gh`** (maintainer's request, 2026-12-15): RustyGit's own releases (the repo is private,
   so `gh release` with the user's sign-in) and `josh`'s published binaries are downloaded by `gh release

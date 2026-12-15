@@ -2,7 +2,7 @@
 
 status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
 phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b on `phase/12b-josh`; phase 13 and 13b on `phase/13-polish`; phase 13c on `phase/13c-updates`. Next: phase 14 (release); D13 and D14 wait on the maintainer. The phase list was widened on 2026-12-14 to cover the features of
+`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b on `phase/12b-josh`; phase 13 and 13b on `phase/13-polish`; phase 13c on `phase/13c-updates`; phase 13d on `phase/13d-accounts`. Next: phase 14 (release); D13, D14 and D15 wait on the maintainer. The phase list was widened on 2026-12-14 to cover the features of
 the reference clients (see "Feature map"). See "Progress" below.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
@@ -230,6 +230,36 @@ status: open
 
 **Answer:**
 
+### D15. How should RustyGit use a different GitHub account for one repository without changing the account your terminals use?
+
+status: open
+
+**Evidence:** The maintainer asked for "different `gh auth switch` accounts per repo" (2026-12-15). `gh auth
+switch` changes the active account in gh's one config folder, which every terminal shares (`gh auth switch
+--help`; GitHub's "Using multiple accounts" page, https://docs.github.com/en/github-cli/github-cli/using-multiple-accounts).
+`gh help environment` (gh on this machine, 2026-12-15) says `GH_CONFIG_DIR` is "the directory where gh will store
+configuration files", defaulting to `%AppData%\GitHub CLI` on Windows or `~/.config/gh`. `gh auth login --help`:
+the default is a browser flow and "an authentication token will be stored securely in the system credential
+store", so a login in another config folder never passes a token through the app. The per-command alternative
+GitHub's own release notes show is `GH_TOKEN=$(gh auth token --user <name>) gh ...`
+(https://github.com/cli/cli/blob/trunk/docs/multiple-accounts.md), which reads the token.
+
+- **A. Run `gh auth switch` before each gh call for that repository.** Example: opening the work repository
+  switches gh to `work`; a `gh pr list` typed in a terminal a minute later runs as `work` too. Drawback: changes
+  the account machine-wide, behind the user's back, and two tabs on different accounts fight.
+- **B. A separate gh config folder per extra account (recommended, built).** Example: Repository settings, "Add
+  another GitHub account" opens a terminal running `gh auth login --web` with `GH_CONFIG_DIR` set to
+  `<data>/gh-accounts/1`; once signed in, the work repository picks `work`, and every gh call for it carries that
+  folder. Terminals keep their own account. Drawback: one browser sign-in per extra account, and gh settings
+  (aliases, editor) in that folder start empty.
+- **C. Pass `GH_TOKEN` from `gh auth token -u <user>` to each call.** Example: no extra sign-in at all. Drawback:
+  the app reads and holds a token, which breaks "nothing reads a credential".
+
+**Recommendation:** B, because it is the only one that leaves the user's terminals alone and never touches a
+token.
+
+**Answer:**
+
 ## Progress
 
 | Phase | State | Where |
@@ -250,6 +280,7 @@ status: open
 | 13. Workflow and polish, 13b. Multiple windows | built; running-app check owed (see "Owed visual checks") | branch `phase/13-polish` |
 | 10c. Pull request filter, 11c. Pin to left | built; running-app check owed (see "Owed visual checks") | branch `phase/10c-11c-filter-pin` |
 | 13c. Updates | built (D14 open, recommended option built); running-app check owed (see "Owed visual checks") | branch `phase/13c-updates` |
+| 13d. Accounts per repo | built (D15 open, recommended option B built); running-app check owed | branch `phase/13d-accounts` |
 | 14 | not started | |
 
 What diverged from the plan, for the next agent:
@@ -564,6 +595,23 @@ Phase 8, what landed and what diverged:
     each confirm (Update and restart, Install josh, Run with the exact command) in both themes; "Install josh"
     from the folder menu opening the page and the confirm, then the folder items turning on; the settings page's
     "Check for updates daily" toggle; the palette's "Updates" command.
+  - phase 13d (2026-12-15: the app was not run; screenshots come out black): Repository settings, SIGN-IN FOR
+    THIS REPOSITORY with one account (only "Use a different sign-in for this repository"), then with two
+    (the picker, the confirm, the GitHub panel reading again as the chosen account); "Add another GitHub
+    account" opening a terminal with gh's browser flow, then Check again; "Choose saved login" and "Set
+    identity" prompts and the local config they write; "Back to the usual sign-in" and its confirm; both themes;
+    Tab reaching every button.
+
+Phase 13d, what landed and what diverged:
+- `github::accounts` (listing across folders, `gh-accounts/<n>` under the data folder, the login terminal:
+  `cmd /c start` on Windows, `x-terminal-emulator -e` on Linux, the command shown to copy elsewhere);
+  `Gh::with_config_dir`, `github::availability_in`; `git::credentials` (local config only);
+  `RepoPrefs::gh_account`; UI in `ui/workspace/accounts.rs`.
+- Per-repo commit identity did not exist before; added (`user.name` / `user.email`, local).
+- Not covered: author-picture lookups (`gh api`) and updates still use gh's active account; a removed extra
+  account's folder is not deleted from the app (gh auth logout with that folder is the way, by hand).
+- gh keeps one credential-store entry per host and login, so the same login signed in in two folders shares it
+  (from gh's source, not re-checked); the listing shows a login once, preferring the user's own folder.
 
 Phase 13c, what landed and what diverged:
 - `src/updates/` (no crate added: `sha2` was already a dependency; archives are unpacked by the system `tar`,
@@ -1174,6 +1222,14 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
     shown before it runs. Versions read with `--version`, compared by a pure function; checked at most daily, off
     with `no_update_check`. Proof: fixture tests for version parsing and release JSON, a fake `gh` for the
     download and checksum paths, the swap tested on a copy in a temp dir.
+13d. **Accounts per repo** (maintainer's request, 2026-12-15: "We need to make it possible to assign different
+    `gh auth switch` accounts per repo and same with managing git credentials. Generally, people will just use
+    one of each."). D15 B: extra gh accounts in their own `GH_CONFIG_DIR` under the data folder, signed in by
+    the user through `gh auth login`; a per-repo picker shown only with more than one account; git's saved
+    login chosen per repo with `credential.<url>.username` (and `credential.useHttpPath`) in the local config,
+    and an optional local commit identity, behind "Use a different sign-in for this repository". Zero setup
+    with one of each. Proof: parser and argv tests, a fake `gh` asserting `GH_CONFIG_DIR`, temp-repo config
+    writes.
 14. **Release.** Packaging (`cargo dist` or similar) and signing for Windows, macOS and Linux. Delete this plan;
     move durable facts into `AGENTS.md` and skills.
 
