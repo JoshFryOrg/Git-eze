@@ -491,6 +491,8 @@ pub const GH_DONE: &str = "Done on GitHub.";
 
 // Phase 11: search, graph filters, file history, blame, compare, links.
 pub const SEARCH: &str = "Search";
+pub const SHEET_SEARCH: &str = "Find a shortcut";
+pub const SHEET_NONE: &str = "No shortcut matches";
 pub const SEARCH_PLACEHOLDER: &str = "Search commits (Enter: next match)";
 pub const SEARCH_MESSAGE: &str = "Message";
 pub const SEARCH_AUTHOR: &str = "Author";

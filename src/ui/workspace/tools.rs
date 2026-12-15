@@ -133,6 +133,20 @@ pub(super) fn load_image_side(
 
 actions!(rustygit_tools, [CloseSheet]);
 
+/// The shortcut sheet's rows that match `query` (by name or by key), in the table's order.
+fn sheet_matches(query: &str, cmds: &[keymap::Command]) -> Vec<usize> {
+    if query.trim().is_empty() {
+        return (0..cmds.len()).collect();
+    }
+    let texts: Vec<String> = cmds
+        .iter()
+        .map(|c| format!("{} {}", c.label, keymap::shown_keys(c)))
+        .collect();
+    let mut hits = palette::rank(query.trim(), texts.iter().map(String::as_str));
+    hits.sort_unstable();
+    hits
+}
+
 pub(super) fn bind_tool_keys(cx: &mut App) {
     cx.bind_keys([KeyBinding::new("escape", CloseSheet, Some("Sheet"))]);
 }
@@ -329,9 +343,20 @@ impl Workspace {
             return None;
         }
         let theme = cx.theme().clone();
-        let rows = keymap::commands()
+        let query = self
+            .sheet_query
+            .as_ref()
+            .map(|q| q.read(cx).value().to_string())
+            .unwrap_or_default();
+        let all: Vec<_> = keymap::commands()
             .into_iter()
             .filter(|c| !c.keys.is_empty())
+            .collect();
+        let shown = sheet_matches(&query, &all);
+        let empty = shown.is_empty();
+        let rows = shown
+            .into_iter()
+            .map(|i| &all[i])
             .enumerate()
             .map(|(i, c)| {
                 div()
@@ -343,7 +368,7 @@ impl Workspace {
                         div()
                             .flex_none()
                             .text_color(theme.muted_foreground)
-                            .child(keymap::shown_keys(&c)),
+                            .child(keymap::shown_keys(c)),
                     )
             })
             .collect::<Vec<_>>();
@@ -364,6 +389,14 @@ impl Workspace {
                             .on_action(
                                 cx.listener(|this, _: &CloseSheet, w, cx| this.toggle_sheet(w, cx)),
                             )
+                            // Esc closes it even while the search box has the keys (the box
+                            // would otherwise take the Esc for itself).
+                            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
+                                if e.keystroke.key == "escape" {
+                                    cx.stop_propagation();
+                                    this.toggle_sheet(w, cx);
+                                }
+                            }))
                             .w(px(560.))
                             .max_w_full()
                             .max_h(px(560.))
@@ -398,6 +431,14 @@ impl Workspace {
                                         true,
                                     )),
                             )
+                            .children(
+                                self.sheet_query
+                                    .as_ref()
+                                    .map(|q| div().pb_2().child(Input::new(q))),
+                            )
+                            .when(empty, |d| {
+                                d.child(crate::ui::pattern::empty(s::SHEET_NONE, cx))
+                            })
                             .children(rows),
                     ),
             )
@@ -418,8 +459,13 @@ impl Workspace {
         self.sheet = !self.sheet;
         self.palette = None;
         if self.sheet {
-            window.focus(&self.sheet_focus, cx);
+            let q = cx.new(|cx| InputState::new(window, cx).placeholder(s::SHEET_SEARCH));
+            cx.subscribe(&q, |_, _, _: &InputEvent, cx| cx.notify())
+                .detach();
+            q.update(cx, |i, cx| i.focus(window, cx));
+            self.sheet_query = Some(q);
         } else {
+            self.sheet_query = None;
             window.focus(&self.focus, cx);
         }
         cx.notify();
@@ -848,6 +894,28 @@ mod tests {
     use super::{ImageSide, image_sides, load_image_side};
     use crate::git::diff::{ChangedFile, PatchSource};
     use crate::git::repo::testutil;
+
+    #[test]
+    fn the_sheet_search_keeps_table_order_and_matches_names_and_keys() {
+        let all: Vec<_> = crate::ui::keymap::commands()
+            .into_iter()
+            .filter(|c| !c.keys.is_empty())
+            .collect();
+        assert_eq!(super::sheet_matches("", &all).len(), all.len());
+        let hits = super::sheet_matches("refresh", &all);
+        assert!(!hits.is_empty() && hits.len() < all.len());
+        assert!(hits.windows(2).all(|w| w[0] < w[1]));
+        assert!(
+            hits.iter()
+                .any(|&i| all[i].label == crate::ui::strings::REFRESH)
+        );
+        assert!(
+            super::sheet_matches("F5", &all)
+                .iter()
+                .any(|&i| all[i].label == crate::ui::strings::REFRESH)
+        );
+        assert!(super::sheet_matches("zzqqxx", &all).is_empty());
+    }
 
     fn file(status: char) -> ChangedFile {
         ChangedFile {

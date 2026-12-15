@@ -217,6 +217,8 @@ pub struct Workspace {
     files_focus: FocusHandle,
     diff_focus: FocusHandle,
     sheet_focus: FocusHandle,
+    /// The shortcut sheet's search box, while the sheet is open.
+    sheet_query: Option<Entity<gpui_kit::component::input::InputState>>,
     /// Find in the open diff.
     diff_find: Option<tools::DiffFind>,
     /// The open diff shows the whole file rather than the changes with a little context.
@@ -311,6 +313,7 @@ impl Workspace {
             files_focus: cx.focus_handle(),
             diff_focus: cx.focus_handle(),
             sheet_focus: cx.focus_handle(),
+            sheet_query: None,
             diff_find: None,
             whole_file: false,
             _subs: Vec::new(),
