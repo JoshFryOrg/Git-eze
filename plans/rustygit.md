@@ -229,7 +229,49 @@ opt-in terminal follow.
 | 13c. Updates | built (D14 answered: MSI on Windows, landed in 13e); running-app check owed (see "Owed visual checks") | branch `phase/13c-updates` |
 | 13d. Accounts per repo | built (D15 B applied); running-app check owed | branch `phase/13d-accounts` |
 | 13e. Account switcher, MSI self-update (D14) | built; running-app check owed (see "Owed visual checks") | branch `phase/13e-switcher` |
+| 13f. Platforms (Linux, macOS, other architectures) | built: platform audit, CI cross-builds; see "Platform support" | branch `phase/13f-platforms` |
 | 14 | not started | |
+
+### Platform support (phase 13f, 2026-12-15)
+
+Maintainer's request: "make sure we also work on Linux, Mac and other architectures", by cross-building on the
+org's one self-hosted x64 Linux runner (no hosted runners). "Linted" is `cargo clippy --all-targets -D warnings`.
+
+| OS / arch | Compiled | Linted | Tested | Seen running |
+| --- | --- | --- | --- | --- |
+| Linux x86_64 | CI | CI | CI (`cargo test`, 237 tests) | no |
+| Linux aarch64 | CI (`cargo build`, linked against Debian arm64 libs) | CI | no (no arm64 machine or emulation) | no |
+| Windows x86_64 (MSVC) | local | local | local | yes (maintainer's machine, earlier phases) |
+| Windows x86_64 (GNU) | CI (clippy only, no link) | CI | no | no |
+| Windows aarch64 (MSVC) | no | no | no | no |
+| macOS aarch64 / x86_64 | no | no | no | no |
+
+Proof, `docker build -f ci/Dockerfile .` on Docker Desktop, warm cache: total 7m02s (apt layer 79s, cached on
+later runs; image export 97s); fmt + clippy + test 93s; aarch64 clippy 16s; aarch64 build 112s; windows-gnu clippy
+12s. Cold, the aarch64 clippy took 212s and the windows-gnu clippy 142s.
+
+Why the rest is not checked (each tried, 2026-12-15):
+- **Windows MSVC from Linux** (x86_64 and aarch64): `gpui` 0.3's build script panics `NotAttempted("llvm-rc")`
+  (it compiles `resources/windows/gpui.rc`); past that, aws-lc-sys (rustls, through `ureq`) compiles C and needs
+  the Windows SDK headers, which come only with Microsoft's licence (`cargo-xwin` downloads them and asks the user
+  to accept it; MIT itself, but accepting Microsoft's terms is the maintainer's call, so not adopted).
+- **Windows aarch64 locally**: `cargo check --target aarch64-pc-windows-msvc` stops in aws-lc-sys: no arm64
+  `cl.exe` (the VS Build Tools here have only the x64 and x86 libraries; the "MSVC ARM64 build tools" component
+  would add it).
+- **macOS from Linux**: aws-lc-sys's C build runs `cc -arch arm64 -mmacosx-version-min=11.0`, which Debian's gcc
+  rejects (`unrecognized command-line option '-arch'`; `CoreServices/CoreServices.h not available`). It needs
+  Apple's clang and the macOS SDK (Xcode's licence permits Apple hardware only); gpui's own Metal shader build
+  (`xcrun metal`) would come next. A Mac (or a macOS runner) is the only honest check.
+
+Platform audit of `src/` (phase 13f): already handled before this phase: opening folders and links per OS
+(`git::ops`), the hook executable bit, the rebase sequence editor's `sh` quoting, `chmod 755` after unpacking josh
+and after the self-update swap, `tar` (System32's on Windows, `tar` elsewhere), asset names for every
+`<arch>-<os>` target, config/cache/data folders through `directories`, `Cmd` on macOS in the keymap
+(`keymap::MOD!`), the app staying open with no windows on macOS. Fixed: the gh login terminal (Linux fell over
+when `x-terminal-emulator` was missing; macOS had none, now Terminal through `osascript`), and a josh install test
+that assumed the host was not x86_64 Linux. Left: a BSD build is treated as Linux by `Platform::current` (no asset
+exists for it, so updates say "no download"); the macOS self-update replaces the bare binary (inside an `.app`
+bundle that would break a signature, but nothing is bundled or signed yet); josh publishes no Linux asset.
 
 What diverged from the plan, for the next agent:
 - **Phases 1-3 share one branch and PR** (`phase/1-skeleton`), not one each: they were built in one sitting and

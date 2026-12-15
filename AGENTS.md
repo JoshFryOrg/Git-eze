@@ -97,7 +97,9 @@ lines.
 
 **Running and checking** (full text in `rulebook/project-and-stack.md`)
 - **The gates**: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. CI runs them on
-  Linux on the org's runner (`ci/Dockerfile`); Windows is checked locally.
+  x86_64 Linux on the org's runner (`ci/Dockerfile`), plus clippy for aarch64 Linux (and an arm64 link) and for
+  Windows through the GNU target; Windows MSVC is checked locally; macOS is not compiled anywhere yet (plan's
+  "Platform support").
 - **App runs use throwaway data**: set `RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` under the scratchpad; a
   leak into the real data is removed at once and the maintainer told (`rulebook/project-and-stack.md`).
 - **Verified means** the gates are green AND a UI change has been run and looked at. Say what was run and what was

@@ -7,7 +7,7 @@ description: >-
   rustygit-ui-and-layout.
 ---
 
-last-verified: 2026-12-14
+last-verified: 2026-12-15
 
 # RustyGit: the gate and the structure
 
@@ -28,9 +28,14 @@ cargo test
 - `cargo fmt` (no `--check`) rewrites the whole crate. Run it only as the sole writer; otherwise `rustfmt <file>`.
 - `[profile.dev.package."*"] opt-level = 2` in `Cargo.toml` keeps GPUI usable in debug builds; the first build is
   slow (minutes), later ones are incremental.
-- CI (`.github/workflows/ci.yml`) runs the same three on `ubuntu-latest`, `windows-latest`, `macos-latest`, on every
-  push to a non-main branch and every PR. Linux needs the GPUI packages the workflow installs (xkbcommon, wayland,
-  vulkan, xcb, fontconfig, freetype); a Linux-only failure is usually a missing package there.
+- CI (`.github/workflows/ci.yml`, on pull requests) runs the same three inside `docker build -f ci/Dockerfile .`
+  on the org's x64 Linux runner, then clippy for `aarch64-unknown-linux-gnu` (plus an arm64 link) and
+  `x86_64-pc-windows-gnu`. Linux needs the GPUI packages the Dockerfile installs (xkbcommon, wayland, vulkan, xcb,
+  fontconfig, freetype), and the arm64 build their `:arm64` twins; a cross-only failure is usually a missing
+  `:arm64` package or a `cfg(windows)` path. MSVC is checked locally; macOS nowhere yet (plan's "Platform support").
+- Platform-specific behaviour is a pure function taking the OS (`&str` from `std::env::consts::OS`, or
+  `updates::release::Platform`) rather than `cfg`, so every OS's branch is tested on every host
+  (`github::accounts::terminal_launches`, `release::pick_rustygit`).
 
 ## What the gate cannot see
 

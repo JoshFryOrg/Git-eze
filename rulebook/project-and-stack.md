@@ -23,15 +23,19 @@ Written by agents and can be wrong: the maintainer is the authority.
 ## Toolchain
 
 - Rust stable via rustup, edition 2024. Windows needs the MSVC toolchain and VS Build Tools ("Desktop development
-  with C++"); macOS needs Xcode (Metal); Linux needs the packages listed in `.github/workflows/ci.yml`.
+  with C++"); macOS needs Xcode (Metal); Linux needs the packages listed in `ci/Dockerfile`.
 - `git` 2.35 or newer on `PATH`.
 - In Git Bash on the maintainer's machine: `export PATH="$HOME/.cargo/bin:$PATH"` (recorded 2026-12-14).
 
 ## The gates
 
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. All three green before a commit
-  that claims something works; CI (`.github/workflows/ci.yml`) runs them on Windows, macOS and Linux for every
-  push to a non-main branch and every PR. Reason: one gate everywhere means a green CI is the same claim as a green
+  that claims something works; CI (`.github/workflows/ci.yml`, `ci/Dockerfile`, the org's one self-hosted
+  x64 Linux runner, on pull requests) runs all three on x86_64 Linux, and cross-builds on the same runner: clippy
+  `--all-targets -D warnings` for `aarch64-unknown-linux-gnu` (plus a linked `cargo build`) and for
+  `x86_64-pc-windows-gnu`. Windows MSVC is gated locally on the maintainer's machine. The MSVC and Apple targets
+  cannot be checked from Linux without Microsoft's or Apple's SDKs (the reason and the table: the plan's
+  "Platform support"; maintainer's choice "cross-build on your runner", 2026-12-15). Reason: one gate everywhere means a green CI is the same claim as a green
   local run.
 - **An agent's app run never touches the user's real settings** (maintainer's request, 2026-12-14, after phase 6
   testing put scratch repos into the real recent list): every agent's app run sets `RUSTYGIT_CONFIG_DIR` and
