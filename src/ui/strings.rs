@@ -961,7 +961,6 @@ pub const WELCOME_OPENED: &str = "Opened";
 pub const WELCOME_SIGNIN_TITLE: &str = "Sign in to GitHub";
 pub const WELCOME_SIGNIN_BODY: &str = "Signing in lets you push, and see pull requests and checks.";
 pub const WELCOME_SIGNIN: &str = "Sign in";
-pub const WELCOME_SKIP_FOR_NOW: &str = "Skip for now";
 pub const WELCOME_GH_MISSING: &str =
     "Signing in needs the GitHub app for the terminal, which is not installed yet.";
 pub const WELCOME_INSTALL_GH: &str = "Install it";

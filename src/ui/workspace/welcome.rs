@@ -75,6 +75,8 @@ fn theme_label(c: ThemeChoice) -> &'static str {
     }
 }
 
+/// The welcome card's height, in rems: the tallest step (the themes) without scrolling.
+const WELCOME_CARD_H: f32 = 30.;
 impl Workspace {
     /// Opens the welcome on this tab (first launch, or "Show welcome again").
     pub(super) fn open_welcome(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -261,6 +263,9 @@ impl Workspace {
         let card = div()
             .id("welcome-card")
             .w(rems(34.))
+            // One height on every step, the footer pinned to the bottom, so Back and Next stay
+            // under the pointer (maintainer, D1, 2026-12-15); a short window scrolls the body.
+            .h(rems(WELCOME_CARD_H))
             .max_w(relative(0.92))
             .max_h(relative(0.92))
             .flex()
@@ -483,15 +488,6 @@ impl Workspace {
                                 .on_click(
                                     cx.listener(|this, _, w, cx| this.open_sign_in(None, w, cx)),
                                 ),
-                                true,
-                            ))
-                            .child(crate::ui::toolbar::pointer(
-                                crate::ui::button::ghost(
-                                    "welcome-signin-skip",
-                                    crate::ui::button::Size::Regular,
-                                )
-                                .label(s::WELCOME_SKIP_FOR_NOW)
-                                .on_click(cx.listener(|this, _, w, cx| this.welcome_next(w, cx))),
                                 true,
                             )),
                     )
