@@ -164,7 +164,9 @@ r26.12.04).
 **Answer:** "Can we build our program to instead use the Josh CLI as we know that'll just have releases. We
 should also then have an easy way to update to the latest git, gh, josh CLIs. And a way to check for upgrades on
 our project itself. This project will be private so it'll require gh to be able to upgrade." (maintainer,
-2026-12-15). To build: phase 12b on the `josh` program, and phase 13c (updates). Rules amended in `AGENTS.md`,
+2026-12-15). To build: phase 12b on the `josh` program, and phase 13c (updates). Clarified the same day: "I'm not saying to build them into the app, install the cli but also work without
+josh also": nothing is compiled in; the app offers a one-click install of the josh program (and updates it), and
+everything except folder views works the same with no josh at all. Rules amended in `AGENTS.md`,
 `rulebook/git-integration.md` and `rulebook/network-and-privacy.md`.
 
 ### D11. Should every window share one copy of a repository's state, or only its watcher and refreshes?
@@ -1025,7 +1027,8 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
       settings page. Proof: tests where git-lfs is installed, skipped with a clear message where not (said so in
       CI).
 12b. **Folder views with josh** (D5, D10). Through the `josh` program, run by `Runner` like `gh`: the
-    app-installed copy first, then `PATH`; without one the items are greyed out with "Install josh". "Open folder
+    app-installed copy first, then `PATH`; without one the items are greyed out with a one-click "Install josh" (the 13c installer, after a
+    confirm), and the rest of the app works exactly the same without it. "Open folder
     as its own repo" (a filtered view with full history; commit there and push back through the user's git),
     combined views of several folders, "Split folder into a new repo", folder-scoped history. Private refs under
     `refs/josh/` only, cleared from the app. Proof: temp-repo tests with a fake `josh` for argv and parsing, and a
