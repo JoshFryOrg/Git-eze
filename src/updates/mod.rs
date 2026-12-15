@@ -685,13 +685,14 @@ mod tests {
         assert_eq!(dest, tools.path().join(p.exe("josh")));
         assert_eq!(std::fs::read(&dest).unwrap(), b"josh binary");
         assert!(!tools.path().join(".download").exists(), "cleaned up");
-        // Linux has no josh asset: said so, nothing written.
-        let linux = Platform {
+        // A platform the release has no asset for: said so, nothing written. (Not "x86_64 Linux":
+        // on a Linux host the release above holds exactly that asset.)
+        let other = Platform {
             os: Os::Linux,
-            arch: "x86_64",
+            arch: "riscv64",
         };
         assert!(matches!(
-            install_josh(&gh, &r, linux, tools.path(), &tar),
+            install_josh(&gh, &r, other, tools.path(), &tar),
             Err(UpdateError::NoAsset(_))
         ));
     }
