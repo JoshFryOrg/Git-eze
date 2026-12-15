@@ -12,7 +12,7 @@ use gpui_kit::component::{Disableable as _, Sizable as _};
 
 use super::branches::error_text;
 use super::*;
-use crate::app::repo_view::LfsState;
+use crate::app::repo_view::{JoshState, LfsState};
 use crate::git::lfs::{self, Pointer};
 use crate::git::submodule::{SubState, Submodule, Summary};
 use crate::git::worktree::{self, Start, Worktree};
@@ -26,6 +26,7 @@ pub(super) struct Extras {
     changes: HashMap<PathBuf, usize>,
     submodules: Vec<Submodule>,
     lfs: LfsState,
+    josh: JoshState,
 }
 
 pub(super) fn read_extras(repo: &Repo, status: &crate::git::status::Status) -> Extras {
@@ -59,11 +60,23 @@ pub(super) fn read_extras(repo: &Repo, status: &crate::git::status::Status) -> E
                 .collect();
         }
     }
+    let view = crate::josh::view_of(&repo.root);
+    let source = view
+        .as_ref()
+        .map_or(repo.root.clone(), |v| v.source.clone());
+    let josh = JoshState {
+        program: crate::josh::locate(),
+        views: crate::josh::views_root()
+            .map(|r| crate::josh::list_views(&r, &source))
+            .unwrap_or_default(),
+        view,
+    };
     Extras {
         worktrees,
         changes,
         submodules,
         lfs: l,
+        josh,
     }
 }
 
@@ -76,6 +89,7 @@ impl Extras {
         let locks = state.lfs.locks.take();
         state.lfs = self.lfs;
         state.lfs.locks = locks;
+        state.josh = self.josh;
     }
 }
 
@@ -95,6 +109,8 @@ pub(super) enum LfsItem {
 pub(super) struct RepoPage {
     /// Bytes in the local LFS store, once measured.
     store_bytes: Option<u64>,
+    /// `josh --version`, read when the page opens.
+    josh_version: Option<String>,
 }
 
 /// What is shown above (or instead of) a diff for a submodule or an LFS file.
@@ -1136,6 +1152,10 @@ impl Workspace {
 
     // ---- Repository settings page ----------------------------------------------------------
 
+    pub(super) fn repo_page_josh_version(&self) -> Option<String> {
+        self.repo_page.as_ref()?.josh_version.clone()
+    }
+
     pub(super) fn open_repo_page(&mut self, cx: &mut Context<Self>) {
         self.close_diff(cx);
         self.explore = None;
@@ -1145,6 +1165,23 @@ impl Workspace {
         let Some(state) = self.repo.as_ref() else {
             return;
         };
+        if let Some(program) = state.josh.program.clone() {
+            let log = state.repo.git.log.clone();
+            cx.spawn(async move |this, cx| {
+                let v = cx
+                    .background_spawn(
+                        async move { crate::josh::Josh::new(program, log).version().ok() },
+                    )
+                    .await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Some(p) = this.repo_page.as_mut() {
+                        p.josh_version = v;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
         if !state.lfs.used {
             cx.notify();
             return;
@@ -1324,6 +1361,7 @@ impl Workspace {
                 }
             }
         }
+        col = col.child(self.render_josh_section(cx));
         col = col.child(section(s::RS_WORKTREES));
         for (i, w) in state.worktrees.iter().enumerate() {
             col = col.child(clip(

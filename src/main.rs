@@ -7,6 +7,7 @@ mod avatar;
 mod git;
 mod github;
 mod graph;
+mod josh;
 mod ui;
 
 use std::path::PathBuf;

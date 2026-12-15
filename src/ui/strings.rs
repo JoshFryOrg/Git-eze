@@ -727,3 +727,42 @@ pub const SET_RESTORE: &str = "Reopen windows and tabs at start";
 pub const SET_SAVE: &str = "Save";
 pub const SET_SAVED: &str = "Settings saved.";
 pub const SET_BAD_NUMBER: &str = "The fetch interval must be a whole number of minutes.";
+
+// ---- Folder views with josh (phase 12b) ------------------------------------------------------
+
+pub const JOSH_OPEN_FOLDER: &str = "Open folder as its own repo";
+pub const JOSH_FOLDER_HISTORY: &str = "Folder history";
+pub const JOSH_SPLIT_FOLDER: &str = "Split folder into a new repo…";
+pub const JOSH_COMBINED: &str = "Open several folders as one repo…";
+pub const JOSH_INSTALL: &str = "Install josh";
+pub const JOSH_NEEDED: &str = "Folder views need the josh program";
+pub const JOSH_INSTALL_LATER: &str = "One-click install of josh is not built yet. Put josh (from github.com/josh-project/josh releases) in this folder, or on PATH, and the folder views turn on:";
+pub const JOSH_OPENING: &str = "Making the folder view…";
+pub const JOSH_SECTION: &str = "FOLDER VIEWS (JOSH)";
+pub const JOSH_PROGRAM: &str = "josh program";
+pub const JOSH_NOT_FOUND: &str = "Not found";
+pub const JOSH_VIEWS_NONE: &str = "No folder views of this repository yet.";
+pub const JOSH_OPEN: &str = "Open";
+pub const JOSH_CLEAR: &str = "Clear josh data";
+pub const JOSH_CLEAR_TITLE: &str = "Clear josh data?";
+pub const JOSH_CLEAR_BODY: &str = "Deletes every ref under refs/josh/ in this repository (through git update-ref) and removes the app's folder views of it, with any commits made in a view that were not written back. Branches, tags and files are not touched.";
+pub const JOSH_CLEARED: &str = "Cleared josh data. Refs deleted:";
+pub const JOSH_FOLDERS: &str = "Folders, separated by commas (e.g. frontend, backend/api)";
+pub const JOSH_SPLIT_TITLE: &str = "Split folder into a new repo";
+pub const JOSH_SPLIT_FOLDER_FIELD: &str = "Folder";
+pub const JOSH_SPLIT_DEST: &str = "New repository folder (must be empty or not exist)";
+pub const JOSH_SPLIT_OK: &str = "Split";
+pub const JOSH_SPLIT_DONE: &str = "Split into a new repository at";
+pub const JOSH_COMBINED_TITLE: &str = "Open several folders as one repo";
+pub const JOSH_NO_BRANCH: &str = "Check out a branch first: a folder view follows a branch.";
+pub const JOSH_BAD_FOLDER: &str = "That folder can't be used for a view:";
+pub const JOSH_UNSUPPORTED: &str =
+    "josh can't combine a folder with this name (use letters, digits, '.', '_', '-' and '/'):";
+pub const JOSH_VIEW_OF: &str = "Folder view of";
+pub const JOSH_UPDATE: &str = "Update from repo";
+pub const JOSH_WRITE_BACK: &str = "Write back";
+pub const JOSH_WRITTEN: &str = "Written back to the repository. Commits:";
+pub const JOSH_NOTHING: &str = "Nothing to write back: the view has no new commits.";
+pub const JOSH_UPDATED: &str = "The view was updated from the repository.";
+pub const JOSH_CURRENT: &str = "The view is up to date.";
+pub const JOSH_DIVERGED: &str = "Both the view and the repository have new commits in these folders: rebase the view onto origin/";

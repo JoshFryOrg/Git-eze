@@ -15,6 +15,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
 mod branches;
 mod conflicts;
 mod explore;
+mod folders;
 mod github;
 mod history;
 mod staging;
@@ -1187,6 +1188,7 @@ impl Workspace {
             .flex()
             .flex_col()
             .child(self.render_banners(cx))
+            .children(self.render_view_banner(cx))
             .child(self.render_history_banners(cx))
             .children(self.render_lfs_banner(cx))
             .child(
@@ -1774,10 +1776,12 @@ impl Workspace {
             .into_iter()
             .enumerate()
             .map(|(key, r)| match r {
-                TreeRow::Folder { depth, name } => div()
+                TreeRow::Folder { depth, name, path } => div()
+                    .id((id, key))
                     .pl(px(4. + depth as f32 * 14.))
                     .text_color(theme.muted_foreground)
                     .child(format!("▾ {name}"))
+                    .context_menu(self.folder_menu(path, cx))
                     .into_any_element(),
                 TreeRow::File { depth, name, index } => {
                     let (b, _, src) = entries[index].clone();

@@ -9,6 +9,8 @@ pub enum TreeRow {
     Folder {
         depth: usize,
         name: String,
+        /// The folder's full path from the repository root (`src/ui`), for its menu.
+        path: String,
     },
     /// `index` points back into the list the tree was built from.
     File {
@@ -36,11 +38,11 @@ pub fn build<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<TreeRow> {
         node.files.push((file.to_string(), index));
     }
     let mut rows = Vec::new();
-    emit(&root, 0, &mut rows);
+    emit(&root, 0, "", &mut rows);
     rows
 }
 
-fn emit(node: &Node, depth: usize, rows: &mut Vec<TreeRow>) {
+fn emit(node: &Node, depth: usize, prefix: &str, rows: &mut Vec<TreeRow>) {
     for (name, child) in &node.folders {
         let (mut name, mut child) = (name.clone(), child);
         while child.files.is_empty() && child.folders.len() == 1 {
@@ -48,8 +50,13 @@ fn emit(node: &Node, depth: usize, rows: &mut Vec<TreeRow>) {
             name = format!("{name}/{next_name}");
             child = next;
         }
-        rows.push(TreeRow::Folder { depth, name });
-        emit(child, depth + 1, rows);
+        let path = format!("{prefix}{name}");
+        rows.push(TreeRow::Folder {
+            depth,
+            name,
+            path: path.clone(),
+        });
+        emit(child, depth + 1, &format!("{path}/"), rows);
     }
     let mut files = node.files.clone();
     files.sort();
@@ -77,7 +84,8 @@ mod tests {
             vec![
                 Folder {
                     depth: 0,
-                    name: "docs/x/y".into()
+                    name: "docs/x/y".into(),
+                    path: "docs/x/y".into()
                 },
                 File {
                     depth: 1,
@@ -86,11 +94,13 @@ mod tests {
                 },
                 Folder {
                     depth: 0,
-                    name: "src".into()
+                    name: "src".into(),
+                    path: "src".into()
                 },
                 Folder {
                     depth: 1,
-                    name: "ui".into()
+                    name: "ui".into(),
+                    path: "src/ui".into()
                 },
                 File {
                     depth: 2,

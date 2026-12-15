@@ -83,8 +83,22 @@ pub struct RepoState {
     pub worktree_changes: HashMap<std::path::PathBuf, usize>,
     pub submodules: Vec<crate::git::submodule::Submodule>,
     pub lfs: LfsState,
+    /// Folder views (phase 12b): the josh program found (app copy, then `PATH`), this
+    /// repository's views, and the view this tab is, when it is one.
+    pub josh: JoshState,
     /// The full ref pinned to the graph's leftmost lane ("Pin to left", D9), from the settings.
     pub pinned_branch: Option<String>,
+}
+
+/// What the app knows about folder views (josh) for this repository.
+#[derive(Clone, Debug, Default)]
+pub struct JoshState {
+    /// The josh program; `None` greys out the folder-view items ("Install josh").
+    pub program: Option<std::path::PathBuf>,
+    /// Views made of this repository.
+    pub views: Vec<crate::josh::View>,
+    /// This tab shows a view's filtered clone: the view it belongs to.
+    pub view: Option<crate::josh::View>,
 }
 
 /// What the app knows about Git LFS in this repository.
@@ -168,6 +182,7 @@ impl RepoState {
             worktree_changes: HashMap::new(),
             submodules: Vec::new(),
             lfs: LfsState::default(),
+            josh: JoshState::default(),
             pinned_branch: None,
         }
     }

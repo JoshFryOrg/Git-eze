@@ -88,6 +88,10 @@ pub const CONFIG_DIR_ENV: &str = "RUSTYGIT_CONFIG_DIR";
 /// Overrides the cache folder (author pictures), for the same reason.
 pub const CACHE_DIR_ENV: &str = "RUSTYGIT_CACHE_DIR";
 
+/// Overrides the data folder (the josh program the app installs, folder views), for the same
+/// reason.
+pub const DATA_DIR_ENV: &str = "RUSTYGIT_DATA_DIR";
+
 /// An override from the environment wins over the OS default; an empty value counts as unset.
 pub fn dir_with_override(
     value: Option<std::ffi::OsString>,
@@ -116,6 +120,20 @@ pub fn cache_dir() -> Option<PathBuf> {
     DIR.get_or_init(|| {
         dir_with_override(std::env::var_os(CACHE_DIR_ENV), || {
             directories::ProjectDirs::from("", "", "RustyGit").map(|d| d.cache_dir().to_path_buf())
+        })
+    })
+    .clone()
+}
+
+/// The data folder: `RUSTYGIT_DATA_DIR`, else the OS local data dir. Holds what must survive a
+/// cache clean: programs the app installed (`tools/`) and folder views (`josh-views/`), which can
+/// carry commits not yet written back. Read once per run.
+pub fn data_dir() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        dir_with_override(std::env::var_os(DATA_DIR_ENV), || {
+            directories::ProjectDirs::from("", "", "RustyGit")
+                .map(|d| d.data_local_dir().to_path_buf())
         })
     })
     .clone()

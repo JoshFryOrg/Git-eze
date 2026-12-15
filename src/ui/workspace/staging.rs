@@ -64,7 +64,7 @@ pub(super) struct CommitBox {
 /// Summary lengths above this are shown as a warning (the common 72-column convention).
 const SUMMARY_SOFT_LIMIT: usize = 72;
 
-type Then = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
+pub(super) type Then = Rc<dyn Fn(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 
 impl Workspace {
     pub(super) fn new_commit_box(window: &mut Window, cx: &mut Context<Self>) -> CommitBox {
