@@ -11,14 +11,19 @@ Needs Rust (stable, via [rustup](https://rustup.rs)) and `git` 2.35 or newer on 
 
 - **Windows:** the MSVC toolchain and Visual Studio Build Tools with "Desktop development with C++".
 - **macOS:** Xcode (for Metal).
-- **Linux:** the Vulkan, X11/Wayland and xkbcommon development packages (see `.github/workflows/ci.yml`).
+- **Linux:** the Vulkan, X11/Wayland and xkbcommon development packages (the list is in `ci/Dockerfile`).
+
+From the RustyGit folder (the one this README is in):
 
 ```sh
-cargo run --release -- path/to/repo
+cargo run --release
 ```
 
+That reopens the windows and tabs from last time, or the welcome screen with your pinned and recent repos. To open a repo straight away, add its path:
+`cargo run --release -- C:/path/to/repo` (or `.` for the folder you are in).
+
 Settings and the recent list live in the OS config folder, author pictures in the OS cache folder. Set
-`RUSTYGIT_CONFIG_DIR` and `RUSTYGIT_CACHE_DIR` to use other folders (a test run, or trying the app without
+`RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` to use other folders (a test run, or trying the app without
 touching your own settings).
 
 Keys: `Ctrl+O` open, `F5` or `Ctrl+R` refresh, `Ctrl+`` ` command log, `↑`/`↓` or `j`/`k` move through the graph.
