@@ -342,7 +342,7 @@ machines sign in fastest through the browser (`gh auth login --web`).
 
 **Recommendation:** C with A as the first-time default, because each machine soon opens on the way it uses.
 
-**Answer:** Paste a token is the default, and the browser login is still offered (maintainer, 2026-12-15). S1's first screen therefore opens on "Paste a token".
+**Answer:** Build our own diff component if gpui-kit can't do it (maintainer, 2026-12-15). Tints reach the right edge, and the divider between hunks is drawn by us in a theme colour that is easy to see. This lands together with N2i (whitespace and word-level diffs), which needs the same control over rendering. Paste a token is the default, and the browser login is still offered (maintainer, 2026-12-15). S1's first screen therefore opens on "Paste a token".
 
 ### D3. Should the welcome flow show on first launch?
 
