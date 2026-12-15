@@ -80,10 +80,6 @@ impl Report {
     pub fn any_waiting(&self) -> bool {
         self.tools.iter().any(ToolStatus::update_waiting)
     }
-
-    pub fn get(&self, tool: Tool) -> Option<&ToolStatus> {
-        self.tools.iter().find(|t| t.tool == tool)
-    }
 }
 
 /// Why an install or update did not happen, in the terms the UI shows.
@@ -431,8 +427,8 @@ pub fn update_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
             ],
             true,
         ),
-        (Tool::Git, Os::MacOs) => cmd("brew", &["upgrade", "git"], true),
-        (Tool::Gh, Os::MacOs) => cmd("brew", &["upgrade", "gh"], true),
+        (Tool::Git, Os::Mac) => cmd("brew", &["upgrade", "git"], true),
+        (Tool::Gh, Os::Mac) => cmd("brew", &["upgrade", "gh"], true),
         (Tool::Git, Os::Linux) => cmd("sudo", &["apt", "install", "--only-upgrade", "git"], false),
         (Tool::Gh, Os::Linux) => cmd("sudo", &["apt", "install", "--only-upgrade", "gh"], false),
         _ => return None,
@@ -703,7 +699,7 @@ mod tests {
             "git update-git-for-windows -y"
         );
         assert_eq!(
-            update_command(Tool::Git, Os::MacOs).unwrap().display(),
+            update_command(Tool::Git, Os::Mac).unwrap().display(),
             "brew upgrade git"
         );
         let l = update_command(Tool::Gh, Os::Linux).unwrap();
@@ -713,7 +709,7 @@ mod tests {
             Err(UpdateError::Failed(l.display()))
         );
         assert_eq!(update_command(Tool::Josh, Os::Windows), None);
-        assert_eq!(update_command(Tool::RustyGit, Os::MacOs), None);
+        assert_eq!(update_command(Tool::RustyGit, Os::Mac), None);
     }
 
     #[test]

@@ -60,6 +60,7 @@ actions!(
         ToggleWholeFile,
         CycleWordHighlight,
         OpenSettings,
+        OpenUpdates,
         ToggleTheme,
         ZoomIn,
         ZoomOut,
@@ -137,6 +138,7 @@ pub fn commands() -> Vec<Command> {
         cmd!(s::REFRESH, Refresh, ["f5", concat!(MOD!(), "-r")], None),
         cmd!(s::CMD_TOGGLE_LOG, ToggleLog, [concat!(MOD!(), "-`")], None),
         cmd!(s::CMD_SETTINGS, OpenSettings, [concat!(MOD!(), "-,")], None),
+        cmd!(s::CMD_UPDATES, OpenUpdates, [], None),
         cmd!(s::CMD_TOGGLE_THEME, ToggleTheme, [], None),
         cmd!(
             s::CMD_ZOOM_IN,

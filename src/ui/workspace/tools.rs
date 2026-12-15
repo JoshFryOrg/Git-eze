@@ -734,6 +734,7 @@ impl Workspace {
                 i
             })
         };
+        self.updates_page = None;
         self.settings_page = Some(SettingsPage {
             git: field(path(&st.git_path), s::SET_GIT_HINT),
             gh: field(path(&st.gh_path), s::SET_GH_HINT),
@@ -968,6 +969,12 @@ impl Workspace {
                 s::SET_RESTORE,
                 toggle("set-restore", st.restore_session, |s| {
                     s.restore_session = !s.restore_session
+                }),
+            ))
+            .child(row(
+                s::SET_UPDATE_CHECK,
+                toggle("set-updates", !st.no_update_check, |s| {
+                    s.no_update_check = !s.no_update_check
                 }),
             ))
             .into_any_element()

@@ -107,7 +107,7 @@ pub fn extract(archive: &Path, dir: &Path) -> Vec<OsString> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Os {
     Windows,
-    MacOs,
+    Mac,
     Linux,
 }
 
@@ -123,7 +123,7 @@ impl Platform {
         let os = if cfg!(windows) {
             Os::Windows
         } else if cfg!(target_os = "macos") {
-            Os::MacOs
+            Os::Mac
         } else {
             Os::Linux
         };
@@ -137,7 +137,7 @@ impl Platform {
     pub fn target(&self) -> String {
         let rest = match self.os {
             Os::Windows => "pc-windows-msvc",
-            Os::MacOs => "apple-darwin",
+            Os::Mac => "apple-darwin",
             Os::Linux => "unknown-linux-gnu",
         };
         format!("{}-{rest}", self.arch)
@@ -240,11 +240,11 @@ mod tests {
         arch: "aarch64",
     };
     const MAC: Platform = Platform {
-        os: Os::MacOs,
+        os: Os::Mac,
         arch: "aarch64",
     };
     const MAC_INTEL: Platform = Platform {
-        os: Os::MacOs,
+        os: Os::Mac,
         arch: "x86_64",
     };
     const LINUX: Platform = Platform {

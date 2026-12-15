@@ -69,11 +69,25 @@ pub fn locate() -> Option<PathBuf> {
     locate_in(tools_dir().as_deref(), std::env::var_os("PATH").as_deref())
 }
 
-/// What "Install josh" does until phase 13c's installer lands: nothing is downloaded; the caller
-/// shows where a josh binary can be put by hand. Phase 13c replaces this with `gh release
-/// download` into [`tools_dir`] after a confirm.
-pub fn request_install() -> Option<PathBuf> {
-    tools_dir()
+/// "Install josh" (phase 13c): the latest josh-project/josh release for this computer,
+/// downloaded through the user's `gh`, checked against its SHA-256 and put in [`tools_dir`].
+/// The UI asks first.
+pub fn request_install(
+    gh: &Path,
+    log: &CommandLog,
+) -> Result<PathBuf, crate::updates::UpdateError> {
+    use crate::updates::{self, UpdateError, release};
+    let tools = tools_dir().ok_or_else(|| UpdateError::Failed("no data folder".into()))?;
+    let runner = updates::gh_runner(gh, &std::env::temp_dir(), log);
+    let rel =
+        updates::latest_release(&runner, release::JOSH_REPO)?.ok_or(UpdateError::NoRelease)?;
+    updates::install_josh(
+        &runner,
+        &rel,
+        release::Platform::current(),
+        &tools,
+        &updates::tar_program(),
+    )
 }
 
 /// A short stable key (first 16 hex digits of SHA-256): folder names that are the same on every

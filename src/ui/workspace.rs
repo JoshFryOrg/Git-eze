@@ -20,6 +20,7 @@ mod github;
 mod history;
 mod staging;
 mod tools;
+mod updates;
 mod worktrees;
 
 use staging::{CommitBox, ListKind};
@@ -156,6 +157,8 @@ pub struct Workspace {
     sheet: bool,
     /// The app settings page, shown in place of the graph.
     settings_page: Option<tools::SettingsPage>,
+    /// The Updates page, shown in place of the graph.
+    updates_page: Option<updates::UpdatesPage>,
     /// Focus for the graph, the file lists and the diff, for keyboard navigation.
     graph_focus: FocusHandle,
     files_focus: FocusHandle,
@@ -230,6 +233,7 @@ impl Workspace {
             palette: None,
             sheet: false,
             settings_page: None,
+            updates_page: None,
             graph_focus: cx.focus_handle(),
             files_focus: cx.focus_handle(),
             diff_focus: cx.focus_handle(),
@@ -808,7 +812,9 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
-        let body = if self.settings_page.is_some() {
+        let body = if self.updates_page.is_some() {
+            self.render_updates_page(cx)
+        } else if self.settings_page.is_some() {
             self.render_settings_page(cx)
         } else if self.repo.is_some() {
             self.render_repo(window, cx).into_any_element()
@@ -858,6 +864,7 @@ impl Render for Workspace {
                 cx.listener(|this, _: &CycleWordHighlight, _, cx| this.cycle_word_highlight(cx)),
             )
             .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.open_settings_page(w, cx)))
+            .on_action(cx.listener(|this, _: &OpenUpdates, _, cx| this.open_updates_page(cx)))
             .on_action(|_: &ToggleTheme, _, cx| tools::cycle_theme(cx))
             .on_action(|_: &ZoomIn, _, cx| tools::zoom(cx, 10))
             .on_action(|_: &ZoomOut, _, cx| tools::zoom(cx, -10))
@@ -1036,6 +1043,7 @@ impl Workspace {
                         .on_click(cx.listener(|this, _, _, cx| this.refresh(cx))),
                 )
             })
+            .child(self.render_updates_button(cx))
             .child(
                 Button::new("app-settings")
                     .label(s::SETTINGS_SHORT)

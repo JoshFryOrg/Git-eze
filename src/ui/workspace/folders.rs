@@ -3,7 +3,7 @@
 //! repository settings page (combined views, the list of views, "Clear josh data"), and the
 //! banner of a tab that shows a view (Update, Write back). The work is in `crate::josh`; every
 //! call runs off the UI thread through `run_write_with`. With no josh program the items are
-//! greyed out and "Install josh" says where to put one (phase 13c wires the real install).
+//! greyed out with "Install josh" (the phase 13c installer, `josh::request_install`).
 
 use std::path::{Path, PathBuf};
 
@@ -49,13 +49,9 @@ impl Workspace {
         Ok((program, root, branch))
     }
 
-    /// "Install josh": phase 13c downloads it; until then, say where to put a josh binary.
-    pub(super) fn install_josh(&mut self, cx: &mut Context<Self>) {
-        let dir = josh::request_install()
-            .map(|d| d.display().to_string())
-            .unwrap_or_default();
-        self.op_notice = Some(format!("{} {dir}", s::JOSH_INSTALL_LATER));
-        cx.notify();
+    /// "Install josh": the Updates page's installer, after a confirm.
+    pub(super) fn install_josh(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm_install_josh(None, window, cx);
     }
 
     /// Makes (or updates) the view of `folders` and opens it in a new tab.
@@ -302,8 +298,8 @@ impl Workspace {
                 menu = menu
                     .separator()
                     .item(
-                        PopupMenuItem::new(s::JOSH_INSTALL).on_click(move |_, _, cx| {
-                            let _ = weak.update(cx, |this, cx| this.install_josh(cx));
+                        PopupMenuItem::new(s::JOSH_INSTALL).on_click(move |_, w, cx| {
+                            let _ = weak.update(cx, |this, cx| this.install_josh(w, cx));
                         }),
                     );
             }
@@ -400,7 +396,7 @@ impl Workspace {
                     .small()
                     .primary()
                     .label(s::JOSH_INSTALL)
-                    .on_click(cx.listener(|this, _, _, cx| this.install_josh(cx))),
+                    .on_click(cx.listener(|this, _, w, cx| this.install_josh(w, cx))),
             );
         }
         let in_view = state.josh.view.is_some();

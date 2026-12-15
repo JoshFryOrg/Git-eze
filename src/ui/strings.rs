@@ -736,7 +736,6 @@ pub const JOSH_SPLIT_FOLDER: &str = "Split folder into a new repo…";
 pub const JOSH_COMBINED: &str = "Open several folders as one repo…";
 pub const JOSH_INSTALL: &str = "Install josh";
 pub const JOSH_NEEDED: &str = "Folder views need the josh program";
-pub const JOSH_INSTALL_LATER: &str = "One-click install of josh is not built yet. Put josh (from github.com/josh-project/josh releases) in this folder, or on PATH, and the folder views turn on:";
 pub const JOSH_OPENING: &str = "Making the folder view…";
 pub const JOSH_SECTION: &str = "FOLDER VIEWS (JOSH)";
 pub const JOSH_PROGRAM: &str = "josh program";
@@ -766,3 +765,41 @@ pub const JOSH_NOTHING: &str = "Nothing to write back: the view has no new commi
 pub const JOSH_UPDATED: &str = "The view was updated from the repository.";
 pub const JOSH_CURRENT: &str = "The view is up to date.";
 pub const JOSH_DIVERGED: &str = "Both the view and the repository have new commits in these folders: rebase the view onto origin/";
+
+// ---- Updates (phase 13c) ---------------------------------------------------------------------
+
+pub const CMD_UPDATES: &str = "Updates";
+pub const UPD_TITLE: &str = "Updates";
+pub const UPD_BADGE_TIP: &str = "An update is waiting";
+pub const UPD_CHECK_NOW: &str = "Check now";
+pub const UPD_CHECKING: &str = "Checking…";
+pub const UPD_NEVER: &str = "Not checked yet. Check now to look for new versions through gh.";
+pub const UPD_NOTE: &str = "Versions are looked up through your gh, at most once a day (turn off with no_update_check = true in settings). Nothing is installed until you confirm.";
+pub const UPD_PROGRAM: &str = "Program";
+pub const UPD_INSTALLED: &str = "Installed";
+pub const UPD_LATEST: &str = "Latest";
+pub const UPD_NOT_INSTALLED: &str = "Not installed";
+pub const UPD_UNKNOWN: &str = "Unknown";
+pub const UPD_UP_TO_DATE: &str = "Up to date";
+pub const UPD_UPDATE: &str = "Update";
+pub const UPD_INSTALL: &str = "Install";
+pub const UPD_RUN: &str = "Run";
+pub const UPD_GH_MISSING: &str =
+    "gh is needed to update. Install GitHub CLI from https://cli.github.com, then press Check now.";
+pub const UPD_GH_SIGNED_OUT: &str = "gh is needed to update, and it is not signed in. Run gh auth login in a terminal, then press Check now.";
+pub const UPD_NO_RELEASE: &str = "No release has been published yet.";
+pub const UPD_SELF_TITLE: &str = "Update RustyGit?";
+pub const UPD_SELF_BODY: &str = "Downloads the release through gh, checks its SHA-256, replaces this program and restarts RustyGit. Open windows are closed and reopened from the session. Version:";
+pub const UPD_SELF_OK: &str = "Update and restart";
+pub const UPD_JOSH_TITLE: &str = "Install josh?";
+pub const UPD_JOSH_BODY: &str = "Downloads josh from github.com/josh-project/josh releases through gh, checks its SHA-256 and puts it in RustyGit's tools folder. Version:";
+pub const UPD_JOSH_DONE: &str = "josh is installed:";
+pub const UPD_JOSH_NO_ASSET: &str =
+    "josh publishes no download for this computer. See its install guide:";
+pub const UPD_CMD_TITLE: &str = "Run this update command?";
+pub const UPD_CMD_BODY: &str = "RustyGit will run exactly this command:";
+pub const UPD_CMD_SHOW: &str = "Run this in a terminal (it needs administrator rights):";
+pub const UPD_CMD_DONE: &str = "The update command finished:";
+pub const UPD_WORKING: &str = "Working…";
+pub const UPD_FAILED: &str = "The update did not happen:";
+pub const SET_UPDATE_CHECK: &str = "Check for updates daily";

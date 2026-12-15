@@ -24,6 +24,11 @@ pub struct AppState {
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
     /// The theme's own fonts and size, for "default" in settings and for scaling.
     base_font: (SharedString, SharedString, Pixels),
+    /// The last update check (phase 13c) and whether one is running.
+    pub updates: Option<crate::updates::Report>,
+    pub update_checking: bool,
+    /// Where the startup check's commands are logged.
+    pub update_log: crate::git::CommandLog,
 }
 
 impl Global for AppState {}
@@ -42,13 +47,58 @@ pub fn init(cx: &mut App) {
         watchers: HashMap::new(),
         shells: Vec::new(),
         base_font,
+        updates: None,
+        update_checking: false,
+        update_log: Default::default(),
     });
     apply_appearance(cx);
+    // At most once a day, and never when turned off in settings.
+    if !settings_ref_no_check(cx)
+        && let Some(f) = crate::updates::stamp_file()
+        && crate::updates::check_due(crate::updates::read_stamp(&f), crate::updates::now_secs())
+    {
+        let log = cx.global::<AppState>().update_log.clone();
+        check_updates(log, cx);
+    }
     // Closing the last window quits, except on macOS where apps stay running.
     cx.on_window_closed(|cx, _| {
         if cfg!(not(target_os = "macos")) && cx.windows().is_empty() {
             cx.quit();
         }
+    })
+    .detach();
+}
+
+fn settings_ref_no_check(cx: &App) -> bool {
+    settings(cx).no_update_check
+}
+
+/// Checks every program for updates off the UI thread (logged in `log`), stores the report and
+/// redraws every window (the toolbar badge). The stamp file records the check.
+pub fn check_updates(log: crate::git::CommandLog, cx: &mut App) {
+    let state = cx.global_mut::<AppState>();
+    if state.update_checking {
+        return;
+    }
+    state.update_checking = true;
+    let (git, gh) = (state.settings.git(), state.settings.gh());
+    cx.spawn(async move |cx| {
+        let report = cx
+            .background_spawn(async move {
+                let josh = crate::josh::locate();
+                let r = crate::updates::check(&git, &gh, josh.as_deref(), &log);
+                if let Some(f) = crate::updates::stamp_file() {
+                    crate::updates::write_stamp(&f, crate::updates::now_secs());
+                }
+                r
+            })
+            .await;
+        cx.update(|cx| {
+            let state = cx.global_mut::<AppState>();
+            state.updates = Some(report);
+            state.update_checking = false;
+            cx.refresh_windows();
+        });
     })
     .detach();
 }
