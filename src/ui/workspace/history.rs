@@ -885,7 +885,7 @@ impl Workspace {
                         ),
                     )
                     .disabled(busy || bare)
-                    .dropdown_menu(move |menu: PopupMenu, _, _| {
+                    .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                         let (a, b, c, d) = (weak.clone(), weak.clone(), weak.clone(), weak.clone());
                         menu.item(PopupMenuItem::new(s::STASH_ALL).on_click(move |_, w, cx| {
                             let _ = a.update(cx, |t, cx| t.stash(String::new(), true, w, cx));
@@ -906,7 +906,7 @@ impl Workspace {
                                 let _ = d.update(cx, |t, cx| t.apply_patch_file(w, cx));
                             }),
                         )
-                    }),
+                    })),
             )
             .child(
                 self.tool(
@@ -1046,7 +1046,7 @@ impl Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .max_h(px(140.))
-                                .overflow_y_scroll()
+                                .overflow_y_scrollbar()
                                 .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
                                 .child(div().text_xs().child(s::HOOK_OUTPUT))
                                 .child(
@@ -1179,7 +1179,7 @@ impl Workspace {
             )
             .child(crate::ui::labels::clip(("stash-msg", ix), st.message.clone()).flex_1())
             .on_click(cx.listener(move |this, _, w, cx| this.view_stash(sel.clone(), w, cx)))
-            .context_menu(menu)
+            .context_menu(crate::ui::menus::full(menu))
             .into_any_element()
     }
 }

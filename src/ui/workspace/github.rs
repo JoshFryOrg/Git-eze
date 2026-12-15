@@ -931,7 +931,7 @@ impl Workspace {
                         .tooltip(words)
                         .on_click(move |_, _, cx| cx.open_url(&first_url)),
                 )
-                .dropdown_menu(move |menu: PopupMenu, _, _| {
+                .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let mut menu = menu;
                     for r in &runs {
                         let url = r.url.clone();
@@ -967,7 +967,7 @@ impl Workspace {
                         );
                     }
                     menu
-                })
+                }))
                 .into_any_element(),
         )
     }
@@ -1197,7 +1197,7 @@ impl Workspace {
                     )
                     .child(clip(("issue-title", i), issue.title.clone()).flex_1())
                     .on_click(move |_, _, cx| cx.open_url(&url))
-                    .context_menu(move |menu: PopupMenu, _, _| {
+                    .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                         let (a, b) = (u1.clone(), u2.clone());
                         menu.item(
                             PopupMenuItem::new(s::OPEN_IN_BROWSER)
@@ -1213,7 +1213,7 @@ impl Workspace {
                                 )))
                             }),
                         )
-                    })
+                    }))
                     .into_any_element(),
             );
         }
@@ -1297,7 +1297,7 @@ impl Workspace {
                 )
             })
             .on_click(cx.listener(move |this, _, _, cx| this.open_pr(number, cx)))
-            .context_menu(move |menu: PopupMenu, _, _| {
+            .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                 let (w1, w2, u1, u2) = (weak.clone(), weak.clone(), url.clone(), url.clone());
                 menu.item(PopupMenuItem::new(s::OPEN_PR).on_click(move |_, _, cx| {
                     let _ = w1.update(cx, |this, cx| this.open_pr(number, cx));
@@ -1314,7 +1314,7 @@ impl Workspace {
                 .item(PopupMenuItem::new(s::COPY_LINK).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(u2.clone()))
                 }))
-            })
+            }))
             .into_any_element()
     }
 
@@ -1330,7 +1330,7 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .h_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_3()
             .flex()
             .flex_col()

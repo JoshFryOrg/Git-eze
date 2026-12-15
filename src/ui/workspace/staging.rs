@@ -868,7 +868,7 @@ impl Workspace {
             .px_3()
             .py_1()
             .max_h(px(140.))
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .border_b_1()
             .border_color(theme.border);
         let selection: Vec<(HunkAction, Result<String, PatchError>)> = actions
@@ -1008,7 +1008,7 @@ impl Workspace {
             .id("wt-lists")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_3()
             .flex()
             .flex_col()

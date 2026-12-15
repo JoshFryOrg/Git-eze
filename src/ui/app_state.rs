@@ -207,6 +207,8 @@ pub fn apply_appearance(cx: &mut App) {
         t.font_family = s.ui_font.clone().map_or(ui.clone(), SharedString::from);
         t.mono_font_family = s.mono_font.clone().map_or(mono.clone(), SharedString::from);
         t.font_size = size * (s.scale() as f32 / 100.);
+        // Every scrollable area shows its scrollbar while it overflows (maintainer, 2026-12-15).
+        t.scrollbar_mode = gpui_kit::component::scroll::ScrollbarMode::Always;
     });
 }
 

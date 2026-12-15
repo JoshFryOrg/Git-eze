@@ -727,7 +727,7 @@ impl Workspace {
                             .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx))),
                     )
                     .disabled(busy || bare)
-                    .dropdown_menu(move |menu: Menu, _, _| {
+                    .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                         let mut menu = menu;
                         for (m, label) in [
                             (PullMode::FfIfPossible, s::PULL_FF),
@@ -744,7 +744,7 @@ impl Workspace {
                                 ));
                         }
                         menu
-                    }),
+                    })),
             )
             .child(
                 DropdownButton::new("push")
@@ -753,7 +753,7 @@ impl Workspace {
                             .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx))),
                     )
                     .disabled(busy)
-                    .dropdown_menu(move |menu: Menu, _, _| {
+                    .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                         let (a, b) = (weak2.clone(), weak2.clone());
                         menu.item(PopupMenuItem::new(s::PUSH).on_click(move |_, window, cx| {
                             let _ = a.update(cx, |this, cx| this.push(false, window, cx));
@@ -765,7 +765,7 @@ impl Workspace {
                                 },
                             ),
                         )
-                    }),
+                    })),
             )
             .child(
                 self.tool(Button::new("branch"), IconName::GitBranchPlus, s::BRANCH)
@@ -823,7 +823,7 @@ impl Workspace {
                                 .flex_1()
                                 .min_w_0()
                                 .max_h(px(110.))
-                                .overflow_y_scroll()
+                                .overflow_y_scrollbar()
                                 .child(e),
                         )
                         .child(
@@ -929,7 +929,7 @@ impl Workspace {
             .w(px(self.panels.sidebar))
             .flex_none()
             .h_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .px_2()
             .border_r_1()
             .border_color(theme.sidebar_border)
@@ -1165,7 +1165,7 @@ impl Workspace {
                     this.activate_ref(activate.clone(), w, cx);
                 }
             }))
-            .context_menu(menu)
+            .context_menu(crate::ui::menus::full(menu))
     }
 
     fn remote_row(
@@ -1186,7 +1186,7 @@ impl Workspace {
                     this.activate_ref(activate.clone(), w, cx);
                 }
             }))
-            .context_menu(menu)
+            .context_menu(crate::ui::menus::full(menu))
     }
 
     fn tag_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1215,7 +1215,7 @@ impl Workspace {
                         }),
                 )
             })
-            .context_menu(menu)
+            .context_menu(crate::ui::menus::full(menu))
     }
 
     /// Double-click on a ref: check out a branch (a remote one as a tracking branch); tags do

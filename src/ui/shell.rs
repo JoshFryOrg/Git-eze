@@ -327,7 +327,7 @@ impl Shell {
                     .on_drop(
                         cx.listener(move |this, d: &DraggedTab, _, cx| this.reorder(d.ix, ix, cx)),
                     )
-                    .context_menu(move |menu: PopupMenu, _, _| {
+                    .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                         let (a, b, c) = (w1.clone(), w1.clone(), w1.clone());
                         let mut menu = menu
                             .item(
@@ -358,7 +358,7 @@ impl Shell {
                             );
                         }
                         menu
-                    })
+                    }))
             }))
             .child(
                 Button::new("tab-new")

@@ -308,7 +308,7 @@ impl Workspace {
                 .child(
                     Button::new("search-field")
                         .label(field_label(field))
-                        .dropdown_menu(move |menu: Menu, _, _| {
+                        .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                             let mut menu = menu;
                             for f in Field::ALL {
                                 let weak = weak.clone();
@@ -326,7 +326,7 @@ impl Workspace {
                                 );
                             }
                             menu
-                        }),
+                        })),
                 )
                 .child(
                     toggle(
@@ -672,7 +672,7 @@ impl Workspace {
                 Button::new("graph-filter")
                     .label(s::FILTER)
                     .when(filtered, |b| b.primary())
-                    .dropdown_menu(move |menu: Menu, _, _| {
+                    .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                         let (a, b, c) = (wa.clone(), wb.clone(), wc.clone());
                         let (d, e) = (wa.clone(), wa.clone());
                         menu.item(
@@ -708,7 +708,7 @@ impl Workspace {
                                     let _ = c.update(cx, |t, cx| t.set_walk(Walk::default(), cx));
                                 }),
                         )
-                    }),
+                    })),
             )
             .children(chips.into_iter().enumerate().map(|(i, (text, w))| {
                 div()
@@ -1257,7 +1257,7 @@ impl Workspace {
                                     this.open_diff(source.clone(), cx)
                                 }),
                             )
-                            .context_menu(move |menu, _, _| items(menu))
+                            .context_menu(crate::ui::menus::full(move |menu, _, _| items(menu)))
                             .into_any_element()
                     })
                     .collect::<Vec<_>>()
@@ -1320,7 +1320,7 @@ impl Workspace {
                                     cx,
                                 );
                             }))
-                            .context_menu(move |menu, _, _| {
+                            .context_menu(crate::ui::menus::full(move |menu, _, _| {
                                 let w = weak.clone();
                                 let id = menu_id.clone();
                                 items(menu.item(PopupMenuItem::new(s::SHOW_IN_GRAPH).on_click(
@@ -1330,7 +1330,7 @@ impl Workspace {
                                         });
                                     },
                                 )))
-                            })
+                            }))
                             .into_any_element()
                     })
                     .collect::<Vec<_>>()
@@ -1474,7 +1474,7 @@ impl Workspace {
                                     .text_xs()
                                     .child(line.text.replace('\t', "    ")),
                             )
-                            .context_menu({
+                            .context_menu(crate::ui::menus::full({
                                 let path = path.clone();
                                 let link = link.clone();
                                 let weak = cx.entity().downgrade();
@@ -1520,7 +1520,7 @@ impl Workspace {
                                         ),
                                     }
                                 }
-                            })
+                            }))
                             .into_any_element()
                     })
                     .collect::<Vec<_>>()
@@ -1555,7 +1555,7 @@ impl Workspace {
         let mut pane = div()
             .id("compare-scroll")
             .size_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .flex()
             .flex_col()
             .child(heading(format!("{} ({})", s::FILES_DIFFER, c.files.len())));
@@ -1587,7 +1587,7 @@ impl Workspace {
                     .child(crate::ui::status::mark(&f.status.to_string(), &theme))
                     .child(clip(("cmp-file-label", i), label).flex_1())
                     .on_click(cx.listener(move |this, _, _, cx| this.open_diff(source.clone(), cx)))
-                    .context_menu(move |menu, _, _| items(menu)),
+                    .context_menu(crate::ui::menus::full(move |menu, _, _| items(menu))),
             );
         }
         for (side, name, list, total) in [

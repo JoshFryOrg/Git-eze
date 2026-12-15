@@ -746,7 +746,7 @@ impl Workspace {
                     .on_action(cx.listener(|t, _: &CancelRebase, w, cx| t.close_rebase(w, cx)))
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .children(rows),
             )
             .when_some(target, |d, _| {
@@ -848,7 +848,7 @@ impl Workspace {
                                 .label(label)
                                 .tooltip(tip),
                         )
-                        .dropdown_menu(action_menu),
+                        .dropdown_menu(crate::ui::menus::full(action_menu)),
                 ),
             )
             .when(folds, |d| {

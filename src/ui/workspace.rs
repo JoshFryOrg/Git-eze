@@ -1310,8 +1310,10 @@ impl Workspace {
         Button::new("toolbar-more")
             .icon(IconName::Ellipsis)
             .tooltip(s::TOOLBAR_MORE)
-            .dropdown_menu_with_anchor(Anchor::TopRight, move |menu: PopupMenu, _, _| {
-                let item = |label: &'static str,
+            .dropdown_menu_with_anchor(
+                Anchor::TopRight,
+                crate::ui::menus::full(move |menu: PopupMenu, _, _| {
+                    let item = |label: &'static str,
                             icon: IconName,
                             f: fn(&mut Workspace, &mut Window, &mut Context<Workspace>)| {
                     let weak = weak.clone();
@@ -1321,26 +1323,27 @@ impl Workspace {
                             let _ = weak.update(cx, |t, cx| f(t, w, cx));
                         })
                 };
-                let mut menu = menu
-                    .item(item(s::CLONE_MENU, IconName::FolderDown, |t, w, cx| {
-                        t.clone_dialog(w, cx)
-                    }))
-                    .item(item(s::OPEN_REPO, IconName::FolderOpen, |t, w, cx| {
-                        t.on_open(&OpenRepo, w, cx)
-                    }));
-                if has_repo {
-                    menu = menu
-                        .item(item(s::REPO_SETTINGS, IconName::FolderCog, |t, _, cx| {
-                            t.open_repo_page(cx)
+                    let mut menu = menu
+                        .item(item(s::CLONE_MENU, IconName::FolderDown, |t, w, cx| {
+                            t.clone_dialog(w, cx)
                         }))
-                        .item(item(s::REFRESH, IconName::RefreshCw, |t, _, cx| {
-                            t.refresh(cx)
+                        .item(item(s::OPEN_REPO, IconName::FolderOpen, |t, w, cx| {
+                            t.on_open(&OpenRepo, w, cx)
                         }));
-                }
-                menu.item(item(log_label, IconName::SquareTerminal, |t, w, cx| {
-                    t.on_toggle_log(&ToggleLog, w, cx)
-                }))
-            })
+                    if has_repo {
+                        menu = menu
+                            .item(item(s::REPO_SETTINGS, IconName::FolderCog, |t, _, cx| {
+                                t.open_repo_page(cx)
+                            }))
+                            .item(item(s::REFRESH, IconName::RefreshCw, |t, _, cx| {
+                                t.refresh(cx)
+                            }));
+                    }
+                    menu.item(item(log_label, IconName::SquareTerminal, |t, w, cx| {
+                        t.on_toggle_log(&ToggleLog, w, cx)
+                    }))
+                }),
+            )
     }
 
     fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1447,7 +1450,7 @@ impl Workspace {
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.open_repo_in(p1.clone(), tools::Target::Here, w, cx)
                     }))
-                    .context_menu(move |menu, _, _| {
+                    .context_menu(crate::ui::menus::full(move |menu, _, _| {
                         let (a, b, c) = (w1.clone(), w1.clone(), w1.clone());
                         let (pa, pb, pc) = (path.clone(), path.clone(), path.clone());
                         menu.item(PopupMenuItem::new(s::OPEN_HERE).on_click(move |_, w, cx| {
@@ -1469,7 +1472,7 @@ impl Workspace {
                                 });
                             }),
                         )
-                    })
+                    }))
             }))
     }
 
@@ -1711,7 +1714,7 @@ impl Workspace {
         }
         let weak = cx.entity().downgrade();
         let hidden = prefs.hidden_columns.clone();
-        row.context_menu(move |mut menu, _, _| {
+        row.context_menu(crate::ui::menus::full(move |mut menu, _, _| {
             menu = menu.label(s::COLUMNS_MENU);
             for c in GraphColumn::ALL {
                 if c == GraphColumn::Message {
@@ -1735,7 +1738,7 @@ impl Workspace {
                 ));
             }
             menu
-        })
+        }))
         .into_any_element()
     }
 
@@ -1752,7 +1755,9 @@ impl Workspace {
             .as_ref()
             .map_or(1, |s| s.rows.iter().map(|r| r.width).max().unwrap_or(1));
         self.graph_width = graph_view::cell_width(lanes.min(10));
-        self.graph_cols = layout::fit_columns(centre, self.graph_width, &self.layout_prefs(cx));
+        let prefs = self.layout_prefs(cx);
+        self.graph_cols = layout::fit_columns(&prefs);
+        let table_w = layout::table_width(centre, &self.graph_cols, self.graph_width, &prefs);
         let header = self.render_graph_header(cx);
         let state = self.repo.as_ref().expect("repo open");
         let count = state.commits.len() + 1;
@@ -1804,7 +1809,6 @@ impl Workspace {
             .on_action(cx.listener(Self::on_prev))
             .child(graph_bar)
             .children(search_bar)
-            .child(header)
             .when_some(error, |d, e| {
                 d.child(div().px_3().py_1().bg(theme.danger.opacity(0.15)).child(e))
             })
@@ -1849,7 +1853,26 @@ impl Workspace {
                         )),
                 )
             })
+            // The header and rows scroll sideways together when the columns need more room than
+            // there is; the vertical scrollbar stays at the visible right edge.
             .child(
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        div()
+                            .id("graph-h")
+                            .size_full()
+                            .overflow_x_scrollbar()
+                            .child(
+                                div()
+                                    .w(px(table_w))
+                                    .h_full()
+                                    .flex()
+                                    .flex_col()
+                                    .child(header)
+                                    .child(
                 div()
                     .id("graph-scroll")
                     .relative()
@@ -1899,6 +1922,9 @@ impl Workspace {
                         )
                         .track_scroll(&self.graph_scroll)
                         .size_full(),
+                    ),
+                                    ),
+                            ),
                     )
                     .vertical_scrollbar(&self.graph_scroll),
             )
@@ -2074,7 +2100,8 @@ impl Workspace {
                 ),
             };
         }
-        out.context_menu(menu).into_any_element()
+        out.context_menu(crate::ui::menus::full(menu))
+            .into_any_element()
     }
 
     /// The refs column: the most relevant label and "+N", tinted with the commit's lane colour.
@@ -2142,20 +2169,38 @@ impl Workspace {
             return cell.into_any_element();
         }
         let weak = cx.entity().downgrade();
+        // Every ref stacked under the first, touching, each as wide as the column; the first
+        // stays exactly where it was and the rest float over the rows below.
+        const CHIP: f32 = 20.;
+        let chip_w = px((width - 8.).max(40.));
+        let bg = if selected {
+            theme.list_active
+        } else {
+            theme.background
+        };
         let items = labels.iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
             div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
                 .flex()
                 .flex_none()
-                .child(label_chip(
-                    SharedString::from(format!("ref-chip-{ix}-{i}")),
-                    l,
-                    &theme,
-                    &pics,
-                    px(360.),
-                    Some(lane),
-                ))
+                .h(px(CHIP))
+                .bg(bg)
+                .cursor_pointer()
+                .child(
+                    label_chip(
+                        SharedString::from(format!("ref-chip-{ix}-{i}")),
+                        l,
+                        &theme,
+                        &pics,
+                        chip_w,
+                        // The first keeps the lane's colour, as in the row; the rest wear their own.
+                        (i == 0).then_some(lane),
+                    )
+                    .w(chip_w)
+                    .h_full()
+                    .rounded_none(),
+                )
                 .on_click(cx.listener({
                     let r = r.clone();
                     move |this, e: &ClickEvent, w, cx| {
@@ -2167,28 +2212,16 @@ impl Workspace {
                         }
                     }
                 }))
-                .context_menu(branches::ref_menu(weak.clone(), r))
+                .context_menu(crate::ui::menus::full(branches::ref_menu(weak.clone(), r)))
         });
-        // The row's own background, so the labels read as the same row grown wider.
-        let bg = if selected {
-            theme.list_active
-        } else {
-            theme.background
-        };
         let expansion = div()
             .id(("refs-pop", ix))
             .absolute()
-            .top_0()
+            .top(px((ROW_HEIGHT - CHIP) / 2.))
             .left_0()
-            .h_full()
-            .min_w(px(width))
-            .flex()
-            .items_center()
-            .gap_1()
             .pl_1()
-            .pr_2()
-            .bg(bg)
-            .child(div().absolute().inset_0().bg(lane.opacity(0.10)))
+            .flex()
+            .flex_col()
             .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
                 if !*hovered {
                     this.hovered_refs = None;
@@ -2381,7 +2414,7 @@ impl Workspace {
                         _ => this.open_diff(source.clone(), cx),
                     }),
                 )
-                .context_menu(menu)
+                .context_menu(crate::ui::menus::full(menu))
                 .into_any_element()
         };
         if !self.tree_view && id != "afile" {
@@ -2457,7 +2490,7 @@ impl Workspace {
                             this.open_folders.insert(key, !opened);
                             cx.notify();
                         }))
-                        .context_menu(self.folder_menu(path, cx))
+                        .context_menu(crate::ui::menus::full(self.folder_menu(path, cx)))
                         .into_any_element()
                 }
                 TreeRow::File { depth, name, index } => {
@@ -2506,7 +2539,7 @@ impl Workspace {
             .w(px(self.panels.detail))
             .flex_none()
             .h_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_3()
             .flex()
             .flex_col()
@@ -2793,7 +2826,7 @@ impl Workspace {
                 div()
                     .id("command-log-list")
                     .flex_1()
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .px_3()
                     .font_family(theme.mono_font_family.clone())
                     .text_xs()

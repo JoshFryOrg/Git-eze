@@ -436,7 +436,7 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .h_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .px_4()
             .py_3()
             .child(

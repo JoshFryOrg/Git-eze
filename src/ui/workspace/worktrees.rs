@@ -288,7 +288,7 @@ impl Workspace {
                     this.switch_to_worktree(path.clone(), cx);
                 }
             }))
-            .context_menu(menu)
+            .context_menu(crate::ui::menus::full(menu))
             .into_any_element()
     }
 
@@ -385,7 +385,7 @@ impl Workspace {
                     this.open_submodule(&open, cx);
                 }
             }))
-            .context_menu(menu)
+            .context_menu(crate::ui::menus::full(menu))
             .into_any_element()
     }
 
@@ -1007,7 +1007,7 @@ impl Workspace {
                     .px_3()
                     .py_2()
                     .max_h(px(220.))
-                    .overflow_y_scroll()
+                    .overflow_y_scrollbar()
                     .border_b_1()
                     .border_color(theme.border)
                     .child(
@@ -1244,7 +1244,7 @@ impl Workspace {
             .flex_1()
             .min_w_0()
             .h_full()
-            .overflow_y_scroll()
+            .overflow_y_scrollbar()
             .p_3()
             .flex()
             .flex_col()

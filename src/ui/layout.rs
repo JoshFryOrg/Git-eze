@@ -67,29 +67,37 @@ pub fn panels(width: f32, prefs: &LayoutPrefs) -> Panels {
     }
 }
 
-/// The graph columns to draw in `available` pixels: the user's choice, then dropping the SHA, the
-/// date and the author (in that order) while the message would get less than [`MESSAGE_MIN`].
-pub fn fit_columns(available: f32, graph: f32, prefs: &LayoutPrefs) -> Vec<GraphColumn> {
-    let mut cols: Vec<GraphColumn> = GraphColumn::ALL
+/// The graph columns to draw: the user's choice from the header menu (the message always shows).
+/// Nothing is dropped for want of room (maintainer, 2026-12-15): when they do not fit, the whole
+/// table scrolls sideways, see [`table_width`].
+pub fn fit_columns(prefs: &LayoutPrefs) -> Vec<GraphColumn> {
+    GraphColumn::ALL
         .into_iter()
         .filter(|c| *c == GraphColumn::Message || !prefs.hidden_columns.contains(c))
-        .collect();
-    let width_of = |c: &GraphColumn| match c {
-        GraphColumn::Refs => prefs.refs_width,
-        GraphColumn::Graph => graph,
-        GraphColumn::Message => MESSAGE_MIN,
-        GraphColumn::Author => prefs.author_width,
-        GraphColumn::Date => prefs.date_width,
-        GraphColumn::Sha => SHA_WIDTH,
-    };
-    for drop in [GraphColumn::Sha, GraphColumn::Date, GraphColumn::Author] {
-        let total: f32 = cols.iter().map(width_of).sum();
-        if total <= available {
-            break;
-        }
-        cols.retain(|c| *c != drop);
-    }
-    cols
+        .collect()
+}
+
+/// The gap between graph columns and the table's end padding, as the header and rows draw them.
+pub const COLUMN_GAP: f32 = 8.;
+const TABLE_PAD: f32 = 16.;
+
+/// How wide the graph table is drawn in `available` pixels: the room there is, or wider when the
+/// columns at their widths (the message at [`MESSAGE_MIN`]) need more, which scrolls sideways.
+pub fn table_width(available: f32, cols: &[GraphColumn], graph: f32, prefs: &LayoutPrefs) -> f32 {
+    let need: f32 = cols
+        .iter()
+        .map(|c| match c {
+            GraphColumn::Refs => prefs.refs_width,
+            GraphColumn::Graph => graph,
+            GraphColumn::Message => MESSAGE_MIN,
+            GraphColumn::Author => prefs.author_width,
+            GraphColumn::Date => prefs.date_width,
+            GraphColumn::Sha => SHA_WIDTH,
+        })
+        .sum::<f32>()
+        + COLUMN_GAP * cols.len().saturating_sub(1) as f32
+        + TABLE_PAD;
+    available.max(need)
 }
 
 /// A panel or column edge being dragged: what it resizes, where the drag started and the width
@@ -153,23 +161,20 @@ mod tests {
     }
 
     #[test]
-    fn columns_drop_sha_then_date_then_author() {
+    fn columns_are_never_dropped_the_table_scrolls_instead() {
         let prefs = LayoutPrefs::default();
-        let all = fit_columns(2000., 40., &prefs);
-        assert_eq!(all.len(), 6);
-        let no_sha = fit_columns(170. + 40. + MESSAGE_MIN + 110. + 100. + 10., 40., &prefs);
-        assert!(!no_sha.contains(&GraphColumn::Sha) && no_sha.contains(&GraphColumn::Date));
-        let tight = fit_columns(400., 40., &prefs);
-        assert_eq!(
-            tight,
-            vec![GraphColumn::Refs, GraphColumn::Graph, GraphColumn::Message]
-        );
+        let cols = fit_columns(&prefs);
+        assert_eq!(cols.len(), 6);
+        let need = table_width(0., &cols, 40., &prefs);
+        assert!(need > 600.);
+        assert_eq!(table_width(2000., &cols, 40., &prefs), 2000.);
+        assert_eq!(table_width(400., &cols, 40., &prefs), need);
         let hidden = LayoutPrefs {
             hidden_columns: vec![GraphColumn::Refs, GraphColumn::Message],
             ..LayoutPrefs::default()
         };
-        assert!(fit_columns(2000., 40., &hidden).contains(&GraphColumn::Message));
-        assert!(!fit_columns(2000., 40., &hidden).contains(&GraphColumn::Refs));
+        assert!(fit_columns(&hidden).contains(&GraphColumn::Message));
+        assert!(!fit_columns(&hidden).contains(&GraphColumn::Refs));
     }
 
     #[test]
