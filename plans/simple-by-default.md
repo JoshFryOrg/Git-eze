@@ -128,6 +128,31 @@ pushed in the same direction. This plan sets the rule and then pays down what is
   - Each setting is one line. Explanations become a short tooltip or "Learn more".
   - Advanced holds commit-graph, watcher, josh and update channels.
   - Fix the page jumping on click.
+  - **Built (2026-12-15, `phase/18d-simple-settings`, on 18c).** A search box over a side list (General,
+    Appearance, Accounts, Repository, Advanced); search filters label, hint and keywords across every group
+    (pure `ui::settings_index`, tested). Each setting is one row: label, muted hint, and a switch, select or
+    small button on the right; no On/Off bars, no Save button (text fields save on Enter or leaving them), fetch
+    is a select. Advanced: update check, commit-graph speed-up, hidden refs, terminals follow, josh, and program
+    paths behind Details. Accounts keeps S1's list. The repository page is now the Repository group (the
+    toolbar's Repo opens it): identity and GitHub account one line each, LFS one line when used; saved login,
+    locks, folder views, the undo/clear actions (confirmed) and paths under More options and Details. Updates:
+    no config key, small buttons, up-to-date programs behind Show all, signed-out gh offers Sign in. Keys:
+    Ctrl+F search, Alt+Up/Down (Ctrl+PgUp/PgDn) between groups. Stored keys unchanged; scroll fix kept.
+    There is no watcher or update-channel setting to move, so none was invented.
+
+    | Measure | Before | After |
+    | --- | --- | --- |
+    | Change theme | 2 (open, theme button) | 3 (open, select, pick), or 2 plus typing "dark"; a select replaces five buttons |
+    | Set this repo's identity | 2 (Repo, Set identity) | 2 (Repo, Change…) |
+    | Update gh | 2 + confirm | 2 + confirm (up-to-date rows folded) |
+    | Words, Settings first screen | ~330 (one page) | ~45 (General: four rows and hints, side list, search) |
+    | Words, repository settings | ~120 | ~25 with More options closed |
+    | Words, Updates | ~60 | ~25 when everything is current |
+    | Machinery shown | "git on PATH", fetch "0 = never", config key, full paths, josh program path | none; paths behind Details |
+
+    One more click to change theme, for the one-line select rule. Owed: screenshots of each group, search, and
+    Updates at desktop and narrow widths and 150% zoom; the capture on 2026-12-15 came back black (session
+    locked). Gates green.
 - **S4: the rest of the audit's list**, a phase per few items, highest-ranked first: likely the toolbar overflow,
   the staging panel's header buttons, the conflict resolver's first screen, the josh folder views and the
   Updates page.
