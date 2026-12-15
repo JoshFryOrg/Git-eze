@@ -1,15 +1,15 @@
 ---
-name: rustygit-git-integration
+name: git-eze-git-integration
 description: >-
-  Use in RustyGit before adding or changing any git or gh call, a parser of git output, a typed read on Repo or a
+  Use in Git-eze before adding or changing any git or gh call, a parser of git output, a typed read on Repo or a
   write in git::ops, the patch builder, the graph lane layout, or a git test; and when debugging "index.lock
   exists", a prompt hanging, a parser failing after a git upgrade, or the graph showing unexpected commits. For
-  where code goes and the gate use rustygit-gate-and-structure.
+  where code goes and the gate use git-eze-gate-and-structure.
 ---
 
 last-verified: 2026-12-14
 
-# RustyGit: the git integration
+# Git-eze: the git integration
 
 Written by agents and can be wrong: the maintainer is the authority. A living file: the change that makes it wrong
 updates it in the same commit. The rules are in `rulebook/git-integration.md`; this skill carries why, the
@@ -51,7 +51,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Submodules | `git::submodule` (`parse_status`, `subproject_change`, `parse_summary`, `Repo::{submodules, update_submodules, submodule_summary}`); dirt from `status::Status::dirty_submodules` |
 | Git LFS | `git::lfs` (attributes, pointers, `pointer_change`, JSON parsers, `Repo::lfs_*`), all through `Runner` |
 | Bare repositories | `Repo::bare` (from `rev-parse --is-bare-repository`), empty `status` |
-| Folder views (josh) | `josh::Josh::{open_view, update, write_back, split}`, `josh::clear`, `josh::args` (argv, `filter`), `josh::{locate, view_of, list_views, parse_meta, parse_refs, parse_counts}`; tests through `josh::fake::FakeJosh` and the real round trip with `RUSTYGIT_TEST_JOSH` |
+| Folder views (josh) | `josh::Josh::{open_view, update, write_back, split}`, `josh::clear`, `josh::args` (argv, `filter`), `josh::{locate, view_of, list_views, parse_meta, parse_refs, parse_counts}`; tests through `josh::fake::FakeJosh` and the real round trip with `GIT_EZE_TEST_JOSH` |
 | Sign-in | `github::signin_flow` (`Screen`, `suggested_features`, `summary`, `device_prompt`, `problem`), `github::token_login` (`paste_login` to gh's stdin, `browser_login` with no terminal, `install_argv`, `helper_value` / `use_account_for_git` repo-local helper, `parse_status` / `findings`), `github::permissions` (`needs`, `minimum`, `refusal`) |
 | Test repos | `git::repo::testutil::{init, user_repo, git}` |
 
@@ -98,7 +98,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 - **A stash is a merge commit** (base, index, and untracked when `-u`): walking it as a graph tip adds git's
   bookkeeping commits, which `log::hide_stash_internals` removes; page skips count what git listed, not what is
   shown.
-- **Undo after the app's own undo**: the reflog entries are written as `rustygit undo: ...`, so `reflog::plan`
+- **Undo after the app's own undo**: the reflog entries are written as `git-eze undo: ...`, so `reflog::plan`
   counts them and steps over the action each one undid; a `(finish)` rebase entry is undone back to its
   `(start)`.
 
@@ -111,8 +111,8 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
   spaces and a quote. The todo and message files live in a temp folder kept while the rebase is paused (later
   `exec` lines read it) and removed when it ends.
 - **The rebase tests drive the real binary**: `cargo test` builds it because `tests/sequence_editor.rs` exists;
-  the unit tests find it through `CARGO_BIN_EXE_rustygit` or by walking up from the test binary. Running only
-  `cargo test --bin rustygit` on a clean tree fails those tests with a message saying so.
+  the unit tests find it through `CARGO_BIN_EXE_git-eze` or by walking up from the test binary. Running only
+  `cargo test --bin git-eze` on a clean tree fails those tests with a message saying so.
 - **Onto another branch** lists `branch...HEAD --cherry-pick --right-only`, the same commits git's own todo would,
   so commits the branch already has are not picked twice.
 

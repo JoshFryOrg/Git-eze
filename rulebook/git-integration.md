@@ -1,7 +1,7 @@
 # Git integration
 
 Written by agents and can be wrong: the maintainer is the authority. Reasoning and traps: the
-`rustygit-git-integration` skill.
+`git-eze-git-integration` skill.
 
 - **Every command goes through `Runner`** (`src/git/runner.rs`) and is recorded in the `CommandLog`. Never spawn
   `git` or `gh` any other way. Reason: the command log is the product's promise that anything the app did can be
@@ -17,7 +17,7 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Background reads use `Mode::Background`** (`GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`). Only user
   actions use `Mode::User`. Reason: a plain `git status` refreshes the index and takes `index.lock`, colliding with
   the user's own terminal and retriggering the file watcher in a loop (plan review, 2026-12-14).
-- **RustyGit never edits git's pointers or staging area itself** (refs, HEAD, index, config); those change only
+- **Git-eze never edits git's pointers or staging area itself** (refs, HEAD, index, config); those change only
   through the user's `git`. The `josh` program may add objects to the user's object store and keep its own
   private refs under `refs/josh/`, which never show as branches and which the app can clear (maintainer's decision,
   2026-12-14). In-progress state (merge, rebase, cherry-pick) is found with `git rev-parse --git-path`
@@ -57,7 +57,7 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   unmerged one; delete a tag or remote branch; detached checkout; skip hooks and retry); force push is
   `--force-with-lease` only.
 - **Interactive rebase is prepared by the app and never opens an editor** (phase 8): the todo is written by the
-  app's own binary acting as `GIT_SEQUENCE_EDITOR` (`rustygit --sequence-editor`), paths quoted for `sh` by
+  app's own binary acting as `GIT_SEQUENCE_EDITOR` (`git-eze --sequence-editor`), paths quoted for `sh` by
   `rebase::sh_path`; reword and squash messages are applied by `exec git commit --amend -F <file>` lines. It
   refuses a range with merges (no `--rebase-merges`), asks before rewriting pushed commits, and stashes
   uncommitted work (`--autostash`) after saying so. Reason: `GIT_EDITOR` is called per reword with nothing that
@@ -65,7 +65,8 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Conflicts are resolved on the file's bytes** (phase 9): markers are parsed from the raw file (`git::conflict::Doc`), only the hunks the user resolves change, and a hand edit keeps every untouched line's bytes (`conflict::apply_edit`), so line endings and encodings survive. Resolutions are recorded only through git (`add`, `rm`, `checkout --ours|--theirs`, `update-index --cacheinfo` for a submodule) and undone with `checkout -m`, confirmed. Reason: rewriting a whole file would change line endings the user never touched and show as noise in the merge commit.
 - **Undo never takes back a push** (maintainer's direction, phase 7): Undo is driven by HEAD's reflog
   (`git::reflog::plan`) and refuses when HEAD is on a remote and the undo would take it off the branch. Undo and
-  redo run with `GIT_REFLOG_ACTION=rustygit undo|redo` so the next undo steps over them; they never discard work
+  redo run with `GIT_REFLOG_ACTION=git-eze undo|redo` so the next undo steps over them (entries written before
+  the rename, `rustygit undo|redo`, are still recognised); they never discard work
   (`--soft`, `--keep`, or `--mixed` only when the files already match).
 - **Hooks run because the user's git runs them**; the app lists them read-only (`Repo::hooks`, which follows
   `core.hooksPath`), streams commit and push output (`Repo::commit_streamed`, `push_branch_with`) so hook output

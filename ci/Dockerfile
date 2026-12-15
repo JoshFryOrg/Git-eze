@@ -27,8 +27,8 @@ ENV CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER=aarch64-linux-gnu-gcc \
     PKG_CONFIG_PATH_aarch64_unknown_linux_gnu=/usr/lib/aarch64-linux-gnu/pkgconfig
 WORKDIR /w
 COPY . .
-RUN --mount=type=cache,target=/usr/local/cargo/registry,id=rustygit-registry \
-    --mount=type=cache,target=/w/target,id=rustygit-target \
+RUN --mount=type=cache,target=/usr/local/cargo/registry,id=git-eze-registry \
+    --mount=type=cache,target=/w/target,id=git-eze-target \
     cargo fmt --check \
  && cargo clippy --all-targets -- -D warnings \
  && cargo test \

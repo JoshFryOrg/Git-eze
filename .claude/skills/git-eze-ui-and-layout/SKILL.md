@@ -1,15 +1,15 @@
 ---
-name: rustygit-ui-and-layout
+name: git-eze-ui-and-layout
 description: >-
-  Use in RustyGit before building or changing a view, panel, list, menu, dialog, key binding, theme colour or
+  Use in Git-eze before building or changing a view, panel, list, menu, dialog, key binding, theme colour or
   user-visible word under src/ui/ or src/app/; when the diff's line selection disappears, a list stutters or a
   window freezes; or when asked where something should sit on screen. For the git calls behind a view use
-  rustygit-git-integration.
+  git-eze-git-integration.
 ---
 
 last-verified: 2026-12-15
 
-# RustyGit: UI and layout
+# Git-eze: UI and layout
 
 Written by agents and can be wrong: the maintainer is the authority. A living file: the change that makes it wrong
 updates it in the same commit. The rules are in `rulebook/ui.md`; this skill carries the GPUI patterns the code

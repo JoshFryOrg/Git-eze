@@ -1,4 +1,4 @@
-# RustyGit: agent guide (the index)
+# Git-eze: agent guide (the index)
 
 Guidance for Claude Code, Codex and any other agent here. (`CLAUDE.md` imports this file via `@AGENTS.md`.) An index
 here, the full rules in `rulebook/`, the reasoning in skills, the maintainer's answers in `decisions/`. Work in
@@ -20,7 +20,7 @@ commit.
 | --- | --- |
 | `AGENTS.md` | This index: the non-negotiables, the rules every change is bound by, the map. Under 20 KB. |
 | `rulebook/*.md` | The full rules, by topic, each with its reason and (where the maintainer decided it) the date. |
-| `.claude/skills/rustygit-*/SKILL.md` | The reasoning behind a subsystem, and the workflows. The `description` says WHEN to use it. |
+| `.claude/skills/git-eze-*/SKILL.md` | The reasoning behind a subsystem, and the workflows. The `description` says WHEN to use it. |
 | `.claude/rules/*.md` | Short path-scoped notices loaded when matching files are touched. Pointers only. |
 | `GLOSSARY.md` | One word per thing. Read before naming anything; edit its row in the same commit as a rename. |
 | `decisions/` | One file per feature: the maintainer's decisions worth keeping, and open questions about no plan. |
@@ -37,9 +37,9 @@ that makes one wrong updates it in the same commit.
 | Area | Code | Rulebook | Skill |
 | --- | --- | --- | --- |
 | Agent process: asking, plans, commits, git, the board | | `rulebook/agent-process.md` | |
-| Structure, toolchain, the gates, licence | `Cargo.toml`, `src/main.rs` | `rulebook/project-and-stack.md` | `rustygit-gate-and-structure` |
-| Git runner, parsers, typed reads and writes | `src/git/`, `src/graph/` | `rulebook/git-integration.md` | `rustygit-git-integration` |
-| UI: views, layout, theme, strings, keys | `src/ui/`, `src/app/` | `rulebook/ui.md` | `rustygit-ui-and-layout` |
+| Structure, toolchain, the gates, licence | `Cargo.toml`, `src/main.rs` | `rulebook/project-and-stack.md` | `git-eze-gate-and-structure` |
+| Git runner, parsers, typed reads and writes | `src/git/`, `src/graph/` | `rulebook/git-integration.md` | `git-eze-git-integration` |
+| UI: views, layout, theme, strings, keys | `src/ui/`, `src/app/` | `rulebook/ui.md` | `git-eze-ui-and-layout` |
 | Network and privacy: no login, author pictures, updates | `src/avatar/`, `src/updates/`, `src/app/settings.rs` | `rulebook/network-and-privacy.md` | |
 | Dependencies, Dependabot, moving `gpui-kit` | `Cargo.toml`, `.github/dependabot.yml` | `rulebook/dependencies.md` | |
 
@@ -102,7 +102,7 @@ lines.
   x86_64 Linux on the org's runner (`ci/Dockerfile`), plus clippy for aarch64 Linux (and an arm64 link) and for
   Windows through the GNU target; Windows MSVC is checked locally; macOS is not compiled anywhere yet (plan's
   "Platform support").
-- **App runs use throwaway data**: set `RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` under the scratchpad; a
+- **App runs use throwaway data**: set `GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` under the scratchpad; a
   leak into the real data is removed at once and the maintainer told (`rulebook/project-and-stack.md`).
 - **Verified means** the gates are green AND a UI change has been run and looked at. Say what was run and what was
   not. A run over 30 minutes is asked for first.

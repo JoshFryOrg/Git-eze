@@ -1,15 +1,15 @@
 ---
-name: rustygit-gate-and-structure
+name: git-eze-gate-and-structure
 description: >-
-  Use in RustyGit before running or fixing the gate (cargo fmt, clippy, cargo test), when CI fails on Windows,
+  Use in Git-eze before running or fixing the gate (cargo fmt, clippy, cargo test), when CI fails on Windows,
   macOS or Linux, when adding a module, a crate or a file under src/, when asked "where does this go", or when
-  setting up the toolchain on a new machine. For git-layer design use rustygit-git-integration; for views use
-  rustygit-ui-and-layout.
+  setting up the toolchain on a new machine. For git-layer design use git-eze-git-integration; for views use
+  git-eze-ui-and-layout.
 ---
 
 last-verified: 2026-12-15
 
-# RustyGit: the gate and the structure
+# Git-eze: the gate and the structure
 
 Written by agents and can be wrong: the maintainer is the authority. A living file: the change that makes it wrong
 updates it in the same commit. The rules are in `rulebook/project-and-stack.md` and `rulebook/dependencies.md`; this
@@ -35,12 +35,12 @@ cargo test
   `:arm64` package or a `cfg(windows)` path. MSVC is checked locally; macOS nowhere yet (plan's "Platform support").
 - Platform-specific behaviour is a pure function taking the OS (`&str` from `std::env::consts::OS`, or
   `updates::release::Platform`) rather than `cfg`, so every OS's branch is tested on every host
-  (`github::accounts::terminal_launches`, `release::pick_rustygit`).
+  (`github::accounts::terminal_launches`, `release::pick_app`).
 
 ## What the gate cannot see
 
 - **How the UI looks or behaves.** A UI change is run (`cargo run --release -- <throwaway repo>`, with
-  `RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` set to folders under the scratchpad so the maintainer's real
+  `GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` set to folders under the scratchpad so the maintainer's real
   settings and recent list are never touched) and looked at by
   screenshot. Input is sent by posted window messages, never the user's real mouse. A Ctrl chord needs the app
   thread to see Ctrl down: `AttachThreadInput` to its thread, `SetKeyboardState` with `VK_CONTROL` set, post the

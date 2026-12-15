@@ -70,10 +70,11 @@ Written by agents and can be wrong: the maintainer is the authority.
   account of every terminal on the machine, so it happens only when the user asked for exactly that. Author
   pictures' `gh api` lookups use the repository's account. Code: `github::accounts::follow_terminals`.
 - **`no_avatars = true` in settings turns all of it off**; initials on a name-picked colour are shown instead.
-- **Updates go through `gh`** (maintainer's request, 2026-12-15): RustyGit's own releases (the repo is private,
-  so `gh release` with the user's sign-in) and `josh`'s published binaries are downloaded by `gh release
+- **Updates go through `gh`** (maintainer's request, 2026-12-15): Git-eze's own releases (the repo is private,
+  so `gh release` with the user's sign-in; `Rix-Group/Git-eze` first, then the name before the rename,
+  `Rix-Group/RustyGit`, and asset names starting `git-eze-` or the old `rustygit-` are both accepted) and `josh`'s published binaries are downloaded by `gh release
   download`, checked against their published SHA-256, and installed only after the user confirms. On Windows
-  RustyGit's update is its `.msi`, started as `msiexec /i <file> /passive` through `Runner` while the app quits
+  Git-eze's update is its `.msi`, started as `msiexec /i <file> /passive` through `Runner` while the app quits
   (D14, 2026-12-15); elsewhere the `tar.gz` is unpacked and swapped in. `git` and `gh`
   update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
   as the exact command first. Checks run at most once a day and are off with the "Check for updates daily" switch in Settings > Advanced (`no_update_check`).

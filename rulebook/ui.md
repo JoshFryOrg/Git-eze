@@ -1,7 +1,7 @@
 # UI
 
 Written by agents and can be wrong: the maintainer is the authority. Patterns and traps: the
-`rustygit-ui-and-layout` skill.
+`git-eze-ui-and-layout` skill.
 
 - **GPUI through `gpui-kit` only** (`gpui_kit::component` for widgets). Use a `gpui-kit` component before writing
   one. Reason: one UI dependency, moved on purpose (see `rulebook/dependencies.md`).
@@ -11,7 +11,7 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
   added later. Reason: the standard's i18n bar, adapted to a desktop app.
 - **Dark theme by default; Light, Midnight, Paper and follow-the-system available** (`ThemeChoice`), maintainer's
-  direction 2026-12-14, themes added 2026-12-15. The themes are `assets/themes/rustygit.json`, written by
+  direction 2026-12-14, themes added 2026-12-15. The themes are `assets/themes/git-eze.json`, written by
   `assets/themes/generate.py`, which refuses text under 4.5:1 and lane colours under 3:1; fonts and interface scale come from settings
   through `ui::app_state::apply_appearance`. Colours come from the `Theme` (`cx.theme()`), never a literal colour in a view, so both
   themes work.
@@ -25,7 +25,7 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   Cancel for anything slow (`Workspace::run_long`). Each phase's proof runs the action cold, without docs.
 - **Nothing overflows its column** (maintainer's request, 2026-12-14): graph columns, left panel rows, file
   lists, detail pane, toolbar labels. Every text cell clips with an ellipsis (`ui::labels::clip`) and shows its
-  full value in a tooltip. Recipe in the `rustygit-ui-and-layout` skill.
+  full value in a tooltip. Recipe in the `git-eze-ui-and-layout` skill.
 - **Ref labels** follow the familiar pattern: one label per commit (HEAD's branch, then local, remote, tags) with
   "+N", expanded in place on hover; where a ref exists is shown by icons (laptop for local, the remote's picture or
   initial, tag icon, a crossed cloud for a tag the remote lacks). Logic in `app::ref_labels`.
@@ -69,9 +69,9 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 
 ## Simple by default (maintainer, 2026-12-15)
 
-The maintainer's direction after the token sign-in card: RustyGit must be simple to use and to configure. These
+The maintainer's direction after the token sign-in card: Git-eze must be simple to use and to configure. These
 eight rules bind every new screen and every change to an old one. Reasoning and examples: the
-`rustygit-ui-and-layout` skill, "Simple by default".
+`git-eze-ui-and-layout` skill, "Simple by default".
 
 1. **Do it, don't explain it.** If the app can take a step safely, it takes it, and one short line says what
    happened ("Pushes from this repo now use @alice"). Reason: a button for a step that should simply happen is work
