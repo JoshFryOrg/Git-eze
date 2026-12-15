@@ -79,6 +79,23 @@ pushed in the same direction. This plan sets the rule and then pays down what is
   - The permission checklist sits behind "Change…". The default is worked out from what the repo uses.
   - The account switcher in the top bar gets "Add account…", which opens this flow.
   - Pushing, or opening the PR panel, with no account opens it too.
+  - **Built (2026-12-15, `phase/18b-simple-signin`).** The "Sign in to GitHub" dialog
+    (`ui::workspace::signin_dialog`, pure `github::signin_flow`) replaces the card. Ways in: "Add account…" in
+    the switcher, Settings > Accounts (now a short list plus Add account), the palette, the GitHub panel's
+    button, and a push or "Start a pull request" with no account (the push asks only when git has no credential
+    helper either, so a credential-manager user is not stopped). The browser way runs `gh auth login --web`
+    with no terminal and shows the one-time code.
+  - **Measured: main path, sign in with a token for this repo** (words are what is on screen for the flow,
+    counted from `ui/strings.rs`; clicks exclude typing the token on GitHub):
+
+    | | Before (card in Settings) | After (dialog) |
+    | --- | --- | --- |
+    | Clicks | 4 and a scroll: open Settings, scroll to the card, Open in browser, click the field, Sign in | 5, of which 3 can be Enter: open (Add account, or the push itself), Next, Open GitHub, Sign in, Done |
+    | Words | about 480 (374 in the card, about 110 in the Accounts block above it) | 66 over three screens (14, 35, 17) |
+    | Machinery shown | folder path, gh's four prompts, credential helper, `GH_CONFIG_DIR` notes | none; folder and token store behind a closed Details |
+
+    One more click than before, for the Done screen and the one-question-per-screen rule; in exchange the push
+    that opened the dialog carries on by itself (saving pressing Push again) and words drop by about 85%.
 - **S2: first launch.** A three-screen welcome:
   1. Open or clone a repo.
   2. Sign in to GitHub, which can be skipped.
