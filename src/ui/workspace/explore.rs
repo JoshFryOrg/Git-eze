@@ -1701,12 +1701,6 @@ pub(super) fn commit_explore_items(
             id,
             Workspace::compare_with,
         ))
-        .item(commit_action(
-            weak,
-            s::COMPARE_WITH_CURRENT,
-            id,
-            Workspace::compare_with_current,
-        ))
         .item(
             commit_action(weak, s::COMPARE_MARKED, id, Workspace::compare_marked)
                 .disabled(marked != 2),

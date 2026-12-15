@@ -39,6 +39,7 @@ pub const COL_DATE: &str = "Date / Time";
 pub const COL_SHA: &str = "SHA";
 pub const COLUMNS_MENU: &str = "Columns";
 pub const TOOLBAR_MORE: &str = "More";
+pub const MORE_MENU: &str = "More";
 pub const CMD_TOGGLE_SIDEBAR: &str = "Show or fold the left panel";
 pub const CMD_COLLAPSE_SECTIONS: &str = "Collapse all left panel sections";
 pub const CMD_EXPAND_SECTIONS: &str = "Expand all left panel sections";

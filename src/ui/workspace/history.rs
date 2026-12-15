@@ -1168,7 +1168,6 @@ pub(super) fn commit_history_items(
     weak: &WeakEntity<Workspace>,
     id: &str,
     is_head: bool,
-    github: Option<String>,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
 ) -> PopupMenu {
@@ -1204,7 +1203,6 @@ pub(super) fn commit_history_items(
             id3.clone(),
         ))
     };
-    let link = github.map(|repo| history::github_commit_url(&repo, id));
     menu.separator()
         .submenu(s::RESET_MENU, window, cx, reset)
         .item(action(s::REVERT_MENU, Workspace::revert_commit))
@@ -1215,7 +1213,25 @@ pub(super) fn commit_history_items(
             action(s::EDIT_MESSAGE_MENU, Workspace::reword_older)
         })
         .item(action(s::DROP_MENU, Workspace::drop_commit))
-        .separator()
+}
+
+/// The commit menu's rarer history items, under "More": compare with the working directory,
+/// patches and the GitHub link.
+pub(super) fn commit_history_more(
+    menu: PopupMenu,
+    weak: &WeakEntity<Workspace>,
+    id: &str,
+    github: Option<String>,
+    _window: &mut Window,
+    _cx: &mut Context<PopupMenu>,
+) -> PopupMenu {
+    let action =
+        |label: &'static str,
+         f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
+            super::commit_action(weak, label, id, f)
+        };
+    let link = github.map(|repo| history::github_commit_url(&repo, id));
+    menu.separator()
         .item(action(s::COMPARE_MENU, Workspace::compare_with_worktree))
         .item(action(s::CREATE_PATCH_MENU, Workspace::save_patch))
         .item({

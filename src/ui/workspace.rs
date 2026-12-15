@@ -3130,13 +3130,61 @@ fn commit_menu(
     &mut Context<gpui_kit::component::menu::PopupMenu>,
 ) -> gpui_kit::component::menu::PopupMenu
 + 'static {
+    // The everyday items first; the rarer ones (tags, worktree, patches, rebase and move, the
+    // compare variants, the other copies) under "More" (S4b, audit 13).
     move |menu, window, cx| {
-        let (full, short, subj) = (id.clone(), id[..8].to_string(), subject.clone());
+        let full = id.clone();
         let menu = menu
+            .item(commit_action(
+                &weak,
+                s::CREATE_BRANCH_HERE,
+                &id,
+                Workspace::create_branch_at,
+            ))
+            .item(commit_action(
+                &weak,
+                s::CHECKOUT_DETACHED,
+                &id,
+                Workspace::checkout_commit,
+            ));
+        let menu = history::commit_history_items(menu, &weak, &id, is_head, window, cx);
+        let menu = rebase::commit_marked_items(menu, &weak, marked)
+            .separator()
+            .item(commit_action(
+                &weak,
+                s::COMPARE_WITH_CURRENT,
+                &id,
+                Workspace::compare_with_current,
+            ))
             .item(PopupMenuItem::new(s::COPY_SHA).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(full.clone()))
             }))
-            .item(
+            .separator();
+        let (weak, id, subject, github) =
+            (weak.clone(), id.clone(), subject.clone(), github.clone());
+        menu.submenu(s::MORE_MENU, window, cx, move |m, window, cx| {
+            let (short, subj) = (id[..8].to_string(), subject.clone());
+            let m = m
+                .item(commit_action(
+                    &weak,
+                    s::CREATE_TAG_HERE,
+                    &id,
+                    |t, id, w, cx| t.create_tag_at(id, false, w, cx),
+                ))
+                .item(commit_action(
+                    &weak,
+                    s::CREATE_ANNOTATED_TAG_HERE,
+                    &id,
+                    |t, id, w, cx| t.create_tag_at(id, true, w, cx),
+                ))
+                .item(commit_action(&weak, s::WT_CREATE, &id, |t, id, w, cx| {
+                    t.create_worktree(id, None, w, cx)
+                }))
+                .separator();
+            let m = rebase::commit_rebase_items(m, &weak, &id, is_head, is_root);
+            let m = explore::commit_explore_items(m, &weak, &id, marked);
+            let m = history::commit_history_more(m, &weak, &id, github.clone(), window, cx);
+            m.item(
                 PopupMenuItem::new(s::COPY_SHORT_SHA).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(short.clone()))
                 }),
@@ -3146,42 +3194,7 @@ fn commit_menu(
                     cx.write_to_clipboard(ClipboardItem::new_string(subj.clone()))
                 }),
             )
-            .separator()
-            .item(commit_action(
-                &weak,
-                s::CREATE_BRANCH_HERE,
-                &id,
-                Workspace::create_branch_at,
-            ))
-            .item(commit_action(
-                &weak,
-                s::CREATE_TAG_HERE,
-                &id,
-                |t, id, w, cx| t.create_tag_at(id, false, w, cx),
-            ))
-            .item(commit_action(
-                &weak,
-                s::CREATE_ANNOTATED_TAG_HERE,
-                &id,
-                |t, id, w, cx| t.create_tag_at(id, true, w, cx),
-            ))
-            .item(commit_action(
-                &weak,
-                s::CHECKOUT_DETACHED,
-                &id,
-                Workspace::checkout_commit,
-            ))
-            .item(
-                commit_action(&weak, s::WT_CREATE, &id, |t, id, w, cx| {
-                    t.create_worktree(id, None, w, cx)
-                })
-                .icon(crate::ui::icons::WORKTREE),
-            );
-        let menu =
-            history::commit_history_items(menu, &weak, &id, is_head, github.clone(), window, cx);
-        let menu =
-            rebase::commit_rebase_items(menu.separator(), &weak, &id, is_head, is_root, marked);
-        explore::commit_explore_items(menu, &weak, &id, marked)
+        })
     }
 }
 

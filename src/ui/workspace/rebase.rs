@@ -908,17 +908,23 @@ pub(super) fn commit_rebase_items(
     id: &str,
     is_head: bool,
     is_root: bool,
-    marked: usize,
 ) -> PopupMenu {
     let action =
         |label: &'static str,
          f: fn(&mut Workspace, String, &mut Window, &mut Context<Workspace>)| {
             super::commit_action(weak, label, id, f)
         };
-    let mut menu = menu
-        .item(action(s::REBASE_FROM_HERE, Workspace::rebase_from_here).disabled(is_head))
+    menu.item(action(s::REBASE_FROM_HERE, Workspace::rebase_from_here).disabled(is_head))
         .item(action(s::MOVE_UP_MENU, Workspace::move_commit_up).disabled(is_head))
-        .item(action(s::MOVE_DOWN_MENU, Workspace::move_commit_down).disabled(is_root));
+        .item(action(s::MOVE_DOWN_MENU, Workspace::move_commit_down).disabled(is_root))
+}
+
+/// Cherry-pick and squash of the marked commits, when two or more are marked.
+pub(super) fn commit_marked_items(
+    mut menu: PopupMenu,
+    weak: &WeakEntity<Workspace>,
+    marked: usize,
+) -> PopupMenu {
     if marked >= 2 {
         let (w1, w2) = (weak.clone(), weak.clone());
         menu = menu
