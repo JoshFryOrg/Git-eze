@@ -987,14 +987,15 @@ impl Workspace {
             };
             self.section_header(key, icon, title, cx)
                 .when(id == "gh-pr-head", |d| {
-                    d.child(
+                    d.child(crate::ui::toolbar::pointer(
                         Button::new("gh-refresh")
                             .xsmall()
                             .icon(gpui_kit::assets::IconName::RefreshCw)
                             .tooltip(s::GH_REFRESH_TIP)
                             .disabled(g.loading)
                             .on_click(cx.listener(|this, _, _, cx| this.refresh_github(true, cx))),
-                    )
+                        !(g.loading),
+                    ))
                 })
         };
         let mut out: Vec<AnyElement> = Vec::new();
@@ -1043,27 +1044,29 @@ impl Workspace {
                                 .flex_wrap()
                                 .gap_1()
                                 .when(check, |d| {
-                                    d.child(
+                                    d.child(crate::ui::toolbar::pointer(
                                         Button::new("gh-recheck")
                                             .xsmall()
                                             .label(s::GH_CHECK_AGAIN)
                                             .on_click(cx.listener(|this, _, _, cx| {
                                                 this.recheck_github(cx)
                                             })),
-                                    )
+                                        true,
+                                    ))
                                 })
                                 .when(check, |d| {
-                                    d.child(
+                                    d.child(crate::ui::toolbar::pointer(
                                         Button::new("gh-open-accounts")
                                             .xsmall()
                                             .label(s::ACCTS_OPEN)
                                             .on_click(cx.listener(|this, _, w, cx| {
                                                 this.open_settings_page(w, cx)
                                             })),
-                                    )
+                                        true,
+                                    ))
                                 })
                                 .when(copy, |d| {
-                                    d.child(
+                                    d.child(crate::ui::toolbar::pointer(
                                         Button::new("gh-copy-auth")
                                             .xsmall()
                                             .label(s::GH_COPY_AUTH)
@@ -1072,7 +1075,8 @@ impl Workspace {
                                                     s::GH_AUTH_CMD.into(),
                                                 ))
                                             }),
-                                    )
+                                        true,
+                                    ))
                                 }),
                         )
                         .into_any_element(),
@@ -1430,12 +1434,13 @@ impl Workspace {
                 .flex_wrap()
                 .gap_1()
                 .child(act("pr-checkout", s::CHECKOUT_PR, Workspace::checkout_pr))
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new("pr-browser")
                         .small()
                         .label(s::OPEN_IN_BROWSER)
                         .on_click(move |_, _, cx| cx.open_url(&url)),
-                )
+                    true,
+                ))
                 .child(
                     act("pr-merge", s::MERGE_PR, Workspace::merge_pr_dialog)
                         .disabled(busy || draft),

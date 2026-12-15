@@ -1390,17 +1390,19 @@ impl Workspace {
             .when_some(self.open_error.clone(), |d, e| {
                 d.child(div().text_color(theme.danger).child(e))
             })
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("welcome-open")
                     .primary()
                     .label(s::OPEN_REPO)
                     .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx))),
-            )
-            .child(
+                true,
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new("welcome-settings")
                     .label(s::CMD_SETTINGS)
                     .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
-            )
+                true,
+            ))
             .when(!pinned.is_empty(), |d| {
                 d.child(self.repo_list("pinned", s::PINNED, pinned, true, cx))
             })
@@ -1444,7 +1446,7 @@ impl Workspace {
                     .cursor_pointer()
                     .hover(|s| s.bg(theme.list_hover))
                     .child(clip((id, i + 10_000), label).flex_1())
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new((id, i + 20_000))
                             .ghost()
                             .label(if pinned { s::UNPIN } else { s::PIN })
@@ -1452,7 +1454,8 @@ impl Workspace {
                                 let p = p2.clone();
                                 app_state::update_settings(cx, |s| s.toggle_pin(&p));
                             }),
-                    )
+                        true,
+                    ))
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.open_repo_in(p1.clone(), tools::Target::Here, w, cx)
                     }))
@@ -1859,13 +1862,13 @@ impl Workspace {
                                     d.child(div().text_xs().text_color(theme.danger).child(e))
                                 }),
                         )
-                        .child(Button::new("copy-cg").label(s::COPY_COMMAND).on_click(
+                        .child(crate::ui::toolbar::pointer(Button::new("copy-cg").label(s::COPY_COMMAND).on_click(
                             |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                     COMMIT_GRAPH_CMD.to_string(),
                                 ))
                             },
-                        )),
+                        ), true)),
                 )
             })
             // The header and rows scroll sideways together when the columns need more room than
@@ -2303,19 +2306,21 @@ impl Workspace {
                     .border_b_1()
                     .border_color(theme.border)
                     .child(clip("diff-path", label).flex_1())
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("diff-find")
                             .label(s::FIND)
                             .tooltip(s::CMD_FIND_IN_DIFF)
                             .on_click(cx.listener(|this, _, w, cx| this.open_diff_find(w, cx))),
-                    )
-                    .child(
+                        true,
+                    ))
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("diff-words")
                             .label(words)
                             .tooltip(s::CMD_WORD_HIGHLIGHT)
                             .on_click(cx.listener(|this, _, _, cx| this.cycle_word_highlight(cx))),
-                    )
-                    .child(
+                        true,
+                    ))
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("diff-whole")
                             .label(if whole {
                                 s::DIFF_CHANGES_ONLY
@@ -2324,8 +2329,9 @@ impl Workspace {
                             })
                             .when(whole, |b| b.primary())
                             .on_click(cx.listener(|this, _, _, cx| this.toggle_whole_file(cx))),
-                    )
-                    .child(
+                        true,
+                    ))
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("diff-unified")
                             .label(s::UNIFIED)
                             .when(!split, |b| b.primary())
@@ -2333,8 +2339,9 @@ impl Workspace {
                                 this.diff
                                     .update(cx, |d, cx| d.set_mode(DiffMode::Unified, cx))
                             })),
-                    )
-                    .child(
+                        true,
+                    ))
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("diff-split")
                             .label(s::SPLIT)
                             .when(split, |b| b.primary())
@@ -2342,12 +2349,14 @@ impl Workspace {
                                 this.diff
                                     .update(cx, |d, cx| d.set_mode(DiffMode::Split, cx))
                             })),
-                    )
-                    .child(
+                        true,
+                    ))
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("diff-close")
                             .label(s::CLOSE)
                             .on_click(cx.listener(|this, _, _, cx| this.close_diff(cx))),
-                    ),
+                        true,
+                    )),
             )
             .children(find_bar)
             .children(self.render_hunk_bar(cx))
@@ -2525,7 +2534,7 @@ impl Workspace {
         div()
             .flex()
             .gap_1()
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("path-view")
                     .label(s::PATH_VIEW)
                     .when(!self.tree_view, |b| b.primary())
@@ -2533,8 +2542,9 @@ impl Workspace {
                         this.tree_view = false;
                         cx.notify();
                     })),
-            )
-            .child(
+                true,
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new("tree-view")
                     .label(s::TREE_VIEW)
                     .when(self.tree_view, |b| b.primary())
@@ -2542,7 +2552,8 @@ impl Workspace {
                         this.tree_view = true;
                         cx.notify();
                     })),
-            )
+                true,
+            ))
     }
 
     fn render_detail(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -2727,13 +2738,14 @@ impl Workspace {
                                 .join(", ")
                         )),
                 )
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new("copy-sha")
                         .label(s::COPY_SHA)
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
                         }),
-                )
+                    true,
+                ))
                 .child(
                     div()
                         .flex()
@@ -2756,7 +2768,7 @@ impl Workspace {
                         div()
                             .flex()
                             .gap_1()
-                            .child(
+                            .child(crate::ui::toolbar::pointer(
                                 Button::new("files-changed")
                                     .small()
                                     .label(s::FILES_CHANGED_ONLY)
@@ -2764,8 +2776,9 @@ impl Workspace {
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.set_all_files(false, cx)),
                                     ),
-                            )
-                            .child(
+                                true,
+                            ))
+                            .child(crate::ui::toolbar::pointer(
                                 Button::new("files-all")
                                     .small()
                                     .label(s::FILES_ALL)
@@ -2774,14 +2787,15 @@ impl Workspace {
                                     .on_click(
                                         cx.listener(|this, _, _, cx| this.set_all_files(true, cx)),
                                     ),
-                            ),
+                                true,
+                            )),
                     )
                 })
                 .when_some(all_error, |p, e| {
                     p.child(div().text_color(theme.danger).child(e))
                 })
                 .when(comparing, |p| {
-                    p.child(
+                    p.child(crate::ui::toolbar::pointer(
                         Button::new("end-compare")
                             .label(s::SHOW_COMMIT_CHANGES)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -2790,7 +2804,8 @@ impl Workspace {
                                 }
                                 this.close_diff(cx);
                             })),
-                    )
+                        true,
+                    ))
                     .when(count == 0, |p| {
                         p.child(
                             div()
@@ -3059,9 +3074,12 @@ fn commit_menu(
                 &id,
                 Workspace::checkout_commit,
             ))
-            .item(commit_action(&weak, s::WT_CREATE, &id, |t, id, w, cx| {
-                t.create_worktree(id, None, w, cx)
-            }));
+            .item(
+                commit_action(&weak, s::WT_CREATE, &id, |t, id, w, cx| {
+                    t.create_worktree(id, None, w, cx)
+                })
+                .icon(crate::ui::icons::WORKTREE),
+            );
         let menu =
             history::commit_history_items(menu, &weak, &id, is_head, github.clone(), window, cx);
         let menu =

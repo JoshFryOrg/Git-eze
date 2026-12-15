@@ -159,7 +159,7 @@ impl Workspace {
             out.push(
                 self.section_header(
                     "worktrees",
-                    gpui_kit::assets::IconName::FolderGit2,
+                    crate::ui::icons::WORKTREE,
                     format!("{} ({})", s::WORKTREES, state.worktrees.len()),
                     cx,
                 )
@@ -243,13 +243,13 @@ impl Workspace {
                 d.text_color(theme.muted_foreground)
             })
             .child(
-                gpui_kit::component::Icon::new(if current {
-                    gpui_kit::assets::IconName::FolderOpen
-                } else {
-                    gpui_kit::assets::IconName::Folder
-                })
-                .xsmall()
-                .text_color(theme.muted_foreground),
+                gpui_kit::component::Icon::new(crate::ui::icons::WORKTREE)
+                    .xsmall()
+                    .text_color(if current {
+                        theme.primary
+                    } else {
+                        theme.muted_foreground
+                    }),
             )
             .child(
                 crate::ui::labels::clip_with_tip(("wt-name", ix), w.name(), tip.clone())
@@ -716,7 +716,7 @@ impl Workspace {
                     s::LFS_NOT_SET_UP
                 }))
                 .when(!missing, |d| {
-                    d.child(
+                    d.child(crate::ui::toolbar::pointer(
                         Button::new("lfs-install")
                             .small()
                             .label(s::LFS_SET_UP)
@@ -729,7 +729,8 @@ impl Workspace {
                                     |_, _, _| {},
                                 );
                             })),
-                    )
+                        !(self.busy),
+                    ))
                 })
                 .into_any_element(),
         )
@@ -1318,14 +1319,15 @@ impl Workspace {
                         )
                         .flex_1(),
                     )
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("rs-close")
                             .label(s::CLOSE)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.repo_page = None;
                                 cx.notify();
                             })),
-                    ),
+                        true,
+                    )),
             )
             .child(row("rs-path", "", state.repo.root.display().to_string()))
             .when(state.repo.bare, |d| {
@@ -1356,7 +1358,7 @@ impl Workspace {
                         .flex()
                         .gap_2()
                         .pt_1()
-                        .child(
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("rs-lfs-pull")
                                 .small()
                                 .label(s::RS_LFS_PULL)
@@ -1364,8 +1366,9 @@ impl Workspace {
                                 .on_click(cx.listener(|this, _, w, cx| {
                                     this.run_long(s::LFS_DOWNLOADING, w, cx, |r, p| r.lfs_pull(p))
                                 })),
-                        )
-                        .child(
+                            !(self.busy || l.version.is_none() || state.repo.bare),
+                        ))
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("rs-lfs-prune")
                                 .small()
                                 .danger()
@@ -1388,15 +1391,17 @@ impl Workspace {
                                         },
                                     )
                                 })),
-                        ),
+                            !(self.busy || l.version.is_none()),
+                        )),
                 )
                 .child(section(s::RS_LOCKS))
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new("rs-locks")
                         .small()
                         .label(s::RS_LOCKS_LOAD)
                         .on_click(cx.listener(|this, _, _, cx| this.read_lfs_locks(cx))),
-                );
+                    true,
+                ));
             match &l.locks {
                 None => {}
                 Some(Err(e)) => {
@@ -1501,10 +1506,12 @@ fn worktree_menu(
         let act = |label: &'static str, f: WsAction| {
             let weak = weak.clone();
             let f = std::rc::Rc::new(f);
-            PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                let f = f.clone();
-                let _ = weak.update(cx, |this, cx| f(this, window, cx));
-            })
+            PopupMenuItem::new(label)
+                .icon(crate::ui::icons::WORKTREE)
+                .on_click(move |_, window, cx| {
+                    let f = f.clone();
+                    let _ = weak.update(cx, |this, cx| f(this, window, cx));
+                })
         };
         let (p1, p2, p3, w5) = (w.path.clone(), w.path.clone(), w.path.clone(), w.clone());
         let gone = w.prunable.is_some();

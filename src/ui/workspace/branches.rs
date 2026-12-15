@@ -798,12 +798,13 @@ impl Workspace {
                                 .text_color(theme.muted_foreground)
                                 .child(p.line()),
                         )
-                        .child(
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("cancel-op")
                                 .small()
                                 .label(s::CANCEL)
                                 .on_click(move |_, _, _| p.cancel()),
-                        ),
+                            true,
+                        )),
                 )
             })
             .when_some(self.op_error.clone(), |d, e| {
@@ -824,7 +825,7 @@ impl Workspace {
                                 .overflow_y_scrollbar()
                                 .child(e),
                         )
-                        .child(
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("dismiss-error")
                                 .small()
                                 .label(s::DISMISS)
@@ -832,7 +833,8 @@ impl Workspace {
                                     this.op_error = None;
                                     cx.notify();
                                 })),
-                        ),
+                            true,
+                        )),
                 )
             })
     }
@@ -933,14 +935,19 @@ impl Workspace {
             .border_color(theme.sidebar_border)
             .bg(theme.sidebar)
             .child(
-                div().flex().justify_end().pt_1().child(
-                    Button::new("fold-sidebar")
-                        .ghost()
-                        .xsmall()
-                        .icon(IconName::PanelLeft)
-                        .tooltip(s::CMD_TOGGLE_SIDEBAR)
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-                ),
+                div()
+                    .flex()
+                    .justify_end()
+                    .pt_1()
+                    .child(crate::ui::toolbar::pointer(
+                        Button::new("fold-sidebar")
+                            .ghost()
+                            .xsmall()
+                            .icon(IconName::PanelLeft)
+                            .tooltip(s::CMD_TOGGLE_SIDEBAR)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                        true,
+                    )),
             )
             .child(self.section_header(
                 "local",
@@ -1054,14 +1061,15 @@ impl Workspace {
             .border_r_1()
             .border_color(theme.sidebar_border)
             .bg(theme.sidebar)
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("unfold-sidebar")
                     .ghost()
                     .small()
                     .icon(IconName::PanelLeft)
                     .tooltip(s::CMD_TOGGLE_SIDEBAR)
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-            )
+                true,
+            ))
             .children(items.into_iter().map(|(id, icon, label, n)| {
                 Button::new(id)
                     .ghost()
@@ -1139,7 +1147,7 @@ impl Workspace {
                         .id(("elsewhere", ix))
                         .flex_none()
                         .child(
-                            gpui_kit::component::Icon::new(gpui_kit::assets::IconName::FolderOpen)
+                            gpui_kit::component::Icon::new(crate::ui::icons::WORKTREE)
                                 .xsmall()
                                 .text_color(theme.muted_foreground),
                         )
@@ -1319,11 +1327,13 @@ pub(super) fn ref_menu(
                 use super::tools::Target;
                 let open = |label: &'static str, target: Target| {
                     let (weak, path) = (weak.clone(), path.clone());
-                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                        let _ = weak.update(cx, |this, cx| {
-                            this.open_worktree(path.clone(), target, window, cx)
-                        });
-                    })
+                    PopupMenuItem::new(label)
+                        .icon(crate::ui::icons::WORKTREE)
+                        .on_click(move |_, window, cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                this.open_worktree(path.clone(), target, window, cx)
+                            });
+                        })
                 };
                 menu.item(open(s::WT_OPEN_ITS, Target::Here))
                     .item(open(s::WT_OPEN_ITS_TAB, Target::NewTab))
@@ -1348,9 +1358,12 @@ pub(super) fn ref_menu(
                     n.clone(),
                     |t, n, w, c| t.create_tag_at(n, true, w, c),
                 ))
-                .item(item(s::WT_CREATE, n.clone(), |t, n, w, c| {
-                    t.create_worktree(n.clone(), Some(n), w, c)
-                }))
+                .item(
+                    item(s::WT_CREATE, n.clone(), |t, n, w, c| {
+                        t.create_worktree(n.clone(), Some(n), w, c)
+                    })
+                    .icon(crate::ui::icons::WORKTREE),
+                )
                 .separator()
                 .item(item(
                     s::SET_UPSTREAM_MENU,

@@ -334,21 +334,23 @@ impl Workspace {
                     )
                     .flex_1(),
                 )
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new("josh-update")
                         .small()
                         .label(s::JOSH_UPDATE)
                         .disabled(!ready)
                         .on_click(cx.listener(|this, _, w, cx| this.sync_view(false, w, cx))),
-                )
-                .child(
+                    !(!ready),
+                ))
+                .child(crate::ui::toolbar::pointer(
                     Button::new("josh-write")
                         .small()
                         .primary()
                         .label(format!("{} → {}", s::JOSH_WRITE_BACK, view.branch))
                         .disabled(!ready)
                         .on_click(cx.listener(|this, _, w, cx| this.sync_view(true, w, cx))),
-                )
+                    !(!ready),
+                ))
                 .into_any_element(),
         )
     }
@@ -391,24 +393,26 @@ impl Workspace {
             );
         let mut buttons = div().flex().flex_wrap().gap_2().pt_1();
         if !found {
-            buttons = buttons.child(
+            buttons = buttons.child(crate::ui::toolbar::pointer(
                 Button::new("rs-josh-install")
                     .small()
                     .primary()
                     .label(s::JOSH_INSTALL)
                     .on_click(cx.listener(|this, _, w, cx| this.install_josh(w, cx))),
-            );
+                true,
+            ));
         }
         let in_view = state.josh.view.is_some();
         buttons = buttons
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("rs-josh-combined")
                     .small()
                     .label(s::JOSH_COMBINED)
                     .disabled(!found || self.busy || in_view)
                     .on_click(cx.listener(|this, _, w, cx| this.prompt_combined_view(w, cx))),
-            )
-            .child(
+                !(!found || self.busy || in_view),
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new("rs-josh-split")
                     .small()
                     .label(s::JOSH_SPLIT_FOLDER)
@@ -416,15 +420,17 @@ impl Workspace {
                     .on_click(
                         cx.listener(|this, _, w, cx| this.prompt_split(String::new(), w, cx)),
                     ),
-            )
-            .child(
+                !(!found || self.busy || in_view),
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new("rs-josh-clear")
                     .small()
                     .danger()
                     .label(s::JOSH_CLEAR)
                     .disabled(self.busy || in_view)
                     .on_click(cx.listener(|this, _, w, cx| this.confirm_clear_josh(w, cx))),
-            );
+                !(self.busy || in_view),
+            ));
         col = col.child(buttons);
         if state.josh.views.is_empty() {
             col = col.child(
@@ -447,14 +453,15 @@ impl Workspace {
                         )
                         .flex_1(),
                     )
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new(("rs-josh-open", i))
                             .small()
                             .label(s::JOSH_OPEN)
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.open_repo_in(work.clone(), Target::NewTab, w, cx)
                             })),
-                    ),
+                        true,
+                    )),
             );
         }
         col.into_any_element()

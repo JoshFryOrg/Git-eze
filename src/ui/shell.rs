@@ -301,7 +301,7 @@ impl Shell {
                     .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
                     .when(linked, |d| {
                         d.child(
-                            gpui_kit::component::Icon::new(gpui_kit::assets::IconName::FolderGit2)
+                            gpui_kit::component::Icon::new(crate::ui::icons::WORKTREE)
                                 .xsmall()
                                 .mr_1()
                                 .text_color(theme.muted_foreground),
@@ -315,14 +315,15 @@ impl Shell {
                     .tooltip(move |window, cx| {
                         gpui_kit::component::tooltip::Tooltip::new(tip.clone()).build(window, cx)
                     })
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new(("tab-close", ix))
                             .ghost()
                             .xsmall()
                             .label("×")
                             .tooltip(s::CMD_CLOSE_TAB)
                             .on_click(cx.listener(move |this, _, w, cx| this.close(ix, w, cx))),
-                    )
+                        true,
+                    ))
                     .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, w, cx)))
                     .on_mouse_down(
                         MouseButton::Middle,
@@ -369,14 +370,15 @@ impl Shell {
                         menu
                     }))
             }))
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("tab-new")
                     .ghost()
                     .xsmall()
                     .label("+")
                     .tooltip(s::CMD_NEW_TAB)
                     .on_click(cx.listener(|this, _, w, cx| this.add_tab(None, w, cx))),
-            )
+                true,
+            ))
     }
 
     fn close_others(&mut self, keep: usize, window: &mut Window, cx: &mut Context<Self>) {

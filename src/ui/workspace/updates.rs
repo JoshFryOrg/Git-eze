@@ -451,7 +451,7 @@ impl Workspace {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(s::UPD_TITLE),
                     )
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("upd-check")
                             .primary()
                             .label(if checking {
@@ -464,15 +464,17 @@ impl Workspace {
                                 app_state::check_updates(this.log.clone(), cx);
                                 cx.notify();
                             })),
-                    )
-                    .child(
+                        !(busy),
+                    ))
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("upd-close")
                             .label(s::CLOSE)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.updates_page = None;
                                 cx.notify();
                             })),
-                    ),
+                        true,
+                    )),
             )
             .child(
                 div()

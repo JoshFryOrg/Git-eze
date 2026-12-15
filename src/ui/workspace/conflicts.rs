@@ -461,7 +461,7 @@ impl Workspace {
             )
             .when_some(tool, |d, _| {
                 let p = path.clone();
-                d.child(
+                d.child(crate::ui::toolbar::pointer(
                     Button::new("merge-tool")
                         .small()
                         .label(s::OPEN_MERGE_TOOL)
@@ -470,14 +470,16 @@ impl Workspace {
                         .on_click(
                             cx.listener(move |t, _, w, cx| t.run_merge_tool(p.clone(), w, cx)),
                         ),
-                )
+                    !(busy),
+                ))
             })
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("conflict-close")
                     .small()
                     .label(s::CLOSE)
                     .on_click(cx.listener(|t, _, _, cx| t.close_conflict(cx))),
-            );
+                true,
+            ));
         let body = match (&ed.error, &ed.conflict) {
             (Some(e), _) => div()
                 .p_3()
@@ -587,20 +589,22 @@ impl Workspace {
                     s::CONFLICT_N_OF
                 )))
             })
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("conflict-prev")
                     .xsmall()
                     .label(s::PREV_CONFLICT)
                     .disabled(n < 2)
                     .on_click(cx.listener(|t, _, w, cx| t.step_conflict(-1, w, cx))),
-            )
-            .child(
+                !(n < 2),
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new("conflict-next")
                     .xsmall()
                     .label(s::NEXT_CONFLICT)
                     .disabled(n < 2)
                     .on_click(cx.listener(|t, _, w, cx| t.step_conflict(1, w, cx))),
-            )
+                !(n < 2),
+            ))
             .child(btn("take-ours", s::TAKE_OURS, Choice::Ours))
             .child(btn("take-theirs", s::TAKE_THEIRS, Choice::Theirs))
             .child(btn(
@@ -627,15 +631,16 @@ impl Workspace {
             .py_2()
             .border_t_1()
             .border_color(theme.border)
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("save-resolved")
                     .small()
                     .primary()
                     .label(s::SAVE_RESOLVED)
                     .disabled(busy)
                     .on_click(cx.listener(|t, _, w, cx| t.save_result(w, cx))),
-            )
-            .child(
+                !(busy),
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new("take-ours-file")
                     .small()
                     .label(s::TAKE_OURS_FILE)
@@ -644,8 +649,9 @@ impl Workspace {
                     .on_click(cx.listener(move |t, _, w, cx| {
                         t.resolve_path(p1.clone(), w, cx, |r, p| r.take_side(p, Side::Ours))
                     })),
-            )
-            .child(
+                !(busy),
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new("take-theirs-file")
                     .small()
                     .label(s::TAKE_THEIRS_FILE)
@@ -654,7 +660,8 @@ impl Workspace {
                     .on_click(cx.listener(move |t, _, w, cx| {
                         t.resolve_path(p2.clone(), w, cx, |r, p| r.take_side(p, Side::Theirs))
                     })),
-            );
+                !(busy),
+            ));
         div()
             .size_full()
             .flex()

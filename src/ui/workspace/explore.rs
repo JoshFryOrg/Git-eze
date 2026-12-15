@@ -305,7 +305,7 @@ impl Workspace {
                 .border_b_1()
                 .border_color(theme.border)
                 .child(div().flex_1().min_w(px(120.)).child(Input::new(&bar.input)))
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new("search-field")
                         .label(field_label(field))
                         .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
@@ -327,7 +327,8 @@ impl Workspace {
                             }
                             menu
                         })),
-                )
+                    true,
+                ))
                 .child(
                     toggle(
                         "search-case",
@@ -382,26 +383,29 @@ impl Workspace {
                             theme.muted_foreground
                         }),
                 )
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new("search-prev")
                         .label("↑")
                         .tooltip(s::PREV_MATCH)
                         .disabled(bar.results.is_empty())
                         .on_click(cx.listener(|this, _, _, cx| this.search_step(-1, cx))),
-                )
-                .child(
+                    !(bar.results.is_empty()),
+                ))
+                .child(crate::ui::toolbar::pointer(
                     Button::new("search-next")
                         .label("↓")
                         .tooltip(s::NEXT_MATCH)
                         .disabled(bar.results.is_empty())
                         .on_click(cx.listener(|this, _, _, cx| this.search_step(1, cx))),
-                )
-                .child(
+                    !(bar.results.is_empty()),
+                ))
+                .child(crate::ui::toolbar::pointer(
                     Button::new("search-close")
                         .label("×")
                         .tooltip(s::CLOSE_SEARCH)
                         .on_click(cx.listener(|this, _, w, cx| this.close_search(w, cx))),
-                )
+                    true,
+                ))
                 .into_any_element(),
         )
     }
@@ -662,13 +666,14 @@ impl Workspace {
             .overflow_hidden()
             .border_b_1()
             .border_color(theme.border)
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("graph-search")
                     .label(s::SEARCH)
                     .when(self.search.is_some(), |b| b.primary())
                     .on_click(cx.listener(|this, _, w, cx| this.open_search(w, cx))),
-            )
-            .child(
+                true,
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new("graph-filter")
                     .label(s::FILTER)
                     .when(filtered, |b| b.primary())
@@ -709,7 +714,8 @@ impl Workspace {
                                 }),
                         )
                     })),
-            )
+                !(!filtered),
+            ))
             .children(chips.into_iter().enumerate().map(|(i, (text, w))| {
                 div()
                     .flex()
@@ -721,14 +727,15 @@ impl Workspace {
                     .rounded_md()
                     .bg(theme.secondary)
                     .child(clip(("filter-chip", i), text).text_xs())
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new(("filter-clear", i))
                             .label("×")
                             .tooltip(s::CLEAR_FILTER)
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.set_walk(w.clone(), cx)),
                             ),
-                    )
+                        true,
+                    ))
             }))
             .when(flat, |d| {
                 d.child(
@@ -1103,7 +1110,7 @@ impl Workspace {
                             .font_weight(FontWeight::SEMIBOLD),
                     )
                     .children(extra)
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("explore-close")
                             .label(s::CLOSE)
                             .on_click(cx.listener(|this, _, _, cx| {
@@ -1111,7 +1118,8 @@ impl Workspace {
                                 this.close_diff(cx);
                                 cx.notify();
                             })),
-                    ),
+                        true,
+                    )),
             )
             .child(
                 div()

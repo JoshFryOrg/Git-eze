@@ -189,3 +189,12 @@ pub fn separator(cx: &App) -> Div {
         .mx_1()
         .bg(cx.theme().border)
 }
+
+/// Gives a gpui-kit `Button` the pointer cursor: gpui-kit sets the default cursor on its root
+/// after the caller's styles, so a transparent layer above it (whose hitbox does not block the
+/// button's clicks) carries the pointer instead. Disabled buttons keep the default cursor.
+pub fn pointer(button: impl IntoElement, enabled: bool) -> Div {
+    div().relative().flex().child(button).when(enabled, |d| {
+        d.child(div().absolute().inset_0().cursor_pointer())
+    })
+}

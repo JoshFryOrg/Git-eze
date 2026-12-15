@@ -397,8 +397,11 @@ impl Workspace {
                                             .font_weight(FontWeight::SEMIBOLD)
                                             .child(s::CMD_SHORTCUTS),
                                     )
-                                    .child(Button::new("sheet-close").label(s::CLOSE).on_click(
-                                        cx.listener(|this, _, w, cx| this.toggle_sheet(w, cx)),
+                                    .child(crate::ui::toolbar::pointer(
+                                        Button::new("sheet-close").label(s::CLOSE).on_click(
+                                            cx.listener(|this, _, w, cx| this.toggle_sheet(w, cx)),
+                                        ),
+                                        true,
                                     )),
                             )
                             .children(rows),
@@ -672,7 +675,7 @@ impl Workspace {
                 .border_b_1()
                 .border_color(theme.border)
                 .child(div().flex_1().min_w(px(120.)).child(Input::new(&f.input)))
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new("find-case")
                         .label(s::MATCH_CASE)
                         .tooltip(s::MATCH_CASE_TIP)
@@ -683,19 +686,22 @@ impl Workspace {
                             }
                             this.update_diff_find(cx);
                         })),
-                )
-                .child(
+                    true,
+                ))
+                .child(crate::ui::toolbar::pointer(
                     Button::new("find-prev")
                         .label("↑")
                         .tooltip(s::FIND_PREV)
                         .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(-1, cx))),
-                )
-                .child(
+                    true,
+                ))
+                .child(crate::ui::toolbar::pointer(
                     Button::new("find-next")
                         .label("↓")
                         .tooltip(s::FIND_NEXT)
                         .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(1, cx))),
-                )
+                    true,
+                ))
                 .child(
                     clip("find-count", count)
                         .flex_shrink(1.)
@@ -703,12 +709,13 @@ impl Workspace {
                         .text_xs()
                         .text_color(theme.muted_foreground),
                 )
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new("find-close")
                         .label("×")
                         .tooltip(s::CLOSE)
                         .on_click(cx.listener(|this, _, w, cx| this.close_diff_find(w, cx))),
-                )
+                    true,
+                ))
                 .into_any_element(),
         )
     }
@@ -915,29 +922,32 @@ impl Workspace {
             .flex()
             .items_center()
             .gap_1()
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("set-scale-down")
                     .label("−")
                     .disabled(st.scale() <= MIN_SCALE)
                     .on_click(|_, _, cx| zoom(cx, -10)),
-            )
+                !(st.scale() <= MIN_SCALE),
+            ))
             .child(
                 div()
                     .w(px(56.))
                     .text_center()
                     .child(format!("{}%", st.scale())),
             )
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new("set-scale-up")
                     .label("+")
                     .disabled(st.scale() >= MAX_SCALE)
                     .on_click(|_, _, cx| zoom(cx, 10)),
-            )
-            .child(
+                !(st.scale() >= MAX_SCALE),
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new("set-scale-reset")
                     .label(s::SET_RESET)
                     .on_click(set(|s| s.ui_scale = crate::app::settings::DEFAULT_SCALE)),
-            );
+                true,
+            ));
         let pull_row = div()
             .flex()
             .gap_1()
@@ -987,20 +997,22 @@ impl Workspace {
                             .font_weight(FontWeight::SEMIBOLD)
                             .child(s::CMD_SETTINGS),
                     )
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("set-save")
                             .primary()
                             .label(s::SET_SAVE)
                             .on_click(cx.listener(|this, _, _, cx| this.save_settings_page(cx))),
-                    )
-                    .child(
+                        true,
+                    ))
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("set-close")
                             .label(s::CLOSE)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.settings_page = None;
                                 cx.notify();
                             })),
-                    ),
+                        true,
+                    )),
             )
             .when_some(page.error.clone(), |d, e| {
                 d.child(div().text_color(theme.danger).child(e))

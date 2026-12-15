@@ -982,30 +982,33 @@ impl Workspace {
                         .bg(theme.warning.opacity(0.15))
                         .child(clip("in-progress", text).flex_1())
                         .when(conflicts > 0, |d| d.child(resolve_btn(cx)))
-                        .child(
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("op-continue")
                                 .small()
                                 .primary()
                                 .label(s::CONTINUE)
                                 .disabled(busy || conflicts > 0)
                                 .on_click(cx.listener(move |t, _, w, cx| t.continue_op(op, w, cx))),
-                        )
+                            !(busy || conflicts > 0),
+                        ))
                         .when(op != InProgress::Merge, |d| {
-                            d.child(
+                            d.child(crate::ui::toolbar::pointer(
                                 Button::new("op-skip")
                                     .small()
                                     .label(s::SKIP)
                                     .disabled(busy)
                                     .on_click(cx.listener(move |t, _, w, cx| t.skip_op(op, w, cx))),
-                            )
+                                !(busy),
+                            ))
                         })
-                        .child(
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("op-abort")
                                 .small()
                                 .label(s::ABORT)
                                 .disabled(busy)
                                 .on_click(cx.listener(move |t, _, w, cx| t.abort_op(op, w, cx))),
-                        ),
+                            !(busy),
+                        )),
                 )
             })
             .when_some(self.hook_failure.as_ref(), |d, f| {
@@ -1039,21 +1042,23 @@ impl Workspace {
                                         .child(f.output.clone()),
                                 ),
                         )
-                        .child(
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("hook-retry")
                                 .small()
                                 .label(s::RETRY)
                                 .disabled(busy)
                                 .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(false, w, cx))),
-                        )
-                        .child(
+                            !(busy),
+                        ))
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("hook-skip")
                                 .small()
                                 .label(s::SKIP_HOOKS_RETRY)
                                 .disabled(busy)
                                 .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(true, w, cx))),
-                        )
-                        .child(
+                            !(busy),
+                        ))
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("hook-dismiss")
                                 .small()
                                 .label(s::DISMISS)
@@ -1061,7 +1066,8 @@ impl Workspace {
                                     t.hook_failure = None;
                                     cx.notify();
                                 })),
-                        ),
+                            true,
+                        )),
                 )
             })
             .when_some(self.op_notice.clone(), |d, n| {
@@ -1074,7 +1080,7 @@ impl Workspace {
                         .py_1()
                         .bg(theme.info.opacity(0.15))
                         .child(clip("op-notice", n).flex_1())
-                        .child(
+                        .child(crate::ui::toolbar::pointer(
                             Button::new("dismiss-notice")
                                 .small()
                                 .label(s::DISMISS)
@@ -1082,7 +1088,8 @@ impl Workspace {
                                     t.op_notice = None;
                                     cx.notify();
                                 })),
-                        ),
+                            true,
+                        )),
                 )
             })
     }

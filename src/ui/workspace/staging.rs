@@ -880,7 +880,7 @@ impl Workspace {
         for (a, patch) in selection {
             let ok = patch.is_ok();
             any_ok |= ok;
-            sel_row = sel_row.child(
+            sel_row = sel_row.child(crate::ui::toolbar::pointer(
                 Button::new(SharedString::from(format!("sel-{a:?}")))
                     .label(label(a, true))
                     .xsmall()
@@ -891,7 +891,8 @@ impl Workspace {
                             this.apply_patch(p, a, window, cx);
                         }
                     })),
-            );
+                !(!ok || self.busy),
+            ));
         }
         let reason = match self.selection_patch(actions[0]) {
             Err(PatchError::NothingSelected) | Ok(_) if !any_ok => {
@@ -919,7 +920,7 @@ impl Workspace {
                     )),
             );
             for &a in actions {
-                row = row.child(
+                row = row.child(crate::ui::toolbar::pointer(
                     Button::new(SharedString::from(format!("hunk-{a:?}-{ix}")))
                         .label(label(a, false))
                         .xsmall()
@@ -931,7 +932,8 @@ impl Workspace {
                                 this.apply_patch(p, a, window, cx);
                             }
                         })),
-                );
+                    !(self.busy),
+                ));
             }
             bar = bar.child(row);
         }
@@ -1035,13 +1037,14 @@ impl Workspace {
                     .items_center()
                     .pt_2()
                     .child(heading(format!("{} ({nu})", s::UNSTAGED_FILES)))
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("stage-all")
                             .label(s::STAGE_ALL)
                             .xsmall()
                             .disabled(nu + nc == 0 || self.busy)
                             .on_click(cx.listener(|this, _, w, cx| this.stage_all(w, cx))),
-                    ),
+                        !(nu + nc == 0 || self.busy),
+                    )),
             )
             .children(unstaged)
             .child(
@@ -1050,13 +1053,14 @@ impl Workspace {
                     .items_center()
                     .pt_3()
                     .child(heading(format!("{} ({ns})", s::STAGED_FILES)))
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("unstage-all")
                             .label(s::UNSTAGE_ALL)
                             .xsmall()
                             .disabled(ns == 0 || self.busy)
                             .on_click(cx.listener(|this, _, w, cx| this.unstage_all(w, cx))),
-                    ),
+                        !(ns == 0 || self.busy),
+                    )),
             )
             .children(staged);
         div()
@@ -1091,7 +1095,7 @@ impl Workspace {
                             .child("✓"),
                     )
                     .child(clip(SharedString::from(format!("resolved-{i}")), path.clone()).flex_1())
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new(("reopen", i))
                             .xsmall()
                             .label(s::REOPEN_CONFLICT)
@@ -1099,7 +1103,8 @@ impl Workspace {
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.reopen_conflict(p.clone(), w, cx)
                             })),
-                    )
+                        !(self.busy),
+                    ))
                     .into_any_element()
             })
             .collect()
@@ -1162,18 +1167,22 @@ impl Workspace {
                     })),
             )
             .child(
-                Button::new("commit")
-                    .primary()
-                    .w_full()
-                    .label(if busy {
-                        s::WORKING
-                    } else if amend {
-                        s::AMEND_BTN
-                    } else {
-                        s::COMMIT_BTN
-                    })
-                    .disabled(busy)
-                    .on_click(cx.listener(|this, _, w, cx| this.commit(false, false, w, cx))),
+                crate::ui::toolbar::pointer(
+                    Button::new("commit")
+                        .primary()
+                        .w_full()
+                        .label(if busy {
+                            s::WORKING
+                        } else if amend {
+                            s::AMEND_BTN
+                        } else {
+                            s::COMMIT_BTN
+                        })
+                        .disabled(busy)
+                        .on_click(cx.listener(|this, _, w, cx| this.commit(false, false, w, cx))),
+                    !busy,
+                )
+                .w_full(),
             )
             // Two buttons side by side share the width (each may shrink, its label clipped and
             // repeated in a tooltip); on a narrow panel they stack, full width. A flex row of
@@ -1186,30 +1195,38 @@ impl Workspace {
                         d.flex_col()
                     })
                     .child(
-                        Button::new("stage-commit")
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .tooltip(s::STAGE_AND_COMMIT)
-                            .label(s::STAGE_AND_COMMIT)
-                            .small()
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, w, cx| this.commit(true, false, w, cx)),
-                            ),
+                        crate::ui::toolbar::pointer(
+                            Button::new("stage-commit")
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .tooltip(s::STAGE_AND_COMMIT)
+                                .label(s::STAGE_AND_COMMIT)
+                                .small()
+                                .disabled(busy)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.commit(true, false, w, cx)),
+                                ),
+                            !busy,
+                        )
+                        .w_full(),
                     )
                     .child(
-                        Button::new("commit-push")
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .tooltip(s::COMMIT_AND_PUSH)
-                            .label(s::COMMIT_AND_PUSH)
-                            .small()
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, w, cx| this.commit(false, true, w, cx)),
-                            ),
+                        crate::ui::toolbar::pointer(
+                            Button::new("commit-push")
+                                .flex_1()
+                                .min_w_0()
+                                .overflow_hidden()
+                                .tooltip(s::COMMIT_AND_PUSH)
+                                .label(s::COMMIT_AND_PUSH)
+                                .small()
+                                .disabled(busy)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.commit(false, true, w, cx)),
+                                ),
+                            !busy,
+                        )
+                        .w_full(),
                     ),
             )
     }

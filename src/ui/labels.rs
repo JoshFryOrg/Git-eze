@@ -162,7 +162,7 @@ pub fn label_chip(
         .children(place_icons(label, theme, pics))
         .when(label.elsewhere.is_some(), |d| {
             d.child(
-                gpui_kit::component::Icon::new(gpui_kit::assets::IconName::FolderOpen)
+                gpui_kit::component::Icon::new(crate::ui::icons::WORKTREE)
                     .xsmall()
                     .flex_none(),
             )

@@ -358,13 +358,18 @@ impl Workspace {
 
         // The GitHub account picker: only when there is a choice (or one was made).
         if accounts::show_picker(&list, chosen.is_some()) {
-            let mut picks = div().flex().flex_wrap().gap_2().child(
-                Button::new("acct-default")
-                    .small()
-                    .label(s::ACCT_DEFAULT)
-                    .when(chosen.is_none(), |b| b.primary())
-                    .on_click(cx.listener(|this, _, w, cx| this.choose_account(None, w, cx))),
-            );
+            let mut picks = div()
+                .flex()
+                .flex_wrap()
+                .gap_2()
+                .child(crate::ui::toolbar::pointer(
+                    Button::new("acct-default")
+                        .small()
+                        .label(s::ACCT_DEFAULT)
+                        .when(chosen.is_none(), |b| b.primary())
+                        .on_click(cx.listener(|this, _, w, cx| this.choose_account(None, w, cx))),
+                    true,
+                ));
             for (i, a) in list.iter().enumerate() {
                 let on = chosen.as_ref().is_some_and(|c| {
                     c.login.eq_ignore_ascii_case(&a.login) && c.config_dir == a.config_dir
@@ -375,7 +380,7 @@ impl Workspace {
                     a.login.clone()
                 };
                 let pick = a.clone();
-                picks = picks.child(
+                picks = picks.child(crate::ui::toolbar::pointer(
                     Button::new(("acct-pick", i))
                         .small()
                         .label(label)
@@ -383,7 +388,8 @@ impl Workspace {
                         .on_click(cx.listener(move |this, _, w, cx| {
                             this.choose_account(Some(pick.clone()), w, cx)
                         })),
-                );
+                    true,
+                ));
             }
             col = col.child(
                 div()
@@ -410,7 +416,7 @@ impl Workspace {
         if !(page.signin_open || customised) {
             return col
                 .child(
-                    div().child(
+                    div().child(crate::ui::toolbar::pointer(
                         Button::new("acct-open")
                             .small()
                             .label(s::ACCT_DIFFERENT)
@@ -420,7 +426,8 @@ impl Workspace {
                                 }
                                 cx.notify();
                             })),
-                    ),
+                        true,
+                    )),
                 )
                 .into_any_element();
         }
@@ -431,18 +438,20 @@ impl Workspace {
                 .flex()
                 .flex_wrap()
                 .gap_2()
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new("acct-add")
                         .small()
                         .label(s::ACCT_ADD)
                         .on_click(cx.listener(|this, _, w, cx| this.add_account(w, cx))),
-                )
-                .child(
+                    true,
+                ))
+                .child(crate::ui::toolbar::pointer(
                     Button::new("acct-recheck")
                         .small()
                         .label(s::ACCT_RECHECK)
                         .on_click(cx.listener(|this, _, _, cx| this.read_accounts(cx))),
-                ),
+                    true,
+                )),
         );
         if let Some(h) = &page.login_hint {
             col = col
@@ -477,7 +486,7 @@ impl Workspace {
                         d.child(muted(s::ACCT_HTTP_PATH.into()))
                     })
                     .child(
-                        div().child(
+                        div().child(crate::ui::toolbar::pointer(
                             Button::new("acct-git-set")
                                 .small()
                                 .label(s::ACCT_GIT_SET)
@@ -485,7 +494,8 @@ impl Workspace {
                                 .on_click(cx.listener(move |this, _, w, cx| {
                                     this.prompt_git_login(url.clone(), w, cx)
                                 })),
-                        ),
+                            !(self.busy),
+                        )),
                     );
             }
         }
@@ -512,22 +522,24 @@ impl Workspace {
                     .flex()
                     .flex_wrap()
                     .gap_2()
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("acct-ident-set")
                             .small()
                             .label(s::ACCT_IDENTITY_SET)
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, w, cx| this.prompt_identity(w, cx))),
-                    )
+                        !(self.busy),
+                    ))
                     .when(customised, |d| {
-                        d.child(
+                        d.child(crate::ui::toolbar::pointer(
                             Button::new("acct-clear")
                                 .small()
                                 .danger()
                                 .label(s::ACCT_CLEAR)
                                 .disabled(self.busy)
                                 .on_click(cx.listener(|this, _, w, cx| this.clear_signin(w, cx))),
-                        )
+                            !(self.busy),
+                        ))
                     }),
             );
         col.into_any_element()

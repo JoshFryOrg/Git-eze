@@ -213,19 +213,20 @@ impl Workspace {
                             .child(where_),
                     )
                     .child(div().text_xs().text_color(color).child(state))
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new(("acct-out", i))
                             .xsmall()
                             .label(s::ACCTS_SIGN_OUT)
                             .on_click(cx.listener(move |this, _, w, cx| {
                                 this.sign_out_github(acct.clone(), w, cx)
                             })),
-                    ),
+                        true,
+                    )),
             );
         }
         let out_open = info.diy == Some(Action::SignOut);
         col = col.child(
-            div().flex().child(
+            div().flex().child(crate::ui::toolbar::pointer(
                 Button::new("acct-out-diy")
                     .xsmall()
                     .ghost()
@@ -235,7 +236,8 @@ impl Workspace {
                         this.accounts_info.diy = (!out_open).then_some(Action::SignOut);
                         cx.notify();
                     })),
-            ),
+                true,
+            )),
         );
         // Git.
         let helpers = if git.helpers.is_empty() {
@@ -272,7 +274,7 @@ impl Workspace {
             div()
                 .flex()
                 .gap_1()
-                .child(
+                .child(crate::ui::toolbar::pointer(
                     Button::new(id)
                         .small()
                         .icon(icon)
@@ -285,8 +287,9 @@ impl Workspace {
                             Action::OtherHost => this.sign_in_other_host(w, cx),
                             Action::SignOut => {}
                         })),
-                )
-                .child(
+                    true,
+                ))
+                .child(crate::ui::toolbar::pointer(
                     Button::new(SharedString::from(format!("{id}-diy")))
                         .small()
                         .ghost()
@@ -296,7 +299,8 @@ impl Workspace {
                             this.accounts_info.diy = if open { None } else { Some(act) };
                             cx.notify();
                         })),
-                )
+                    true,
+                ))
         };
         let mut buttons = div().flex().flex_wrap().gap_2().pt_1();
         if !any_signed_in {
@@ -369,7 +373,7 @@ impl Workspace {
                             .child(l)
                     }))
                     .child(
-                        div().flex().child(
+                        div().flex().child(crate::ui::toolbar::pointer(
                             Button::new("diy-copy")
                                 .xsmall()
                                 .icon(IconName::Copy)
@@ -377,7 +381,8 @@ impl Workspace {
                                 .on_click(move |_, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(all.clone()))
                                 }),
-                        ),
+                            true,
+                        )),
                     ),
             );
         }

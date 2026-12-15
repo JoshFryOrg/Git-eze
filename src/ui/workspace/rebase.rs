@@ -675,20 +675,22 @@ impl Workspace {
                             .flex_1()
                             .font_weight(FontWeight::SEMIBOLD),
                     )
-                    .child(
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("rebase-cancel")
                             .small()
                             .label(s::CANCEL)
                             .on_click(cx.listener(|t, _, w, cx| t.close_rebase(w, cx))),
-                    )
-                    .child(
+                        true,
+                    ))
+                    .child(crate::ui::toolbar::pointer(
                         Button::new("rebase-start")
                             .small()
                             .primary()
                             .label(s::REBASE_START)
                             .disabled(busy)
                             .on_click(cx.listener(|t, _, w, cx| t.start_rebase(w, cx))),
-                    ),
+                        !(busy),
+                    )),
             )
             .child(
                 div()
@@ -875,7 +877,7 @@ impl Workspace {
                         d.line_through().text_color(theme.muted_foreground)
                     }),
             )
-            .child(
+            .child(crate::ui::toolbar::pointer(
                 Button::new(("rebase-up", ix))
                     .small()
                     .ghost()
@@ -883,8 +885,9 @@ impl Workspace {
                     .tooltip(s::REBASE_MOVE_UP)
                     .disabled(ix + 1 >= ed.items.len())
                     .on_click(cx.listener(move |t, _, w, cx| t.move_row(ix, ix + 1, w, cx))),
-            )
-            .child(
+                !(ix + 1 >= ed.items.len()),
+            ))
+            .child(crate::ui::toolbar::pointer(
                 Button::new(("rebase-down", ix))
                     .small()
                     .ghost()
@@ -896,7 +899,8 @@ impl Workspace {
                             t.move_row(ix, ix - 1, w, cx)
                         }
                     })),
-            )
+                !(ix == 0),
+            ))
             .into_any_element()
     }
 }
