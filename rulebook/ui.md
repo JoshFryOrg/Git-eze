@@ -93,3 +93,21 @@ eight rules bind every new screen and every change to an old one. Reasoning and 
 8. **Measured**: every flow has a click count and a word count in its phase. A change that adds steps or words to
    an existing flow needs a reason. Reason: screens grow a line at a time unless someone counts (maintainer,
    2026-12-15).
+
+## Consistent by default (maintainer, 2026-12-15)
+
+The app must hang together: one look for one job, everywhere. The S0 audit (`simple-by-default.md`, "Audit (S0)")
+counts what is in use today and lists the migration.
+
+- **A small fixed set of buttons.** Variants: primary, secondary, ghost-icon and danger. Sizes: small and regular,
+  plus the toolbar size. Each is a shared component in `src/ui`; a call site picks a variant and a size and never
+  sizes a button itself (no `.xsmall()`, no `h(px(..))`, no one-off padding). Reason: the audit found gpui-kit's
+  `.small()`/`.xsmall()` sizes mixed with `ui::size` tokens in the same panels, so one row holds three heights
+  (maintainer, 2026-12-15).
+- **One icon set, one icon size per context** (toolbar, row, inline). The same action always has the same icon and
+  the same word everywhere; the map lives in `src/ui/icons.rs` and views name icons only through it. Reason: an icon
+  used for two things, or two icons for one thing, makes the user re-learn the screen (maintainer, 2026-12-15).
+- **One way to show each pattern**: lists and rows, section headers, empty, loading and error states, banners,
+  dialogs (header, body, footer), menus, badges and pills, and spacing and radius tokens. Each is one shared
+  function; a second way to draw one is folded into the first. Reason: four banner renderers and two header
+  casings already drift apart (maintainer, 2026-12-15).
