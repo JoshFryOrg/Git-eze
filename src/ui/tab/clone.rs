@@ -223,10 +223,18 @@ impl Tab {
     /// `init.defaultBranch` (else `main`). Create runs the user's `git init`, offers a first
     /// commit when the folder already holds files, then opens the repository here.
     pub(super) fn new_repo_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let home = directories::UserDirs::new()
-            .map(|d| d.home_dir().display().to_string())
+        // A new folder beside the open repository (else in the home folder), never the home
+        // folder itself, which may already be a repository.
+        let base = self
+            .root()
+            .and_then(|r| r.parent().map(std::path::Path::to_path_buf))
+            .or_else(|| directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()))
             .unwrap_or_default();
-        let folder = cx.new(|cx| InputState::new(window, cx).default_value(home));
+        let start = base.join(s::NEW_REPO_SUGGESTED).display().to_string();
+        // git reports roots with forward slashes; show one kind of separator on Windows.
+        #[cfg(windows)]
+        let start = start.replace('/', "\\");
+        let folder = cx.new(|cx| InputState::new(window, cx).default_value(start));
         let branch = cx.new(|cx| InputState::new(window, cx).default_value("main"));
         // git's own default is read off the UI thread and fills the field when it differs.
         let (git, log, field) = (self.settings.git(), self.log.clone(), branch.clone());

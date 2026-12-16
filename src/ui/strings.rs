@@ -138,6 +138,8 @@ pub const REMOTE_CHECKOUT_RESET_B: &str = "to";
 pub const REMOTE_CHECKOUT_DIRTY: &str =
     "You have uncommitted changes. Commit or stash them before switching branches.";
 pub const NEW_REPO_MENU: &str = "New repository…";
+/// The suggested folder name for a new repository.
+pub const NEW_REPO_SUGGESTED: &str = "new-repository";
 pub const NEW_REPO_TITLE: &str = "New repository";
 pub const NEW_REPO_FOLDER: &str = "Folder";
 pub const NEW_REPO_BRANCH: &str = "First branch";

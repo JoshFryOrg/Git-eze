@@ -797,6 +797,18 @@ pub fn init_repo(git: &Path, dir: &Path, branch: &str, log: &CommandLog) -> Resu
     if branch.is_empty() || branch.starts_with('-') {
         return Err(GitError::Other(format!("{branch:?} is not a branch name")));
     }
+    // Never a repository inside another one (a home folder that is itself a repository, say):
+    // `git init` there would quietly nest, and the outer one would see it as untracked files.
+    if dir.exists()
+        && let Ok(out) = Runner::new(git, dir, log.clone())
+            .run(["rev-parse", "--show-toplevel"], Mode::Background)
+    {
+        let top = String::from_utf8_lossy(&out).trim().to_string();
+        return Err(GitError::Other(format!(
+            "{} is already inside the repository at {top}. Choose a folder outside it.",
+            dir.display()
+        )));
+    }
     std::fs::create_dir_all(dir).map_err(|e| GitError::Other(e.to_string()))?;
     Runner::new(git, dir, log.clone())
         .run(["init", "-b", branch], Mode::User)
@@ -897,6 +909,13 @@ mod tests {
         first_commit(g, &dir, "Initial commit", &log).unwrap();
         assert_eq!(git(&dir, &["log", "--format=%s"]).trim(), "Initial commit");
         assert!(!default_initial_branch(g, &log).is_empty());
+        let inner = dir.join("inner");
+        std::fs::create_dir_all(&inner).unwrap();
+        assert!(
+            init_repo(g, &inner, "main", &log).is_err(),
+            "never a repository inside another"
+        );
+        assert!(!inner.join(".git").exists());
     }
 
     #[test]
