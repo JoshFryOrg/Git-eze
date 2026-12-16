@@ -1355,9 +1355,11 @@ Data: `{id, changed}`
 
 ### `log-commands`
 
-Every git, gh and josh command the running app's tabs have run this session. (needs the running app)
+Every git, gh and josh command the running app's tabs have run this session; --follow streams new ones until interrupted (JSON lines with --json). (needs the running app)
 
-Data: `{commands: [{window, tab, command, exit, ms, background}]}`
+Data: `{commands: [{window, tab, index, command, exit, ms, background}]}`
+
+- `--follow` one of true, false: Keep printing each new command as the app runs it, until interrupted (one JSON object per line with --json)
 
 ### `skill print`
 

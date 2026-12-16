@@ -164,7 +164,7 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Ai(c) => groups::ai::run(c, cx),
         Cmd::Window(c) => control::window(c, cx),
         Cmd::Tab(c) => control::tab(c, cx),
-        Cmd::LogCommands => control::log_commands(),
+        Cmd::LogCommands { follow } => control::log_commands(*follow, cx),
         Cmd::Skill(c) => skill::run(c, cx),
     }
 }

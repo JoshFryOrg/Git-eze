@@ -243,8 +243,9 @@ fn run(req: Request, cx: &mut App) -> Result<Value, Refusal> {
                 let s = s.read(cx);
                 let wid = h.window_id().as_u64();
                 for ((tab, _, _), log) in s.tab_list(cx).iter().zip(s.command_logs(cx)) {
-                    for e in log.snapshot() {
-                        entries.push(json!({"window": wid, "tab": tab, "command": e.display,
+                    for (index, e) in log.snapshot().into_iter().enumerate() {
+                        entries.push(json!({"window": wid, "tab": tab, "index": index,
+                            "command": e.display,
                             "exit": e.exit_code, "ms": e.duration.as_millis(),
                             "background": e.background}));
                     }

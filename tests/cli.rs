@@ -764,6 +764,8 @@ fn window_and_tab_commands_need_the_running_app() {
     assert_eq!(v["error"]["code"], "gui_not_running");
     let (code, _) = env.json(&["log-commands"]);
     assert_eq!(code, 7);
+    let (code, _) = env.json(&["log-commands", "--follow"]);
+    assert_eq!(code, 7);
 }
 
 /// The server half run headless (no window), as the app runs it, answering the built program.
@@ -824,6 +826,48 @@ fn the_command_line_talks_to_a_headless_control_server() {
     git_eze::control::write_info(&data, &info).unwrap();
     let (code, v) = env.json(&["tab", "list"]);
     assert_eq!(code, 1, "{v}");
+}
+
+/// `log-commands --follow` prints only the commands that appear after it starts, one JSON object
+/// per line, until it is stopped.
+#[test]
+fn log_commands_follow_streams_new_commands() {
+    use git_eze::control::{Refusal, Request};
+    use std::io::BufRead as _;
+    let env = Env::new();
+    let data = env.root.join("data");
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = calls.clone();
+    let handle: std::sync::Arc<dyn Fn(Request) -> Result<Value, Refusal> + Send + Sync> =
+        std::sync::Arc::new(move |req: Request| match req {
+            Request::LogCommands => {
+                // One more command each time it is asked.
+                let k = n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let cmds: Vec<Value> = (0..k)
+                    .map(|i| {
+                        serde_json::json!({"window": 1, "tab": 1, "index": i,
+                        "command": format!("git cmd{i}"), "exit": 0, "ms": 1,
+                        "background": true})
+                    })
+                    .collect();
+                Ok(serde_json::json!({"commands": cmds}))
+            }
+            _ => Ok(serde_json::json!({})),
+        });
+    git_eze::control::start(&data, handle).unwrap();
+    let mut child = env
+        .cmd(&["--json", "log-commands", "--follow"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let first: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    let second: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+    // The one command there at the start is not printed; the next ones are, in order.
+    assert_eq!(first["command"], "git cmd1");
+    assert_eq!(second["command"], "git cmd2");
 }
 
 #[test]

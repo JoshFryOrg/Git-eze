@@ -843,8 +843,8 @@ pub const COMMANDS: &[Spec] = &[
     )),
     gui(spec(
         "log-commands",
-        "Every git, gh and josh command the running app's tabs have run this session",
-        "{commands: [{window, tab, command, exit, ms, background}]}",
+        "Every git, gh and josh command the running app's tabs have run this session; --follow streams new ones until interrupted (JSON lines with --json)",
+        "{commands: [{window, tab, index, command, exit, ms, background}]}",
     )),
     spec(
         "skill.print",

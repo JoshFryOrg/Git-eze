@@ -384,7 +384,9 @@ Progress (2026-12-16), commits on `phase/22a-cli`:
   debug app with throwaway folders (window list, theme set, repo open, tab move, hand-over; settings.toml showed
   `theme = "light"`). The Unix endpoint was type-checked and clippy-clean for x86_64-linux in a scratch crate,
   not run. Not verified: screenshots (the desktop could not be captured again: `CopyFromScreen` "handle is
-  invalid"). `log-commands --follow` was not built (a snapshot only).
+  invalid"). `log-commands --follow` was built later on `next/0.1.2`: the command line asks the app every
+  400 ms and prints each tab's entries it has not shown (`cli::control::fresh`, entries carry their `index`), JSON
+  lines with `--json`, until interrupted or the app stops (exit 7).
 - Phase 5: done (`84bf431`). `id` on every keymap command (`src/ui/keymap_ids.txt` holds the stable list),
   `keymap::cli` (`Cli::Command` / `Cli::UiOnly`), the drift tests, the glossary test. The deliberately unmapped
   case was seen failing ("switch-account names `account use`, not a CLI command") before the `account` group

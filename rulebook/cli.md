@@ -49,7 +49,8 @@ in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git
   and need the running app (exit 7 `gui_not_running` without one; another protocol version is exit 5 `version`).
   Paths are sent as the repository's canonical top folder; the app refuses any other (`control::check`, every path
   of a `workspace-open` too). The app
-  runs each request on its main thread from a polling task (`ui::remote`); its server threads only parse.
+  runs each request on its main thread from a polling task (`ui::remote`); its server threads only parse. `log-commands --follow` polls
+  the same request (every 400 ms) rather than holding a stream open, so the protocol stays one answer per request.
 - **One app per data folder** (single instance): `git-eze [<path>]` asks a running app to open the repository
   (or a new window) and exits (`main::hand_over`). A throwaway `GIT_EZE_DATA_DIR` is its own instance.
 - **The skill is generated** (`cli::skill`): `plugin/git-eze/skills/git-eze/{SKILL.md,reference.md}` come from

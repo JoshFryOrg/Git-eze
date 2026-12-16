@@ -209,7 +209,12 @@ pub enum Cmd {
     #[command(subcommand)]
     Tab(TabCmd),
     /// The commands the running app's tabs have run this session.
-    LogCommands,
+    LogCommands {
+        /// Keep printing each new command as the app runs it, until interrupted (one JSON
+        /// object per line with --json).
+        #[arg(long)]
+        follow: bool,
+    },
     /// The git-eze skill for Claude Code.
     #[command(subcommand)]
     Skill(SkillCmd),
@@ -1324,7 +1329,7 @@ impl Cmd {
                 TabCmd::Close { .. } => "tab.close",
                 TabCmd::Move { .. } => "tab.move",
             },
-            Cmd::LogCommands => "log-commands",
+            Cmd::LogCommands { .. } => "log-commands",
             Cmd::Skill(c) => match c {
                 SkillCmd::Print => "skill.print",
                 SkillCmd::Path => "skill.path",
