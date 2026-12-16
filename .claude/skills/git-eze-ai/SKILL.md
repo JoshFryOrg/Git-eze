@@ -47,7 +47,7 @@ user sees it before the first send per repo.
    The commit box streams `Event::Text` into `AiDraft`, greyed until "Use this message".
 
 Why the preview is inline in dialogs: a second dialog over the first would hide the fields the answer fills.
-The The commit box has no dialog, so it uses `ai_preview_dialog`.
+The commit box has no dialog, so it uses `ai_preview_dialog`.
 
 ## Tests
 
