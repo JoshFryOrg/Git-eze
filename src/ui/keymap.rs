@@ -30,6 +30,7 @@ actions!(
         StopAutoScroll,
         CommitStaged,
         StageAllAndCommit,
+        AiCommitMessage,
         StageAll,
         UnstageAll,
         Undo,
@@ -418,6 +419,13 @@ pub fn commands() -> Vec<Command> {
             None
         ),
         cmd!(
+            "ai-commit-message",
+            s::AI_MESSAGE,
+            AiCommitMessage,
+            [concat!(MOD!(), "-alt-m")],
+            None
+        ),
+        cmd!(
             "stage-all",
             s::STAGE_ALL,
             StageAll,
@@ -584,6 +592,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "stop-auto-scroll" => Cli::UiOnly("scrolling the view"),
         "commit-staged" => Cli::Command("commit"),
         "stage-all-and-commit" => Cli::Command("commit --all"),
+        "ai-commit-message" => Cli::Command("ai commit-message"),
         "stage-all" => Cli::Command("stage --all"),
         "unstage-all" => Cli::Command("unstage --all"),
         "undo" => Cli::Command("undo"),

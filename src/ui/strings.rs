@@ -1236,3 +1236,30 @@ pub fn edit_refusal(r: &crate::app::file_edit::Refusal) -> String {
         Io(e) => format!("{EDIT_READ_FAILED}: {e}"),
     }
 }
+
+// AI assistance (plan `ai-assist`). Simple by default: one button where it is needed, a short
+// preview before anything is sent, and the machinery only under More options.
+pub const AI_MESSAGE: &str = "Write with AI";
+pub const AI_MESSAGE_TIP: &str = "Suggests a message from your staged changes, using your own Claude Code. You edit it before committing.";
+pub const AI_WRITING: &str = "Writing a message…";
+pub const AI_PREVIEW_TITLE: &str = "Send to Claude?";
+pub const AI_SEND: &str = "Send";
+/// The one-time notice (D1), shown above the file list the first time.
+pub const AI_NOTICE: &str = "Your staged changes go to Claude using your own Claude Code sign-in. Nothing is sent unless you ask.";
+pub const AI_WILL_SEND: &str = "Sends";
+pub const AI_HELD_BACK: &str = "Held back";
+pub const AI_REASON_SECRET: &str = "looks like a secret";
+pub const AI_REASON_IGNORED: &str = "ignored";
+pub const AI_REASON_BINARY: &str = "binary";
+pub const AI_REASON_LFS: &str = "large file storage";
+pub const AI_REASON_TOO_LARGE: &str = "too large";
+pub const AI_SUMMARY_ONLY: &str = "summary only";
+pub const AI_NOTHING_TO_SEND: &str = "Nothing staged can be sent.";
+pub const AI_NOT_INSTALLED: &str = "Claude Code is not installed.";
+pub const AI_SIGNED_OUT: &str =
+    "Claude Code is not signed in. Run claude auth login in a terminal.";
+pub const AI_RATE_LIMITED: &str = "Claude is busy or you reached a limit. Try again later.";
+pub const AI_BILLING: &str = "Claude refused because of billing or the cost limit.";
+pub const AI_NO_ANSWER: &str = "Claude did not return a usable answer.";
+pub const AI_TIMEOUT: &str = "Claude took too long and was stopped.";
+pub const AI_COST: &str = "about";

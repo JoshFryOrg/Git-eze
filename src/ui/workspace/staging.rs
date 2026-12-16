@@ -1117,6 +1117,7 @@ impl Workspace {
     }
 
     fn render_commit_box(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let show_ai = self.ai_available(cx);
         let theme = cx.theme().clone();
         let b = &self.commit_box;
         let len = b.summary.read(cx).value().chars().count();
@@ -1144,6 +1145,23 @@ impl Workspace {
                             .text_color(theme.muted_foreground)
                             .child(s::COMMIT_MESSAGE),
                     )
+                    .when(show_ai, |d| {
+                        d.child(
+                            div().mr_2().child(crate::ui::toolbar::pointer(
+                                crate::ui::button::ghost(
+                                    "ai-message",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::AI_MESSAGE)
+                                .tooltip(s::AI_MESSAGE_TIP)
+                                .disabled(busy)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.ai_commit_message(w, cx)),
+                                ),
+                                !busy,
+                            )),
+                        )
+                    })
                     .child(
                         div()
                             .text_xs()

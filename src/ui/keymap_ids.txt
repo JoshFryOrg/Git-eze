@@ -51,6 +51,7 @@ close-search
 stop-auto-scroll
 commit-staged
 stage-all-and-commit
+ai-commit-message
 stage-all
 unstage-all
 undo

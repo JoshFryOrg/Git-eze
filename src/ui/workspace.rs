@@ -16,6 +16,7 @@ use crate::ui::{button::IconSegment, icons};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 
 mod accounts;
+mod ai;
 mod branches;
 mod clone;
 mod conflicts;
@@ -165,6 +166,8 @@ pub struct Workspace {
     busy: bool,
     /// The last write's error, shown above the commit box.
     op_error: Option<String>,
+    /// `claude` was found for "Write with AI" (looked up once per tab).
+    ai_found: std::cell::Cell<Option<bool>>,
     /// A refresh was asked for while one was running.
     refresh_pending: bool,
     /// The file row under the pointer: (list id, row key).
@@ -303,6 +306,7 @@ impl Workspace {
             commit_box,
             busy: false,
             op_error: None,
+            ai_found: Default::default(),
             refresh_pending: false,
             hovered_row: None,
             line_selection: None,
@@ -1154,6 +1158,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_stop_autoscroll))
             .on_action(cx.listener(Self::on_commit))
             .on_action(cx.listener(Self::on_stage_and_commit))
+            .on_action(cx.listener(Self::on_ai_commit_message))
             .on_action(cx.listener(Self::on_stage_all))
             .on_action(cx.listener(Self::on_unstage_all))
             .on_action(cx.listener(|this, _: &Undo, w, cx| this.undo(w, cx)))
