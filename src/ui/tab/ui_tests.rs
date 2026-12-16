@@ -778,3 +778,27 @@ fn a_csv_change_can_be_shown_rendered_as_a_table(cx: &mut TestAppContext) {
     h.settle(cx);
     assert!(cx.update(|cx| tab.read(cx).diff_render.is_none()));
 }
+
+/// A changed video says its kind on both sides and offers each side to the system player.
+#[gpui_kit::test]
+fn a_changed_video_offers_the_system_player_for_each_side(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    std::fs::write(dir.join("clip.webm"), b"\x1a\x45\xdf\xa3\x84webm one").unwrap();
+    git(&dir, &["add", "clip.webm"]);
+    git(&dir, &["commit", "-q", "-m", "clip"]);
+    std::fs::write(dir.join("clip.webm"), b"\x1a\x45\xdf\xa3\x84webm two!").unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| {
+        t.open_diff(
+            crate::git::diff::PatchSource::Unstaged {
+                path: "clip.webm".into(),
+            },
+            cx,
+        )
+    });
+    h.settle(cx);
+    assert!(label(&h, cx, "fp-play-0").starts_with(s::FP_OPEN_PLAYER));
+    assert!(label(&h, cx, "fp-play-1").contains(s::IMAGE_AFTER));
+}

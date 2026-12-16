@@ -53,6 +53,24 @@ impl Target {
     }
 }
 
+/// Where the two sides of a preview come from.
+fn target_sides(
+    target: &Target,
+) -> (
+    Option<crate::app::file_preview::load::At>,
+    Option<crate::app::file_preview::load::At>,
+) {
+    use crate::app::file_preview::load::{Source, sides};
+    match target {
+        Target::Diff(src) => sides(src),
+        // `:2:path` and `:3:path`: the staging area's current and incoming versions.
+        Target::Conflict(path) => (
+            Some((Source::Rev(":2".into()), path.clone())),
+            Some((Source::Rev(":3".into()), path.clone())),
+        ),
+    }
+}
+
 /// What the diff panel (or a binary conflict) shows for a previewed file.
 pub(super) struct FileView {
     pub(super) target: Target,
@@ -201,7 +219,7 @@ impl Tab {
         binary: bool,
         cx: &mut Context<Self>,
     ) {
-        use crate::app::file_preview::load::{Source, load_pair_at, sides};
+        use crate::app::file_preview::load::load_pair_at;
         let Some(state) = self.repo.as_ref() else {
             return;
         };
@@ -226,23 +244,16 @@ impl Tab {
             slider,
             _slider_sub: sub,
         };
-        let (old, new) = match &target {
-            Target::Diff(src) => {
-                self.diff_extra = Some(worktrees::DiffExtra::File(Box::new(view)));
-                sides(src)
-            }
+        let (old, new) = target_sides(&target);
+        match &target {
+            Target::Diff(_) => self.diff_extra = Some(worktrees::DiffExtra::File(Box::new(view))),
             Target::Conflict(path) => {
                 let Some(ed) = self.conflict.as_mut().filter(|c| &c.path == path) else {
                     return;
                 };
                 ed.preview = Some(view);
-                // `:2:path` and `:3:path`: the staging area's current and incoming versions.
-                (
-                    Some((Source::Rev(":2".into()), path.clone())),
-                    Some((Source::Rev(":3".into()), path.clone())),
-                )
             }
-        };
+        }
         cx.spawn(async move |this, cx| {
             let pair = cx
                 .background_spawn(async move { load_pair_at(&repo, old, new, anyway) })
@@ -492,7 +503,68 @@ impl Tab {
         if let Some(list) = render_archive(&view.target, pair, cx) {
             col = col.child(list);
         }
+        let mut play = div().flex().gap_2().pt_1();
+        let mut any = false;
+        for (ix, side) in [&pair.old, &pair.new].into_iter().enumerate() {
+            if side
+                .as_ref()
+                .and_then(|s| s.as_ref().ok())
+                .is_some_and(|l| l.side.kind.is_video())
+            {
+                any = true;
+                let label = if ix == 0 {
+                    view.target.labels().0
+                } else {
+                    view.target.labels().1
+                };
+                let target = view.target.clone();
+                play = play.child(
+                    crate::ui::button::secondary(
+                        view.target.id(&format!("play-{ix}")),
+                        crate::ui::button::Size::Small,
+                    )
+                    .label(format!("{} ({label})", s::FP_OPEN_PLAYER))
+                    .tooltip(s::FP_OPEN_PLAYER_TIP)
+                    .on_click(
+                        cx.listener(move |this, _, _, cx| this.open_in_player(&target, ix, cx)),
+                    ),
+                );
+            }
+        }
+        if any {
+            col = col.child(play);
+        }
         col.into_any_element()
+    }
+
+    /// Hands one side of a video to the system's default player: the work-tree file as it is,
+    /// or a stored version copied into the cache folder first (off the UI thread).
+    pub(super) fn open_in_player(&mut self, target: &Target, ix: usize, cx: &mut Context<Self>) {
+        let (Some(state), Some(cache)) = (self.repo.as_ref(), crate::app::settings::cache_dir())
+        else {
+            return;
+        };
+        let repo = state.repo.clone();
+        let (old, new) = target_sides(target);
+        let Some((source, path)) = (if ix == 0 { old } else { new }) else {
+            return;
+        };
+        let dir = cache.join("file-preview");
+        cx.spawn(async move |this, cx| {
+            let file = cx
+                .background_spawn(async move {
+                    crate::app::file_preview::player::file_for(&repo, &source, &path, &dir)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| match file {
+                Ok(f) => cx.open_with_system(&f),
+                Err(e) => {
+                    this.op_error = Some(read_error(&e));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     /// Old and new pictures of an image: side by side, swiped or as an onion skin.

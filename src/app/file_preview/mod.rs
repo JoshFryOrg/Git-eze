@@ -10,6 +10,7 @@ pub mod image;
 pub mod kind;
 pub mod load;
 pub mod pdf;
+pub mod player;
 pub mod text;
 pub mod video;
 
