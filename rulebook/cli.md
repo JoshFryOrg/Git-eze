@@ -57,3 +57,9 @@ in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git
   otherwise). `plugin.json`'s `version` equals `Cargo.toml`'s (a test); the marketplace entry carries none. The
   repo-root `.claude-plugin/marketplace.json` is a private install source, never published (D2);
   `claude plugin validate --strict .` and `plugin/git-eze` pass.
+- **AI commands send only with `--yes`** (`ai.*`, plan `ai-assist`): without it they stop with exit 3 and say
+  exactly which files would be sent and which were held back (the command line's preview); `--dry-run` answers
+  the same preview with exit 0. They resolve the profile with `ai::ready` (the app's switches, D1; folder policy,
+  D4; cost only for API-key sign-ins, D6), never write anything (`ai commit-message` prints a message, it never
+  commits), and are tested through `*_with` functions with `ai::fake::FakeClaude`. Codes: `claude_missing` (6),
+  `signed_out`, `ai_off`, `nothing_staged` (5), `no_answer`, `rate_limited`, `timeout` (1).

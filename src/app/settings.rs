@@ -63,6 +63,8 @@ pub struct Settings {
     /// look-alike letters) as small outlined boxes in diffs, blame and file views (N2k). On by
     /// default.
     pub show_unusual_chars: bool,
+    /// AI assistance: the switch, profiles and the default (plan `ai-assist`).
+    pub ai: crate::ai::AiSettings,
 }
 
 /// A column of the commit graph.
@@ -140,6 +142,8 @@ pub struct RepoPrefs {
     pub columns: Option<ColumnWidths>,
     /// The whitespace differences diffs leave out ("Ignore whitespace" and its More menu).
     pub diff_whitespace: crate::git::diff::Whitespace,
+    /// AI for this repository: off, or a profile other than the default.
+    pub ai: crate::ai::RepoAi,
 }
 
 /// The graph table's resizable column widths, remembered per repository.
@@ -210,6 +214,7 @@ impl Default for Settings {
             welcome_done: false,
             diff_split: false,
             show_unusual_chars: true,
+            ai: Default::default(),
         }
     }
 }

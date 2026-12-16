@@ -789,6 +789,20 @@ Data: `{login, changed}`
 
 - `<login>` (required)
 
+### `ai status`
+
+Whether AI assistance is on here, the profile, and who is signed in to Claude (never a token).
+
+Data: `{enabled, off_reason?, profile, found, program?, version?, signed_in, email?, billing?}`
+
+### `ai commit-message`
+
+Suggests a commit message for the staged changes through the user's claude; sends only with --yes, never commits. (works on a repository)
+
+Data: `{subject, body, message, cost_usd?} or, without --yes, {files, skipped, bytes}`
+
+- `--draft`: Text to refine instead of starting over
+
 ### `window list`
 
 The running app's windows and their tabs. (needs the running app)

@@ -1,0 +1,53 @@
+//! One module per feature: its instructions (a `const`), its JSON Schema (a `const`), how its
+//! input is gathered, and a pure `parse` of the answer. The instructions and the data travel
+//! together on stdin ([`compose`]).
+
+pub mod commit_message;
+
+/// Every task's schema (a test checks each is one line of valid JSON).
+pub const SCHEMAS: &[&str] = &[commit_message::SCHEMA];
+
+use serde_json::Value;
+
+use crate::ai::{AiError, ErrorKind};
+
+/// The text sent on stdin: the task's instructions, then each data section in its own block.
+pub fn compose(instructions: &str, sections: &[(&str, &str)]) -> String {
+    let mut s = String::from(instructions.trim());
+    s.push_str("\n\n");
+    for (name, body) in sections {
+        if body.trim().is_empty() {
+            continue;
+        }
+        s.push_str(&format!("<{name}>\n{}\n</{name}>\n\n", body.trim_end()));
+    }
+    s
+}
+
+/// A required string field.
+pub(crate) fn str_field<'a>(v: &'a Value, key: &str) -> Result<&'a str, AiError> {
+    v.get(key).and_then(Value::as_str).ok_or_else(|| {
+        AiError::new(
+            ErrorKind::NoStructuredOutput,
+            format!("Claude's answer has no \"{key}\"."),
+        )
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn compose_skips_empty_sections() {
+        let t = super::compose("Do it.", &[("diff", "+a\n"), ("draft", "  ")]);
+        assert_eq!(t, "Do it.\n\n<diff>\n+a\n</diff>\n\n");
+    }
+
+    #[test]
+    fn every_schema_is_valid_json() {
+        for s in super::SCHEMAS {
+            let v: serde_json::Value = serde_json::from_str(s).unwrap();
+            assert_eq!(v["type"], "object");
+            assert!(!s.contains('\n'), "one line for argv");
+        }
+    }
+}

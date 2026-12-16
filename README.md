@@ -57,6 +57,14 @@ claude plugin install git-eze@git-eze
 Or in one step: `/plugin install git-eze --marketplace Rix-Group/Git-eze`. Without git access to the repository,
 `git-eze-cli skill install` writes the same skill into `~/.claude/skills/git-eze`.
 
+## AI assistance (optional)
+
+With Claude Code (`claude`) installed and signed in, Git-eze can suggest a commit message (more features follow,
+plan `ai-assist`). It runs your own `claude` with no tools, only when you ask, and shows what will be sent first;
+ignored, binary, very large and secret-looking files are never sent. Turn it off in Settings, or for one
+repository. From the command line: `git-eze-cli ai status` and `git-eze-cli ai commit-message` (sends only with
+`--yes`).
+
 ## Status
 
 Under construction; see [plans/rustygit.md](plans/rustygit.md).

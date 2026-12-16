@@ -495,6 +495,16 @@ pub const COMMANDS: &[Spec] = &[
         "Makes the repository use one of the signed-in accounts",
         "{login, changed}",
     )),
+    spec(
+        "ai.status",
+        "Whether AI assistance is on here, the profile, and who is signed in to Claude (never a token)",
+        "{enabled, off_reason?, profile, found, program?, version?, signed_in, email?, billing?}",
+    ),
+    repo(spec(
+        "ai.commit-message",
+        "Suggests a commit message for the staged changes through the user's claude; sends only with --yes, never commits",
+        "{subject, body, message, cost_usd?} or, without --yes, {files, skipped, bytes}",
+    )),
     gui(spec(
         "window.list",
         "The running app's windows and their tabs",

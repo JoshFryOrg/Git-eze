@@ -157,6 +157,9 @@ pub enum Cmd {
     /// GitHub accounts gh is signed in to, and which one a repository uses.
     #[command(subcommand)]
     Account(AccountCmd),
+    /// AI assistance through the user's own Claude Code: status and suggestions.
+    #[command(subcommand)]
+    Ai(AiCmd),
     /// The running app's windows.
     #[command(subcommand)]
     Window(WindowCmd),
@@ -180,6 +183,19 @@ pub enum SkillCmd {
     Render { dir: PathBuf },
     /// Writes the skill into ~/.claude/skills/git-eze (replacing one needs --yes).
     Install,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AiCmd {
+    /// Whether AI is on, which profile the repository uses, and who is signed in to Claude.
+    Status,
+    /// Suggests a commit message for the staged changes; never commits. Without --yes it
+    /// stops (exit 3) with what would be sent.
+    CommitMessage {
+        /// Text to refine instead of starting over.
+        #[arg(long)]
+        draft: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -874,6 +890,10 @@ impl Cmd {
                 AccountCmd::List => "account.list",
                 AccountCmd::Get => "account.get",
                 AccountCmd::Use { .. } => "account.use",
+            },
+            Cmd::Ai(c) => match c {
+                AiCmd::Status => "ai.status",
+                AiCmd::CommitMessage { .. } => "ai.commit-message",
             },
             Cmd::Window(c) => match c {
                 WindowCmd::List => "window.list",

@@ -1,0 +1,10 @@
+{
+  "loggedIn": false,
+  "authMethod": "none",
+  "apiProvider": "firstParty",
+  "analyticsDisabled": false,
+  "projectsDirectory": "C:\\scratch\\cc\\projects",
+  "configDirectory": "C:/scratch/cc",
+  "loginExpiresAt": null,
+  "consoleProfileSignInOffered": true
+}

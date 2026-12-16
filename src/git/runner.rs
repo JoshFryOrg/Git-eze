@@ -294,6 +294,130 @@ impl Runner {
         }
     }
 
+    /// Runs a program that answers a request: `input` goes on stdin, each line of stdout is handed
+    /// to `on_line` as it arrives, and `progress.cancel()` kills it. Used for the AI provider
+    /// (`ai::claude`), whose input is the user's content: the log records the argument vector and
+    /// `[stdin: N bytes]`, never the input or the output. Not skipped by a dry run (it writes
+    /// nothing); the caller decides.
+    pub fn run_piped<I, S>(
+        &self,
+        args: I,
+        input: &[u8],
+        on_line: &mut dyn FnMut(&str),
+        progress: &Progress,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        use std::io::{BufRead, Read, Write};
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let mut cmd = self.command(&args, Mode::User);
+        cmd.stdin(Stdio::piped());
+        let display = format!(
+            "{} [stdin: {} bytes]",
+            display_command(&self.program, &args),
+            input.len()
+        );
+        let started = Instant::now();
+        let log_spawn = |e: std::io::Error| {
+            self.log.push(LogEntry {
+                display: display.clone(),
+                exit_code: None,
+                stderr: e.to_string(),
+                duration: started.elapsed(),
+                background: false,
+                dry_run: false,
+            });
+            GitError::Spawn {
+                program: self.program.clone(),
+                source: e,
+            }
+        };
+        let mut child = cmd.spawn().map_err(log_spawn)?;
+        let mut stdin = child.stdin.take().expect("stdin was piped");
+        let bytes = input.to_vec();
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        });
+        let out = child.stdout.take().expect("stdout was piped");
+        let mut err = child.stderr.take().expect("stderr was piped");
+        let (tx, rx) = std::sync::mpsc::channel::<String>();
+        let out_thread = std::thread::spawn(move || {
+            let mut reader = std::io::BufReader::new(out);
+            let mut line = String::new();
+            while reader.read_line(&mut line).unwrap_or(0) > 0 {
+                if tx.send(std::mem::take(&mut line)).is_err() {
+                    break;
+                }
+            }
+        });
+        let err_thread = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = err.read_to_end(&mut buf);
+            buf
+        });
+        let mut stdout = Vec::new();
+        let mut cancelled = false;
+        let status = loop {
+            while let Ok(line) = rx.try_recv() {
+                stdout.extend_from_slice(line.as_bytes());
+                on_line(line.trim_end_matches(['\r', '\n']));
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Ok(None) => {}
+                Err(e) => break Err(e),
+            }
+            if progress.is_cancelled() && !cancelled {
+                cancelled = true;
+                let _ = child.kill();
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        };
+        if !cancelled {
+            // The rest of stdout, written just before the exit.
+            let _ = out_thread.join();
+            for line in rx.try_iter() {
+                stdout.extend_from_slice(line.as_bytes());
+                on_line(line.trim_end_matches(['\r', '\n']));
+            }
+        }
+        let _ = writer.join();
+        let stderr_bytes = if cancelled {
+            Vec::new()
+        } else {
+            err_thread.join().unwrap_or_default()
+        };
+        let status = status.map_err(log_spawn)?;
+        let mut stderr = String::from_utf8_lossy(&stderr_bytes)
+            .trim_end()
+            .to_string();
+        if cancelled {
+            stderr = "(cancelled)".to_string();
+        }
+        self.log.push(LogEntry {
+            display: display.clone(),
+            exit_code: status.code(),
+            stderr: stderr.clone(),
+            duration: started.elapsed(),
+            background: false,
+            dry_run: false,
+        });
+        if cancelled {
+            return Err(GitError::Cancelled);
+        }
+        if status.success() {
+            Ok(stdout)
+        } else {
+            Err(GitError::Failed {
+                command: display,
+                code: status.code(),
+                stderr,
+            })
+        }
+    }
+
     /// In a dry run, records a user command instead of running it.
     fn skip(&self, args: &[OsString], mode: Mode) -> bool {
         if !self.dry_run || mode != Mode::User {
