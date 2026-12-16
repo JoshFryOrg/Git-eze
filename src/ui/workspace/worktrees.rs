@@ -114,7 +114,7 @@ pub(super) struct RepoPage {
     /// `josh --version`, read when the page opens.
     pub(super) josh_version: Option<String>,
     /// GitHub accounts across gh config folders, once read (phase 13d).
-    pub(super) accounts: Option<Vec<crate::github::accounts::Account>>,
+    pub(super) accounts: Option<Vec<crate::forge::github::accounts::Account>>,
     /// This repository's local sign-in and identity settings, once read.
     pub(super) signin: Option<crate::git::credentials::LocalSignin>,
 }

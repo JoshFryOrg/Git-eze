@@ -1,0 +1,105 @@
+//! Providers ("forges"): GitHub today, others to come. Views, the command line and AI features
+//! talk only to the [`Forge`] trait and its neutral [`types`]; each backend runs its provider's
+//! own CLI through [`Runner`](crate::git::Runner) (logged, argument vectors, machine output read
+//! by pure parsers) and declares its [`Capabilities`]. Full rules: `rulebook/forges.md`.
+
+pub mod capabilities;
+pub mod github;
+pub mod types;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::git::{CommandLog, GitError};
+
+pub use capabilities::Capabilities;
+pub use github::{Availability, Problem};
+pub use types::*;
+
+/// Which backend a remote uses.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ForgeKind {
+    #[default]
+    GitHub,
+}
+
+impl ForgeKind {
+    pub fn capabilities(self) -> Capabilities {
+        match self {
+            ForgeKind::GitHub => Capabilities::ALL,
+        }
+    }
+}
+
+/// One provider repository, as every view sees it. Reads run in `Mode::Background`, actions in
+/// `Mode::User`; text a user typed reaches the CLI as a file, never as an argument.
+pub trait Forge: Send + Sync {
+    fn kind(&self) -> ForgeKind;
+    fn capabilities(&self) -> Capabilities {
+        self.kind().capabilities()
+    }
+    /// The open change requests.
+    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError>;
+    fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError>;
+    /// A change request's checks; none is an empty list, not an error.
+    fn checks(&self, number: u64) -> Result<Vec<Check>, GitError>;
+    /// The newest CI run of each pipeline for commit `head` on `branch`.
+    fn runs(&self, branch: &str, head: &str) -> Result<Vec<CheckRun>, GitError>;
+    fn issues(&self) -> Result<Vec<Issue>, GitError>;
+    fn default_branch(&self) -> Result<String, GitError>;
+    /// Opens a change request; returns its URL.
+    fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError>;
+    fn checkout(&self, number: u64) -> Result<(), GitError>;
+    fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError>;
+    fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError>;
+    fn comment(&self, number: u64, body: &str) -> Result<(), GitError>;
+    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError>;
+    fn rerun_failed(&self, run_id: u64) -> Result<(), GitError>;
+}
+
+/// Everything needed to reach one provider repository from one local repo folder.
+#[derive(Clone)]
+pub struct Target {
+    pub kind: ForgeKind,
+    /// The provider's CLI (`gh`, ...), from settings.
+    pub program: PathBuf,
+    pub dir: PathBuf,
+    pub log: CommandLog,
+    /// The repository on the provider (`owner/name`).
+    pub repo: String,
+    /// The app-managed account folder (D15); `None` is the CLI's own config.
+    pub config_dir: Option<PathBuf>,
+}
+
+impl Target {
+    /// The backend for this target.
+    pub fn open(&self) -> Arc<dyn Forge> {
+        match self.kind {
+            ForgeKind::GitHub => Arc::new(
+                github::Gh::new(&self.program, &self.dir, self.log.clone(), &self.repo)
+                    .with_config_dir(self.config_dir.as_deref()),
+            ),
+        }
+    }
+
+    /// Whether the provider's CLI starts and is signed in. Reads only.
+    pub fn availability(&self) -> Availability {
+        match self.kind {
+            ForgeKind::GitHub => github::availability_in(
+                &self.program,
+                &self.dir,
+                self.log.clone(),
+                Some(&self.repo),
+                self.config_dir.as_deref(),
+            ),
+        }
+    }
+}
+
+/// Sorts a failed provider command into what the UI acts on.
+pub fn problem(e: &GitError) -> Problem {
+    github::problem(e)
+}

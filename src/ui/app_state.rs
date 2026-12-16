@@ -36,7 +36,7 @@ pub struct AppState {
     pub update_log: crate::git::CommandLog,
     /// Every signed-in GitHub account across gh config folders (phase 13e), read at start and
     /// again on request; `None` until the first read lands.
-    pub gh_accounts: Option<Vec<crate::github::accounts::Account>>,
+    pub gh_accounts: Option<Vec<crate::forge::github::accounts::Account>>,
     pub gh_accounts_reading: bool,
     /// This start is the first launch: no repository given, no session to restore and the
     /// welcome never finished. The first empty tab takes it and shows the welcome (phase 18c).
@@ -137,7 +137,7 @@ pub fn read_gh_accounts(cx: &mut App) {
         let list = cx
             .background_spawn(async move {
                 let data = crate::app::settings::data_dir();
-                crate::github::accounts::list(&gh, &log, data.as_deref())
+                crate::forge::github::accounts::list(&gh, &log, data.as_deref())
             })
             .await;
         cx.update(|cx| {

@@ -49,7 +49,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   GitHub with no account and no git credential helper, or starting a pull request with no account, opens it
   too and carries on once signed in. Links (a pull request, a check's logs) open in the OS browser (`cx.open_url`): the app makes
   no request of its own. Reads back off when GitHub's rate limit is reached and run on a timer only while the
-  window is focused. Code: `src/github/`, `ui::workspace::github`.
+  window is focused. Code: `src/forge/`, `ui::workspace::github`.
 - **Accounts per repository** (maintainer's request, 2026-12-15; D15): an extra GitHub account lives in a gh config
   folder of its own under the app's data folder (`gh-accounts/<n>`), passed to gh as `GH_CONFIG_DIR` through
   `Runner` for the repositories that chose it (`RepoPrefs::gh_account`). The user signs it in with
@@ -59,7 +59,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   helper, `credential.<scheme://host>.username` and `credential.useHttpPath` written with `git config --local`;
   the commit identity likewise (`user.name`, `user.email`, local). No password is read or stored, and nothing
   outside that repository's local config changes. With one account and one login nothing shows. Code:
-  `src/github/accounts.rs`, `src/git/credentials.rs`, `ui::workspace::accounts`.
+  `src/forge/accounts.rs`, `src/git/credentials.rs`, `ui::workspace::accounts`.
 - **The account switcher and terminal follow** (maintainer's request, 2026-12-15, phase 13e): the top bar shows
   the tab's account and switches it for that repository; nothing outside the app changes. Only when the user
   turns on "Terminals follow the app's GitHub account" (`terminals_follow_account`, **off by default**: the

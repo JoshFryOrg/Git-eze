@@ -21,8 +21,8 @@ use std::path::{Path, PathBuf};
 
 use sha2::{Digest, Sha256};
 
+use crate::forge::github::{self, Availability};
 use crate::git::{CommandLog, GitError, Mode, Runner};
-use crate::github::{self, Availability};
 use release::{Os, Packing, Pick, Platform, Release};
 
 /// The programs the Updates page lists.
@@ -628,7 +628,7 @@ pub fn now_secs() -> u64 {
 mod tests {
     use super::release::Asset;
     use super::*;
-    use crate::github::fake::FakeGh;
+    use crate::forge::github::fake::FakeGh;
 
     fn hex(bytes: &[u8]) -> String {
         Sha256::digest(bytes)
@@ -761,12 +761,12 @@ mod tests {
         assert_eq!(gh_state(&f.dir.path().join("nope"), &log), GhState::Missing);
         f.answer(
             "auth-status",
-            include_str!("../github/fixtures/auth_none.json"),
+            include_str!("../forge/github/fixtures/auth_none.json"),
         );
         assert_eq!(gh_state(&f.program, &log), GhState::SignedOut);
         f.answer(
             "auth-status",
-            include_str!("../github/fixtures/auth_ok.json"),
+            include_str!("../forge/github/fixtures/auth_ok.json"),
         );
         assert_eq!(gh_state(&f.program, &log), GhState::Ready);
         // Signed in on the user's own gh: updates read through it, not an app account.
@@ -776,7 +776,7 @@ mod tests {
         // Signed out everywhere: no folder is picked.
         f.answer(
             "auth-status",
-            include_str!("../github/fixtures/auth_none.json"),
+            include_str!("../forge/github/fixtures/auth_none.json"),
         );
         assert_eq!(account_dir(&f.program, &log, Some(data.path())), None);
     }

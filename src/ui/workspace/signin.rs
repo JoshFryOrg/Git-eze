@@ -4,8 +4,8 @@
 //! `github::signin`.
 
 use super::*;
-use crate::github::accounts::Account;
-use crate::github::signin::{self, AccountStatus, SigninState};
+use crate::forge::github::accounts::Account;
+use crate::forge::github::signin::{self, AccountStatus, SigninState};
 use crate::ui::icons;
 use crate::ui::zoom::px;
 

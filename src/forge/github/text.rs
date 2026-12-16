@@ -193,7 +193,7 @@ mod tests {
     #[test]
     fn markdown_lite_reads_the_common_shapes() {
         let body = include_str!("fixtures/pr_view.json");
-        let pr = crate::github::model::parse_pr_view(body.as_bytes()).unwrap();
+        let pr = crate::forge::github::model::parse_pr_view(body.as_bytes()).unwrap();
         assert_eq!(
             markdown_lite(&pr.body),
             [

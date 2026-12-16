@@ -101,18 +101,24 @@ impl Gh {
     fn act(&self, args: Vec<String>) -> Result<(), GitError> {
         self.runner.run(args, Mode::User).map(|_| ())
     }
+}
 
-    pub fn prs(&self) -> Result<Vec<PullRequest>, GitError> {
+impl crate::forge::Forge for Gh {
+    fn kind(&self) -> crate::forge::ForgeKind {
+        crate::forge::ForgeKind::GitHub
+    }
+
+    fn change_requests(&self) -> Result<Vec<model::PullRequest>, GitError> {
         model::parse_pr_list(&self.read(args::pr_list(&self.repo))?)
     }
 
-    pub fn pr(&self, number: u64) -> Result<PrDetail, GitError> {
+    fn change_request(&self, number: u64) -> Result<model::PrDetail, GitError> {
         model::parse_pr_view(&self.read(args::pr_view(&self.repo, number))?)
     }
 
     /// The pull request's checks. gh exits 8 while checks are pending and 1 when one failed (or
     /// when there are none), so those exits are read as JSON too; no output means no checks.
-    pub fn checks(&self, number: u64) -> Result<Vec<model::Check>, GitError> {
+    fn checks(&self, number: u64) -> Result<Vec<model::Check>, GitError> {
         let out = self.runner.run_accepting(
             args::pr_checks(&self.repo, number),
             Mode::Background,
@@ -123,21 +129,21 @@ impl Gh {
     }
 
     /// The newest run of each workflow for `head` on `branch`.
-    pub fn runs(&self, branch: &str, head: &str) -> Result<Vec<Run>, GitError> {
+    fn runs(&self, branch: &str, head: &str) -> Result<Vec<model::Run>, GitError> {
         let runs = model::parse_runs(&self.read(args::run_list(&self.repo, branch))?)?;
         Ok(model::runs_for_head(&runs, head))
     }
 
-    pub fn issues(&self) -> Result<Vec<Issue>, GitError> {
+    fn issues(&self) -> Result<Vec<model::Issue>, GitError> {
         model::parse_issues(&self.read(args::issue_list(&self.repo))?)
     }
 
-    pub fn default_branch(&self) -> Result<String, GitError> {
+    fn default_branch(&self) -> Result<String, GitError> {
         model::parse_default_branch(&self.read(args::default_branch(&self.repo))?)
     }
 
     /// Opens a pull request; returns its URL (gh prints it on stdout).
-    pub fn create_pr(&self, pr: &NewPr) -> Result<String, GitError> {
+    fn create_change_request(&self, pr: &NewPr) -> Result<String, GitError> {
         let body = MessageFile::new(&pr.body).map_err(|e| GitError::Other(e.to_string()))?;
         let out = self
             .runner
@@ -145,24 +151,24 @@ impl Gh {
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     }
 
-    pub fn checkout(&self, number: u64) -> Result<(), GitError> {
+    fn checkout(&self, number: u64) -> Result<(), GitError> {
         self.act(args::pr_checkout(&self.repo, number))
     }
 
-    pub fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError> {
+    fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError> {
         self.act(args::pr_merge(&self.repo, number, method, delete))
     }
 
-    pub fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError> {
+    fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError> {
         self.act(args::pr_ready(&self.repo, number, draft))
     }
 
-    pub fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
+    fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
         let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
         self.act(args::pr_comment(&self.repo, number, &f.path))
     }
 
-    pub fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
+    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
         let f = if body.trim().is_empty() {
             None
         } else {
@@ -176,7 +182,7 @@ impl Gh {
         ))
     }
 
-    pub fn rerun_failed(&self, run_id: u64) -> Result<(), GitError> {
+    fn rerun_failed(&self, run_id: u64) -> Result<(), GitError> {
         self.act(args::run_rerun_failed(&self.repo, run_id))
     }
 }
@@ -336,6 +342,7 @@ pub(crate) mod fake {
 mod tests {
     use super::fake::FakeGh;
     use super::*;
+    use crate::forge::Forge;
 
     fn gh(f: &FakeGh, log: &CommandLog) -> Gh {
         Gh::new(&f.program, f.dir.path(), log.clone(), "o/r")
@@ -386,8 +393,8 @@ mod tests {
         f.answer("issue-list", include_str!("fixtures/issue_list.json"));
         f.answer("run-list", include_str!("fixtures/run_list.json"));
         f.answer("repo-view", include_str!("fixtures/repo_view.json"));
-        assert_eq!(g.prs().unwrap().len(), 4);
-        assert_eq!(g.pr(15330).unwrap().title, "Draft: a thing");
+        assert_eq!(g.change_requests().unwrap().len(), 4);
+        assert_eq!(g.change_request(15330).unwrap().title, "Draft: a thing");
         assert_eq!(g.issues().unwrap().len(), 2);
         assert_eq!(
             g.runs("feature/x", "850c8d1c6f400eb0a37e24e90ab64100b6cb12e7")
@@ -411,7 +418,7 @@ mod tests {
         let g = gh(&f, &log);
         f.answer("pr-create", "https://github.com/o/r/pull/99\n");
         let url = g
-            .create_pr(&NewPr {
+            .create_change_request(&NewPr {
                 head: "feat".into(),
                 base: "main".into(),
                 title: "Add it".into(),
@@ -463,7 +470,7 @@ mod tests {
             Availability::Ready { .. }
         ));
         let g = gh(&f, &log).with_config_dir(Some(&cfg));
-        g.prs().unwrap_or_default();
+        g.change_requests().unwrap_or_default();
         g.checkout(1).unwrap();
         gh(&f, &log).checkout(2).unwrap();
         let want = format!("c{}", cfg.display());
@@ -480,7 +487,10 @@ mod tests {
         let f = FakeGh::new();
         let g = gh(&f, &log);
         f.fail("pr-list", "GraphQL: API rate limit exceeded for user ID 1.");
-        assert_eq!(problem(&g.prs().unwrap_err()), Problem::RateLimited);
+        assert_eq!(
+            problem(&g.change_requests().unwrap_err()),
+            Problem::RateLimited
+        );
         f.fail(
             "issue-list",
             "To get started with GitHub CLI, please run:  gh auth login",
@@ -492,6 +502,9 @@ mod tests {
             Problem::Other("Pull request is not mergeable".into())
         );
         let missing = Gh::new(f.dir.path().join("nope"), f.dir.path(), log, "o/r");
-        assert_eq!(problem(&missing.prs().unwrap_err()), Problem::Missing);
+        assert_eq!(
+            problem(&missing.change_requests().unwrap_err()),
+            Problem::Missing
+        );
     }
 }

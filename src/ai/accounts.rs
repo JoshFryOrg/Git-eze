@@ -45,7 +45,7 @@ pub fn add(program: &Path, data_dir: &Path, log: &CommandLog) -> Result<PathBuf,
     std::fs::create_dir_all(&dir).map_err(|e| GitError::Other(e.to_string()))?;
     let mut argv = vec![program.to_string_lossy().into_owned()];
     argv.extend(crate::ai::claude::args::login(false));
-    crate::github::accounts::start_in_terminal_env(
+    crate::forge::github::accounts::start_in_terminal_env(
         &argv,
         &[("CLAUDE_CONFIG_DIR".into(), dir.as_os_str().to_owned())],
         log,

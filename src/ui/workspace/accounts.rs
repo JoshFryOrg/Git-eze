@@ -7,7 +7,7 @@
 use super::branches::error_text;
 use super::*;
 use crate::app::settings::GhAccount;
-use crate::github::accounts::{self, Account};
+use crate::forge::github::accounts::{self, Account};
 
 impl Workspace {
     // ---- The account switcher in the top bar (phase 13e) ------------------------------------

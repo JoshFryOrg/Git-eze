@@ -1,0 +1,17 @@
+# Providers (forges)
+
+Written by agents and can be wrong: the maintainer is the authority. Plan: `plans/forges.md` (Git-eze-plans).
+
+- **Views, the command line and AI features talk to `forge::Forge` only**, never to a backend module
+  (`forge::github::Gh`) directly. Reason: a second provider must not mean editing every view (maintainer,
+  2026-12-15). A backend's own sign-in and account code may still be called by the account and sign-in views.
+- **The UI asks `Capabilities`, never `ForgeKind`**, to decide what to show. Missing means hidden, or greyed with
+  the reason. Reason: the UI must not grow a `match` per provider.
+- **Each backend runs its provider's official CLI through `Runner`**: argument vectors, logged, `Mode::Background`
+  for reads (never prompting), `Mode::User` for actions, user text as a file. Same rules as `rulebook/git-integration.md`.
+- **Machine output only.** A CLI command with no JSON (or other machine) output is not used; the feature is marked
+  unsupported in that backend's capabilities instead.
+- **Neutral types** live in `forge::types` and use the glossary's words (change request, check run). A backend's
+  parser fills them; a field it lacks stays empty.
+- **Tests never reach a real provider**: fixtures and fake CLIs only (`forge::github::fake::FakeGh`).
+- **App updates stay on GitHub** (`src/updates/` keeps using `gh` directly), whichever provider a repo uses.

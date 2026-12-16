@@ -1008,7 +1008,7 @@ impl Workspace {
         let github_repo = self.repo.as_ref().and_then(|s| s.github_repo.clone());
         let gh = self.repo.as_ref().map(|s| {
             // As the repository's own GitHub account (D15), like every other gh call for it.
-            crate::github::accounts::runner_in(
+            crate::forge::github::accounts::runner_in(
                 self.settings.gh(),
                 &s.repo.root,
                 self.log.clone(),

@@ -18,12 +18,14 @@ use gpui_kit::component::{Disableable as _, Selectable as _};
 
 use super::*;
 use crate::app::github_state::{self, Age, PrFilter};
-use crate::git::GitError;
-use crate::github::model::{Check, PrDetail};
-use crate::github::text::{self, Line};
-use crate::github::{
-    self, Availability, CheckState, Gh, MergeMethod, NewPr, Problem, PullRequest, ReviewKind, Run,
+use crate::forge::github;
+use crate::forge::github::text::{self, Line};
+use crate::forge::{
+    self as forge_api, Availability, ChangeRequest as PullRequest, CheckRun as Run, CheckState,
+    Forge, MergeMethod, NewChangeRequest as NewPr, Problem, ReviewKind,
 };
+use crate::forge::{ChangeRequestDetail as PrDetail, Check};
+use crate::git::GitError;
 use crate::ui::labels::clip_with_tip;
 use crate::ui::zoom::px;
 
@@ -52,7 +54,7 @@ struct GhRead {
 
 struct Lists {
     prs: Vec<PullRequest>,
-    issues: Vec<github::Issue>,
+    issues: Vec<forge_api::Issue>,
     default_branch: Option<String>,
     runs: Vec<Run>,
 }
@@ -110,7 +112,7 @@ fn problem_text(p: Problem) -> String {
 }
 
 fn gh_error(e: GitError) -> String {
-    problem_text(github::problem(&e))
+    problem_text(forge_api::problem(&e))
 }
 
 impl Workspace {
@@ -125,18 +127,22 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The user's `gh` for the open repo, when origin is on GitHub.
-    pub(super) fn gh(&self, cx: &App) -> Option<Gh> {
+    /// The provider repository the open repo's origin is on, when it has one.
+    pub(super) fn forge_target(&self, cx: &App) -> Option<forge_api::Target> {
         let st = self.repo.as_ref()?;
-        Some(
-            Gh::new(
-                self.settings.gh(),
-                &st.repo.root,
-                self.log.clone(),
-                st.github_repo.as_deref()?,
-            )
-            .with_config_dir(self.gh_config_dir(cx).as_deref()),
-        )
+        Some(forge_api::Target {
+            kind: forge_api::ForgeKind::GitHub,
+            program: self.settings.gh(),
+            dir: st.repo.root.clone(),
+            log: self.log.clone(),
+            repo: st.github_repo.clone()?,
+            config_dir: self.gh_config_dir(cx),
+        })
+    }
+
+    /// The provider backend for the open repo, when origin has one.
+    pub(super) fn gh(&self, cx: &App) -> Option<Arc<dyn Forge>> {
+        Some(self.forge_target(cx)?.open())
     }
 
     /// The gh config folder for the account this repository uses (D15): the one the account
@@ -174,13 +180,11 @@ impl Workspace {
     /// background. `forced` skips the interval (after a fetch, or the user's refresh), never the
     /// rate-limit pause.
     pub(super) fn refresh_github(&mut self, forced: bool, cx: &mut Context<Self>) {
-        let program = self.settings.gh();
-        let log = self.log.clone();
-        let config_dir = self.gh_config_dir(cx);
+        let target = self.forge_target(cx);
         let Some(state) = self.repo.as_mut() else {
             return;
         };
-        let Some(repo_name) = state.github_repo.clone() else {
+        let Some(target) = target else {
             state.github.availability = Some(Availability::NotGitHub);
             return;
         };
@@ -195,27 +199,19 @@ impl Workspace {
             .as_ref()
             .and_then(|s| Some((s.branch.head.clone()?, s.branch.oid.clone()?)));
         let need_default = state.github.default_branch.is_none();
-        let dir = root.clone();
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_spawn(async move {
-                    let availability = github::availability_in(
-                        &program,
-                        &dir,
-                        log.clone(),
-                        Some(&repo_name),
-                        config_dir.as_deref(),
-                    );
+                    let availability = target.availability();
                     if !matches!(availability, Availability::Ready { .. }) {
                         return GhRead {
                             availability,
                             lists: None,
                         };
                     }
-                    let gh = Gh::new(&program, &dir, log, &repo_name)
-                        .with_config_dir(config_dir.as_deref());
+                    let gh = target.open();
                     let lists = (|| {
-                        let prs = gh.prs()?;
+                        let prs = gh.change_requests()?;
                         let issues = gh.issues()?;
                         let default_branch = if need_default {
                             gh.default_branch().ok()
@@ -260,7 +256,7 @@ impl Workspace {
                         }
                         g.read_ok(Instant::now());
                     }
-                    Some(Err(e)) => match github::problem(&e) {
+                    Some(Err(e)) => match forge_api::problem(&e) {
                         Problem::RateLimited => {
                             g.rate_limited(Instant::now());
                             g.error = Some(s::GH_RATE_LIMITED.into());
@@ -358,14 +354,14 @@ impl Workspace {
         cx.notify();
     }
 
-    fn load_pr(&mut self, gh: Gh, number: u64, cx: &mut Context<Self>) {
+    fn load_pr(&mut self, gh: Arc<dyn Forge>, number: u64, cx: &mut Context<Self>) {
         let Some(repo) = self.repo.as_ref().map(|s| s.repo.clone()) else {
             return;
         };
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let detail = gh.pr(number)?;
+                    let detail = gh.change_request(number)?;
                     let checks = gh.checks(number).unwrap_or_default();
                     let local = repo.has_commit(&detail.head_ref_oid)
                         && repo.has_commit(&detail.base_ref_oid);
@@ -419,7 +415,7 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
         done: String,
-        f: impl FnOnce(&Gh) -> Result<(), GitError> + Send + 'static,
+        f: impl FnOnce(&dyn Forge) -> Result<(), GitError> + Send + 'static,
     ) {
         let Some(gh) = self.gh(cx) else {
             return;
@@ -427,7 +423,7 @@ impl Workspace {
         self.run_write(
             window,
             cx,
-            move |_| f(&gh).map_err(gh_error),
+            move |_| f(gh.as_ref()).map_err(gh_error),
             move |this, _, cx| {
                 this.op_notice = Some(done);
                 this.reload_pr(cx);
@@ -911,7 +907,7 @@ impl Workspace {
                     repo.publish_branch(remote, &pr.head, progress)
                         .map_err(|e| super::branches::error_text(&e))?;
                 }
-                let link = gh.create_pr(&pr).map_err(gh_error)?;
+                let link = gh.create_change_request(&pr).map_err(gh_error)?;
                 if let Ok(mut o) = out.lock() {
                     *o = link;
                 }
@@ -973,7 +969,7 @@ impl Workspace {
             return None;
         }
         let theme = cx.theme().clone();
-        let state = github::model::rollup(runs.iter().map(Run::check_state));
+        let state = forge_api::rollup(runs.iter().map(Run::check_state));
         let (glyph, colour, words) = check_look(state, &theme);
         let weak = cx.entity().downgrade();
         let first_url = runs
@@ -1207,7 +1203,7 @@ impl Workspace {
         if g.issues.is_empty() && g.updated.is_some() {
             out.push(note("gh-no-issues", s::NO_ISSUES).into_any_element());
         }
-        let issues: &[github::Issue] = if self.section_open("issues") {
+        let issues: &[forge_api::Issue] = if self.section_open("issues") {
             &g.issues
         } else {
             &[]

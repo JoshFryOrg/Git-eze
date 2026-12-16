@@ -109,7 +109,7 @@ impl Repo {
     ) -> Result<(), GitError> {
         self.git
             .run_streaming(
-                crate::github::args::git_fetch_pr_head(remote, number),
+                crate::forge::github::args::git_fetch_pr_head(remote, number),
                 Mode::User,
                 progress,
             )

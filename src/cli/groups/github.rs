@@ -9,8 +9,8 @@ use crate::cli::args::{AccountCmd, IssueCmd, PrCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
-use crate::github::model::{CheckState, PullRequest};
-use crate::github::{self, Availability, Gh};
+use crate::forge::github::{self, Availability, Gh};
+use crate::forge::{ChangeRequest as PullRequest, CheckState, Forge};
 
 fn state_word(s: CheckState) -> &'static str {
     match s {
@@ -97,7 +97,7 @@ fn gh_err(e: crate::git::GitError) -> CliError {
 /// The pull request commands against a ready `gh` (tests drive this with the fake gh).
 pub(crate) fn pr_with(
     cmd: &PrCmd,
-    gh: &Gh,
+    gh: &dyn Forge,
     login: &str,
     head: Option<&str>,
     dry_run: bool,
@@ -115,7 +115,7 @@ pub(crate) fn pr_with(
             } else {
                 (PrFilter::All, "all")
             };
-            let prs = gh.prs().map_err(gh_err)?;
+            let prs = gh.change_requests().map_err(gh_err)?;
             let kept = filter_prs(&prs, login, filter);
             let human = kept
                 .iter()
@@ -129,7 +129,7 @@ pub(crate) fn pr_with(
             ))
         }
         PrCmd::View { number } => {
-            let d = gh.pr(*number).map_err(gh_err)?;
+            let d = gh.change_request(*number).map_err(gh_err)?;
             let human = format!(
                 "#{} {}\n{} -> {} ({})\n{}\n\n{}",
                 d.number, d.title, d.head_ref_name, d.base_ref_name, d.state, d.url, d.body
@@ -180,7 +180,7 @@ pub(crate) fn pr_with(
                 Some(b) => b.clone(),
                 None => gh.default_branch().map_err(gh_err)?,
             };
-            let new = github::args::NewPr {
+            let new = crate::forge::NewChangeRequest {
                 head: head.clone(),
                 base: base.clone(),
                 title: title.clone(),
@@ -188,7 +188,7 @@ pub(crate) fn pr_with(
                 draft: *draft,
                 ..Default::default()
             };
-            let url = gh.create_pr(&new).map_err(gh_err)?;
+            let url = gh.create_change_request(&new).map_err(gh_err)?;
             Ok(Outcome::new(
                 json!({"url": url, "head": head, "base": base, "draft": draft, "dry_run": dry_run}),
                 if url.is_empty() {
@@ -200,7 +200,7 @@ pub(crate) fn pr_with(
         }
         PrCmd::Checks { number } => {
             let checks = gh.checks(*number).map_err(gh_err)?;
-            let state = crate::github::model::rollup(checks.iter().map(|c| c.check_state()));
+            let state = crate::forge::rollup(checks.iter().map(|c| c.check_state()));
             let human = checks
                 .iter()
                 .map(|c| format!("{} {}", state_word(c.check_state()), c.name))
@@ -221,9 +221,9 @@ pub fn issue(cmd: &IssueCmd, cx: &Context) -> Result<Outcome, CliError> {
     issue_with(cmd, &gh)
 }
 
-pub(crate) fn issue_with(cmd: &IssueCmd, gh: &Gh) -> Result<Outcome, CliError> {
+pub(crate) fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome, CliError> {
     let issues = gh.issues().map_err(gh_err)?;
-    let row = |i: &crate::github::model::Issue| {
+    let row = |i: &crate::forge::Issue| {
         json!({"number": i.number, "title": i.title, "author": i.author.login,
             "labels": i.labels.iter().map(|l| l.name.clone()).collect::<Vec<_>>(),
             "url": i.url, "updated_at": i.updated_at})
@@ -326,13 +326,13 @@ pub fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::forge::github::fake::FakeGh;
     use crate::git::CommandLog;
-    use crate::github::fake::FakeGh;
 
-    const PRS: &str = include_str!("../../github/fixtures/pr_list.json");
-    const ISSUES: &str = include_str!("../../github/fixtures/issue_list.json");
-    const CHECKS: &str = include_str!("../../github/fixtures/pr_checks.json");
-    const VIEW: &str = include_str!("../../github/fixtures/pr_view.json");
+    const PRS: &str = include_str!("../../forge/github/fixtures/pr_list.json");
+    const ISSUES: &str = include_str!("../../forge/github/fixtures/issue_list.json");
+    const CHECKS: &str = include_str!("../../forge/github/fixtures/pr_checks.json");
+    const VIEW: &str = include_str!("../../forge/github/fixtures/pr_view.json");
 
     fn gh(f: &FakeGh) -> Gh {
         Gh::new(&f.program, f.dir.path(), CommandLog::default(), "o/r")

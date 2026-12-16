@@ -17,7 +17,7 @@ how and why.
 ## Adding a command
 
 1. **The function first.** The command calls what the app calls. If the logic sits in `src/ui`, move the non-UI
-   half down (`src/git`, `src/github`, `src/josh`, `src/updates`, `src/app`) and make the app call it too.
+   half down (`src/git`, `src/forge`, `src/josh`, `src/updates`, `src/app`) and make the app call it too.
 2. **The table row** in `cli::table::COMMANDS`: `group.verb` id, summary, `destructive(..)`, `repo(..)` or
    `gui(..)`, and the `data` shape in a few words. A new group also needs a `GLOSSARY.md` row (a test).
 3. **The parser** in `cli::args`: a variant or subcommand, and its id in `Cmd::id`. A test fails when the parser's

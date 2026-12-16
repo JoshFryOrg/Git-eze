@@ -269,7 +269,7 @@ impl Workspace {
                         });
             }
             PaletteKind::Accounts => {
-                use crate::github::accounts::SwitcherEntry;
+                use crate::forge::github::accounts::SwitcherEntry;
                 let entries = self.switcher_entries(cx);
                 let labels: Vec<String> = entries
                     .iter()

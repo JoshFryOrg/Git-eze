@@ -634,7 +634,7 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let helper = cx
                 .background_spawn(async move {
-                    let g = crate::github::signin::read_git_signin(&git, &log);
+                    let g = crate::forge::github::signin::read_git_signin(&git, &log);
                     !(g.helpers.is_empty() && g.github_helpers.is_empty())
                 })
                 .await;

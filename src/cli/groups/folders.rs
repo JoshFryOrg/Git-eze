@@ -470,10 +470,10 @@ mod tests {
 
     #[test]
     fn update_check_reads_through_the_fake_gh() {
-        let f = crate::github::fake::FakeGh::new();
+        let f = crate::forge::github::fake::FakeGh::new();
         f.answer(
             "auth-status",
-            include_str!("../../github/fixtures/auth_ok.json"),
+            include_str!("../../forge/github/fixtures/auth_ok.json"),
         );
         f.answer(
             "release-view",

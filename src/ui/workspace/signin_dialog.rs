@@ -18,11 +18,11 @@ use gpui_kit::component::radio::{Radio, RadioGroup};
 
 use super::*;
 use crate::app::settings::GhAccount;
+use crate::forge::github::accounts;
+use crate::forge::github::permissions::{self, Access, Feature, Refusal};
+use crate::forge::github::signin_flow::{self as flow, Problem, Screen, Way};
+use crate::forge::github::token_login::{self as tl, Store};
 use crate::git::runner::Progress;
-use crate::github::accounts;
-use crate::github::permissions::{self, Access, Feature, Refusal};
-use crate::github::signin_flow::{self as flow, Problem, Screen, Way};
-use crate::github::token_login::{self as tl, Store};
 use crate::ui::icons;
 use crate::ui::zoom::px;
 

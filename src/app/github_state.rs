@@ -3,7 +3,7 @@
 
 use std::time::{Duration, Instant};
 
-use crate::github::{Availability, Issue, PullRequest, Run};
+use crate::forge::{Availability, ChangeRequest as PullRequest, CheckRun as Run, Issue};
 
 /// How often the open pull requests, issues and checks are read while the window is focused.
 pub const INTERVAL: Duration = Duration::from_secs(90);
@@ -123,14 +123,14 @@ pub fn age(age: Duration) -> Age {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::github::model::parse_pr_list;
+    use crate::forge::github::model::parse_pr_list;
 
     fn state() -> GithubState {
         GithubState {
             availability: Some(Availability::Ready {
                 login: "me-reviewer".into(),
             }),
-            prs: parse_pr_list(include_bytes!("../github/fixtures/pr_list.json")).unwrap(),
+            prs: parse_pr_list(include_bytes!("../forge/github/fixtures/pr_list.json")).unwrap(),
             ..Default::default()
         }
     }
@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn team_review_requests_are_only_in_all() {
-        let prs = parse_pr_list(include_bytes!("../github/fixtures/pr_list.json")).unwrap();
+        let prs = parse_pr_list(include_bytes!("../forge/github/fixtures/pr_list.json")).unwrap();
         // 15341 asks the team cli/cli (name "cli") to review: never matched by name, even for a
         // login equal to the team's name, and an empty login matches no team request.
         for login in ["cli", ""] {

@@ -13,7 +13,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use gpui_kit::component::radio::{Radio, RadioGroup};
 
 use super::*;
-use crate::github::publish;
+use crate::forge::github::publish;
 use crate::ui::button::{self, Size};
 use crate::ui::zoom::px;
 
