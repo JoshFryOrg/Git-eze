@@ -5,6 +5,7 @@
 //! (`git::blob::PREVIEW_CAP`, or only the first `HEAD_BYTES` past it) and never trusts a size
 //! or count written inside the file.
 
+pub mod archive;
 pub mod image;
 pub mod kind;
 pub mod load;
@@ -33,6 +34,8 @@ pub enum Detail {
     Lfs { oid: String, size: u64 },
     /// An image's size in pixels, from its header.
     Image { width: u32, height: u32 },
+    /// An archive's file list (read only when the whole file was).
+    Archive(Result<archive::Listing, archive::ArchiveError>),
 }
 
 /// The summary of one side from its bytes. Pure.
@@ -50,6 +53,11 @@ pub fn summarize(path: &str, blob: &Blob) -> Side {
             Some((width, height)) => Detail::Image { width, height },
             None => Detail::None,
         },
+        Kind::Zip | Kind::Tar | Kind::TarGz if blob.complete => Detail::Archive(match kind {
+            Kind::Zip => archive::list_zip(&blob.bytes),
+            Kind::Tar => archive::list_tar(&blob.bytes),
+            _ => archive::list_tar_gz(&blob.bytes),
+        }),
         _ => Detail::None,
     };
     Side {

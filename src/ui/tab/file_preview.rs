@@ -91,6 +91,8 @@ pub(super) fn side_line(side: &Side) -> String {
             parts.push(format!("{} {}", s::FP_LFS_OBJECT, human_size(*size)))
         }
         Detail::Image { width, height } => parts.push(format!("{width}×{height}")),
+        Detail::Archive(Ok(l)) => parts.push(s::fp_files(l.entries.len(), l.cut_short)),
+        Detail::Archive(Err(e)) => parts.push(s::fp_archive_error(*e).to_string()),
         Detail::None => {}
     }
     parts.join(", ")
@@ -238,6 +240,9 @@ impl Tab {
         }
         if let Some(images) = self.render_images(view, pair, cx) {
             col = col.child(images);
+        }
+        if let Some(list) = render_archive(pair, cx) {
+            col = col.child(list);
         }
         col.into_any_element()
     }
@@ -416,9 +421,118 @@ impl Tab {
     }
 }
 
+/// The most archive rows drawn; the rest are counted.
+const ARCHIVE_ROWS: usize = 1000;
+
+/// One row of an archive's list: its status letter ("A", "D", "M", or "" when only one version
+/// is listed), its path and its size (or "old → new").
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct ArchiveRow {
+    pub(super) letter: &'static str,
+    pub(super) path: String,
+    pub(super) size: String,
+}
+
+fn listing(
+    side: &Option<Result<Loaded, ReadError>>,
+) -> Option<&crate::app::file_preview::archive::Listing> {
+    match &side.as_ref()?.as_ref().ok()?.side.detail {
+        Detail::Archive(Ok(l)) => Some(l),
+        _ => None,
+    }
+}
+
+/// The rows for an archive change: what changed between two listed versions, or every entry
+/// of the one version there is. `None` when neither side is a listed archive. Pure.
+pub(super) fn archive_rows(pair: &Pair) -> Option<(Vec<ArchiveRow>, bool)> {
+    use crate::app::file_preview::archive::{Change, diff_entries};
+    match (listing(&pair.old), listing(&pair.new)) {
+        (Some(o), Some(n)) => {
+            let rows = diff_entries(&o.entries, &n.entries)
+                .into_iter()
+                .map(|c| ArchiveRow {
+                    letter: match c.change {
+                        Change::Added => "A",
+                        Change::Removed => "D",
+                        Change::Modified => "M",
+                    },
+                    size: match (c.old_size, c.new_size) {
+                        (Some(a), Some(b)) => format!("{} → {}", human_size(a), human_size(b)),
+                        (a, b) => human_size(a.or(b).unwrap_or(0)),
+                    },
+                    path: c.path,
+                })
+                .collect();
+            Some((rows, o.cut_short || n.cut_short))
+        }
+        (Some(l), None) | (None, Some(l)) => Some((
+            l.entries
+                .iter()
+                .map(|e| ArchiveRow {
+                    letter: "",
+                    path: e.path.clone(),
+                    size: human_size(e.size),
+                })
+                .collect(),
+            l.cut_short,
+        )),
+        (None, None) => None,
+    }
+}
+
+/// An archive's list of changed (or all) entries.
+fn render_archive(pair: &Pair, cx: &mut Context<Tab>) -> Option<AnyElement> {
+    let theme = cx.theme().clone();
+    let (rows, cut_short) = archive_rows(pair)?;
+    let mut list = div()
+        .id("fp-archive")
+        .flex()
+        .flex_col()
+        .pt_2()
+        .max_h(px(360.))
+        .overflow_y_scroll();
+    if rows.is_empty() {
+        list = list.child(
+            div()
+                .text_color(theme.muted_foreground)
+                .child(s::FP_ARCHIVE_SAME),
+        );
+    }
+    for (i, r) in rows.iter().take(ARCHIVE_ROWS).enumerate() {
+        list = list.child(
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .min_w_0()
+                .child(crate::ui::status::mark(r.letter, &theme))
+                .child(clip(("fp-entry", i), r.path.clone()).flex_1())
+                .child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(r.size.clone()),
+                ),
+        );
+    }
+    let more = rows.len().saturating_sub(ARCHIVE_ROWS);
+    if more > 0 || cut_short {
+        list = list.child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(s::fp_more_entries(more)),
+        );
+    }
+    Some(list.into_any_element())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{needs_whole, side_line, wants_preview};
+    use super::{archive_rows, needs_whole, side_line, wants_preview};
+    use crate::app::file_preview::archive::fixtures::zip;
+    use crate::app::file_preview::load::{Loaded, Pair};
     use crate::git::blob::Blob;
 
     #[test]
@@ -445,5 +559,53 @@ mod tests {
         assert!(wants_preview("a.png", false));
         assert!(wants_preview("a.dat", true));
         assert!(!wants_preview("a.rs", false));
+    }
+
+    fn loaded(path: &str, bytes: Vec<u8>) -> Loaded {
+        let blob = Blob {
+            size: bytes.len() as u64,
+            bytes,
+            complete: true,
+        };
+        Loaded {
+            side: crate::app::file_preview::summarize(path, &blob),
+            blob,
+        }
+    }
+
+    #[test]
+    fn archive_rows_show_changes_or_every_entry() {
+        let old = loaded(
+            "r.docx",
+            zip(&[("word/document.xml", b"hello"), ("a", b"1")]),
+        );
+        let new = loaded(
+            "r.docx",
+            zip(&[
+                ("word/document.xml", b"hello world"),
+                ("a", b"1"),
+                ("img.png", b"x"),
+            ]),
+        );
+        assert_eq!(side_line(&new.side), "ZIP archive, 313 B, 3 files");
+        let pair = Pair {
+            old: Some(Ok(old.clone())),
+            new: Some(Ok(new)),
+        };
+        let (rows, cut) = archive_rows(&pair).unwrap();
+        assert!(!cut);
+        assert_eq!(
+            rows.iter()
+                .map(|r| (r.letter, r.path.as_str()))
+                .collect::<Vec<_>>(),
+            [("A", "img.png"), ("M", "word/document.xml")]
+        );
+        assert_eq!(rows[1].size, "5 B → 11 B");
+        let one = Pair {
+            old: None,
+            new: Some(Ok(old)),
+        };
+        assert_eq!(archive_rows(&one).unwrap().0.len(), 2);
+        assert!(archive_rows(&Pair::default()).is_none());
     }
 }

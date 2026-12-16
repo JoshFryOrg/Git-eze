@@ -659,3 +659,36 @@ fn a_changed_image_previews_both_sides_and_switches_compare_modes(cx: &mut TestA
     h.settle(cx);
     assert_eq!(mode(cx), Compare::Onion);
 }
+
+/// An archive past the 10 MB cap says so and offers "Preview anyway"; pressing it lists the
+/// files inside.
+#[gpui_kit::test]
+fn a_large_archive_offers_preview_anyway_then_lists_its_files(cx: &mut TestAppContext) {
+    use super::worktrees::DiffExtra;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let big = vec![7u8; 11 * 1024 * 1024];
+    let bytes = crate::app::file_preview::archive::fixtures::zip(&[("big.bin", &big), ("a", b"1")]);
+    std::fs::write(dir.join("pack.zip"), bytes).unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| {
+        t.open_diff(
+            crate::git::diff::PatchSource::Untracked {
+                path: "pack.zip".into(),
+            },
+            cx,
+        )
+    });
+    h.settle(cx);
+    assert_eq!(label(&h, cx, "fp-anyway"), s::FP_PREVIEW_ANYWAY);
+    h.with(cx, |window, cx| window.click("fp-anyway", cx));
+    h.settle(cx);
+    let rows = cx.update(|cx| match tab.read(cx).diff_extra.as_ref() {
+        Some(DiffExtra::File(v)) => {
+            super::file_preview::archive_rows(v.pair.as_ref().unwrap()).map(|r| r.0.len())
+        }
+        _ => None,
+    });
+    assert_eq!(rows, Some(2));
+}

@@ -45,6 +45,10 @@ ignore = "0.4"
 # and are not re-exported). Only the types: the editor's word completion uses no language server.
 lsp-types = "0.97"
 
+# MIT OR Apache-2.0; already in the tree through gpui (vetted 2026-12-16 at 1.1.11, the latest,
+# not yanked). File previews list a `.tar.gz` by unpacking it as a stream (plans/file-preview.md).
+flate2 = "1.1"
+
 # MIT OR Apache-2.0; the standard Rust argument parser (vetted 2026-12-16: 4.6.10, not yanked).
 # Only what the CLI needs: derive, help text, usage and error context; no colour or terminal width.
 clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }

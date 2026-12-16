@@ -2255,6 +2255,7 @@ dependencies = [
  "clap",
  "directories",
  "embed-resource",
+ "flate2",
  "getrandom 0.4.4",
  "gpui-kit",
  "ignore",

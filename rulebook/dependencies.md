@@ -37,3 +37,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   0.61 (Windows only: named pipe, security descriptor, token SID), `libc` 0.2 (Unix only: the peer's uid),
   `getrandom` 0.3 (the token), all MIT OR Apache-2.0 and not yanked. No IPC crate was added: `interprocess` would
   have been a new tree for a few hundred lines we test ourselves (the pipe's DACL test included).
+- **`flate2`** (MIT OR Apache-2.0, vetted 2026-12-16 at 1.1.11, the latest, not yanked; already in the tree
+  through gpui): file previews list a `.tar.gz` by unpacking it as a stream, its contents thrown away and the
+  unpacked bytes capped (`app::file_preview::archive::MAX_UNPACKED`). Zip lists need no decompression (our own
+  central-directory reader, file-preview D1).

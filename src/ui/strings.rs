@@ -833,6 +833,7 @@ pub const FP_LFS_OBJECT: &str = "object";
 pub const FP_SIDE_BY_SIDE: &str = "Side by side";
 pub const FP_SWIPE: &str = "Swipe";
 pub const FP_ONION: &str = "Onion skin";
+pub const FP_ARCHIVE_SAME: &str = "The same files, with the same sizes.";
 pub const FP_READ_FAILED: &str = "Can't read this version";
 pub const WHOLE_WORD: &str = "W";
 pub const WHOLE_WORD_TIP: &str = "Whole words only";
@@ -1414,6 +1415,34 @@ pub fn fp_kind(kind: crate::app::file_preview::Kind) -> String {
         Executable => "Program or library".into(),
         Text => "Text".into(),
         Binary => "Binary file".into(),
+    }
+}
+
+/// "12 files" in an archive, "20000+ files" when the list stopped early.
+pub fn fp_files(n: usize, cut_short: bool) -> String {
+    let plus = if cut_short { "+" } else { "" };
+    if n == 1 && !cut_short {
+        "1 file".into()
+    } else {
+        format!("{n}{plus} files")
+    }
+}
+
+/// Why an archive's list could not be read.
+pub fn fp_archive_error(e: crate::app::file_preview::archive::ArchiveError) -> &'static str {
+    use crate::app::file_preview::archive::ArchiveError::*;
+    match e {
+        Truncated => "its file list is cut short",
+        Damaged => "its file list can't be read",
+    }
+}
+
+/// The line under a long archive list.
+pub fn fp_more_entries(more: usize) -> String {
+    if more > 0 {
+        format!("and {more} more")
+    } else {
+        "The list stopped early: the archive is very large.".into()
     }
 }
 
