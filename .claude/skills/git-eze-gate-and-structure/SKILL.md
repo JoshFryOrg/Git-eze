@@ -7,7 +7,7 @@ description: >-
   git-eze-ui-and-layout; for CI, cross-builds and releases use git-eze-ci-and-release.
 ---
 
-last-verified: 2026-12-15
+last-verified: 2026-12-16
 
 # Git-eze: the gate and the structure
 
@@ -40,7 +40,8 @@ cargo test
 
 ## What the gate cannot see
 
-- **How the UI looks or behaves.** A UI change is run (`cargo run --release -- <throwaway repo>`, with
+- **How the UI looks.** The UI tests lay out and paint the real views and drive them, but paint no image. A UI
+  change is run (`cargo run --release -- <throwaway repo>`, with
   `GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` set to folders under the scratchpad so the maintainer's real
   settings and recent list are never touched) and looked at by
   screenshot. Input is sent by posted window messages, never the user's real mouse. A Ctrl chord needs the app
@@ -83,18 +84,50 @@ One package at the root; modules under `src/` (map in `AGENTS.md`). Where a new 
 
 ## Flows covered end to end, and what still needs a person
 
-There is no GPUI test harness here (no `TestAppContext`: it needs gpui's `test-support` feature, a dependency
-change nobody has made), so flows are tested through the exact typed calls the views make, on temp repos.
+Two levels. **Typed-call tests** run the exact functions a view calls, on temp repos. **UI integration tests**
+(`src/ui/tab/ui_tests.rs`) open the real window headlessly through `ui::test_harness` (gpui-kit's
+`test-support`, a dev-dependency feature only) and drive it with simulated clicks, pointer drags and wheel events.
 
 | Flow | Test | Still needs a person |
 | --- | --- | --- |
-| New repository inside another repo: refused unless the outer one ignores the folder | `git::branch_ops` `a_new_repository_starts_on_the_chosen_branch_and_can_commit_its_files` | the dialog's wording |
-| Worktrees view Remove, then the offered branch delete (local, remote, both); main and open worktree refused | `git::branch_ops` `removing_a_worktree_then_its_branch_local_remote_or_both`; CLI in `tests/cli.rs` | the confirm dialogs and the tab closing |
-| Graph long history: counted total, placeholder rows, last page loaded at the end | `app::repo_view` `a_long_history_is_counted_shown_as_placeholders_and_paged_in` (uses `RepoState::is_placeholder` / `wants_page`, which `Tab` calls) | dragging the real scrollbar thumb |
-| The four themes define every token the app reads, gpui-kit reads the file, WCAG AA | `ui::contrast` `all_four_themes_define_every_token_the_app_reads`, `every_theme_meets_wcag_aa` | rendering each theme (no headless window) |
-| Windows installer screens, logging, PATH option | `tests/installer.rs` (source tables; `msiinfo` steps in `RELEASING.md`) | running the `.msi` on Windows and clicking through |
+| New repository inside another repo: refused unless the outer one ignores the folder | `git::branch_ops` `a_new_repository_starts_on_the_chosen_branch_and_can_commit_its_files` | |
+| New repository dialog draws (each theme), Create and Cancel labelled, Cancel closes | `ui_tests` `every_screen_draws_in_*` | how the wording reads |
+| Remote checkout, local branch diverged: the dialog draws with Check out / Reset labels, Cancel changes nothing | `ui_tests` `every_screen_draws_in_*` | |
+| Worktrees view Remove, then the offered branch delete (local, remote, both); main and open worktree refused | `git::branch_ops` `removing_a_worktree_then_its_branch_local_remote_or_both`; CLI in `tests/cli.rs` | |
+| Worktree row Remove button: asks, confirm removes the folder, the tab showing it closes, branch delete offered | `ui_tests` `removing_a_worktree_from_its_row_asks_removes_it_and_closes_its_tab` | |
+| Graph long history: counted total, placeholder rows, last page loaded at the end | `app::repo_view` `a_long_history_is_counted_shown_as_placeholders_and_paged_in` | |
+| Graph long history through the view: wheel to the end, and drag the scrollbar thumb to the bottom; last page loads, last row is a commit | `ui_tests` `scrolling_a_long_graph_to_the_end_loads_and_draws_the_last_commit`, `dragging_the_graph_scrollbar_to_the_bottom_loads_the_last_page` | the feel of a real mouse (OS input) |
+| The four themes define every token the app reads, gpui-kit reads the file, WCAG AA | `ui::contrast` `all_four_themes_define_every_token_the_app_reads`, `every_theme_meets_wcag_aa` | |
+| Each of the four themes applied, a repo tab and two dialogs laid out and painted without a panic | `ui_tests` `every_screen_draws_in_{git_eze_dark,git_eze_light,midnight,paper}` | the pixels: the test platform paints no image, so colours are seen only in the running app |
+| Windows installer screens, logging, PATH option | `tests/installer.rs` (source tables; `msiinfo` steps in `RELEASING.md`) | running the `.msi` on Windows and clicking through (no headless Windows Installer) |
 
 A new end-to-end flow test goes in this table.
+
+### The UI harness and its traps
+
+- `test_harness::open(cx, tabs, theme)` starts the app as `main` does and opens one window; `Harness::with`
+  draws a frame then runs code in the window; `settle` is `run_until_parked` plus a frame. Never sleep: git
+  reads run on gpui's test executor and finish at `run_until_parked`; timers (watchers, fetch) stay parked
+  because test time does not move.
+- **Throwaway folders by construction**: in a test build `app::settings::os_dir` returns a temp folder per
+  process, so no test can reach the real settings, session or data even without `GIT_EZE_*`. The settings file is
+  written before `app_state::init` with no update check (it would call `gh release`) and no author pictures.
+  `init` still runs `gh auth status` to list accounts (read-only; fine when gh is absent, as in CI).
+- **One window at a time per process**: the app saves its settings (theme included) on any change and merges the
+  file back, so parallel `cargo test` threads leaked one test's theme into another. `Harness` holds a static
+  mutex for its life. nextest runs each test in its own process anyway.
+- **Only observed elements can be found**: kit buttons, inputs and dialogs register their id and label
+  (`window.find("ask-ok").label()`); plain `div().id(..)` rows do not, and there is no rendered-text query in
+  this gpui-kit. Assert dialog words through button labels and `has_active_dialog`, and the rest through the
+  view's state (tests live under `ui::tab`, so they read `Tab`'s private fields).
+- **Scrolling the graph**: its rows are not observed, so take positions from the scroll handles:
+  `graph_scroll.0.borrow().base_handle.bounds()` for the wheel (`window.dispatch_event(PlatformInput::Scroll(..))`).
+  The vertical scrollbar is drawn on the outer area (`graph_h.bounds()`, header included), not the list's: the
+  thumb is at its right edge. **Hover before pressing**: the bar takes a press only once a pointer move has told it
+  the pointer is over it.
+- Opening a dialog from code (`t.new_repo_dialog(window, cx)`) stands in for its menu item; everything after is
+  real clicks. Opening one needs its method visible to `ui::tab` (`pub(super)`).
+- `ui_tests.rs` uses gpui's raw `px` (window pixels), so it is on `ui::zoom`'s skip list.
 
 ## Scripted edits on the maintainer's machine
 
