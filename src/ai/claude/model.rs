@@ -178,6 +178,27 @@ mod tests {
     }
 
     #[test]
+    fn captured_subscription_stream_returns_json_without_text_deltas() {
+        // With --tools "" Claude still uses its internal StructuredOutput response tool.
+        // Its input_json_delta chunks are not prose; only the final result is usable JSON.
+        let fixture = include_str!("fixtures/stream-subscription.jsonl");
+        let parsed = lines(fixture);
+        assert_eq!(
+            parsed.len(),
+            1,
+            "protocol and JSON argument deltas are skipped"
+        );
+        assert!(matches!(parsed[0], Line::Result(_)));
+        let r = result(fixture);
+        assert!(!r.is_error);
+        assert_eq!(r.subtype, "success");
+        let o = outcome(&r).unwrap();
+        assert_eq!(o.json, serde_json::json!({"answer": "ok"}));
+        assert_eq!(o.cost_usd, Some(0.010532));
+        assert_eq!(o.duration_ms, 1561);
+    }
+
+    #[test]
     fn is_error_is_checked_not_only_the_exit_code() {
         let e = outcome(&result(include_str!("fixtures/stream-is-error.jsonl"))).unwrap_err();
         assert_eq!(e.kind, ErrorKind::SignedOut);

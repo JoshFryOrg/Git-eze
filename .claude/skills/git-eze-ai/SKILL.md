@@ -51,6 +51,13 @@ The commit box has no dialog, so it uses `ai_preview_dialog`.
 
 ## Tests
 
-Never a real model. `ai::fake::FakeClaude` writes a script that records argv, env and stdin and replies with a
-fixture from `src/ai/claude/fixtures/` (stream fixtures are built from the docs, D10). Rebase-plan tests need the
+Automated tests never call a real model. `ai::fake::FakeClaude` records argv, env and stdin and replies with a
+fixture from `src/ai/claude/fixtures/`. The maintainer authorized one trivial local subscription capture on
+2026-12-16: `stream-subscription.jsonl` and refreshed subscription auth are scrubbed recordings; other streams
+remain synthetic coverage. A new live capture still needs explicit authorization. Rebase-plan tests need the
 full `cargo test` because they build the binary.
+
+With `--json-schema` and `--tools ""`, 2.1.346 still advertises the internal `StructuredOutput` response tool.
+It streams `input_json_delta` chunks, with no prose text deltas in the captured call. Read the final
+`structured_output`; never require a text event for success. Safe mode preserves auth and permissions and can
+still apply admin-managed policy/hooks (installed `--help`); it disables ordinary user/repository customizations.
