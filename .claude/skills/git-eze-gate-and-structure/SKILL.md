@@ -81,6 +81,21 @@ One package at the root; modules under `src/` (map in `AGENTS.md`). Where a new 
 - **After any app run or test session, look at the real settings folder** (the OS config dir's `Git-eze`) to
   confirm nothing leaked; the rule for a leak is in `rulebook/project-and-stack.md`.
 
+## Flows covered end to end, and what still needs a person
+
+There is no GPUI test harness here (no `TestAppContext`: it needs gpui's `test-support` feature, a dependency
+change nobody has made), so flows are tested through the exact typed calls the views make, on temp repos.
+
+| Flow | Test | Still needs a person |
+| --- | --- | --- |
+| New repository inside another repo: refused unless the outer one ignores the folder | `git::branch_ops` `a_new_repository_starts_on_the_chosen_branch_and_can_commit_its_files` | the dialog's wording |
+| Worktrees view Remove, then the offered branch delete (local, remote, both); main and open worktree refused | `git::branch_ops` `removing_a_worktree_then_its_branch_local_remote_or_both`; CLI in `tests/cli.rs` | the confirm dialogs and the tab closing |
+| Graph long history: counted total, placeholder rows, last page loaded at the end | `app::repo_view` `a_long_history_is_counted_shown_as_placeholders_and_paged_in` (uses `RepoState::is_placeholder` / `wants_page`, which `Tab` calls) | dragging the real scrollbar thumb |
+| The four themes define every token the app reads, gpui-kit reads the file, WCAG AA | `ui::contrast` `all_four_themes_define_every_token_the_app_reads`, `every_theme_meets_wcag_aa` | rendering each theme (no headless window) |
+| Windows installer screens, logging, PATH option | `tests/installer.rs` (source tables; `msiinfo` steps in `RELEASING.md`) | running the `.msi` on Windows and clicking through |
+
+A new end-to-end flow test goes in this table.
+
 ## Scripted edits on the maintainer's machine
 
 `python` may resolve to the Windows Store stub and hang in some shells (seen 2026-12-15). For a scripted edit use
