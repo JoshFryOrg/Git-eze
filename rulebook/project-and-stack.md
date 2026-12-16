@@ -38,10 +38,11 @@ Written by agents and can be wrong: the maintainer is the authority.
   nothing else, so a PR's check is quick (maintainer, 2026-12-16: the Docker gate took 25 minutes cold on a
   hosted runner, whose cache mounts never survive). After a merge into `develop` or `main` (and by hand) a second
   job runs `ci/Dockerfile`: the Linux gate again, then clippy `--all-targets -D warnings` for
-  `aarch64-unknown-linux-gnu` (plus a linked `cargo build`) and for `x86_64-pc-windows-gnu`. A change that
-  touches platform code runs `docker build -f ci/Dockerfile .` locally before its PR. Windows MSVC is gated locally on the maintainer's machine. The MSVC and Apple targets
-  cannot be checked from Linux without Microsoft's or Apple's SDKs (the reason and the table: the plan's
-  "Platform support"; maintainer's choice "cross-build on your runner", 2026-12-15). Reason: one gate everywhere means a green CI is the same claim as a green
+  `aarch64-unknown-linux-gnu` (plus a linked `cargo build`) and for `x86_64-pc-windows-gnu`, and native jobs on
+  `windows-latest` (MSVC) and `macos-latest` run clippy and nextest (maintainer, 2026-12-16, for going public:
+  hosted Windows and macOS runners are free for a public repository). A change that
+  touches platform code runs `docker build -f ci/Dockerfile .` locally before its PR. The MSVC and Apple targets cannot be checked from Linux
+  without Microsoft's or Apple's SDKs, which is why they run on their own runners. Reason: one gate everywhere means a green CI is the same claim as a green
   local run.
 - **Fast inner loop, full gate before the PR** (maintainer, 2026-12-16, to cut minutes off every item): while
   working through a batch, each commit runs `cargo fmt --check`, `cargo clippy --lib --bins -- -D warnings`
