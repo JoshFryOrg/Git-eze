@@ -7,7 +7,7 @@ description: >-
   where code goes use git-eze-gate-and-structure.
 ---
 
-last-verified: 2026-12-15
+last-verified: 2026-12-16
 
 # Git-eze: CI, cross-builds and releases
 
@@ -64,6 +64,16 @@ A failure that shows only in a cross step is usually a missing `:arm64` package 
 
 - The `.msi` is built on Linux by `wixl` (msitools) from `packaging/windows/git-eze.wxs`, per-user (no admin
   prompt); the updater runs it with `msiexec` (D14).
+- Bookworm ships wixl 0.101: it aborts on `UI` and component `Condition`, and has no `Environment` compiler.
+  Current upstream supports these, but do not assume the release image does. Keep wixl for the existing package;
+  `finalize-msi.sh` uses msitools' `msibuild` to import `packaging/windows/tables/*.idt` and set the PATH component
+  condition. These are native MSI tables/actions, no executable custom action. `ADD_CLI_TO_PATH=1` is the checked
+  default; clearing the checkbox (or `ADD_CLI_TO_PATH=0` unattended) skips only `CliPath`.
+- `Environment` uses `=-PATH`, `[~];[INSTALLDIR]`: append a user PATH segment, remove that segment on uninstall,
+  preserve the rest. Never write the entire PATH in a registry value. Inspect `Environment`, `Component`, UI and
+  both action sequences in a built MSI; table inspection does not prove Windows install/uninstall or visible UI.
+  Sources: [upstream wixl](https://github.com/GNOME/msitools/tree/master/tools/wixl),
+  [MSI Environment table](https://learn.microsoft.com/en-us/windows/win32/msi/environment-table).
 - The release exe is a GUI-subsystem binary (`windows_subsystem = "windows"` in `src/main.rs`, release only), so it
   has no console: run from a terminal it prints nothing, `--version` included. Anything meant for a terminal (a
   command-line tool) needs its own console-subsystem binary; do not try to attach a console from the GUI one.

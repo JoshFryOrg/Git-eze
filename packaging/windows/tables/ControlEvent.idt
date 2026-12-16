@@ -1,0 +1,5 @@
+Dialog_	Control_	Event	Argument	Condition	Ordering
+s72	s50	s50	s255	S255	I2
+ControlEvent	Dialog_	Control_	Event	Argument	Condition
+PathOptions	Install	EndDialog	Return	1	1
+PathOptions	Cancel	EndDialog	Exit	1	1

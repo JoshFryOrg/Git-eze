@@ -1,0 +1,8 @@
+Dialog_	Control	Type	X	Y	Width	Height	Attributes	Property	Text	Control_Next	Help
+s72	s50	s20	i2	i2	i2	i2	i4	S72	L0	S50	L50
+Control	Dialog_	Control
+PathOptions	Heading	Text	18	16	274	24	3		Install Git-eze		|
+PathOptions	AddPath	CheckBox	18	49	274	20	3	ADD_CLI_TO_PATH	Add git-eze-cli to PATH	Install	|
+PathOptions	Hint	Text	18	73	274	25	3		Available in new terminals after installation.		|
+PathOptions	Install	PushButton	174	113	56	17	3		Install	Cancel	|
+PathOptions	Cancel	PushButton	238	113	56	17	3		Cancel	AddPath	|

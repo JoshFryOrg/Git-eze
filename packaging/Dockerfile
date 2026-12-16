@@ -28,7 +28,7 @@ FROM rust:1-bookworm AS build
 RUN dpkg --add-architecture arm64 && apt-get update \
  && apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libvulkan-dev \
     libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev pkg-config git \
-    gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 wixl \
+    gcc-aarch64-linux-gnu libc6-dev-arm64-cross gcc-mingw-w64-x86-64 g++-mingw-w64-x86-64 wixl msitools \
     libxkbcommon-dev:arm64 libxkbcommon-x11-dev:arm64 libwayland-dev:arm64 libvulkan-dev:arm64 \
     libx11-xcb-dev:arm64 libxcb1-dev:arm64 libfontconfig-dev:arm64 libfreetype-dev:arm64 \
  && rm -rf /var/lib/apt/lists/* \

@@ -16,7 +16,10 @@ publishes a GitHub release with:
 - `git-eze-<version>-x86_64-unknown-linux-gnu.tar.gz` and `git-eze-<version>-aarch64-unknown-linux-gnu.tar.gz`
   (the program, `LICENSE`, `README.md`);
 - `git-eze-<version>-x86_64-pc-windows-gnu.msi` (a per-user install into `%LocalAppData%\Programs\Git-eze`, no
-  admin prompt, Start menu shortcut; a new version replaces the old);
+  admin prompt, Start menu shortcut; a new version replaces the old). Interactive setup offers
+  "Add git-eze-cli to PATH", checked by default. Uncheck it to opt out, or pass `ADD_CLI_TO_PATH=0` to an
+  unattended install. The PATH entry is per-user and MSI removes its segment on uninstall; open a new terminal
+  after installation;
 - beside each, `<asset>.sha256` (`<hex>  <asset>`), which the in-app updater checks before installing.
 
 No macOS assets (there is no Mac to build or check on) and no Windows arm64 yet; nothing is code-signed yet. To

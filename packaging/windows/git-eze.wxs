@@ -13,6 +13,8 @@
     <Media Id="1" Cabinet="git-eze.cab" EmbedCab="yes" />
     <Property Id="ALLUSERS" Value="2" />
     <Property Id="MSIINSTALLPERUSER" Value="1" />
+    <Property Id="ADD_CLI_TO_PATH" Value="1" />
+    <Property Id="DefaultUIFont" Value="InstallerFont" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
@@ -24,6 +26,12 @@
     </Directory>
 
     <DirectoryRef Id="INSTALLDIR">
+      <!-- MSI owns one user PATH segment, never a replacement of the whole variable. -->
+      <Component Id="CliPath" Guid="78873CBC-C17B-4CB1-878E-084971B745E8">
+        <!-- Component condition is set by msibuild: wixl 0.101 cannot compile it. -->
+        <RegistryValue Root="HKCU" Key="Software\Git-eze" Name="CliPath" Type="integer" Value="1" KeyPath="yes" />
+        <!-- Environment table and actions are imported too: unsupported by wixl 0.101. -->
+      </Component>
       <Component Id="App" Guid="B4D37C2A-9ED5-47D8-B980-E85D60BE8F4F">
         <RegistryValue Root="HKCU" Key="Software\Git-eze" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
         <File Id="AppExe" Name="git-eze.exe" Source="$(var.Exe)" />
@@ -45,6 +53,7 @@
     <Feature Id="Main" Level="1">
       <ComponentRef Id="App" />
       <ComponentRef Id="Shortcut" />
+      <ComponentRef Id="CliPath" />
     </Feature>
   </Product>
 </Wix>

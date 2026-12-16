@@ -37,6 +37,7 @@ for t in $TARGETS; do
       wixl -v -a x64 -D Version="$version" -D Exe="target/$t/release/git-eze.exe" \
         -D CliExe="target/$t/release/git-eze-cli.exe" -D License=LICENSE \
         -o "$dist/$name.msi" packaging/windows/git-eze.wxs
+      sh packaging/windows/finalize-msi.sh "$dist/$name.msi"
       asset="$name.msi" ;;
     *)
       stage=$(mktemp -d)
