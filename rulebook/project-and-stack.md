@@ -40,6 +40,14 @@ Written by agents and can be wrong: the maintainer is the authority.
   cannot be checked from Linux without Microsoft's or Apple's SDKs (the reason and the table: the plan's
   "Platform support"; maintainer's choice "cross-build on your runner", 2026-12-15). Reason: one gate everywhere means a green CI is the same claim as a green
   local run.
+- **Fast inner loop, full gate before the PR** (maintainer, 2026-12-16, to cut minutes off every item): while
+  working through a batch, each commit runs `cargo fmt --check`, `cargo clippy --lib --bins -- -D warnings`
+  (`--tests` too when test code changed) and only the touched modules' tests (`cargo test --lib <module>`, or
+  `cargo nextest run <filter>`). The full three gates (and the Docker CI image for Linux) run on the finished branch
+  before its one PR, and must be green. Local speed-ups: `rust-lld` as the MSVC linker (`.cargo/config.toml`),
+  `debug = "line-tables-only"` for dev builds (`Cargo.toml`), and `cargo-nextest` (prebuilt, local only; CI keeps
+  `cargo test`). Measured 2026-12-16: an incremental test build fell from 29 s to 18 s; the test run (~50 s) is
+  bound by a few git-heavy tests that each take about 30 s on Windows.
 - **An agent's app run never touches the user's real settings** (maintainer's request, 2026-12-14, after phase 6
   testing put scratch repos into the real recent list): every agent's app run sets `GIT_EZE_CONFIG_DIR` and
   `GIT_EZE_CACHE_DIR` (and `GIT_EZE_DATA_DIR`, phase 12b: installed tools and folder views) to a throwaway folder
