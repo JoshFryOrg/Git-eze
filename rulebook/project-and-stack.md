@@ -33,10 +33,13 @@ Written by agents and can be wrong: the maintainer is the authority.
 ## The gates
 
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. All three green before a commit
-  that claims something works; CI (`.github/workflows/ci.yml`, `ci/Dockerfile`, GitHub's hosted
-  x64 Linux runner, on pull requests) runs all three on x86_64 Linux, and cross-builds on the same runner: clippy
-  `--all-targets -D warnings` for `aarch64-unknown-linux-gnu` (plus a linked `cargo build`) and for
-  `x86_64-pc-windows-gnu`. Windows MSVC is gated locally on the maintainer's machine. The MSVC and Apple targets
+  that claims something works; CI (`.github/workflows/ci.yml`, GitHub's hosted x64 Linux runner)
+  runs all three on x86_64 Linux for every pull request, directly on the runner with `Swatinem/rust-cache`, and
+  nothing else, so a PR's check is quick (maintainer, 2026-12-16: the Docker gate took 25 minutes cold on a
+  hosted runner, whose cache mounts never survive). After a merge into `develop` or `main` (and by hand) a second
+  job runs `ci/Dockerfile`: the Linux gate again, then clippy `--all-targets -D warnings` for
+  `aarch64-unknown-linux-gnu` (plus a linked `cargo build`) and for `x86_64-pc-windows-gnu`. A change that
+  touches platform code runs `docker build -f ci/Dockerfile .` locally before its PR. Windows MSVC is gated locally on the maintainer's machine. The MSVC and Apple targets
   cannot be checked from Linux without Microsoft's or Apple's SDKs (the reason and the table: the plan's
   "Platform support"; maintainer's choice "cross-build on your runner", 2026-12-15). Reason: one gate everywhere means a green CI is the same claim as a green
   local run.
