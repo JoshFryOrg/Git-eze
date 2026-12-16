@@ -42,7 +42,7 @@ fn find_stash(repo: &Repo, arg: Option<&str>) -> Result<Stash, CliError> {
 }
 
 /// A git refusal that left conflicts is exit 8.
-fn conflict_or(repo: &Repo, e: crate::git::GitError) -> CliError {
+pub(crate) fn conflict_or(repo: &Repo, e: crate::git::GitError) -> CliError {
     let conflicted = repo.status().is_ok_and(|st| {
         st.files
             .iter()

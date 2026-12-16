@@ -256,6 +256,74 @@ pub const COMMANDS: &[Spec] = &[
         "Pushes the current branch (--force-with-lease and --no-verify need --yes)",
         "{branch, set_upstream, force}",
     )),
+    repo(spec(
+        "merge",
+        "Merges a branch or commit into the current branch",
+        "{rev, conflicts}",
+    )),
+    repo(spec(
+        "rebase",
+        "Replays the current branch's own commits on top of a revision",
+        "{rev}",
+    )),
+    repo(spec(
+        "cherry-pick",
+        "Copies commits onto the current branch",
+        "{revs}",
+    )),
+    repo(spec(
+        "revert",
+        "Makes a commit that undoes another",
+        "{rev}",
+    )),
+    repo(spec(
+        "reset",
+        "Moves the current branch (--hard needs --yes)",
+        "{rev, mode, from}",
+    )),
+    repo(destructive(spec(
+        "drop",
+        "Removes one commit from the current branch",
+        "{rev, subject}",
+    ))),
+    repo(spec(
+        "continue",
+        "Goes on with the paused merge, rebase, cherry-pick or revert",
+        "{operation}",
+    )),
+    repo(spec(
+        "skip",
+        "Skips the commit the paused operation stopped on",
+        "{operation}",
+    )),
+    repo(destructive(spec(
+        "abort",
+        "Abandons the paused operation, putting the branch back",
+        "{operation}",
+    ))),
+    repo(spec(
+        "worktree.list",
+        "Linked worktrees",
+        "{worktrees: [{path, branch, head, bare, detached, locked, prunable}]}",
+    )),
+    repo(spec("worktree.add", "Adds a worktree", "{path, branch}")),
+    repo(destructive(spec(
+        "worktree.remove",
+        "Removes a worktree (one with changes also needs --force)",
+        "{path, changes}",
+    ))),
+    repo(spec("worktree.lock", "Locks a worktree", "{path}")),
+    repo(spec("worktree.unlock", "Unlocks a worktree", "{path}")),
+    repo(spec(
+        "worktree.prune",
+        "Forgets worktrees whose folders are gone",
+        "{}",
+    )),
+    repo(spec(
+        "file-history",
+        "The commits that changed one file",
+        "{path, commits: [{id, path, subject, author_name, author_time}]}",
+    )),
 ];
 
 /// The spec for `id`.

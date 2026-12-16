@@ -474,3 +474,119 @@ fn stashes_undo_redo_and_a_bare_remote() {
     let (code, _) = env.json(&["remote", "remove", "origin", "--yes", "--repo", repo]);
     assert_eq!(code, 0);
 }
+
+#[test]
+fn a_merge_conflict_stops_with_exit_8_then_abort_and_continue() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    env.git(&r, &["switch", "-q", "-c", "side"]);
+    std::fs::write(r.join("a.txt"), "side\n").unwrap();
+    env.git(&r, &["commit", "-q", "-am", "side"]);
+    env.git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.join("a.txt"), "main\n").unwrap();
+    env.git(&r, &["commit", "-q", "-am", "main"]);
+    let (code, v) = env.json(&["merge", "side", "--repo", repo]);
+    assert_eq!(code, 8, "{v}");
+    assert_eq!(v["error"]["code"], "conflict");
+    let (code, v) = env.json(&["rebase", "side", "--repo", repo]);
+    assert_eq!(code, 5);
+    assert_eq!(v["error"]["code"], "in_progress");
+    let (code, _) = env.json(&["abort", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, _) = env.json(&["abort", "--yes", "--repo", repo]);
+    assert_eq!(code, 0);
+    assert_eq!(std::fs::read_to_string(r.join("a.txt")).unwrap(), "main\n");
+    // Again, resolved by hand and continued.
+    env.json(&["merge", "side", "--repo", repo]);
+    std::fs::write(r.join("a.txt"), "both\n").unwrap();
+    env.json(&["stage", "a.txt", "--repo", repo]);
+    let (code, v) = env.json(&["continue", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    let (code, _) = env.json(&["continue", "--repo", repo]);
+    assert_eq!(code, 5);
+    let (_, v) = env.json(&["log", "--limit", "1", "--repo", repo]);
+    assert_eq!(
+        v["data"]["commits"][0]["parents"].as_array().unwrap().len(),
+        2
+    );
+}
+
+#[test]
+fn reset_drop_revert_cherry_pick_worktrees_and_file_history() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    for n in ["2", "3"] {
+        std::fs::write(r.join("a.txt"), format!("{n}\n")).unwrap();
+        env.git(&r, &["commit", "-q", "-am", n]);
+    }
+    let (code, v) = env.json(&["reset", "HEAD~1", "--hard", "--repo", repo]);
+    assert_eq!(code, 3);
+    assert_eq!(v["data"]["commits_left_behind"], 1);
+    let (code, _) = env.json(&["reset", "HEAD~1", "--hard", "--dry-run", "--repo", repo]);
+    assert_eq!(code, 0);
+    assert_eq!(env.git(&r, &["rev-list", "--count", "HEAD"]).trim(), "3");
+    let (code, v) = env.json(&["reset", "HEAD~1", "--soft", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(env.git(&r, &["rev-list", "--count", "HEAD"]).trim(), "2");
+    env.git(&r, &["commit", "-q", "-m", "3 again"]);
+    let (code, v) = env.json(&["revert", "HEAD", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(std::fs::read_to_string(r.join("a.txt")).unwrap(), "2\n");
+    let (code, _) = env.json(&["drop", "HEAD", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, v) = env.json(&["drop", "HEAD", "--yes", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(std::fs::read_to_string(r.join("a.txt")).unwrap(), "3\n");
+    let (code, v) = env.json(&["drop", "HEAD~2", "--yes", "--repo", repo]);
+    assert_eq!(code, 5, "{v}");
+    // A commit on another branch, copied over.
+    env.git(&r, &["switch", "-q", "-c", "side"]);
+    std::fs::write(r.join("b.txt"), "b\n").unwrap();
+    env.git(&r, &["add", "b.txt"]);
+    env.git(&r, &["commit", "-q", "-m", "b"]);
+    env.git(&r, &["switch", "-q", "main"]);
+    let (code, v) = env.json(&["cherry-pick", "side", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert!(r.join("b.txt").exists());
+    // Worktrees.
+    let wt = env.root.join("wt");
+    let (code, v) = env.json(&[
+        "worktree",
+        "add",
+        s(&wt),
+        "--new",
+        "feature",
+        "--repo",
+        repo,
+    ]);
+    assert_eq!(code, 0, "{v}");
+    let (_, v) = env.json(&["worktree", "list", "--repo", repo]);
+    assert_eq!(v["data"]["worktrees"].as_array().unwrap().len(), 2);
+    let (code, _) = env.json(&[
+        "worktree",
+        "add",
+        s(&env.root.join("wt2")),
+        "feature",
+        "--repo",
+        repo,
+    ]);
+    assert_eq!(code, 5);
+    std::fs::write(wt.join("dirty.txt"), "x").unwrap();
+    let (code, v) = env.json(&["worktree", "remove", s(&wt), "--yes", "--repo", repo]);
+    assert_eq!(code, 5, "{v}");
+    let (code, v) = env.json(&[
+        "worktree",
+        "remove",
+        s(&wt),
+        "--yes",
+        "--force",
+        "--repo",
+        repo,
+    ]);
+    assert_eq!(code, 0, "{v}");
+    assert!(!wt.exists());
+    let (_, v) = env.json(&["file-history", "a.txt", "--repo", repo]);
+    assert!(v["data"]["commits"].as_array().unwrap().len() >= 3);
+}

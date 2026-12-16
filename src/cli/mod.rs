@@ -117,6 +117,17 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Fetch => groups::sync::fetch(cx),
         Cmd::Pull(a) => groups::sync::pull(a, cx),
         Cmd::Push(a) => groups::sync::push(a, cx),
+        Cmd::Merge { rev } => groups::history::merge(rev, cx),
+        Cmd::Rebase { rev } => groups::history::rebase(rev, cx),
+        Cmd::CherryPick { revs } => groups::history::cherry_pick(revs, cx),
+        Cmd::Revert { rev } => groups::history::revert(rev, cx),
+        Cmd::Reset(a) => groups::history::reset(a, cx),
+        Cmd::Drop { rev } => groups::history::drop(rev, cx),
+        Cmd::Continue => groups::history::paused(groups::history::Paused::Continue, cx),
+        Cmd::Skip => groups::history::paused(groups::history::Paused::Skip, cx),
+        Cmd::Abort => groups::history::paused(groups::history::Paused::Abort, cx),
+        Cmd::Worktree(c) => groups::history::worktree(c, cx),
+        Cmd::FileHistory { path } => groups::history::file_history(path, cx),
     }
 }
 

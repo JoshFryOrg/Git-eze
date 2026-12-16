@@ -2,6 +2,7 @@
 //! the app calls, and shapes the answer.
 
 pub mod branch;
+pub mod history;
 pub mod meta;
 pub mod repo;
 pub mod settings;

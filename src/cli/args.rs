@@ -100,6 +100,80 @@ pub enum Cmd {
     Pull(PullArgs),
     /// Pushes the current branch (setting an upstream on the default remote when it has none).
     Push(PushArgs),
+    /// Merges a branch or commit into the current branch.
+    Merge { rev: String },
+    /// Replays the current branch's own commits on top of REV.
+    Rebase { rev: String },
+    /// Copies commits onto the current branch, oldest first.
+    CherryPick {
+        #[arg(required = true)]
+        revs: Vec<String>,
+    },
+    /// Makes a commit that undoes REV.
+    Revert { rev: String },
+    /// Moves the current branch to REV (--hard throws work away and needs --yes).
+    Reset(ResetArgs),
+    /// Removes one commit from the current branch (needs --yes).
+    Drop { rev: String },
+    /// Goes on with the paused merge, rebase, cherry-pick or revert.
+    Continue,
+    /// Skips the commit the paused operation stopped on.
+    Skip,
+    /// Abandons the paused operation, putting the branch back (needs --yes).
+    Abort,
+    /// Linked worktrees.
+    #[command(subcommand)]
+    Worktree(WorktreeCmd),
+    /// The commits that changed one file.
+    FileHistory { path: String },
+}
+
+#[derive(Args, Debug)]
+pub struct ResetArgs {
+    pub rev: String,
+    /// Keep the changes staged.
+    #[arg(long, group = "how")]
+    pub soft: bool,
+    /// Keep the changes in the files, unstaged (the default).
+    #[arg(long, group = "how")]
+    pub mixed: bool,
+    /// Throw away uncommitted changes and the commits left behind.
+    #[arg(long, group = "how")]
+    pub hard: bool,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WorktreeCmd {
+    List,
+    /// Adds a worktree at PATH checking out BRANCH (or a new branch with --new at --at).
+    Add {
+        path: std::path::PathBuf,
+        /// An existing local branch.
+        #[arg(required_unless_present = "new")]
+        branch: Option<String>,
+        /// Make this new branch instead.
+        #[arg(long, conflicts_with = "branch")]
+        new: Option<String>,
+        /// Where the new branch starts (default HEAD).
+        #[arg(long, requires = "new")]
+        at: Option<String>,
+    },
+    /// Removes a worktree (needs --yes; one with changes also --force).
+    Remove {
+        path: std::path::PathBuf,
+        #[arg(long)]
+        force: bool,
+    },
+    Lock {
+        path: std::path::PathBuf,
+        #[arg(long, default_value = "")]
+        reason: String,
+    },
+    Unlock {
+        path: std::path::PathBuf,
+    },
+    /// Forgets worktrees whose folders are gone.
+    Prune,
 }
 
 #[derive(Args, Debug)]
@@ -422,6 +496,24 @@ impl Cmd {
             Cmd::Fetch => "fetch",
             Cmd::Pull(_) => "pull",
             Cmd::Push(_) => "push",
+            Cmd::Merge { .. } => "merge",
+            Cmd::Rebase { .. } => "rebase",
+            Cmd::CherryPick { .. } => "cherry-pick",
+            Cmd::Revert { .. } => "revert",
+            Cmd::Reset(_) => "reset",
+            Cmd::Drop { .. } => "drop",
+            Cmd::Continue => "continue",
+            Cmd::Skip => "skip",
+            Cmd::Abort => "abort",
+            Cmd::Worktree(c) => match c {
+                WorktreeCmd::List => "worktree.list",
+                WorktreeCmd::Add { .. } => "worktree.add",
+                WorktreeCmd::Remove { .. } => "worktree.remove",
+                WorktreeCmd::Lock { .. } => "worktree.lock",
+                WorktreeCmd::Unlock { .. } => "worktree.unlock",
+                WorktreeCmd::Prune => "worktree.prune",
+            },
+            Cmd::FileHistory { .. } => "file-history",
         }
     }
 }
