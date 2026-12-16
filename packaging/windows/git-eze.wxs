@@ -14,6 +14,8 @@
     <Property Id="ALLUSERS" Value="2" />
     <Property Id="MSIINSTALLPERUSER" Value="1" />
     <Property Id="ADD_CLI_TO_PATH" Value="1" />
+    <!-- Every run writes a log to %TEMP% (MSI*.LOG); the failure dialog shows its path. -->
+    <Property Id="MsiLogging" Value="voicewarmupx" />
     <Property Id="DefaultUIFont" Value="InstallerFont" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
