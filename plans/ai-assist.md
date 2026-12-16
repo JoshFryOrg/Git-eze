@@ -1,6 +1,6 @@
 # AI assistance through provider CLIs (Claude CLI first)
 
-status: in progress (2026-12-16). A0-A8 built on `phase/23a-ai` (see "Progress"); some A6-A8 GUI entries owed. D1-D7 answered (2026-12-15); D8-D10 open, the recommended option built.
+status: in progress (2026-12-16). A0-A8 built on `phase/23a-ai`, GUI included (see "Progress"); screenshots owed. D1-D7 answered (2026-12-15); D8-D10 open, the recommended option built.
 branch: `plan/ai-assist` holds this plan; the build is one branch per phase, `phase/23<letter>-ai-<name>` (first: `phase/23a-ai`, on `phase/22a-cli`), stacked on
 whatever `develop` holds when it starts (phase 14, release, is in flight on `phase/14a-release`).
 supersedes: nothing. Builds on `plans/git-eze.md` (Runner/CommandLog, D15 accounts per repo, josh as a program).
@@ -56,14 +56,24 @@ step (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo t
   with one confirm showing the combined file; CLI `ai conflict PATH [--save]`.
 - **A6-A8 done** (`0d3de89`, skill `0146919`): tasks and CLI commands for explain-error, pr-text, explain,
   summarize, branch-name, stash-message, rebase-plan and review (each sends only with `--yes`); GUI: "Explain" on
-  the error banner, palette "Review staged changes with AI" and "Explain this commit with AI". **GUI owed**: AI
-  fill in the PR dialog, branch-name suggestions in the create-branch dialog, stash message in the stash dialog,
-  the rebase plan in the rebase list, the range summary, streamed text greyed in the commit box, "Show full text"
-  in the preview.
-- **Verified**: the app was started with throwaway `GIT_EZE_*` folders under the scratchpad after A4, A2 and A6-A8; it
-  opened and stayed responsive, and nothing was written to the real data folder. **Owed**: screenshots of the
-  commit box button, the preview, the settings rows and the conflict cards in dark and light (the capture failed:
-  screen locked); a real call by the maintainer (no model was called by any test or check).
+  the error banner, palette "Review staged changes with AI" and "Explain this commit with AI".
+- **A6-A8 GUI done** (`5ca303a`, `fd5d43e`, `6956526`, docs `8509451`): a shared AI row for dialogs and panes
+  (`ui/workspace/ai_assist.rs`: inline "Send to Claude?" with "Show full text", "Asking Claude…" with Cancel; the
+  answer only fills fields, the dialog's own button writes). "Write with AI" in Start a pull request (title and
+  description) and in Stash with message; "Suggest names" in Create branch (valid names as buttons that fill the
+  box); "Suggest a plan with AI" in the rebase list (the plan shows with reasons until "Use this plan", which only
+  rearranges the list; a suggested drop stays a pick); palette "Write release notes with AI" (after the selected
+  commit, else the latest tag); the commit box streams Claude's text greyed until "Use this message"
+  (`Ctrl/Cmd+Alt+Enter`) or "Discard"; the commit preview gained "Show full text". All hidden when AI is off or
+  `claude` is missing (D8), the palette's `ai-` commands included. Tests: `apply_plan`, the streamed draft against
+  `FakeClaude`, the preview text.
+- **Verified**: the app was started with throwaway `GIT_EZE_*` folders under the scratchpad after A4, A2, A6-A8 and
+  the A6-A8 GUI (the last with the fake `claude` first on `PATH`); it opened and stayed responsive, and nothing was
+  written to the real data folder. Gates green on the last GUI commit. **Owed**: screenshots of every AI screen
+  (commit box button, streamed draft, previews with "Show full text", the PR / branch / stash rows, the rebase
+  plan, release notes, settings rows, conflict cards) in dark and light, and a click-through of each: PrintWindow
+  returned a black client area and input injection was refused (screen locked); a real call by the maintainer (no
+  model was called by any test or check).
 - **Owed by design**: the `stream-*.jsonl` fixtures are built from the documented shapes, not recorded (D10).
 
 ## Goals
