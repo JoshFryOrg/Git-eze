@@ -29,6 +29,7 @@ mod explore;
 mod folders;
 mod github;
 mod history;
+mod notices;
 mod preview;
 mod publish;
 mod review;
@@ -1363,6 +1364,7 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &SuggestChange, w, cx| this.comment_on_lines(true, w, cx)),
             )
+            .on_action(cx.listener(|this, _: &ShowNotices, w, cx| this.open_notices(w, cx)))
             .on_action(cx.listener(|this, _: &BisectGood, w, cx| {
                 this.bisect_step(crate::git::bisect::Mark::Good, w, cx)
             }))
@@ -1528,6 +1530,7 @@ impl Workspace {
                 },
             )
             .children(self.render_account_switcher(cx))
+            .children(self.render_bell(cx))
             .child(self.render_updates_button(cx))
             .child(
                 self.tool(

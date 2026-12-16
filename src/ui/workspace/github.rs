@@ -18,6 +18,7 @@ use gpui_kit::component::{Disableable as _, Selectable as _};
 
 use super::*;
 use crate::app::github_state::{self, Age, PrFilter};
+use crate::app::notify;
 use crate::forge::github;
 use crate::forge::github::text::{self, Line};
 use crate::forge::{
@@ -55,6 +56,8 @@ struct GhRead {
 }
 
 struct Lists {
+    /// Change requests of yours that were merged since the last read (N3b).
+    merged: Vec<notify::Notice>,
     prs: Vec<PullRequest>,
     issues: Vec<forge_api::Issue>,
     default_branch: Option<String>,
@@ -192,10 +195,21 @@ impl Workspace {
     /// window is the active one (a window in the background never spends the rate limit).
     pub(super) fn start_github_timer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._gh_task = Some(cx.spawn_in(window, async move |this, cx| {
+            let mut was_active = false;
             loop {
                 cx.background_executor().timer(TICK).await;
                 let alive = this.update_in(cx, |this, window, cx| {
-                    if window.is_window_active() {
+                    let active = window.is_window_active();
+                    let now = Instant::now();
+                    let g = this.repo.as_ref().map(|s| &s.github);
+                    // N3b (D3): on gaining focus, and every five minutes while the app is open.
+                    let focus =
+                        active && !was_active && g.is_some_and(|g| g.may_read_on_focus(now));
+                    let poll = !active && g.is_some_and(|g| g.may_poll(now));
+                    was_active = active;
+                    if focus || poll {
+                        this.refresh_github(true, cx);
+                    } else if active {
                         this.refresh_github(false, cx);
                     }
                 });
@@ -230,6 +244,15 @@ impl Workspace {
             .as_ref()
             .and_then(|s| Some((s.branch.head.clone()?, s.branch.oid.clone()?)));
         let need_default = state.github.default_branch.is_none();
+        // N3b: the own change requests open at the last read, to tell a merge when one leaves.
+        let login = state.github.login().unwrap_or("").to_string();
+        let mine_open: Vec<PullRequest> = state
+            .github
+            .prs
+            .iter()
+            .filter(|p| !login.is_empty() && p.author.login.eq_ignore_ascii_case(&login))
+            .cloned()
+            .collect();
         cx.spawn(async move |this, cx| {
             let read = cx
                 .background_spawn(async move {
@@ -253,11 +276,21 @@ impl Workspace {
                             Some((branch, oid)) => gh.runs(branch, oid)?,
                             None => Vec::new(),
                         };
+                        // Only a change request of yours that left the open list costs a read.
+                        let merged = mine_open
+                            .iter()
+                            .filter(|o| !prs.iter().any(|p| p.number == o.number))
+                            .filter_map(|o| {
+                                let d = gh.change_request(o.number).ok()?;
+                                notify::merged(o, &d.state)
+                            })
+                            .collect();
                         Ok(Lists {
                             prs,
                             issues,
                             default_branch,
                             runs,
+                            merged,
                         })
                     })();
                     GhRead {
@@ -273,12 +306,19 @@ impl Workspace {
                 if state.repo.root != root {
                     return; // Another repo was opened meanwhile.
                 }
+                let mut fresh = Vec::new();
                 let g = &mut state.github;
                 g.loading = false;
                 g.availability = Some(read.availability);
                 match read.lists {
                     None => {}
                     Some(Ok(l)) => {
+                        let login = g.login().unwrap_or("").to_string();
+                        let before = g.updated.is_some().then_some(g.prs.as_slice());
+                        let (mut new, _) = notify::changes(before, &l.prs, &login);
+                        new.extend(l.merged);
+                        fresh = new.clone();
+                        notify::add(&mut g.notices, new);
                         g.prs = l.prs;
                         g.issues = l.issues;
                         g.head_runs = l.runs;
@@ -298,6 +338,7 @@ impl Workspace {
                     },
                 }
                 this.request_login_pictures(cx);
+                this.announce(fresh, cx);
                 cx.notify();
             });
         })

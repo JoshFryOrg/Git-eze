@@ -71,3 +71,10 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   button). The diff is our own diff view on `base...head`; a comment is made against the head commit, on the new
   side. Checks show on graph rows from the open change requests' heads and the checked-out commit's runs
   (`GithubState::checks_of`); a row whose branch already has a pull request badge shows them there only.
+- **Notifications (N3b) cost no extra reads in steady state**: they come from comparing the open change requests
+  read through `Forge` (`app::notify::changes`); only one of yours leaving the open list costs one more read (was it
+  merged?). The first read says nothing. Reads run every `notify::POLL` (5 minutes, D3) while the app is open, and
+  when a window gains focus if the last read is older than `notify::ON_FOCUS`; a rate limit pauses them like every
+  read (`GithubState::rate_limited`). System notifications are off by default (`os_notifications`); their texts
+  reach `powershell`, `osascript` or `notify-send` as arguments or environment values, never inside a script, and
+  each run is logged through `Runner`.

@@ -151,6 +151,7 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::FolderView(c) => groups::folders::folder_view(c, cx),
         Cmd::Pr(c) => groups::github::pr(c, cx),
         Cmd::Issue(c) => groups::github::issue(c, cx),
+        Cmd::Notifications(c) => groups::github::notifications(c, cx),
         Cmd::Search(a) => groups::inspect::search(a, cx),
         Cmd::Blame(a) => groups::inspect::blame(a, cx),
         Cmd::Compare { a, b } => groups::inspect::compare(a, b, cx),

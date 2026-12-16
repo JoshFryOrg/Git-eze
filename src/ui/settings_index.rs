@@ -57,6 +57,7 @@ pub enum Item {
     MonoFont,
     Unusual,
     Avatars,
+    OsNotes,
     AccountList,
     Identity,
     Signin,
@@ -119,6 +120,13 @@ pub fn entries() -> Vec<Entry> {
             s::SET_AVATARS,
             s::SETH_AVATARS,
             s::SETK_AVATARS,
+        ),
+        e(
+            OsNotes,
+            General,
+            s::SET_OS_NOTES,
+            s::SETH_OS_NOTES,
+            s::SETK_OS_NOTES,
         ),
         e(
             AccountList,

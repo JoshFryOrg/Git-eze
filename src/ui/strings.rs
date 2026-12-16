@@ -1595,3 +1595,19 @@ pub const COMMENT_NEEDS_TEXT: &str = "Write the comment first.";
 pub const REVIEW_OPEN_FROM_PR: &str =
     "Open a file from the pull request's \"Files changed\" to comment on its lines.";
 pub const REVIEW_PICK_NEW_LINE: &str = "Pick a line that is in the new version.";
+
+// ---- Notifications (N3b) ----------------------------------------------------------------------
+pub const NOTE_APP: &str = "Git-eze";
+pub const TB_NOTES: &str = "Alerts";
+pub const CMD_NOTICES: &str = "Show notifications";
+pub const NOTES_TITLE: &str = "Notifications";
+pub const NOTES_NONE: &str =
+    "Nothing yet. Review requests, failed checks and merges of your pull requests show here.";
+pub const NOTES_CLEAR: &str = "Clear all";
+pub const NOTE_REVIEW_REQUESTED: &str = "Review requested";
+pub const NOTE_CHECK_FAILED: &str = "A check failed";
+pub const NOTE_MERGED: &str = "Merged";
+pub const SET_OS_NOTES: &str = "System notifications";
+pub const SETH_OS_NOTES: &str =
+    "Also show review requests, failed checks and merges outside the app";
+pub const SETK_OS_NOTES: &str = "notifications bell alerts toast desktop review checks merged";

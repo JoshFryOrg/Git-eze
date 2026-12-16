@@ -59,6 +59,8 @@ pub struct GithubState {
     pub error: Option<String>,
     /// GitHub's rate limit was reached: no reads before this.
     pub paused_until: Option<Instant>,
+    /// Notifications found by comparing reads (N3b), newest first.
+    pub notices: Vec<crate::app::notify::Notice>,
     backoff: Duration,
 }
 
@@ -80,6 +82,25 @@ impl GithubState {
             || self
                 .updated
                 .is_none_or(|u| now.duration_since(u) >= INTERVAL)
+    }
+
+    /// A read for notifications may start with no window focused: none running, not paused,
+    /// and the last read older than `notify::POLL` (D3).
+    pub fn may_poll(&self, now: Instant) -> bool {
+        !self.loading
+            && self.paused_until.is_none_or(|t| now >= t)
+            && self
+                .updated
+                .is_none_or(|u| now.duration_since(u) >= crate::app::notify::POLL)
+    }
+
+    /// The window just gained focus: read again unless the last read is very recent.
+    pub fn may_read_on_focus(&self, now: Instant) -> bool {
+        !self.loading
+            && self.paused_until.is_none_or(|t| now >= t)
+            && self
+                .updated
+                .is_none_or(|u| now.duration_since(u) >= crate::app::notify::ON_FOCUS)
     }
 
     pub fn read_ok(&mut self, now: Instant) {

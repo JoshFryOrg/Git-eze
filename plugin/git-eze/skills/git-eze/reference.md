@@ -957,6 +957,12 @@ Data: `{number, verdict}`
 - `--request-changes` (required) one of true, false
 - `--body`
 
+### `notifications list`
+
+What needs you now: reviews asked of you, and your pull requests with failing checks. (works on a repository)
+
+Data: `{login, notifications: [{kind, number, title, url}]}`
+
 ### `issue list`
 
 Open issues. (works on a repository)

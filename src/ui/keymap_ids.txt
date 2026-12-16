@@ -97,3 +97,4 @@ bisect-stop
 what-happened
 comment-on-line
 suggest-change
+show-notices

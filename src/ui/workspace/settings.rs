@@ -709,6 +709,13 @@ impl Workspace {
                     s.no_avatars = !s.no_avatars
                 }),
             ),
+            Item::OsNotes => row(
+                s::SET_OS_NOTES,
+                hint(s::SETH_OS_NOTES),
+                switch("set-os-notes", st.os_notifications, |s| {
+                    s.os_notifications = !s.os_notifications
+                }),
+            ),
             Item::AccountList => div().py_2().child(self.render_accounts_settings(cx)),
             Item::UpdateCheck => row(
                 s::SET_UPDATE_CHECK,

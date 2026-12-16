@@ -600,6 +600,11 @@ pub const COMMANDS: &[Spec] = &[
         "{number, verdict}",
     )),
     repo(spec(
+        "notifications.list",
+        "What needs you now: reviews asked of you, and your pull requests with failing checks",
+        "{login, notifications: [{kind, number, title, url}]}",
+    )),
+    repo(spec(
         "issue.list",
         "Open issues",
         "{issues: [{number, title, author, labels, url}]}",

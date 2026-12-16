@@ -12,6 +12,7 @@ pub mod github_state;
 pub mod hub;
 pub mod links;
 pub mod nav;
+pub mod notify;
 pub mod palette;
 pub mod ref_labels;
 pub mod repo_view;

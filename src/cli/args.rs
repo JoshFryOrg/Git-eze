@@ -170,6 +170,8 @@ pub enum Cmd {
     /// Pull requests on GitHub, through gh.
     #[command(subcommand, alias = "pull-request")]
     Pr(PrCmd),
+    #[command(subcommand)]
+    Notifications(NotificationsCmd),
     /// Issues on GitHub, through gh.
     #[command(subcommand)]
     Issue(IssueCmd),
@@ -493,6 +495,12 @@ pub enum PrCmd {
         #[arg(long)]
         body: Option<String>,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum NotificationsCmd {
+    /// What needs you now: reviews asked of you, and your pull requests with failing checks.
+    List,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1127,6 +1135,9 @@ impl Cmd {
                 PrCmd::Comments { .. } => "pr.comments",
                 PrCmd::Comment { .. } => "pr.comment",
                 PrCmd::Review { .. } => "pr.review",
+            },
+            Cmd::Notifications(c) => match c {
+                NotificationsCmd::List => "notifications.list",
             },
             Cmd::Issue(c) => match c {
                 IssueCmd::List => "issue.list",

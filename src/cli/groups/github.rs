@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use crate::app::github_state::{PrFilter, filter_prs};
-use crate::cli::args::{AccountCmd, IssueCmd, PrCmd};
+use crate::cli::args::{AccountCmd, IssueCmd, NotificationsCmd, PrCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
@@ -359,6 +359,32 @@ pub(crate) fn pr_with(
     }
 }
 
+pub fn notifications(cmd: &NotificationsCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (gh, login, _) = open_forge(cx)?;
+    notifications_with(cmd, gh.as_ref(), &login)
+}
+
+pub(crate) fn notifications_with(
+    cmd: &NotificationsCmd,
+    gh: &dyn Forge,
+    login: &str,
+) -> Result<Outcome, CliError> {
+    let NotificationsCmd::List = cmd;
+    let prs = gh.change_requests().map_err(gh_err)?;
+    let list = crate::app::notify::needs_you(&prs, login);
+    let human = list
+        .iter()
+        .map(|n| format!("{} #{} {}", n.kind.key(), n.number, n.title))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(Outcome::new(
+        json!({"login": login, "notifications": list.iter().map(|n| json!({
+            "kind": n.kind.key(), "number": n.number, "title": n.title, "url": n.url}))
+            .collect::<Vec<_>>()}),
+        human,
+    ))
+}
+
 pub fn issue(cmd: &IssueCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (gh, _, _) = open_forge(cx)?;
     issue_with(cmd, gh.as_ref())
@@ -586,6 +612,21 @@ mod tests {
         });
         let e = pr_with(&line, &none, "me", None, false).err().unwrap();
         assert_eq!(e.exit, exit::PRECONDITION);
+    }
+
+    #[test]
+    fn notifications_list_what_needs_you() {
+        use crate::forge::fake::FakeForge;
+        use crate::forge::{Capabilities, ChangeRequest, CheckState, ForgeUser};
+        let mut f = FakeForge::new(Capabilities::ALL);
+        f.change_requests.push(ChangeRequest {
+            number: 8,
+            author: ForgeUser::new("me"),
+            checks_state: CheckState::Fail,
+            ..Default::default()
+        });
+        let out = notifications_with(&NotificationsCmd::List, &f, "me").unwrap();
+        assert_eq!(out.data["notifications"][0]["kind"], "check_failed");
     }
 
     #[test]
