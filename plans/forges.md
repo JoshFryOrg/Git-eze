@@ -91,12 +91,28 @@ shows pull requests, checks, issues or accounts. Putting one interface in betwee
   glab's docs 2026-12-16): merge requests, approvals, head-pipeline jobs as checks, pipelines as runs with re-run,
   issues, releases, default branch; self-hosted through `host=gitlab` overrides (`GITLAB_HOST`, `--hostname`,
   the server's own token page); `GLAB_CONFIG_DIR` accounts; token scope table; `FakeGlab` and the contract.
-- **Left to do**: the command line's `pr` / `issue` commands still open `gh` directly (`cli/groups/github.rs`
-  `open_gh`) and refuse a GitLab origin; the account switcher and "needs sign-in" still list gh's accounts only;
-  a Settings field for the `glab` path (`glab_path` is in the file, not in the UI); F6 (Azure DevOps), F7
-  (Gitea/Forgejo); D4.
-- **Owed**: screenshots of the plain-git repo, the two settings rows and a GitLab repo's panel and sign-in
-  dialog. Screen capture fails in these sessions (PrintWindow black; CopyFromScreen "handle is invalid").
+- **F3 gaps closed** (`20e3c22`): the command line's `pr` / `issue` open the repository's provider through
+  `forge::Target` (`open_forge`, `open_with(dry_run)`), so GitLab works there (`no_provider` otherwise); the account
+  switcher and "needs sign-in" list the repository's own provider and host (`AppState::forge_accounts`,
+  `forge::accounts::for_host`, `chosen_dir`); Settings, Advanced, Programs has the glab path; the glab keyring
+  guard (D5).
+- **F6 done** (`682e36a`): `forge::azure::Az` through `az` (`--output json`, `--detect false`; commands checked in
+  Microsoft's references 2026-12-16): pull requests, reviewers and votes, policy evaluations as checks, pipeline
+  runs, open work items as issues (`az boards query`), `AB#` links (`app::links::Link::WorkItem`), user text in
+  JSON files through `az devops invoke --in-file`, accounts per organisation (`AZURE_CONFIG_DIR`), PAT sign-in on
+  stdin, the PAT scope table, the az path in Settings; `FakeAz` and the contract. Releases, re-runs and rebase
+  merges are off or refused.
+- **F7 done** (`389c572`): `forge::gitea::Tea` through `tea` (`--output json` tables only): pull requests (title only
+  on create), merge, approve, checkout, issues, releases, accounts as tea configs (`XDG_CONFIG_HOME`), the token
+  scope table, the tea path in Settings; `FakeTea` and the contract. Drafts, checks, runs, re-runs, comments,
+  review text, descriptions and token sign-in are off or refused (tea takes text only as arguments, D6).
+- **Left to do**: D3 (Bitbucket, not built); D4; check on a real machine that az's PAT storage separates
+  `AZURE_CONFIG_DIR` folders (risk below); the exact key shapes of tea's JSON on a real tea (the fixtures follow
+  its docs and a third-party parser).
+- **Owed**: screenshots of the plain-git repo, the settings rows (provider per host and remote, the glab, az and
+  tea paths), and a GitLab, Azure DevOps and Gitea repo's panel and sign-in dialog. The app starts with throwaway
+  `GIT_EZE_*_DIR` folders and stays up, but screen capture fails in these sessions (CopyFromScreen "handle is
+  invalid", again on 2026-12-16).
 
 ## Risks
 
@@ -105,8 +121,14 @@ shows pull requests, checks, issues or accounts. Putting one interface in betwee
 - **CLIs differ in how complete their JSON output is.** `glab` and `az` don't offer `--json` on every command. A
   command with no machine output is not used (the "parse machine formats only" rule). The feature is marked
   unsupported in the capabilities instead.
-- **glab may keep tokens in the system keyring**, keyed by host, so two app account folders for one GitLab host
-  may share a token. Check on a real machine before calling GitLab accounts per repo done.
+- **glab keeps tokens in the system keyring keyed by host** (`glab:<host>:token`; keyring by default in new glab,
+  glab MR 3528), shared by every `GLAB_CONFIG_DIR`. Handled by D5: the app's folders keep their own token in the
+  file, and a folder with none is signed out without asking glab.
+- **az's PAT may also be shared across `AZURE_CONFIG_DIR` folders** (it may sit in the system keyring per
+  organisation, and `AZURE_DEVOPS_EXT_PAT` overrides every folder). Unverified: check on a real machine before
+  calling Azure DevOps accounts per repo done.
+- **tea's JSON keys** are snake-cased table headers with all-string values; a tea release that renames a column
+  breaks a parser (the fixture tests show which).
 - **Self-hosted servers** with old versions: detect the server's version where the CLI reports it, and turn off
   capabilities to match.
 
@@ -177,5 +199,47 @@ status: open
   more capability for one button.
 
 **Recommendation:** A, because it never pretends GitLab did something it did not.
+
+**Answer:**
+
+### D5. glab shares one keyring token per host across account folders: where should the app's GitLab sign-in keep the token?
+
+status: open
+
+**Evidence:** glab stores tokens in the OS keyring as `glab:<host>:token` (glab MR 3528, "store credentials in OS
+keyring by default"; `glab auth login` docs, checked 2026-12-16); the entry does not depend on `GLAB_CONFIG_DIR`, so
+two app folders for gitlab.com would both read whichever token was saved last.
+
+- **A. In the account folder's own file (recommended, built).** Example: signing in a second gitlab.com account
+  runs `glab auth login --stdin --insecure-storage` with `GLAB_CONFIG_DIR=<data>/forge-accounts/gitlab/2`, the token
+  lands in that folder's `config.yml`, and a folder with no token there is shown signed out. Drawback: the token
+  is a file in the app's data folder (readable by the user's account) rather than in the keyring.
+- **B. Keep the keyring and allow one account per GitLab host.** Example: "Add another GitLab account" is greyed
+  for gitlab.com once one is signed in. Drawback: no work and personal accounts side by side on one host.
+- **C. Keep the keyring and warn.** Example: the switcher shows two accounts but both act as the last one signed
+  in, with a notice. Drawback: actions run as the wrong person.
+
+**Recommendation:** A, because each account must act as itself, and the folder is the user's own data.
+
+**Answer:**
+
+### D6. tea takes descriptions, comments and tokens only as command arguments: what should Gitea repos do?
+
+status: open
+
+**Evidence:** `tea pulls create --description`, `tea comment <text>`, `tea pulls reject <reason>` and `tea login add
+--token` all take the text as an argument (tea's CLI docs, 2026-12-16); the app's rule is that user text and
+tokens never go on a command line (`AGENTS.md`, "Commands are argument vectors"). tea has no raw API command with a
+file body that was found.
+
+- **A. Refuse those with the reason (recommended, built).** Example: opening a pull request with a description on
+  codeberg.org says "a description: tea cannot do this from here, use the website"; with no description it opens.
+  Sign-in is `tea login add` in a terminal. Drawback: comments and request-changes need the website.
+- **B. Allow the argument for Gitea only.** Example: the description is passed as `--description "..."`.
+  Drawback: the text shows in process lists and the command log, against a non-negotiable.
+- **C. Call Gitea's REST API directly for those.** Example: comments posted over HTTPS with tea's saved token.
+  Drawback: the app reads a token, which "No login, no tokens" forbids (and D3 is still open for Bitbucket).
+
+**Recommendation:** A, because it keeps both non-negotiables and says plainly what to do instead.
 
 **Answer:**
