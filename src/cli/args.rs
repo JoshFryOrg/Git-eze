@@ -96,6 +96,9 @@ pub enum Cmd {
     Redo,
     /// The next steps worth taking here (the palette's suggestions).
     Suggest,
+    /// What happened to line LINE of PATH: every commit that changed it (`git log -L`) and the
+    /// change request that brought the last change in.
+    Why { path: String, line: u32 },
     /// Commit message help: the conventional types, the branch's issue key, git's commit
     /// template, and a summary with --type applied to --summary.
     CommitHelp {
@@ -972,6 +975,7 @@ impl Cmd {
             },
             Cmd::Undo => "undo",
             Cmd::Suggest => "suggest",
+            Cmd::Why { .. } => "why",
             Cmd::CommitHelp { .. } => "commit-help",
             Cmd::Redo => "redo",
             Cmd::Fetch => "fetch",

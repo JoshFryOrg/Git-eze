@@ -438,6 +438,15 @@ Data: `{types: [{type, what}], issue_key, prefill, template, summary?}`
 - `--type`
 - `--summary`
 
+### `why`
+
+What happened to a line: every commit that changed it and the change request that brought it in. (works on a repository)
+
+Data: `{path, line, history: [{id, author, time, subject}], change_request?: {number, title?, url?}}`
+
+- `<path>` (required)
+- `<line>` (required)
+
 ### `suggest`
 
 The next steps worth taking here: pull, push, resolve, continue, a branch for a detached HEAD. (works on a repository)

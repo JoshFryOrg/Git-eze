@@ -296,6 +296,11 @@ pub const COMMANDS: &[Spec] = &[
         "{types: [{type, what}], issue_key, prefill, template, summary?}",
     )),
     repo(spec(
+        "why",
+        "What happened to a line: every commit that changed it and the change request that brought it in",
+        "{path, line, history: [{id, author, time, subject}], change_request?: {number, title?, url?}}",
+    )),
+    repo(spec(
         "suggest",
         "The next steps worth taking here: pull, push, resolve, continue, a branch for a detached HEAD",
         "{suggestions: [{id, command, cli}]}",

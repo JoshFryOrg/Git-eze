@@ -89,3 +89,4 @@ insert-issue-key
 use-commit-template
 switch-view
 save-view
+what-happened

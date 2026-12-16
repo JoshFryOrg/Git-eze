@@ -1671,6 +1671,7 @@ impl Workspace {
                             )
                             .context_menu(crate::ui::menus::full({
                                 let path = path.clone();
+                                let line_no = line.line;
                                 let link = link.clone();
                                 let weak = cx.entity().downgrade();
                                 let id = c.id.clone();
@@ -1686,6 +1687,14 @@ impl Workspace {
                                                 });
                                             },
                                         ))
+                                        .item(PopupMenuItem::new(s::CMD_WHAT_HAPPENED).on_click({
+                                            let (p, w4) = (p.clone(), weak.clone());
+                                            move |_, w, cx| {
+                                                let _ = w4.update(cx, |t, cx| {
+                                                    t.what_happened(p.clone(), line_no, w, cx)
+                                                });
+                                            }
+                                        }))
                                         .item(PopupMenuItem::new(s::FILE_HISTORY).on_click({
                                             let p = p.clone();
                                             move |_, _, cx| {

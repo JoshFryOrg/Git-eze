@@ -1520,3 +1520,28 @@ pub fn view_saved(name: &str) -> String {
 pub fn view_delete(name: &str) -> String {
     format!("Delete \"{name}\"")
 }
+
+// ---- What happened here? (N2d) ----------------------------------------------------------------
+
+pub const WHY_TITLE: &str = "What happened here?";
+pub const CMD_WHAT_HAPPENED: &str = "What happened here?";
+pub const WHY_UNCOMMITTED: &str = "This line is not committed yet.";
+pub const WHY_NO_CHANGE: &str = "No pull request found for the last change.";
+pub const WHY_HISTORY: &str = "Every change to this line, newest first:";
+pub const WHY_OPEN_CHANGE: &str = "Open the pull request";
+
+pub fn why_heading(path: &str, line: u32) -> String {
+    format!("{path}, line {line}")
+}
+
+pub fn why_last(author: &str, when: &str, subject: &str) -> String {
+    format!("Last changed by {author}, {when}: {subject}")
+}
+
+pub fn why_change(n: u64, title: &str) -> String {
+    if title.is_empty() {
+        format!("Brought in by pull request #{n}")
+    } else {
+        format!("Brought in by pull request #{n}: {title}")
+    }
+}

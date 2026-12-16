@@ -108,6 +108,11 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   applies a named set of filters remembered per repository (`RepoPrefs::views`); ref patterns with `*` are
   expanded against the refs that exist when applied, "the last N days" counts from that day, and a pattern that
   matches nothing shows nothing rather than everything (`app::views::SavedView::to_walk`). `git-eze-cli view`.
+- **"What happened here?"** (N2d, 2026-12-16): from a blame line's menu, the diff's menu or Alt+W in the diff,
+  one panel names the line's last change, the pull request that brought it in, and every commit that changed
+  the line (`git log -L`), with Show in graph and Open the pull request. The number comes from git alone (the
+  merge that brought the commit in, else a squash subject's `(#N)`, `git::why`); only the title and link are
+  asked of the `Forge`. `git-eze-cli why PATH LINE`.
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
 

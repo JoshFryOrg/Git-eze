@@ -337,6 +337,63 @@ pub fn view(cmd: &ViewCmd, cx: &Context) -> Result<Outcome, CliError> {
     }
 }
 
+/// `why PATH LINE`: the same reads as the app's "What happened here?" panel. The change
+/// request's title comes from the provider only when one is set up; its number from git alone.
+pub fn why(path: &str, line: u32, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open()?;
+    if line == 0 {
+        return Err(CliError::usage("bad_line", "lines are numbered from 1"));
+    }
+    let history = repo
+        .line_history(path, line, line, 50)
+        .map_err(CliError::git)?;
+    let number = match history.first() {
+        Some(c) => repo.change_request_of(&c.id).map_err(CliError::git)?,
+        None => None,
+    };
+    let detail = number.and_then(|n| {
+        let (forge, _, _) = crate::cli::groups::github::open_forge(cx).ok()?;
+        forge.change_request(n).ok()
+    });
+    let rows: Vec<Value> = history
+        .iter()
+        .map(|c| json!({"id": c.id, "author": c.author, "time": c.time, "subject": c.subject}))
+        .collect();
+    let mut human: Vec<String> = history
+        .iter()
+        .map(|c| {
+            format!(
+                "{} {} ({})",
+                crate::git::oid::short(&c.id, repo.abbrev),
+                c.subject,
+                c.author
+            )
+        })
+        .collect();
+    if let Some(n) = number {
+        human.insert(
+            0,
+            match &detail {
+                Some(d) => format!("brought in by #{n}: {} {}", d.title, d.url),
+                None => format!("brought in by #{n}"),
+            },
+        );
+    }
+    Ok(Outcome::new(
+        json!({
+            "path": path,
+            "line": line,
+            "history": rows,
+            "change_request": number.map(|n| json!({
+                "number": n,
+                "title": detail.as_ref().map(|d| d.title.clone()),
+                "url": detail.as_ref().map(|d| d.url.clone()),
+            })),
+        }),
+        human.join("\n"),
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

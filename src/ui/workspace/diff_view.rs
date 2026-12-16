@@ -286,7 +286,7 @@ impl Workspace {
                 .child(list)
                 .scrollbar(&self.diff_scroll, ScrollbarAxis::Both)
                 .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
-                    let (weak, w2) = (weak.clone(), weak.clone());
+                    let (weak, w2, w3) = (weak.clone(), weak.clone(), weak.clone());
                     menu.item(PopupMenuItem::new(s::COPY_LINES).on_click(move |_, _, cx| {
                         let _ = weak.update(cx, |this, cx| this.copy_diff_lines(cx));
                     }))
@@ -294,6 +294,12 @@ impl Workspace {
                     .item(
                         PopupMenuItem::new(s::CMD_STAGE_LINES).on_click(move |_, w, cx| {
                             let _ = w2.update(cx, |this, cx| this.stage_selection(w, cx));
+                        }),
+                    )
+                    // N2d: the selected line's story.
+                    .item(
+                        PopupMenuItem::new(s::CMD_WHAT_HAPPENED).on_click(move |_, w, cx| {
+                            let _ = w3.update(cx, |this, cx| this.what_happened_in_diff(w, cx));
                         }),
                     )
                 }))

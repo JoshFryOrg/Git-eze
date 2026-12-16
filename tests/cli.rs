@@ -959,3 +959,20 @@ fn saved_views_save_show_and_delete() {
     let (code, _) = env.json(&["view", "show", "releases", "--repo", repo]);
     assert_eq!(code, 4);
 }
+
+#[test]
+fn why_names_a_lines_commits_and_its_pull_request() {
+    let env = Env::new();
+    let r = env.repo("w");
+    let repo = s(&r);
+    std::fs::write(r.join("f"), "a\nb\n").unwrap();
+    env.git(&r, &["add", "f"]);
+    env.git(&r, &["commit", "-q", "-m", "first"]);
+    std::fs::write(r.join("f"), "a\nB\n").unwrap();
+    env.git(&r, &["commit", "-q", "-am", "Change b (#5)"]);
+    let (code, v) = env.json(&["why", "f", "2", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["history"][0]["subject"], "Change b (#5)");
+    assert_eq!(v["data"]["history"].as_array().unwrap().len(), 2);
+    assert_eq!(v["data"]["change_request"]["number"], 5);
+}

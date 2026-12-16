@@ -38,6 +38,7 @@ mod timeline;
 mod tools;
 mod updates;
 mod welcome;
+mod why;
 mod worktrees;
 
 use staging::{CommitBox, ListKind};
@@ -1348,6 +1349,9 @@ impl Render for Workspace {
                 this.open_palette(tools::PaletteKind::Views, w, cx)
             }))
             .on_action(cx.listener(|this, _: &SaveView, w, cx| this.save_view(w, cx)))
+            .on_action(
+                cx.listener(|this, _: &WhatHappened, w, cx| this.what_happened_in_diff(w, cx)),
+            )
             .on_action(cx.listener(|this, _: &AbortOperation, w, cx| {
                 if this.can_act() {
                     this.abort_current(w, cx)

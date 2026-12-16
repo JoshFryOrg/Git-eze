@@ -223,7 +223,7 @@ impl Repo {
     }
 
     /// Whether `a` is an ancestor of (or equal to) `b`.
-    fn is_ancestor(&self, a: &str, b: &str) -> Result<bool, GitError> {
+    pub(crate) fn is_ancestor(&self, a: &str, b: &str) -> Result<bool, GitError> {
         match self
             .git
             .run(["merge-base", "--is-ancestor", a, b], Mode::Background)
