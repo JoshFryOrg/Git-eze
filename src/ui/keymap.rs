@@ -114,6 +114,8 @@ actions!(
         SwitchView,
         SaveView,
         WhatHappened,
+        CommentOnLine,
+        SuggestChange,
         BisectGood,
         BisectBad,
         BisectSkip,
@@ -647,6 +649,20 @@ pub fn commands() -> Vec<Command> {
             ["alt-w"],
             D
         ),
+        cmd!(
+            "comment-on-line",
+            s::CMD_COMMENT_ON_LINE,
+            CommentOnLine,
+            ["alt-c"],
+            D
+        ),
+        cmd!(
+            "suggest-change",
+            s::CMD_SUGGEST_CHANGE,
+            SuggestChange,
+            ["alt-s"],
+            D
+        ),
     ]
 }
 
@@ -758,6 +774,8 @@ pub fn cli(id: &str) -> Option<Cli> {
         "switch-view" => Cli::Command("view show"),
         "save-view" => Cli::Command("view save"),
         "what-happened" => Cli::Command("why"),
+        "comment-on-line" => Cli::Command("pr comment --path --line"),
+        "suggest-change" => Cli::Command("pr comment --suggest"),
         "bisect-good" => Cli::Command("bisect good"),
         "bisect-bad" => Cli::Command("bisect bad"),
         "bisect-skip" => Cli::Command("bisect skip"),

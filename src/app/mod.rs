@@ -15,6 +15,7 @@ pub mod nav;
 pub mod palette;
 pub mod ref_labels;
 pub mod repo_view;
+pub mod review;
 pub mod session;
 pub mod settings;
 pub mod suggest;

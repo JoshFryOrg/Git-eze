@@ -3,7 +3,9 @@
 
 use std::time::{Duration, Instant};
 
-use crate::forge::{Availability, ChangeRequest as PullRequest, CheckRun as Run, Issue};
+use crate::forge::{
+    Availability, ChangeRequest as PullRequest, CheckRun as Run, CheckState, Issue,
+};
 
 /// How often the open pull requests, issues and checks are read while the window is focused.
 pub const INTERVAL: Duration = Duration::from_secs(90);
@@ -97,6 +99,20 @@ impl GithubState {
     /// The open pull request whose head is `branch` here (not from a fork).
     pub fn pr_for_branch(&self, branch: &str) -> Option<&PullRequest> {
         self.prs.iter().find(|p| p.local_branch() == Some(branch))
+    }
+
+    /// The checks of commit `id` (N3a, shown on its graph row): an open change request's head,
+    /// else the checked-out commit's runs; `None` when neither is known.
+    pub fn checks_of(&self, id: &str) -> CheckState {
+        if let Some(p) = self.prs.iter().find(|p| p.head_sha == id) {
+            return p.checks();
+        }
+        crate::forge::rollup(
+            self.head_runs
+                .iter()
+                .filter(|r| r.head_sha == id)
+                .map(|r| r.check_state()),
+        )
     }
 
     pub fn filtered(&self, filter: PrFilter) -> Vec<&PullRequest> {
@@ -236,5 +252,28 @@ mod tests {
         assert_eq!(age(Duration::from_secs(30)), Age::JustNow);
         assert_eq!(age(Duration::from_secs(300)), Age::Minutes(5));
         assert_eq!(age(Duration::from_secs(7300)), Age::Hours(2));
+    }
+
+    #[test]
+    fn a_commits_checks_come_from_its_change_request_then_the_head_runs() {
+        let mut g = GithubState::default();
+        g.prs.push(PullRequest {
+            head_sha: "aaa".into(),
+            checks_state: CheckState::Fail,
+            ..Default::default()
+        });
+        g.head_runs.push(Run {
+            head_sha: "bbb".into(),
+            state: CheckState::Pass,
+            ..Default::default()
+        });
+        g.head_runs.push(Run {
+            head_sha: "bbb".into(),
+            state: CheckState::Pending,
+            ..Default::default()
+        });
+        assert_eq!(g.checks_of("aaa"), CheckState::Fail);
+        assert_eq!(g.checks_of("bbb"), CheckState::Pending);
+        assert_eq!(g.checks_of("ccc"), CheckState::None);
     }
 }

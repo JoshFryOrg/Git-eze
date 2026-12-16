@@ -10,6 +10,8 @@ pub struct Capabilities {
     pub drafts: bool,
     /// Approve / request changes.
     pub reviews: bool,
+    /// Comments on lines of the diff, and suggested changes (N3a).
+    pub inline_comments: bool,
     /// Merge, squash and rebase from the app.
     pub merge: bool,
     /// CI results for a commit or change request.
@@ -34,6 +36,7 @@ impl Capabilities {
         change_requests: false,
         drafts: false,
         reviews: false,
+        inline_comments: false,
         merge: false,
         checks: false,
         check_reruns: false,
@@ -48,6 +51,7 @@ impl Capabilities {
         change_requests: true,
         drafts: true,
         reviews: true,
+        inline_comments: true,
         merge: true,
         checks: true,
         check_reruns: true,

@@ -31,6 +31,7 @@ mod github;
 mod history;
 mod preview;
 mod publish;
+mod review;
 mod signin;
 mod signin_dialog;
 mod stacks;
@@ -1356,6 +1357,12 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &WhatHappened, w, cx| this.what_happened_in_diff(w, cx)),
             )
+            .on_action(
+                cx.listener(|this, _: &CommentOnLine, w, cx| this.comment_on_lines(false, w, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SuggestChange, w, cx| this.comment_on_lines(true, w, cx)),
+            )
             .on_action(cx.listener(|this, _: &BisectGood, w, cx| {
                 this.bisect_step(crate::git::bisect::Mark::Good, w, cx)
             }))
@@ -2438,12 +2445,16 @@ impl Workspace {
                 ),
                 // A thin rule in the commit's lane colour at the message's left edge.
                 GraphColumn::Message => out.child(
-                    clip(("subject", ix), commit.subject.clone())
+                    div()
+                        .flex()
+                        .items_center()
                         .flex_1()
                         .min_w(px(layout::MESSAGE_MIN / 2.))
                         .border_l_2()
                         .border_color(lane)
-                        .pl_2(),
+                        .pl_2()
+                        .children(self.row_marks(ix, &commit.id, &labels, cx))
+                        .child(clip(("subject", ix), commit.subject.clone()).flex_1()),
                 ),
                 GraphColumn::Author => out.child(
                     clip(("author", ix), commit.author_name.clone())

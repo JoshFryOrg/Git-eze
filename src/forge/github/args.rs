@@ -213,6 +213,50 @@ pub fn git_fetch_pr_head(remote: &str, number: u64) -> Vec<String> {
     ]
 }
 
+/// The comments on lines of a pull request's diff (`gh api`, every page).
+pub fn review_comments(repo: &str, number: u64) -> Vec<String> {
+    v(&[
+        "api",
+        "--paginate",
+        &format!("repos/{repo}/pulls/{number}/comments"),
+    ])
+}
+
+/// Comments on line `c.line` (from `c.start_line` when a range) of the new version of `c.path`;
+/// the body is read by gh from `body_file`.
+pub fn add_review_comment(
+    repo: &str,
+    number: u64,
+    c: &crate::forge::NewReviewComment,
+    body_file: &Path,
+) -> Vec<String> {
+    let mut a = v(&[
+        "api",
+        "-X",
+        "POST",
+        &format!("repos/{repo}/pulls/{number}/comments"),
+        "-f",
+        &format!("commit_id={}", c.commit),
+        "-f",
+        &format!("path={}", c.path),
+        "-F",
+        &format!("line={}", c.line),
+        "-f",
+        "side=RIGHT",
+    ]);
+    if c.start_line != 0 && c.start_line < c.line {
+        a.extend(v(&[
+            "-F",
+            &format!("start_line={}", c.start_line),
+            "-f",
+            "start_side=RIGHT",
+        ]));
+    }
+    a.push("-F".into());
+    a.push(format!("body=@{}", body_file.to_string_lossy()));
+    a
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

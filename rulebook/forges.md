@@ -64,3 +64,10 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   have no tea machine output: off in the capabilities.
 - **The command line's `pr` and `issue` run through `forge::Target`** like the app, so every backend with change
   requests works there.
+- **Review in the app (N3a) follows `Capabilities`**: approve and request changes show only with `reviews`;
+  comments on lines and suggested changes only with `inline_comments` (GitHub through `gh api`
+  `repos/{repo}/pulls/{n}/comments`; the others off until their CLIs are wired). A suggested change is a comment
+  whose body holds a `suggestion` block (`forge::suggestion_body`, the form every provider turns into an apply
+  button). The diff is our own diff view on `base...head`; a comment is made against the head commit, on the new
+  side. Checks show on graph rows from the open change requests' heads and the checked-out commit's runs
+  (`GithubState::checks_of`); a row whose branch already has a pull request badge shows them there only.

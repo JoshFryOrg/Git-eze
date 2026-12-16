@@ -1580,3 +1580,18 @@ pub fn bisect_status(remaining: usize, steps: usize, testing: &str) -> String {
 pub fn bisect_found(commit: &str) -> String {
     format!("Found the first commit with the problem: {commit}.")
 }
+
+// ---- Review in the app (N3a) ----------------------------------------------------------------
+pub const LINE_COMMENTS: &str = "Comments on lines";
+pub const LINE_COMMENTS_NONE: &str = "No comments on lines yet.";
+pub const OUTDATED: &str = "outdated";
+pub const SUGGESTED_CHANGE: &str = "Suggested a change";
+pub const CMD_COMMENT_ON_LINE: &str = "Comment on the selected lines";
+pub const CMD_SUGGEST_CHANGE: &str = "Suggest a change to the selected lines";
+pub const LINE_COMMENT_TITLE: &str = "Comment on these lines";
+pub const SUGGEST_TITLE: &str = "Suggest a change";
+pub const SUGGEST_PLACEHOLDER: &str = "Edit the lines as they should be";
+pub const COMMENT_NEEDS_TEXT: &str = "Write the comment first.";
+pub const REVIEW_OPEN_FROM_PR: &str =
+    "Open a file from the pull request's \"Files changed\" to comment on its lines.";
+pub const REVIEW_PICK_NEW_LINE: &str = "Pick a line that is in the new version.";

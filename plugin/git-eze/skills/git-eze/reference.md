@@ -924,6 +924,39 @@ Data: `{number, state, checks: [{name, workflow, state, link}]}`
 
 - `<number>` (required)
 
+### `pr comments`
+
+The comments on lines of a pull request's diff, by file and line. (works on a repository)
+
+Data: `{number, comments: [{id, author, path, line, body, suggestion, reply_to, url}]}`
+
+- `<number>` (required)
+
+### `pr comment`
+
+Comments on a pull request, or on a line of its diff (--path --line); --suggest makes it a suggested change. (works on a repository)
+
+Data: `{number, path, line, start_line, suggestion}`
+
+- `<number>` (required)
+- `--body`
+- `--body-file`
+- `--path`: The file, as in the pull request (needs --line)
+- `--line`: The line in the new version (the last of a range)
+- `--start-line`: The first line of a range
+- `--suggest` one of true, false: The text replaces the lines: a suggested change
+
+### `pr review`
+
+Approves a pull request (--approve) or requests changes (--request-changes --body). (works on a repository)
+
+Data: `{number, verdict}`
+
+- `<number>` (required)
+- `--approve` (required) one of true, false
+- `--request-changes` (required) one of true, false
+- `--body`
+
 ### `issue list`
 
 Open issues. (works on a repository)

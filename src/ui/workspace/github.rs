@@ -44,6 +44,8 @@ pub(super) struct PrView {
     pub files: Option<Vec<ChangedFile>>,
     /// Its head commit is not on this computer: offer to fetch it.
     pub needs_fetch: bool,
+    /// Comments on lines of its diff (N3a).
+    pub comments: Vec<forge_api::ReviewComment>,
 }
 
 /// What one background read found.
@@ -378,6 +380,7 @@ impl Workspace {
             error: None,
             files: None,
             needs_fetch: false,
+            comments: Vec::new(),
         });
         self.load_pr(gh, number, cx);
         cx.notify();
@@ -393,6 +396,11 @@ impl Workspace {
                 .background_spawn(async move {
                     let detail = gh.change_request(number)?;
                     let checks = gh.checks(number).unwrap_or_default();
+                    let comments = if gh.capabilities().inline_comments {
+                        gh.review_comments(number).unwrap_or_default()
+                    } else {
+                        Vec::new()
+                    };
                     let local =
                         repo.has_commit(&detail.head_sha) && repo.has_commit(&detail.base_sha);
                     let files = if local {
@@ -400,7 +408,7 @@ impl Workspace {
                     } else {
                         None
                     };
-                    Ok::<_, GitError>((detail, checks, files))
+                    Ok::<_, GitError>((detail, checks, files, comments))
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -408,7 +416,8 @@ impl Workspace {
                     return;
                 };
                 match result {
-                    Ok((detail, checks, files)) => {
+                    Ok((detail, checks, files, comments)) => {
+                        view.comments = comments;
                         view.needs_fetch = files.is_none();
                         view.files = files;
                         view.detail = Some(detail);
@@ -439,7 +448,7 @@ impl Workspace {
 
     /// Runs a `gh` action as a write; afterwards the lists and the open pull request are read
     /// again, and `done` is said in the notice line.
-    fn gh_action(
+    pub(super) fn gh_action(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -574,12 +583,28 @@ impl Workspace {
         required: Option<&'static str>,
         on_ok: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
     ) {
+        self.text_dialog_filled(window, cx, words, required, None, on_ok);
+    }
+
+    /// [`Self::text_dialog`] with its text filled in (a suggested change starts from the lines).
+    pub(super) fn text_dialog_filled(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        words: (&'static str, &'static str, &'static str),
+        required: Option<&'static str>,
+        initial: Option<String>,
+        on_ok: impl Fn(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let (title, placeholder, ok) = words;
         let input = cx.new(|cx| {
             TextareaState::new(window, cx)
                 .auto_grow(4, 12)
                 .placeholder(placeholder)
         });
+        if let Some(t) = initial {
+            input.update(cx, |i, cx| i.set_value(t, window, cx));
+        }
         let weak = cx.entity().downgrade();
         let on_ok = Rc::new(on_ok);
         let field = input.clone();
@@ -957,21 +982,58 @@ impl Workspace {
 
     /// A small badge for the graph: `#123` with its checks glyph, for a branch with an open pull
     /// request. Clicking it opens the pull request.
-    pub(super) fn pr_badge(
-        &self,
-        ix: usize,
-        labels: &[Label],
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    /// The open pull request one of a row's branch labels is for.
+    pub(super) fn pr_of_labels(&self, labels: &[Label]) -> Option<&PullRequest> {
         let st = self.repo.as_ref()?;
-        let pr = labels.iter().find_map(|l| {
+        labels.iter().find_map(|l| {
             let name = match l.r#ref.kind {
                 RefKind::Branch => l.r#ref.name.as_str(),
                 RefKind::Remote => crate::git::refs::split_remote(&l.r#ref.name, &st.remotes)?.1,
                 _ => return None,
             };
             st.github.pr_for_branch(name)
-        })?;
+        })
+    }
+
+    /// The marks before a graph row's message: its checks (N3a) when no pull request badge
+    /// already shows them.
+    pub(super) fn row_marks(
+        &self,
+        ix: usize,
+        id: &str,
+        labels: &[Label],
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let st = self.repo.as_ref()?;
+        let checks = if self.pr_of_labels(labels).is_some() {
+            CheckState::None
+        } else {
+            st.github.checks_of(id)
+        };
+        if checks == CheckState::None {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        let (glyph, colour, words) = check_look(checks, &theme);
+        Some(
+            div()
+                .id(("row-checks", ix))
+                .flex_none()
+                .pr_1()
+                .text_color(colour)
+                .child(glyph)
+                .tooltip(crate::ui::menus::tip(format!("{}: {words}", s::CHECKS)))
+                .into_any_element(),
+        )
+    }
+
+    pub(super) fn pr_badge(
+        &self,
+        ix: usize,
+        labels: &[Label],
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let pr = self.pr_of_labels(labels)?;
         let theme = cx.theme().clone();
         let (glyph, colour, words) = check_look(pr.checks(), &theme);
         let number = pr.number;
@@ -1468,6 +1530,7 @@ impl Workspace {
                     .text_color(theme.muted_foreground),
             );
         // Actions.
+        let caps = self.forge_capabilities();
         let weak = cx.entity().downgrade();
         let act =
             |id: &'static str,
@@ -1507,12 +1570,17 @@ impl Workspace {
                     })
                 })
                 .child(act("pr-comment", s::COMMENT, Workspace::comment_pr))
-                .child(act("pr-approve", s::APPROVE, |t, n, w, cx| {
-                    t.review_pr(n, ReviewKind::Approve, w, cx)
-                }))
-                .child(act("pr-changes", s::REQUEST_CHANGES, |t, n, w, cx| {
-                    t.review_pr(n, ReviewKind::RequestChanges, w, cx)
-                })),
+                // N3a: approve and request changes follow the provider's capabilities.
+                .when(caps.reviews, |d| {
+                    d.child(act("pr-approve", s::APPROVE, |t, n, w, cx| {
+                        t.review_pr(n, ReviewKind::Approve, w, cx)
+                    }))
+                    .child(act(
+                        "pr-changes",
+                        s::REQUEST_CHANGES,
+                        |t, n, w, cx| t.review_pr(n, ReviewKind::RequestChanges, w, cx),
+                    ))
+                }),
         );
         if let Some(e) = &view.error {
             pane = pane.child(div().text_color(theme.danger).child(e.clone()));
@@ -1680,6 +1748,11 @@ impl Workspace {
                             .text_color(theme.muted_foreground),
                     ),
             );
+        }
+        // N3a: comments on lines.
+        if caps.inline_comments {
+            pane = pane.child(heading(s::LINE_COMMENTS));
+            pane = pane.children(self.render_line_comments(view, &theme, cx));
         }
         // Files.
         pane = pane.child(heading(s::FILES_CHANGED));

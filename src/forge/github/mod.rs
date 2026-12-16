@@ -197,6 +197,19 @@ impl crate::forge::Forge for Gh {
     fn rerun_failed(&self, run_id: u64) -> Result<(), GitError> {
         self.act(args::run_rerun_failed(&self.repo, run_id))
     }
+
+    fn review_comments(&self, number: u64) -> Result<Vec<crate::forge::ReviewComment>, GitError> {
+        model::parse_review_comments(&self.read(args::review_comments(&self.repo, number))?)
+    }
+
+    fn add_review_comment(
+        &self,
+        number: u64,
+        c: &crate::forge::NewReviewComment,
+    ) -> Result<(), GitError> {
+        let f = MessageFile::new(&c.body).map_err(|e| GitError::Other(e.to_string()))?;
+        self.act(args::add_review_comment(&self.repo, number, c, &f.path))
+    }
 }
 
 /// A runner for `gh` that can never prompt or print an update notice.
@@ -463,6 +476,42 @@ mod tests {
         assert_eq!(calls[5], "pr checkout 99 -R o/r");
         assert_eq!(calls[6], "run rerun 5 -R o/r --failed");
         assert!(log.snapshot().iter().all(|e| !e.background));
+    }
+
+    #[test]
+    fn line_comments_are_read_page_by_page_and_written_with_a_body_file() {
+        let log = CommandLog::default();
+        let f = FakeGh::new();
+        let g = gh(&f, &log);
+        f.answer(
+            "api---paginate",
+            include_str!("fixtures/review_comments.json"),
+        );
+        let cs = g.review_comments(7).unwrap();
+        assert_eq!(cs.len(), 2);
+        assert_eq!((cs[0].author.login.as_str(), cs[0].line), ("ann", Some(4)));
+        assert_eq!(cs[1].in_reply_to, Some(11));
+        assert_eq!(cs[1].suggestion().as_deref(), Some("let x = 1;"));
+        g.add_review_comment(
+            7,
+            &crate::forge::NewReviewComment {
+                path: "src/a.rs".into(),
+                start_line: 3,
+                line: 5,
+                body: "Try this".into(),
+                commit: "abc".into(),
+            },
+        )
+        .unwrap();
+        // Windows' cmd echo keeps the quotes it was given around arguments with `=`.
+        let calls: Vec<String> = f.calls().iter().map(|c| c.replace('"', "")).collect();
+        assert_eq!(calls[0], "api --paginate repos/o/r/pulls/7/comments");
+        assert!(calls[1].starts_with(
+            "api -X POST repos/o/r/pulls/7/comments -f commit_id=abc -f path=src/a.rs -F line=5 -f side=RIGHT -F start_line=3"
+        ));
+        assert!(calls[1].contains("-F body=@"));
+        let snap = log.snapshot();
+        assert!(snap[0].background && !snap[1].background);
     }
 
     #[test]

@@ -276,6 +276,7 @@ impl Workspace {
         .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
         .size_full();
         let weak = cx.entity().downgrade();
+        let reviewing = self.forge_capabilities().inline_comments && self.reviewing_diff();
         Some(
             div()
                 .id("diff-body")
@@ -287,6 +288,7 @@ impl Workspace {
                 .scrollbar(&self.diff_scroll, ScrollbarAxis::Both)
                 .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let (weak, w2, w3) = (weak.clone(), weak.clone(), weak.clone());
+                    let (w4, w5) = (w3.clone(), w3.clone());
                     menu.item(PopupMenuItem::new(s::COPY_LINES).on_click(move |_, _, cx| {
                         let _ = weak.update(cx, |this, cx| this.copy_diff_lines(cx));
                     }))
@@ -302,6 +304,21 @@ impl Workspace {
                             let _ = w3.update(cx, |this, cx| this.what_happened_in_diff(w, cx));
                         }),
                     )
+                    // N3a: comments and suggested changes on a pull request's lines.
+                    .when(reviewing, |m| {
+                        m.item(PopupMenuItem::new(s::CMD_COMMENT_ON_LINE).on_click(
+                            move |_, w, cx| {
+                                let _ =
+                                    w4.update(cx, |this, cx| this.comment_on_lines(false, w, cx));
+                            },
+                        ))
+                        .item(
+                            PopupMenuItem::new(s::CMD_SUGGEST_CHANGE).on_click(move |_, w, cx| {
+                                let _ =
+                                    w5.update(cx, |this, cx| this.comment_on_lines(true, w, cx));
+                            }),
+                        )
+                    })
                 }))
                 .into_any_element(),
         )

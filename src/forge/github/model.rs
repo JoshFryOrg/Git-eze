@@ -534,6 +534,48 @@ pub fn neutral<A, B: From<A>>(v: Vec<A>) -> Vec<B> {
     v.into_iter().map(Into::into).collect()
 }
 
+/// One comment from `GET repos/{repo}/pulls/{n}/comments`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ReviewComment {
+    pub id: u64,
+    pub user: Option<Login>,
+    pub path: String,
+    pub line: Option<u32>,
+    pub body: String,
+    pub created_at: String,
+    pub in_reply_to_id: Option<u64>,
+    pub html_url: String,
+}
+
+impl From<ReviewComment> for t::ReviewComment {
+    fn from(c: ReviewComment) -> Self {
+        t::ReviewComment {
+            id: c.id,
+            author: t::ForgeUser::new(c.user.map(|u| u.login).unwrap_or_default()),
+            path: c.path,
+            line: c.line,
+            body: c.body,
+            created_at: c.created_at,
+            in_reply_to: c.in_reply_to_id,
+            url: c.html_url,
+        }
+    }
+}
+
+/// `gh api --paginate` prints one JSON array per page, back to back; every page is read.
+pub fn parse_review_comments(bytes: &[u8]) -> Result<Vec<t::ReviewComment>, GitError> {
+    let mut out = Vec::new();
+    for page in serde_json::Deserializer::from_slice(bytes).into_iter::<Vec<ReviewComment>>() {
+        let page = page.map_err(|e| GitError::Parse {
+            what: "gh api comments",
+            detail: e.to_string(),
+        })?;
+        out.extend(page.into_iter().map(t::ReviewComment::from));
+    }
+    Ok(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

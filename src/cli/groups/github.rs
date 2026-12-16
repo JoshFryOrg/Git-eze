@@ -233,6 +233,129 @@ pub(crate) fn pr_with(
                 human,
             ))
         }
+        PrCmd::Comments { number } => {
+            let cs = gh.review_comments(*number).map_err(gh_err)?;
+            let ordered = crate::app::review::threads(&cs);
+            let human = ordered
+                .iter()
+                .map(|c| {
+                    let at = c
+                        .line
+                        .map(|l| l.to_string())
+                        .unwrap_or_else(|| "outdated".into());
+                    format!(
+                        "{}:{at} {}: {}",
+                        c.path,
+                        c.author.login,
+                        c.body.lines().next().unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Outcome::new(
+                json!({"number": number, "comments": ordered.iter().map(|c| json!({
+                    "id": c.id, "author": c.author.login, "path": c.path, "line": c.line,
+                    "body": c.body, "suggestion": c.suggestion(), "reply_to": c.in_reply_to,
+                    "url": c.url})).collect::<Vec<_>>()}),
+                human,
+            ))
+        }
+        PrCmd::Comment {
+            number,
+            body,
+            body_file,
+            path,
+            line,
+            start_line,
+            suggest,
+        } => {
+            let text = match (body, body_file) {
+                (Some(b), _) => b.clone(),
+                (None, Some(f)) => std::fs::read_to_string(f).map_err(|e| {
+                    CliError::new(
+                        exit::NOT_FOUND,
+                        "not_found",
+                        format!("{}: {e}", f.display()),
+                    )
+                })?,
+                (None, None) if *suggest => String::new(),
+                (None, None) => {
+                    return Err(CliError::new(
+                        exit::USAGE,
+                        "usage",
+                        "the comment's text is missing",
+                    )
+                    .hint("pass --body TEXT or --body-file FILE"));
+                }
+            };
+            let (Some(path), Some(line)) = (path, line) else {
+                gh.comment(*number, &text).map_err(gh_err)?;
+                return Ok(Outcome::new(
+                    json!({"number": number, "path": null, "line": null, "start_line": null,
+                        "suggestion": false, "dry_run": dry_run}),
+                    format!("commented on #{number}"),
+                ));
+            };
+            if !gh.capabilities().inline_comments {
+                return Err(CliError::new(
+                    exit::PRECONDITION,
+                    "unsupported",
+                    "this provider does not take comments on lines from Git-eze yet",
+                ));
+            }
+            let head = gh.change_request(*number).map_err(gh_err)?.head_sha;
+            let body = if *suggest {
+                crate::forge::suggestion_body("", &text)
+            } else {
+                text
+            };
+            let c = crate::forge::NewReviewComment {
+                path: path.clone(),
+                start_line: start_line.unwrap_or(*line),
+                line: *line,
+                body,
+                commit: head,
+            };
+            gh.add_review_comment(*number, &c).map_err(gh_err)?;
+            Ok(Outcome::new(
+                json!({"number": number, "path": path, "line": line, "start_line": c.start_line,
+                    "suggestion": suggest, "dry_run": dry_run}),
+                format!("commented on {path}:{line} of #{number}"),
+            ))
+        }
+        PrCmd::Review {
+            number,
+            approve,
+            body,
+            ..
+        } => {
+            if !gh.capabilities().reviews {
+                return Err(CliError::new(
+                    exit::PRECONDITION,
+                    "unsupported",
+                    "this provider does not take reviews from Git-eze",
+                ));
+            }
+            let body = body.clone().unwrap_or_default();
+            let (kind, word) = if *approve {
+                (crate::forge::ReviewKind::Approve, "approve")
+            } else {
+                (crate::forge::ReviewKind::RequestChanges, "request_changes")
+            };
+            if !*approve && body.trim().is_empty() {
+                return Err(CliError::new(
+                    exit::USAGE,
+                    "usage",
+                    "requesting changes needs a comment",
+                )
+                .hint("pass --body TEXT"));
+            }
+            gh.review(*number, kind, &body).map_err(gh_err)?;
+            Ok(Outcome::new(
+                json!({"number": number, "verdict": word, "dry_run": dry_run}),
+                format!("reviewed #{number}: {word}"),
+            ))
+        }
     }
 }
 
@@ -407,6 +530,62 @@ mod tests {
             .err()
             .unwrap();
         assert_eq!(e.exit, exit::NOT_FOUND);
+    }
+
+    #[test]
+    fn line_comments_suggestions_and_reviews_go_through_forge() {
+        use crate::forge::fake::FakeForge;
+        use crate::forge::{Capabilities, ChangeRequestDetail, ReviewComment};
+        let mut f = FakeForge::new(Capabilities::ALL);
+        f.details.push(ChangeRequestDetail {
+            number: 3,
+            head_sha: "abc".into(),
+            ..Default::default()
+        });
+        f.review_comments.push(ReviewComment {
+            id: 1,
+            path: "a.rs".into(),
+            line: Some(2),
+            body: "```suggestion\nx\n```".into(),
+            ..Default::default()
+        });
+        let out = pr_with(&PrCmd::Comments { number: 3 }, &f, "me", None, false).unwrap();
+        assert_eq!(out.data["comments"][0]["suggestion"], "x");
+        let line = PrCmd::Comment {
+            number: 3,
+            body: Some("y".into()),
+            body_file: None,
+            path: Some("a.rs".into()),
+            line: Some(4),
+            start_line: None,
+            suggest: true,
+        };
+        let out = pr_with(&line, &f, "me", None, false).unwrap();
+        assert_eq!(out.data["start_line"], 4);
+        let approve = PrCmd::Review {
+            number: 3,
+            approve: true,
+            request_changes: false,
+            body: None,
+        };
+        pr_with(&approve, &f, "me", None, false).unwrap();
+        let changes = PrCmd::Review {
+            number: 3,
+            approve: false,
+            request_changes: true,
+            body: None,
+        };
+        let e = pr_with(&changes, &f, "me", None, false).err().unwrap();
+        assert_eq!(e.exit, exit::USAGE);
+        assert!(f.calls().contains(&"line_comment 3 a.rs:4".to_string()));
+        assert!(f.calls().contains(&"review 3".to_string()));
+        // A provider without line comments says so plainly.
+        let none = FakeForge::new(Capabilities {
+            inline_comments: false,
+            ..Capabilities::ALL
+        });
+        let e = pr_with(&line, &none, "me", None, false).err().unwrap();
+        assert_eq!(e.exit, exit::PRECONDITION);
     }
 
     #[test]

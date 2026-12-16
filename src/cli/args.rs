@@ -458,6 +458,41 @@ pub enum PrCmd {
     Checks {
         number: u64,
     },
+    /// The comments on lines of the pull request's diff.
+    Comments {
+        number: u64,
+    },
+    /// Comments on the pull request, or with --path and --line on a line of its diff; with
+    /// --suggest the text is the lines as they should be (a suggested change).
+    Comment {
+        number: u64,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+        /// The file, as in the pull request (needs --line).
+        #[arg(long, requires = "line")]
+        path: Option<String>,
+        /// The line in the new version (the last of a range).
+        #[arg(long, requires = "path")]
+        line: Option<u32>,
+        /// The first line of a range.
+        #[arg(long, requires = "line")]
+        start_line: Option<u32>,
+        /// The text replaces the lines: a suggested change.
+        #[arg(long, requires = "line")]
+        suggest: bool,
+    },
+    /// Approves the pull request, or requests changes (which needs a comment).
+    Review {
+        number: u64,
+        #[arg(long, group = "verdict", required = true)]
+        approve: bool,
+        #[arg(long, group = "verdict", required = true)]
+        request_changes: bool,
+        #[arg(long)]
+        body: Option<String>,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1089,6 +1124,9 @@ impl Cmd {
                 PrCmd::Checkout { .. } => "pr.checkout",
                 PrCmd::Create { .. } => "pr.create",
                 PrCmd::Checks { .. } => "pr.checks",
+                PrCmd::Comments { .. } => "pr.comments",
+                PrCmd::Comment { .. } => "pr.comment",
+                PrCmd::Review { .. } => "pr.review",
             },
             Cmd::Issue(c) => match c {
                 IssueCmd::List => "issue.list",

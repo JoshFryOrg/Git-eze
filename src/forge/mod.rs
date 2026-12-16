@@ -56,7 +56,9 @@ impl ForgeKind {
             ForgeKind::GitHub => Capabilities::ALL,
             // No browser sign-in: glab's web flow needs its own terminal prompts.
             // One account per host: glab's keyring token is per host (plan D5, B).
+            // Line comments are read and written through `gh api` only so far (N3a).
             ForgeKind::GitLab => Capabilities {
+                inline_comments: false,
                 browser_signin: false,
                 many_accounts_per_host: false,
                 ..Capabilities::ALL
@@ -64,6 +66,7 @@ impl ForgeKind {
             // No releases or re-runs (no `az` command with machine output for them); sign-in by
             // a pasted personal access token only.
             ForgeKind::AzureDevOps => Capabilities {
+                inline_comments: false,
                 releases: false,
                 check_reruns: false,
                 browser_signin: false,
@@ -72,6 +75,7 @@ impl ForgeKind {
             // tea has no machine output for checks or runs, no drafts, and takes a token or any
             // typed text only as an argument (`forge::gitea`).
             ForgeKind::Gitea => Capabilities {
+                inline_comments: false,
                 drafts: false,
                 checks: false,
                 check_reruns: false,
@@ -139,6 +143,19 @@ pub trait Forge: Send + Sync {
     fn comment(&self, number: u64, body: &str) -> Result<(), GitError>;
     fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError>;
     fn rerun_failed(&self, run_id: u64) -> Result<(), GitError>;
+    /// The comments on lines of a change request's diff (N3a); none, or no capability, is an
+    /// empty list.
+    fn review_comments(&self, _number: u64) -> Result<Vec<ReviewComment>, GitError> {
+        Ok(Vec::new())
+    }
+    /// Comments on a line (or a range of lines) of the diff; a suggested change is a comment
+    /// whose body holds a `suggestion` block ([`suggestion_body`]). Refused without
+    /// `inline_comments`.
+    fn add_review_comment(&self, _number: u64, _c: &NewReviewComment) -> Result<(), GitError> {
+        Err(GitError::Other(
+            "this provider does not take comments on lines from the app".into(),
+        ))
+    }
 }
 
 /// Everything needed to reach one provider repository from one local repo folder.

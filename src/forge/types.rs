@@ -266,3 +266,98 @@ pub enum ReviewKind {
     Approve,
     RequestChanges,
 }
+
+/// One comment on a line of a change request's diff (N3a).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ReviewComment {
+    pub id: u64,
+    pub author: ForgeUser,
+    pub path: String,
+    /// The line in the new version it is on; `None` once the line is gone (outdated).
+    pub line: Option<u32>,
+    pub body: String,
+    pub created_at: String,
+    /// The comment this one answers, if any.
+    pub in_reply_to: Option<u64>,
+    pub url: String,
+}
+
+impl ReviewComment {
+    /// The replacement text of a suggested change in this comment, if it holds one.
+    pub fn suggestion(&self) -> Option<String> {
+        suggestion_of(&self.body)
+    }
+}
+
+/// What "Comment on this line" sends. `body` reaches the CLI as a file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NewReviewComment {
+    pub path: String,
+    /// The first line of the range in the new version (equal to `line` for one line).
+    pub start_line: u32,
+    pub line: u32,
+    pub body: String,
+    /// The head commit the comment is made against.
+    pub commit: String,
+}
+
+/// A suggested change's comment body: the note, then the replacement lines in a `suggestion`
+/// block (the form GitHub, GitLab and Gitea all turn into an "apply" button). A replacement that
+/// itself holds three backticks is fenced with four.
+pub fn suggestion_body(note: &str, replacement: &str) -> String {
+    let fence = if replacement.contains("```") {
+        "````"
+    } else {
+        "```"
+    };
+    let mut out = String::new();
+    if !note.trim().is_empty() {
+        out.push_str(note.trim_end());
+        out.push_str("\n\n");
+    }
+    out.push_str(fence);
+    out.push_str("suggestion\n");
+    out.push_str(replacement.trim_end_matches('\n'));
+    out.push('\n');
+    out.push_str(fence);
+    out.push('\n');
+    out
+}
+
+/// The replacement text of the first `suggestion` block in a comment body.
+pub fn suggestion_of(body: &str) -> Option<String> {
+    let mut lines = body.lines();
+    let fence = loop {
+        let l = lines.next()?.trim_start();
+        let ticks = l.chars().take_while(|c| *c == '`').count();
+        if ticks >= 3 && l[ticks..].trim() == "suggestion" {
+            break "`".repeat(ticks);
+        }
+    };
+    let mut out = Vec::new();
+    for l in lines {
+        if l.trim() == fence {
+            return Some(out.join("\n"));
+        }
+        out.push(l);
+    }
+    None
+}
+
+#[cfg(test)]
+mod review_tests {
+    use super::*;
+
+    #[test]
+    fn a_suggestion_round_trips_through_its_comment_body() {
+        let b = suggestion_body("Use the constant", "let x = MAX;\n");
+        assert_eq!(b, "Use the constant\n\n```suggestion\nlet x = MAX;\n```\n");
+        assert_eq!(suggestion_of(&b).as_deref(), Some("let x = MAX;"));
+        let tricky = suggestion_body("", "a\n```\nb");
+        assert!(tricky.starts_with("````suggestion\n"));
+        assert_eq!(suggestion_of(&tricky).as_deref(), Some("a\n```\nb"));
+        assert_eq!(suggestion_of("just words"), None);
+        let empty = suggestion_body("Delete this line", "");
+        assert_eq!(suggestion_of(&empty).as_deref(), Some(""));
+    }
+}

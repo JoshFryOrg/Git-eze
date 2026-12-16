@@ -12,6 +12,9 @@ pub struct FakeForge {
     pub caps: Option<Capabilities>,
     pub change_requests: Vec<ChangeRequest>,
     pub issues: Vec<Issue>,
+    pub review_comments: Vec<ReviewComment>,
+    /// Change requests' full views, by number.
+    pub details: Vec<ChangeRequestDetail>,
     pub default_branch: String,
     /// Every call, `name args`, in order.
     pub calls: Mutex<Vec<String>>,
@@ -61,7 +64,11 @@ impl Forge for FakeForge {
     }
     fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError> {
         self.note(format!("change_request {number}"));
-        Err(GitError::Other(format!("no change request {number}")))
+        self.details
+            .iter()
+            .find(|d| d.number == number)
+            .cloned()
+            .ok_or_else(|| GitError::Other(format!("no change request {number}")))
     }
     fn checks(&self, number: u64) -> Result<Vec<Check>, GitError> {
         self.note(format!("checks {number}"));
@@ -121,6 +128,20 @@ impl Forge for FakeForge {
     fn rerun_failed(&self, run_id: u64) -> Result<(), GitError> {
         self.act(self.capabilities().check_reruns, format!("rerun {run_id}"))
     }
+    fn review_comments(&self, number: u64) -> Result<Vec<ReviewComment>, GitError> {
+        self.note(format!("review_comments {number}"));
+        Ok(if self.capabilities().inline_comments {
+            self.review_comments.clone()
+        } else {
+            Vec::new()
+        })
+    }
+    fn add_review_comment(&self, number: u64, c: &NewReviewComment) -> Result<(), GitError> {
+        self.act(
+            self.capabilities().inline_comments,
+            format!("line_comment {number} {}:{}", c.path, c.line),
+        )
+    }
 }
 
 /// The shared contract every backend keeps, given a forge whose reads have answers ready:
@@ -160,6 +181,13 @@ pub fn contract(f: &dyn Forge) {
         "review"
     );
     assert_eq!(f.rerun_failed(1).is_ok(), c.check_reruns, "re-run");
+    assert!(f.review_comments(1).is_ok(), "line comments read as none");
+    if !c.inline_comments {
+        assert!(
+            f.add_review_comment(1, &Default::default()).is_err(),
+            "a line comment is refused without the capability"
+        );
+    }
 }
 
 #[cfg(test)]

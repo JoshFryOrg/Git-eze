@@ -585,6 +585,21 @@ pub const COMMANDS: &[Spec] = &[
         "{number, state, checks: [{name, workflow, state, link}]}",
     )),
     repo(spec(
+        "pr.comments",
+        "The comments on lines of a pull request's diff, by file and line",
+        "{number, comments: [{id, author, path, line, body, suggestion, reply_to, url}]}",
+    )),
+    repo(spec(
+        "pr.comment",
+        "Comments on a pull request, or on a line of its diff (--path --line); --suggest makes it a suggested change",
+        "{number, path, line, start_line, suggestion}",
+    )),
+    repo(spec(
+        "pr.review",
+        "Approves a pull request (--approve) or requests changes (--request-changes --body)",
+        "{number, verdict}",
+    )),
+    repo(spec(
         "issue.list",
         "Open issues",
         "{issues: [{number, title, author, labels, url}]}",
