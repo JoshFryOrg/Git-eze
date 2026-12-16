@@ -6,7 +6,6 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::checkbox::Checkbox;
 use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, TextareaState};
@@ -240,20 +239,25 @@ impl Tab {
         let (title, ok) = words;
         let weak = cx.entity().downgrade();
         let on_ok: Then = Rc::new(on_ok);
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (weak, on_ok) = (weak.clone(), on_ok.clone());
-            alert
-                .title(title)
-                .description(description.clone())
-                .confirm()
-                .ok_text(ok)
-                .ok_variant(variant)
-                .cancel_text(s::CANCEL)
-                .on_ok(move |_, window, cx| {
-                    let _ = weak.update(cx, |this, cx| on_ok(this, window, cx));
-                    true
-                })
-        });
+        let main = if matches!(variant, ButtonVariant::Danger) {
+            crate::ui::modal::Main::Danger
+        } else {
+            crate::ui::modal::Main::Primary
+        };
+        crate::ui::modal::ask(
+            window,
+            cx,
+            crate::ui::modal::Ask {
+                title: title.into(),
+                ok: ok.into(),
+                main,
+            },
+            move |_, _| crate::ui::modal::text(description.clone()),
+            None,
+            move |window, cx| {
+                let _ = weak.update(cx, |this, cx| on_ok(this, window, cx));
+            },
+        );
     }
 
     /// Checks `paths` for conflict markers off the UI thread, asks before going on if any has

@@ -1241,7 +1241,7 @@ impl Render for Tab {
         } else {
             self.render_welcome(cx).into_any_element()
         };
-        let mut overlays = self.render_overlays(cx);
+        let mut overlays = self.render_overlays(window, cx);
         overlays.extend(self.render_welcome_flow(cx));
         div()
             .id("tab")

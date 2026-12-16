@@ -5,7 +5,6 @@
 
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
-use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::PopupMenu;
 
@@ -176,38 +175,42 @@ impl Tab {
                 (label, input)
             })
             .collect();
-        let first = inputs.first().map(|(_, i)| i.clone());
+        let first = inputs.first().map(|(_, i)| i.read(cx).focus_handle(cx));
         let weak = cx.entity().downgrade();
-        let on_ok = std::rc::Rc::new(on_ok);
-        window.open_alert_dialog(cx, move |alert, _, _| {
-            let (weak, on_ok, values) = (weak.clone(), on_ok.clone(), inputs.clone());
-            alert
-                .title(title)
-                .children(inputs.iter().map(|(label, input)| {
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .w_full()
-                        .child(div().text_xs().child(*label))
-                        .child(Input::new(input))
-                }))
-                .confirm()
-                .ok_text(ok)
-                .ok_variant(ButtonVariant::Primary)
-                .cancel_text(s::CANCEL)
-                .on_ok(move |_, window, cx| {
-                    let vals: Vec<String> = values
-                        .iter()
-                        .map(|(_, i)| i.read(cx).value().trim().to_string())
-                        .collect();
-                    let _ = weak.update(cx, |this, cx| on_ok(this, vals, window, cx));
-                    true
-                })
-        });
-        if let Some(first) = first {
-            first.update(cx, |i, cx| i.focus(window, cx));
-        }
+        let values = inputs.clone();
+        crate::ui::modal::ask(
+            window,
+            cx,
+            crate::ui::modal::Ask {
+                title: title.into(),
+                ok: ok.into(),
+                main: crate::ui::modal::Main::Primary,
+            },
+            move |_, _| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .children(inputs.iter().map(|(label, input)| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap_1()
+                            .w_full()
+                            .child(div().text_xs().child(*label))
+                            .child(Input::new(input))
+                    }))
+                    .into_any_element()
+            },
+            first,
+            move |window, cx| {
+                let vals: Vec<String> = values
+                    .iter()
+                    .map(|(_, i)| i.read(cx).value().trim().to_string())
+                    .collect();
+                let _ = weak.update(cx, |this, cx| on_ok(this, vals, window, cx));
+            },
+        );
     }
 
     // ---- Actions -------------------------------------------------------------------------

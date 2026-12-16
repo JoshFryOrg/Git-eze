@@ -419,7 +419,8 @@ impl Tab {
     ) {
         use super::tools::Target;
         let weak = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        // A plain dialog (not an alert) so a click outside closes it like every pop-up.
+        window.open_dialog(cx, move |alert, _, _| {
             let choice = |id: &'static str, label: &'static str, target: Target| {
                 let (weak, path) = (weak.clone(), path.clone());
                 crate::ui::button::choice(
@@ -437,10 +438,12 @@ impl Tab {
             };
             alert
                 .title(s::WT_CREATED_TITLE)
-                .description(
-                    path.file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| path.display().to_string()),
+                .child(
+                    div().text_sm().child(
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| path.display().to_string()),
+                    ),
                 )
                 .child(
                     div()
@@ -455,7 +458,16 @@ impl Tab {
                             Target::NewWindow,
                         )),
                 )
-                .ok_text(s::WT_NOT_NOW)
+                .footer(
+                    crate::ui::pattern::dialog_footer().child(
+                        crate::ui::button::secondary(
+                            "wt-not-now",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::WT_NOT_NOW)
+                        .on_click(|_, w, cx| w.close_dialog(cx)),
+                    ),
+                )
         });
     }
 
