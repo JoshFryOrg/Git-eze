@@ -55,8 +55,10 @@ impl ForgeKind {
         match self {
             ForgeKind::GitHub => Capabilities::ALL,
             // No browser sign-in: glab's web flow needs its own terminal prompts.
+            // One account per host: glab's keyring token is per host (plan D5, B).
             ForgeKind::GitLab => Capabilities {
                 browser_signin: false,
+                many_accounts_per_host: false,
                 ..Capabilities::ALL
             },
             // No releases or re-runs (no `az` command with machine output for them); sign-in by

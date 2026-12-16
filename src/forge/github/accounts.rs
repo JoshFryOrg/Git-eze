@@ -262,6 +262,9 @@ pub enum SwitcherEntry {
     Account { account: Account, current: bool },
     /// "Add another GitHub account".
     Add,
+    /// "Add account", greyed: the provider keeps one sign-in per host and this host has one
+    /// (`forge::accounts::add_refused`).
+    AddOff,
 }
 
 /// Whether a saved choice names this account (same login, same config folder).

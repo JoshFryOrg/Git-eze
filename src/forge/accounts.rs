@@ -142,6 +142,12 @@ pub fn account_keys(remotes: &[super::RemoteForge], kind: ForgeKind) -> Vec<Stri
     out
 }
 
+/// Whether "Add account" is off for a host that already has `existing` accounts: the provider's
+/// CLI keeps one sign-in per host (GitLab's keyring, plan D5 B), so a second would act as the first.
+pub fn add_refused(kind: ForgeKind, existing: &[super::github::accounts::Account]) -> bool {
+    !kind.capabilities().many_accounts_per_host && !existing.is_empty()
+}
+
 /// The provider's public host, which accounts list as `host: None`.
 pub fn public_host(kind: ForgeKind) -> &'static str {
     match kind {
@@ -263,6 +269,21 @@ pub fn migrate_at_start() {
 mod tests {
     use super::*;
     use crate::app::settings::{GhAccount, Settings};
+
+    #[test]
+    fn gitlab_allows_one_app_account_per_host() {
+        let one = vec![super::super::github::accounts::Account {
+            kind: ForgeKind::GitLab,
+            login: "me".into(),
+            host: None,
+            config_dir: Some("1".into()),
+        }];
+        assert!(add_refused(ForgeKind::GitLab, &one));
+        assert!(!add_refused(ForgeKind::GitLab, &[]));
+        // GitHub and Azure DevOps keep a token per folder or organisation: more are allowed.
+        assert!(!add_refused(ForgeKind::GitHub, &one));
+        assert!(!add_refused(ForgeKind::AzureDevOps, &one));
+    }
 
     #[test]
     fn old_gh_folders_move_under_the_provider_and_choices_follow() {

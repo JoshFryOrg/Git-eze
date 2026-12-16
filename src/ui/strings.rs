@@ -943,6 +943,8 @@ pub const ACCT_GITHUB: &str = "GitHub account";
 pub const ACCT_DEFAULT: &str = "Your default account";
 pub const ACCT_YOUR_GH: &str = "(your gh)";
 pub const ACCT_ADD: &str = "Add account…";
+pub const ACCT_ONE_PER_HOST: &str =
+    "(off: glab keeps one sign-in per server in your system keyring, and this server has one)";
 pub const ACCT_GIT_SIGNIN: &str = "Saved login";
 pub const ACCT_GIT_NONE: &str = "(the credential helper's usual login)";
 pub const ACCT_GIT_SSH: &str = "This repository signs in with SSH keys";

@@ -290,13 +290,26 @@ impl Workspace {
                             l
                         }
                         SwitcherEntry::Add => s::ACCT_ADD.to_string(),
+                        SwitcherEntry::AddOff => {
+                            format!("{}  {}", s::ACCT_ADD, s::ACCT_ONE_PER_HOST)
+                        }
                     })
                     .collect();
                 let order = palette::rank(&p.query, labels.iter().map(String::as_str));
                 let picked: Vec<SwitcherEntry> =
                     order.iter().map(|&i| entries[i].clone()).collect();
                 for &i in &order {
-                    command = command.item(CommandItem::new().label(labels[i].clone()));
+                    let label = labels[i].clone();
+                    let item = if entries[i] == SwitcherEntry::AddOff {
+                        // Greyed, the reason in the label.
+                        let muted = theme.muted_foreground;
+                        CommandItem::new()
+                            .label(label.clone())
+                            .child(move |_, _| div().text_color(muted).child(label.clone()))
+                    } else {
+                        CommandItem::new().label(label)
+                    };
+                    command = command.item(item);
                 }
                 command =
                     command
@@ -312,6 +325,8 @@ impl Workspace {
                                         t.switch_account(account, cx)
                                     }
                                     SwitcherEntry::Add => t.open_sign_in(None, w, cx),
+                                    // Greyed: one sign-in per host (the label says why).
+                                    SwitcherEntry::AddOff => {}
                                 }
                             });
                         });

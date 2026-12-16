@@ -96,7 +96,18 @@ impl Workspace {
             .as_ref()
             .and_then(|st| self.settings.repo(&st.repo.root).gh_account);
         let list = self.repo_accounts(cx).unwrap_or_default();
+        let kind = self
+            .repo
+            .as_ref()
+            .map_or_else(Default::default, |s| s.forge.kind);
+        let off = crate::forge::accounts::add_refused(kind, &list);
         accounts::switcher_entries(&list, chosen.as_ref())
+            .into_iter()
+            .map(|e| match e {
+                accounts::SwitcherEntry::Add if off => accounts::SwitcherEntry::AddOff,
+                e => e,
+            })
+            .collect()
     }
 
     /// Picks `account` for this tab's repository from the switcher: saved, GitHub read again

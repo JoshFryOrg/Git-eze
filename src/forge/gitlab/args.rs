@@ -205,6 +205,7 @@ pub fn pipeline_retry(host: &str, repo: &str, pipeline: u64) -> Vec<String> {
 }
 
 /// `glab auth login` reading the token from standard input: never an argument, never logged.
+/// glab keeps it in the system keyring (no `--insecure-storage`: the app writes no token file).
 pub fn paste_login(host: &str) -> Vec<String> {
     v(&[
         "auth",
@@ -214,7 +215,6 @@ pub fn paste_login(host: &str) -> Vec<String> {
         "--stdin",
         "--git-protocol",
         "https",
-        "--insecure-storage",
     ])
 }
 
@@ -279,6 +279,15 @@ mod tests {
     }
 
     #[test]
+    fn sign_in_leaves_the_token_to_glabs_keyring() {
+        assert!(
+            !paste_login("gitlab.com")
+                .iter()
+                .any(|a| a.contains("insecure"))
+        );
+    }
+
+    #[test]
     fn actions() {
         assert_eq!(
             mr_merge("g/p", 4, MergeMethod::Squash, true),
@@ -303,8 +312,7 @@ mod tests {
                 "gitlab.example.org",
                 "--stdin",
                 "--git-protocol",
-                "https",
-                "--insecure-storage"
+                "https"
             ])
         );
     }

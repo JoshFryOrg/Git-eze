@@ -233,11 +233,11 @@ pub fn availability_in(
     config_dir: Option<&Path>,
 ) -> Availability {
     let host = host.unwrap_or(DEFAULT_HOST);
-    // glab's keyring entry is per host, shared by every config folder: an app folder with no
-    // token of its own would sign in as whoever last used the keyring. Such a folder has no
-    // credential, and glab is not asked.
+    // glab's keyring entry is per host, shared by every config folder: an app folder never
+    // signed in to this host would still read it. Such a folder is signed out, and glab is not
+    // asked.
     if let Some(c) = config_dir
-        && !folder_has_token(c, host)
+        && !folder_has_host(c, host)
     {
         return Availability::SignedOut;
     }
@@ -287,16 +287,8 @@ pub fn paste_login(
         host,
         Some(config_dir),
     );
-    // The token is kept in the folder's own file, not the keyring glab shares across folders
-    // (`--insecure-storage`, glab 1.85 and later; older glab stores it in the file anyway).
-    let mut out = r.run_with_input(args::paste_login(host), Mode::User, Some(line.as_bytes()));
-    if let Err(GitError::Failed { stderr, .. }) = &out
-        && stderr.contains("insecure-storage")
-    {
-        let mut a = args::paste_login(host);
-        a.retain(|x| x != "--insecure-storage");
-        out = r.run_with_input(a, Mode::User, Some(line.as_bytes()));
-    }
+    // glab keeps the token in the system keyring (one per host), never in a file the app asked for.
+    let out = r.run_with_input(args::paste_login(host), Mode::User, Some(line.as_bytes()));
     // Overwrite the copy before it is freed.
     let mut bytes = line.into_bytes();
     bytes.iter_mut().for_each(|b| *b = 0);
@@ -323,36 +315,24 @@ pub fn signed_in_login(
     }
 }
 
-/// Whether glab's config file in `config_dir` holds a token of its own for `host` (a
-/// non-empty `token:` under `hosts: <host>:`). A folder signed in through the keyring has an
-/// empty token there, and its credential is not its own (see [`availability_in`]).
-pub fn folder_has_token(config_dir: &Path, host: &str) -> bool {
+/// Whether glab's config file in `config_dir` lists `host` under `hosts:` (signed in there,
+/// its token in the keyring or the file).
+pub fn folder_has_host(config_dir: &Path, host: &str) -> bool {
     std::fs::read_to_string(config_dir.join("config.yml"))
-        .is_ok_and(|text| config_has_token(&text, host))
+        .is_ok_and(|text| config_has_host(&text, host))
 }
 
-/// [`folder_has_token`] on the file's text (pure).
-pub fn config_has_token(text: &str, host: &str) -> bool {
+/// [`folder_has_host`] on the file's text (pure).
+pub fn config_has_host(text: &str, host: &str) -> bool {
     let unquote = |s: &str| s.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
     let indent = |l: &str| l.len() - l.trim_start().len();
     let mut in_hosts: Option<usize> = None;
-    let mut in_host: Option<usize> = None;
     for line in text.lines() {
         let t = line.trim();
         if t.is_empty() || t.starts_with('#') {
             continue;
         }
         let ind = indent(line);
-        if let Some(h) = in_host {
-            if ind <= h {
-                in_host = None;
-            } else {
-                if let Some(v) = t.strip_prefix("token:") {
-                    return !unquote(v).is_empty();
-                }
-                continue;
-            }
-        }
         if let Some(h) = in_hosts
             && ind <= h
         {
@@ -360,11 +340,11 @@ pub fn config_has_token(text: &str, host: &str) -> bool {
         }
         if t == "hosts:" {
             in_hosts = Some(ind);
-        } else if in_hosts.is_some()
+        } else if in_hosts.is_some_and(|h| ind > h)
             && let Some(name) = t.strip_suffix(':')
             && unquote(name).eq_ignore_ascii_case(host)
         {
-            in_host = Some(ind);
+            return true;
         }
     }
     false
@@ -657,19 +637,16 @@ mod tests {
     }
 
     #[test]
-    fn a_folder_without_its_own_token_has_no_credential() {
-        let file = "git_protocol: https\nhosts:\n  gitlab.com:\n    api_host: gitlab.com\n    token: glpat-abc\n  gitlab.example.org:\n    token: \"\"\n    use_keyring: true\n";
-        assert!(config_has_token(file, "gitlab.com"));
+    fn a_folder_never_signed_in_to_the_host_is_signed_out() {
+        let file = "git_protocol: https\nhosts:\n  gitlab.com:\n    api_host: gitlab.com\n    token: \"\"\n    use_keyring: true\n";
+        assert!(config_has_host(file, "gitlab.com"), "keyring sign-in");
+        assert!(!config_has_host(file, "other.org"));
         assert!(
-            !config_has_token(file, "gitlab.example.org"),
-            "keyring: empty token"
-        );
-        assert!(!config_has_token(file, "other.org"));
-        assert!(
-            !config_has_token("token: x\n", "gitlab.com"),
+            !config_has_host("gitlab.com:\n  token: x\n", "gitlab.com"),
             "not under hosts"
         );
-        // An app folder with no token is signed out without asking glab (whose keyring is shared).
+        // An app folder never signed in to the host is signed out without asking glab (whose
+        // keyring is shared).
         let log = CommandLog::default();
         let f = FakeGlab::new();
         f.answer("api-user", include_str!("fixtures/user.json"));

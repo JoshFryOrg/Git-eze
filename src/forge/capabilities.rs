@@ -24,6 +24,9 @@ pub struct Capabilities {
     pub token_signin: bool,
     /// The CLI has a browser sign-in flow the app can start.
     pub browser_signin: bool,
+    /// More than one app account may sign in to the same host. glab keeps one token per host in
+    /// the system keyring, shared by every config folder, so GitLab allows one (plan D5, B).
+    pub many_accounts_per_host: bool,
 }
 
 impl Capabilities {
@@ -39,6 +42,7 @@ impl Capabilities {
         releases: false,
         token_signin: false,
         browser_signin: false,
+        many_accounts_per_host: false,
     };
     pub const ALL: Capabilities = Capabilities {
         change_requests: true,
@@ -52,6 +56,7 @@ impl Capabilities {
         releases: true,
         token_signin: true,
         browser_signin: true,
+        many_accounts_per_host: true,
     };
 
     /// Any provider feature at all: false means the UI shows git features only.

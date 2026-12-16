@@ -39,11 +39,15 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   and saved choices are rewritten to follow. Each account carries its `ForgeKind`,
   and the switcher shows it. The minimum token permissions are one pure table per backend
   (`forge::accounts::minimum_permissions`).
-- **An app account folder gives only its own credential.** glab keeps tokens in the OS keyring keyed by host
-  (`glab:<host>:token`), shared by every `GLAB_CONFIG_DIR`; so the app's GitLab sign-in stores the token in the
-  folder's own `config.yml` (`glab auth login --stdin --insecure-storage`, the folder is under the app's data), and a
-  folder whose file has no token for the host is signed out without asking glab (`gitlab::folder_has_token`).
-  Reason: two accounts for one host would otherwise both read whichever token was saved last (plan D5, 2026-12-16).
+- **The app never asks a CLI to keep a token in a file.** glab keeps tokens in the OS keyring keyed by host
+  (`glab:<host>:token`), shared by every `GLAB_CONFIG_DIR`; so the app's GitLab sign-in leaves the token to the
+  keyring (`glab auth login --stdin`, no `--insecure-storage`) and allows **one GitLab account per host**: the
+  switcher's "Add account" is greyed with the reason once the host has one (`Capabilities::many_accounts_per_host`,
+  `forge::accounts::add_refused`). A folder never signed in to the host is signed out without asking glab
+  (`gitlab::folder_has_host`). Reason: a token file in the app's data bends "the app never stores a credential";
+  B is the safe default until the maintainer answers plan D5 (2026-12-16). GitHub (`gh`, keyring by default) and
+  Azure DevOps (`az devops login`, its own store) are never passed a file-storage flag; tea takes no token from the
+  app.
 - **The account switcher and "needs sign-in" list the repository's own provider and host**
   (`Workspace::repo_accounts`: GitHub's `gh_accounts`, else `forge_accounts` through `forge::accounts::for_host`).
   A saved account folder is handed only to the CLI it was made for (`forge::accounts::chosen_dir`).

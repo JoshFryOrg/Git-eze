@@ -50,9 +50,11 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
   `api-<last path segment>.json`. On Windows, Rust quotes an argument holding `%`, so compare calls loosely.
 - glab keeps tokens in the system keyring keyed by host (`glab:<host>:token`, the default since glab's
   keyring-by-default change; `--use-keyring` before it), shared across `GLAB_CONFIG_DIR` folders. The app's
-  sign-in passes `--insecure-storage` (retried without it on an older glab, which stores in the file anyway) so
-  the token lives in the account folder's `config.yml`, and `availability_in` refuses an app folder whose file
-  has no token for the host before running glab (`config_has_token`, pure). Sources: glab MR 3528 and
+  sign-in leaves the token in the keyring (no `--insecure-storage`: plan D5, B until answered) and allows one
+  account per host (`many_accounts_per_host: false`; the switcher shows `SwitcherEntry::AddOff`, greyed).
+  `availability_in` refuses an app folder whose `config.yml` does not list the host before running glab
+  (`config_has_host`, pure), so a fresh folder never borrows the keyring's token. The file-token code (option A)
+  was removed, not kept behind a switch: it is in commit history (phase 24a). Sources: glab MR 3528 and
   `glab auth login` docs (checked 2026-12-16).
 - Accounts: `gitlab::list_accounts` asks each folder x each host (`account_hosts`: gitlab.com plus overrides to
   `gitlab`); the switcher filters with `forge::accounts::for_host`.
