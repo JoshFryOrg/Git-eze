@@ -1,8 +1,6 @@
 # Git-eze CLI and the Claude Code plugin
 
-status: building (2026-12-16) on `phase/22a-cli`. Step 0, phase 1, phase 2 and the git half of phase 3 done;
-phase 3's GitHub, folder-view, LFS, submodule, conflict, search, blame, compare and update groups, and phases 4 to 7,
-not started.
+status: building (2026-12-16) on `phase/22a-cli`. Step 0 and phases 1 to 3 done; phases 4 to 7 in progress.
 names: copied from `plan/cli-and-plugin` with the rename applied (`plans/rename-git-eze.md`): the programs are
 `git-eze` and `git-eze-cli`, the env vars `GIT_EZE_*`, the plugin and skill `git-eze`. The maintainer's quote
 below keeps its original words. D1 to D4 answered by the maintainer (2026-12-15): two programs with
@@ -372,9 +370,12 @@ Progress (2026-12-16), commits on `phase/22a-cli`:
   captured: `CopyFromScreen` failed and `PrintWindow` gives black for GPUI's swap chain).
 - Phase 2: done (`4b7d3c4`). status, log, diff, stage, unstage, discard, commit, branch, checkout, tag, remote,
   stash, undo, redo, fetch, pull, push. `--dry-run` is `Runner::dry_run` (writes recorded, not run).
-- Phase 3: git half done (`f0d5f42`): merge, rebase, cherry-pick, revert, reset, drop, continue / skip / abort,
-  worktree, file-history. Left: conflict, submodule, lfs, folder-view (josh fake), pr / issue (gh fake), search,
-  blame, compare, update, and `rebase --interactive --todo`.
+- Phase 3: done. Git half `f0d5f42` (merge, rebase, cherry-pick, revert, reset, drop, continue / skip / abort,
+  worktree, file-history); the rest `f7ab09c`: conflict, submodule, lfs, folder-view (tests on `FakeJosh`), pr /
+  issue (tests on `FakeGh`, never GitHub), search, blame, compare, update, `rebase REV -i --todo FILE`.
+  Verified: gates on Windows MSVC; `tests/cli.rs` (conflict take/resolve/unresolve, interactive rebase with a drop
+  and a reword, search/blame/compare, LFS either installed or exit 6). Not verified: `update install` for real
+  (it downloads a release; only its refusals are tested), `pr create` against GitHub (fake only).
 - Phases 4 (live GUI link: control channel, window / tab, single instance), 5 (keymap ids), 6 (plugin and skill),
   7 (docs): not started. `rulebook/cli.md` already holds the phase 1 to 3 rules.
 
