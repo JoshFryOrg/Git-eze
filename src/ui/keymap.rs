@@ -33,6 +33,9 @@ actions!(
         AiCommitMessage,
         AiReview,
         AiExplainCommit,
+        AiReleaseNotes,
+        AiAcceptMessage,
+        AiDiscardMessage,
         StageAll,
         UnstageAll,
         Undo,
@@ -436,6 +439,27 @@ pub fn commands() -> Vec<Command> {
             None
         ),
         cmd!(
+            "ai-release-notes",
+            s::AI_RELEASE_NOTES,
+            AiReleaseNotes,
+            [],
+            None
+        ),
+        cmd!(
+            "ai-accept-message",
+            s::AI_USE_MESSAGE,
+            AiAcceptMessage,
+            [concat!(MOD!(), "-alt-enter")],
+            None
+        ),
+        cmd!(
+            "ai-discard-message",
+            s::AI_DISCARD_MESSAGE,
+            AiDiscardMessage,
+            [],
+            None
+        ),
+        cmd!(
             "stage-all",
             s::STAGE_ALL,
             StageAll,
@@ -605,6 +629,10 @@ pub fn cli(id: &str) -> Option<Cli> {
         "ai-commit-message" => Cli::Command("ai commit-message"),
         "ai-review" => Cli::Command("ai review"),
         "ai-explain-commit" => Cli::Command("ai explain"),
+        "ai-release-notes" => Cli::Command("ai summarize"),
+        "ai-accept-message" | "ai-discard-message" => Cli::UiOnly(
+            "acts on the suggestion shown in the commit box; `ai commit-message` prints its own",
+        ),
         "stage-all" => Cli::Command("stage --all"),
         "unstage-all" => Cli::Command("unstage --all"),
         "undo" => Cli::Command("undo"),

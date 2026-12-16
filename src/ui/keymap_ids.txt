@@ -54,6 +54,9 @@ stage-all-and-commit
 ai-commit-message
 ai-review
 ai-explain-commit
+ai-release-notes
+ai-accept-message
+ai-discard-message
 stage-all
 unstage-all
 undo

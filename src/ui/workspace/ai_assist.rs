@@ -20,6 +20,7 @@ use crate::ai::context::Prepared;
 use crate::ai::{self, AiError, Provider as _};
 use crate::git::repo::Repo;
 use crate::git::runner::Progress;
+use crate::ui::zoom::px;
 
 type Continue = Box<dyn FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>)>;
 type Start = Rc<dyn Fn(&mut Workspace, Assist, &mut Window, &mut Context<Workspace>)>;
@@ -306,6 +307,63 @@ pub(super) struct AiField {
     pub tip: &'static str,
     pub assist: Assist,
     pub choices: Option<Rc<RefCell<Vec<String>>>>,
+}
+
+impl Workspace {
+    /// "Send to Claude?" as a dialog (the commit box, which has no dialog of its own): what
+    /// goes and what is held back, and "Show full text" with the exact text sent.
+    pub(super) fn ai_preview_dialog(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        text: String,
+        full: String,
+        on_send: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let weak = cx.entity().downgrade();
+        let on_send = Rc::new(on_send);
+        let open = Rc::new(std::cell::Cell::new(false));
+        window.open_alert_dialog(cx, move |alert, _, cx| {
+            let theme = cx.theme().clone();
+            let (weak, on_send, o2) = (weak.clone(), on_send.clone(), open.clone());
+            let shown = open.get();
+            alert
+                .title(s::AI_PREVIEW_TITLE)
+                .width(px(560.))
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_2()
+                        .w_full()
+                        .child(div().text_sm().child(SharedString::from(text.clone())))
+                        .child(full_text_toggle(
+                            "ai-preview-full".into(),
+                            shown,
+                            move |w| {
+                                o2.set(!o2.get());
+                                w.refresh();
+                            },
+                        ))
+                        .when(shown, |d| {
+                            d.child(full_text_box(
+                                "ai-preview-full-text".into(),
+                                full.clone(),
+                                &theme,
+                            ))
+                        }),
+                )
+                .confirm()
+                .ok_text(s::AI_SEND)
+                .ok_variant(ButtonVariant::Primary)
+                .cancel_text(s::CANCEL)
+                .on_ok(move |_, window, cx| {
+                    let on_send = on_send.clone();
+                    let _ = weak.update(cx, |this, cx| on_send(this, window, cx));
+                    true
+                })
+        });
+    }
 }
 
 impl Workspace {

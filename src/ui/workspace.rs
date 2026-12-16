@@ -171,6 +171,8 @@ pub struct Workspace {
     ai_found: std::cell::Cell<Option<bool>>,
     /// Settings' AI status line (`claude auth status`), read when Settings opens.
     ai_status: Option<String>,
+    /// Claude's commit message while it streams and until it is used or discarded.
+    ai_draft: Option<ai::AiDraft>,
     /// A refresh was asked for while one was running.
     refresh_pending: bool,
     /// The file row under the pointer: (list id, row key).
@@ -311,6 +313,7 @@ impl Workspace {
             op_error: None,
             ai_found: Default::default(),
             ai_status: None,
+            ai_draft: None,
             refresh_pending: false,
             hovered_row: None,
             line_selection: None,
@@ -1165,6 +1168,9 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_ai_commit_message))
             .on_action(cx.listener(Self::on_ai_review))
             .on_action(cx.listener(Self::on_ai_explain_commit))
+            .on_action(cx.listener(Self::on_ai_release_notes))
+            .on_action(cx.listener(Self::on_ai_accept_message))
+            .on_action(cx.listener(Self::on_ai_discard_message))
             .on_action(cx.listener(Self::on_stage_all))
             .on_action(cx.listener(Self::on_unstage_all))
             .on_action(cx.listener(|this, _: &Undo, w, cx| this.undo(w, cx)))

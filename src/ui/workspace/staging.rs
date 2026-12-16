@@ -1116,6 +1116,75 @@ impl Workspace {
             .collect()
     }
 
+    /// Claude's message, greyed: streaming text first, then the answer with Use / Discard.
+    fn render_ai_draft(
+        &self,
+        theme: &gpui_kit::component::Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let d = self.ai_draft.as_ref()?;
+        let done = d.answer.is_some();
+        let text = d.shown();
+        let small = crate::ui::button::Size::Small;
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_2()
+                .border_1()
+                .border_color(theme.border)
+                .radius_box()
+                .child(
+                    div()
+                        .id("ai-draft-text")
+                        .max_h(rems(10.))
+                        .overflow_y_scroll()
+                        .text_sm()
+                        .italic()
+                        .text_color(theme.muted_foreground)
+                        .child(SharedString::from(if text.is_empty() {
+                            s::AI_WRITING.to_string()
+                        } else {
+                            text
+                        })),
+                )
+                .when(done, |el| {
+                    el.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(s::AI_DRAFT_HINT),
+                    )
+                    .child(
+                        crate::ui::pattern::dialog_footer()
+                            .child(
+                                crate::ui::button::secondary("ai-draft-discard", small)
+                                    .label(s::AI_DISCARD)
+                                    .on_click(
+                                        cx.listener(|this, _, _, cx| this.ai_discard_draft(cx)),
+                                    ),
+                            )
+                            .child(
+                                crate::ui::button::primary("ai-draft-use", small)
+                                    .label(s::AI_USE_MESSAGE)
+                                    .tooltip(
+                                        crate::ui::keymap::commands()
+                                            .iter()
+                                            .find(|c| c.id == "ai-accept-message")
+                                            .map(crate::ui::keymap::shown_keys)
+                                            .unwrap_or_default(),
+                                    )
+                                    .on_click(
+                                        cx.listener(|this, _, w, cx| this.ai_use_draft(w, cx)),
+                                    ),
+                            ),
+                    )
+                })
+                .into_any_element(),
+        )
+    }
+
     fn render_commit_box(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let show_ai = self.ai_available(cx);
         let theme = cx.theme().clone();
@@ -1173,6 +1242,7 @@ impl Workspace {
                             .child(len.to_string()),
                     ),
             )
+            .children(self.render_ai_draft(&theme, cx))
             .child(Input::new(&b.summary))
             .child(Textarea::new(&b.description))
             // Amend and skip-checks sit behind "Options", closed by default; it stays open while

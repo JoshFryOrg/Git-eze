@@ -15,6 +15,24 @@ use crate::ai::{self, AiError, ErrorKind, Provider};
 /// A parsed message and its reported cost.
 type Answer = (commit_message::Message, Option<f64>);
 
+/// Claude's commit message in the commit box: the text as it streams, then the parsed answer,
+/// shown greyed until the user uses it (which fills the box) or discards it.
+pub(super) struct AiDraft {
+    pub stream: Arc<Mutex<String>>,
+    pub answer: Option<commit_message::Message>,
+}
+
+impl AiDraft {
+    /// What the greyed box shows: the answer once parsed, else the text so far.
+    pub(super) fn shown(&self) -> String {
+        match &self.answer {
+            Some(m) if m.body.trim().is_empty() => m.subject.clone(),
+            Some(m) => format!("{}\n\n{}", m.subject, m.body),
+            None => self.stream.lock().map(|s| s.clone()).unwrap_or_default(),
+        }
+    }
+}
+
 /// The preview's text: the one-time notice when `first`, the files sent and those held back.
 pub(super) fn preview_text(p: &Prepared, first: bool) -> String {
     let mut out = String::new();
@@ -229,29 +247,18 @@ impl Workspace {
             |this, (ready, input, first), window, cx| {
                 if first || input.staged.has_secret() {
                     let text = preview_text(&input.staged, first);
+                    let full = commit_message::request(&input).input;
                     let ready = Arc::new((ready, input));
-                    this.confirm_as(
-                        window,
-                        cx,
-                        ButtonVariant::Primary,
-                        (s::AI_PREVIEW_TITLE, s::AI_SEND),
-                        text,
-                        move |this, window, cx| {
-                            if let Some(state) = this.repo.as_ref() {
-                                let root = state.repo.root.clone();
-                                crate::ui::app_state::update_settings(cx, |st| {
-                                    st.ai.notice_seen = true;
-                                    st.update_repo(&root, |p| p.ai.preview_seen = true);
-                                });
-                            }
-                            this.ai_send_commit_message(
-                                ready.0.clone(),
-                                ready.1.clone(),
-                                window,
-                                cx,
-                            );
-                        },
-                    );
+                    this.ai_preview_dialog(window, cx, text, full, move |this, window, cx| {
+                        if let Some(state) = this.repo.as_ref() {
+                            let root = state.repo.root.clone();
+                            crate::ui::app_state::update_settings(cx, |st| {
+                                st.ai.notice_seen = true;
+                                st.update_repo(&root, |p| p.ai.preview_seen = true);
+                            });
+                        }
+                        this.ai_send_commit_message(ready.0.clone(), ready.1.clone(), window, cx);
+                    });
                 } else {
                     this.ai_send_commit_message(ready, input, window, cx);
                 }
@@ -273,29 +280,39 @@ impl Workspace {
         let answer: Arc<Mutex<Option<Answer>>> = Arc::default();
         let slot = answer.clone();
         let by_key = ready.sign_in.bills_by_key();
+        let stream: Arc<Mutex<String>> = Arc::default();
+        let sink = stream.clone();
+        self.ai_draft = Some(AiDraft {
+            stream,
+            answer: None,
+        });
         self.run_long_full(
             s::AI_WRITING,
             window,
             cx,
             move |_, progress| {
+                let mut on_event = |e: ai::Event| {
+                    if let (ai::Event::Text(t), Ok(mut s)) = (e, sink.lock()) {
+                        s.push_str(&t);
+                    }
+                };
                 let out = ready
                     .cli
-                    .run(&commit_message::request(&input), &mut |_| {}, progress)
+                    .run(&commit_message::request(&input), &mut on_event, progress)
                     .map_err(|e| error_words(&e))?;
                 let m = commit_message::parse(&out.json).map_err(|e| error_words(&e))?;
                 *slot.lock().map_err(|e| e.to_string())? = Some((m, out.cost_usd));
                 Ok(())
             },
-            move |this, window, cx| {
+            move |this, _, cx| {
                 let Some((m, cost)) = answer.lock().ok().and_then(|mut a| a.take()) else {
+                    this.ai_draft = None;
                     return;
                 };
-                this.commit_box
-                    .summary
-                    .update(cx, |i, cx| i.set_value(m.subject.clone(), window, cx));
-                this.commit_box
-                    .description
-                    .update(cx, |i, cx| i.set_value(m.body.clone(), window, cx));
+                // Shown greyed until "Use this message"; the box is not touched yet.
+                if let Some(d) = this.ai_draft.as_mut() {
+                    d.answer = Some(m);
+                }
                 // D6: the cost only for API-key and console sign-ins.
                 if let (true, Some(c)) = (by_key, cost) {
                     this.op_notice = Some(format!("{} ${c:.2}", s::AI_COST));
@@ -303,10 +320,52 @@ impl Workspace {
                 cx.notify();
             },
             |this, e, _, cx| {
+                this.ai_draft = None;
                 this.op_error = Some(e);
                 cx.notify();
             },
         );
+    }
+
+    /// "Use this message": the suggestion fills the commit box, for the user to edit.
+    pub(super) fn ai_use_draft(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(m) = self.ai_draft.as_ref().and_then(|d| d.answer.clone()) else {
+            return;
+        };
+        self.ai_draft = None;
+        self.commit_box
+            .summary
+            .update(cx, |i, cx| i.set_value(m.subject.clone(), window, cx));
+        self.commit_box
+            .description
+            .update(cx, |i, cx| i.set_value(m.body.clone(), window, cx));
+        cx.notify();
+    }
+
+    /// "Discard": the suggestion goes; the commit box keeps what was there.
+    pub(super) fn ai_discard_draft(&mut self, cx: &mut Context<Self>) {
+        if self.ai_draft.as_ref().is_some_and(|d| d.answer.is_some()) {
+            self.ai_draft = None;
+            cx.notify();
+        }
+    }
+
+    pub(super) fn on_ai_accept_message(
+        &mut self,
+        _: &crate::ui::keymap::AiAcceptMessage,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ai_use_draft(window, cx);
+    }
+
+    pub(super) fn on_ai_discard_message(
+        &mut self,
+        _: &crate::ui::keymap::AiDiscardMessage,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.ai_discard_draft(cx);
     }
 }
 
@@ -689,6 +748,58 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    /// "Write release notes with AI" (palette): the messages of the commits after the selected
+    /// commit, or after the latest tag, grouped by Claude; the dialog's button copies them.
+    pub(super) fn on_ai_release_notes(
+        &mut self,
+        _: &crate::ui::keymap::AiReleaseNotes,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::ai::tasks::range_summary;
+        if !self.ai_available(cx) {
+            return;
+        }
+        let from = self.repo.as_ref().and_then(|st| match st.selection {
+            crate::app::repo_view::Selection::Commit(i) => st.commits.get(i).map(|c| c.id.clone()),
+            _ => None,
+        });
+        self.ai_run_and_show(
+            (
+                s::AI_EXPLAINING,
+                s::AI_RELEASE_TITLE,
+                Some(s::AI_RELEASE_NOTICE),
+            ),
+            window,
+            cx,
+            move |repo| {
+                let from = match from {
+                    Some(id) => id,
+                    None => repo
+                        .git
+                        .run(
+                            ["describe", "--tags", "--abbrev=0"],
+                            crate::git::Mode::Background,
+                        )
+                        .ok()
+                        .map(|o| String::from_utf8_lossy(&o).trim().to_string())
+                        .filter(|t| !t.is_empty())
+                        .ok_or_else(|| s::AI_NO_RANGE.to_string())?,
+                };
+                let range = format!("{from}..HEAD");
+                let commits = ai::context::messages(repo, &range, 200)
+                    .map_err(|e| super::branches::error_text(&e))?;
+                if commits.trim().is_empty() {
+                    return Err(s::AI_NO_COMMITS.into());
+                }
+                Ok(range_summary::request(&range, &commits))
+            },
+            |v| range_summary::parse(v).map(|s| range_summary::markdown(&s)),
+        );
+    }
+}
+
 /// Suggestions keyed by their conflict's raw text.
 type ConflictAnswer = Vec<(Vec<u8>, conflict_hunks::Suggestion)>;
 
@@ -735,5 +846,54 @@ mod tests {
         assert!(t.contains("Sends: a.rs, Cargo.lock (summary only)"));
         assert!(t.contains("Held back: .env (looks like a secret)"));
         assert!(!preview_text(&p, false).contains(s::AI_NOTICE));
+    }
+
+    /// The commit box's draft streams the fake provider's text deltas, then shows the parsed
+    /// message; nothing is in the commit box until "Use this message".
+    #[test]
+    fn the_draft_streams_then_shows_the_answer() {
+        use super::AiDraft;
+        use crate::ai::fake::FakeClaude;
+        use crate::ai::tasks::commit_message;
+        use crate::ai::{Event, Provider as _};
+        use std::sync::{Arc, Mutex};
+
+        let fake = FakeClaude::new();
+        fake.reply(include_str!("../../ai/claude/fixtures/stream-ok.jsonl"));
+        let cli = crate::ai::claude::ClaudeCli {
+            program: fake.program.clone(),
+            profile: crate::ai::Profile::default(),
+            app_dir: fake.dir.path().join("work"),
+            repo_dir: None,
+            cap_cost: false,
+            log: crate::git::CommandLog::default(),
+        };
+        let stream: Arc<Mutex<String>> = Arc::default();
+        let mut draft = AiDraft {
+            stream: stream.clone(),
+            answer: None,
+        };
+        let req = crate::ai::Request {
+            task: crate::ai::Task::CommitMessage,
+            input: "diff".into(),
+            schema: commit_message::SCHEMA,
+        };
+        let out = cli
+            .run(
+                &req,
+                &mut |e| {
+                    if let Event::Text(t) = e {
+                        stream.lock().unwrap().push_str(&t);
+                    }
+                },
+                &Default::default(),
+            )
+            .unwrap();
+        assert_eq!(draft.shown(), "Add the parser");
+        draft.answer = Some(commit_message::parse(&out.json).unwrap());
+        assert_eq!(
+            draft.shown(),
+            "Add the status parser\n\nReads porcelain v2."
+        );
     }
 }

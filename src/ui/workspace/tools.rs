@@ -195,6 +195,7 @@ impl Workspace {
     }
 
     fn render_palette(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let ai = self.ai_available(cx);
         let p = self.palette.as_ref()?;
         let theme = cx.theme().clone();
         let weak = cx.entity().downgrade();
@@ -216,7 +217,11 @@ impl Workspace {
             });
         match p.kind {
             PaletteKind::Commands => {
-                let commands = keymap::commands();
+                // D8: the AI commands only when AI is available here.
+                let commands: Vec<_> = keymap::commands()
+                    .into_iter()
+                    .filter(|c| ai || !c.id.starts_with("ai-"))
+                    .collect();
                 for i in palette::rank(&p.query, commands.iter().map(|c| c.label)) {
                     command = command.item(
                         CommandItem::new()

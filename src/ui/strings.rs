@@ -1349,3 +1349,4 @@ pub const AI_NO_COMMITS: &str = "There are no commits in that range.";
 pub const AI_USE_MESSAGE: &str = "Use this message";
 pub const AI_DISCARD: &str = "Discard";
 pub const AI_DRAFT_HINT: &str = "Claude's suggestion: use it to put it in the box.";
+pub const AI_DISCARD_MESSAGE: &str = "Discard the AI suggestion";
