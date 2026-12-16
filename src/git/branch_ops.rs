@@ -1012,6 +1012,55 @@ mod tests {
         (dir, remote, repo)
     }
 
+    /// The Worktrees view's Remove, end to end: the same calls the view and the right-click menu
+    /// make (`remove_refusal`, `remove_worktree`, then the offered branch delete through
+    /// `delete_plan` and `delete_branch_in`), once per way of deleting the branch.
+    #[test]
+    fn removing_a_worktree_then_its_branch_local_remote_or_both() {
+        for which in [DeleteWhere::Local, DeleteWhere::Remote, DeleteWhere::Both] {
+            let tmp = tempfile::tempdir().unwrap();
+            let (dir, remote, repo) = with_remote(tmp.path());
+            let wt = tmp.path().join("wt-feat");
+            git(&dir, &["branch", "feat"]);
+            git(&dir, &["push", "-q", "-u", "origin", "feat"]);
+            git(
+                &dir,
+                &["worktree", "add", "-q", wt.to_str().unwrap(), "feat"],
+            );
+            assert_eq!(repo.worktrees().unwrap().len(), 2);
+            // The main worktree and the one open here are refused.
+            assert!(repo.remove_refusal(&dir).unwrap().is_some());
+            assert!(repo.remove_worktree(&dir, true).is_err());
+            let other = user_repo(&wt);
+            assert!(other.remove_refusal(&wt).unwrap().is_some());
+            assert!(other.remove_worktree(&wt, true).is_err());
+            assert!(wt.exists());
+
+            assert!(repo.remove_refusal(&wt).unwrap().is_none());
+            repo.remove_worktree(&wt, false).unwrap();
+            assert!(!wt.exists(), "{which:?}: the folder is gone");
+            let list = repo.worktrees().unwrap();
+            assert_eq!(list.len(), 1, "{which:?}: git worktree list drops it");
+            assert!(
+                !git(&dir, &["worktree", "list", "--porcelain"]).contains("wt-feat"),
+                "{which:?}"
+            );
+
+            let plan = repo.delete_plan("feat", None).unwrap();
+            assert!(plan.local && plan.remote.is_some() && !plan.checked_out);
+            repo.delete_branch_in(&plan, which, true, &Progress::default())
+                .unwrap();
+            let local = git(&dir, &["branch", "--list", "feat"]);
+            let on_remote = git(&remote, &["branch", "--list", "feat"]);
+            assert_eq!(local.trim().is_empty(), which.local(), "{which:?} local");
+            assert_eq!(
+                on_remote.trim().is_empty(),
+                which.remote(),
+                "{which:?} remote"
+            );
+        }
+    }
+
     /// Publish with an address: a repo with no remote gets `origin`, and the first push sets
     /// the upstream by itself.
     #[test]
