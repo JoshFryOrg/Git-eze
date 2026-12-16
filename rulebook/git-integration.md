@@ -102,12 +102,14 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   go through `Tab::confirm_with_preview`, which runs `Repo::preview` off the UI thread: commits left on no
   branch, remote branch or tag (`log HEAD ^target --not --branches --remotes --tags`, the moving branch excluded),
   commits brought in or replayed, files that conflict from `git merge-tree --write-tree --name-only -z` (objects
-  only, never the working tree or index; a rebase's is one whole-branch merge, so "may conflict"), and for a
+  only, never the working tree or index; a rebase replays each commit in order with `--merge-base=<commit>^` onto
+  the tree the previous ones left and names the commit it stops at, `Preview::stops_at`; git before 2.40, a root
+  commit or over 200 commits fall back to one whole-branch merge, "may conflict"), and for a
   force-push the remote commits replaced plus `remote_moved`. The button is danger when anything is lost, conflicts
   or the remote moved, primary otherwise. Reason: the user sees what goes before it goes.
 - **Backup refs before every destructive action** (N1c; maintainer's D1 and D2, 2026-12-15): `git::backup` writes
   `refs/git-eze/backup/<unix time>-<action>/<what>` with `git update-ref` (a user action) inside the typed write
-  itself, so the app and the command line both get it: `reset`, `rebase` (plain and interactive), `drop`,
+  itself, so the app and the command line both get it: `reset`, `merge`, `rebase` (plain and interactive), `drop`,
   `delete-branch`, `drop-stash` (`<what>` is `stash`), `force-push` (`remotes/<upstream>`, the last fetched tip)
   and a timeline `put-back`. They sit outside `refs/heads` and `refs/tags`, so they are never pushed and never
   listed as branches (`refs.rs` reads only those); the private-refs graph walk excludes them. Each is a timeline

@@ -1048,6 +1048,7 @@ pub const PV_COPIED: &str = "This commit is copied:";
 pub const PV_REPLAYED: &str = "These commits are replayed onto the new base:";
 pub const PV_CONFLICT: &str = "These files will conflict:";
 pub const PV_MAY_CONFLICT: &str = "These files may conflict while replaying:";
+pub const PV_STOPS_AT: &str = "The rebase will stop at commit";
 pub const PV_MORE: &str = "more";
 pub const PV_REMOTE_MOVED: &str = "Warning: the remote branch has changed since your last fetch. Someone else may have pushed; fetch and look before you overwrite it.";
 pub const PV_FAILED: &str = "Could not work out what this would do:";

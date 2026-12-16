@@ -268,17 +268,17 @@ pub const COMMANDS: &[Spec] = &[
     repo(spec(
         "preview.merge",
         "The commits merging REV brings in, and the files that would conflict",
-        "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
+        "{safe, lost, moved: [commit], conflicts: [path], stops_at: commit|null, remote_moved}",
     )),
     repo(spec(
         "preview.rebase",
         "The commits rebasing onto REV replays, and the files that may conflict",
-        "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
+        "{safe, lost, moved: [commit], conflicts: [path], stops_at: commit|null, remote_moved}",
     )),
     repo(spec(
         "preview.cherry-pick",
         "The commit cherry-picking REV copies, and the files that would conflict",
-        "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
+        "{safe, lost, moved: [commit], conflicts: [path], stops_at: commit|null, remote_moved}",
     )),
     repo(spec(
         "preview.force-push",

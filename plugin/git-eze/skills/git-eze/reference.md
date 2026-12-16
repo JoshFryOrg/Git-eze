@@ -406,7 +406,7 @@ Data: `{safe, lost: [commit], moved, conflicts, remote_moved}`
 
 The commits merging REV brings in, and the files that would conflict. (works on a repository)
 
-Data: `{safe, lost, moved: [commit], conflicts: [path], remote_moved}`
+Data: `{safe, lost, moved: [commit], conflicts: [path], stops_at: commit|null, remote_moved}`
 
 - `<rev>` (required)
 
@@ -414,7 +414,7 @@ Data: `{safe, lost, moved: [commit], conflicts: [path], remote_moved}`
 
 The commits rebasing onto REV replays, and the files that may conflict. (works on a repository)
 
-Data: `{safe, lost, moved: [commit], conflicts: [path], remote_moved}`
+Data: `{safe, lost, moved: [commit], conflicts: [path], stops_at: commit|null, remote_moved}`
 
 - `<rev>` (required)
 
@@ -422,7 +422,7 @@ Data: `{safe, lost, moved: [commit], conflicts: [path], remote_moved}`
 
 The commit cherry-picking REV copies, and the files that would conflict. (works on a repository)
 
-Data: `{safe, lost, moved: [commit], conflicts: [path], remote_moved}`
+Data: `{safe, lost, moved: [commit], conflicts: [path], stops_at: commit|null, remote_moved}`
 
 - `<rev>` (required)
 

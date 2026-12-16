@@ -44,6 +44,10 @@ pub struct Preview {
     pub conflicts: Vec<String>,
     /// Force-push only: the remote branch is not where the last fetch saw it.
     pub remote_moved: bool,
+    /// Rebase only: the first commit whose replay stops on `conflicts`, when the replay was
+    /// worked out commit by commit (git 2.40 and later). None when nothing conflicts or an
+    /// older git could only check the whole branch in one merge.
+    pub stops_at: Option<Commit>,
 }
 
 impl Preview {
@@ -51,6 +55,13 @@ impl Preview {
     pub fn is_safe(&self) -> bool {
         self.lost.is_empty() && self.conflicts.is_empty() && !self.remote_moved
     }
+}
+
+/// The tree id `git merge-tree --write-tree -z` writes first, before any conflicted file. Pure.
+pub fn merge_tree_id(bytes: &[u8]) -> Option<String> {
+    let first = bytes.split(|b| *b == 0).next()?;
+    let id = String::from_utf8_lossy(first).trim().to_string();
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_hexdigit())).then_some(id)
 }
 
 /// Files `git merge-tree --write-tree --name-only -z` lists as conflicted: the tree id, then
@@ -149,6 +160,70 @@ impl Repo {
         }
     }
 
+    /// The files replaying `onto..branch` onto `onto` would stop on, and the commit it stops at:
+    /// each commit (oldest first, merges skipped as `git rebase` does) is merged with
+    /// `git merge-tree --write-tree --merge-base=<commit>^` into the tree the previous ones
+    /// left, stopping at the first conflict. Objects only; nothing else changes. Falls back to
+    /// one whole-branch merge (no commit named) when git is older than 2.40, a commit has no
+    /// parent, or there are more than [`MAX_LISTED`] commits.
+    fn replay_conflicts(
+        &self,
+        onto: &str,
+        branch: &str,
+    ) -> Result<(Vec<String>, Option<Commit>), GitError> {
+        let whole = |this: &Self| Ok((this.merge_conflicts(onto, branch)?, None));
+        let out = self.git.run(
+            [
+                "log".to_string(),
+                "--reverse".into(),
+                "--no-merges".into(),
+                format!("-n{}", MAX_LISTED + 1),
+                COMMIT_FORMAT.into(),
+                format!("{onto}..{branch}"),
+                "--".into(),
+            ],
+            Mode::Background,
+        )?;
+        let commits = parse_commits(&out);
+        if commits.len() > MAX_LISTED || commits.iter().any(|c| c.parents == 0) {
+            return whole(self);
+        }
+        let mut tree = format!("{onto}^{{tree}}");
+        for c in commits {
+            let args: Vec<String> = vec![
+                "merge-tree".into(),
+                "--write-tree".into(),
+                "--name-only".into(),
+                "--no-messages".into(),
+                "-z".into(),
+                format!("--merge-base={}^", c.id),
+                tree.clone(),
+                c.id.clone(),
+            ];
+            match self
+                .git
+                .run_accepting(args, Mode::Background, None, &[0, 1])
+            {
+                Ok(out) => {
+                    let files = parse_merge_tree(&out);
+                    if !files.is_empty() {
+                        return Ok((files, Some(c)));
+                    }
+                    match merge_tree_id(&out) {
+                        Some(id) => tree = id,
+                        None => return whole(self),
+                    }
+                }
+                // git before 2.40 (no `--merge-base`, or no `--write-tree`).
+                Err(GitError::Failed {
+                    code: Some(129), ..
+                }) => return whole(self),
+                Err(e) => return Err(e),
+            }
+        }
+        Ok((Vec::new(), None))
+    }
+
     /// What `action` would do now.
     pub fn preview(&self, action: &Risky) -> Result<Preview, GitError> {
         match action {
@@ -166,18 +241,24 @@ impl Repo {
                 conflicts: self.merge_conflicts(branch, from)?,
                 ..Default::default()
             }),
-            Risky::RebaseBranch { branch, onto } => Ok(Preview {
-                moved: self.commits(&[format!("{onto}..{branch}")])?,
-                conflicts: self.merge_conflicts(onto, branch)?,
-                ..Default::default()
-            }),
-            Risky::Rebase(onto) => Ok(Preview {
-                moved: self.commits(&[format!("{onto}..HEAD")])?,
-                // The branch's changes against the new base as one merge: the files a replay
-                // may stop on.
-                conflicts: self.merge_conflicts(onto, "HEAD")?,
-                ..Default::default()
-            }),
+            Risky::RebaseBranch { branch, onto } => {
+                let (conflicts, stops_at) = self.replay_conflicts(onto, branch)?;
+                Ok(Preview {
+                    moved: self.commits(&[format!("{onto}..{branch}")])?,
+                    conflicts,
+                    stops_at,
+                    ..Default::default()
+                })
+            }
+            Risky::Rebase(onto) => {
+                let (conflicts, stops_at) = self.replay_conflicts(onto, "HEAD")?;
+                Ok(Preview {
+                    moved: self.commits(&[format!("{onto}..HEAD")])?,
+                    conflicts,
+                    stops_at,
+                    ..Default::default()
+                })
+            }
             Risky::CherryPick(rev) => Ok(Preview {
                 moved: self.commits(&["-n1".to_string(), rev.clone()])?,
                 conflicts: self.merge_conflicts_from(Some(&format!("{rev}^")), "HEAD", rev)?,
@@ -272,6 +353,71 @@ mod tests {
         repo.commit(msg, CommitOptions::default()).unwrap();
     }
 
+    /// `merge-tree --merge-base` needs git 2.40 (Debian bookworm's 2.39 in CI has none).
+    fn merge_base_supported(dir: &std::path::Path) -> bool {
+        std::process::Command::new("git")
+            .current_dir(dir)
+            .args([
+                "merge-tree",
+                "--write-tree",
+                "--merge-base=HEAD",
+                "HEAD",
+                "HEAD",
+            ])
+            .output()
+            .unwrap()
+            .status
+            .code()
+            != Some(129)
+    }
+
+    #[test]
+    fn a_rebase_preview_replays_commit_by_commit() {
+        // Side changes f, then changes it back. One whole-branch merge sees no change to f at
+        // all; replaying commit by commit stops at the first commit, which conflicts.
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        commit(&repo, &dir, "f", "base\n", "base");
+        git(&dir, &["branch", "side"]);
+        commit(&repo, &dir, "f", "main\n", "on main");
+        git(&dir, &["switch", "-q", "side"]);
+        commit(&repo, &dir, "g", "g\n", "clean first");
+        commit(&repo, &dir, "f", "side\n", "side edits f");
+        commit(&repo, &dir, "f", "base\n", "side puts f back");
+        let before = git(&dir, &["status", "--porcelain"]);
+        let p = repo.preview(&Risky::Rebase("main".into())).unwrap();
+        assert_eq!(p.moved.len(), 3);
+        if merge_base_supported(&dir) {
+            assert_eq!(p.conflicts, ["f"]);
+            assert_eq!(
+                p.stops_at.map(|c| c.subject).as_deref(),
+                Some("side edits f")
+            );
+        } else {
+            assert!(p.conflicts.is_empty() && p.stops_at.is_none());
+        }
+        assert_eq!(git(&dir, &["status", "--porcelain"]), before);
+        // A clean replay names nothing.
+        git(&dir, &["switch", "-q", "main"]);
+        let p = repo
+            .preview(&Risky::RebaseBranch {
+                branch: "main".into(),
+                onto: "main~1".into(),
+            })
+            .unwrap();
+        assert!(p.conflicts.is_empty() && p.stops_at.is_none());
+    }
+
+    #[test]
+    fn reads_the_merge_tree_id() {
+        assert_eq!(merge_tree_id(b"abc123\0f\0\0"), Some("abc123".into()));
+        assert_eq!(merge_tree_id(b""), None);
+        assert_eq!(merge_tree_id(b"not hex\0"), None);
+    }
+
     #[test]
     fn previews_a_reset_a_merge_and_a_rebase_without_touching_the_work_tree() {
         let tmp = tempfile::tempdir().unwrap();
@@ -301,32 +447,23 @@ mod tests {
         assert!(!p.is_safe());
         assert_eq!(git(&dir, &["status", "--porcelain"]), before);
 
-        // Rebasing main onto side replays two commits and may stop on f.
+        // Rebasing main onto side replays two commits and stops on f at the first one.
         let p = repo.preview(&Risky::Rebase("side".into())).unwrap();
         assert_eq!(p.moved.len(), 2);
         assert_eq!(p.conflicts, ["f"]);
         assert!(p.lost.is_empty());
+        if merge_base_supported(&dir) {
+            assert_eq!(p.stops_at.map(|c| c.subject).as_deref(), Some("on main"));
+        } else {
+            assert!(p.stops_at.is_none());
+        }
 
         // Cherry-picking side's tip conflicts on f; one with an unrelated file does not.
         // `merge-tree --merge-base` needs git 2.40; an older git (Debian bookworm's 2.39 in CI)
         // gives no cherry-pick conflict preview, by design.
-        let merge_base_supported = std::process::Command::new("git")
-            .current_dir(&dir)
-            .args([
-                "merge-tree",
-                "--write-tree",
-                "--merge-base=HEAD",
-                "HEAD",
-                "HEAD",
-            ])
-            .output()
-            .unwrap()
-            .status
-            .code()
-            != Some(129);
         let p = repo.preview(&Risky::CherryPick("side".into())).unwrap();
         assert_eq!(p.moved.len(), 1);
-        if merge_base_supported {
+        if merge_base_supported(&dir) {
             assert_eq!(p.conflicts, ["f"]);
         } else {
             assert!(p.conflicts.is_empty());
