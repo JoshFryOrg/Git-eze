@@ -25,6 +25,7 @@ pub mod search;
 pub mod stash;
 pub mod status;
 pub mod submodule;
+pub mod timeline;
 pub mod worktree;
 
 use std::path::PathBuf;

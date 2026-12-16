@@ -25,6 +25,7 @@ actions!(
         OpenRepo,
         Refresh,
         ToggleLog,
+        ToggleTimeline,
         SelectNext,
         SelectPrev,
         StopAutoScroll,
@@ -210,6 +211,13 @@ pub fn commands() -> Vec<Command> {
             s::CMD_TOGGLE_LOG,
             ToggleLog,
             [concat!(MOD!(), "-`")],
+            None
+        ),
+        cmd!(
+            "toggle-timeline",
+            s::CMD_TOGGLE_TIMELINE,
+            ToggleTimeline,
+            [],
             None
         ),
         cmd!(
@@ -583,6 +591,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "move-tab-to-new-window" => Cli::Command("tab move --new-window"),
         "refresh" => Cli::UiOnly("the app re-reads after every outside change"),
         "toggle-log" => Cli::Command("log-commands"),
+        "toggle-timeline" => Cli::Command("timeline list"),
         "open-settings" => Cli::Command("settings list"),
         "settings-search" => Cli::Command("settings get"),
         "settings-next-group" => Cli::UiOnly("moving through the settings page"),

@@ -369,6 +369,20 @@ Takes back the last action on HEAD, never past a push. (works on a repository)
 
 Data: `{undoes, action, target}`
 
+### `timeline list`
+
+What happened here, newest first: the reflog, dropped stashes and backups. (works on a repository)
+
+Data: `{moments: [{n, time, source, what, put_back?}]}`
+
+### `timeline put-back`
+
+Puts moment N back (moving the current branch needs --yes). (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{moment, dry_run}`
+
+- `<n>` (required)
+
 ### `redo`
 
 Does again what the last undo took back. (works on a repository)

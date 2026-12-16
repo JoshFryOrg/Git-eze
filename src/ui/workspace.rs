@@ -31,6 +31,7 @@ mod publish;
 mod signin;
 mod signin_dialog;
 mod staging;
+mod timeline;
 mod tools;
 mod updates;
 mod welcome;
@@ -108,6 +109,9 @@ pub struct Workspace {
     repo: Option<RepoState>,
     open_error: Option<String>,
     show_log: bool,
+    /// The undo timeline panel is open, and what it last read.
+    show_timeline: bool,
+    timeline: Option<Result<Vec<crate::git::timeline::Moment>, String>>,
     graph_scroll: UniformListScrollHandle,
     autoscroll: Option<AutoScroll>,
     _autoscroll_task: Option<Task<()>>,
@@ -277,6 +281,8 @@ impl Workspace {
             repo: None,
             open_error: None,
             show_log: false,
+            show_timeline: false,
+            timeline: None,
             graph_scroll: UniformListScrollHandle::new(),
             autoscroll: None,
             _autoscroll_task: None,
@@ -1178,6 +1184,7 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_open))
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::on_toggle_log))
+            .on_action(cx.listener(Self::on_toggle_timeline))
             .on_action(cx.listener(Self::on_stop_autoscroll))
             .on_action(cx.listener(Self::on_commit))
             .on_action(cx.listener(Self::on_stage_and_commit))
@@ -1338,6 +1345,9 @@ impl Render for Workspace {
                 )
             })
             .child(div().flex_1().min_h_0().child(body))
+            .when(self.show_timeline && self.repo.is_some(), |d| {
+                d.child(self.render_timeline(cx))
+            })
             .when(self.show_log, |d| d.child(self.render_log(cx)))
             .children(overlays)
             .when_some(self.autoscroll, |d, auto| {
@@ -1450,6 +1460,16 @@ impl Workspace {
                 .tooltip(s::CMD_SETTINGS)
                 .on_click(cx.listener(|this, _, w, cx| this.open_settings_page(w, cx))),
             )
+            .when(!self.narrow && self.repo.is_some(), |d| {
+                d.child(
+                    self.tool("timeline", crate::ui::icons::TIMELINE, s::TB_TIMELINE)
+                        .tooltip(s::CMD_TOGGLE_TIMELINE)
+                        .selected(self.show_timeline)
+                        .on_click(cx.listener(|this, _, w, cx| {
+                            this.on_toggle_timeline(&ToggleTimeline, w, cx)
+                        })),
+                )
+            })
             .when(!self.narrow, |d| {
                 d.child(
                     self.tool("log", crate::ui::icons::COMMAND_LOG, s::TB_LOG)

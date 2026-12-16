@@ -247,6 +247,16 @@ pub const COMMANDS: &[Spec] = &[
         "{undoes, action, target}",
     )),
     repo(spec(
+        "timeline.list",
+        "What happened here, newest first: the reflog, dropped stashes and backups",
+        "{moments: [{n, time, source, what, put_back?}]}",
+    )),
+    repo(destructive(spec(
+        "timeline.put-back",
+        "Puts moment N back (moving the current branch needs --yes)",
+        "{moment, dry_run}",
+    ))),
+    repo(spec(
         "redo",
         "Does again what the last undo took back",
         "{target}",

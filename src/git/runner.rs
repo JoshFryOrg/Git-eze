@@ -21,6 +21,16 @@ pub struct LogEntry {
     pub background: bool,
     /// Not run: a dry run recorded it instead ([`Runner::dry_run`]).
     pub dry_run: bool,
+    /// When it finished, in Unix seconds (the undo timeline orders by it).
+    pub at: i64,
+}
+
+/// Now, in Unix seconds.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0)
 }
 
 /// Shared, append-only list of every command the app ran.
@@ -161,6 +171,7 @@ impl Runner {
                     duration,
                     background: mode == Mode::Background,
                     dry_run: false,
+                    at: unix_now(),
                 });
                 return Err(GitError::Spawn {
                     program: self.program.clone(),
@@ -178,6 +189,7 @@ impl Runner {
             duration,
             background: mode == Mode::Background,
             dry_run: false,
+            at: unix_now(),
         });
         if output.status.code().is_some_and(|c| ok.contains(&c)) {
             Ok(output.stdout)
@@ -220,6 +232,7 @@ impl Runner {
                 duration: started.elapsed(),
                 background: mode == Mode::Background,
                 dry_run: false,
+                at: unix_now(),
             });
             GitError::Spawn {
                 program: self.program.clone(),
@@ -279,6 +292,7 @@ impl Runner {
             duration: started.elapsed(),
             background: mode == Mode::Background,
             dry_run: false,
+            at: unix_now(),
         });
         if cancelled {
             return Err(GitError::Cancelled);
@@ -328,6 +342,7 @@ impl Runner {
                 duration: started.elapsed(),
                 background: false,
                 dry_run: false,
+                at: unix_now(),
             });
             GitError::Spawn {
                 program: self.program.clone(),
@@ -403,6 +418,7 @@ impl Runner {
             duration: started.elapsed(),
             background: false,
             dry_run: false,
+            at: unix_now(),
         });
         if cancelled {
             return Err(GitError::Cancelled);
@@ -430,6 +446,7 @@ impl Runner {
             duration: Duration::ZERO,
             background: false,
             dry_run: true,
+            at: unix_now(),
         });
         true
     }

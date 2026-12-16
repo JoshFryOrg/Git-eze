@@ -942,6 +942,21 @@ pub const SET_TERMINALS_FOLLOW: &str = "Terminals follow the tab's account";
 pub const ACCT_GITHUB: &str = "GitHub account";
 pub const ACCT_DEFAULT: &str = "Your default account";
 pub const ACCT_YOUR_GH: &str = "(your gh)";
+// The undo timeline (N1a).
+pub const CMD_TOGGLE_TIMELINE: &str = "Show or hide the undo timeline";
+pub const TB_TIMELINE: &str = "Timeline";
+pub const TL_TITLE: &str = "Undo timeline: everything that happened here, newest first";
+pub const TL_EMPTY: &str = "Nothing has happened in this repository yet.";
+pub const TL_PUT_BACK: &str = "Put it back";
+pub const TL_PUT_BACK_TIP: &str = "Return to how things were before this, after you confirm";
+pub const TL_PUT_BACK_TITLE: &str = "Put this back?";
+pub const TL_DESC_RESET: &str = "The current branch moves back to this commit. Uncommitted changes are kept; git stops rather than overwrite them.";
+pub const TL_DESC_BRANCH: &str = "The branch is made again:";
+pub const TL_DESC_STASH: &str = "The stash goes back on the stash list.";
+pub const TL_SRC_REFLOG: &str = "git";
+pub const TL_SRC_STASH: &str = "stash";
+pub const TL_SRC_APP: &str = "app";
+
 pub const ACCT_ADD: &str = "Add account…";
 pub const ACCT_ONE_PER_HOST: &str =
     "(off: glab keeps one sign-in per server in your system keyring, and this server has one)";

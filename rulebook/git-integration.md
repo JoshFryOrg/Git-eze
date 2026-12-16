@@ -91,6 +91,13 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   redo run with `GIT_REFLOG_ACTION=git-eze undo|redo` so the next undo steps over them (entries written before
   the rename, `rustygit undo|redo`, are still recognised); they never discard work
   (`--soft`, `--keep`, or `--mixed` only when the files already match).
+- **The undo timeline puts things back only with git's own non-destructive moves** (N1a, 2026-12-16):
+  `git::timeline` reads HEAD's reflog with `--date=unix`, dropped stashes from `git fsck --unreachable
+  --no-reflogs` (two-parent commits with git's `WIP on` / `On <branch>:` subject, not on the stash list) and the
+  tab's `CommandLog` (the user's own successful commands, for the record only). "Put it back" is `reset --keep`
+  (git refuses rather than overwrite uncommitted work), `git branch <name> <id>` for a branch deleted since it was
+  last checked out, or `git stash store`; each is confirmed, and runs with `GIT_REFLOG_ACTION=git-eze put back`.
+  Reason: putting one thing back must never lose another.
 - **Hooks run because the user's git runs them**; the app lists them read-only (`Repo::hooks`, which follows
   `core.hooksPath`), streams commit and push output (`Repo::commit_streamed`, `push_branch_with`) so hook output
   is seen live, and skips them (`--no-verify`) only from a failed hook's banner, confirmed.

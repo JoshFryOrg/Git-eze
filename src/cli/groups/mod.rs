@@ -9,6 +9,7 @@ pub mod history;
 pub mod inspect;
 pub mod meta;
 pub mod repo;
+pub mod safety;
 pub mod settings;
 pub mod sync;
 pub mod work;

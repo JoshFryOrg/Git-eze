@@ -67,6 +67,8 @@ pub const NEW_BRANCH: IconName = IconName::GitBranchPlus;
 pub const UNDO: IconName = IconName::Undo2;
 /// Redo it.
 pub const REDO: IconName = IconName::Redo2;
+/// The undo timeline: everything that happened, each with "Put it back".
+pub const TIMELINE: IconName = IconName::RotateCcwClock;
 /// A stash, and stashing: the toolbar's Stash, the rail, the sidebar's Stashes section and rows,
 /// a stash's ref label.
 pub const STASH: IconName = IconName::Archive;

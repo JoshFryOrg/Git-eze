@@ -136,6 +136,9 @@ pub enum Cmd {
     /// Git LFS, through `git lfs`.
     #[command(subcommand)]
     Lfs(LfsCmd),
+    /// The undo timeline: what happened here, and putting it back.
+    #[command(subcommand)]
+    Timeline(TimelineCmd),
     /// Folder views: a folder as its own repository, through josh.
     #[command(subcommand)]
     FolderView(FolderViewCmd),
@@ -692,6 +695,14 @@ pub enum RemoteCmd {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum TimelineCmd {
+    /// What happened, newest first (the reflog, dropped stashes, backups).
+    List,
+    /// Puts moment N (from `timeline list`) back; moving the branch needs --yes.
+    PutBack { n: usize },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum StashCmd {
     List,
     /// Stashes the uncommitted changes.
@@ -893,6 +904,10 @@ impl Cmd {
             Cmd::Submodule(c) => match c {
                 SubmoduleCmd::List => "submodule.list",
                 SubmoduleCmd::Update { .. } => "submodule.update",
+            },
+            Cmd::Timeline(c) => match c {
+                TimelineCmd::List => "timeline.list",
+                TimelineCmd::PutBack { .. } => "timeline.put-back",
             },
             Cmd::Lfs(c) => match c {
                 LfsCmd::Status => "lfs.status",

@@ -10,6 +10,7 @@ new-window
 move-tab-to-new-window
 refresh
 toggle-log
+toggle-timeline
 open-settings
 settings-search
 settings-next-group
