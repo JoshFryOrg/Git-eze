@@ -1531,7 +1531,6 @@ impl Tab {
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
-                            .tooltip(s::STAGE_AND_COMMIT)
                             .label(s::STAGE_AND_COMMIT)
                             .disabled(busy)
                             .on_click(
@@ -1553,7 +1552,6 @@ impl Tab {
                             .flex_1()
                             .min_w_0()
                             .overflow_hidden()
-                            .tooltip(s::COMMIT_AND_PUSH)
                             .label(s::COMMIT_AND_PUSH)
                             .disabled(busy)
                             .on_click(
