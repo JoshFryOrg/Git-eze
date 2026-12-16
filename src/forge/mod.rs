@@ -5,6 +5,8 @@
 
 pub mod accounts;
 pub mod capabilities;
+#[cfg(test)]
+pub mod fake;
 pub mod github;
 pub mod none;
 pub mod remote;
