@@ -596,6 +596,79 @@ impl Workspace {
         self.set_walk(w, cx);
     }
 
+    // ---- Saved views (N2f) --------------------------------------------------------------------
+
+    /// The saved views of this repository.
+    pub(super) fn saved_views(&self) -> Vec<crate::app::views::SavedView> {
+        self.repo
+            .as_ref()
+            .map(|s| self.settings.repo(&s.repo.root).views)
+            .unwrap_or_default()
+    }
+
+    /// Shows the graph through saved view `name`.
+    pub(super) fn apply_view(&mut self, name: &str, cx: &mut Context<Self>) {
+        let Some(v) = self.saved_views().into_iter().find(|v| v.name == name) else {
+            return;
+        };
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let refs: Vec<String> = state
+            .refs
+            .iter()
+            .filter_map(|r| match r.kind {
+                RefKind::Tag => Some(format!("refs/tags/{}", r.name)),
+                _ => crate::app::repo_view::full_branch_ref(r),
+            })
+            .collect();
+        let w = v.to_walk(
+            &refs,
+            crate::app::views::today(),
+            self.settings.show_private_refs,
+        );
+        self.set_walk(w, cx);
+    }
+
+    /// Saves the filters in force as a named view (asking for its name).
+    pub(super) fn save_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt(
+            window,
+            cx,
+            s::VIEW_SAVE_TITLE,
+            vec![(s::VIEW_NAME_FIELD, String::new())],
+            s::SAVE,
+            |this, v, _, cx| {
+                let name = v[0].trim().to_string();
+                if name.is_empty() {
+                    return;
+                }
+                let Some(root) = this.repo.as_ref().map(|s| s.repo.root.clone()) else {
+                    return;
+                };
+                let view = crate::app::views::SavedView::from_walk(&name, &this.walk());
+                crate::ui::app_state::update_settings(cx, |set| {
+                    set.update_repo(&root, |p| {
+                        p.views.retain(|o| o.name != view.name);
+                        p.views.push(view);
+                    })
+                });
+                this.op_notice = Some(s::view_saved(&name));
+                cx.notify();
+            },
+        );
+    }
+
+    pub(super) fn delete_view(&mut self, name: String, cx: &mut Context<Self>) {
+        let Some(root) = self.repo.as_ref().map(|s| s.repo.root.clone()) else {
+            return;
+        };
+        crate::ui::app_state::update_settings(cx, |set| {
+            set.update_repo(&root, |p| p.views.retain(|o| o.name != name))
+        });
+        cx.notify();
+    }
+
     fn filter_author(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let current = self.walk().author.unwrap_or_default();
         self.prompt(
@@ -764,6 +837,7 @@ impl Workspace {
                 })),
                 !(!filtered),
             ))
+            .child(self.render_views_button(cx))
             .children(chips.into_iter().enumerate().map(|(i, (text, w))| {
                 div()
                     .flex()
@@ -795,6 +869,47 @@ impl Workspace {
                 )
             })
             .into_any_element()
+    }
+
+    /// The graph bar's "Views" menu: each saved view, then save and delete.
+    fn render_views_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let views = self.saved_views();
+        let weak = cx.entity().downgrade();
+        crate::ui::toolbar::pointer(
+            crate::ui::button::choice("graph-views", false, crate::ui::button::Size::Regular)
+                .label(s::VIEWS)
+                .tooltip(s::VIEWS_TIP)
+                .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
+                    let mut menu = menu;
+                    for v in &views {
+                        let (weak, name) = (weak.clone(), v.name.clone());
+                        menu = menu.item(PopupMenuItem::new(v.name.clone()).on_click(
+                            move |_, _, cx| {
+                                let _ = weak.update(cx, |t, cx| t.apply_view(&name, cx));
+                            },
+                        ));
+                    }
+                    if !views.is_empty() {
+                        menu = menu.separator();
+                    }
+                    let w = weak.clone();
+                    menu = menu.item(PopupMenuItem::new(s::VIEW_SAVE).on_click(
+                        move |_, win, cx| {
+                            let _ = w.update(cx, |t, cx| t.save_view(win, cx));
+                        },
+                    ));
+                    for v in &views {
+                        let (weak, name) = (weak.clone(), v.name.clone());
+                        menu = menu.item(PopupMenuItem::new(s::view_delete(&v.name)).on_click(
+                            move |_, _, cx| {
+                                let _ = weak.update(cx, |t, cx| t.delete_view(name.clone(), cx));
+                            },
+                        ));
+                    }
+                    menu
+                })),
+            true,
+        )
     }
 
     // ---- File history, blame, compare ---------------------------------------------------------

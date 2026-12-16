@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::cli::args::StackCmd;
+use crate::cli::args::{StackCmd, ViewCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
@@ -216,6 +216,125 @@ pub fn commit_help(ty: Option<&str>, summary: &str, cx: &Context) -> Result<Outc
         }),
         human,
     ))
+}
+
+fn view_json(v: &crate::app::views::SavedView) -> Value {
+    json!({
+        "name": v.name,
+        "only": v.only,
+        "hide": v.hide,
+        "author": v.author,
+        "since_days": v.since_days,
+        "since": v.since,
+        "until": v.until,
+        "first_parent": v.first_parent,
+        "merges_only": v.merges_only,
+    })
+}
+
+pub fn view(cmd: &ViewCmd, cx: &Context) -> Result<Outcome, CliError> {
+    use crate::app::views::{self, SavedView};
+    let (file, mut settings) = cx.settings()?;
+    let repo = cx.repo(&settings)?;
+    let saved = settings.repo(&repo.root).views;
+    let find = |name: &str| {
+        saved
+            .iter()
+            .find(|v| v.name == name)
+            .cloned()
+            .ok_or_else(|| {
+                CliError::new(
+                    exit::NOT_FOUND,
+                    "no_view",
+                    format!("there is no saved view named {name} (see `view list`)"),
+                )
+            })
+    };
+    match cmd {
+        ViewCmd::List => {
+            let human = saved
+                .iter()
+                .map(|v| v.name.clone())
+                .collect::<Vec<_>>()
+                .join("\n");
+            let rows: Vec<Value> = saved.iter().map(view_json).collect();
+            Ok(Outcome::new(json!({ "views": rows }), human))
+        }
+        ViewCmd::Save {
+            name,
+            only,
+            hide,
+            author,
+            since_days,
+            first_parent,
+            merges_only,
+        } => {
+            if name.trim().is_empty() {
+                return Err(CliError::usage("missing_name", "name the view"));
+            }
+            let v = SavedView {
+                name: name.clone(),
+                only: only.clone(),
+                hide: hide.clone(),
+                author: author.clone(),
+                since_days: *since_days,
+                first_parent: *first_parent,
+                merges_only: *merges_only,
+                ..Default::default()
+            };
+            let data = json!({"view": view_json(&v), "dry_run": cx.dry_run});
+            settings.update_repo(&repo.root, |p| {
+                p.views.retain(|o| o.name != v.name);
+                p.views.push(v);
+            });
+            crate::cli::groups::repo::save(cx, &file, &settings)?;
+            Ok(Outcome::new(data, format!("saved the view {name}")))
+        }
+        ViewCmd::Delete { name } => {
+            find(name)?;
+            settings.update_repo(&repo.root, |p| p.views.retain(|o| &o.name != name));
+            crate::cli::groups::repo::save(cx, &file, &settings)?;
+            Ok(Outcome::new(
+                json!({"deleted": name, "dry_run": cx.dry_run}),
+                format!("deleted the view {name}"),
+            ))
+        }
+        ViewCmd::Show { name, limit } => {
+            let v = find(name)?;
+            let refs: Vec<String> = repo
+                .refs()
+                .map_err(CliError::git)?
+                .iter()
+                .filter_map(|r| match r.kind {
+                    crate::git::refs::RefKind::Tag => Some(format!("refs/tags/{}", r.name)),
+                    _ => crate::app::repo_view::full_branch_ref(r),
+                })
+                .collect();
+            let walk = v.to_walk(&refs, views::today(), settings.show_private_refs);
+            let commits = repo
+                .log_page_with(&walk, 0, *limit, &[])
+                .map_err(CliError::git)?;
+            let human = commits
+                .iter()
+                .map(|c| {
+                    format!(
+                        "{} {}",
+                        crate::git::oid::short(&c.id, repo.abbrev),
+                        c.subject
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            let rows: Vec<Value> = commits
+                .iter()
+                .map(|c| json!({"id": c.id, "subject": c.subject, "author": c.author_name}))
+                .collect();
+            Ok(Outcome::new(
+                json!({"view": view_json(&v), "commits": rows}),
+                human,
+            ))
+        }
+    }
 }
 
 #[cfg(test)]

@@ -25,6 +25,8 @@ pub(super) enum PaletteKind {
     Accounts,
     /// A conventional commit type for the summary (N2g).
     CommitTypes,
+    /// A saved graph view (N2f).
+    Views,
 }
 
 pub(super) struct Palette {
@@ -281,6 +283,25 @@ impl Workspace {
                                 t.open_repo_in(path, target, w, cx);
                             });
                         });
+            }
+            PaletteKind::Views => {
+                let names: Vec<String> = self.saved_views().into_iter().map(|v| v.name).collect();
+                let order = palette::rank(&p.query, names.iter().map(String::as_str));
+                let picked: Vec<String> = order.iter().map(|&i| names[i].clone()).collect();
+                for &i in &order {
+                    command = command.item(CommandItem::new().label(names[i].clone()));
+                }
+                command = command
+                    .placeholder(s::VIEW_PLACEHOLDER)
+                    .on_confirm(move |ix, w, cx| {
+                        let Some(name) = picked.get(ix.row).cloned() else {
+                            return;
+                        };
+                        let _ = w3.update(cx, |t, cx| {
+                            t.close_palette(w, cx);
+                            t.apply_view(&name, cx);
+                        });
+                    });
             }
             PaletteKind::CommitTypes => {
                 let types = crate::app::commit_help::TYPES;

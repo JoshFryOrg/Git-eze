@@ -111,6 +111,8 @@ actions!(
         PickCommitType,
         InsertIssueKey,
         UseCommitTemplate,
+        SwitchView,
+        SaveView,
     ]
 );
 
@@ -625,6 +627,8 @@ pub fn commands() -> Vec<Command> {
             [],
             None
         ),
+        cmd!("switch-view", s::CMD_SWITCH_VIEW, SwitchView, [], None),
+        cmd!("save-view", s::CMD_SAVE_VIEW, SaveView, [], None),
     ]
 }
 
@@ -733,6 +737,8 @@ pub fn cli(id: &str) -> Option<Cli> {
         "abort-operation" => Cli::Command("abort"),
         "stage-selected-lines" => Cli::Command("stage --lines"),
         "select-line-down" | "select-line-up" => Cli::UiOnly("selection"),
+        "switch-view" => Cli::Command("view show"),
+        "save-view" => Cli::Command("view save"),
         "pick-commit-type" | "insert-issue-key" | "use-commit-template" => {
             Cli::Command("commit-help")
         }

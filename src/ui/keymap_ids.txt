@@ -87,3 +87,5 @@ select-line-up
 pick-commit-type
 insert-issue-key
 use-commit-template
+switch-view
+save-view

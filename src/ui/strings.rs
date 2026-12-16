@@ -1501,3 +1501,22 @@ pub const COMMIT_NO_KEY: &str = "This branch's name has no issue key (like ABC-1
 pub const COMMIT_NO_TEMPLATE: &str = "Git has no commit template set for this repository.";
 pub const COMMIT_TEMPLATE_KEPT: &str =
     "The description already has text, so the template was not put in.";
+
+// ---- Saved views (N2f) ------------------------------------------------------------------------
+
+pub const VIEWS: &str = "Views";
+pub const VIEWS_TIP: &str = "Saved sets of filters for this repository";
+pub const VIEW_SAVE: &str = "Save these filters as a view…";
+pub const VIEW_SAVE_TITLE: &str = "Save as a view";
+pub const VIEW_NAME_FIELD: &str = "Name, like \"my branches\"";
+pub const CMD_SWITCH_VIEW: &str = "Switch to a saved view";
+pub const CMD_SAVE_VIEW: &str = "Save the filters as a view";
+pub const VIEW_PLACEHOLDER: &str = "Choose a saved view…";
+
+pub fn view_saved(name: &str) -> String {
+    format!("Saved the view \"{name}\".")
+}
+
+pub fn view_delete(name: &str) -> String {
+    format!("Delete \"{name}\"")
+}

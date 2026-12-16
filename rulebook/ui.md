@@ -104,6 +104,10 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   issue key), add the issue key the branch name carries (`feature/ABC-123-x` gives `ABC-123: `), and fill an
   empty description from git's `commit.template`; nothing typed is replaced. AI help stays the AI button.
   `git-eze-cli commit-help` answers the same.
+- **Saved views** (N2f, 2026-12-16): the graph bar's Views menu (and the palette's "Switch to a saved view")
+  applies a named set of filters remembered per repository (`RepoPrefs::views`); ref patterns with `*` are
+  expanded against the refs that exist when applied, "the last N days" counts from that day, and a pattern that
+  matches nothing shows nothing rather than everything (`app::views::SavedView::to_walk`). `git-eze-cli view`.
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
 

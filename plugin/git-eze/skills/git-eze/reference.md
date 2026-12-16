@@ -444,6 +444,43 @@ The next steps worth taking here: pull, push, resolve, continue, a branch for a 
 
 Data: `{suggestions: [{id, command, cli}]}`
 
+### `view list`
+
+The saved graph views of this repository. (works on a repository)
+
+Data: `{views: [SavedView]}`
+
+### `view save`
+
+Saves a named set of graph filters (refs with *, author, last N days, mainline, merges). (works on a repository)
+
+Data: `{view, dry_run}`
+
+- `<name>` (required)
+- `--only`: Show only these refs (`refs/heads/release/*`)
+- `--hide`: Leave these refs out
+- `--author`
+- `--since-days`: Only the last N days, counted from the day the view is used
+- `--first-parent` one of true, false
+- `--merges-only` one of true, false
+
+### `view delete`
+
+Deletes a saved view. (works on a repository)
+
+Data: `{deleted, dry_run}`
+
+- `<name>` (required)
+
+### `view show`
+
+The commits a saved view shows today. (works on a repository)
+
+Data: `{view, commits: [commit]}`
+
+- `<name>` (required)
+- `--limit`
+
 ### `stack list`
 
 The stacks of branches marked here, bottom first. (works on a repository)

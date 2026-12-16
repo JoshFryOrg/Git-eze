@@ -155,6 +155,8 @@ pub struct RepoPrefs {
     pub ai: crate::ai::RepoAi,
     /// Stacked branches marked here (N2a), each named by its top branch.
     pub stacks: Vec<crate::git::stack::Stack>,
+    /// Saved graph views (N2f), by name.
+    pub views: Vec<crate::app::views::SavedView>,
 }
 
 /// The graph table's resizable column widths, remembered per repository.

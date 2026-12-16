@@ -155,6 +155,9 @@ pub enum Cmd {
     /// Stacked branches: a chain of branches rebased, pushed and reviewed together.
     #[command(subcommand)]
     Stack(StackCmd),
+    /// Saved views: named sets of graph filters for this repository.
+    #[command(subcommand)]
+    View(ViewCmd),
     /// Folder views: a folder as its own repository, through josh.
     #[command(subcommand)]
     FolderView(FolderViewCmd),
@@ -730,6 +733,39 @@ pub enum PreviewCmd {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum ViewCmd {
+    /// The saved views of this repository.
+    List,
+    /// Saves a view: refs (full names, `*` allowed), author, dates, mainline or merges only.
+    Save {
+        name: String,
+        /// Show only these refs (`refs/heads/release/*`).
+        #[arg(long)]
+        only: Vec<String>,
+        /// Leave these refs out.
+        #[arg(long)]
+        hide: Vec<String>,
+        #[arg(long)]
+        author: Option<String>,
+        /// Only the last N days, counted from the day the view is used.
+        #[arg(long)]
+        since_days: Option<u32>,
+        #[arg(long)]
+        first_parent: bool,
+        #[arg(long)]
+        merges_only: bool,
+    },
+    /// Deletes a saved view.
+    Delete { name: String },
+    /// The commits a saved view shows now.
+    Show {
+        name: String,
+        #[arg(long, default_value_t = 50)]
+        limit: usize,
+    },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum StackCmd {
     /// The stacks marked in this repository.
     List,
@@ -975,6 +1011,12 @@ impl Cmd {
                 PreviewCmd::Rebase { .. } => "preview.rebase",
                 PreviewCmd::CherryPick { .. } => "preview.cherry-pick",
                 PreviewCmd::ForcePush => "preview.force-push",
+            },
+            Cmd::View(c) => match c {
+                ViewCmd::List => "view.list",
+                ViewCmd::Save { .. } => "view.save",
+                ViewCmd::Delete { .. } => "view.delete",
+                ViewCmd::Show { .. } => "view.show",
             },
             Cmd::Stack(c) => match c {
                 StackCmd::List => "stack.list",

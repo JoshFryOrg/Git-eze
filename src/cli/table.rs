@@ -301,6 +301,26 @@ pub const COMMANDS: &[Spec] = &[
         "{suggestions: [{id, command, cli}]}",
     )),
     repo(spec(
+        "view.list",
+        "The saved graph views of this repository",
+        "{views: [SavedView]}",
+    )),
+    repo(spec(
+        "view.save",
+        "Saves a named set of graph filters (refs with *, author, last N days, mainline, merges)",
+        "{view, dry_run}",
+    )),
+    repo(spec(
+        "view.delete",
+        "Deletes a saved view",
+        "{deleted, dry_run}",
+    )),
+    repo(spec(
+        "view.show",
+        "The commits a saved view shows today",
+        "{view, commits: [commit]}",
+    )),
+    repo(spec(
         "stack.list",
         "The stacks of branches marked here, bottom first",
         "{stacks: [{base, branches}]}",

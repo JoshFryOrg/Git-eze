@@ -928,3 +928,34 @@ fn commit_help_reads_the_branch_key_and_the_template() {
     let (code, _) = env.json(&["commit-help", "--type", "nope", "--repo", repo]);
     assert_eq!(code, 2);
 }
+
+#[test]
+fn saved_views_save_show_and_delete() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    env.git(&r, &["switch", "-q", "-c", "release/1"]);
+    std::fs::write(r.join("r"), "r\n").unwrap();
+    env.git(&r, &["add", "r"]);
+    env.git(&r, &["commit", "-q", "-m", "on release"]);
+    env.git(&r, &["switch", "-q", "main"]);
+    let (code, v) = env.json(&[
+        "view",
+        "save",
+        "releases",
+        "--only",
+        "refs/heads/release/*",
+        "--repo",
+        repo,
+    ]);
+    assert_eq!(code, 0, "{v}");
+    let (_, v) = env.json(&["view", "list", "--repo", repo]);
+    assert_eq!(v["data"]["views"][0]["name"], "releases");
+    let (code, v) = env.json(&["view", "show", "releases", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["commits"][0]["subject"], "on release");
+    let (code, _) = env.json(&["view", "delete", "releases", "--repo", repo]);
+    assert_eq!(code, 0);
+    let (code, _) = env.json(&["view", "show", "releases", "--repo", repo]);
+    assert_eq!(code, 4);
+}

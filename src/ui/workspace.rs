@@ -1344,6 +1344,10 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &UseCommitTemplate, w, cx| this.use_commit_template(w, cx)),
             )
+            .on_action(cx.listener(|this, _: &SwitchView, w, cx| {
+                this.open_palette(tools::PaletteKind::Views, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &SaveView, w, cx| this.save_view(w, cx)))
             .on_action(cx.listener(|this, _: &AbortOperation, w, cx| {
                 if this.can_act() {
                     this.abort_current(w, cx)

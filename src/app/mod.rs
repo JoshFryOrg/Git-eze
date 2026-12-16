@@ -20,5 +20,6 @@ pub mod settings;
 pub mod suggest;
 pub mod time;
 pub mod unusual;
+pub mod views;
 pub mod watch_filter;
 pub mod word_diff;
