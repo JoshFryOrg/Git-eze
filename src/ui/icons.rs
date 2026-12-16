@@ -251,6 +251,8 @@ pub const UNLOCKED: IconName = IconName::Unlink;
 pub const STACK: IconName = IconName::Layers;
 /// A comment.
 pub const COMMENT: IconName = IconName::MessageSquarePlus;
+/// Answer a comment.
+pub const REPLY: IconName = IconName::Reply;
 /// Suggest a change in a review.
 pub const SUGGEST: IconName = IconName::MessageSquareDiff;
 /// "What happened here?"

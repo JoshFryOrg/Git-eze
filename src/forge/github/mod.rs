@@ -220,6 +220,20 @@ impl crate::forge::Forge for Gh {
         let f = MessageFile::new(&c.body).map_err(|e| GitError::Other(e.to_string()))?;
         self.act(args::add_review_comment(&self.repo, number, c, &f.path))
     }
+
+    /// GitHub answers the thread's first comment; an answer to an answer goes there too.
+    fn reply_review_comment(
+        &self,
+        number: u64,
+        to: &crate::forge::ReviewComment,
+        body: &str,
+    ) -> Result<(), GitError> {
+        let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
+        let root = to.in_reply_to.unwrap_or(to.id);
+        self.act(args::reply_review_comment(
+            &self.repo, number, root, &f.path,
+        ))
+    }
 }
 
 /// A runner for `gh` that can never prompt or print an update notice.
@@ -523,8 +537,15 @@ mod tests {
             "api -X POST repos/o/r/pulls/7/comments -f commit_id=abc -f path=src/a.rs -F line=5 -f side=RIGHT -F start_line=3"
         ));
         assert!(calls[1].contains("-F body=@"));
+        // A reply to an answer goes to the thread's first comment.
+        g.reply_review_comment(7, &cs[1], "Thanks").unwrap();
+        let calls: Vec<String> = f.calls().iter().map(|c| c.replace('"', "")).collect();
+        assert!(
+            calls[2].starts_with("api -X POST repos/o/r/pulls/7/comments/11/replies -F body=@")
+        );
+        assert!(!calls[2].contains("Thanks"));
         let snap = log.snapshot();
-        assert!(snap[0].background && !snap[1].background);
+        assert!(snap[0].background && !snap[1].background && !snap[2].background);
     }
 
     #[test]

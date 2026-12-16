@@ -241,6 +241,18 @@ pub fn review_comments(repo: &str, number: u64) -> Vec<String> {
     ])
 }
 
+/// Answers comment `id` (its thread) with the body gh reads from `body_file`.
+pub fn reply_review_comment(repo: &str, number: u64, id: u64, body_file: &Path) -> Vec<String> {
+    v(&[
+        "api",
+        "-X",
+        "POST",
+        &format!("repos/{repo}/pulls/{number}/comments/{id}/replies"),
+        "-F",
+        &format!("body=@{}", body_file.to_string_lossy()),
+    ])
+}
+
 /// Comments on line `c.line` (from `c.start_line` when a range) of the new version of `c.path`;
 /// the body is read by gh from `body_file`.
 pub fn add_review_comment(

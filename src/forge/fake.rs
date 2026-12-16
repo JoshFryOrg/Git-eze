@@ -142,6 +142,17 @@ impl Forge for FakeForge {
             format!("line_comment {number} {}:{}", c.path, c.line),
         )
     }
+    fn reply_review_comment(
+        &self,
+        number: u64,
+        to: &ReviewComment,
+        _body: &str,
+    ) -> Result<(), GitError> {
+        self.act(
+            self.capabilities().review_replies,
+            format!("reply {number} {}", to.id),
+        )
+    }
 }
 
 /// The shared contract every backend keeps, given a forge whose reads have answers ready:
@@ -186,6 +197,12 @@ pub fn contract(f: &dyn Forge) {
         assert!(
             f.add_review_comment(1, &Default::default()).is_err(),
             "a line comment is refused without the capability"
+        );
+    }
+    if !c.review_replies {
+        assert!(
+            f.reply_review_comment(1, &Default::default(), "x").is_err(),
+            "a reply is refused without the capability"
         );
     }
 }

@@ -20,6 +20,47 @@ impl Tab {
         }
     }
 
+    /// The words beside each new-version line of the open pull request diff that has comments
+    /// (N3a); empty when the diff is not a pull request's file.
+    pub(super) fn review_marks(&self) -> std::collections::HashMap<u32, String> {
+        match (self.review_target(), self.pr_view.as_ref()) {
+            (Some((_, _, path)), Some(view)) => review::marks(&view.comments, &path),
+            _ => Default::default(),
+        }
+    }
+
+    /// Answers the thread comment `id` is in (N3a), through `Forge::reply_review_comment`.
+    pub(super) fn reply_to_comment(
+        &mut self,
+        id: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.forge_capabilities().review_replies {
+            return;
+        }
+        let Some(view) = self.pr_view.as_ref() else {
+            return;
+        };
+        let number = view.number;
+        let Some(to) = view.comments.iter().find(|c| c.id == id).cloned() else {
+            return;
+        };
+        self.text_dialog_filled(
+            window,
+            cx,
+            (s::REPLY_TITLE, s::COMMENT_PLACEHOLDER, s::SEND),
+            Some(s::COMMENT_NEEDS_TEXT),
+            None,
+            move |this, text, w, cx| {
+                let to = to.clone();
+                this.gh_action(w, cx, s::GH_DONE.into(), move |gh| {
+                    gh.reply_review_comment(number, &to, &text)
+                });
+            },
+        );
+    }
+
     /// The open diff is a file of the open pull request.
     pub(super) fn reviewing_diff(&self) -> bool {
         self.review_target().is_some()
@@ -110,6 +151,7 @@ impl Tab {
                     .into_any_element(),
             ];
         }
+        let view_can_reply = self.forge_capabilities().review_replies;
         review::threads(&view.comments)
             .into_iter()
             .enumerate()
@@ -123,6 +165,8 @@ impl Tab {
                     None => c.body.lines().next().unwrap_or_default().to_string(),
                 };
                 let reply = c.in_reply_to.is_some();
+                let id = c.id;
+                let can_reply = view_can_reply;
                 let file = view
                     .files
                     .as_ref()
@@ -156,6 +200,22 @@ impl Tab {
                         )
                         .flex_1(),
                     )
+                    .when(can_reply, |d| {
+                        d.child(
+                            crate::ui::button::icon(
+                                ("pr-line-comment-reply", i),
+                                crate::ui::icons::REPLY,
+                                s::REPLY_TIP,
+                                false,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, w, cx| {
+                                    cx.stop_propagation();
+                                    this.reply_to_comment(id, w, cx)
+                                },
+                            )),
+                        )
+                    })
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if let Some(src) = src.clone() {
                             this.open_diff(src, cx);

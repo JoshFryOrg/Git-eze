@@ -497,6 +497,15 @@ pub enum PrCmd {
         #[arg(long, requires = "line")]
         suggest: bool,
     },
+    /// Answers a thread of comments on a line (ID from `pr comments`).
+    Reply {
+        number: u64,
+        id: u64,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+    },
     /// Approves the pull request, or requests changes (which needs a comment).
     Review {
         number: u64,
@@ -1241,6 +1250,7 @@ impl Cmd {
                 PrCmd::Checks { .. } => "pr.checks",
                 PrCmd::Comments { .. } => "pr.comments",
                 PrCmd::Comment { .. } => "pr.comment",
+                PrCmd::Reply { .. } => "pr.reply",
                 PrCmd::Review { .. } => "pr.review",
             },
             Cmd::Sparse(c) => match c {

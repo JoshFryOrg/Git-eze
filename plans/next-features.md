@@ -173,8 +173,11 @@ Every feature here keeps the non-negotiables:
   all; `workspace list|save|remove|status|fetch`. Gates green (587 + 31 tests). The app ran with throwaway
   `GIT_EZE_*_DIR` folders and did not fail; screen capture fails here (CopyFromScreen "The handle is invalid"), so
   screenshots of the bell, the review diff, the sparse and signing dialogs and the workspace overview are owed.
-  Not built: line comments for GitLab, Azure DevOps and Gitea; comment markers drawn inside the diff (comments
-  are listed in the pull request view); answering a comment thread; opening a workspace from the command line.
+  Built later on `next/0.1.2`: line comments for GitLab (`glab api` discussions), Azure DevOps (`az devops
+  invoke` threads) and Gitea (`tea api` reviews), each tested on its fake CLI; comment markers beside their lines
+  in the diff; answering a thread (`Forge::reply_review_comment`, `review_replies`: GitHub, GitLab, Azure DevOps;
+  Gitea's API cannot), the Reply button and `pr reply`. Not checked against the real providers; the diff markers
+  and Reply button not seen on screen.
 
 ## Order
 

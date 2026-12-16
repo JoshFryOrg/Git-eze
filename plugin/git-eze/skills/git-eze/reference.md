@@ -970,6 +970,17 @@ Data: `{number, path, line, start_line, suggestion}`
 - `--start-line`: The first line of a range
 - `--suggest` one of true, false: The text replaces the lines: a suggested change
 
+### `pr reply`
+
+Answers a thread of comments on a line of a pull request's diff (the ID from pr comments). (works on a repository)
+
+Data: `{number, id, thread}`
+
+- `<number>` (required)
+- `<id>` (required)
+- `--body`
+- `--body-file`
+
 ### `pr review`
 
 Approves a pull request (--approve) or requests changes (--request-changes --body). (works on a repository)

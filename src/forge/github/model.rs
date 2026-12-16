@@ -600,6 +600,7 @@ impl From<ReviewComment> for t::ReviewComment {
             created_at: c.created_at,
             in_reply_to: c.in_reply_to_id,
             url: c.html_url,
+            thread: String::new(),
         }
     }
 }

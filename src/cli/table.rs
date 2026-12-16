@@ -605,6 +605,11 @@ pub const COMMANDS: &[Spec] = &[
         "{number, path, line, start_line, suggestion}",
     )),
     repo(spec(
+        "pr.reply",
+        "Answers a thread of comments on a line of a pull request's diff (the ID from pr comments)",
+        "{number, id, thread}",
+    )),
+    repo(spec(
         "pr.review",
         "Approves a pull request (--approve) or requests changes (--request-changes --body)",
         "{number, verdict}",

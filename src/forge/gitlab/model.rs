@@ -74,6 +74,107 @@ pub struct PipelineRef {
 pub struct DiffRefs {
     pub base_sha: String,
     pub head_sha: String,
+    pub start_sha: String,
+}
+
+/// One thread from `GET .../merge_requests/:iid/discussions` (N3a).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Discussion {
+    pub id: String,
+    pub notes: Vec<Note>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Note {
+    pub id: u64,
+    /// `DiffNote` for a comment on a line; `DiscussionNote` or none otherwise.
+    #[serde(rename = "type")]
+    pub kind: Option<String>,
+    pub author: Option<Author>,
+    pub body: String,
+    pub created_at: String,
+    pub system: bool,
+    pub position: Option<Position>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Author {
+    pub username: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Position {
+    pub new_path: Option<String>,
+    pub old_path: Option<String>,
+    pub new_line: Option<u32>,
+}
+
+/// The comments on lines: every thread whose first note is a `DiffNote`, its later notes
+/// answers to the first; `glab api --paginate` prints one array per page. Pure.
+pub fn parse_discussions(bytes: &[u8], web_url: &str) -> Result<Vec<t::ReviewComment>, GitError> {
+    let mut out = Vec::new();
+    for page in serde_json::Deserializer::from_slice(bytes).into_iter::<Vec<Discussion>>() {
+        let page = page.map_err(|e| GitError::Parse {
+            what: "glab api discussions",
+            detail: e.to_string(),
+        })?;
+        for d in page {
+            let Some(first) = d.notes.first() else {
+                continue;
+            };
+            if first.kind.as_deref() != Some("DiffNote") {
+                continue;
+            }
+            let pos = first.position.clone().unwrap_or_default();
+            let path = pos.new_path.or(pos.old_path).unwrap_or_default();
+            let root = first.id;
+            for n in d.notes.iter().filter(|n| !n.system) {
+                out.push(t::ReviewComment {
+                    id: n.id,
+                    author: t::ForgeUser::new(
+                        n.author
+                            .as_ref()
+                            .map(|a| a.username.clone())
+                            .unwrap_or_default(),
+                    ),
+                    path: path.clone(),
+                    line: pos.new_line,
+                    body: n.body.clone(),
+                    created_at: n.created_at.clone(),
+                    in_reply_to: (n.id != root).then_some(root),
+                    url: if web_url.is_empty() {
+                        String::new()
+                    } else {
+                        format!("{web_url}#note_{}", n.id)
+                    },
+                    thread: d.id.clone(),
+                });
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The JSON body of a new comment on line `c.line` of the new version (GitLab's `position`
+/// takes one line). Pure.
+pub fn new_diff_note(c: &t::NewReviewComment, refs: &DiffRefs) -> String {
+    serde_json::json!({
+        "body": c.body,
+        "position": {
+            "position_type": "text",
+            "base_sha": refs.base_sha,
+            "start_sha": refs.start_sha,
+            "head_sha": if c.commit.is_empty() { &refs.head_sha } else { &c.commit },
+            "new_path": c.path,
+            "old_path": c.path,
+            "new_line": c.line,
+        }
+    })
+    .to_string()
 }
 
 /// One merge request, from `glab mr list` / `glab mr view --output json`.
