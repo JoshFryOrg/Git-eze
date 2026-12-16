@@ -38,8 +38,16 @@ user sees it before the first send per repo.
 2. A CLI command in `src/cli/groups/ai.rs` through `send`: it sends only with `--yes`; without it, exit 3 with
    the preview; `--dry-run` previews with exit 0 (D9). Add the `table.rs` row and regenerate the plugin
    reference (`cargo run --bin git-eze-cli -- skill render plugin/git-eze/skills/git-eze`).
-3. The GUI entry in `ui/workspace/ai.rs`, hidden while AI is off or `claude` is missing (D8), words in
-   `strings.rs`.
+3. The GUI entry, hidden while AI is off or `claude` is missing (D8; the palette also hides every `ai-`
+   command then), words in `strings.rs`, the `icons::AI` picture. Inside a dialog or pane use the shared row,
+   `ai_assist::Assist` + `Workspace::assist_run(gather, parse, accept)`: it previews inline ("Send to Claude?",
+   "Show full text") the first time or when a secret was held back, shows "Asking Claude…" with Cancel, and
+   hands the answer to `accept`, which only fills fields; the dialog's own OK does the write. One-field
+   dialogs use `field_dialog` (create branch, stash). A standalone answer uses `ai_run_and_show` (Copy).
+   The commit box streams `Event::Text` into `AiDraft`, greyed until "Use this message".
+
+Why the preview is inline in dialogs: a second dialog over the first would hide the fields the answer fills.
+The The commit box has no dialog, so it uses `ai_preview_dialog`.
 
 ## Tests
 
