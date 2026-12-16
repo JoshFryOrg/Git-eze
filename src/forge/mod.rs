@@ -5,6 +5,7 @@
 
 pub mod accounts;
 pub mod azure;
+pub mod bitbucket;
 pub mod capabilities;
 #[cfg(test)]
 pub mod fake;
@@ -46,6 +47,9 @@ pub enum ForgeKind {
     /// Gitea or Forgejo (gitea.com, codeberg.org or a self-hosted server), through `tea`.
     #[serde(rename = "gitea")]
     Gitea,
+    /// Bitbucket Cloud, using the repository's saved git credential.
+    #[serde(rename = "bitbucket")]
+    Bitbucket,
     /// No provider: plain git over SSH or HTTPS, a local remote, or no remote ([`NoForge`]).
     Plain,
 }
@@ -84,6 +88,15 @@ impl ForgeKind {
                 browser_signin: false,
                 ..Capabilities::ALL
             },
+            ForgeKind::Bitbucket => Capabilities {
+                change_requests: true,
+                drafts: true,
+                reviews: true,
+                merge: true,
+                checks: true,
+                many_accounts_per_host: true,
+                ..Capabilities::NONE
+            },
             ForgeKind::Plain => Capabilities::NONE,
         }
     }
@@ -95,6 +108,7 @@ impl ForgeKind {
             ForgeKind::GitLab => "gitlab",
             ForgeKind::AzureDevOps => "azure-devops",
             ForgeKind::Gitea => "gitea",
+            ForgeKind::Bitbucket => "bitbucket",
             ForgeKind::Plain => "plain",
         }
     }
@@ -104,11 +118,12 @@ impl ForgeKind {
     }
 
     /// Every backend, for settings lists and contract tests.
-    pub const ALL: [ForgeKind; 5] = [
+    pub const ALL: [ForgeKind; 6] = [
         ForgeKind::GitHub,
         ForgeKind::GitLab,
         ForgeKind::AzureDevOps,
         ForgeKind::Gitea,
+        ForgeKind::Bitbucket,
         ForgeKind::Plain,
     ];
 }
@@ -227,6 +242,17 @@ impl Target {
                 t.runner.dry_run = dry_run;
                 Arc::new(t)
             }
+            ForgeKind::Bitbucket => {
+                let mut b = bitbucket::Bitbucket::new(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    &self.repo,
+                    self.host.as_deref(),
+                );
+                b.runner.dry_run = dry_run;
+                Arc::new(b)
+            }
             ForgeKind::Plain => Arc::new(NoForge),
         }
     }
@@ -267,6 +293,14 @@ impl Target {
                 self.host.as_deref(),
                 self.config_dir.as_deref(),
             ),
+            ForgeKind::Bitbucket => bitbucket::Bitbucket::new(
+                &self.program,
+                &self.dir,
+                self.log.clone(),
+                &self.repo,
+                self.host.as_deref(),
+            )
+            .availability(),
             ForgeKind::Plain => Availability::NoProvider,
         }
     }
@@ -280,6 +314,7 @@ pub fn problem(kind: ForgeKind, e: &GitError) -> Problem {
         ForgeKind::GitLab => gitlab::problem(e),
         ForgeKind::AzureDevOps => azure::problem(e),
         ForgeKind::Gitea => gitea::problem(e),
+        ForgeKind::Bitbucket => bitbucket::problem(e),
         ForgeKind::Plain => generic_problem(e),
     }
 }

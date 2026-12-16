@@ -132,3 +132,22 @@ Written by agents and can be wrong: the maintainer is the authority.
   closed enum: what the app's menus do with windows and tabs, and reading the command log; nothing destructive,
   no command to run. Reason: any process of the same user can already run git and edit the settings, so the
   channel adds no power such a process lacks, and other users and the network cannot reach it at all.
+
+## Bitbucket Cloud exception (maintainer, 2026-12-16; apply-decisions phase 6)
+
+Bitbucket Cloud is the authorized exception to the provider CLI and direct-network rules above.
+`forge::bitbucket` asks the user's git for a saved credential using `git credential fill` through
+`Runner::credential_fill`, in background mode with prompts disabled (`GCM_INTERACTIVE=Never` too).
+Git applies the repository's configured credential username and helper, with its default selection when
+no username is configured. The app consumes the password as an API Bearer token for one HTTPS request to
+`api.bitbucket.org/2.0/`, then drops the credential. It never stores, logs, approves or rejects credentials;
+git remains their owner. No credential cache, token environment variable or app account folder is used.
+
+The transport refuses redirects and non-API pagination links, bounds each response and request duration,
+and returns fixed errors instead of HTTP response text. Credential-helper stderr is discarded before logging
+or constructing an error; helper stdout is never logged and its buffer is cleared after the exchange.
+Tests use an injected transport and throwaway git repositories, never the real provider or saved credentials.
+
+Sources checked 2026-12-16: https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/
+(API tokens support Bearer authentication without the REST Basic-auth email),
+https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/ (PR API).

@@ -81,3 +81,13 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   read (`GithubState::rate_limited`). System notifications are off by default (`os_notifications`); their texts
   reach `powershell`, `osascript` or `notify-send` as arguments or environment values, never inside a script, and
   each run is logged through `Runner`.
+
+- **Bitbucket Cloud uses the saved git login** (`forge::bitbucket`, maintainer exception, 2026-12-16):
+  see `rulebook/network-and-privacy.md`. Only `bitbucket.org` remotes are recognized; Server/Data Center
+  overrides are refused. Account selection uses the existing repository Git login field and git's local
+  `credential.https://bitbucket.org.username`, also available for SSH remotes; a blank field uses git's
+  default helper account. There is no app-managed Bitbucket account or token sign-in flow. PRs, drafts,
+  comments, approve/request-changes, merge and commit-status checks are supported. Native issues have
+  been removed from Cloud; releases and status re-runs are unsupported. Reads follow every `next` page,
+  refusing unsafe links and repeated pages. Asynchronous merge acceptance reports pending processing,
+  rather than claiming that the merge finished.

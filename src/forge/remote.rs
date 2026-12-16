@@ -53,6 +53,7 @@ pub fn known_host(host: &str) -> ForgeKind {
         "gitlab.com" | "www.gitlab.com" => ForgeKind::GitLab,
         "dev.azure.com" | "ssh.dev.azure.com" | "vs-ssh.visualstudio.com" => ForgeKind::AzureDevOps,
         h if h.ends_with(".visualstudio.com") => ForgeKind::AzureDevOps,
+        "bitbucket.org" => ForgeKind::Bitbucket,
         "gitea.com" | "codeberg.org" => ForgeKind::Gitea,
         _ => ForgeKind::Plain,
     }
@@ -81,6 +82,7 @@ pub fn detect(url: &str, overrides: &BTreeMap<String, ForgeKind>) -> RemoteForge
         ForgeKind::GitLab => parts >= 2,
         ForgeKind::AzureDevOps => parts == 3,
         ForgeKind::Gitea => parts == 2,
+        ForgeKind::Bitbucket => host == "bitbucket.org" && parts == 2,
     };
     if !ok || kind == ForgeKind::Plain {
         return RemoteForge {

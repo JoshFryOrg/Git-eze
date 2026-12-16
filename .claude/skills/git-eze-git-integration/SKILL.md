@@ -18,7 +18,7 @@ mechanism map and the traps.
 ## Why the CLI, not a library
 
 The app runs the user's own `git` and `gh` so it behaves exactly like their terminal: hooks, `includeIf`, LFS,
-signing, credential helpers, `safe.directory`, `gh auth`. It holds no credentials at all. The cost is process spawns
+signing, credential helpers, `safe.directory`, `gh auth`. It stores no credentials (Bitbucket Cloud consumes one transiently under the authorized network exception). The cost is process spawns
 and parsing; it is kept down by batching (one `git log` per graph page, one `git status --porcelain=v2 -z` per
 refresh) and parsing only machine formats. A move to libgit2 or gitoxide for reads needs a recorded benchmark.
 
@@ -203,5 +203,14 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 
 ## Deliberately not done
 
-- No libgit2/gitoxide, no GitHub REST client, no forge abstraction (maintainer's answer D3, 2026-12-14).
+- No libgit2/gitoxide or GitHub REST client. Providers use `forge::Forge`; Bitbucket Cloud has the explicit HTTPS exception below.
 - No direct `.git` writes, ever, including `commit-graph`.
+
+## Bitbucket credential reads (maintainer exception, 2026-12-16)
+
+The Bitbucket Cloud backend alone consumes a saved git credential for one HTTP exchange (see the explicit
+exception in `rulebook/network-and-privacy.md`). Use `Runner::credential_fill`, whose stderr is discarded
+before logging/errors, with terminal/askpass/GCM interaction disabled. A normal `run_with_input` would retain
+helper stderr and can leak diagnostics containing a password. Keep the exact HTTPS origin path when applying
+`credential.useHttpPath`: `team/repo` and `team/repo.git` can select different helper records. Account choice
+remains git's repo-local username; no app token or credential cache is introduced.

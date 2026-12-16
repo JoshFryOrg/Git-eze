@@ -156,7 +156,7 @@ impl Tab {
                         data.as_deref(),
                     )
                 }
-                forge_api::ForgeKind::Plain => None,
+                forge_api::ForgeKind::Bitbucket | forge_api::ForgeKind::Plain => None,
             },
         })
     }
@@ -1898,6 +1898,7 @@ pub(super) fn forge_name(kind: forge_api::ForgeKind) -> &'static str {
         forge_api::ForgeKind::GitLab => s::FORGE_GITLAB,
         forge_api::ForgeKind::AzureDevOps => s::FORGE_AZURE,
         forge_api::ForgeKind::Gitea => s::FORGE_GITEA,
+        forge_api::ForgeKind::Bitbucket => s::FORGE_BITBUCKET,
         forge_api::ForgeKind::Plain => s::FORGE_PLAIN,
     }
 }

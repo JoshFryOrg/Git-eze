@@ -1719,3 +1719,6 @@ pub fn ws_fetched(ok: usize, failed: usize) -> String {
         format!("Fetched {}; {failed} could not be fetched.", ws_repos(ok))
     }
 }
+
+/// Bitbucket Cloud provider name.
+pub const FORGE_BITBUCKET: &str = "Bitbucket";

@@ -24,7 +24,7 @@ impl Tab {
         let state = cx.global::<app_state::AppState>();
         match st.forge.kind {
             crate::forge::ForgeKind::GitHub => state.gh_accounts.clone(),
-            crate::forge::ForgeKind::Plain => Some(Vec::new()),
+            crate::forge::ForgeKind::Bitbucket | crate::forge::ForgeKind::Plain => Some(Vec::new()),
             kind => {
                 // Unknown until this host (or organisation) has been asked.
                 let key = crate::forge::accounts::account_key(&st.forge)?;
@@ -229,7 +229,13 @@ impl Tab {
                         r.set_credential_login(&url, Some(&user), path)
                             .map_err(|e| error_text(&e))
                     },
-                    |this, _, cx| this.read_accounts(cx),
+                    |this, _, cx| {
+                        if let Some(st) = this.repo.as_mut() {
+                            st.github = Default::default();
+                        }
+                        this.refresh_github(true, cx);
+                        this.read_accounts(cx);
+                    },
                 );
             },
         );

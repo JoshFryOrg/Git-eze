@@ -448,7 +448,7 @@ impl Settings {
                 .tea_path
                 .clone()
                 .unwrap_or_else(|| PathBuf::from("tea")),
-            crate::forge::ForgeKind::Plain => self.git(),
+            crate::forge::ForgeKind::Bitbucket | crate::forge::ForgeKind::Plain => self.git(),
         }
     }
 

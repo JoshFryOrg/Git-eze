@@ -106,3 +106,27 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
   GitHub's extra steps (git credential helper, `gh auth status` findings) stay GitHub's. A new backend adds an arm
   in each `forge::signin` function.
 - App updates use `gh` directly (`src/updates/`), on purpose: they are the app's own releases.
+
+## Bitbucket Cloud (`forge/bitbucket`)
+
+The maintainer authorized direct HTTPS using a saved git credential (phase 6, 2026-12-16). Read the exception
+in `rulebook/network-and-privacy.md` before changing this boundary. `Runner::credential_fill` discards stderr
+before logging; normal `run_with_input` is unsafe for credential-helper diagnostics. Fill once per HTTP
+exchange, never cache the token, never include HTTP response text in an error, and never follow redirects.
+The transport is injected in tests; no real provider calls are permitted.
+
+Git applies the repo-local username (the existing Accounts Git login field) and falls back to its default
+helper account. Cloud API tokens now accept Bearer authentication, so the git username need not be the
+Atlassian email required by REST Basic authentication. Source:
+https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/ (checked 2026-12-16).
+SSH remotes still use the HTTPS credential key for the API; they keep using SSH for ordinary git work.
+
+API lists use `values` and optional absolute `next`; validate the latter before fetching another credential.
+PR details join paged commits and diffstat. Check runs are commit statuses, with no numeric rerun id;
+`check_reruns` stays false. Fetch a PR's source repository and branch, including forks: Cloud has no documented
+`refs/pull-requests/N/from` contract. Construct the source HTTPS URL from encoded `full_name` segments,
+never use a response's clone URL. Reviewers on create are account UUIDs, not display nicknames.
+Native issues and wikis have been removed, so `issues` is false (official announcement:
+https://community.atlassian.com/forums/Bitbucket-articles/Announcing-sunset-of-Bitbucket-Issues-and-Wikis/ba-p/3193882).
+The PR API supports drafts and request-changes:
+https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/ (checked 2026-12-16).

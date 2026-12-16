@@ -134,6 +134,39 @@ impl Runner {
         I: IntoIterator<Item = S>,
         S: Into<OsString>,
     {
+        self.run_accepting_inner(args, mode, input, ok, false)
+    }
+
+    /// Credential-helper output is secret: discard stderr before logging or returning errors.
+    pub fn credential_fill(&self, input: &[u8]) -> Result<Vec<u8>, GitError> {
+        self.run_accepting_inner(
+            [
+                "-c",
+                "core.askPass=",
+                "-c",
+                "credential.interactive=false",
+                "credential",
+                "fill",
+            ],
+            Mode::Background,
+            Some(input),
+            &[0],
+            true,
+        )
+    }
+
+    fn run_accepting_inner<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        input: Option<&[u8]>,
+        ok: &[i32],
+        sensitive: bool,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
         let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
         if self.skip(&args, mode) {
             return Ok(Vec::new());
@@ -179,9 +212,13 @@ impl Runner {
                 });
             }
         };
-        let stderr = String::from_utf8_lossy(&output.stderr)
-            .trim_end()
-            .to_string();
+        let stderr = if sensitive {
+            String::new()
+        } else {
+            String::from_utf8_lossy(&output.stderr)
+                .trim_end()
+                .to_string()
+        };
         self.log.push(LogEntry {
             display: display.clone(),
             exit_code: output.status.code(),

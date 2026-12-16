@@ -27,7 +27,7 @@ pub fn config_env(kind: ForgeKind) -> Option<&'static str> {
         ForgeKind::GitLab => Some(super::gitlab::CONFIG_DIR_ENV),
         ForgeKind::AzureDevOps => Some(super::azure::CONFIG_DIR_ENV),
         ForgeKind::Gitea => Some(super::gitea::CONFIG_DIR_ENV),
-        ForgeKind::Plain => None,
+        ForgeKind::Bitbucket | ForgeKind::Plain => None,
     }
 }
 
@@ -45,7 +45,7 @@ pub fn minimum_permissions(
         ForgeKind::GitLab => super::gitlab::permissions::minimum(features),
         ForgeKind::AzureDevOps => super::azure::permissions::minimum(features),
         ForgeKind::Gitea => super::gitea::minimum_scopes(features),
-        ForgeKind::Plain => Vec::new(),
+        ForgeKind::Bitbucket | ForgeKind::Plain => Vec::new(),
     }
 }
 
@@ -123,7 +123,7 @@ pub fn account_key(r: &super::RemoteForge) -> Option<String> {
                 .clone()
                 .unwrap_or_else(|| super::gitea::DEFAULT_HOST.into()),
         ),
-        ForgeKind::GitHub | ForgeKind::Plain => None,
+        ForgeKind::Bitbucket | ForgeKind::GitHub | ForgeKind::Plain => None,
     }
 }
 
@@ -156,6 +156,7 @@ pub fn public_host(kind: ForgeKind) -> &'static str {
         // Azure DevOps accounts are per organisation: `host` is always the organisation's URL.
         ForgeKind::AzureDevOps => "",
         ForgeKind::Gitea => super::gitea::DEFAULT_HOST,
+        ForgeKind::Bitbucket => "bitbucket.org",
         ForgeKind::Plain => "",
     }
 }

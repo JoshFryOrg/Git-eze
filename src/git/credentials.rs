@@ -1,4 +1,4 @@
-//! Per-repository sign-in hints and commit identity (phase 13d). The app never sees a password:
+//! Per-repository sign-in hints and commit identity (phase 13d). This module never sees a password:
 //! it only writes, through the user's `git config --local`, which saved login the user's own
 //! credential helper should pick for this repository (`credential.<url>.username`, and
 //! `credential.useHttpPath` when two logins share one host), and the repository's own
@@ -84,7 +84,12 @@ impl Repo {
     /// Reads the repository's own sign-in and identity settings.
     pub fn local_signin(&self) -> Result<LocalSignin, GitError> {
         let remote_url = self.local_get("remote.origin.url")?;
-        let credential_url = remote_url.as_deref().and_then(credential_url);
+        let credential_url = remote_url.as_deref().and_then(|url| {
+            credential_url(url).or_else(|| {
+                let (host, _) = crate::forge::remote::host_and_path(url)?;
+                (host == "bitbucket.org").then(|| "https://bitbucket.org".into())
+            })
+        });
         let username = match &credential_url {
             Some(u) => self.local_get(&username_key(u))?,
             None => None,
@@ -131,6 +136,23 @@ impl Repo {
 mod tests {
     use super::super::repo::testutil;
     use super::*;
+
+    #[test]
+    fn bitbucket_ssh_uses_the_https_account_hint_for_api_calls() {
+        let tmp = tempfile::tempdir().unwrap();
+        testutil::init(tmp.path());
+        let repo = testutil::user_repo(tmp.path());
+        repo.set_local("remote.origin.url", Some("git@bitbucket.org:team/repo.git"))
+            .unwrap();
+        repo.set_credential_login("https://bitbucket.org", Some("alice"), false)
+            .unwrap();
+        let signin = repo.local_signin().unwrap();
+        assert_eq!(
+            signin.credential_url.as_deref(),
+            Some("https://bitbucket.org")
+        );
+        assert_eq!(signin.username.as_deref(), Some("alice"));
+    }
 
     #[test]
     fn credential_url_is_scheme_and_host_of_http_remotes() {

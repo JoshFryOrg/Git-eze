@@ -22,7 +22,7 @@ pub fn token_page_url(kind: ForgeKind, host: Option<&str>) -> Option<String> {
         ForgeKind::AzureDevOps => Some(super::azure::token_page_url(
             host.unwrap_or("https://dev.azure.com"),
         )),
-        ForgeKind::Gitea | ForgeKind::Plain => {
+        ForgeKind::Bitbucket | ForgeKind::Gitea | ForgeKind::Plain => {
             let _ = host;
             None
         }
@@ -45,7 +45,7 @@ pub fn cli_name(kind: ForgeKind) -> &'static str {
         ForgeKind::GitLab => "glab",
         ForgeKind::AzureDevOps => "az",
         ForgeKind::Gitea => "tea",
-        ForgeKind::Plain => "git",
+        ForgeKind::Bitbucket | ForgeKind::Plain => "git",
     }
 }
 
@@ -56,7 +56,7 @@ pub fn cli_found(kind: ForgeKind, program: &Path, log: &CommandLog) -> bool {
         ForgeKind::GitLab => super::gitlab::found(program, log),
         ForgeKind::AzureDevOps => super::azure::found(program, log),
         ForgeKind::Gitea => super::gitea::found(program, log),
-        ForgeKind::Plain => false,
+        ForgeKind::Bitbucket | ForgeKind::Plain => false,
     }
 }
 
@@ -85,6 +85,12 @@ pub fn paste_login(
             drop(token);
             Err(GitError::Other(
                 "tea cannot take a token safely: run `tea login add` in a terminal".into(),
+            ))
+        }
+        ForgeKind::Bitbucket => {
+            drop(token);
+            Err(GitError::Other(
+                "Bitbucket uses the saved Git login for this repository".into(),
             ))
         }
         ForgeKind::Plain => {
@@ -120,7 +126,7 @@ pub fn signed_in_login(
             super::Availability::Ready { login } => Some(login),
             _ => None,
         },
-        ForgeKind::Plain => {
+        ForgeKind::Bitbucket | ForgeKind::Plain => {
             let _ = (program, log, folder, host);
             None
         }
