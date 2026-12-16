@@ -6,6 +6,7 @@
 use super::*;
 use crate::app::file_preview::ImageFormat;
 use crate::app::file_preview::load::{Loaded, Pair, ReadError};
+use crate::app::file_preview::pdf_render;
 use crate::app::file_preview::{Detail, Kind, Side};
 use crate::git::lfs::human_size;
 use crate::ui::zoom::px;
@@ -81,6 +82,8 @@ pub(super) struct FileView {
     pub(super) binary: bool,
     /// Each side's picture, for an image whose bytes were read whole.
     images: [Option<Arc<gpui_kit::Image>>; 2],
+    /// Each side's drawn first page's size, for a PDF drawn through PDFium.
+    page_dims: [Option<(u32, u32)>; 2],
     pub(super) mode: Compare,
     /// The swipe divider's place, or the onion skin's amount, 0 to 100.
     pub(super) slider: Entity<SliderState>,
@@ -119,6 +122,23 @@ pub(super) fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
     let (w, h) = (w.max(1) as f32, h.max(1) as f32);
     let scale = (max_w / w).min(max_h / h).min(4.);
     (w * scale, h * scale)
+}
+
+/// A PDF side's first page drawn through PDFium, off the UI thread; `None` when it is not a
+/// whole PDF or the library is missing (the page-count line stays the preview).
+fn pdf_page(side: &Option<Result<Loaded, ReadError>>) -> Option<pdf_render::Page> {
+    let l = side.as_ref()?.as_ref().ok()?;
+    if l.side.kind != Kind::Pdf || !l.side.complete {
+        return None;
+    }
+    match pdf_render::first_page(&l.blob.bytes) {
+        Ok(p) => Some(p),
+        Err(pdf_render::RenderError::NoLibrary) => None,
+        Err(pdf_render::RenderError::Failed(e)) => {
+            tracing::debug!("PDF page not drawn: {e}");
+            None
+        }
+    }
 }
 
 /// The image size of a side, from its header.
@@ -241,6 +261,7 @@ impl Tab {
             pair: None,
             binary,
             images: [None, None],
+            page_dims: [None, None],
             mode,
             slider,
             _slider_sub: sub,
@@ -257,11 +278,27 @@ impl Tab {
         }
         cx.spawn(async move |this, cx| {
             let pair = cx
-                .background_spawn(async move { load_pair_at(&repo, old, new, anyway) })
+                .background_spawn(async move {
+                    let pair = load_pair_at(&repo, old, new, anyway);
+                    let pages = [pdf_page(&pair.old), pdf_page(&pair.new)];
+                    (pair, pages)
+                })
                 .await;
+            let (pair, pages) = pair;
             let _ = this.update(cx, |this, cx| {
                 if let Some(v) = this.file_view_mut(&target) {
-                    v.images = [picture(&pair.old), picture(&pair.new)];
+                    let [po, pn] = pages;
+                    let mut images = [picture(&pair.old), picture(&pair.new)];
+                    for (ix, page) in [po, pn].into_iter().enumerate() {
+                        if let Some(p) = page {
+                            v.page_dims[ix] = Some((p.width, p.height));
+                            images[ix] = Some(Arc::new(gpui_kit::Image::from_bytes(
+                                gpui_kit::ImageFormat::Bmp,
+                                p.bmp,
+                            )));
+                        }
+                    }
+                    v.images = images;
                     v.pair = Some(pair);
                     cx.notify();
                 }
@@ -661,8 +698,16 @@ impl Tab {
                     div()
                         .flex()
                         .gap_3()
-                        .child(one(view.target.labels().0, old, dims(&pair.old)))
-                        .child(one(view.target.labels().1, new, dims(&pair.new))),
+                        .child(one(
+                            view.target.labels().0,
+                            old,
+                            dims(&pair.old).or(view.page_dims[0]),
+                        ))
+                        .child(one(
+                            view.target.labels().1,
+                            new,
+                            dims(&pair.new).or(view.page_dims[1]),
+                        )),
                 );
             }
             Compare::Swipe | Compare::Onion => {
@@ -670,7 +715,9 @@ impl Tab {
                     return None;
                 };
                 let (w, h) = dims(&pair.new)
+                    .or(view.page_dims[1])
                     .or(dims(&pair.old))
+                    .or(view.page_dims[0])
                     .map_or((MAX_W, MAX_H), |(w, h)| fit(w, h, MAX_W, MAX_H));
                 let v = view.slider.read(cx).value().start() / 100.;
                 let mut stage = div()
