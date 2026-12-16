@@ -141,7 +141,9 @@ impl Workspace {
             config_dir: match kind {
                 forge_api::ForgeKind::GitHub => self.gh_config_dir(cx),
                 // The account chosen for this repository, when it was made for this provider.
-                kind @ (forge_api::ForgeKind::GitLab | forge_api::ForgeKind::AzureDevOps) => {
+                kind @ (forge_api::ForgeKind::GitLab
+                | forge_api::ForgeKind::AzureDevOps
+                | forge_api::ForgeKind::Gitea) => {
                     let data = crate::app::settings::data_dir();
                     forge_api::accounts::chosen_dir(
                         kind,
@@ -1779,6 +1781,7 @@ pub(super) fn forge_name(kind: forge_api::ForgeKind) -> &'static str {
         forge_api::ForgeKind::GitHub => s::FORGE_GITHUB,
         forge_api::ForgeKind::GitLab => s::FORGE_GITLAB,
         forge_api::ForgeKind::AzureDevOps => s::FORGE_AZURE,
+        forge_api::ForgeKind::Gitea => s::FORGE_GITEA,
         forge_api::ForgeKind::Plain => s::FORGE_PLAIN,
     }
 }

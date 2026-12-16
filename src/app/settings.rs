@@ -18,6 +18,8 @@ pub struct Settings {
     pub glab_path: Option<PathBuf>,
     /// Path to `az` (Azure DevOps, with its `azure-devops` extension); `None` means `az` on `PATH`.
     pub az_path: Option<PathBuf>,
+    /// Path to `tea` (Gitea and Forgejo); `None` means `tea` on `PATH`.
+    pub tea_path: Option<PathBuf>,
     /// Turn off author pictures (fetched from GitHub or Gravatar; Gravatar is sent a hash of the
     /// author's email).
     pub no_avatars: bool,
@@ -203,6 +205,7 @@ impl Default for Settings {
             gh_path: None,
             glab_path: None,
             az_path: None,
+            tea_path: None,
             no_avatars: false,
             theme: ThemeChoice::default(),
             recent: Vec::new(),
@@ -427,6 +430,10 @@ impl Settings {
             crate::forge::ForgeKind::AzureDevOps => {
                 self.az_path.clone().unwrap_or_else(|| PathBuf::from("az"))
             }
+            crate::forge::ForgeKind::Gitea => self
+                .tea_path
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("tea")),
             crate::forge::ForgeKind::Plain => self.git(),
         }
     }
@@ -437,6 +444,7 @@ impl Settings {
             || self.gh_path.is_some()
             || self.glab_path.is_some()
             || self.az_path.is_some()
+            || self.tea_path.is_some()
     }
 
     pub fn gh(&self) -> PathBuf {

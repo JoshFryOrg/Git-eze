@@ -53,6 +53,7 @@ pub fn known_host(host: &str) -> ForgeKind {
         "gitlab.com" | "www.gitlab.com" => ForgeKind::GitLab,
         "dev.azure.com" | "ssh.dev.azure.com" | "vs-ssh.visualstudio.com" => ForgeKind::AzureDevOps,
         h if h.ends_with(".visualstudio.com") => ForgeKind::AzureDevOps,
+        "gitea.com" | "codeberg.org" => ForgeKind::Gitea,
         _ => ForgeKind::Plain,
     }
 }
@@ -79,6 +80,7 @@ pub fn detect(url: &str, overrides: &BTreeMap<String, ForgeKind>) -> RemoteForge
         // GitLab allows nested groups: `group/sub/project`.
         ForgeKind::GitLab => parts >= 2,
         ForgeKind::AzureDevOps => parts == 3,
+        ForgeKind::Gitea => parts == 2,
     };
     if !ok || kind == ForgeKind::Plain {
         return RemoteForge {
@@ -233,6 +235,22 @@ mod tests {
         assert_eq!(
             (f.kind, f.repo.as_str()),
             (ForgeKind::AzureDevOps, "Coll/Web/app")
+        );
+    }
+
+    #[test]
+    fn gitea_and_forgejo_hosts() {
+        let none = BTreeMap::new();
+        let f = detect("git@codeberg.org:o/r.git", &none);
+        assert_eq!((f.kind, f.repo.as_str()), (ForgeKind::Gitea, "o/r"));
+        assert_eq!(
+            detect("https://gitea.com/o/r", &none).kind,
+            ForgeKind::Gitea
+        );
+        let (o, _) = parse_host_overrides("git.corp=gitea");
+        assert_eq!(
+            detect("https://git.corp/o/r.git", &o).kind,
+            ForgeKind::Gitea
         );
     }
 

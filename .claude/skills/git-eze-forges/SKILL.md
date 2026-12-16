@@ -73,6 +73,18 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 - az's PAT storage (keyring per organisation, or `AZURE_DEVOPS_EXT_PAT`) may be shared across `AZURE_CONFIG_DIR`
   folders like glab's was: unverified, an open risk in the plan.
 
+## Gitea and Forgejo (`forge/gitea`), through `tea`
+
+- tea's list JSON is its table: an array of objects keyed by snake-cased column names, every value a string
+  (`"index": "12"`); several names in one field are split on spaces or commas. `releases list` has no
+  `--fields` and odd keys (`tag-_name`, `published _at`), read through serde aliases. A head `owner:branch` is a
+  fork (an assumption: tea's docs do not say).
+- No single-PR JSON: `change_request` finds the row in `pulls list --state all`. No default branch: refused,
+  the caller names the base.
+- The login is the saved tea login whose URL host is the remote's (`model::login_for`), read once per backend
+  and passed as `--login`; accounts are tea configs under `XDG_CONFIG_HOME` folders.
+- `FakeTea` answers `tea a b` with `a-b.json`.
+
 ## Traps
 
 - `ForgeKind` serialises with explicit names (`github`, `plain`); `rename_all = "kebab-case"` alone would write

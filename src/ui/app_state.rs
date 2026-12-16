@@ -156,6 +156,11 @@ pub fn read_gh_accounts(cx: &mut App) {
         &remotes,
         crate::forge::ForgeKind::AzureDevOps,
     ));
+    asked.extend(crate::forge::accounts::account_keys(
+        &remotes,
+        crate::forge::ForgeKind::Gitea,
+    ));
+    asked.extend(crate::forge::gitea::account_hosts(&settings.forge_hosts));
     cx.spawn(async move |cx| {
         let (list, others) = cx
             .background_spawn(async move {

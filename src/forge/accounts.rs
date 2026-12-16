@@ -26,6 +26,7 @@ pub fn config_env(kind: ForgeKind) -> Option<&'static str> {
         ForgeKind::GitHub => Some(super::github::accounts::CONFIG_DIR_ENV),
         ForgeKind::GitLab => Some(super::gitlab::CONFIG_DIR_ENV),
         ForgeKind::AzureDevOps => Some(super::azure::CONFIG_DIR_ENV),
+        ForgeKind::Gitea => Some(super::gitea::CONFIG_DIR_ENV),
         ForgeKind::Plain => None,
     }
 }
@@ -43,6 +44,7 @@ pub fn minimum_permissions(
             .collect(),
         ForgeKind::GitLab => super::gitlab::permissions::minimum(features),
         ForgeKind::AzureDevOps => super::azure::permissions::minimum(features),
+        ForgeKind::Gitea => super::gitea::minimum_scopes(features),
         ForgeKind::Plain => Vec::new(),
     }
 }
@@ -82,6 +84,18 @@ pub fn list_others(
         data_dir,
         &hosts,
     );
+    let mut tea_hosts = super::gitea::account_hosts(&settings.forge_hosts);
+    for h in account_keys(remotes, ForgeKind::Gitea) {
+        if !tea_hosts.contains(&h) {
+            tea_hosts.push(h);
+        }
+    }
+    out.extend(super::gitea::list_accounts(
+        &settings.forge_program(ForgeKind::Gitea),
+        log,
+        data_dir,
+        &tea_hosts,
+    ));
     let orgs = account_keys(remotes, ForgeKind::AzureDevOps);
     if !orgs.is_empty() {
         out.extend(super::azure::list_accounts(
@@ -104,6 +118,11 @@ pub fn account_key(r: &super::RemoteForge) -> Option<String> {
                 .unwrap_or_else(|| super::gitlab::DEFAULT_HOST.into()),
         ),
         ForgeKind::AzureDevOps => super::azure::org_url_of(r.host.as_deref(), &r.repo),
+        ForgeKind::Gitea => Some(
+            r.host
+                .clone()
+                .unwrap_or_else(|| super::gitea::DEFAULT_HOST.into()),
+        ),
         ForgeKind::GitHub | ForgeKind::Plain => None,
     }
 }
@@ -130,6 +149,7 @@ pub fn public_host(kind: ForgeKind) -> &'static str {
         ForgeKind::GitLab => super::gitlab::DEFAULT_HOST,
         // Azure DevOps accounts are per organisation: `host` is always the organisation's URL.
         ForgeKind::AzureDevOps => "",
+        ForgeKind::Gitea => super::gitea::DEFAULT_HOST,
         ForgeKind::Plain => "",
     }
 }

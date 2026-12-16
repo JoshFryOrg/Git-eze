@@ -53,5 +53,10 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   request's policy evaluations; issues are open work items (`az boards query`, a fixed WIQL); "request changes" is
   the `wait-for-author` vote; a rebase merge, releases and re-runs are refused or off (no `az` machine command).
   Remotes keep `org/project/repo`; accounts and tokens are per organisation URL.
+- **Gitea and Forgejo run through `tea`** (`forge::gitea::Tea`, one backend for both): reads are tea's
+  `--output json` tables (every value a string); tea takes descriptions, comments, review text and tokens only as
+  arguments, so those are refused with the reason (a pull request opens with its title only, approval without
+  text), and token sign-in is off: the user runs `tea login add` in a terminal. Checks, runs, drafts and re-runs
+  have no tea machine output: off in the capabilities.
 - **The command line's `pr` and `issue` run through `forge::Target`** like the app, so every backend with change
   requests works there.

@@ -766,6 +766,7 @@ pub const SET_REPO_FORGES: &str = "Provider per remote";
 pub const FORGE_GITHUB: &str = "GitHub";
 pub const FORGE_GITLAB: &str = "GitLab";
 pub const FORGE_AZURE: &str = "Azure DevOps";
+pub const FORGE_GITEA: &str = "Gitea / Forgejo";
 pub const FORGE_PLAIN: &str = "Plain git";
 pub const FORGE_NO_REMOTES: &str = "No remotes: plain git";
 pub const SET_GIT: &str = "git program";
@@ -776,6 +777,8 @@ pub const SET_GLAB: &str = "glab program";
 pub const SET_GLAB_HINT: &str = "The glab found on this computer";
 pub const SET_AZ: &str = "az program";
 pub const SET_AZ_HINT: &str = "The az found on this computer";
+pub const SET_TEA: &str = "tea program";
+pub const SET_TEA_HINT: &str = "The tea found on this computer";
 pub const SET_THEME: &str = "Theme";
 pub const THEME_DARK: &str = "Dark";
 pub const THEME_LIGHT: &str = "Light";
@@ -846,7 +849,8 @@ pub const SETK_AUTO_CG: &str = "commit-graph performance speed slow large";
 pub const SETK_PRIVATE_REFS: &str = "refs hidden graph tools";
 pub const SETK_TERMINALS: &str = "terminal gh account switch shell";
 pub const SETK_JOSH: &str = "josh folder subfolder filter split monorepo";
-pub const SETK_PROGRAMS: &str = "git gh glab gitlab az azure program path executable";
+pub const SETK_PROGRAMS: &str =
+    "git gh glab gitlab az azure tea gitea forgejo program path executable";
 
 // ---- Folder views with josh (phase 12b) ------------------------------------------------------
 

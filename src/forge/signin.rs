@@ -22,7 +22,7 @@ pub fn token_page_url(kind: ForgeKind, host: Option<&str>) -> Option<String> {
         ForgeKind::AzureDevOps => Some(super::azure::token_page_url(
             host.unwrap_or("https://dev.azure.com"),
         )),
-        ForgeKind::Plain => {
+        ForgeKind::Gitea | ForgeKind::Plain => {
             let _ = host;
             None
         }
@@ -44,6 +44,7 @@ pub fn cli_name(kind: ForgeKind) -> &'static str {
         ForgeKind::GitHub => "gh",
         ForgeKind::GitLab => "glab",
         ForgeKind::AzureDevOps => "az",
+        ForgeKind::Gitea => "tea",
         ForgeKind::Plain => "git",
     }
 }
@@ -54,6 +55,7 @@ pub fn cli_found(kind: ForgeKind, program: &Path, log: &CommandLog) -> bool {
         ForgeKind::GitHub => super::github::token_login::gh_version(program, log).is_some(),
         ForgeKind::GitLab => super::gitlab::found(program, log),
         ForgeKind::AzureDevOps => super::azure::found(program, log),
+        ForgeKind::Gitea => super::gitea::found(program, log),
         ForgeKind::Plain => false,
     }
 }
@@ -77,6 +79,14 @@ pub fn paste_login(
                 Err(GitError::Other("no Azure DevOps organisation".into()))
             }
         },
+        // tea takes a token only as an argument: sign in with `tea login add` in a terminal.
+        ForgeKind::Gitea => {
+            let _ = (program, log, folder, host);
+            drop(token);
+            Err(GitError::Other(
+                "tea cannot take a token safely: run `tea login add` in a terminal".into(),
+            ))
+        }
         ForgeKind::Plain => {
             let _ = (program, log, folder, host);
             drop(token);
@@ -100,6 +110,16 @@ pub fn signed_in_login(
             .map(|s| s.login.clone()),
         ForgeKind::GitLab => super::gitlab::signed_in_login(program, log, Some(folder), host),
         ForgeKind::AzureDevOps => super::azure::signed_in_login(program, log, Some(folder), host?),
+        ForgeKind::Gitea => match super::gitea::availability_in(
+            program,
+            &std::env::temp_dir(),
+            log.clone(),
+            host,
+            Some(folder),
+        ) {
+            super::Availability::Ready { login } => Some(login),
+            _ => None,
+        },
         ForgeKind::Plain => {
             let _ = (program, log, folder, host);
             None

@@ -8,6 +8,7 @@ pub mod azure;
 pub mod capabilities;
 #[cfg(test)]
 pub mod fake;
+pub mod gitea;
 pub mod github;
 pub mod gitlab;
 pub mod none;
@@ -42,6 +43,9 @@ pub enum ForgeKind {
     /// extension.
     #[serde(rename = "azure-devops")]
     AzureDevOps,
+    /// Gitea or Forgejo (gitea.com, codeberg.org or a self-hosted server), through `tea`.
+    #[serde(rename = "gitea")]
+    Gitea,
     /// No provider: plain git over SSH or HTTPS, a local remote, or no remote ([`NoForge`]).
     Plain,
 }
@@ -63,6 +67,16 @@ impl ForgeKind {
                 browser_signin: false,
                 ..Capabilities::ALL
             },
+            // tea has no machine output for checks or runs, no drafts, and takes a token or any
+            // typed text only as an argument (`forge::gitea`).
+            ForgeKind::Gitea => Capabilities {
+                drafts: false,
+                checks: false,
+                check_reruns: false,
+                token_signin: false,
+                browser_signin: false,
+                ..Capabilities::ALL
+            },
             ForgeKind::Plain => Capabilities::NONE,
         }
     }
@@ -73,6 +87,7 @@ impl ForgeKind {
             ForgeKind::GitHub => "github",
             ForgeKind::GitLab => "gitlab",
             ForgeKind::AzureDevOps => "azure-devops",
+            ForgeKind::Gitea => "gitea",
             ForgeKind::Plain => "plain",
         }
     }
@@ -82,10 +97,11 @@ impl ForgeKind {
     }
 
     /// Every backend, for settings lists and contract tests.
-    pub const ALL: [ForgeKind; 4] = [
+    pub const ALL: [ForgeKind; 5] = [
         ForgeKind::GitHub,
         ForgeKind::GitLab,
         ForgeKind::AzureDevOps,
+        ForgeKind::Gitea,
         ForgeKind::Plain,
     ];
 }
@@ -179,6 +195,18 @@ impl Target {
                 a.runner.dry_run = dry_run;
                 Arc::new(a)
             }
+            ForgeKind::Gitea => {
+                let mut t = gitea::Tea::new(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    self.host.as_deref(),
+                    &self.repo,
+                    self.config_dir.as_deref(),
+                );
+                t.runner.dry_run = dry_run;
+                Arc::new(t)
+            }
             ForgeKind::Plain => Arc::new(NoForge),
         }
     }
@@ -211,6 +239,14 @@ impl Target {
                 ),
                 None => Availability::NoProvider,
             },
+            ForgeKind::Gitea if self.repo.is_empty() => Availability::NoProvider,
+            ForgeKind::Gitea => gitea::availability_in(
+                &self.program,
+                &self.dir,
+                self.log.clone(),
+                self.host.as_deref(),
+                self.config_dir.as_deref(),
+            ),
             ForgeKind::Plain => Availability::NoProvider,
         }
     }
@@ -223,6 +259,7 @@ pub fn problem(kind: ForgeKind, e: &GitError) -> Problem {
         ForgeKind::GitHub => github::problem(e),
         ForgeKind::GitLab => gitlab::problem(e),
         ForgeKind::AzureDevOps => azure::problem(e),
+        ForgeKind::Gitea => gitea::problem(e),
         ForgeKind::Plain => generic_problem(e),
     }
 }

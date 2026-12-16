@@ -254,6 +254,40 @@ mod tests {
     }
 
     #[test]
+    fn gitea_through_its_fake_cli_keeps_the_contract() {
+        use crate::forge::gitea::fake::FakeTea;
+        let fake = FakeTea::new();
+        fake.answer("login-list", include_str!("gitea/fixtures/login_list.json"));
+        fake.answer("pulls-list", include_str!("gitea/fixtures/pulls_list.json"));
+        fake.answer(
+            "issues-list",
+            include_str!("gitea/fixtures/issues_list.json"),
+        );
+        let t = Target {
+            kind: ForgeKind::Gitea,
+            program: fake.program.clone(),
+            dir: fake.dir.path().to_path_buf(),
+            log: CommandLog::default(),
+            repo: "o/r".into(),
+            host: Some("codeberg.org".into()),
+            config_dir: None,
+        };
+        let f = t.open();
+        let c = f.capabilities();
+        assert!(c.change_requests && c.issues && c.releases && c.reviews && c.merge);
+        assert!(!c.drafts && !c.checks && !c.token_signin && !c.browser_signin);
+        contract(f.as_ref());
+        assert_eq!(f.change_requests().unwrap().len(), 2);
+        assert!(
+            fake.calls()
+                .iter()
+                .filter(|c| !c.starts_with("login list"))
+                .all(|c| c.contains("--repo o/r"))
+        );
+        assert!(matches!(t.availability(), Availability::Ready { .. }));
+    }
+
+    #[test]
     fn plain_git_keeps_the_contract() {
         let t = tempfile::tempdir().unwrap();
         let target = Target {

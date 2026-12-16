@@ -1,0 +1,5 @@
+[
+  {"index": "12", "title": "Parse the new format", "state": "open", "author": "alice", "url": "https://codeberg.org/o/r/pulls/12", "head": "feature/parser", "base": "main", "updated": "2026-12-02 10:00", "assignees": "me-reviewer", "labels": "backend parser", "ci": "success", "body": "Reads the thing."},
+  {"index": "13", "title": "From a fork", "state": "open", "author": "bob", "url": "https://codeberg.org/o/r/pulls/13", "head": "bob:fix", "base": "main", "updated": "2026-12-03 10:00", "assignees": "", "labels": "", "ci": "failure", "body": ""},
+  {"index": "9", "title": "Old one", "state": "merged", "author": "carol", "url": "https://codeberg.org/o/r/pulls/9", "head": "old", "base": "main", "updated": "2026-11-01 10:00", "assignees": "", "labels": "", "ci": "", "body": ""}
+]
