@@ -136,6 +136,9 @@ pub enum Cmd {
     /// Git LFS, through `git lfs`.
     #[command(subcommand)]
     Lfs(LfsCmd),
+    /// What a reset, merge, rebase or force-push would do, changing nothing.
+    #[command(subcommand)]
+    Preview(PreviewCmd),
     /// The undo timeline: what happened here, and putting it back.
     #[command(subcommand)]
     Timeline(TimelineCmd),
@@ -695,6 +698,19 @@ pub enum RemoteCmd {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum PreviewCmd {
+    /// Moving the current branch to REV: the commits left on no branch.
+    Reset { rev: String },
+    /// Merging REV: the commits coming in and the files that would conflict.
+    Merge { rev: String },
+    /// Rebasing onto REV: the commits replayed and the files that may conflict.
+    Rebase { rev: String },
+    /// Force-pushing the current branch: the remote commits replaced, and whether the remote
+    /// moved since the last fetch.
+    ForcePush,
+}
+
+#[derive(Subcommand, Debug)]
 pub enum TimelineCmd {
     /// What happened, newest first (the reflog, dropped stashes, backups).
     List,
@@ -904,6 +920,12 @@ impl Cmd {
             Cmd::Submodule(c) => match c {
                 SubmoduleCmd::List => "submodule.list",
                 SubmoduleCmd::Update { .. } => "submodule.update",
+            },
+            Cmd::Preview(c) => match c {
+                PreviewCmd::Reset { .. } => "preview.reset",
+                PreviewCmd::Merge { .. } => "preview.merge",
+                PreviewCmd::Rebase { .. } => "preview.rebase",
+                PreviewCmd::ForcePush => "preview.force-push",
             },
             Cmd::Timeline(c) => match c {
                 TimelineCmd::List => "timeline.list",

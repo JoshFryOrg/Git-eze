@@ -957,6 +957,25 @@ pub const TL_SRC_REFLOG: &str = "git";
 pub const TL_SRC_STASH: &str = "stash";
 pub const TL_SRC_APP: &str = "app";
 
+// The preview before a risky action (N1b).
+pub const PV_SAFE: &str = "Nothing is lost, and no file conflicts.";
+pub const PV_LOST: &str = "These commits will no longer be on any branch, remote branch or tag:";
+pub const PV_LOST_REMOTE: &str =
+    "These commits on the remote will be replaced and leave its branch:";
+pub const PV_COMING_IN: &str = "These commits come in:";
+pub const PV_REPLAYED: &str = "These commits are replayed onto the new base:";
+pub const PV_CONFLICT: &str = "These files will conflict:";
+pub const PV_MAY_CONFLICT: &str = "These files may conflict while replaying:";
+pub const PV_MORE: &str = "more";
+pub const PV_REMOTE_MOVED: &str = "Warning: the remote branch has changed since your last fetch. Someone else may have pushed; fetch and look before you overwrite it.";
+pub const PV_FAILED: &str = "Could not work out what this would do:";
+pub const MERGE_TITLE: &str = "Merge?";
+pub const MERGE_OK: &str = "Merge";
+pub const REBASE_ASK_TITLE: &str = "Rebase?";
+pub const REBASE_OK: &str = "Rebase";
+pub const RESET_TITLE: &str = "Reset?";
+pub const RESET_OK: &str = "Reset";
+
 pub const ACCT_ADD: &str = "Add account…";
 pub const ACCT_ONE_PER_HOST: &str =
     "(off: glab keeps one sign-in per server in your system keyring, and this server has one)";

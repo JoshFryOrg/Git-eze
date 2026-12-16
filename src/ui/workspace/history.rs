@@ -133,24 +133,9 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let soft_id = id.clone();
-        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            let id = soft_id.clone();
-            this.run_write(
-                window,
-                cx,
-                move |r| r.reset(&id, mode).map_err(|e| error_text(&e)),
-                |_, _, _| {},
-            );
-        };
-        if mode != ResetMode::Hard {
-            return go(self, window, cx);
-        }
-        // Name what is lost: the uncommitted changes, and the commits taken off the branch.
         let Some(state) = self.repo.as_ref() else {
             return;
         };
-        let repo = state.repo.clone();
         let changed = state
             .status
             .as_ref()
@@ -159,47 +144,37 @@ impl Workspace {
             .current_branch()
             .unwrap_or_else(|| s::DETACHED.to_string());
         let target = self.describe(&id);
-        let id2 = id.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let range = format!("{id2}..HEAD");
-            let commits = cx
-                .background_spawn(async move {
-                    repo.git
-                        .run(
-                            ["rev-list", "--count", range.as_str(), "--"],
-                            crate::git::Mode::Background,
-                        )
-                        .map(|o| String::from_utf8_lossy(&o).trim().parse::<usize>().unwrap_or(0))
-                })
-                .await
-                .unwrap_or(0);
-            let _ = this.update_in(cx, |this, window, cx| {
-                let desc = format!(
-                    "Reset {branch} to {target}. This throws away {changed} uncommitted file change(s) and takes {commits} commit(s) off {branch}."
-                );
-                let id = id.clone();
-                this.confirm(
-                    window,
+        // The preview names the commits that would be left on no branch (N1b).
+        let (words, base) = if mode == ResetMode::Hard {
+            (
+                (s::RESET_HARD_TITLE, s::RESET_HARD_OK),
+                format!(
+                    "Reset {branch} to {target}. This throws away {changed} uncommitted file change(s)."
+                ),
+            )
+        } else {
+            (
+                (s::RESET_TITLE, s::RESET_OK),
+                format!("Reset {branch} to {target}. Your files are not changed."),
+            )
+        };
+        let reset_id = id.clone();
+        self.confirm_with_preview(
+            window,
+            cx,
+            crate::git::preview::Risky::Reset(id),
+            words,
+            base,
+            move |this, w, cx| {
+                let id = reset_id.clone();
+                this.run_write(
+                    w,
                     cx,
-                    s::RESET_HARD_TITLE,
-                    desc,
-                    s::RESET_HARD_OK,
-                    move |this, w, cx| {
-                        let id = id.clone();
-                        this.run_write(
-                            w,
-                            cx,
-                            move |r| {
-                                r.reset(&id, ResetMode::Hard)
-                                    .map_err(|e| error_text(&e))
-                            },
-                            |_, _, _| {},
-                        )
-                    },
-                );
-            });
-        })
-        .detach();
+                    move |r| r.reset(&id, mode).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                )
+            },
+        );
     }
 
     pub(super) fn revert_commit(
@@ -519,9 +494,21 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_long(s::MERGING, window, cx, move |r, _| {
-            r.merge(&name).map_err(|e| GitError::Other(explain(r, e)))
-        });
+        let base = format!("Merge {name} into the current branch.");
+        let rev = name.clone();
+        self.confirm_with_preview(
+            window,
+            cx,
+            crate::git::preview::Risky::Merge(rev),
+            (s::MERGE_TITLE, s::MERGE_OK),
+            base,
+            move |this, w, cx| {
+                let name = name.clone();
+                this.run_long(s::MERGING, w, cx, move |r, _| {
+                    r.merge(&name).map_err(|e| GitError::Other(explain(r, e)))
+                });
+            },
+        );
     }
 
     pub(super) fn rebase_onto(
@@ -530,10 +517,22 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_long(s::REBASING, window, cx, move |r, _| {
-            r.rebase_onto(&name)
-                .map_err(|e| GitError::Other(explain(r, e)))
-        });
+        let base = format!("Replay the current branch's own commits on top of {name}.");
+        let rev = name.clone();
+        self.confirm_with_preview(
+            window,
+            cx,
+            crate::git::preview::Risky::Rebase(rev),
+            (s::REBASE_ASK_TITLE, s::REBASE_OK),
+            base,
+            move |this, w, cx| {
+                let name = name.clone();
+                this.run_long(s::REBASING, w, cx, move |r, _| {
+                    r.rebase_onto(&name)
+                        .map_err(|e| GitError::Other(explain(r, e)))
+                });
+            },
+        );
     }
 
     // ---- In-progress operations -----------------------------------------------------------

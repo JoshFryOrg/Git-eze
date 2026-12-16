@@ -41,7 +41,7 @@ fn not_busy(repo: &Repo) -> Result<(), CliError> {
 }
 
 /// The commit `rev` names, checked.
-fn commit_of(repo: &Repo, rev: &str) -> Result<String, CliError> {
+pub(crate) fn commit_of(repo: &Repo, rev: &str) -> Result<String, CliError> {
     check_rev(rev)?;
     resolve(repo, rev).ok_or_else(|| {
         CliError::new(

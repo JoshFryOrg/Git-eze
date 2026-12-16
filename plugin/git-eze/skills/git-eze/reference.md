@@ -369,6 +369,36 @@ Takes back the last action on HEAD, never past a push. (works on a repository)
 
 Data: `{undoes, action, target}`
 
+### `preview reset`
+
+What moving the current branch to REV would leave on no branch. (works on a repository)
+
+Data: `{safe, lost: [commit], moved, conflicts, remote_moved}`
+
+- `<rev>` (required)
+
+### `preview merge`
+
+The commits merging REV brings in, and the files that would conflict. (works on a repository)
+
+Data: `{safe, lost, moved: [commit], conflicts: [path], remote_moved}`
+
+- `<rev>` (required)
+
+### `preview rebase`
+
+The commits rebasing onto REV replays, and the files that may conflict. (works on a repository)
+
+Data: `{safe, lost, moved: [commit], conflicts: [path], remote_moved}`
+
+- `<rev>` (required)
+
+### `preview force-push`
+
+The remote commits a force-push would replace, and whether the remote moved. (works on a repository)
+
+Data: `{safe, lost: [commit], moved, conflicts, remote_moved}`
+
 ### `timeline list`
 
 What happened here, newest first: the reflog, dropped stashes and backups. (works on a repository)

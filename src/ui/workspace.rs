@@ -27,6 +27,7 @@ mod explore;
 mod folders;
 mod github;
 mod history;
+mod preview;
 mod publish;
 mod signin;
 mod signin_dialog;

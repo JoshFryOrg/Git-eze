@@ -14,6 +14,7 @@ pub mod log;
 pub mod oid;
 pub mod ops;
 pub mod patch;
+pub mod preview;
 pub mod problem;
 pub mod pulls;
 pub mod rebase;

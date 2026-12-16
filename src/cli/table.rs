@@ -247,6 +247,26 @@ pub const COMMANDS: &[Spec] = &[
         "{undoes, action, target}",
     )),
     repo(spec(
+        "preview.reset",
+        "What moving the current branch to REV would leave on no branch",
+        "{safe, lost: [commit], moved, conflicts, remote_moved}",
+    )),
+    repo(spec(
+        "preview.merge",
+        "The commits merging REV brings in, and the files that would conflict",
+        "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
+    )),
+    repo(spec(
+        "preview.rebase",
+        "The commits rebasing onto REV replays, and the files that may conflict",
+        "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
+    )),
+    repo(spec(
+        "preview.force-push",
+        "The remote commits a force-push would replace, and whether the remote moved",
+        "{safe, lost: [commit], moved, conflicts, remote_moved}",
+    )),
+    repo(spec(
         "timeline.list",
         "What happened here, newest first: the reflog, dropped stashes and backups",
         "{moments: [{n, time, source, what, put_back?}]}",

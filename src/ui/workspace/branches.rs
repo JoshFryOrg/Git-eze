@@ -692,12 +692,13 @@ impl Workspace {
             );
         };
         if force {
-            self.confirm(
+            // The preview names the remote commits replaced and warns when the remote moved.
+            self.confirm_with_preview(
                 window,
                 cx,
-                s::FORCE_PUSH_TITLE,
+                crate::git::preview::Risky::ForcePush,
+                (s::FORCE_PUSH_TITLE, s::FORCE_PUSH),
                 s::FORCE_PUSH_DESC.to_string(),
-                s::FORCE_PUSH,
                 go,
             );
         } else {

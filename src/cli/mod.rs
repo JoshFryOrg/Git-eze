@@ -139,6 +139,7 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Submodule(c) => groups::inspect::submodule(c, cx),
         Cmd::Lfs(c) => groups::inspect::lfs(c, cx),
         Cmd::Timeline(c) => groups::safety::timeline(c, cx),
+        Cmd::Preview(c) => groups::safety::preview(c, cx),
         Cmd::FolderView(c) => groups::folders::folder_view(c, cx),
         Cmd::Pr(c) => groups::github::pr(c, cx),
         Cmd::Issue(c) => groups::github::issue(c, cx),

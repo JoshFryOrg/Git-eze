@@ -98,6 +98,13 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   (git refuses rather than overwrite uncommitted work), `git branch <name> <id>` for a branch deleted since it was
   last checked out, or `git stash store`; each is confirmed, and runs with `GIT_REFLOG_ACTION=git-eze put back`.
   Reason: putting one thing back must never lose another.
+- **A risky action shows its preview in its confirmation** (N1b, 2026-12-16): reset, merge, rebase and force-push
+  go through `Workspace::confirm_with_preview`, which runs `Repo::preview` off the UI thread: commits left on no
+  branch, remote branch or tag (`log HEAD ^target --not --branches --remotes --tags`, the moving branch excluded),
+  commits brought in or replayed, files that conflict from `git merge-tree --write-tree --name-only -z` (objects
+  only, never the working tree or index; a rebase's is one whole-branch merge, so "may conflict"), and for a
+  force-push the remote commits replaced plus `remote_moved`. The button is danger when anything is lost, conflicts
+  or the remote moved, primary otherwise. Reason: the user sees what goes before it goes.
 - **Hooks run because the user's git runs them**; the app lists them read-only (`Repo::hooks`, which follows
   `core.hooksPath`), streams commit and push output (`Repo::commit_streamed`, `push_branch_with`) so hook output
   is seen live, and skips them (`--no-verify`) only from a failed hook's banner, confirmed.

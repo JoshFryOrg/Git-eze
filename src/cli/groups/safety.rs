@@ -1,13 +1,14 @@
-//! The undo timeline: `timeline list` and `timeline put-back N`, the same `git::timeline` calls
-//! the app's Timeline panel makes.
+//! Safety: the undo timeline (`timeline list`, `timeline put-back N`) and the preview before a
+//! risky action (`preview ...`), the same `git::timeline` and `git::preview` calls the app makes.
 
 use serde_json::{Value, json};
 
-use crate::cli::args::TimelineCmd;
+use crate::cli::args::{PreviewCmd, TimelineCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
-use crate::git::timeline::{Moment, PutBack};
+use crate::git::preview::Risky;
+use crate::git::timeline::{Commit, Moment, PutBack};
 
 fn put_back_json(p: &PutBack) -> Value {
     match p {
@@ -75,4 +76,49 @@ pub fn timeline(cmd: &TimelineCmd, cx: &Context) -> Result<Outcome, CliError> {
             Ok(Outcome::new(data, format!("put back: {}", m.what)))
         }
     }
+}
+
+fn commit_json(c: &Commit) -> Value {
+    json!({"id": c.id, "subject": c.subject, "time": c.time})
+}
+
+/// `preview reset|merge|rebase REV` and `preview force-push`: what it would do, changing nothing.
+pub fn preview(cmd: &PreviewCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open()?;
+    let action = match cmd {
+        PreviewCmd::Reset { rev } => Risky::Reset(rev.clone()),
+        PreviewCmd::Merge { rev } => Risky::Merge(rev.clone()),
+        PreviewCmd::Rebase { rev } => Risky::Rebase(rev.clone()),
+        PreviewCmd::ForcePush => Risky::ForcePush,
+    };
+    if let Risky::Reset(r) | Risky::Merge(r) | Risky::Rebase(r) = &action {
+        crate::cli::groups::history::commit_of(&repo, r)?;
+    }
+    let p = repo.preview(&action).map_err(CliError::git)?;
+    let list = |v: &[Commit]| v.iter().map(commit_json).collect::<Vec<_>>();
+    let human = [
+        (!p.lost.is_empty()).then(|| format!("lost: {}", p.lost.len())),
+        (!p.moved.is_empty()).then(|| format!("moved: {}", p.moved.len())),
+        (!p.conflicts.is_empty()).then(|| format!("conflicts: {}", p.conflicts.join(", "))),
+        p.remote_moved
+            .then(|| "the remote branch moved since the last fetch".to_string()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect::<Vec<_>>();
+    let human = if human.is_empty() {
+        "nothing is lost and nothing conflicts".to_string()
+    } else {
+        human.join("\n")
+    };
+    Ok(Outcome::new(
+        json!({
+            "safe": p.is_safe(),
+            "lost": list(&p.lost),
+            "moved": list(&p.moved),
+            "conflicts": p.conflicts,
+            "remote_moved": p.remote_moved,
+        }),
+        human,
+    ))
 }
