@@ -128,6 +128,15 @@ pub const PUSH: &str = "Push";
 pub const BRANCH: &str = "Branch";
 pub const CLONE: &str = "Clone";
 pub const CLONE_MENU: &str = "Clone…";
+pub const REMOTE_CHECKOUT_TITLE: &str = "Your branch has its own commits";
+pub const REMOTE_CHECKOUT_AHEAD: &str = "commits not on";
+pub const REMOTE_CHECKOUT_BEHIND: &str = "behind it";
+pub const REMOTE_CHECKOUT_KEEP_A: &str = "Check out";
+pub const REMOTE_CHECKOUT_KEEP_B: &str = "as it is";
+pub const REMOTE_CHECKOUT_RESET_A: &str = "Reset";
+pub const REMOTE_CHECKOUT_RESET_B: &str = "to the remote";
+pub const REMOTE_CHECKOUT_DIRTY: &str =
+    "You have uncommitted changes. Commit or stash them before switching branches.";
 pub const NEW_REPO_MENU: &str = "New repository…";
 pub const NEW_REPO_TITLE: &str = "New repository";
 pub const NEW_REPO_FOLDER: &str = "Folder";

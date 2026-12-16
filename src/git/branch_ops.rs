@@ -276,6 +276,70 @@ impl Repo {
         ])
     }
 
+    /// How the local branch `local` stands against `remote_branch` (`origin/main`), for a
+    /// double-click on the remote branch.
+    pub fn remote_checkout_plan(
+        &self,
+        remote_branch: &str,
+        local: &str,
+    ) -> Result<RemoteCheckout, GitError> {
+        self.check_branch_name(local)?;
+        if !self.branch_exists(local) {
+            return Ok(RemoteCheckout::Create);
+        }
+        let out = self.git.run(
+            [
+                "rev-list",
+                "--left-right",
+                "--count",
+                &format!("refs/heads/{local}...refs/remotes/{remote_branch}"),
+                "--",
+            ],
+            Mode::Background,
+        )?;
+        Ok(RemoteCheckout::from_counts(&String::from_utf8_lossy(&out)))
+    }
+
+    /// Whether the working tree has changes to tracked files (untracked files never block).
+    pub fn has_tracked_changes(&self) -> Result<bool, GitError> {
+        Ok(self.status()?.files.iter().any(|f| {
+            f.is_staged() || (f.is_unstaged() && f.state != super::status::FileState::Untracked)
+        }))
+    }
+
+    /// Checks out `local` and fast-forwards it to `remote_branch` (it is only behind).
+    pub fn checkout_and_fast_forward(
+        &self,
+        remote_branch: &str,
+        local: &str,
+    ) -> Result<(), GitError> {
+        self.check_branch_name(local)?;
+        self.user(vec!["switch".into(), local.into()])?;
+        self.user(vec![
+            "merge".into(),
+            "--ff-only".into(),
+            format!("refs/remotes/{remote_branch}"),
+        ])
+    }
+
+    /// Points `local` at `remote_branch` and checks it out, after a backup ref of where it was
+    /// (its own commits stay reachable from the backup). Refused with tracked changes.
+    pub fn reset_branch_to_remote(&self, remote_branch: &str, local: &str) -> Result<(), GitError> {
+        self.check_branch_name(local)?;
+        if self.has_tracked_changes()? {
+            return Err(GitError::Other(
+                "commit or stash your changes before resetting the branch".into(),
+            ));
+        }
+        self.backup("reset-to-remote", &format!("refs/heads/{local}"), local)?;
+        self.user(vec![
+            "switch".into(),
+            "-C".into(),
+            local.into(),
+            format!("refs/remotes/{remote_branch}"),
+        ])
+    }
+
     /// Checks out a commit with a detached HEAD.
     pub fn checkout_detached(&self, commit: &str) -> Result<(), GitError> {
         self.user(vec!["switch".into(), "--detach".into(), commit.into()])
@@ -681,6 +745,34 @@ pub fn clone_with(
         .map(|_| ())
 }
 
+/// What double-clicking a remote branch does, by how its local branch stands.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RemoteCheckout {
+    /// No local branch: create one tracking the remote and check it out.
+    Create,
+    /// The same commit: just check it out.
+    Same,
+    /// Only behind: check out and fast-forward.
+    FastForward,
+    /// Ahead (and maybe behind): ask before anything is moved.
+    Diverged { ahead: usize, behind: usize },
+}
+
+impl RemoteCheckout {
+    /// Reads `git rev-list --left-right --count local...remote` (`<ahead>\t<behind>`).
+    pub fn from_counts(out: &str) -> Self {
+        let mut n = out
+            .split_whitespace()
+            .map(|t| t.parse::<usize>().unwrap_or(0));
+        let (ahead, behind) = (n.next().unwrap_or(0), n.next().unwrap_or(0));
+        match (ahead, behind) {
+            (0, 0) => RemoteCheckout::Same,
+            (0, _) => RemoteCheckout::FastForward,
+            _ => RemoteCheckout::Diverged { ahead, behind },
+        }
+    }
+}
+
 /// The first branch name a new repository gets: the user's `init.defaultBranch`, else `main`.
 pub fn default_initial_branch(git: &Path, log: &CommandLog) -> String {
     let runner = Runner::new(git, std::env::temp_dir(), log.clone());
@@ -738,6 +830,49 @@ mod tests {
     use super::*;
     use crate::git::refs::RefKind;
     use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn a_remote_branch_double_click_follows_how_the_local_branch_stands() {
+        assert_eq!(RemoteCheckout::from_counts("0\t0\n"), RemoteCheckout::Same);
+        assert_eq!(
+            RemoteCheckout::from_counts("0\t3\n"),
+            RemoteCheckout::FastForward
+        );
+        assert_eq!(
+            RemoteCheckout::from_counts("2\t1\n"),
+            RemoteCheckout::Diverged {
+                ahead: 2,
+                behind: 1
+            }
+        );
+        let tmp = tempfile::tempdir().unwrap();
+        init(tmp.path());
+        commit(tmp.path(), "f", "one");
+        let repo = user_repo(tmp.path());
+        git(
+            &repo.root,
+            &["update-ref", "refs/remotes/origin/main", "HEAD"],
+        );
+        assert_eq!(
+            repo.remote_checkout_plan("origin/main", "main").unwrap(),
+            RemoteCheckout::Same
+        );
+        assert_eq!(
+            repo.remote_checkout_plan("origin/main", "fresh").unwrap(),
+            RemoteCheckout::Create
+        );
+        commit(&repo.root, "n", "local");
+        assert!(matches!(
+            repo.remote_checkout_plan("origin/main", "main").unwrap(),
+            RemoteCheckout::Diverged { ahead: 1, .. }
+        ));
+        repo.reset_branch_to_remote("origin/main", "main").unwrap();
+        assert_eq!(
+            repo.remote_checkout_plan("origin/main", "main").unwrap(),
+            RemoteCheckout::Same
+        );
+        assert!(!repo.backups().unwrap().is_empty(), "a backup first");
+    }
 
     #[test]
     fn a_new_repository_starts_on_the_chosen_branch_and_can_commit_its_files() {

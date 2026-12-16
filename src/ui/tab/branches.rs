@@ -389,6 +389,10 @@ impl Tab {
         );
     }
 
+    /// Double-click on a remote branch: no local branch creates one tracking it; the same
+    /// commit checks it out; only behind checks out and fast-forwards; ahead or diverged asks
+    /// (check out as it is, the default, or reset to the remote after a backup). Changes to
+    /// tracked files refuse with a plain reason.
     fn checkout_remote(
         &mut self,
         remote_branch: String,
@@ -399,15 +403,130 @@ impl Tab {
         let Some(local) = branch_ops::local_name_for(&remote_branch, &remotes) else {
             return;
         };
-        self.run_write(
-            window,
-            cx,
-            move |r| {
-                r.checkout_remote(&remote_branch, &local)
-                    .map_err(|e| error_text(&e))
-            },
-            |_, _, _| {},
+        let Some(repo) = self.repo.as_ref().map(|st| st.repo.clone()) else {
+            return;
+        };
+        let (rb, lb) = (remote_branch.clone(), local.clone());
+        cx.spawn_in(window, async move |this, cx| {
+            let read = cx
+                .background_spawn(async move {
+                    let plan = repo.remote_checkout_plan(&rb, &lb)?;
+                    let dirty = repo.has_tracked_changes()?;
+                    Ok::<_, GitError>((plan, dirty))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match read {
+                Err(e) => {
+                    this.op_error = Some(error_text(&e));
+                    cx.notify();
+                }
+                Ok((_, true)) => {
+                    this.op_error = Some(s::REMOTE_CHECKOUT_DIRTY.to_string());
+                    cx.notify();
+                }
+                Ok((branch_ops::RemoteCheckout::Create | branch_ops::RemoteCheckout::Same, _)) => {
+                    let (rb, lb) = (remote_branch.clone(), local.clone());
+                    this.run_write(
+                        window,
+                        cx,
+                        move |r| r.checkout_remote(&rb, &lb).map_err(|e| error_text(&e)),
+                        |_, _, _| {},
+                    );
+                }
+                Ok((branch_ops::RemoteCheckout::FastForward, _)) => {
+                    let (rb, lb) = (remote_branch.clone(), local.clone());
+                    this.run_write(
+                        window,
+                        cx,
+                        move |r| {
+                            r.checkout_and_fast_forward(&rb, &lb)
+                                .map_err(|e| error_text(&e))
+                        },
+                        |_, _, _| {},
+                    );
+                }
+                Ok((branch_ops::RemoteCheckout::Diverged { ahead, behind }, _)) => {
+                    this.ask_diverged_checkout(
+                        remote_branch.clone(),
+                        local.clone(),
+                        (ahead, behind),
+                        window,
+                        cx,
+                    );
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The local branch has its own commits: check it out as it is (default), or reset it to
+    /// the remote branch after a backup ref, or cancel.
+    fn ask_diverged_checkout(
+        &mut self,
+        remote_branch: String,
+        local: String,
+        (ahead, behind): (usize, usize),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let weak = cx.entity().downgrade();
+        let desc = format!(
+            "{local}: {ahead} {} {remote_branch}, {behind} {}",
+            s::REMOTE_CHECKOUT_AHEAD,
+            s::REMOTE_CHECKOUT_BEHIND
         );
+        let keep_label = format!(
+            "{} {local} {}",
+            s::REMOTE_CHECKOUT_KEEP_A,
+            s::REMOTE_CHECKOUT_KEEP_B
+        );
+        let reset_label = format!(
+            "{} {local} {}",
+            s::REMOTE_CHECKOUT_RESET_A,
+            s::REMOTE_CHECKOUT_RESET_B
+        );
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (wk, wr) = (weak.clone(), weak.clone());
+            let (lk, lr, rr) = (local.clone(), local.clone(), remote_branch.clone());
+            let footer = crate::ui::pattern::dialog_footer()
+                .child(
+                    crate::ui::button::secondary("rco-cancel", Size::Regular)
+                        .label(s::CANCEL)
+                        .on_click(|_, w, cx| w.close_dialog(cx)),
+                )
+                .child(
+                    crate::ui::button::danger("rco-reset", Size::Regular)
+                        .label(reset_label.clone())
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            let (rb, lb) = (rr.clone(), lr.clone());
+                            let _ = wr.update(cx, |this, cx| {
+                                this.run_write(
+                                    w,
+                                    cx,
+                                    move |r| {
+                                        r.reset_branch_to_remote(&rb, &lb)
+                                            .map_err(|e| error_text(&e))
+                                    },
+                                    |_, _, _| {},
+                                );
+                            });
+                        }),
+                )
+                .child(
+                    crate::ui::button::primary("rco-keep", Size::Regular)
+                        .label(keep_label.clone())
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            let lb = lk.clone();
+                            let _ = wk.update(cx, |this, cx| this.checkout_local(lb, w, cx));
+                        }),
+                );
+            dialog
+                .title(s::REMOTE_CHECKOUT_TITLE)
+                .child(div().text_sm().child(desc.clone()))
+                .footer(footer)
+        });
     }
 
     pub(super) fn checkout_commit(
