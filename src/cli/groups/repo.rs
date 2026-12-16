@@ -45,7 +45,7 @@ fn list(cx: &Context, only_recent: bool, only_pinned: bool) -> Result<Outcome, C
     Ok(Outcome::new(json!({ "repos": repos }), human))
 }
 
-fn save(cx: &Context, file: &std::path::Path, s: &Settings) -> Result<(), CliError> {
+pub(crate) fn save(cx: &Context, file: &std::path::Path, s: &Settings) -> Result<(), CliError> {
     if cx.dry_run {
         return Ok(());
     }

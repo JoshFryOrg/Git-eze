@@ -144,6 +144,9 @@ pub enum Cmd {
     /// The undo timeline: what happened here, and putting it back.
     #[command(subcommand)]
     Timeline(TimelineCmd),
+    /// Stacked branches: a chain of branches rebased, pushed and reviewed together.
+    #[command(subcommand)]
+    Stack(StackCmd),
     /// Folder views: a folder as its own repository, through josh.
     #[command(subcommand)]
     FolderView(FolderViewCmd),
@@ -719,6 +722,31 @@ pub enum PreviewCmd {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum StackCmd {
+    /// The stacks marked in this repository.
+    List,
+    /// Marks the chain of branches from BASE (default: main or master) up to TOP as a stack.
+    Mark {
+        top: String,
+        #[arg(long)]
+        base: Option<String>,
+    },
+    /// Forgets the stack holding BRANCH (the branches stay).
+    Forget { branch: String },
+    /// Replays the whole stack holding BRANCH onto its base, every branch backed up first
+    /// (needs --yes).
+    Rebase { branch: String },
+    /// Pushes every branch of the stack with a lease (needs --yes).
+    Push {
+        branch: String,
+        #[arg(long, default_value = "origin")]
+        remote: String,
+    },
+    /// Opens a change request per layer, each based on the one below.
+    Pr { branch: String },
+}
+
+#[derive(Subcommand, Debug)]
 pub enum TimelineCmd {
     /// What happened, newest first (the reflog, dropped stashes, backups).
     List,
@@ -938,6 +966,14 @@ impl Cmd {
                 PreviewCmd::Rebase { .. } => "preview.rebase",
                 PreviewCmd::CherryPick { .. } => "preview.cherry-pick",
                 PreviewCmd::ForcePush => "preview.force-push",
+            },
+            Cmd::Stack(c) => match c {
+                StackCmd::List => "stack.list",
+                StackCmd::Mark { .. } => "stack.mark",
+                StackCmd::Forget { .. } => "stack.forget",
+                StackCmd::Rebase { .. } => "stack.rebase",
+                StackCmd::Push { .. } => "stack.push",
+                StackCmd::Pr { .. } => "stack.pr",
             },
             Cmd::Timeline(c) => match c {
                 TimelineCmd::List => "timeline.list",

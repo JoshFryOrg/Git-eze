@@ -153,6 +153,8 @@ pub struct RepoPrefs {
     pub diff_whitespace: crate::git::diff::Whitespace,
     /// AI for this repository: off, or a profile other than the default.
     pub ai: crate::ai::RepoAi,
+    /// Stacked branches marked here (N2a), each named by its top branch.
+    pub stacks: Vec<crate::git::stack::Stack>,
 }
 
 /// The graph table's resizable column widths, remembered per repository.

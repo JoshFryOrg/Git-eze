@@ -140,3 +140,10 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   `user_repo`, which fences off system and global config with a fixed identity). Tests needing "not a repo" set
   `GIT_CEILING_DIRECTORIES` through `Runner::env`. Reason: the maintainer's home folder is itself a git repo, and
   their real config (signing, hooks) must not leak into tests.
+
+- **Stacked branches** (N2a, 2026-12-16): a stack is remembered in the app's settings (`RepoPrefs::stacks`),
+  never in git's config. Rebasing it backs up every branch (N1c), checks out the top and runs
+  `git rebase --update-refs <base>`, so the lower branches move with it; a push sends every branch in one
+  `git push --force-with-lease --force-if-includes --set-upstream`; change requests go one per layer through
+  `Forge`, each based on the layer below, skipping a layer that has one open (`git::stack`). Reason: one action
+  for what would otherwise be a rebase, a push and a pull request per branch, in the right order.

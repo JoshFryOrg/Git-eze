@@ -3,6 +3,7 @@
 
 pub mod ai;
 pub mod branch;
+pub mod ease;
 pub mod folders;
 pub mod github;
 pub mod history;

@@ -1406,6 +1406,9 @@ pub(super) fn ref_menu(
             None => menu,
         };
         let n = r.name.clone();
+        let in_stack = weak
+            .upgrade()
+            .is_some_and(|w| w.read(cx).stack_of(&r.name).is_some());
         // A branch checked out in another worktree: open that worktree (here, a tab, a window).
         let held = weak.upgrade().and_then(|w| {
             w.read(cx)
@@ -1481,6 +1484,8 @@ pub(super) fn ref_menu(
                 )
                 .separator()
                 .item(super::github::start_pr_item(&weak, &n, can_cr))
+                .separator()
+                .map(|m| super::stacks::stack_items(m, &weak, &n, in_stack, can_cr))
                 .separator()
                 .item(copy(s::COPY_BRANCH_NAME, n.clone()))
                 .item(match &github {

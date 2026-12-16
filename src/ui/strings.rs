@@ -1450,3 +1450,40 @@ pub fn drop_cherry_pick(branch: &str, onto: &str) -> String {
 pub fn drop_cherry_pick_body(branch: &str) -> String {
     format!("Copy the last commit of {branch} onto the current branch.")
 }
+
+// ---- Stacked branches (N2a) -------------------------------------------------------------------
+
+pub const STACK_MARK: &str = "Make a stack ending here";
+pub const STACK_REBASE: &str = "Rebase the whole stack";
+pub const STACK_PUSH: &str = "Push the whole stack";
+pub const STACK_CRS: &str = "Open a pull request per layer";
+pub const STACK_FORGET: &str = "Stop treating as a stack";
+pub const STACK_NO_BASE: &str = "No main branch found to build a stack on.";
+pub const STACK_NOT_A_CHAIN: &str =
+    "These branches are not one on top of the other, so they cannot be a stack.";
+pub const STACK_REBASE_TITLE: &str = "Rebase the whole stack?";
+pub const STACK_REBASE_OK: &str = "Rebase";
+pub const STACK_PUSH_TITLE: &str = "Push the whole stack?";
+pub const STACK_PUSH_OK: &str = "Push";
+
+pub fn stack_marked(branches: &[String]) -> String {
+    format!("Stack: {}", branches.join(" → "))
+}
+
+pub fn stack_rebase_body(base: &str, branches: &[String]) -> String {
+    format!(
+        "Replay {} on top of {base}. Each branch is backed up first.",
+        branches.join(", ")
+    )
+}
+
+pub fn stack_push_body(remote: &str, branches: &[String]) -> String {
+    format!(
+        "Push {} to {remote}, replacing what is there only if nobody else pushed since.",
+        branches.join(", ")
+    )
+}
+
+pub fn stack_opened(made: usize, layers: usize) -> String {
+    format!("{made} new pull request(s); {layers} layer(s) in the stack.")
+}

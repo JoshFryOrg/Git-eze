@@ -32,6 +32,7 @@ mod preview;
 mod publish;
 mod signin;
 mod signin_dialog;
+mod stacks;
 mod staging;
 mod timeline;
 mod tools;

@@ -28,7 +28,9 @@ fn state_word(s: CheckState) -> &'static str {
 /// The repository's provider (through `forge::Target`, the account the app uses for it), and
 /// who it is signed in as; refused in plain terms when origin has no provider, its CLI is missing
 /// or nobody is signed in.
-fn open_forge(cx: &Context) -> Result<(Arc<dyn Forge>, String, crate::git::repo::Repo), CliError> {
+pub(crate) fn open_forge(
+    cx: &Context,
+) -> Result<(Arc<dyn Forge>, String, crate::git::repo::Repo), CliError> {
     let (settings, repo) = cx.open()?;
     let rf = repo.origin_forge(&settings.forge_hosts);
     if !rf.kind.capabilities().change_requests || rf.repo.is_empty() {

@@ -296,6 +296,36 @@ pub const COMMANDS: &[Spec] = &[
         "{suggestions: [{id, command, cli}]}",
     )),
     repo(spec(
+        "stack.list",
+        "The stacks of branches marked here, bottom first",
+        "{stacks: [{base, branches}]}",
+    )),
+    repo(spec(
+        "stack.mark",
+        "Marks the chain of branches from --base up to TOP as a stack",
+        "{stack: {base, branches}, dry_run}",
+    )),
+    repo(spec(
+        "stack.forget",
+        "Forgets the stack holding BRANCH; the branches stay",
+        "{forgotten, dry_run}",
+    )),
+    repo(destructive(spec(
+        "stack.rebase",
+        "Replays the whole stack onto its base with --update-refs, each branch backed up",
+        "{stack, dry_run}",
+    ))),
+    repo(destructive(spec(
+        "stack.push",
+        "Pushes every branch of the stack with a lease",
+        "{stack, remote, dry_run}",
+    ))),
+    repo(spec(
+        "stack.pr",
+        "Opens a change request per layer, each based on the one below",
+        "{layers: [{head, base?, url?, number?, created}]}",
+    )),
+    repo(spec(
         "redo",
         "Does again what the last undo took back",
         "{target}",

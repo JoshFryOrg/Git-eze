@@ -864,3 +864,40 @@ fn stage_and_unstage_single_lines() {
     let (code, _) = env.json(&["stage", "f.txt", "--lines", "x", "--repo", repo]);
     assert_eq!(code, 2);
 }
+
+#[test]
+fn stacks_mark_rebase_and_forget() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    env.git(&r, &["switch", "-q", "-c", "a"]);
+    std::fs::write(r.join("a"), "a\n").unwrap();
+    env.git(&r, &["add", "a"]);
+    env.git(&r, &["commit", "-q", "-m", "a"]);
+    env.git(&r, &["switch", "-q", "-c", "b"]);
+    std::fs::write(r.join("b"), "b\n").unwrap();
+    env.git(&r, &["add", "b"]);
+    env.git(&r, &["commit", "-q", "-m", "b"]);
+    env.git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.join("m"), "m\n").unwrap();
+    env.git(&r, &["add", "m"]);
+    env.git(&r, &["commit", "-q", "-m", "m"]);
+    let (code, v) = env.json(&["stack", "mark", "b", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(
+        v["data"]["stack"]["branches"],
+        serde_json::json!(["a", "b"])
+    );
+    let (_, v) = env.json(&["stack", "list", "--repo", repo]);
+    assert_eq!(v["data"]["stacks"][0]["base"], "main");
+    let (code, _) = env.json(&["stack", "rebase", "a", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, v) = env.json(&["stack", "rebase", "a", "--yes", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    env.git(&r, &["merge-base", "--is-ancestor", "main", "a"]);
+    env.git(&r, &["merge-base", "--is-ancestor", "a", "b"]);
+    let (code, _) = env.json(&["stack", "forget", "b", "--repo", repo]);
+    assert_eq!(code, 0);
+    let (code, _) = env.json(&["stack", "rebase", "a", "--yes", "--repo", repo]);
+    assert_eq!(code, 4);
+}

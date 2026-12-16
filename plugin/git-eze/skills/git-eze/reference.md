@@ -435,6 +435,54 @@ The next steps worth taking here: pull, push, resolve, continue, a branch for a 
 
 Data: `{suggestions: [{id, command, cli}]}`
 
+### `stack list`
+
+The stacks of branches marked here, bottom first. (works on a repository)
+
+Data: `{stacks: [{base, branches}]}`
+
+### `stack mark`
+
+Marks the chain of branches from --base up to TOP as a stack. (works on a repository)
+
+Data: `{stack: {base, branches}, dry_run}`
+
+- `<top>` (required)
+- `--base`
+
+### `stack forget`
+
+Forgets the stack holding BRANCH; the branches stay. (works on a repository)
+
+Data: `{forgotten, dry_run}`
+
+- `<branch>` (required)
+
+### `stack rebase`
+
+Replays the whole stack onto its base with --update-refs, each branch backed up. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{stack, dry_run}`
+
+- `<branch>` (required)
+
+### `stack push`
+
+Pushes every branch of the stack with a lease. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{stack, remote, dry_run}`
+
+- `<branch>` (required)
+- `--remote`
+
+### `stack pr`
+
+Opens a change request per layer, each based on the one below. (works on a repository)
+
+Data: `{layers: [{head, base?, url?, number?, created}]}`
+
+- `<branch>` (required)
+
 ### `redo`
 
 Does again what the last undo took back. (works on a repository)
