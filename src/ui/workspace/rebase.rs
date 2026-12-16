@@ -68,7 +68,54 @@ pub(super) struct RebaseEditor {
     pushed: bool,
     message: Entity<TextareaState>,
     focus: FocusHandle,
+    /// "Suggest a plan with AI" (D8: only when AI is available and there is a base to name).
+    ai: Option<super::ai_assist::Assist>,
+    /// Claude's plan, shown until the user uses or dismisses it.
+    plan: Option<Vec<plan::Step>>,
     _sub: Subscription,
+}
+
+use crate::ai::tasks::rebase_plan as plan;
+
+/// Claude's plan applied to the list: the plan's order, its actions, a reword's message and a
+/// squash group's message on the group's first row. A suggested drop stays a pick (the user's
+/// choice). `None` when the plan does not name every row exactly once.
+fn apply_plan(items: &[TodoItem], steps: &[plan::Step]) -> Option<Vec<TodoItem>> {
+    if steps.len() != items.len() {
+        return None;
+    }
+    let mut out: Vec<TodoItem> = Vec::with_capacity(items.len());
+    for st in steps {
+        let mut it = items
+            .iter()
+            .find(|i| i.commit.id.starts_with(&st.id) || st.id.starts_with(&i.commit.id))?
+            .clone();
+        if out.iter().any(|o| o.commit.id == it.commit.id) {
+            return None;
+        }
+        it.action = match st.action {
+            plan::Action::Pick => TodoAction::Pick,
+            plan::Action::Reword => TodoAction::Reword,
+            plan::Action::Squash => TodoAction::Squash,
+            plan::Action::Fixup => TodoAction::Fixup,
+        };
+        it.new_message = None;
+        match (st.action, &st.message) {
+            (plan::Action::Reword, Some(m)) => it.new_message = Some(m.clone()),
+            (plan::Action::Squash | plan::Action::Fixup, Some(m)) => {
+                if let Some(leader) = out
+                    .iter_mut()
+                    .rev()
+                    .find(|o| !matches!(o.action, TodoAction::Squash | TodoAction::Fixup))
+                {
+                    leader.new_message = Some(m.clone());
+                }
+            }
+            _ => {}
+        }
+        out.push(it);
+    }
+    Some(out)
 }
 
 /// A row being dragged: its index in `items`, and what the drag shows.
@@ -275,7 +322,19 @@ impl Workspace {
             );
             let focus = cx.focus_handle();
             let n = range.commits.len();
+            let rev = match &base {
+                Base::Commit(id) => Some(id.clone()),
+                Base::Onto(b) => Some(b.clone()),
+                Base::Root => None,
+            };
+            let ai = rev.filter(|_| this.ai_available(cx)).map(|rev| {
+                super::ai_assist::Assist::new(move |ws, me, window, cx| {
+                    ws.ai_rebase_plan(rev.clone(), me, window, cx)
+                })
+            });
             this.rebase = Some(RebaseEditor {
+                ai,
+                plan: None,
                 base,
                 base_label,
                 items: range.commits.into_iter().map(TodoItem::pick).collect(),
@@ -618,6 +677,135 @@ impl Workspace {
 
     // ---- The view ------------------------------------------------------------------------------
 
+    /// Sends the range's subjects and file counts; the plan shows over the list until used.
+    fn ai_rebase_plan(
+        &mut self,
+        rev: String,
+        me: super::ai_assist::Assist,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.assist_run(
+            me,
+            window,
+            cx,
+            move |repo| {
+                let commits = plan::gather(repo, &rev).map_err(|e| error_text(&e))?;
+                if commits.is_empty() {
+                    return Err(s::AI_NO_COMMITS.into());
+                }
+                let req = plan::request(&commits);
+                Ok((
+                    req,
+                    super::ai_assist::Sends::Only(s::AI_REBASE_SENDS),
+                    commits,
+                ))
+            },
+            |v, commits| plan::parse(v, &commits),
+            |ws, steps, cost, _, cx| {
+                if let Some(ed) = ws.rebase.as_mut() {
+                    ed.plan = Some(steps);
+                }
+                ws.ai_cost_notice(cost, cx);
+                cx.notify();
+            },
+        );
+    }
+
+    /// "Use this plan": the list takes Claude's order and actions. Nothing runs until Start.
+    fn use_rebase_plan(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ed) = self.rebase.as_mut() else {
+            return;
+        };
+        let Some(steps) = ed.plan.take() else {
+            return;
+        };
+        match apply_plan(&ed.items, &steps) {
+            Some(items) => {
+                ed.selected = items.len().saturating_sub(1);
+                ed.items = items;
+            }
+            None => self.op_error = Some(s::AI_PLAN_CHANGED.into()),
+        }
+        self.sync_message_box(window, cx);
+        cx.notify();
+    }
+
+    /// Claude's plan over the list: one line per step with its reason, and Use / Dismiss.
+    fn render_rebase_plan(&self, ed: &RebaseEditor, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let steps = ed.plan.as_ref()?;
+        let theme = cx.theme().clone();
+        let lines = steps.iter().rev().enumerate().map(|(i, st)| {
+            let subject = ed
+                .items
+                .iter()
+                .find(|it| it.commit.id.starts_with(&st.id) || st.id.starts_with(&it.commit.id))
+                .map(|it| it.commit.subject.clone())
+                .unwrap_or_default();
+            let word = match st.action {
+                plan::Action::Pick => s::ACTION_PICK,
+                plan::Action::Reword => s::ACTION_REWORD,
+                plan::Action::Squash => s::ACTION_SQUASH,
+                plan::Action::Fixup => s::ACTION_FIXUP,
+            };
+            let mut text = format!("{word}: {subject}");
+            if let Some(m) = &st.message {
+                text.push_str(&format!(" -> {m}"));
+            }
+            if st.drop_suggested {
+                text.push_str(&format!(" ({})", s::AI_PLAN_DROP));
+            }
+            if !st.reason.is_empty() {
+                text.push_str(&format!(". {}", st.reason));
+            }
+            clip(("rebase-plan-step", i), text)
+                .text_xs()
+                .text_color(theme.muted_foreground)
+        });
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .px_3()
+                .py_2()
+                .border_b_1()
+                .border_color(theme.border)
+                .child(
+                    div()
+                        .text_sm()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(s::AI_PLAN_TITLE),
+                )
+                .children(lines)
+                .child(
+                    crate::ui::pattern::dialog_footer()
+                        .child(
+                            crate::ui::button::secondary(
+                                "rebase-plan-dismiss",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::AI_PLAN_DISMISS)
+                            .on_click(cx.listener(|t, _, _, cx| {
+                                if let Some(ed) = t.rebase.as_mut() {
+                                    ed.plan = None;
+                                }
+                                cx.notify();
+                            })),
+                        )
+                        .child(
+                            crate::ui::button::primary(
+                                "rebase-plan-use",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::AI_PLAN_USE)
+                            .on_click(cx.listener(|t, _, w, cx| t.use_rebase_plan(w, cx))),
+                        ),
+                )
+                .into_any_element(),
+        )
+    }
+
     pub(super) fn render_rebase(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         let busy = self.busy || self.progress.is_some();
@@ -655,6 +843,7 @@ impl Workspace {
         .flatten()
         .collect();
         let message = ed.message.clone();
+        let plan_view = self.render_rebase_plan(ed, cx);
         div()
             .flex_1()
             .min_w_0()
@@ -701,6 +890,16 @@ impl Workspace {
                     .text_color(theme.muted_foreground)
                     .child(clip("rebase-help", s::REBASE_HELP)),
             )
+            .children(ed.ai.as_ref().map(|a| {
+                div().px_3().pb_1().child(a.render(
+                    "rebase-ai",
+                    s::AI_REBASE_PLAN,
+                    s::AI_REBASE_TIP,
+                    weak.clone(),
+                    &theme,
+                ))
+            }))
+            .children(plan_view)
             .children(warnings.into_iter().enumerate().map(|(i, w)| {
                 crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
                     .child(clip(("rebase-warn", i), w))
@@ -945,4 +1144,60 @@ pub(super) fn commit_marked_items(
             );
     }
     menu
+}
+
+#[cfg(test)]
+mod plan_tests {
+    use super::{apply_plan, plan};
+    use crate::git::rebase::{RebaseCommit, TodoAction, TodoItem};
+
+    fn item(id: &str) -> TodoItem {
+        TodoItem::pick(RebaseCommit {
+            id: format!("{id}0000000"),
+            subject: format!("s{id}"),
+            message: format!("s{id}"),
+        })
+    }
+
+    fn step(id: &str, action: plan::Action, message: Option<&str>) -> plan::Step {
+        plan::Step {
+            id: id.into(),
+            action,
+            message: message.map(str::to_string),
+            drop_suggested: false,
+            reason: String::new(),
+        }
+    }
+
+    #[test]
+    fn a_plan_reorders_and_sets_actions_and_messages() {
+        let items = [item("a"), item("b"), item("c")];
+        let steps = [
+            step("c", plan::Action::Reword, Some("New c")),
+            step("a", plan::Action::Pick, None),
+            step("b", plan::Action::Squash, Some("A and b")),
+        ];
+        let out = apply_plan(&items, &steps).unwrap();
+        let ids: Vec<&str> = out.iter().map(|i| &i.commit.id[..1]).collect();
+        assert_eq!(ids, ["c", "a", "b"]);
+        assert_eq!(out[0].new_message.as_deref(), Some("New c"));
+        assert_eq!(out[1].new_message.as_deref(), Some("A and b"));
+        assert_eq!(out[2].action, TodoAction::Squash);
+    }
+
+    #[test]
+    fn a_plan_that_misses_or_repeats_a_row_is_refused() {
+        let items = [item("a"), item("b")];
+        assert!(apply_plan(&items, &[step("a", plan::Action::Pick, None)]).is_none());
+        let twice = [
+            step("a", plan::Action::Pick, None),
+            step("a", plan::Action::Pick, None),
+        ];
+        assert!(apply_plan(&items, &twice).is_none());
+        let unknown = [
+            step("a", plan::Action::Pick, None),
+            step("z", plan::Action::Pick, None),
+        ];
+        assert!(apply_plan(&items, &unknown).is_none());
+    }
 }
