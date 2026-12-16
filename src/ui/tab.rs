@@ -2581,8 +2581,8 @@ impl Tab {
     }
 
     /// The refs column: the most relevant label and "+N", tinted with the commit's lane colour.
-    /// Hovering expands it in place: the same row of labels, now unclipped and followed by every
-    /// other ref, painted over the next columns at the same height (no box, nothing moves).
+    /// Hovering opens one panel just below the cell listing the other refs (the full first one
+    /// when it is the only label), drawn above the rows under it; the row itself does not move.
     /// Click selects, double-click checks out, right-click opens the ref's menu.
     fn render_refs_cell(
         &self,
@@ -2595,10 +2595,6 @@ impl Tab {
         let theme = cx.theme().clone();
         let expanded = self.hovered_refs == Some(ix) && !labels.is_empty();
         let pics = self.remote_pics();
-        let selected = self
-            .repo
-            .as_ref()
-            .is_some_and(|s| s.selection == Selection::Commit(ix - 1));
         let mut cell = div()
             .id(("refs", ix))
             .relative()
@@ -2650,37 +2646,39 @@ impl Tab {
             return cell.into_any_element();
         }
         let weak = cx.entity().downgrade();
-        // Every ref stacked under the first, touching, each as wide as the column; the first
-        // stays exactly where it was and the rest float over the rows below.
-        const CHIP: f32 = 20.;
-        let chip_w = px((width - 8.).max(40.));
-        let bg = if selected {
-            theme.list_active
+        // Maintainer, 2026-12-15: the other labels stack BELOW the cell in one clean panel
+        // (popover background, one border, aligned), drawn above the rows under it. A clear
+        // cover over the cell keeps the pointer "inside" while it moves down into the panel, and
+        // acts as the cell itself: click selects, double-click checks out the first label.
+        let row_h = row_height(&theme);
+        let listed: Vec<&Label> = if labels.len() > 1 {
+            labels[1..].iter().collect()
         } else {
-            theme.background
+            labels.iter().collect()
         };
-        let items = labels.iter().enumerate().map(|(i, l)| {
+        let chip_max = px((width - 16.).max(160.));
+        let items = listed.into_iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
             div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
                 .flex()
-                .flex_none()
-                .h(px(CHIP))
-                .bg(bg)
+                .items_center()
+                .px_1()
+                .py(px(2.))
+                .radius_row()
                 .cursor_pointer()
+                .hover(|d| d.bg(theme.list_hover))
                 .child(
                     label_chip(
                         SharedString::from(format!("ref-chip-{ix}-{i}")),
                         l,
                         &theme,
                         &pics,
-                        chip_w,
-                        // The first keeps the lane's colour, as in the row; the rest wear their own.
-                        (i == 0).then_some(lane),
+                        chip_max,
+                        None,
                     )
-                    .w(chip_w)
-                    .h_full()
-                    .rounded_none(),
+                    // The panel carries the one border; each label keeps only its colour wash.
+                    .border_0(),
                 )
                 .on_click(cx.listener({
                     let r = r.clone();
@@ -2695,12 +2693,45 @@ impl Tab {
                 }))
                 .context_menu(crate::ui::menus::full(branches::ref_menu(weak.clone(), r)))
         });
+        let first = labels[0].r#ref.clone();
+        let cover = div()
+            .id(("refs-cover", ix))
+            .w(px(width))
+            .h(px(row_h))
+            .cursor_pointer()
+            .on_click(cx.listener({
+                let r = first.clone();
+                move |this, e: &ClickEvent, w, cx| {
+                    cx.stop_propagation();
+                    if e.click_count() == 2 {
+                        this.activate_ref(r.clone(), w, cx);
+                    } else {
+                        this.select(Selection::Commit(ix - 1), cx);
+                    }
+                }
+            }))
+            .context_menu(crate::ui::menus::full(branches::ref_menu(
+                weak.clone(),
+                first,
+            )));
+        let panel = div()
+            .id(("refs-panel", ix))
+            .min_w(px(width))
+            .flex()
+            .flex_col()
+            .gap(px(2.))
+            .p_1()
+            .bg(theme.popover)
+            .border_1()
+            .border_color(theme.border)
+            .rounded(theme.radius)
+            .shadow_lg()
+            .children(items);
         let expansion = div()
             .id(("refs-pop", ix))
             .absolute()
-            .top(px((row_height(&theme) - CHIP) / 2.))
+            .top_0()
             .left_0()
-            .pl_1()
             .flex()
             .flex_col()
             .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
@@ -2715,7 +2746,8 @@ impl Tab {
                     cx.notify();
                 }
             }))
-            .children(items);
+            .child(cover)
+            .child(panel);
         cell.child(deferred(expansion).with_priority(1))
             .into_any_element()
     }
