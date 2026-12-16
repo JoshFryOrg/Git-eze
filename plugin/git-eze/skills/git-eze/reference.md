@@ -812,6 +812,69 @@ Data: `{path, suggestions: [{index, resolution, low_confidence, explanation}], s
 - `<path>` (required)
 - `--save` one of true, false
 
+### `ai explain-error`
+
+Explains a failed git command from its command line and error text; prints a fix, never runs it. (works on a repository)
+
+Data: `{explanation, steps, command?}`
+
+- `--command` (required): The command line that failed
+- `--stderr` (required): Its error output
+- `--exit`: Its exit code
+
+### `ai pr-text`
+
+Suggests a pull request title and description from the branch's commits and diff. (works on a repository)
+
+Data: `{title, body}`
+
+- `--base`: The branch the pull request goes into (default: the saved default, else main)
+- `--head`
+
+### `ai explain`
+
+Explains one commit from its message and diff. (works on a repository)
+
+Data: `{summary, points}`
+
+- `<rev>` (required)
+
+### `ai summarize`
+
+Release notes for a range from its commit messages (no diffs). (works on a repository)
+
+Data: `{sections: [{title, items}], markdown}`
+
+- `<range>` (required)
+
+### `ai branch-name`
+
+Suggests branch names for a description; each checked by git check-ref-format. (works on a repository)
+
+Data: `{names}`
+
+- `<description>` (required)
+
+### `ai stash-message`
+
+Suggests a stash message for the uncommitted changes. (works on a repository)
+
+Data: `{message}`
+
+### `ai rebase-plan`
+
+Suggests a tidy-up of the commits after a base, as a todo for rebase -i --todo; a drop is only suggested. (works on a repository)
+
+Data: `{steps: [{id, action, message?, drop_suggested, reason}], todo}`
+
+- `<base>` (required)
+
+### `ai review`
+
+Reviews the staged changes for likely mistakes; lists findings, changes nothing. (works on a repository)
+
+Data: `{findings: [{path, line?, severity, message}]}`
+
 ### `window list`
 
 The running app's windows and their tabs. (needs the running app)

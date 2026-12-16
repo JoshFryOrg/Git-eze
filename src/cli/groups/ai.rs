@@ -55,7 +55,316 @@ pub fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
             let ready = ai::ready(&settings, Some(&repo.root), &cx.log).map_err(ai_error)?;
             conflict_with(&ready, &repo, &input, *save, cx)
         }
+        other => others(other, cx),
     }
+}
+
+/// Sends one request after the command line's preview: `--dry-run` answers `data` and sends
+/// nothing; without `--yes` it stops (exit 3) saying `what`; otherwise the answer's JSON comes
+/// back, with the cost added to `extra` for API-key sign-ins (D6).
+pub(crate) fn send(
+    ready: &ai::Ready,
+    req: &ai::Request,
+    what: String,
+    data: Value,
+    cx: &Context,
+) -> Result<Option<(Value, Option<f64>)>, CliError> {
+    if cx.dry_run {
+        return Ok(None);
+    }
+    cx.confirm(
+        format!("this sends {what} to {}", ready.cli.profile.name),
+        data,
+    )?;
+    let out = ready
+        .cli
+        .run(req, &mut |_| {}, &crate::git::runner::Progress::default())
+        .map_err(ai_error)?;
+    let cost = ready
+        .sign_in
+        .bills_by_key()
+        .then_some(out.cost_usd)
+        .flatten();
+    Ok(Some((out.json, cost)))
+}
+
+/// A dry run's answer: what would be sent.
+fn dry(mut data: Value) -> Outcome {
+    data["dry_run"] = json!(true);
+    Outcome::new(data, "dry run: nothing was sent")
+}
+
+fn with_cost(mut d: Value, cost: Option<f64>) -> Value {
+    if let Some(c) = cost {
+        d["cost_usd"] = json!(c);
+    }
+    d
+}
+
+/// Files a prepared diff sends and holds back, for the preview's `data` and words.
+fn diff_preview(p: &crate::ai::context::Prepared) -> (String, Value) {
+    let names: Vec<&str> = p.files.iter().map(|f| f.path.as_str()).collect();
+    let mut what = format!(
+        "{} file(s) ({} bytes): {}",
+        names.len(),
+        p.bytes(),
+        names.join(", ")
+    );
+    if !p.skipped.is_empty() {
+        let held: Vec<&str> = p.skipped.iter().map(|s| s.path.as_str()).collect();
+        what.push_str(&format!("; held back: {}", held.join(", ")));
+    }
+    (
+        what,
+        json!({"files": p.files, "skipped": p.skipped, "bytes": p.bytes()}),
+    )
+}
+
+fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
+    use crate::ai::tasks::{
+        branch_name, explain_diff, explain_error, pr_text, range_summary, rebase_plan, review,
+        stash_message,
+    };
+    let (settings, repo) = cx.open()?;
+    let ready = || ai::ready(&settings, Some(&repo.root), &cx.log).map_err(ai_error);
+    let limits = Limits::default();
+    match cmd {
+        AiCmd::ExplainError {
+            command,
+            stderr,
+            exit,
+        } => {
+            let input = explain_error::Input {
+                command: command.clone(),
+                exit_code: *exit,
+                stderr: stderr.clone(),
+                branch: None,
+                in_progress: None,
+            };
+            let data =
+                json!({"sends": ["command", "stderr"], "bytes": stderr.len() + command.len()});
+            let ready = ready()?;
+            let req = explain_error::request(&input);
+            let Some((v, cost)) = send(
+                &ready,
+                &req,
+                "the command line and its error text".into(),
+                data.clone(),
+                cx,
+            )?
+            else {
+                return Ok(dry(data));
+            };
+            let e = explain_error::parse(&v).map_err(ai_error)?;
+            let d = json!({"explanation": e.explanation, "steps": e.steps, "command": e.command});
+            Ok(Outcome::new(with_cost(d, cost), e.text()))
+        }
+        AiCmd::PrText { base, head } => {
+            let base = base
+                .clone()
+                .or_else(|| settings.default_pr_base.clone())
+                .unwrap_or_else(|| "main".into());
+            crate::cli::groups::work::check_rev(&base)?;
+            crate::cli::groups::work::check_rev(head)?;
+            let input = pr_text::gather(&repo, &base, head, &limits).map_err(CliError::git)?;
+            let (what, data) = diff_preview(&input.diff);
+            let ready = ready()?;
+            let Some((v, cost)) = send(
+                &ready,
+                &pr_text::request(&input),
+                format!("the commit messages and {what}"),
+                data.clone(),
+                cx,
+            )?
+            else {
+                return Ok(dry(data));
+            };
+            let p = pr_text::parse(&v).map_err(ai_error)?;
+            let human = format!(
+                "{}
+
+{}",
+                p.title, p.body
+            );
+            Ok(Outcome::new(
+                with_cost(json!({"title": p.title, "body": p.body}), cost),
+                human,
+            ))
+        }
+        AiCmd::Explain { rev } => {
+            crate::cli::groups::work::check_rev(rev)?;
+            let input = explain_diff::gather(&repo, rev, &limits).map_err(CliError::git)?;
+            let (what, data) = diff_preview(&input.diff);
+            let ready = ready()?;
+            let Some((v, cost)) = send(
+                &ready,
+                &explain_diff::request(&input),
+                format!("the commit message and {what}"),
+                data.clone(),
+                cx,
+            )?
+            else {
+                return Ok(dry(data));
+            };
+            let e = explain_diff::parse(&v).map_err(ai_error)?;
+            Ok(Outcome::new(
+                with_cost(json!({"summary": e.summary, "points": e.points}), cost),
+                e.text(),
+            ))
+        }
+        AiCmd::Summarize { range } => {
+            crate::cli::groups::work::check_rev(range)?;
+            let commits = crate::ai::context::messages(&repo, range, 200).map_err(CliError::git)?;
+            let data = json!({"sends": "commit messages", "bytes": commits.len()});
+            let ready = ready()?;
+            let Some((v, cost)) = send(
+                &ready,
+                &range_summary::request(range, &commits),
+                format!("the commit messages of {range} ({} bytes)", commits.len()),
+                data.clone(),
+                cx,
+            )?
+            else {
+                return Ok(dry(data));
+            };
+            let s = range_summary::parse(&v).map_err(ai_error)?;
+            let md = range_summary::markdown(&s);
+            let d = json!({
+                "sections": s.iter().map(|x| json!({"title": x.title, "items": x.items})).collect::<Vec<_>>(),
+                "markdown": md,
+            });
+            Ok(Outcome::new(with_cost(d, cost), md))
+        }
+        AiCmd::BranchName { description } => {
+            let prefixes = branch_name::prefixes(&branch_name::local_branches(&repo));
+            let data = json!({"sends": ["description", "branch prefixes"], "prefixes": prefixes});
+            let ready = ready()?;
+            let Some((v, cost)) = send(
+                &ready,
+                &branch_name::request(description, &prefixes),
+                "your description and the branch prefixes".into(),
+                data.clone(),
+                cx,
+            )?
+            else {
+                return Ok(dry(data));
+            };
+            let names = branch_name::valid(&repo, branch_name::parse(&v).map_err(ai_error)?);
+            let human = names.join(
+                "
+",
+            );
+            Ok(Outcome::new(
+                with_cost(json!({"names": names}), cost),
+                human,
+            ))
+        }
+        AiCmd::StashMessage => {
+            let diff = stash_message::gather(&repo).map_err(CliError::git)?;
+            let (what, data) = diff_preview(&diff);
+            let ready = ready()?;
+            let Some((v, cost)) = send(
+                &ready,
+                &stash_message::request(&diff),
+                what,
+                data.clone(),
+                cx,
+            )?
+            else {
+                return Ok(dry(data));
+            };
+            let m = stash_message::parse(&v).map_err(ai_error)?;
+            Ok(Outcome::new(with_cost(json!({"message": m}), cost), m))
+        }
+        AiCmd::RebasePlan { base } => {
+            crate::cli::groups::work::check_rev(base)?;
+            let commits = rebase_plan::gather(&repo, base).map_err(CliError::git)?;
+            if commits.is_empty() {
+                return Err(CliError::new(
+                    exit::PRECONDITION,
+                    "nothing_to_rebase",
+                    format!("no commits after {base}"),
+                ));
+            }
+            let data =
+                json!({"sends": "commit subjects and file counts", "commits": commits.len()});
+            let ready = ready()?;
+            let Some((v, cost)) = send(
+                &ready,
+                &rebase_plan::request(&commits),
+                format!("the subjects of {} commit(s)", commits.len()),
+                data.clone(),
+                cx,
+            )?
+            else {
+                return Ok(dry(data));
+            };
+            let steps = rebase_plan::parse(&v, &commits).map_err(ai_error)?;
+            let todo = rebase_plan::todo(&steps, &commits);
+            let d = json!({
+                "steps": steps.iter().map(|s| json!({
+                    "id": s.id,
+                    "action": format!("{:?}", s.action).to_lowercase(),
+                    "message": s.message,
+                    "drop_suggested": s.drop_suggested,
+                    "reason": s.reason,
+                })).collect::<Vec<_>>(),
+                "todo": todo,
+            });
+            Ok(Outcome::new(with_cost(d, cost), todo))
+        }
+        AiCmd::Review => {
+            let p = context_staged(&repo, &limits)?;
+            let (what, data) = diff_preview(&p);
+            let ready = ready()?;
+            let Some((v, cost)) = send(&ready, &review::request(&p.text), what, data.clone(), cx)?
+            else {
+                return Ok(dry(data));
+            };
+            let sent: Vec<String> = p.files.iter().map(|f| f.path.clone()).collect();
+            let f = review::parse(&v, &sent).map_err(ai_error)?;
+            let human = if f.is_empty() {
+                "no findings".to_string()
+            } else {
+                f.iter()
+                    .map(|x| {
+                        format!(
+                            "{}{} [{}] {}",
+                            x.path,
+                            x.line.map(|l| format!(":{l}")).unwrap_or_default(),
+                            x.severity,
+                            x.message
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(
+                        "
+",
+                    )
+            };
+            Ok(Outcome::new(with_cost(json!({"findings": f}), cost), human))
+        }
+        _ => unreachable!("handled in run"),
+    }
+}
+
+fn context_staged(
+    repo: &crate::git::repo::Repo,
+    limits: &Limits,
+) -> Result<crate::ai::context::Prepared, CliError> {
+    let p = crate::ai::context::filter(
+        crate::ai::context::staged(repo).map_err(CliError::git)?,
+        limits,
+    );
+    if p.files.is_empty() {
+        return Err(CliError::new(
+            exit::PRECONDITION,
+            "nothing_staged",
+            "nothing staged that can be sent",
+        )
+        .with_data(json!({"skipped": p.skipped})));
+    }
+    Ok(p)
 }
 
 pub(crate) fn conflict_with(
@@ -441,5 +750,63 @@ mod tests {
         assert!(on_disk.contains("<<<<<<<"));
         // Still unmerged: --save never marks it resolved.
         assert!(repo.unmerged().unwrap().iter().any(|u| u.path == "f.txt"));
+    }
+
+    #[test]
+    fn send_needs_yes_and_a_dry_run_sends_nothing() {
+        use crate::ai::tasks::explain_error;
+        let fake = FakeClaude::new();
+        fake.reply(&format!(
+            "{}\n",
+            json!({"type": "result", "subtype": "success", "is_error": false, "duration_ms": 1,
+                "total_cost_usd": 0.02,
+                "structured_output": {"explanation": "Behind.", "steps": ["Pull first"], "command": "git pull"}})
+        ));
+        let mut ready = ai::Ready {
+            cli: ai::claude::ClaudeCli {
+                program: fake.program.clone(),
+                profile: ai::Profile::default(),
+                app_dir: fake.dir.path().join("work"),
+                repo_dir: None,
+                cap_cost: false,
+                log: crate::git::CommandLog::default(),
+            },
+            sign_in: ai::SignIn {
+                logged_in: true,
+                auth_method: Some("api_key".into()),
+                ..ai::SignIn::default()
+            },
+            missing_profile: None,
+        };
+        let req = explain_error::request(&explain_error::Input {
+            command: "git push".into(),
+            stderr: "rejected".into(),
+            ..Default::default()
+        });
+        assert!(
+            send(&ready, &req, "x".into(), json!({}), &cx(false, true))
+                .unwrap()
+                .is_none()
+        );
+        let Err(e) = send(&ready, &req, "x".into(), json!({}), &cx(false, false)) else {
+            panic!("sent without --yes")
+        };
+        assert_eq!(e.exit, exit::NEEDS_CONFIRM);
+        assert_eq!(fake.args(), "");
+        let (v, cost) = send(&ready, &req, "x".into(), json!({}), &cx(true, false))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            explain_error::parse(&v).unwrap().command.as_deref(),
+            Some("git pull")
+        );
+        assert_eq!(cost, Some(0.02), "API-key sign-ins see the cost (D6)");
+        ready.sign_in.auth_method = Some("claude.ai".into());
+        let (_, cost) = send(&ready, &req, "x".into(), json!({}), &cx(true, false))
+            .unwrap()
+            .unwrap();
+        assert_eq!(cost, None, "subscriptions do not");
+        // The suggested command was printed, never run: the fake saw only claude calls.
+        assert!(fake.args().lines().all(|l| l.starts_with("-p ")));
     }
 }

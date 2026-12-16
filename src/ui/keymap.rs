@@ -31,6 +31,8 @@ actions!(
         CommitStaged,
         StageAllAndCommit,
         AiCommitMessage,
+        AiReview,
+        AiExplainCommit,
         StageAll,
         UnstageAll,
         Undo,
@@ -425,6 +427,14 @@ pub fn commands() -> Vec<Command> {
             [concat!(MOD!(), "-alt-m")],
             None
         ),
+        cmd!("ai-review", s::AI_REVIEW, AiReview, [], None),
+        cmd!(
+            "ai-explain-commit",
+            s::AI_EXPLAIN_COMMIT,
+            AiExplainCommit,
+            [],
+            None
+        ),
         cmd!(
             "stage-all",
             s::STAGE_ALL,
@@ -593,6 +603,8 @@ pub fn cli(id: &str) -> Option<Cli> {
         "commit-staged" => Cli::Command("commit"),
         "stage-all-and-commit" => Cli::Command("commit --all"),
         "ai-commit-message" => Cli::Command("ai commit-message"),
+        "ai-review" => Cli::Command("ai review"),
+        "ai-explain-commit" => Cli::Command("ai explain"),
         "stage-all" => Cli::Command("stage --all"),
         "unstage-all" => Cli::Command("unstage --all"),
         "undo" => Cli::Command("undo"),

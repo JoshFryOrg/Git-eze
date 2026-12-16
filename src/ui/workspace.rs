@@ -1162,6 +1162,8 @@ impl Render for Workspace {
             .on_action(cx.listener(Self::on_commit))
             .on_action(cx.listener(Self::on_stage_and_commit))
             .on_action(cx.listener(Self::on_ai_commit_message))
+            .on_action(cx.listener(Self::on_ai_review))
+            .on_action(cx.listener(Self::on_ai_explain_commit))
             .on_action(cx.listener(Self::on_stage_all))
             .on_action(cx.listener(Self::on_unstage_all))
             .on_action(cx.listener(|this, _: &Undo, w, cx| this.undo(w, cx)))

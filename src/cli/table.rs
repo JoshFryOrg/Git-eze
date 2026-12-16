@@ -510,6 +510,46 @@ pub const COMMANDS: &[Spec] = &[
         "Suggests a resolution for each conflict in a file; sends only with --yes; --save writes them in (not marked resolved)",
         "{path, suggestions: [{index, resolution, low_confidence, explanation}], saved, conflicts_left}",
     )),
+    repo(spec(
+        "ai.explain-error",
+        "Explains a failed git command from its command line and error text; prints a fix, never runs it",
+        "{explanation, steps, command?}",
+    )),
+    repo(spec(
+        "ai.pr-text",
+        "Suggests a pull request title and description from the branch's commits and diff",
+        "{title, body}",
+    )),
+    repo(spec(
+        "ai.explain",
+        "Explains one commit from its message and diff",
+        "{summary, points}",
+    )),
+    repo(spec(
+        "ai.summarize",
+        "Release notes for a range from its commit messages (no diffs)",
+        "{sections: [{title, items}], markdown}",
+    )),
+    repo(spec(
+        "ai.branch-name",
+        "Suggests branch names for a description; each checked by git check-ref-format",
+        "{names}",
+    )),
+    repo(spec(
+        "ai.stash-message",
+        "Suggests a stash message for the uncommitted changes",
+        "{message}",
+    )),
+    repo(spec(
+        "ai.rebase-plan",
+        "Suggests a tidy-up of the commits after a base, as a todo for rebase -i --todo; a drop is only suggested",
+        "{steps: [{id, action, message?, drop_suggested, reason}], todo}",
+    )),
+    repo(spec(
+        "ai.review",
+        "Reviews the staged changes for likely mistakes; lists findings, changes nothing",
+        "{findings: [{path, line?, severity, message}]}",
+    )),
     gui(spec(
         "window.list",
         "The running app's windows and their tabs",

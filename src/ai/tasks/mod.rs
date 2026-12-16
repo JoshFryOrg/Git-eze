@@ -2,11 +2,30 @@
 //! input is gathered, and a pure `parse` of the answer. The instructions and the data travel
 //! together on stdin ([`compose`]).
 
+pub mod branch_name;
 pub mod commit_message;
 pub mod conflict_hunks;
+pub mod explain_diff;
+pub mod explain_error;
+pub mod pr_text;
+pub mod range_summary;
+pub mod rebase_plan;
+pub mod review;
+pub mod stash_message;
 
 /// Every task's schema (a test checks each is one line of valid JSON).
-pub const SCHEMAS: &[&str] = &[commit_message::SCHEMA, conflict_hunks::SCHEMA];
+pub const SCHEMAS: &[&str] = &[
+    commit_message::SCHEMA,
+    conflict_hunks::SCHEMA,
+    explain_error::SCHEMA,
+    pr_text::SCHEMA,
+    explain_diff::SCHEMA,
+    range_summary::SCHEMA,
+    branch_name::SCHEMA,
+    stash_message::SCHEMA,
+    rebase_plan::SCHEMA,
+    review::SCHEMA,
+];
 
 use serde_json::Value;
 
@@ -33,6 +52,20 @@ pub(crate) fn str_field<'a>(v: &'a Value, key: &str) -> Result<&'a str, AiError>
             format!("Claude's answer has no \"{key}\"."),
         )
     })
+}
+
+/// An optional list of strings (missing is empty), each trimmed, empty ones dropped.
+pub(crate) fn str_list(v: &Value, key: &str) -> Vec<String> {
+    v.get(key)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

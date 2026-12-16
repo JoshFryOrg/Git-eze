@@ -195,19 +195,17 @@ pub fn filter(files: Vec<FileChange>, limits: &Limits) -> Prepared {
 
 /// The staged changes, one [`FileChange`] per file, read with `git diff --staged`.
 pub fn staged(repo: &Repo) -> Result<Vec<FileChange>, GitError> {
-    // --numstat -z: "added\tremoved\tpath\0", "-\t-\tpath" for binary; renames give an empty
-    // path followed by the old and new paths.
-    let out = repo.git.run(
-        [
-            "diff",
-            "--staged",
-            "--numstat",
-            "-z",
-            "--no-renames",
-            "--no-ext-diff",
-        ],
-        Mode::Background,
-    )?;
+    changes(repo, &["--staged"])
+}
+
+/// The changes `git diff <spec>` shows (`--staged`, `A B`, `HEAD`), one [`FileChange`] per
+/// file. Binary and ignored files are listed but never read.
+pub fn changes(repo: &Repo, spec: &[&str]) -> Result<Vec<FileChange>, GitError> {
+    // --numstat -z: "added\tremoved\tpath\0", "-\t-\tpath" for binary.
+    let mut args: Vec<&str> = vec!["diff"];
+    args.extend_from_slice(spec);
+    args.extend(["--numstat", "-z", "--no-renames", "--no-ext-diff"]);
+    let out = repo.git.run(args, Mode::Background)?;
     let mut files = Vec::new();
     for rec in out.split(|b| *b == 0).filter(|r| !r.is_empty()) {
         let rec = String::from_utf8_lossy(rec);
@@ -231,21 +229,65 @@ pub fn staged(repo: &Repo) -> Result<Vec<FileChange>, GitError> {
     }
     mark_ignored(repo, &mut files)?;
     for f in files.iter_mut().filter(|f| !f.binary && !f.ignored) {
-        let diff = repo.git.run(
-            [
-                "diff",
-                "--staged",
-                "--no-color",
-                "--no-ext-diff",
-                "--no-renames",
-                "--",
-                &f.path,
-            ],
-            Mode::Background,
-        )?;
+        let mut a: Vec<&str> = vec!["diff"];
+        a.extend_from_slice(spec);
+        a.extend(["--no-color", "--no-ext-diff", "--no-renames", "--", &f.path]);
+        let diff = repo.git.run(a, Mode::Background)?;
         f.diff = String::from_utf8_lossy(&diff).into_owned();
     }
     Ok(files)
+}
+
+/// The changes one commit made, against its first parent (or nothing, for a root commit).
+pub fn commit_changes(repo: &Repo, rev: &str) -> Result<Vec<FileChange>, GitError> {
+    let parent = format!("{rev}~1");
+    let has_parent = repo
+        .git
+        .run_accepting(
+            [
+                "rev-parse",
+                "--verify",
+                "-q",
+                &format!("{parent}^{{commit}}"),
+            ],
+            Mode::Background,
+            None,
+            &[0, 1],
+        )
+        .map(|o| !o.is_empty())
+        .unwrap_or(false);
+    if has_parent {
+        changes(repo, &[&parent, rev])
+    } else {
+        let empty = repo.git.run_with_input(
+            ["hash-object", "-t", "tree", "--stdin"],
+            Mode::Background,
+            Some(b""),
+        )?;
+        let empty = String::from_utf8_lossy(&empty).trim().to_string();
+        changes(repo, &[&empty, rev])
+    }
+}
+
+/// Subjects and bodies of the commits in `range` (`A..B`), newest first, as plain text.
+pub fn messages(repo: &Repo, range: &str, max: usize) -> Result<String, GitError> {
+    let out = repo.git.run(
+        [
+            "log",
+            "--no-color",
+            &format!("-{max}"),
+            "--format=%h %s%n%b%x1e",
+            range,
+            "--",
+        ],
+        Mode::Background,
+    )?;
+    Ok(String::from_utf8_lossy(&out)
+        .split('\u{1e}')
+        .map(str::trim)
+        .filter(|m| !m.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n"))
 }
 
 /// Sets `ignored` on files git's ignore rules match, tracked or not.
@@ -399,5 +441,26 @@ mod tests {
         let p = filter(files, &Limits::default());
         assert!(p.text.contains("+hello"));
         assert!(!p.text.contains("tracked anyway"));
+        // A commit's changes, root included, and its message.
+        git(
+            &d,
+            &[
+                "-c",
+                "user.name=T",
+                "-c",
+                "user.email=t@e",
+                "commit",
+                "-q",
+                "-m",
+                "First\n\nWhy it is.",
+            ],
+        );
+        let c = commit_changes(&repo, "HEAD").unwrap();
+        assert!(
+            c.iter()
+                .any(|f| f.path == "a.txt" && f.diff.contains("+hello"))
+        );
+        let m = messages(&repo, "HEAD", 5).unwrap();
+        assert!(m.contains("First") && m.contains("Why it is."));
     }
 }

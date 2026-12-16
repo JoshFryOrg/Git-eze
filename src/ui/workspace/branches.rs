@@ -3,6 +3,7 @@
 //! Every write goes through `run_write` (or `run_long` for network commands), so the graph, refs
 //! and status are read again after it.
 
+use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{Input, InputState};
@@ -835,6 +836,21 @@ impl Workspace {
                                 .overflow_y_scrollbar()
                                 .child(e),
                         )
+                        .when(self.ai_available(cx), |d| {
+                            d.child(crate::ui::toolbar::pointer(
+                                crate::ui::button::ghost(
+                                    "explain-error",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::AI_EXPLAIN)
+                                .tooltip(s::AI_EXPLAIN_TIP)
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
+                                ),
+                                !self.busy,
+                            ))
+                        })
                         .child(crate::ui::toolbar::pointer(
                             crate::ui::button::secondary(
                                 "dismiss-error",

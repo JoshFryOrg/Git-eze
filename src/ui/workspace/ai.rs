@@ -455,6 +455,232 @@ impl Workspace {
     }
 }
 
+impl Workspace {
+    /// Shows an AI answer in a dialog whose OK copies it.
+    fn ai_show(
+        &self,
+        title: &'static str,
+        text: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let copy = text.clone();
+        self.confirm_as(
+            window,
+            cx,
+            ButtonVariant::Primary,
+            (title, s::AI_COPY_CLOSE),
+            text,
+            move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())),
+        );
+    }
+
+    /// Runs one AI request with the progress banner and Cancel, then shows its text. `build`
+    /// gathers the input from the repository in the background (privacy-filtered) and
+    /// `words` turns the answer into the text shown.
+    fn ai_run_and_show(
+        &mut self,
+        (label, title, notice): (&'static str, &'static str, Option<&'static str>),
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(&crate::git::repo::Repo) -> Result<ai::Request, String> + Send + 'static,
+        words: impl FnOnce(&serde_json::Value) -> Result<String, AiError> + Send + 'static,
+    ) {
+        let settings = crate::ui::app_state::settings(cx).clone();
+        let log = self.log.clone();
+        let first = !settings.ai.notice_seen;
+        let slot: Arc<Mutex<Option<String>>> = Arc::default();
+        let out = slot.clone();
+        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            this.run_long_full(
+                label,
+                window,
+                cx,
+                move |repo, progress| {
+                    let req = build(repo)?;
+                    let ready = ai::ready(&settings, Some(&repo.root), &log)
+                        .map_err(|e| error_words(&e))?;
+                    let o = ready
+                        .cli
+                        .run(&req, &mut |_| {}, progress)
+                        .map_err(|e| error_words(&e))?;
+                    let mut text = words(&o.json).map_err(|e| error_words(&e))?;
+                    if let (true, Some(c)) = (ready.sign_in.bills_by_key(), o.cost_usd) {
+                        text.push_str(&format!("\n\n({} ${c:.2})", s::AI_COST));
+                    }
+                    *out.lock().map_err(|e| e.to_string())? = Some(text);
+                    Ok(())
+                },
+                move |this, window, cx| {
+                    if let Some(t) = slot.lock().ok().and_then(|mut t| t.take()) {
+                        this.ai_show(title, t, window, cx);
+                    }
+                },
+                |this, e, _, cx| {
+                    this.op_error = Some(e);
+                    cx.notify();
+                },
+            );
+        };
+        match notice {
+            Some(n) if first => {
+                let go = std::cell::RefCell::new(Some(go));
+                self.confirm_as(
+                    window,
+                    cx,
+                    ButtonVariant::Primary,
+                    (s::AI_PREVIEW_TITLE, s::AI_SEND),
+                    n.to_string(),
+                    move |this, window, cx| {
+                        crate::ui::app_state::update_settings(cx, |st| st.ai.notice_seen = true);
+                        let next = go.borrow_mut().take();
+                        if let Some(go) = next {
+                            go(this, window, cx);
+                        }
+                    },
+                );
+            }
+            _ => go(self, window, cx),
+        }
+    }
+
+    /// "Explain" on the error banner (plan feature 3): the last failed command from the log
+    /// (its command line, exit code and git's message; never file content).
+    pub(super) fn ai_explain_error(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ai::tasks::explain_error;
+        let Some(entry) = self
+            .log
+            .snapshot()
+            .into_iter()
+            .rev()
+            .find(|e| e.exit_code != Some(0) && !e.dry_run && !e.display.starts_with("claude"))
+        else {
+            return;
+        };
+        let shown = self.op_error.clone().unwrap_or_default();
+        self.ai_run_and_show(
+            (
+                s::AI_EXPLAINING,
+                s::AI_EXPLAIN_TITLE,
+                Some(s::AI_ERROR_NOTICE),
+            ),
+            window,
+            cx,
+            move |repo| {
+                let branch = repo
+                    .git
+                    .run_accepting(
+                        ["symbolic-ref", "--short", "-q", "HEAD"],
+                        crate::git::Mode::Background,
+                        None,
+                        &[0, 1],
+                    )
+                    .ok()
+                    .map(|o| String::from_utf8_lossy(&o).trim().to_string());
+                let stderr = if entry.stderr.is_empty() {
+                    shown
+                } else {
+                    entry.stderr.clone()
+                };
+                Ok(explain_error::request(&explain_error::Input {
+                    command: entry.display.clone(),
+                    exit_code: entry.exit_code,
+                    stderr,
+                    branch,
+                    in_progress: None,
+                }))
+            },
+            |v| explain_error::parse(v).map(|e| e.text()),
+        );
+    }
+
+    pub(super) fn on_ai_review(
+        &mut self,
+        _: &crate::ui::keymap::AiReview,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::ai::tasks::review;
+        if !self.ai_available(cx) {
+            return;
+        }
+        let sent: Arc<Mutex<Vec<String>>> = Arc::default();
+        let sent2 = sent.clone();
+        self.ai_run_and_show(
+            (s::AI_REVIEWING, s::AI_REVIEW_TITLE, Some(s::AI_NOTICE)),
+            window,
+            cx,
+            move |repo| {
+                let p = ai::context::filter(
+                    ai::context::staged(repo).map_err(|e| super::branches::error_text(&e))?,
+                    &ai::context::Limits::default(),
+                );
+                if p.files.is_empty() {
+                    return Err(s::AI_NOTHING_TO_SEND.into());
+                }
+                *sent2.lock().map_err(|e| e.to_string())? =
+                    p.files.iter().map(|f| f.path.clone()).collect();
+                Ok(review::request(&p.text))
+            },
+            move |v| {
+                let files = sent.lock().map(|s| s.clone()).unwrap_or_default();
+                let f = review::parse(v, &files)?;
+                Ok(if f.is_empty() {
+                    s::AI_NO_FINDINGS.to_string()
+                } else {
+                    f.iter()
+                        .map(|x| {
+                            format!(
+                                "{}{} ({}): {}",
+                                x.path,
+                                x.line.map(|l| format!(":{l}")).unwrap_or_default(),
+                                x.severity,
+                                x.message
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+            },
+        );
+    }
+
+    pub(super) fn on_ai_explain_commit(
+        &mut self,
+        _: &crate::ui::keymap::AiExplainCommit,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::ai::tasks::explain_diff;
+        if !self.ai_available(cx) {
+            return;
+        }
+        let Some(id) = self.repo.as_ref().and_then(|st| match st.selection {
+            crate::app::repo_view::Selection::Commit(i) => st.commits.get(i).map(|c| c.id.clone()),
+            _ => None,
+        }) else {
+            self.op_error = Some(s::AI_NO_COMMIT.into());
+            cx.notify();
+            return;
+        };
+        self.ai_run_and_show(
+            (
+                s::AI_EXPLAINING,
+                s::AI_EXPLAIN_COMMIT_TITLE,
+                Some(s::AI_NOTICE),
+            ),
+            window,
+            cx,
+            move |repo| {
+                let i = explain_diff::gather(repo, &id, &ai::context::Limits::default())
+                    .map_err(|e| super::branches::error_text(&e))?;
+                Ok(explain_diff::request(&i))
+            },
+            |v| explain_diff::parse(v).map(|e| e.text()),
+        );
+    }
+}
+
 /// Suggestions keyed by their conflict's raw text.
 type ConflictAnswer = Vec<(Vec<u8>, conflict_hunks::Suggestion)>;
 

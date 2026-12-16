@@ -204,6 +204,40 @@ pub enum AiCmd {
         #[arg(long)]
         save: bool,
     },
+    /// Explains a failed git command from its command line and error text (only those are
+    /// sent); a suggested command is printed, never run.
+    ExplainError {
+        /// The command line that failed.
+        #[arg(long)]
+        command: String,
+        /// Its error output.
+        #[arg(long)]
+        stderr: String,
+        /// Its exit code.
+        #[arg(long)]
+        exit: Option<i32>,
+    },
+    /// Suggests a pull request title and description for HEAD (or --head) against --base.
+    PrText {
+        /// The branch the pull request goes into (default: the saved default, else main).
+        #[arg(long)]
+        base: Option<String>,
+        #[arg(long, default_value = "HEAD")]
+        head: String,
+    },
+    /// Explains one commit.
+    Explain { rev: String },
+    /// Release notes for a range (A..B) from its commit messages only.
+    Summarize { range: String },
+    /// Suggests branch names for a description of the work.
+    BranchName { description: String },
+    /// Suggests a stash message for the uncommitted changes.
+    StashMessage,
+    /// Suggests a tidy-up of the commits after BASE as a todo for `rebase BASE -i --todo`
+    /// (a suggested drop is only a comment).
+    RebasePlan { base: String },
+    /// Reviews the staged changes for likely mistakes.
+    Review,
 }
 
 #[derive(Subcommand, Debug)]
@@ -903,6 +937,14 @@ impl Cmd {
                 AiCmd::Status => "ai.status",
                 AiCmd::CommitMessage { .. } => "ai.commit-message",
                 AiCmd::Conflict { .. } => "ai.conflict",
+                AiCmd::ExplainError { .. } => "ai.explain-error",
+                AiCmd::PrText { .. } => "ai.pr-text",
+                AiCmd::Explain { .. } => "ai.explain",
+                AiCmd::Summarize { .. } => "ai.summarize",
+                AiCmd::BranchName { .. } => "ai.branch-name",
+                AiCmd::StashMessage => "ai.stash-message",
+                AiCmd::RebasePlan { .. } => "ai.rebase-plan",
+                AiCmd::Review => "ai.review",
             },
             Cmd::Window(c) => match c {
                 WindowCmd::List => "window.list",

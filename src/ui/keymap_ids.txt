@@ -52,6 +52,8 @@ stop-auto-scroll
 commit-staged
 stage-all-and-commit
 ai-commit-message
+ai-review
+ai-explain-commit
 stage-all
 unstage-all
 undo

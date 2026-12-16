@@ -1303,3 +1303,18 @@ pub const AI_RESOLVE_ALL: &str = "Resolve all with AI";
 pub const AI_RESOLVE_ALL_TITLE: &str = "Save the file with Claude's suggestions?";
 pub const AI_RESOLVE_ALL_OK: &str = "Save";
 pub const AI_CONFLICT_NOTICE: &str = "This file's conflicts and the lines around them go to Claude using your own Claude Code sign-in. Nothing is sent unless you ask.";
+pub const AI_EXPLAIN: &str = "Explain";
+pub const AI_EXPLAIN_TIP: &str =
+    "Asks your own Claude Code what went wrong. Only the command and git's message are sent.";
+pub const AI_EXPLAINING: &str = "Asking Claude…";
+pub const AI_EXPLAIN_TITLE: &str = "What went wrong";
+pub const AI_ERROR_NOTICE: &str =
+    "The failed command and git's message go to Claude using your own Claude Code sign-in.";
+pub const AI_COPY_CLOSE: &str = "Copy";
+pub const AI_REVIEW: &str = "Review staged changes with AI";
+pub const AI_REVIEW_TITLE: &str = "Review";
+pub const AI_REVIEWING: &str = "Reviewing…";
+pub const AI_NO_FINDINGS: &str = "Claude found nothing to point out.";
+pub const AI_EXPLAIN_COMMIT: &str = "Explain this commit with AI";
+pub const AI_EXPLAIN_COMMIT_TITLE: &str = "About this commit";
+pub const AI_NO_COMMIT: &str = "Select a commit first.";
