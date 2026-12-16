@@ -480,8 +480,10 @@ impl Tab {
             s::REMOTE_CHECKOUT_KEEP_A,
             s::REMOTE_CHECKOUT_KEEP_B
         );
+        // "Reset main to origin": the remote's name is the ref's first part.
+        let remote_name = remote_branch.split('/').next().unwrap_or(&remote_branch);
         let reset_label = format!(
-            "{} {local} {}",
+            "{} {local} {} {remote_name}",
             s::REMOTE_CHECKOUT_RESET_A,
             s::REMOTE_CHECKOUT_RESET_B
         );
