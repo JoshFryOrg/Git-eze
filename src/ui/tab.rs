@@ -223,6 +223,8 @@ pub struct Tab {
     pr_filter: crate::app::github_state::PrFilter,
     /// Left panel sections closed in this repository (remembered in its settings).
     collapsed: std::collections::HashSet<String>,
+    /// Name folders closed in the left panel (`section:path`), for this session only.
+    closed_folders: std::collections::HashSet<String>,
     /// The pull request shown in place of the graph, per window.
     pr_view: Option<github::PrView>,
     /// The timer that reads GitHub again while the window is focused.
@@ -351,6 +353,7 @@ impl Tab {
             conflict: None,
             pr_filter: Default::default(),
             collapsed: Default::default(),
+            closed_folders: Default::default(),
             pr_view: None,
             _gh_task: None,
             search: None,

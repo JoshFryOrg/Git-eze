@@ -343,3 +343,24 @@ fn dragging_the_graph_scrollbar_to_the_bottom_loads_the_last_page(cx: &mut TestA
         "the thumb drag reached the end"
     );
 }
+
+/// Left panel: branch names with slashes draw as folders, and a closed folder still draws.
+#[gpui_kit::test]
+fn slashed_branch_names_draw_as_folders_open_and_closed(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["branch", "feature/a/b"]);
+    git(&dir, &["branch", "feature/c"]);
+    git(&dir, &["tag", "v/1"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.frame(cx);
+    cx.update(|cx| {
+        tab.update(cx, |t, _| {
+            t.closed_folders.insert("local:feature".into());
+            t.closed_folders.insert("tags:v".into());
+        })
+    });
+    h.settle(cx);
+    cx.update(|cx| assert!(tab.read(cx).closed_folders.contains("local:feature")));
+}

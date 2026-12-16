@@ -1367,9 +1367,17 @@ impl Tab {
                 cx,
             ));
         if self.section_open("local") {
-            for (i, r) in branches.into_iter().enumerate() {
-                panel = panel.child(self.branch_row(i, r, cx));
-            }
+            let names: Vec<String> = branches.iter().map(|r| r.name.clone()).collect();
+            panel = panel.children(self.name_tree(
+                "local",
+                &names,
+                0,
+                cx,
+                |this, i, label, depth, cx| {
+                    this.branch_row(i, branches[i].clone(), label, depth, cx)
+                        .into_any_element()
+                },
+            ));
         }
         panel = panel.child(self.section_header(
             "remote",
@@ -1402,11 +1410,28 @@ impl Tab {
                         remote.clone(),
                     )),
             );
-            for (i, r) in remote_refs.iter().enumerate().filter(|(_, r)| {
-                split_remote(&r.name, &state.remotes).is_some_and(|(rm, _)| rm == remote)
-            }) {
-                panel = panel.child(self.remote_row(i, r.clone(), remote.len(), cx));
-            }
+            let mine: Vec<(usize, String)> = remote_refs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| {
+                    split_remote(&r.name, &state.remotes)
+                        .filter(|(rm, _)| rm == remote)
+                        .map(|(_, short)| (i, short.to_string()))
+                })
+                .collect();
+            let names: Vec<String> = mine.iter().map(|(_, n)| n.clone()).collect();
+            let section = format!("remote/{remote}");
+            panel = panel.children(self.name_tree(
+                &section,
+                &names,
+                1,
+                cx,
+                |this, j, label, depth, cx| {
+                    let i = mine[j].0;
+                    this.remote_row(i, remote_refs[i].clone(), label, depth, cx)
+                        .into_any_element()
+                },
+            ));
         }
         panel = panel.child(self.section_header(
             "tags",
@@ -1415,9 +1440,17 @@ impl Tab {
             cx,
         ));
         if self.section_open("tags") {
-            for (i, r) in tags.into_iter().enumerate() {
-                panel = panel.child(self.tag_row(i, r, cx));
-            }
+            let names: Vec<String> = tags.iter().map(|r| r.name.clone()).collect();
+            panel = panel.children(self.name_tree(
+                "tags",
+                &names,
+                0,
+                cx,
+                |this, i, label, depth, cx| {
+                    this.tag_row(i, tags[i].clone(), label, depth, cx)
+                        .into_any_element()
+                },
+            ));
         }
         panel
             .children(self.render_stash_and_hooks(cx))
@@ -1506,7 +1539,85 @@ impl Tab {
             .hover(|d| d.bg(theme.list_hover))
     }
 
-    fn branch_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Left panel rows for slash-separated names folded into folders (`app::name_tree`):
+    /// folder rows with a chevron and count open or close for this session; `leaf` draws each
+    /// name, given its index in `names`, its last part and its depth. `indent` adds levels.
+    pub(super) fn name_tree(
+        &self,
+        section: &str,
+        names: &[String],
+        indent: usize,
+        cx: &mut Context<Self>,
+        mut leaf: impl FnMut(&Self, usize, String, usize, &mut Context<Self>) -> AnyElement,
+    ) -> Vec<AnyElement> {
+        let rows = crate::app::name_tree::build(names.iter().map(String::as_str));
+        let key = |path: &str| format!("{section}:{path}");
+        let shown =
+            crate::app::name_tree::visible(&rows, |p| !self.closed_folders.contains(&key(p)));
+        let theme = cx.theme().clone();
+        let mut out = Vec::new();
+        for i in shown {
+            match &rows[i] {
+                crate::app::name_tree::NameRow::Folder {
+                    depth,
+                    name,
+                    path,
+                    count,
+                } => {
+                    let k = key(path);
+                    let open = !self.closed_folders.contains(&k);
+                    let id = SharedString::from(format!("folder-{k}"));
+                    out.push(
+                        div()
+                            .id(id.clone())
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .pl(px(8. + 12. * (indent + depth) as f32))
+                            .radius_row()
+                            .cursor_pointer()
+                            .hover(|d| d.bg(theme.list_hover))
+                            .text_color(theme.muted_foreground)
+                            .child(crate::ui::icons::inline(if open {
+                                crate::ui::icons::DISCLOSURE_OPEN
+                            } else {
+                                crate::ui::icons::DISCLOSURE_CLOSED
+                            }))
+                            .child(crate::ui::icons::inline(crate::ui::icons::FOLDER))
+                            .child(
+                                crate::ui::labels::clip(
+                                    SharedString::from(format!("{id}-t")),
+                                    name.clone(),
+                                )
+                                .flex_1(),
+                            )
+                            .child(div().flex_none().text_xs().child(count.to_string()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.closed_folders.remove(&k) {
+                                    this.closed_folders.insert(k.clone());
+                                }
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    );
+                }
+                crate::app::name_tree::NameRow::Leaf { depth, name, index } => {
+                    out.push(leaf(self, *index, name.clone(), indent + depth, cx));
+                }
+            }
+        }
+        out
+    }
+
+    fn branch_row(
+        &self,
+        ix: usize,
+        r: Ref,
+        label: String,
+        depth: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let track = if r.gone {
             s::GONE.to_string()
@@ -1528,13 +1639,14 @@ impl Tab {
             .map(|w| format!("{} {}", s::WT_ELSEWHERE, w.path.display()));
         let is_head = r.is_head;
         let text = if is_head {
-            format!("● {}", r.name)
+            format!("● {label}")
         } else {
-            r.name.clone()
+            label
         };
         let menu = ref_menu(cx.entity().downgrade(), r.clone());
         let activate = r.clone();
         self.row_base(("branch", ix), cx)
+            .pl(px(8. + 12. * depth as f32))
             .when(is_head, |d| d.font_weight(FontWeight::BOLD))
             .child(crate::ui::labels::clip(("branch-name", ix), text).flex_1())
             .when(unpushed, |d| {
@@ -1582,14 +1694,14 @@ impl Tab {
         &self,
         ix: usize,
         r: Ref,
-        remote_len: usize,
+        short: String,
+        depth: usize,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let short = r.name.get(remote_len + 1..).unwrap_or(&r.name).to_string();
         let menu = ref_menu(cx.entity().downgrade(), r.clone());
         let activate = r.clone();
         self.row_base(("remote", ix), cx)
-            .pl_4()
+            .pl(px(8. + 12. * depth as f32))
             .child(crate::ui::labels::clip(("remote-name", ix), short).flex_1())
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 if e.click_count() == 2 {
@@ -1599,7 +1711,14 @@ impl Tab {
             .context_menu(crate::ui::menus::full(menu))
     }
 
-    fn tag_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
+    fn tag_row(
+        &self,
+        ix: usize,
+        r: Ref,
+        label: String,
+        depth: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let local_only = self
             .repo
@@ -1608,7 +1727,8 @@ impl Tab {
             .is_some_and(|t| !t.contains(&r.name));
         let menu = ref_menu(cx.entity().downgrade(), r.clone());
         self.row_base(("tag", ix), cx)
-            .child(crate::ui::labels::clip(("tag-name", ix), r.name.clone()).flex_1())
+            .pl(px(8. + 12. * depth as f32))
+            .child(crate::ui::labels::clip(("tag-name", ix), label).flex_1())
             .when(local_only, |d| {
                 d.child(
                     div()
