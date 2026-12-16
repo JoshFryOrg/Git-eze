@@ -225,6 +225,8 @@ pub struct Tab {
     collapsed: std::collections::HashSet<String>,
     /// Name folders closed in the left panel (`section:path`), for this session only.
     closed_folders: std::collections::HashSet<String>,
+    /// The graph row whose right-click menu is open, drawn marked meanwhile.
+    menu_row: Option<usize>,
     /// The pull request shown in place of the graph, per window.
     pr_view: Option<github::PrView>,
     /// The timer that reads GitHub again while the window is focused.
@@ -354,6 +356,7 @@ impl Tab {
             pr_filter: Default::default(),
             collapsed: Default::default(),
             closed_folders: Default::default(),
+            menu_row: None,
             pr_view: None,
             _gh_task: None,
             search: None,
@@ -2416,6 +2419,9 @@ impl Tab {
             .when(!selected && marked, |d| {
                 d.bg(theme.list_active.opacity(0.6))
             })
+            .when(!selected && self.menu_row == Some(ix), |d| {
+                d.bg(theme.list_active.opacity(0.6))
+            })
             .when(!selected && !marked && hit, |d| {
                 d.bg(theme.warning.opacity(if current_hit { 0.35 } else { 0.14 }))
             })
@@ -2580,8 +2586,29 @@ impl Tab {
                 ),
             };
         }
-        out.context_menu(crate::ui::menus::full(menu))
-            .into_any_element()
+        // The row stays marked while its right-click menu is open (cleared when the menu goes).
+        let weak = cx.entity().downgrade();
+        out.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, _, _, cx| {
+                this.menu_row = Some(ix);
+                cx.notify();
+            }),
+        )
+        .context_menu(crate::ui::menus::full(move |m, window, mcx| {
+            let weak = weak.clone();
+            mcx.subscribe_self(move |_, _: &DismissEvent, cx| {
+                let _ = weak.update(cx, |t, cx| {
+                    if t.menu_row == Some(ix) {
+                        t.menu_row = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+            menu(m, window, mcx)
+        }))
+        .into_any_element()
     }
 
     /// The refs column: the most relevant label and "+N", tinted with the commit's lane colour.

@@ -516,18 +516,22 @@ fn applying_a_view_restores_its_columns(cx: &mut TestAppContext) {
     };
     let root = dir.clone();
     cx.update(|cx| {
-        crate::ui::app_state::update_settings(cx, |s| {
-            s.update_repo(&root, |p| p.views.push(view))
-        })
+        crate::ui::app_state::update_settings(cx, |s| s.update_repo(&root, |p| p.views.push(view)))
     });
-    h.with(cx, |_, cx| tab.update(cx, |t, cx| t.apply_view("narrow", cx)));
+    h.with(cx, |_, cx| {
+        tab.update(cx, |t, cx| t.apply_view("narrow", cx))
+    });
     h.settle(cx);
     cx.update(|cx| {
         let t = tab.read(cx);
         let l = t.layout_prefs(cx);
         assert_eq!(l.hidden_columns, [GraphColumn::Sha]);
         assert_eq!(l.author_width, 150.);
-        assert_eq!(t.graph_cols[0], GraphColumn::Message, "the view's order is drawn");
+        assert_eq!(
+            t.graph_cols[0],
+            GraphColumn::Message,
+            "the view's order is drawn"
+        );
         assert!(!t.graph_cols.contains(&GraphColumn::Sha));
     });
 }
@@ -539,7 +543,9 @@ fn the_shortcut_sheet_draws_grouped_and_searchable(cx: &mut TestAppContext) {
     let dir = small_repo(tmp.path(), "repo");
     let h = open_repo(cx, &dir, ThemeChoice::Dark);
     let tab = h.tab(cx, 0);
-    h.with(cx, |window, cx| tab.update(cx, |t, cx| t.toggle_sheet(window, cx)));
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.toggle_sheet(window, cx))
+    });
     h.settle(cx);
     assert_eq!(label(&h, cx, "sheet-close"), s::CLOSE);
     h.with(cx, |window, cx| {
@@ -548,4 +554,49 @@ fn the_shortcut_sheet_draws_grouped_and_searchable(cx: &mut TestAppContext) {
     });
     h.settle(cx);
     assert!(cx.update(|cx| tab.read(cx).sheet));
+}
+
+/// A right-clicked graph row stays marked while its menu is open, and not after.
+#[gpui_kit::test]
+fn a_right_clicked_row_is_marked_while_its_menu_is_open(cx: &mut TestAppContext) {
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "second"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.frame(cx);
+    let handle = cx.update(|cx| tab.read(cx).graph_scroll.clone());
+    let row_h = cx.update(|cx| super::row_height(gpui_kit::component::ActiveTheme::theme(cx)));
+    let at = {
+        let b = handle.0.borrow().base_handle.bounds();
+        // Row 2 (the first commit): past the work-in-progress row and the second commit.
+        point(b.origin.x + px(200.), b.origin.y + px(row_h * 2.5))
+    };
+    h.with(cx, |window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Right,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Right,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
+    });
+    h.settle(cx);
+    cx.update(|cx| assert_eq!(tab.read(cx).menu_row, Some(2), "marked while open"));
+    h.with(cx, |window, cx| window.press("escape", cx));
+    h.settle(cx);
+    cx.update(|cx| assert_eq!(tab.read(cx).menu_row, None, "unmarked once closed"));
 }
