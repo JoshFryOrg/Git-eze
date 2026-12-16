@@ -1,6 +1,7 @@
 # File previews: images, video, archives, PDFs and more
 
-status: planned (2026-12-16), nothing built. Decisions D1-D4 answered the same day; ready to build from P1.
+status: P1-P5, P7, P7b and P8 built on `next/0.1.2` (2026-12-16); P6 half built (page count and title, not
+pages: PDFium bundling is the next step below). Decisions D1-D4 answered the same day.
 branch: on the release branch in flight (`next/0.1.2` or later), one commit per phase.
 supersedes: nothing.
 
@@ -113,6 +114,7 @@ duration), so an agent can ask what a binary change is. No pictures on the comma
 
 | Phase | Observable result | Edit points | Proof |
 | --- | --- | --- | --- |
+| Built | P1 `b46086f`, P2 `25b5b78`, P3 `c85909f`, P4 `4667c76`, P5 `0c8b0ae`, P7 `5a25556`, P8 `eda429c`, P6 summary `421dd58`, P7b `9f5b663` | | screenshots owed (below) |
 | P1 | Blob reader and type detection; binary diffs show the size/type summary (goal 7) | `git::blob`, `app::preview::kind`, `lfs` | unit + fixture tests |
 | P2 | Images: old/new side by side, swipe, onion skin (goal 1) | `app::preview::image`, `ui::preview_file`, diff panel | fixtures; UI harness test; screenshots in both themes |
 | P3 | Archives: zip-family and tar listing with changes (goal 2) | `app::preview::archive` | fixtures incl. a zip bomb header and a truncated file |
@@ -123,6 +125,51 @@ duration), so an agent can ask what a binary change is. No pictures on the comma
 | P7b | Video playback as an optional install, by the research below | `app::preview::player` | fake program tests; a real run |
 | P8 | CLI `show --json` preview field | `cli::groups` | CLI tests; plugin skill regenerated |
 | Later | Open a file inside an archive; audio waveform; font specimen; 3D models | | |
+
+## As built (what a later agent must know)
+
+- **Names.** `git::blob` (`Repo::read_blob`, `PREVIEW_CAP` 10 MB, `HEAD_BYTES` 1 MB), `app::file_preview`
+  (`kind`, `image`, `archive`, `pdf`, `video`, `text`, `load`, `player`), `ui::tab::file_preview` (`FileView`,
+  `Target`, `Compare`). The glossary word is "file preview", not "preview" (taken twice).
+- **Reading.** Not one long-lived `cat-file --batch` per view as first planned: one `git cat-file --batch` per side,
+  fed the object name on stdin, read through `Runner::run_head`, which stops the program after `cap + 256` bytes.
+  So the size comes from the header and a large file costs its first megabyte, logged like any command. Simpler
+  than a shared process with its own lifetime, and the cost is one spawn per side per selection.
+- **Past the cap** only the first `HEAD_BYTES` are kept: header summaries (kind, image size, WebM and faststart MP4
+  length) still work; images, archives and PDFs say "Too large to preview (n MB)" with **Preview anyway**, which
+  rereads with no cap. An MP4 whose `moov` is at the end shows no length past the cap (no seeking through git).
+- **Images** draw from the bytes (`gpui::Image::from_bytes`), so the old `image-diff` cache folder is gone. SVG goes
+  through gpui's resvg with its default options, which load no external files or URLs.
+- **Rendered text** (P5) uses `forge::github::text::markdown_lite`, not gpui-kit's `TextView::markdown`, because
+  the latter would load images from URLs in the file: a fetch the app must not make.
+- **Surfaces** (P4): history, Explore, pull request files and browsing a commit already open files through the
+  diff panel (`Tab::open_diff`), so they needed nothing; binary conflicts read stages `:2:` and `:3:`.
+- **CLI** (P8): no `show` command existed, so `git-eze-cli show REV [--] PATH [--whole]` was added (options go
+  before `--`).
+- **Hostile input**: `app::file_preview` has a random-bytes test over every summary; it caught an EBML
+  length-byte shift overflow. Keep adding a format's magic to it.
+
+## Next steps
+
+1. **P6, pages through a bundled PDFium (D2).** Vetted 2026-12-16, not yet added:
+   - Binding: `pdfium-render` 0.9.7 (MIT OR Apache-2.0, updated 2026-12-06, not yanked, about 4.8 M downloads).
+     Its dependency tree is not yet walked for yanked crates (`rulebook/dependencies.md`); use
+     `Pdfium::bind_to_library` with the app folder's path (dynamic loading), so a missing library degrades to the
+     page-count summary built here.
+   - Library: bblanchon/pdfium-binaries (build scripts MIT; PDFium itself BSD-3-Clause and Apache-2.0 parts),
+     weekly releases tagged `chromium/<n>` (latest `chromium/8206`, 2026-12-09), assets `pdfium-linux-x64.tgz`,
+     `pdfium-linux-arm64.tgz`, `pdfium-win-x64.tgz`, `pdfium-mac-{x64,arm64,univ}.tgz` and a
+     `pdfium-attestation.json` (no `.sha256` files: the pin records our own SHA-256 per asset). Use the non-V8
+     builds (no JavaScript engine). There is no MinGW build: the MSVC `pdfium.dll` is loaded at run time, so the
+     GNU-linked Windows exe can still use it (to prove).
+   - Hand pin: the tag and four checksums as `ARG`s in `packaging/Dockerfile`, listed under "Hand pins" in
+     `rulebook/dependencies.md`; `package.sh` copies the library beside the binary in each tarball, and
+     `packaging/windows/git-eze.wxs` gains a `pdfium.dll` component (with its licence file), checked by
+     `tests/installer.rs`.
+   - Render pages off the UI thread into `gpui::Image`s, a few at a time, capped by page count and pixel size.
+   Not done in this pass because it can only be proved by a release build of every package, which was not run.
+2. **Video frames through an optional `ffmpeg`** (the research's second option), installed like `josh`.
+3. **Later** (unchanged): open a file inside an archive; audio; fonts; 3D models.
 
 ## Other formats considered
 
@@ -150,8 +197,9 @@ The maintainer asked to look into showing videos, even as an optional install. O
 - **Open in the system player** ("Open video" hands the blob, written to the app's cache, to the OS default app).
   Cheapest and works everywhere; it leaves the app.
 
-The likely order: system player first (one button), then ffmpeg frames as the optional install. The build phase
-records which was chosen and why.
+The likely order: system player first (one button), then ffmpeg frames as the optional install. **Chosen and built
+(P7b): the system player**, because it works on every OS today with no download and no new code path for frames;
+ffmpeg frames are the next step.
 
 ## Maintainer decisions
 

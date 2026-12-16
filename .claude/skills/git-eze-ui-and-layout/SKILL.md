@@ -33,7 +33,11 @@ Commands: `ui::keymap::commands` is the one table (label, keys, key context, act
 the palette (gpui-kit `command::Command`, ranked by `app::palette`, `filterable(false)`) and the shortcut
 sheet. Add a command there and handle its action in `Tab::render` (or `Shell::render` for tab and window
 commands). The graph, file list and diff each track their own focus handle with key contexts `Graph`, `Files`,
-`Diff`. The palette, sheet, settings page, Find bar, image diffs, browse and `open_repo_in` live in
+`Diff`. File previews (binary changes, images with Side by side / Swipe / Onion skin, archive lists, PDF and video
+summaries, "Open in player", and the rendered Markdown/CSV/JSON view behind the diff header's eye button) live in
+`ui::tab::file_preview`: a `FileView` on `DiffExtra::File` (diff panel) or `ConflictEditor::preview` (binary
+conflicts), found again through its `Target` (`file_view_mut`), whose prefix (`fp`, `fpc`) keeps element ids apart.
+The palette, sheet, settings page, Find bar, browse and `open_repo_in` live in
 `ui::tab::tools`.
 
 ## Tab structure

@@ -8,6 +8,7 @@ use crate::app::file_preview::ImageFormat;
 use crate::app::file_preview::load::{Loaded, Pair, ReadError};
 use crate::app::file_preview::{Detail, Kind, Side};
 use crate::git::lfs::human_size;
+use crate::ui::zoom::px;
 use gpui_kit::component::slider::{Slider, SliderState};
 use std::sync::Arc;
 
@@ -329,7 +330,7 @@ impl Tab {
         let Some(rendered) = rendered else {
             return Some(crate::ui::pattern::loading(s::LOADING, cx).into_any_element());
         };
-        let mut body = div().flex().flex_col().min_w_0().p_3().gap_0p5();
+        let mut body = div().flex().flex_col().min_w_0().p_3().gap_1();
         match rendered {
             Rendered::Markdown(lines) => {
                 for line in lines {

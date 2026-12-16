@@ -58,6 +58,12 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 
 ## Traps
 
+- **A file's stored copy for a preview is read by `Repo::read_blob`** (`git::blob`): `git cat-file --batch` with
+  the object name on stdin, through `Runner::run_head`, which stops the program after the cap so a 500 MB file
+  costs its header and first megabyte. Never `blob_at` (`cat-file blob`, whole file in memory) for a preview, and
+  never write a temp file into the repository. `rev:path` with an empty rev is the staging area; `:2:path` and
+  `:3:path` are a conflict's current and incoming versions. A path with a line break cannot go through `--batch`
+  (it answers `None`).
 - **`git status` takes `index.lock`** to refresh stat info unless `GIT_OPTIONAL_LOCKS=0`. Under the file watcher
   that collides with the user's terminal and retriggers the watcher in a loop. A new background read must use
   `Mode::Background`.
