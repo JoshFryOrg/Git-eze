@@ -117,7 +117,7 @@ impl Repo {
     }
 
     /// As [`Repo::merge_conflicts`], with an explicit merge base (a cherry-pick's is the
-    /// commit's parent).
+    /// commit's parent). `--merge-base` needs git 2.40; an older git gives none.
     fn merge_conflicts_from(
         &self,
         base: Option<&str>,
@@ -308,9 +308,29 @@ mod tests {
         assert!(p.lost.is_empty());
 
         // Cherry-picking side's tip conflicts on f; one with an unrelated file does not.
+        // `merge-tree --merge-base` needs git 2.40; an older git (Debian bookworm's 2.39 in CI)
+        // gives no cherry-pick conflict preview, by design.
+        let merge_base_supported = std::process::Command::new("git")
+            .current_dir(&dir)
+            .args([
+                "merge-tree",
+                "--write-tree",
+                "--merge-base=HEAD",
+                "HEAD",
+                "HEAD",
+            ])
+            .output()
+            .unwrap()
+            .status
+            .code()
+            != Some(129);
         let p = repo.preview(&Risky::CherryPick("side".into())).unwrap();
         assert_eq!(p.moved.len(), 1);
-        assert_eq!(p.conflicts, ["f"]);
+        if merge_base_supported {
+            assert_eq!(p.conflicts, ["f"]);
+        } else {
+            assert!(p.conflicts.is_empty());
+        }
         git(&dir, &["switch", "-q", "side"]);
         commit(&repo, &dir, "h", "h\n", "new file on side");
         git(&dir, &["switch", "-q", "main"]);
