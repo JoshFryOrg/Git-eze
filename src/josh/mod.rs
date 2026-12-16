@@ -573,7 +573,6 @@ pub(crate) mod fake {
             };
             #[cfg(unix)]
             let program = {
-                use std::os::unix::fs::PermissionsExt;
                 let p = dir.path().join("josh");
                 std::fs::write(
                     &p,
@@ -586,7 +585,7 @@ pub(crate) mod fake {
                      exit 0\n",
                 )
                 .unwrap();
-                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+                crate::git::repo::testutil::make_executable(&p);
                 p
             };
             Self { dir, program }

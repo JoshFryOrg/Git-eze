@@ -358,6 +358,25 @@ pub(crate) mod testutil {
     use std::path::Path;
     use std::process::Command;
 
+    /// Marks a fake program written by a test as executable. The file is rewritten by a
+    /// child `sh`, so this process never holds the final file open: on Linux, a parallel
+    /// test's fork can otherwise keep a write handle alive and running the script fails
+    /// with "Text file busy" (ETXTBSY).
+    #[cfg(unix)]
+    pub fn make_executable(p: &Path) {
+        use std::io::Write;
+        let data = std::fs::read(p).unwrap();
+        std::fs::remove_file(p).unwrap();
+        let mut child = Command::new("sh")
+            .args(["-c", "cat > \"$1\" && chmod 755 \"$1\"", "sh"])
+            .arg(p)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(&data).unwrap();
+        assert!(child.wait().unwrap().success());
+    }
+
     /// The object format test repositories are made with: SHA-1, or SHA-256 when
     /// `GIT_EZE_TEST_OBJECT_FORMAT=sha256` (the whole suite then runs against SHA-256 repos;
     /// `rulebook/git-integration.md`).
