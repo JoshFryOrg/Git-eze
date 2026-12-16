@@ -468,6 +468,8 @@ impl Workspace {
 
     /// Re-reads status, refs and the first graph page off the UI thread.
     fn refresh(&mut self, cx: &mut Context<Self>) {
+        // A clean editor follows the file on disk (the watcher that called this saw a change).
+        self.reload_editor(false, cx);
         let Some(state) = self.repo.as_mut() else {
             return;
         };

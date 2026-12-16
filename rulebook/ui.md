@@ -75,7 +75,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   Ctrl+E in the diff. Reads and writes go only through `app::file_edit` (refusals as one plain line, atomic
   save, line endings and BOM kept, UTF-8 only, 2 MB limit). Unsaved changes ask Save / Discard / Cancel before
   anything takes the editor's place, the tab switches, closes or moves, or the window closes
-  (`Workspace::ask_leave`, `Shell::guarded`); an Unsaved badge shows meanwhile. Word completion is the pure
+  (`Workspace::ask_leave`, `Shell::guarded`); an Unsaved badge shows meanwhile. **A save never overwrites an outside change
+  unasked** (2026-12-16): the editor keeps the `file_edit::Stamp` (length and content hash) of what it read or
+  last wrote; `save_checked` refuses when the file on disk moved, and the editor asks Overwrite / Reload (which
+  drops the edits only after a second confirm) / Cancel. A clean editor reloads by itself on the repository
+  watcher's refresh (`Workspace::reload_editor`; a gitignored file is not watched, so it is checked at save
+  only). Word completion is the pure
   `app::autocomplete`, no language server. Unusual characters are framed by the kit's range decorations; a
   zero-width one has no width to frame and no tooltip there (the diff's boxes have both). Reason: a small fix
   should not need another program, and nothing typed is lost without being asked.

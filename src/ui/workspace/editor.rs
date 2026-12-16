@@ -3,7 +3,9 @@
 //! and writes go through `app::file_edit` (atomic save, line endings, BOM and encoding kept,
 //! refusals as one plain line); word completion is `app::autocomplete`, fed by this file and
 //! every other open editor. Unsaved changes ask before the editor closes, another file opens,
-//! the tab changes or the window closes (Save, Discard, Cancel).
+//! the tab changes or the window closes (Save, Discard, Cancel). A save over a file that
+//! changed on disk since it was read asks first (Overwrite, Reload, Cancel); a clean editor
+//! reloads by itself when the file changes.
 
 use std::ops::Range;
 use std::path::PathBuf;
@@ -17,7 +19,7 @@ use gpui_kit::component::input::{
 };
 
 use super::*;
-use crate::app::file_edit::{self, Format};
+use crate::app::file_edit::{self, Disk, Format, SaveError, Stamp};
 use crate::app::{autocomplete, unusual};
 use crate::git::ops;
 use crate::ui::button::{self as button, Size};
@@ -32,6 +34,10 @@ pub(super) struct FileEditor {
     pub path: String,
     abs: PathBuf,
     format: Format,
+    /// What the file on disk held when it was last read or saved.
+    stamp: Stamp,
+    /// What runs after a save that stopped at the changed-on-disk prompt.
+    after_conflict: Option<Leave>,
     /// The text as last read or saved, to tell whether there are unsaved changes.
     saved: String,
     state: Entity<EditorState>,
@@ -211,6 +217,8 @@ impl Workspace {
             path,
             abs,
             format: loaded.format,
+            stamp: loaded.stamp,
+            after_conflict: None,
             saved: loaded.text,
             state: state.clone(),
             dirty: false,
@@ -271,6 +279,18 @@ impl Workspace {
     /// Writes the editor's text (`app::file_edit::save`), then runs `then`. The watcher sees the
     /// file change; a refresh is asked for too so staging and the diff follow at once.
     fn save_editor(&mut self, then: Option<Leave>, window: &mut Window, cx: &mut Context<Self>) {
+        self.save_editor_as(then, true, window, cx);
+    }
+
+    /// As `save_editor`; with `check`, a file changed on disk since it was read stops the save
+    /// and asks (Overwrite, Reload, Cancel); without, it is overwritten (the user chose so).
+    fn save_editor_as(
+        &mut self,
+        then: Option<Leave>,
+        check: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(ed) = self.editor.as_mut() else {
             return;
         };
@@ -279,32 +299,167 @@ impl Workspace {
         }
         let text = ed.state.read(cx).value().to_string();
         let (abs, format) = (ed.abs.clone(), ed.format);
+        let expected = check.then_some(ed.stamp);
         ed.saving = true;
         ed.error = None;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let written = text.clone();
             let result = cx
-                .background_spawn(async move { file_edit::save(&abs, &written, format) })
+                .background_spawn(async move {
+                    file_edit::save_checked(&abs, &written, format, expected)
+                })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| {
+                let mut changed = false;
                 if let Some(ed) = this.editor.as_mut() {
                     ed.saving = false;
                     match &result {
-                        Ok(()) => {
+                        Ok(stamp) => {
                             ed.dirty = ed.state.read(cx).value().as_ref() != text;
                             ed.saved = text;
+                            ed.stamp = *stamp;
                         }
+                        Err(SaveError::Changed) => changed = true,
                         Err(e) => ed.error = Some(format!("{}: {e}", s::EDIT_SAVE_FAILED)),
                     }
                 }
                 cx.notify();
+                if changed {
+                    this.ask_changed_on_disk(then, window, cx);
+                    return;
+                }
                 if result.is_ok() {
                     this.refresh_soon(cx);
                     if let Some(then) = then {
                         then(this, window, cx);
                     }
                 }
+            });
+        })
+        .detach();
+    }
+
+    /// The file changed on disk under unsaved edits: Overwrite it, Reload it (dropping the
+    /// edits, after a second confirmation) or Cancel (keep editing; nothing is written).
+    fn ask_changed_on_disk(
+        &mut self,
+        then: Option<Leave>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(ed) = self.editor.as_mut() else {
+            return;
+        };
+        ed.after_conflict = then;
+        let path = ed.path.clone();
+        let weak = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (wo, wr, wc) = (weak.clone(), weak.clone(), weak.clone());
+            let footer = crate::ui::pattern::dialog_footer()
+                .child(
+                    button::secondary("edit-changed-cancel", Size::Regular)
+                        .label(s::CANCEL)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            let _ = wc.update(cx, |this, cx| {
+                                if let Some(ed) = this.editor.as_mut() {
+                                    ed.after_conflict = None;
+                                }
+                                cx.notify();
+                            });
+                        }),
+                )
+                .child(
+                    button::danger("edit-changed-reload", Size::Regular)
+                        .label(s::EDIT_RELOAD)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            let _ = wr.update(cx, |this, cx| {
+                                if let Some(ed) = this.editor.as_mut() {
+                                    ed.after_conflict = None;
+                                }
+                                let path = this
+                                    .editor
+                                    .as_ref()
+                                    .map(|e| e.path.clone())
+                                    .unwrap_or_default();
+                                this.confirm(
+                                    w,
+                                    cx,
+                                    s::EDIT_RELOAD_TITLE,
+                                    s::edit_reload_body(&path),
+                                    s::EDIT_RELOAD,
+                                    |this, _, cx| this.reload_editor(true, cx),
+                                );
+                            });
+                        }),
+                )
+                .child(
+                    button::primary("edit-changed-overwrite", Size::Regular)
+                        .label(s::EDIT_OVERWRITE)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            let _ = wo.update(cx, |this, cx| {
+                                let then =
+                                    this.editor.as_mut().and_then(|e| e.after_conflict.take());
+                                this.save_editor_as(then, false, w, cx);
+                            });
+                        }),
+                );
+            dialog
+                .title(s::EDIT_CHANGED_TITLE)
+                .child(div().text_sm().child(s::edit_changed_body(&path)))
+                .footer(footer)
+        });
+    }
+
+    /// Reads the open file again when it changed on disk. Only a clean editor reloads, unless
+    /// `discard` (the user confirmed dropping their edits). A deleted or unreadable file is
+    /// left as it is in the editor (a save writes it back).
+    pub(super) fn reload_editor(&mut self, discard: bool, cx: &mut Context<Self>) {
+        let Some(ed) = self.editor.as_ref() else {
+            return;
+        };
+        if ed.saving || (ed.dirty && !discard) {
+            return;
+        }
+        let (abs, stamp, path) = (ed.abs.clone(), ed.stamp, ed.path.clone());
+        let Some(handle) = self.window_handle else {
+            return;
+        };
+        cx.spawn(async move |this, cx| {
+            let read = cx
+                .background_spawn(async move {
+                    if !discard && file_edit::disk_state(&abs, stamp) != Disk::Changed {
+                        return None;
+                    }
+                    let bytes = std::fs::read(&abs).ok()?;
+                    file_edit::decode(&bytes).ok()
+                })
+                .await;
+            let Some(loaded) = read else {
+                return;
+            };
+            let _ = handle.update(cx, |_, window, cx| {
+                let _ = this.update(cx, |this, cx| {
+                    let Some(ed) = this.editor.as_mut() else {
+                        return;
+                    };
+                    // Another file opened meanwhile, or edits began: leave it alone.
+                    if ed.path != path || ed.saving || (ed.dirty && !discard) {
+                        return;
+                    }
+                    ed.format = loaded.format;
+                    ed.stamp = loaded.stamp;
+                    ed.saved = loaded.text.clone();
+                    ed.dirty = false;
+                    ed.error = None;
+                    ed.state
+                        .update(cx, |s, cx| s.set_value(loaded.text, window, cx));
+                    this.mark_unusual(cx);
+                    cx.notify();
+                });
             });
         })
         .detach();

@@ -1193,6 +1193,10 @@ pub const CMD_BACK_TO_DIFF: &str = "Back to the diff";
 pub const CMD_OPEN_IN_EDITOR: &str = "Open the file in an external editor";
 pub const EDIT_LEAVE_TITLE: &str = "Save your changes?";
 pub const EDIT_DISCARD: &str = "Discard";
+pub const EDIT_CHANGED_TITLE: &str = "The file changed on disk";
+pub const EDIT_OVERWRITE: &str = "Overwrite";
+pub const EDIT_RELOAD: &str = "Reload";
+pub const EDIT_RELOAD_TITLE: &str = "Reload and lose your edits?";
 pub const EDIT_OUTSIDE: &str = "Only files inside the working folder can be edited.";
 pub const EDIT_GIT_DIR: &str = "Git's own files can't be edited here.";
 pub const EDIT_MISSING: &str =
@@ -1207,6 +1211,16 @@ pub const EDIT_OPEN_FAILED: &str = "Couldn't open the file in another program";
 /// The leave prompt's line: which file has changes not saved.
 pub fn edit_leave_body(path: &str) -> String {
     format!("{path} has changes that aren't saved.")
+}
+
+pub fn edit_changed_body(path: &str) -> String {
+    format!(
+        "{path} was changed by another program since you opened it. Overwrite it with your version, reload the version on disk, or cancel and keep editing."
+    )
+}
+
+pub fn edit_reload_body(path: &str) -> String {
+    format!("Your unsaved edits to {path} will be thrown away and the version on disk shown.")
 }
 
 /// The one plain line for a file the editor will not open.

@@ -3,6 +3,11 @@
 //! or a full disk never leaves half a file. The file keeps its line endings, its byte order
 //! mark and its encoding (UTF-8 only: anything else is refused before it is opened).
 //!
+//! A file can change on disk while it is open (another program, a checkout). The editor keeps
+//! the [`Stamp`] of what it read or last wrote; [`save_checked`] refuses to write over a file
+//! whose stamp moved, and [`disk_state`] tells a clean editor to reload (Nothing the user does
+//! is lost, in either direction).
+//!
 //! Only files inside the work tree can be opened, never anything under `.git`: git's own files
 //! change only through the user's git (`rulebook/git-integration.md`).
 
@@ -30,12 +35,94 @@ pub struct Format {
     pub eol: Eol,
 }
 
-/// A file read for editing: its text with `\n` line endings and no BOM, and how to write it
-/// back.
+/// What a file on disk held when it was read or written: its length and a hash of its bytes.
+/// Content, not the modified time: a time can stay the same across a quick rewrite (coarse
+/// clocks) and moves on a touch that changed nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Stamp {
+    pub len: u64,
+    pub hash: u64,
+}
+
+impl Stamp {
+    pub fn of(bytes: &[u8]) -> Self {
+        use std::hash::Hasher as _;
+        // `DefaultHasher::new()` uses fixed keys, so the same bytes give the same hash.
+        let mut h = std::hash::DefaultHasher::new();
+        h.write(bytes);
+        Self {
+            len: bytes.len() as u64,
+            hash: h.finish(),
+        }
+    }
+}
+
+/// A file read for editing: its text with `\n` line endings and no BOM, how to write it back,
+/// and the stamp of the bytes it came from.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Loaded {
     pub text: String,
     pub format: Format,
+    pub stamp: Stamp,
+}
+
+/// The file on disk compared with the stamp the editor holds.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Disk {
+    Same,
+    /// Changed by something else since it was read or saved.
+    Changed,
+    /// Deleted, or no longer readable.
+    Gone,
+}
+
+/// Whether the file at `path` still holds what `stamp` describes.
+pub fn disk_state(path: &Path, stamp: Stamp) -> Disk {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() => {}
+        _ => return Disk::Gone,
+    }
+    match std::fs::read(path) {
+        Ok(bytes) if Stamp::of(&bytes) == stamp => Disk::Same,
+        Ok(_) => Disk::Changed,
+        Err(_) => Disk::Gone,
+    }
+}
+
+/// Why [`save_checked`] did not write.
+#[derive(Debug)]
+pub enum SaveError {
+    /// The file changed on disk since `expected` was taken; nothing was written.
+    Changed,
+    Io(std::io::Error),
+}
+
+impl std::fmt::Display for SaveError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            SaveError::Changed => f.write_str("the file changed on disk"),
+            SaveError::Io(e) => e.fmt(f),
+        }
+    }
+}
+
+/// Saves like [`save`], but only when the file still holds what `expected` describes (a
+/// deleted file is written back: nothing on disk is lost). `None` writes regardless (the user
+/// chose Overwrite). Returns the stamp of what was written.
+pub fn save_checked(
+    path: &Path,
+    text: &str,
+    format: Format,
+    expected: Option<Stamp>,
+) -> Result<Stamp, SaveError> {
+    if let Some(stamp) = expected
+        && disk_state(path, stamp) == Disk::Changed
+    {
+        return Err(SaveError::Changed);
+    }
+    let bytes = encode(text, format);
+    save(path, text, format).map_err(SaveError::Io)?;
+    Ok(Stamp::of(&bytes))
 }
 
 /// Why a file cannot be edited. The UI words for each are in `ui::strings`.
@@ -121,6 +208,7 @@ pub fn decode(bytes: &[u8]) -> Result<Loaded, Refusal> {
     Ok(Loaded {
         text: text.replace("\r\n", "\n"),
         format: Format { bom, eol },
+        stamp: Stamp::of(bytes),
     })
 }
 
@@ -273,6 +361,47 @@ mod tests {
             .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
         assert_eq!(left.len(), 2, "{left:?}");
+    }
+
+    #[test]
+    fn a_save_over_an_outside_change_is_refused() {
+        let dir = tree();
+        let (real, loaded) = load(dir.path(), "src/a.txt").unwrap();
+        assert_eq!(disk_state(&real, loaded.stamp), Disk::Same);
+        // Another program writes the file while it is open.
+        std::fs::write(&real, "theirs\n").unwrap();
+        assert_eq!(disk_state(&real, loaded.stamp), Disk::Changed);
+        let mine = "mine\n";
+        assert!(matches!(
+            save_checked(&real, mine, loaded.format, Some(loaded.stamp)),
+            Err(SaveError::Changed)
+        ));
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "theirs\n");
+        // Overwrite (no expected stamp) writes, and the new stamp matches the disk.
+        let stamp = save_checked(&real, mine, loaded.format, None).unwrap();
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), mine);
+        assert_eq!(disk_state(&real, stamp), Disk::Same);
+        // A save with the fresh stamp goes through.
+        let stamp = save_checked(&real, "again\n", loaded.format, Some(stamp)).unwrap();
+        assert_eq!(disk_state(&real, stamp), Disk::Same);
+    }
+
+    #[test]
+    fn a_rewrite_with_the_same_length_is_seen() {
+        let dir = tree();
+        let (real, loaded) = load(dir.path(), "src/a.txt").unwrap();
+        std::fs::write(&real, "HELLO\n").unwrap();
+        assert_eq!(disk_state(&real, loaded.stamp), Disk::Changed);
+    }
+
+    #[test]
+    fn a_deleted_file_is_gone_and_saving_writes_it_back() {
+        let dir = tree();
+        let (real, loaded) = load(dir.path(), "src/a.txt").unwrap();
+        std::fs::remove_file(&real).unwrap();
+        assert_eq!(disk_state(&real, loaded.stamp), Disk::Gone);
+        save_checked(&real, "back\n", loaded.format, Some(loaded.stamp)).unwrap();
+        assert_eq!(std::fs::read_to_string(&real).unwrap(), "back\n");
     }
 
     #[test]
