@@ -14,6 +14,7 @@ pub mod labels;
 pub mod layout;
 pub mod menus;
 pub mod pattern;
+pub mod remote;
 pub mod scan;
 pub mod settings_index;
 pub mod shell;

@@ -154,6 +154,57 @@ pub enum Cmd {
     /// Updates to Git-eze, git, gh and josh, through gh.
     #[command(subcommand)]
     Update(UpdateCmd),
+    /// The running app's windows.
+    #[command(subcommand)]
+    Window(WindowCmd),
+    /// The running app's tabs.
+    #[command(subcommand)]
+    Tab(TabCmd),
+    /// The commands the running app's tabs have run this session.
+    LogCommands,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WindowCmd {
+    List,
+    /// Opens a window (with a tab for PATH's repository when given).
+    New {
+        path: Option<PathBuf>,
+    },
+    Focus {
+        id: u64,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum TabCmd {
+    List,
+    /// Opens PATH's repository in a tab (brought forward when already open).
+    Open {
+        path: PathBuf,
+        /// In this window (default the first).
+        #[arg(long)]
+        window: Option<u64>,
+    },
+    Focus {
+        id: u64,
+    },
+    /// Closes a tab (the app asks first when its editor has unsaved edits).
+    Close {
+        id: u64,
+    },
+    /// Moves a tab to another window, or to a new one.
+    Move {
+        id: u64,
+        #[arg(
+            long,
+            required_unless_present = "new_window",
+            conflicts_with = "new_window"
+        )]
+        window: Option<u64>,
+        #[arg(long)]
+        new_window: bool,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -649,6 +700,8 @@ pub enum RepoCmd {
     },
     /// The repository's folder, branch, object format and remembered choices.
     Info,
+    /// Opens the repository at PATH in the running app (a tab; brought forward when open).
+    Open { path: PathBuf },
 }
 
 #[derive(Args, Debug)]
@@ -686,6 +739,7 @@ impl Cmd {
                 RepoCmd::Unpin => "repo.unpin",
                 RepoCmd::Forget { .. } => "repo.forget",
                 RepoCmd::Info => "repo.info",
+                RepoCmd::Open { .. } => "repo.open",
             },
             Cmd::Status => "status",
             Cmd::Log(_) => "log",
@@ -788,6 +842,19 @@ impl Cmd {
                 UpdateCmd::Install { .. } => "update.install",
                 UpdateCmd::Commands => "update.commands",
             },
+            Cmd::Window(c) => match c {
+                WindowCmd::List => "window.list",
+                WindowCmd::New { .. } => "window.new",
+                WindowCmd::Focus { .. } => "window.focus",
+            },
+            Cmd::Tab(c) => match c {
+                TabCmd::List => "tab.list",
+                TabCmd::Open { .. } => "tab.open",
+                TabCmd::Focus { .. } => "tab.focus",
+                TabCmd::Close { .. } => "tab.close",
+                TabCmd::Move { .. } => "tab.move",
+            },
+            Cmd::LogCommands => "log-commands",
         }
     }
 }

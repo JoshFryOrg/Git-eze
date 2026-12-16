@@ -113,3 +113,11 @@ pub fn open_repo(git: &Path, folder: &Path, log: &CommandLog) -> Result<Repo, Cl
         other => CliError::git(other),
     })
 }
+
+/// A path without Windows' `\\?\` prefix (which `canonicalize` adds and git refuses).
+pub fn plain_path(p: &Path) -> PathBuf {
+    match p.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC") => PathBuf::from(rest),
+        _ => p.to_path_buf(),
+    }
+}

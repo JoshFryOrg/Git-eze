@@ -39,6 +39,13 @@ fn main() {
 
     let initial = std::env::args_os().nth(1).map(PathBuf::from);
 
+    // One app per data folder: when one is already running, it opens the repository (or a new
+    // window) and this start ends there, so two processes never fight over the settings and
+    // session files.
+    if hand_over(initial.as_deref()) {
+        return;
+    }
+
     gpui_kit::application()
         // The full icon catalog: the ref labels use laptop, cloud and tag icons the default bundle lacks.
         .with_assets(gpui_kit::assets::AllAssets)
@@ -46,8 +53,32 @@ fn main() {
             gpui_kit::init(cx);
             ui::workspace::bind_keys(cx);
             ui::app_state::init(cx);
+            ui::remote::start(cx);
             ui::app_state::open_initial(initial, cx);
         });
+}
+
+/// Asks a running app to open `initial` (or a new window); true when one did.
+fn hand_over(initial: Option<&std::path::Path>) -> bool {
+    use git_eze::control::{Request, client};
+    let Some(data) = app::settings::data_dir() else {
+        return false;
+    };
+    // The repository's top folder, as the app keys its tabs (a subfolder opens its repository).
+    let path = initial.map(|p| {
+        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        cli::context::plain_path(&p)
+    });
+    let request = match path {
+        Some(p) if git_eze::control::is_repo_folder(&p) => Request::TabOpen {
+            path: p,
+            window: None,
+        },
+        // A folder that is not a repository's top: a new window, which says why it cannot open.
+        Some(_) => return false,
+        None => Request::WindowNew { path: None },
+    };
+    client::send(&data, request).is_ok()
 }
 
 /// A windowed program on Windows has no console to print to and the terminal does not wait for

@@ -739,3 +739,65 @@ fn submodules_lfs_and_github_without_a_github_remote() {
     let (code, v) = env.json(&["update", "commands"]);
     assert_eq!(code, 0, "{v}");
 }
+
+#[test]
+fn window_and_tab_commands_need_the_running_app() {
+    let env = Env::new();
+    let (code, v) = env.json(&["tab", "list"]);
+    assert_eq!(code, 7, "{v}");
+    assert_eq!(v["error"]["code"], "gui_not_running");
+    let (code, _) = env.json(&["log-commands"]);
+    assert_eq!(code, 7);
+}
+
+/// The server half run headless (no window), as the app runs it, answering the built program.
+#[test]
+fn the_command_line_talks_to_a_headless_control_server() {
+    use git_eze::control::{Refusal, Request};
+    let env = Env::new();
+    let r = env.repo_with_commit("live");
+    let data = env.root.join("data");
+    let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::<Request>::new()));
+    let log = seen.clone();
+    let handle: std::sync::Arc<dyn Fn(Request) -> Result<Value, Refusal> + Send + Sync> =
+        std::sync::Arc::new(move |req: Request| {
+            log.lock().unwrap().push(req.clone());
+            match req {
+                Request::TabList => Ok(serde_json::json!({"tabs": [
+                    {"id": 5, "window": 1, "path": "x", "title": "x", "active": true}]})),
+                Request::TabFocus { id: 99 } => Err(Refusal {
+                    code: "not_found".into(),
+                    message: "there is no tab 99".into(),
+                }),
+                _ => Ok(serde_json::json!({})),
+            }
+        });
+    git_eze::control::start(&data, handle).unwrap();
+    let (code, v) = env.json(&["tab", "list"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["tabs"][0]["id"], 5);
+    let (code, v) = env.json(&["tab", "focus", "99"]);
+    assert_eq!(code, 4, "{v}");
+    // `repo open` sends the repository's top folder, found through git, from a subfolder.
+    std::fs::create_dir(r.join("sub")).unwrap();
+    let (code, v) = env.json(&["repo", "open", s(&r.join("sub"))]);
+    assert_eq!(code, 0, "{v}");
+    let (code, _) = env.json(&["tab", "move", "5", "--new-window"]);
+    assert_eq!(code, 0);
+    let seen = seen.lock().unwrap();
+    let opened = seen.iter().find_map(|q| match q {
+        Request::TabOpen { path, .. } => Some(path.clone()),
+        _ => None,
+    });
+    assert_eq!(opened.unwrap(), r);
+    assert!(seen.contains(&Request::TabMove {
+        id: 5,
+        window: None
+    }));
+    // A token from another start is refused: the file is rewritten with a wrong one.
+    let mut info = git_eze::control::read_info(&data).unwrap();
+    info.token = "0".repeat(64);
+    git_eze::control::write_info(&data, &info).unwrap();
+    let (code, v) = env.json(&["tab", "list"]);
+    assert_eq!(code, 1, "{v}");
+}

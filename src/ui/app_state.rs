@@ -459,6 +459,11 @@ pub fn take_first_launch(cx: &mut App) -> bool {
     std::mem::take(&mut cx.global_mut::<AppState>().first_launch)
 }
 
+/// Every open window's handle and root view, in opening order (the control channel).
+pub fn shells(cx: &App) -> Vec<(AnyWindowHandle, WeakEntity<Shell>)> {
+    cx.global::<AppState>().shells.clone()
+}
+
 /// The other windows, for "Move tab to" menus: (handle, title).
 pub fn other_windows(this: AnyWindowHandle, cx: &App) -> Vec<(AnyWindowHandle, String)> {
     cx.global::<AppState>()

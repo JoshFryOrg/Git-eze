@@ -28,3 +28,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   gpui's sprite shaders use; move it to the first release that accepts it once there is one. The full commit id is
   the checksum (the build checks `git rev-parse HEAD` after fetching). Move it on purpose, run the release build
   and launch the Windows exe after. Reason: nothing tells us when it falls behind.
+- **The control channel's crates are ones already in the tree** (vetted 2026-12-16, CLI plan D6): `windows-sys`
+  0.61 (Windows only: named pipe, security descriptor, token SID), `libc` 0.2 (Unix only: the peer's uid),
+  `getrandom` 0.3 (the token), all MIT OR Apache-2.0 and not yanked. No IPC crate was added: `interprocess` would
+  have been a new tree for a few hundred lines we test ourselves (the pipe's DACL test included).

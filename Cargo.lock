@@ -2070,8 +2070,10 @@ dependencies = [
  "clap",
  "directories",
  "embed-resource",
+ "getrandom 0.3.4",
  "gpui-kit",
  "ignore",
+ "libc",
  "lsp-types",
  "notify 8.2.2",
  "serde",
@@ -2083,6 +2085,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ureq",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

@@ -441,6 +441,11 @@ impl Workspace {
         cx.notify();
     }
 
+    /// This tab's command log.
+    pub fn command_log(&self) -> CommandLog {
+        self.log.clone()
+    }
+
     /// The open repository's folder.
     pub fn root(&self) -> Option<PathBuf> {
         self.repo.as_ref().map(|s| s.repo.root.clone())

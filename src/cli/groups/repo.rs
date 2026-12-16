@@ -19,6 +19,7 @@ pub fn run(cmd: &RepoCmd, cx: &Context) -> Result<Outcome, CliError> {
         RepoCmd::Unpin => pin(cx, false),
         RepoCmd::Forget { path } => forget(cx, path.clone()),
         RepoCmd::Info => info(cx),
+        RepoCmd::Open { path } => crate::cli::control::repo_open(path, cx),
     }
 }
 

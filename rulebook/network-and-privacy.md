@@ -85,3 +85,11 @@ Written by agents and can be wrong: the maintainer is the authority.
   recorded fixtures, check argument vectors and run flows through a fake `gh` script (`github::fake::FakeGh`).
   Nothing is created, commented, merged or closed on GitHub by a test or an agent's check.
 - Never log a credential, a token or the user's file contents.
+- **The control channel is local only** (CLI plan D3, phase 4; `src/control/`): a per-user named pipe on Windows
+  (DACL granting only the current user's SID, `PIPE_REJECT_REMOTE_CLIENTS`, the first instance claimed so the name
+  cannot be squatted) or a Unix socket (0700 folder, 0600 socket, the peer's uid checked), never a TCP port.
+  Requests carry a per-start token from `control.json` in the data folder (0600), compared without an early exit.
+  The name hashes the user and the data folder, so a throwaway run never answers for the real app. Requests are a
+  closed enum: what the app's menus do with windows and tabs, and reading the command log; nothing destructive,
+  no command to run. Reason: any process of the same user can already run git and edit the settings, so the
+  channel adds no power such a process lacks, and other users and the network cannot reach it at all.

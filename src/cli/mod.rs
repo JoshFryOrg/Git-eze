@@ -139,6 +139,9 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Blame(a) => groups::inspect::blame(a, cx),
         Cmd::Compare { a, b } => groups::inspect::compare(a, b, cx),
         Cmd::Update(c) => groups::folders::update(c, cx),
+        Cmd::Window(c) => control::window(c, cx),
+        Cmd::Tab(c) => control::tab(c, cx),
+        Cmd::LogCommands => control::log_commands(),
     }
 }
 

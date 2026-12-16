@@ -151,6 +151,27 @@ impl Shell {
         cx.notify();
     }
 
+    /// Every tab for the control channel: its id, repository folder and title.
+    pub fn tab_list(&self, cx: &App) -> Vec<(u64, Option<PathBuf>, String)> {
+        self.tabs
+            .iter()
+            .map(|t| {
+                let w = t.read(cx);
+                (t.entity_id().as_u64(), w.root(), w.tab_title())
+            })
+            .collect()
+    }
+
+    /// The tab in front.
+    pub fn active_index(&self) -> usize {
+        self.active
+    }
+
+    /// Every tab's command log (the control channel's `log-commands`).
+    pub fn command_logs(&self, cx: &App) -> Vec<crate::git::CommandLog> {
+        self.tabs.iter().map(|t| t.read(cx).command_log()).collect()
+    }
+
     pub fn index_of(&self, id: EntityId) -> Option<usize> {
         self.tabs.iter().position(|t| t.entity_id() == id)
     }
@@ -285,7 +306,12 @@ impl Shell {
     /// Moves a tab into a new window: its repository, or a welcome tab for a tab with none. A
     /// drag cannot cross windows (the OS keeps the mouse with the window the drag started in),
     /// so this is a menu item, a command, and dropping a tab onto the window below the tab bar.
-    fn move_to_new_window(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn move_to_new_window(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if ix >= self.tabs.len() {
             return;
         }
@@ -307,7 +333,7 @@ impl Shell {
         });
     }
 
-    fn move_to_window(
+    pub(crate) fn move_to_window(
         &mut self,
         ix: usize,
         target: AnyWindowHandle,

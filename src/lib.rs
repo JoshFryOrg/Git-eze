@@ -5,6 +5,7 @@
 pub mod app;
 pub mod avatar;
 pub mod cli;
+pub mod control;
 pub mod git;
 pub mod github;
 pub mod graph;

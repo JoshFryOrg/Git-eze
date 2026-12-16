@@ -35,6 +35,11 @@ const fn destructive(mut s: Spec) -> Spec {
     s
 }
 
+const fn gui(mut s: Spec) -> Spec {
+    s.needs_gui = true;
+    s
+}
+
 const fn repo(mut s: Spec) -> Spec {
     s.needs_repo = true;
     s
@@ -108,6 +113,11 @@ pub const COMMANDS: &[Spec] = &[
         "Takes a repository off the recent and pinned lists (its folder is untouched)",
         "{path, changed}",
     ),
+    gui(spec(
+        "repo.open",
+        "Opens a repository in the running app (brought forward when already open)",
+        "{path, tab?, opened}",
+    )),
     repo(spec(
         "repo.info",
         "A repository's folder, branch, object format and remembered choices",
@@ -470,6 +480,43 @@ pub const COMMANDS: &[Spec] = &[
         "The commands that update git and gh on this computer",
         "{commands: [{tool, command, runnable}]}",
     ),
+    gui(spec(
+        "window.list",
+        "The running app's windows and their tabs",
+        "{windows: [{id, title, tabs: [Tab]}]}",
+    )),
+    gui(spec(
+        "window.new",
+        "Opens a window, with a tab for a repository when given",
+        "{path}",
+    )),
+    gui(spec("window.focus", "Brings a window forward", "{id}")),
+    gui(spec(
+        "tab.list",
+        "The running app's tabs",
+        "{tabs: [{id, window, path, title, active}]}",
+    )),
+    gui(spec(
+        "tab.open",
+        "Opens a repository in a tab (brought forward when already open)",
+        "{path, tab?, opened}",
+    )),
+    gui(spec("tab.focus", "Brings a tab forward", "{id}")),
+    gui(spec(
+        "tab.close",
+        "Closes a tab (the app asks first about unsaved edits)",
+        "{id}",
+    )),
+    gui(spec(
+        "tab.move",
+        "Moves a tab to another window (--window) or a new one (--new-window)",
+        "{id, changed}",
+    )),
+    gui(spec(
+        "log-commands",
+        "Every git, gh and josh command the running app's tabs have run this session",
+        "{commands: [{window, tab, command, exit, ms, background}]}",
+    )),
 ];
 
 /// The spec for `id`.
