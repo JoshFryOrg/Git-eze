@@ -74,7 +74,7 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Destructive actions confirm** (hard reset, naming the branch, the commit and how many file changes and commits
   are lost; discard; drop a commit; delete a stash; delete a branch, and a second confirm before `-D` on an
   unmerged one; delete a tag or remote branch; detached checkout; skip hooks and retry); force push is
-  `--force-with-lease` only.
+  `--force-with-lease --force-if-includes` only (below).
 - **Interactive rebase is prepared by the app and never opens an editor** (phase 8): the todo is written by the
   app's own binary acting as `GIT_SEQUENCE_EDITOR` (`git-eze --sequence-editor`), paths quoted for `sh` by
   `rebase::sh_path`; reword and squash messages are applied by `exec git commit --amend -F <file>` lines. It
@@ -115,6 +115,11 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   moment; the first open of a repository in a run removes those older than 30 days (`prune_backups`,
   background); Settings, Advanced, Backups, "Clear backups" (confirmed) and `git-eze-cli timeline
   clear-backups --yes` remove them all. Reason: nothing the user does may depend on gc timing.
+- **A force-push is `--force-with-lease --force-if-includes`, never `--force`** (N1d, 2026-12-16): refused when
+  the remote moved since the last fetch, and also when a fetch (the app's background one included) brought in
+  remote commits the branch never took in. The confirmation's preview warns in plain words when `ls-remote` shows
+  the remote is not where the last fetch saw it (`Repo::remote_moved`); the command line prints the same warning
+  and puts `remote_moved` in its data. Reason: a background fetch must not silently arm the lease.
 - **Hooks run because the user's git runs them**; the app lists them read-only (`Repo::hooks`, which follows
   `core.hooksPath`), streams commit and push output (`Repo::commit_streamed`, `push_branch_with`) so hook output
   is seen live, and skips them (`--no-verify`) only from a failed hook's banner, confirmed.

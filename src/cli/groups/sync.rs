@@ -256,17 +256,29 @@ pub fn push(a: &PushArgs, cx: &Context) -> Result<Outcome, CliError> {
         )
     })?;
     let has_upstream = st.branch.upstream.is_some();
+    // As the app: say plainly when the remote moved since the last fetch (the lease refuses then).
+    let remote_moved = a.force_with_lease && repo.remote_moved().unwrap_or(false);
+    if remote_moved {
+        eprintln!(
+            "warning: {branch} on the remote has changed since your last fetch; fetch and look first"
+        );
+    }
     if a.force_with_lease || a.no_verify {
         let what = if a.force_with_lease {
             format!(
-                "this overwrites {branch} on the remote (with lease: only if it has not moved since the last fetch)"
+                "this overwrites {branch} on the remote (with lease: only if it has not moved since the last fetch and you have included what you fetched){}",
+                if remote_moved {
+                    "; the remote has moved since your last fetch"
+                } else {
+                    ""
+                }
             )
         } else {
             "this skips the pre-push hook".to_string()
         };
         cx.confirm(
             what,
-            json!({"branch": branch, "force": a.force_with_lease, "no_verify": a.no_verify}),
+            json!({"branch": branch, "force": a.force_with_lease, "no_verify": a.no_verify, "remote_moved": remote_moved}),
         )?;
     }
     with_progress(cx, |p| {
@@ -274,7 +286,7 @@ pub fn push(a: &PushArgs, cx: &Context) -> Result<Outcome, CliError> {
     })
     .map_err(CliError::git)?;
     Ok(Outcome::new(
-        json!({"branch": branch, "set_upstream": !has_upstream, "force": a.force_with_lease, "dry_run": cx.dry_run}),
+        json!({"branch": branch, "set_upstream": !has_upstream, "force": a.force_with_lease, "remote_moved": remote_moved, "dry_run": cx.dry_run}),
         format!("pushed {branch}"),
     ))
 }

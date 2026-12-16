@@ -324,7 +324,9 @@ impl Repo {
     }
 
     /// Pushes the current branch, setting an upstream on the default remote when there is none.
-    /// `force` is always `--force-with-lease`, never a plain `--force`.
+    /// `force` is always `--force-with-lease --force-if-includes`, never a plain `--force`: the
+    /// push is refused when the remote moved since the last fetch, and also when a fetch brought
+    /// in remote commits the branch never included (so a background fetch cannot arm the lease).
     #[cfg(test)]
     pub fn push_branch(
         &self,
@@ -362,6 +364,7 @@ impl Repo {
                 self.backup("force-push", "@{upstream}", &format!("remotes/{up}"))?;
             }
             args.push("--force-with-lease".into());
+            args.push("--force-if-includes".into());
         }
         if !has_upstream {
             args.extend(["-u".into(), self.default_remote()?, "HEAD".into()]);
@@ -672,8 +675,18 @@ mod tests {
             "the lease protects their commit"
         );
         assert_eq!(git(&remote, &["log", "-1", "--format=%s"]).trim(), "theirs");
-        // After a fetch the lease matches what we saw, so the force push goes through.
+        // A fetch alone is not enough: the branch never included their commit
+        // (`--force-if-includes`), so it is still refused.
         repo.fetch_all(Mode::User, &Progress::default()).unwrap();
+        assert!(
+            repo.push_branch(true, true, &Progress::default()).is_err(),
+            "fetched but not looked at"
+        );
+        assert_eq!(git(&remote, &["log", "-1", "--format=%s"]).trim(), "theirs");
+        // Once the branch has taken in what was fetched (here: moved onto it, then rewritten),
+        // the force push goes through.
+        git(&dir, &["reset", "-q", "--keep", "origin/main"]);
+        git(&dir, &["commit", "-q", "--amend", "-m", "rewritten"]);
         repo.push_branch(true, true, &Progress::default()).unwrap();
         assert_eq!(
             git(&remote, &["log", "-1", "--format=%s"]).trim(),
