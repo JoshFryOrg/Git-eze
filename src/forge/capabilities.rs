@@ -1,0 +1,91 @@
+//! What a backend can do. The UI asks these, never which provider it is talking to: a missing
+//! capability hides its control (or greys it out with the reason).
+
+/// One backend's features. `NONE` is a remote with no provider (plain git).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Capabilities {
+    /// Change requests can be listed, opened, checked out and commented on.
+    pub change_requests: bool,
+    /// A change request can be opened as a draft, and marked ready.
+    pub drafts: bool,
+    /// Approve / request changes.
+    pub reviews: bool,
+    /// The provider can submit a review asking the author to make changes.
+    pub request_changes: bool,
+    /// Comments on lines of the diff, and suggested changes (N3a).
+    pub inline_comments: bool,
+    /// Merge, squash and rebase from the app.
+    pub merge: bool,
+    /// CI results for a commit or change request.
+    pub checks: bool,
+    /// Failed CI jobs can be run again.
+    pub check_reruns: bool,
+    pub issues: bool,
+    /// The provider has its own accounts that the app can sign in to (through its CLI).
+    pub accounts: bool,
+    /// Provider API authentication reuses git's repository-local saved login.
+    pub git_credentials: bool,
+    pub releases: bool,
+    /// The app can sign in by pasting a token, handed to the CLI on standard input.
+    pub token_signin: bool,
+    /// The CLI has a browser sign-in flow the app can start.
+    pub browser_signin: bool,
+    /// More than one app account may sign in to the same host. glab keeps one token per host in
+    /// the system keyring, shared by every config folder, so GitLab allows one (plan D5, B).
+    pub many_accounts_per_host: bool,
+}
+
+impl Capabilities {
+    pub const NONE: Capabilities = Capabilities {
+        change_requests: false,
+        drafts: false,
+        reviews: false,
+        request_changes: false,
+        inline_comments: false,
+        merge: false,
+        checks: false,
+        check_reruns: false,
+        issues: false,
+        accounts: false,
+        git_credentials: false,
+        releases: false,
+        token_signin: false,
+        browser_signin: false,
+        many_accounts_per_host: false,
+    };
+    pub const ALL: Capabilities = Capabilities {
+        change_requests: true,
+        drafts: true,
+        reviews: true,
+        request_changes: true,
+        inline_comments: true,
+        merge: true,
+        checks: true,
+        check_reruns: true,
+        issues: true,
+        accounts: true,
+        git_credentials: false,
+        releases: true,
+        token_signin: true,
+        browser_signin: true,
+        many_accounts_per_host: true,
+    };
+
+    /// Any provider feature at all: false means the UI shows git features only.
+    pub fn any(&self) -> bool {
+        *self != Self::NONE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::forge::ForgeKind;
+
+    #[test]
+    fn gitlab_allows_approval_but_hides_request_changes() {
+        let caps = ForgeKind::GitLab.capabilities();
+        assert!(caps.reviews);
+        assert!(!caps.request_changes);
+        assert!(ForgeKind::GitHub.capabilities().request_changes);
+    }
+}

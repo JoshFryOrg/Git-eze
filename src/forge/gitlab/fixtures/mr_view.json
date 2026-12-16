@@ -1,0 +1,7 @@
+{"id": 901, "iid": 42, "title": "Add the parser", "description": "Reads the thing.\n\nCloses #3", "state": "opened",
+ "draft": false, "author": {"username": "alice"}, "assignees": [], "reviewers": [{"username": "me-reviewer"}],
+ "source_branch": "feature/parser", "target_branch": "main", "sha": "1111111111111111111111111111111111111111",
+ "source_project_id": 7, "target_project_id": 7, "labels": ["backend", "parser"],
+ "diff_refs": {"base_sha": "0000000000000000000000000000000000000abc", "head_sha": "1111111111111111111111111111111111111111", "start_sha": "0000000000000000000000000000000000000abc"},
+ "head_pipeline": {"id": 5000, "status": "running", "ref": "feature/parser", "sha": "1111111111111111111111111111111111111111", "web_url": "https://gitlab.com/g/p/-/pipelines/5000"},
+ "detailed_merge_status": "mergeable", "web_url": "https://gitlab.com/g/p/-/merge_requests/42", "updated_at": "2026-12-15T10:00:00.000Z"}

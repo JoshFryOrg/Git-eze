@@ -1,0 +1,219 @@
+//! The Accounts page in Settings: every GitHub (gh) account with its state, how git signs in
+//! (its credential helpers, and whether it uses gh for github.com), and the commands behind each
+//! button, for this OS, so the user can also run them by hand. The app never reads or stores a
+//! token: it reads `gh auth status --json hosts` (logins and states only) and `git config`, and it
+//! signs in only by opening a terminal for gh's or Git Credential Manager's own flow.
+
+use std::path::{Path, PathBuf};
+
+use serde::Deserialize;
+
+use super::accounts;
+use crate::git::{CommandLog, GitError, Mode, Runner};
+
+/// One github.com account as gh reports it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AccountStatus {
+    pub login: String,
+    pub state: SigninState,
+    /// The account gh uses in this config folder.
+    pub active: bool,
+    /// The gh config folder (`None`: the user's own).
+    pub config_dir: Option<PathBuf>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SigninState {
+    SignedIn,
+    /// gh has the account but its sign-in no longer works (an expired or revoked token): sign in
+    /// again.
+    Expired,
+}
+
+/// Every github.com account in one `gh auth status --json hosts` answer, with its state, the
+/// active one first.
+pub fn parse_statuses(
+    bytes: &[u8],
+    config_dir: Option<&Path>,
+) -> Result<Vec<AccountStatus>, GitError> {
+    #[derive(Deserialize)]
+    struct Status {
+        #[serde(default)]
+        hosts: std::collections::HashMap<String, Vec<Acct>>,
+    }
+    #[derive(Deserialize)]
+    struct Acct {
+        #[serde(default)]
+        state: String,
+        #[serde(default)]
+        active: bool,
+        #[serde(default)]
+        login: String,
+    }
+    let s: Status = serde_json::from_slice(bytes).map_err(|e| GitError::Parse {
+        what: "gh auth status",
+        detail: e.to_string(),
+    })?;
+    let mut list: Vec<AccountStatus> = s
+        .hosts
+        .get("github.com")
+        .map(|a| {
+            a.iter()
+                .filter(|a| !a.login.is_empty())
+                .map(|a| AccountStatus {
+                    login: a.login.clone(),
+                    state: if a.state == "success" {
+                        SigninState::SignedIn
+                    } else {
+                        SigninState::Expired
+                    },
+                    active: a.active,
+                    config_dir: config_dir.map(Path::to_path_buf),
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    list.sort_by_key(|a| !a.active);
+    Ok(list)
+}
+
+/// `gh auth logout` for one account (its token is removed by gh itself).
+pub fn logout_args(login: &str) -> Vec<String> {
+    v(&[
+        "auth",
+        "logout",
+        "--hostname",
+        "github.com",
+        "--user",
+        login,
+    ])
+}
+
+/// `git config --get-all <key>` for the credential helpers.
+pub fn helper_args(key: &str) -> Vec<String> {
+    v(&["config", "--get-all", key])
+}
+
+pub const HELPER_KEY: &str = "credential.helper";
+pub const GITHUB_HELPER_KEY: &str = "credential.https://github.com.helper";
+
+/// How git signs in: its helpers, whether github.com goes through gh, and whether Git Credential
+/// Manager is the helper (so it can sign in to other hosts).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GitSignin {
+    pub helpers: Vec<String>,
+    pub github_helpers: Vec<String>,
+}
+
+impl GitSignin {
+    pub fn from_output(helpers: &[u8], github: &[u8]) -> Self {
+        let lines = |b: &[u8]| {
+            String::from_utf8_lossy(b)
+                .lines()
+                .map(str::trim)
+                .filter(|l| !l.is_empty())
+                .map(str::to_string)
+                .collect()
+        };
+        Self {
+            helpers: lines(helpers),
+            github_helpers: lines(github),
+        }
+    }
+}
+
+/// Every github.com account across the user's own gh config and the app's folders, with its
+/// state. A folder gh cannot read adds nothing.
+pub fn statuses(program: &Path, log: &CommandLog, data_dir: Option<&Path>) -> Vec<AccountStatus> {
+    let cwd = std::env::temp_dir();
+    let mut dirs: Vec<Option<PathBuf>> = vec![None];
+    if let Some(d) = data_dir {
+        dirs.extend(accounts::managed_dirs(d).into_iter().map(Some));
+    }
+    dirs.into_iter()
+        .flat_map(|d| {
+            let r = accounts::runner_in(program, &cwd, log.clone(), d.as_deref());
+            // gh exits 1 when an account's sign-in is broken, still printing the JSON.
+            r.run_accepting(super::args::auth_status(), Mode::Background, None, &[0, 1])
+                .ok()
+                .and_then(|out| parse_statuses(&out, d.as_deref()).ok())
+                .unwrap_or_default()
+        })
+        .collect()
+}
+
+/// Signs `login` out of the gh config folder it lives in.
+pub fn sign_out(
+    program: &Path,
+    log: &CommandLog,
+    login: &str,
+    config_dir: Option<&Path>,
+) -> Result<(), GitError> {
+    let r = accounts::runner_in(program, &std::env::temp_dir(), log.clone(), config_dir);
+    r.run(logout_args(login), Mode::User).map(|_| ())
+}
+
+/// How git signs in, from the user's global and system config.
+pub fn read_git_signin(git: &Path, log: &CommandLog) -> GitSignin {
+    let r = Runner::new(git, std::env::temp_dir(), log.clone());
+    // `--get-all` exits 1 when the key is not set.
+    let get = |key: &str| {
+        r.run_accepting(helper_args(key), Mode::Background, None, &[0, 1])
+            .unwrap_or_default()
+    };
+    GitSignin::from_output(&get(HELPER_KEY), &get(GITHUB_HELPER_KEY))
+}
+
+fn v(a: &[&str]) -> Vec<String> {
+    a.iter().map(|s| s.to_string()).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::fake::FakeGh;
+    use super::*;
+
+    const MIXED: &str = r#"{"hosts":{"github.com":[
+        {"state":"error","active":false,"host":"github.com","login":"old","tokenSource":"keyring","error":"token expired"},
+        {"state":"success","active":true,"host":"github.com","login":"me","tokenSource":"keyring","gitProtocol":"https"}
+    ]}}"#;
+
+    #[test]
+    fn statuses_read_state_and_put_the_active_account_first() {
+        let list = parse_statuses(MIXED.as_bytes(), None).unwrap();
+        assert_eq!(list.len(), 2);
+        assert_eq!(list[0].login, "me");
+        assert_eq!(list[0].state, SigninState::SignedIn);
+        assert_eq!(list[1].state, SigninState::Expired);
+        assert!(parse_statuses(b"{}", None).unwrap().is_empty());
+        assert!(parse_statuses(b"not json", None).is_err());
+    }
+
+    #[test]
+    fn command_builders_per_os() {
+        assert_eq!(
+            logout_args("me").join(" "),
+            "auth logout --hostname github.com --user me"
+        );
+    }
+
+    #[test]
+    fn git_signin_reads_both_helper_lists() {
+        let g = GitSignin::from_output(b"manager\n", b"\n!'C:/gh.exe' auth git-credential\n");
+        assert!(!g.helpers.is_empty() && !g.github_helpers.is_empty());
+    }
+
+    #[test]
+    fn fake_gh_flows_list_and_sign_out() {
+        let f = FakeGh::new();
+        f.answer("auth-status", MIXED);
+        f.answer("auth-logout", "");
+        let log = CommandLog::default();
+        let list = statuses(&f.program, &log, None);
+        assert_eq!(list.len(), 2);
+        sign_out(&f.program, &log, "old", None).unwrap();
+        let calls = f.calls();
+        assert!(calls[0].starts_with("auth status"));
+        assert_eq!(calls[1], "auth logout --hostname github.com --user old");
+    }
+}

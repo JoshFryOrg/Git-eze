@@ -1,0 +1,5 @@
+# LF everywhere, in the index and in the working tree, whatever core.autocrlf says.
+* text=auto eol=lf
+
+*.png binary
+*.ico binary

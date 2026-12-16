@@ -1,0 +1,82 @@
+[package]
+name = "git-eze"
+version = "0.1.0"
+edition = "2024"
+description = "A desktop Git client that drives your own git and gh CLIs"
+license = "MIT"
+publish = false
+default-run = "git-eze"
+
+# One library, two programs (CLI plan D1): `git-eze` is the windowed app, `git-eze-cli` the command
+# line (a console program on every OS, so a terminal sees its output and exit code). Both call the
+# same typed functions in the library.
+[lib]
+name = "git_eze"
+path = "src/lib.rs"
+# Doc comments show argument vectors and file layouts, not runnable examples.
+doctest = false
+
+[[bin]]
+name = "git-eze"
+path = "src/main.rs"
+
+[[bin]]
+name = "git-eze-cli"
+path = "src/bin/git-eze-cli.rs"
+
+[dependencies]
+gpui-kit = { version = "1.0", features = ["syntect"] }
+anyhow = "1"
+thiserror = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.9"
+directories = "6"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+notify = "8"
+ureq = "3"
+sha2 = "0.10"
+# Already in the tree through gpui-kit; MIT/Unlicense, by the ripgrep author. Reads .gitignore
+# rules so the file watcher skips ignored build output.
+ignore = "0.4"
+
+# MIT; already in the tree through gpui-kit (its code editor's completion types are lsp-types'
+# and are not re-exported). Only the types: the editor's word completion uses no language server.
+lsp-types = "0.97"
+
+# MIT OR Apache-2.0; the standard Rust argument parser (vetted 2026-12-16: 4.6.10, not yanked).
+# Only what the CLI needs: derive, help text, usage and error context; no colour or terminal width.
+clap = { version = "4.6", default-features = false, features = ["std", "derive", "help", "usage", "error-context"] }
+
+# MIT OR Apache-2.0; already in the tree (vetted 2026-12-16 at 0.3.4, not yanked). The control
+# channel's per-start token (CLI plan D3), from the OS's random source.
+getrandom = "0.3"
+
+# The control channel's endpoint (CLI plan D3, D6): a named pipe on Windows with a DACL for the
+# current user only, a Unix socket with the peer's uid checked elsewhere. Both crates are already
+# in the tree through gpui (MIT OR Apache-2.0; vetted 2026-12-16: windows-sys 0.61.2, libc 0.2.191,
+# neither yanked), so no IPC crate is added.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[build-dependencies]
+# MIT; already in the tree (through gpui). Compiles the Windows icon resource in build.rs.
+embed-resource = "3"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.dev.package."*"]
+opt-level = 2

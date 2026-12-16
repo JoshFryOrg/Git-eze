@@ -1,0 +1,6 @@
+[
+  {"id": 903, "buildNumber": "20261202.3", "status": "inProgress", "result": null, "sourceBranch": "refs/heads/feature/login", "sourceVersion": "aaaa000000000000000000000000000000000000", "definition": {"id": 5, "name": "CI"}},
+  {"id": 902, "buildNumber": "20261202.2", "status": "completed", "result": "failed", "sourceBranch": "refs/heads/feature/login", "sourceVersion": "aaaa000000000000000000000000000000000000", "definition": {"id": 6, "name": "Lint"}},
+  {"id": 901, "buildNumber": "20261202.1", "status": "completed", "result": "failed", "sourceBranch": "refs/heads/feature/login", "sourceVersion": "aaaa000000000000000000000000000000000000", "definition": {"id": 5, "name": "CI"}},
+  {"id": 899, "buildNumber": "20261201.9", "status": "completed", "result": "succeeded", "sourceBranch": "refs/heads/feature/login", "sourceVersion": "cccc000000000000000000000000000000000000", "definition": {"id": 5, "name": "CI"}}
+]

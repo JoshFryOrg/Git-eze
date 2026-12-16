@@ -1,0 +1,390 @@
+//! Paints one row's lanes and commit dot. Colours come from the layout (`Row::color` and the
+//! per-line colours, indexes into the theme's lane palette, [`lane_palette`]).
+
+use std::collections::HashMap;
+use std::sync::OnceLock;
+
+use gpui_kit::component::Theme;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::*;
+
+use super::layout::GraphMode;
+use super::tab::row_height;
+use crate::graph::Row;
+use crate::ui::zoom::px;
+
+const LANE: f32 = 20.;
+const PAD: f32 = 14.;
+/// The author's picture, inside a ring of the lane's colour.
+const FACE: f32 = 18.;
+const RING: f32 = 2.;
+/// The radius of the rounded corner where a line changes lane: 45% of a lane, a clear
+/// quarter circle (capped by `elbow` to the room there is: half a row, the gap between lanes).
+const CORNER: f32 = LANE * 0.45;
+const LINE: f32 = 2.;
+/// The lane bar at a narrow graph's right edge.
+const NARROW_BAR: f32 = 3.;
+
+/// Each theme's ten lane colours (the `lanes` list of every theme in
+/// `assets/themes/git-eze.json`, checked for 3:1 contrast on its background by `generate.py`).
+fn palettes() -> &'static HashMap<String, Vec<Hsla>> {
+    static P: OnceLock<HashMap<String, Vec<Hsla>>> = OnceLock::new();
+    P.get_or_init(|| {
+        #[derive(serde::Deserialize)]
+        struct Set {
+            themes: Vec<One>,
+        }
+        #[derive(serde::Deserialize)]
+        struct One {
+            name: String,
+            #[serde(default)]
+            lanes: Vec<String>,
+        }
+        let set: Set =
+            serde_json::from_str(super::app_state::THEMES).unwrap_or(Set { themes: Vec::new() });
+        set.themes
+            .into_iter()
+            .map(|t| {
+                let colors = t.lanes.iter().filter_map(|h| hex(h)).collect();
+                (t.name, colors)
+            })
+            .collect()
+    })
+}
+
+fn hex(h: &str) -> Option<Hsla> {
+    let v = u32::from_str_radix(h.trim_start_matches('#'), 16).ok()?;
+    Some(rgb(v).into())
+}
+
+/// The lane palette of the current theme (the theme's chart colours when it has none).
+pub fn lane_palette(theme: &Theme) -> Vec<Hsla> {
+    match palettes().get(theme.theme_name().as_ref()) {
+        Some(p) if !p.is_empty() => p.clone(),
+        _ => vec![
+            theme.chart_1,
+            theme.chart_2,
+            theme.chart_3,
+            theme.chart_4,
+            theme.chart_5,
+        ],
+    }
+}
+
+/// The colour for a layout colour index.
+pub fn lane_color(palette: &[Hsla], color: u8) -> Hsla {
+    palette[color as usize % palette.len()]
+}
+
+/// The graph cell's width for a row of `lanes` lanes.
+/// A rounded right angle from `from` to `to`: straight to `bend_in`, a quarter turn whose
+/// corner is `corner`, then straight from `bend_out` to `end`. `vertical_first` runs down the
+/// source lane before turning across (a line entering a dot); otherwise it runs across first (a
+/// line leaving a dot). `None` when both points share a lane: a straight line.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Elbow {
+    pub start: (f32, f32),
+    pub bend_in: (f32, f32),
+    pub corner: (f32, f32),
+    pub bend_out: (f32, f32),
+    pub end: (f32, f32),
+}
+
+impl Elbow {
+    /// `n` points along the quarter circle from `bend_in` to `bend_out` (the last is `bend_out`).
+    pub fn arc_points(&self, n: usize) -> Vec<(f32, f32)> {
+        // The circle's centre is the corner's opposite: `bend_in` moved by the out direction.
+        let centre = (
+            self.bend_in.0 + (self.bend_out.0 - self.corner.0),
+            self.bend_in.1 + (self.bend_out.1 - self.corner.1),
+        );
+        let a = (self.bend_in.0 - centre.0, self.bend_in.1 - centre.1);
+        let b = (self.bend_out.0 - centre.0, self.bend_out.1 - centre.1);
+        (1..=n)
+            .map(|i| {
+                let t = std::f32::consts::FRAC_PI_2 * i as f32 / n as f32;
+                let (c, s) = (t.cos(), t.sin());
+                (centre.0 + a.0 * c + b.0 * s, centre.1 + a.1 * c + b.1 * s)
+            })
+            .collect()
+    }
+}
+
+pub fn elbow(from: (f32, f32), to: (f32, f32), vertical_first: bool, radius: f32) -> Option<Elbow> {
+    let dx = to.0 - from.0;
+    let dy = to.1 - from.1;
+    if dx == 0. {
+        return None;
+    }
+    let r = radius.min(dx.abs()).min(dy.abs());
+    let sx = dx.signum();
+    let sy = dy.signum();
+    let corner = if vertical_first {
+        (from.0, to.1)
+    } else {
+        (to.0, from.1)
+    };
+    let (bend_in, bend_out) = if vertical_first {
+        ((corner.0, corner.1 - sy * r), (corner.0 + sx * r, corner.1))
+    } else {
+        ((corner.0 - sx * r, corner.1), (corner.0, corner.1 + sy * r))
+    };
+    Some(Elbow {
+        start: from,
+        bend_in,
+        corner,
+        bend_out,
+        end: to,
+    })
+}
+
+/// The points of a line from `from` to `to`: straight within a lane, else a rounded right angle
+/// (see [`elbow`]) with its turn as short segments of a quarter circle.
+pub fn elbow_path(
+    from: (f32, f32),
+    to: (f32, f32),
+    vertical_first: bool,
+    radius: f32,
+) -> Vec<(f32, f32)> {
+    match elbow(from, to, vertical_first, radius) {
+        None => vec![from, to],
+        Some(e) => {
+            let mut pts = vec![e.start, e.bend_in];
+            pts.extend(e.arc_points(8));
+            pts.push(e.end);
+            pts
+        }
+    }
+}
+
+/// A line that passes through a row and moves to another lane at its bottom (not touching the
+/// row's dot): down its lane from the top edge, a rounded turn, across at the dot's height,
+/// another rounded turn, then down the new lane to the bottom edge. As points to join with
+/// straight segments (each turn as short segments of a quarter circle).
+pub fn shift_path(xa: f32, xb: f32, mid: f32, bottom: f32, radius: f32) -> Vec<(f32, f32)> {
+    let half = (xb - xa) / 2.;
+    let x_mid = xa + half;
+    let mut pts = vec![(xa, 0.)];
+    if let Some(e) = elbow((xa, 0.), (x_mid, mid), true, radius.min(half.abs())) {
+        pts.push(e.bend_in);
+        pts.extend(e.arc_points(8));
+    }
+    if let Some(e) = elbow((x_mid, mid), (xb, bottom), false, radius.min(half.abs())) {
+        pts.push(e.bend_in);
+        pts.extend(e.arc_points(8));
+    }
+    pts.push((xb, bottom));
+    pts
+}
+
+pub fn cell_width(lanes: usize) -> f32 {
+    PAD * 2. + LANE * (lanes.max(1) - 1) as f32
+}
+
+/// One row of the graph. `face` is the author's picture (drawn inside a ring of the lane's
+/// colour); merge commits too (maintainer, 2026-12-15). A branch tip's
+/// link to its label is the row's lane tint, not a line: a line to the left edge would cross other
+/// lanes or stop short of the label.
+pub fn graph_cell(
+    row: Row,
+    palette: &[Hsla],
+    theme: &Theme,
+    face: AnyElement,
+    mode: GraphMode,
+    col_w: f32,
+) -> impl IntoElement {
+    // Compact and narrow: one column of dots, every commit at the first lane, and no lines.
+    let compact = mode.single();
+    let lanes_w = cell_width(if compact { 1 } else { row.width });
+    // Where lane 0 starts: after the spare room when wide; at the right edge, before the lane
+    // bar, when narrow.
+    let offset = match mode {
+        GraphMode::Full { margin } => margin,
+        GraphMode::Narrow => col_w - NARROW_BAR - 2. - (PAD + FACE / 2. + RING),
+        _ => 0.,
+    };
+    let width = (lanes_w + offset).max(col_w);
+    let row_h = row_height(theme);
+    let commit_color = lane_color(palette, row.color);
+    let top: Vec<((usize, usize), Hsla)> = row
+        .top
+        .iter()
+        .zip(&row.top_colors)
+        .map(|(e, c)| (*e, lane_color(palette, *c)))
+        .collect();
+    let bottom: Vec<((usize, usize), Hsla)> = row
+        .bottom
+        .iter()
+        .zip(&row.bottom_colors)
+        .map(|(e, c)| (*e, lane_color(palette, *c)))
+        .collect();
+    let background = theme.background;
+    let column = if compact { 0 } else { row.column };
+    let shifting: Vec<usize> = row
+        .bottom
+        .iter()
+        .filter(|&&(a, b)| a != column && a != b)
+        .map(|&(a, _)| a)
+        .collect();
+    let face_left = px(offset + PAD + LANE * column as f32 - FACE / 2.);
+    div()
+        .relative()
+        .w(px(width))
+        .h(px(row_h))
+        .flex_none()
+        .child(
+            canvas(
+                |_, _, _| {},
+                move |bounds, _, window, _| {
+                    let x = |lane: usize| bounds.left() + px(offset + PAD + LANE * lane as f32);
+                    let mid = bounds.top() + px(row_h / 2.);
+                    // Straight down within a lane; a lane change is a rounded right angle that
+                    // leaves or enters the commit's dot horizontally (see `elbow`).
+                    // The origin is in real pixels; the lane geometry is unzoomed (`px` zooms it).
+                    let o = bounds.origin;
+                    let mut draw = |pts: &[(f32, f32)], color: Hsla| {
+                        let p = |(x, y): (f32, f32)| point(o.x + px(x), o.y + px(y));
+                        let mut path = PathBuilder::stroke(px(LINE));
+                        path.move_to(p(pts[0]));
+                        for &q in &pts[1..] {
+                            path.line_to(p(q));
+                        }
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, color);
+                        }
+                    };
+                    let lx = |lane: usize| offset + PAD + LANE * lane as f32;
+                    let (top_e, mid_e, bottom_e) = (0., row_h / 2., row_h);
+                    // Into the dot: down the source lane, turn, then across to the dot.
+                    let (top, bottom) = if compact {
+                        (&[][..], &[][..])
+                    } else {
+                        (&top[..], &bottom[..])
+                    };
+                    for &((a, b), color) in top {
+                        // Its top half is drawn by the shift path below.
+                        if a == b && shifting.contains(&a) {
+                            continue;
+                        }
+                        draw(
+                            &elbow_path((lx(a), top_e), (lx(b), mid_e), true, CORNER),
+                            color,
+                        );
+                    }
+                    // Out of the dot: across to the target lane, turn, then down it. A lane that
+                    // only passes through and moves over is one path with two rounded turns.
+                    for &((a, b), color) in bottom {
+                        if a != column && a != b {
+                            draw(&shift_path(lx(a), lx(b), mid_e, bottom_e, CORNER), color);
+                        } else {
+                            draw(
+                                &elbow_path((lx(a), mid_e), (lx(b), bottom_e), false, CORNER),
+                                color,
+                            );
+                        }
+                    }
+                    let (size_px, inset) = (FACE + RING * 2., RING);
+                    let dot = Bounds::new(
+                        point(x(column) - px(size_px / 2.), mid - px(size_px / 2.)),
+                        size(px(size_px), px(size_px)),
+                    );
+                    window.paint_quad(
+                        fill(dot, background)
+                            .corner_radii(px(size_px / 2.))
+                            .border_widths(px(inset))
+                            .border_color(commit_color),
+                    );
+                },
+            )
+            .w(px(width))
+            .h(px(row_h))
+            .flex_none(),
+        )
+        .child(
+            div()
+                .absolute()
+                .left(face_left)
+                .top(px((row_h - FACE) / 2.))
+                .child(face),
+        )
+        .when(mode == GraphMode::Narrow, |d| {
+            d.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(col_w - NARROW_BAR))
+                    .w(px(NARROW_BAR))
+                    .h_full()
+                    .bg(commit_color),
+            )
+        })
+}
+#[cfg(test)]
+mod elbow_tests {
+    use super::elbow;
+
+    #[test]
+    fn a_lane_change_is_a_rounded_right_angle_and_never_a_diagonal() {
+        // Leaving a dot at lane x=10 to a lane at x=30, half a row down.
+        let e = elbow((10., 13.), (30., 26.), false, 8.).unwrap();
+        assert_eq!(e.bend_in, (22., 13.)); // across at the dot's height
+        assert_eq!(e.corner, (30., 13.));
+        assert_eq!(e.bend_out, (30., 21.)); // then straight down the target lane
+        // Entering a dot: down the source lane first, then across.
+        let e = elbow((30., 0.), (10., 13.), true, 8.).unwrap();
+        assert_eq!(e.bend_in, (30., 5.));
+        assert_eq!(e.corner, (30., 13.));
+        assert_eq!(e.bend_out, (22., 13.));
+        // The radius never exceeds the room there is.
+        let e = elbow((0., 0.), (4., 13.), false, 8.).unwrap();
+        assert_eq!(e.bend_in, (0., 0.));
+        assert!(elbow((5., 0.), (5., 13.), true, 8.).is_none());
+        // The segmented arc ends exactly at `bend_out` and every point is one radius from the
+        // centre, for a turn either way.
+        for e in [
+            elbow((10., 13.), (30., 26.), false, 8.).unwrap(),
+            elbow((30., 0.), (10., 13.), true, 8.).unwrap(),
+        ] {
+            let pts = e.arc_points(8);
+            let last = pts[pts.len() - 1];
+            assert!((last.0 - e.bend_out.0).abs() < 1e-3 && (last.1 - e.bend_out.1).abs() < 1e-3);
+        }
+    }
+}
+
+#[cfg(test)]
+mod shift_tests {
+    use super::{elbow, shift_path};
+
+    /// No two consecutive segments meet at a right angle: every turn is a run of short segments.
+    fn no_square_joins(pts: &[(f32, f32)]) -> bool {
+        pts.windows(3).all(|w| {
+            let (a, b, c) = (w[0], w[1], w[2]);
+            let u = (b.0 - a.0, b.1 - a.1);
+            let v = (c.0 - b.0, c.1 - b.1);
+            let dot = u.0 * v.0 + u.1 * v.1;
+            let lu = (u.0 * u.0 + u.1 * u.1).sqrt();
+            let lv = (v.0 * v.0 + v.1 * v.1).sqrt();
+            lu < 1e-3 || lv < 1e-3 || dot / (lu * lv) > 0.5
+        })
+    }
+
+    #[test]
+    fn every_lane_change_turns_with_a_rounded_corner() {
+        for (xa, xb) in [(54., 14.), (14., 54.), (34., 14.)] {
+            assert!(no_square_joins(&shift_path(xa, xb, 13., 26., 9.)));
+        }
+        for (from, to, vertical_first) in [
+            ((14., 13.), (54., 26.), false),
+            ((54., 13.), (14., 26.), false),
+            ((54., 0.), (14., 13.), true),
+            ((14., 0.), (54., 13.), true),
+        ] {
+            let e = elbow(from, to, vertical_first, 9.).unwrap();
+            let mut pts = vec![e.start, e.bend_in];
+            pts.extend(e.arc_points(8));
+            pts.push(e.end);
+            assert!(no_square_joins(&pts), "{from:?} -> {to:?}");
+        }
+    }
+}

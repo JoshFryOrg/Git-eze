@@ -1,0 +1,3 @@
+[{"id": 70, "name": "test", "stage": "test", "status": "running", "web_url": "https://gitlab.com/g/p/-/jobs/70"},
+ {"id": 69, "name": "lint", "stage": "test", "status": "success", "web_url": "https://gitlab.com/g/p/-/jobs/69"},
+ {"id": 68, "name": "deploy", "stage": "deploy", "status": "manual", "web_url": "https://gitlab.com/g/p/-/jobs/68"}]

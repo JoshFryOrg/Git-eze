@@ -1,0 +1,17 @@
+{
+  "loggedIn": true,
+  "authMethod": "claude.ai",
+  "apiProvider": "firstParty",
+  "analyticsDisabled": true,
+  "projectsDirectory": "/scrubbed/config/projects",
+  "configDirectory": "/scrubbed/config",
+  "loginExpiresAt": "2027-01-01T00:00:00.000Z",
+  "consoleProfileSignInOffered": true,
+  "email": "someone@example.com",
+  "orgId": "scrubbed",
+  "orgName": "scrubbed",
+  "subscriptionType": "team",
+  "storedClaudeAiLogin": true,
+  "planTier": "other",
+  "storedLoginOrganizationUuid": "scrubbed"
+}

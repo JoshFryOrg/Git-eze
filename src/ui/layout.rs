@@ -1,0 +1,288 @@
+//! Layout tokens in one place: the window's breakpoints, panel width limits, and which graph
+//! columns fit. Pure functions, so the responsive rules are tested without a window.
+//!
+//! Widths are in logical pixels of the window's content (what `Window::viewport_size` reports).
+
+use crate::app::settings::{GraphColumn, LayoutPrefs};
+
+/// The smallest window the app opens or can be resized to.
+pub const MIN_WINDOW: (f32, f32) = (800., 560.);
+
+/// The command log's height.
+pub const LOG_HEIGHT: f32 = 200.;
+/// An explore view's list (file history, blame) when the diff shows below it.
+pub const EXPLORE_LIST_HEIGHT: f32 = 240.;
+
+/// Below this width the left panel folds to a rail of icons.
+pub const NARROW: f32 = 1100.;
+/// Below this width toolbar buttons show their icon only (the label is the tooltip).
+pub const COMPACT: f32 = 1360.;
+
+/// The folded left panel's width.
+pub const RAIL: f32 = 44.;
+pub const SIDEBAR_MIN: f32 = 180.;
+pub const SIDEBAR_MAX: f32 = 480.;
+pub const DETAIL_MIN: f32 = 260.;
+pub const DETAIL_MAX: f32 = 720.;
+/// The narrowest the centre (graph or diff) may get before side panels give way.
+pub const CENTRE_MIN: f32 = 360.;
+/// The commit message column never shrinks below this.
+pub const MESSAGE_MIN: f32 = 220.;
+pub const COLUMN_MIN: f32 = 60.;
+pub const COLUMN_MAX: f32 = 420.;
+
+/// A column's width fitted to its widest cell (`content`): that plus the cell's padding, within
+/// the column limits.
+pub fn fit_width(content: f32) -> f32 {
+    (content.ceil() + COLUMN_GAP * 2.).clamp(COLUMN_MIN, COLUMN_MAX)
+}
+/// Below this right-panel width, a row of two buttons stacks them full width. At the default
+/// panel width (320) "Stage all and commit" did not fit beside "Commit and push" and was clipped.
+pub const BUTTON_ROW_MIN: f32 = 360.;
+/// The thin strip between panels that the mouse drags.
+pub const SPLITTER: f32 = 6.;
+
+/// How wide each part of the window is at a given window width.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Panels {
+    /// The left panel's width (the rail's when folded).
+    pub sidebar: f32,
+    pub folded: bool,
+    pub detail: f32,
+    /// Toolbar buttons show labels.
+    pub labels: bool,
+}
+
+/// Fits the remembered panel widths into a window `width` wide: a narrow window folds the left
+/// panel, then side panels give way until the centre keeps [`CENTRE_MIN`].
+pub fn panels(width: f32, prefs: &LayoutPrefs) -> Panels {
+    let folded = prefs.sidebar_folded || width < NARROW;
+    let mut sidebar = if folded {
+        RAIL
+    } else {
+        prefs.sidebar_width.clamp(SIDEBAR_MIN, SIDEBAR_MAX)
+    };
+    let mut detail = prefs.detail_width.clamp(DETAIL_MIN, DETAIL_MAX);
+    let over = sidebar + detail + CENTRE_MIN - width;
+    if over > 0. {
+        // The right panel gives way first, down to its minimum, then the left one.
+        let d = over.min(detail - DETAIL_MIN);
+        detail -= d;
+        if !folded {
+            sidebar = (sidebar - (over - d)).max(SIDEBAR_MIN);
+        }
+    }
+    Panels {
+        sidebar,
+        folded,
+        detail,
+        labels: width >= COMPACT,
+    }
+}
+
+/// The graph columns to draw: the user's choice from the header menu (the message always shows).
+/// Nothing is dropped for want of room (maintainer, 2026-12-15): when they do not fit, the whole
+/// table scrolls sideways, see [`table_width`].
+pub fn fit_columns(prefs: &LayoutPrefs) -> Vec<GraphColumn> {
+    GraphColumn::ALL
+        .into_iter()
+        .filter(|c| *c == GraphColumn::Message || !prefs.hidden_columns.contains(c))
+        .collect()
+}
+
+/// The narrowest the graph column can be dragged: one dot and its lane bar.
+pub const GRAPH_MIN: f32 = 24.;
+/// Below this the graph is [`GraphMode::Narrow`]: about one dot plus padding.
+pub const GRAPH_NARROW: f32 = 36.;
+/// Below this the graph column's header shows its icon rather than the word, which would clip
+/// to an ellipsis (a repository with one lane is narrower than "Graph").
+pub const GRAPH_TITLE_MIN: f32 = 64.;
+
+/// How the graph draws in its column as the column narrows (maintainer, 2026-12-15, taken from
+/// the reference client's behaviour): lanes keep their spacing at every stage and never squash.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum GraphMode {
+    /// Wider than the lanes: the extra room is a left margin before lane 0.
+    Full { margin: f32 },
+    /// Narrower than the lanes: lane 0 stays put, the right-hand lanes slide under the column's
+    /// right edge, clipped and shaded.
+    Clipped,
+    /// Narrower than two lanes: every dot on one line, ringed in its lane colour, no edges.
+    Compact,
+    /// About one dot wide: the header becomes an icon, the dots sit at the right edge beside the
+    /// message, each row with a thin lane bar.
+    Narrow,
+}
+
+impl GraphMode {
+    /// One column of dots and no edges.
+    pub fn single(self) -> bool {
+        matches!(self, GraphMode::Compact | GraphMode::Narrow)
+    }
+}
+
+/// The graph column's width and mode: as wide as the lanes `needed`, or the width the user
+/// dragged it to. `two_lanes` is the width two lanes take, below which the graph is compact.
+pub fn graph_column(needed: f32, two_lanes: f32, dragged: f32) -> (f32, GraphMode) {
+    if dragged <= 0. {
+        return (needed, GraphMode::Full { margin: 0. });
+    }
+    let w = dragged.max(GRAPH_MIN);
+    let mode = if w >= needed {
+        GraphMode::Full { margin: w - needed }
+    } else if w >= two_lanes {
+        GraphMode::Clipped
+    } else if w >= GRAPH_NARROW {
+        GraphMode::Compact
+    } else {
+        GraphMode::Narrow
+    };
+    (w, mode)
+}
+
+/// The gap between graph columns and the table's end padding, as the header and rows draw them.
+pub const COLUMN_GAP: f32 = 8.;
+const TABLE_PAD: f32 = 16.;
+
+/// How wide the graph table is drawn in `available` pixels: the room there is, or wider when the
+/// columns at their widths (the message at [`MESSAGE_MIN`]) need more, which scrolls sideways.
+pub fn table_width(available: f32, cols: &[GraphColumn], graph: f32, prefs: &LayoutPrefs) -> f32 {
+    let need: f32 = cols
+        .iter()
+        .map(|c| match c {
+            GraphColumn::Refs => prefs.refs_width,
+            GraphColumn::Graph => graph,
+            GraphColumn::Message => MESSAGE_MIN,
+            GraphColumn::Author => prefs.author_width,
+            GraphColumn::Date => prefs.date_width,
+            GraphColumn::Sha => prefs.sha_width,
+        })
+        .sum::<f32>()
+        + COLUMN_GAP * cols.len().saturating_sub(1) as f32
+        + TABLE_PAD;
+    available.max(need)
+}
+
+/// A panel or column edge being dragged: what it resizes, where the drag started and the width
+/// then.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Splitter {
+    pub edge: Edge,
+    pub start_x: f32,
+    pub start_width: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Sidebar,
+    Detail,
+    Column(GraphColumn),
+}
+
+impl Splitter {
+    /// The width after the pointer moved to `x`, kept within the edge's limits.
+    pub fn width_at(&self, x: f32) -> f32 {
+        let delta = x - self.start_x;
+        match self.edge {
+            Edge::Sidebar => (self.start_width + delta).clamp(SIDEBAR_MIN, SIDEBAR_MAX),
+            // The right panel's edge is on its left: dragging left widens it.
+            Edge::Detail => (self.start_width - delta).clamp(DETAIL_MIN, DETAIL_MAX),
+            Edge::Column(GraphColumn::Graph) => {
+                (self.start_width + delta).clamp(GRAPH_MIN, COLUMN_MAX)
+            }
+            Edge::Column(_) => (self.start_width + delta).clamp(COLUMN_MIN, COLUMN_MAX),
+        }
+    }
+
+    /// Writes the width into the remembered layout.
+    pub fn apply(&self, width: f32, prefs: &mut LayoutPrefs) {
+        match self.edge {
+            Edge::Sidebar => prefs.sidebar_width = width,
+            Edge::Detail => prefs.detail_width = width,
+            Edge::Column(GraphColumn::Refs) => prefs.refs_width = width,
+            Edge::Column(GraphColumn::Author) => prefs.author_width = width,
+            Edge::Column(GraphColumn::Date) => prefs.date_width = width,
+            Edge::Column(GraphColumn::Graph) => prefs.graph_width = width,
+            Edge::Column(GraphColumn::Sha) => prefs.sha_width = width,
+            Edge::Column(GraphColumn::Message) => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_fitted_column_is_its_widest_cell_plus_padding_within_limits() {
+        assert_eq!(fit_width(100.2), 117.);
+        assert_eq!(fit_width(5.), COLUMN_MIN);
+        assert_eq!(fit_width(900.), COLUMN_MAX);
+    }
+
+    #[test]
+    fn narrow_windows_fold_the_left_panel_and_shrink_the_right() {
+        let prefs = LayoutPrefs::default();
+        let wide = panels(1920., &prefs);
+        assert!(!wide.folded && wide.labels);
+        assert_eq!((wide.sidebar, wide.detail), (240., 320.));
+        let laptop = panels(1280., &prefs);
+        assert!(!laptop.folded && !laptop.labels);
+        let small = panels(800., &prefs);
+        assert!(small.folded);
+        assert_eq!(small.sidebar, RAIL);
+        assert!(small.sidebar + small.detail + CENTRE_MIN <= 800.);
+        assert!(small.detail >= DETAIL_MIN);
+    }
+
+    #[test]
+    fn columns_are_never_dropped_the_table_scrolls_instead() {
+        let prefs = LayoutPrefs::default();
+        let cols = fit_columns(&prefs);
+        assert_eq!(cols.len(), 6);
+        let need = table_width(0., &cols, 40., &prefs);
+        assert!(need > 600.);
+        assert_eq!(table_width(2000., &cols, 40., &prefs), 2000.);
+        assert_eq!(table_width(400., &cols, 40., &prefs), need);
+        let hidden = LayoutPrefs {
+            hidden_columns: vec![GraphColumn::Refs, GraphColumn::Message],
+            ..LayoutPrefs::default()
+        };
+        assert!(fit_columns(&hidden).contains(&GraphColumn::Message));
+        assert!(!fit_columns(&hidden).contains(&GraphColumn::Refs));
+    }
+
+    #[test]
+    fn the_graph_column_goes_through_four_stages_as_it_narrows() {
+        use GraphMode::*;
+        assert_eq!(graph_column(88., 48., 0.), (88., Full { margin: 0. }));
+        assert_eq!(graph_column(88., 48., 120.), (120., Full { margin: 32. }));
+        assert_eq!(graph_column(88., 48., 88.), (88., Full { margin: 0. }));
+        assert_eq!(graph_column(88., 48., 60.), (60., Clipped));
+        assert_eq!(graph_column(88., 48., 48.), (48., Clipped));
+        assert_eq!(graph_column(88., 48., 40.), (40., Compact));
+        assert_eq!(graph_column(88., 48., 30.), (30., Narrow));
+        assert_eq!(graph_column(88., 48., 5.), (GRAPH_MIN, Narrow));
+        assert!(Narrow.single() && Compact.single() && !Clipped.single());
+    }
+
+    #[test]
+    fn dragging_keeps_widths_within_limits() {
+        let s = Splitter {
+            edge: Edge::Detail,
+            start_x: 1000.,
+            start_width: 360.,
+        };
+        assert_eq!(s.width_at(900.), 460.);
+        assert_eq!(s.width_at(2000.), DETAIL_MIN);
+        let c = Splitter {
+            edge: Edge::Column(GraphColumn::Author),
+            start_x: 0.,
+            start_width: 120.,
+        };
+        assert_eq!(c.width_at(-500.), COLUMN_MIN);
+        let mut p = LayoutPrefs::default();
+        c.apply(150., &mut p);
+        assert_eq!(p.author_width, 150.);
+    }
+}

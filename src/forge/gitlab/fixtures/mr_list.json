@@ -1,0 +1,15 @@
+[
+  {"id": 901, "iid": 42, "project_id": 7, "title": "Add the parser", "state": "opened", "draft": false,
+   "author": {"id": 1, "username": "alice", "name": "Alice"},
+   "assignees": [{"id": 2, "username": "Me-Reviewer", "name": "Me"}],
+   "reviewers": [{"id": 2, "username": "me-reviewer", "name": "Me"}],
+   "source_branch": "feature/parser", "target_branch": "main", "sha": "1111111111111111111111111111111111111111",
+   "source_project_id": 7, "target_project_id": 7, "web_url": "https://gitlab.com/g/p/-/merge_requests/42",
+   "updated_at": "2026-12-15T10:00:00.000Z", "labels": ["backend"], "detailed_merge_status": "mergeable"},
+  {"id": 902, "iid": 41, "project_id": 7, "title": "Draft: from a fork", "state": "opened", "draft": true,
+   "author": {"id": 3, "username": "bob", "name": "Bob"}, "assignees": [], "reviewers": [],
+   "source_branch": "main", "target_branch": "main", "sha": "2222222222222222222222222222222222222222",
+   "source_project_id": 99, "target_project_id": 7, "web_url": "https://gitlab.com/g/p/-/merge_requests/41",
+   "updated_at": "2026-12-14T10:00:00.000Z", "labels": [],
+   "head_pipeline": {"id": 5001, "status": "failed"}}
+]

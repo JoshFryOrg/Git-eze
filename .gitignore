@@ -1,0 +1,7 @@
+PROJECT.md
+/target/
+
+# Personal agent state: the live message board, local Claude Code settings and hook state.
+/agent-messageboard.md
+.claude/settings.local.json
+/.claude/.state/

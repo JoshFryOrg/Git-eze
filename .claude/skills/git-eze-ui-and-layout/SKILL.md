@@ -1,0 +1,324 @@
+---
+name: git-eze-ui-and-layout
+description: >-
+  Use in Git-eze before building or changing a view, panel, list, menu, dialog, key binding, theme colour or
+  user-visible word under src/ui/ or src/app/; when the diff's line selection disappears, a list stutters or a
+  window freezes; or when asked where something should sit on screen. For the git calls behind a view use
+  git-eze-git-integration.
+---
+
+last-verified: 2026-12-15
+
+# Git-eze: UI and layout
+
+Written by agents and can be wrong: the maintainer is the authority. A living file: the change that makes it wrong
+updates it in the same commit. The rules are in `rulebook/ui.md`; this skill carries the GPUI patterns the code
+uses, the workspace's shape and the traps. GPUI is pre-1.0: when an API here does not compile, check
+https://github.com/longbridge/gpui-component and update this file.
+
+## Windows, tabs and what they share
+
+Each window's root view is `ui::shell::Shell` (opened by `app_state::open_window`), holding its tabs: one
+`Tab` per tab. `ui::app_state::AppState` (a GPUI global) holds what every window shares: the settings
+(`app_state::settings`, changed only through `update_settings`, which saves and re-applies theme, fonts and
+scale), the open windows, and `app::hub::Hub` with one file watcher per repository. A write in one tab calls
+`Tab::refresh_soon`, which refreshes this tab and, deferred, every other tab of that repository
+(`app_state::repo_changed` calls their `refresh_soon_local`). Never update another `Tab` from inside
+one: defer it (`cx.defer`), or the entity is borrowed twice. A `Tab` tells its `Shell` about itself with
+`TabEvent` (`Changed`: title and session; `Duplicate`: the repository is open elsewhere and got the
+focus). The session (`app::session`) is written by `app_state::save_session` on every tab or bounds change.
+GPUI drags do not cross windows, so tabs move with "Move tab to new window" / "Move tab to window: X".
+
+Commands: `ui::keymap::commands` is the one table (label, keys, key context, action) that binds keys and fills
+the palette (gpui-kit `command::Command`, ranked by `app::palette`, `filterable(false)`) and the shortcut
+sheet. Add a command there and handle its action in `Tab::render` (or `Shell::render` for tab and window
+commands). The graph, file list and diff each track their own focus handle with key contexts `Graph`, `Files`,
+`Diff`. The palette, sheet, settings page, Find bar, image diffs, browse and `open_repo_in` live in
+`ui::tab::tools`.
+
+## Tab structure
+
+`ui::tab::Tab` is one tab's view. It owns the open repo (`RepoState` from `src/app/repo_view.rs`),
+the command log, the diff entity, the commit box and transient UI state. Rendering is split by region:
+`render_toolbar`, `render_welcome` (the empty window: Open / Clone / recents; the first-launch welcome flow is `ui::tab::welcome`, an overlay that takes the tab's focus while open), `render_repo`, `render_sidebar`, `render_graph` / `render_graph_row`,
+`render_diff`, `render_detail`, `render_log`. Staging lives in the child module `ui::tab::staging`
+(`render_working_tree`, `render_hunk_bar`, `render_commit_box`, `run_write`, `confirm`, `refresh_soon`,
+`on_diff_event`), sharing the struct. Branches, tags and remotes live in `ui::tab::branches`
+(`render_sidebar`, `render_remote_buttons`, `render_banners`, `run_long`, `prompt`, the branch/remote/tag row
+menus, background fetch, clone). History operations live in `ui::tab::history` (the commit menu's write
+items via `commit_history_items`, merge and rebase from a branch menu, apply a patch, compare with the working
+directory, the in-progress banner with Continue / Skip / Abort, Undo / Redo in the toolbar with what they do in
+the tooltip, Stash / Pop and the STASHES and HOOKS sections, and the failed-hook banner with Retry and "Skip hooks
+and retry"). Interactive rebase lives in `ui::tab::rebase`: `RebaseEditor` (on `Tab`, per window)
+replaces the graph while open (`render_rebase`), with rows newest first, an action dropdown, drag (`on_drag` /
+`on_drop` with `DraggedRow`), keys in the `"Rebase"` key context (Up/Down, Alt+Up/Down, P R E S F D,
+Ctrl+Enter, Escape) and a message box for a reword or a squash group; the commit menu's rebase items come from
+`commit_rebase_items`. Conflicts live in `ui::tab::conflicts`: `ConflictEditor` (on `Tab`, per window) replaces the graph
+(`render_conflict`) with one choice card per conflict ("Keep current (main)" / "Take incoming (feature)" / "Keep
+both", names from `short_names`), and behind Details the current and incoming `EditorState` panes and the editable result
+with conflict rows coloured by a `LineDecorationProvider`; then the save footer; other kinds get a card (`render_special`).
+Resolving goes through `resolve_path`, which records the path on `RepoState::resolved` and opens the next
+conflicted file. GitHub lives in `ui::tab::github`: the PULL REQUESTS and ISSUES sections (`render_github_sections`,
+filter `Tab::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`), the pull request view
+(`PrView` on `Tab`, per window, `render_pr`, shown after the diff in `render_repo`'s order), the toolbar
+Checks button (`render_checks_button`), dialogs for merge, comments, reviews and "Start a pull request…"
+(`text_dialog`, `pr_dialog`), and `gh_action` for every `gh` write; reads run from `refresh_github` and the
+focused-window timer `start_github_timer`. Exploring lives in `ui::tab::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Tab`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame, Compare}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::tab::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `explain_held_branch` (called first by `checkout_local`), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Tab::marked`, `mark`) for cherry-pick and
+squash of several. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
+the graph in the centre.
+
+Layout follows the maintainer's familiarity direction (plan, "Familiarity"): left panel sections, centre graph with
+the work-in-progress row at index 0, right panel, toolbar on top, right-click menus, diffs in the centre.
+
+## Patterns in use
+
+- **Long lists: `uniform_list`** with a `UniformListScrollHandle` (`Tab::graph_scroll`), `.track_scroll(...)`,
+  and `.vertical_scrollbar(&handle)` from `gpui_kit::component::scroll::ScrollableElement`. The row closure
+  (`cx.processor`) only builds the visible range: it also triggers `load_more` near the end and
+  `request_avatars` for the visible rows, so paging and pictures follow the scroll.
+- **Background work**: `cx.spawn_in(window, async move |this, cx| { cx.background_spawn(...).await; this.update_in(...) })`.
+  Writes use `Tab::run_write(window, cx, f, on_ok)`: sets `busy`, runs `f(&Repo)` off the thread, records
+  `op_error`, calls `refresh_soon` (which queues behind a running refresh) and reopens a working-tree diff.
+- **Long commands**: `Tab::run_long(label, ...)` shows the progress banner (git's last `--progress` line,
+  Cancel) and runs through `run_write`; one at a time. `run_write_with` hands a success value to its callback
+  (used for the unmerged-delete second confirm). Errors go to `op_error`, shown in the banner above the panes.
+- **Custom failure handling**: `run_write_full` / `run_long_full` take an `on_err`; commit and push use it to show
+  the failed-hook banner (`report_hook_failure`, with a `RetryFn`) instead of the plain error. Success messages
+  that need saying (a patch saved) go in `op_notice`.
+- **Text prompts**: `Tab::prompt(title, fields, ok, on_ok)` opens an alert dialog with one input per field
+  and gives `on_ok` the trimmed values.
+- **Confirmations**: `Tab::confirm` opens `window.open_alert_dialog` with a danger OK button; every destructive
+  action uses it. `confirm_as` with `ButtonVariant::Primary` is a preview before a safe action (apply a patch).
+- **Step-by-step dialogs** (the sign-in dialog, `ui::tab::signin_dialog`, the model for any setup flow):
+  state on the workspace (`signin_flow`), the screen machine pure (`github::signin_flow::Screen`), and
+  `window.open_dialog` whose builder re-runs every frame and calls back into the workspace
+  (`render_sign_in(dialog, ..)`), so `cx.listener` works and a `cx.notify()` redraws it. `on_ok` (Enter) runs
+  Next and returns `false` to stay open; `on_cancel` (Escape) cleans up. A masked `Input` also gets Enter through
+  its `PressEnter` event. Async steps use `cx.spawn_in(window, ..)` so carrying on (the push that opened it)
+  has a window. Folder paths and gh's details go behind a closed "Details" button.
+  "Publish this repository" (`ui::tab::publish`, Push with no remote) is the same shape with two screens;
+  a step that needs sign-in closes it, opens sign-in with `After::Publish`, and sign-in reopens it.
+- **git errors in words**: `branches::error_text` runs git's stderr through `git::problem::classify` and
+  `plain_error`; add a pattern there (with a fixture) rather than rewording an error at a call site.
+- **Submenus**: `PopupMenu::submenu(label, window, cx, builder)` (reset's soft / mixed / hard).
+- **Context menus**: `.context_menu(...)` from `gpui_kit::component::menu::ContextMenuExt` with `PopupMenuItem`s, on
+  commit rows, file rows and branch/remote/tag rows. An item that calls a workspace method holds a
+  `WeakEntity<Tab>` (`commit_action`). Toolbar dropdowns use `DropdownButton` with `.dropdown_menu`;
+  `PopupMenuItem::checked` marks the remembered choice.
+- **Double-click**: `on_click` with `ClickEvent::click_count() == 2` (branch rows).
+- **Actions and keys**: `actions!(...)` and the `MOD!()` macro (cmd on macOS, ctrl elsewhere) in `ui::keymap`,
+  bound from `keymap::commands` by `keymap::bind`; the rebase editor's letter keys stay in `rebase.rs`
+  (`"Rebase"` context).
+- **Middle-click autoscroll**: `ui::autoscroll::AutoScroll`, started and stopped in `render_graph`'s middle-button
+  handler; Escape stops it.
+- **Theme**: `cx.theme()` colours only (`muted_foreground`, `border`, `danger`, `warning`, `success`, `chart_1..5`
+  for lanes in `ui::graph_view::lane_color`). `main.rs` maps `ThemeChoice` to `ThemeMode` through `Theme::change`.
+- **Words**: `use super::strings as s;` and `s::NAME`; never a literal in a view.
+- **Diffs**: our own view, `ui::tab::diff_view` (D2, 2026-12-15), not gpui-kit's `Diff`. The patch is
+  parsed once by `git::patch::FilePatch` and laid out off the UI thread by `app::diff_rows::DiffRows::build`
+  (unified rows, split pairs, word marks from `app::word_diff`). One `uniform_list` with
+  `ListHorizontalSizingBehavior::Unconstrained` draws every row at `ui::size::diff_row` (the small button's
+  height, so dividers can hold buttons); each row is `w_full` plus `min_w` of the longest line measured with the
+  mono font's `m` advance, so tints reach the pane edge and past it under sideways scroll. No syntax colours:
+  gpui-kit's syntect highlighter is `pub(crate)`.
+
+## Buttons, icons and patterns (one set)
+
+The rule is `rulebook/ui.md` "Consistent by default"; `ui::scan` enforces it. How to use the set:
+
+- **A button**: `crate::ui::button::secondary(id, Size::Small).label(s::X).on_click(..)`, wrapped in
+  `ui::toolbar::pointer(.., enabled)` for the pointer cursor. Pick `primary` for the one main action,
+  `danger` for a destructive one, `ghost` for an icon-only one, `choice(id, chosen, size)` for a segmented
+  group, `new(id, Kind, size)` when the variant is decided at run time, `split` for a caret menu. Small in
+  rows, headers, chips and banners; Regular in dialog footers, pages and the commit box. Never call a
+  gpui-kit size (`.small()`, `.xsmall()`, `with_size`) or `.h(px(..))` on a control.
+- **An icon**: add a constant to `ui::icons` with its one meaning in the doc comment (a second name for
+  the same meaning is `pub const B: IconName = A;`), and draw it with `icons::row(icons::X)` (start of a
+  row or header), `icons::inline(..)` (in text, chips, trailing marks) or `icons::toolbar(..)`. A button
+  takes `.icon(icons::X)` and sizes it itself.
+- **A banner**: `ui::pattern::banner(Tone::Warning, cx).child(clip(..).flex_1()).child(buttons)`.
+- **Empty, loading, error**: `pattern::{empty, loading, error}(text, cx)`; a page heading
+  `pattern::heading(text)`; a dialog's own footer `pattern::dialog_footer()` (Cancel first, primary last).
+- **A tooltip on a plain element**: `.tooltip(crate::ui::menus::tip(text))`, never `Tooltip::new` directly:
+  it hides itself while a menu is open (`menus::any_open`, from the menus built through `menus::full`).
+
+## Text that must not overflow (recipe)
+
+A flex child only shrinks below its content when it has `min_w_0()`, and text only ends in "…" when the cell
+clips. `ui::labels::clip(id, text)` is the one helper: `min_w_0().overflow_hidden().text_ellipsis()
+.whitespace_nowrap()` plus a tooltip with the full text (`clip_with_tip` for a different tooltip). Give it a
+width: `.flex_1()` for the growing column, `.w(px(..))` for a fixed one, and `.flex_shrink(1.)` where a column
+should give way first (author and date do; the message keeps `min_w(px(120.))`). A row of fixed columns still
+needs `overflow_hidden()` on the row so the last column is cut at the pane edge rather than painting past it.
+
+## Ref labels
+
+`app::ref_labels::labels_for` (pure, tested) turns a commit's refs into ordered `Label`s, merging a local
+branch with its upstream on the same commit. `ui::labels::label_chip` draws one with `place_icons`
+(`IconName::Laptop`, `Tag`, `CloudOff` from the full catalog, so `main.rs` serves `gpui_kit::assets::AllAssets`;
+the default bundle lacks them) and `remote_face` (the owner's picture from `Tab::remote_pics`, else a drawn
+initial). `Tab::render_refs_cell` shows the first label and "+N"; entering sets `hovered_refs`, and a
+`deferred(...)` overlay the row's own height and background (no border) extends the cell to the right with every
+label; only the overlay's hover-out collapses it (the cell is occluded by the overlay, so its own hover-out would
+flicker). A label on a branch tip is tinted with its lane colour (`label_chip(.., tint)`). Items: click selects, double-click
+`activate_ref`, right-click `branches::ref_menu` (the same menu as the left panel).
+
+## Layout, splitters and columns
+
+Sizes and breakpoints are `ui::layout` only. `layout::panels(width, prefs)` decides the left and right panel
+widths (and whether the left one is a rail) for the window's width each frame; `fit_columns` returns the
+columns the user chose and never drops one for room (maintainer, 2026-12-15): `table_width` makes the header and
+rows wider than the centre and the `graph-h` area scrolls them sideways together, with the vertical scrollbar on
+the outer div so it stays at the visible edge. `graph_column(needed, two_lanes, dragged)` returns the width and
+a `GraphMode`: `Full { margin }` (extra room is a left margin before lane 0), `Clipped` (lane 0 stays, the right
+lanes slide under the edge into a shade), `Compact` (under two lanes: one line of ringed dots, no edges) and
+`Narrow` (under `GRAPH_NARROW`: icon header, dots at the right edge, a lane bar per row). Lanes never squash.
+Column widths are saved per repo (`RepoPrefs::columns`) and as the shared default (`save_layout`); a double-click
+on a column's splitter fits it (`auto_fit`, read from the mouse-down's `click_count` because the press also starts
+the drag). The graph table's sideways scroll is a `ScrollHandle` (`graph_h`) so `ui::edges::shades` can shade
+whichever edge hides columns.
+
+## Zoom, sizes and fonts (2026-12-15)
+
+- **Zoom** is `ui::zoom`: every fixed length goes through `zoom::px`, imported by name in each UI module so it
+  shadows the glob-imported `gpui::px` (a test refuses a module that writes `px(` without it). Rems follow the
+  theme font size, which `app_state` scales by the same zoom (gpui-kit's root sets the rem to it). **Layout maths
+  is in unzoomed pixels**: `zoom::unzoom` a window width or pointer position before comparing it with anything in
+  `ui::layout`, so breakpoints, column widths and graph stages all scale. Canvas painting adds `px(geometry)` to
+  the real `bounds.origin`; never pass a real pixel value through `zoom::px`. `app_state.rs` and `autoscroll.rs`
+  work in real pixels and keep `gpui::px`.
+- **Buttons** take `ui::size::regular` or `small` (rem padding and a minimum height, no fixed height) and rows of
+  them `size::gap`; gpui-kit's own sizes are fixed heights that clip a taller font. A token goes before
+  `.dropdown_menu(..)` (the wrapper is not `Styled`).
+- **Rows** take their height from `tab::row_height(theme)`; round badges are `labels::circle_badge` (line
+  height equal to the circle, so the letter centres in any font); one icon per idea lives in `ui::icons`
+  (`WORKTREE` is a pine tree).
+- **A list header with a button** wraps (`flex_wrap`, `gap_x_2`) so the button drops below the title when narrow. A splitter is a `SplitDrag`
+dragged with `on_drag`; the repo view's `on_drag_move` feeds `Splitter::width_at`, and `on_drop` saves the
+width once (`end_split`), so a drag writes settings once, not per frame. Left sections fold through
+`branches::section_header` and are saved per repo (`RepoPrefs.collapsed`).
+
+## Graph edges (2026-12-15)
+
+Every lane change is a rounded right angle that leaves or enters the dot horizontally (`graph_view::elbow`,
+`elbow_path`, `shift_path`, pure and tested, including a "no square joins" check). A lane that only passes
+through and moves over (`Row.bottom` with `a != column`) is ONE path with two turns, and its straight top half is
+skipped: drawn as a straight half plus an across-first edge it meets at a square corner (seen on branchy, the
+brown and green lines at "docs" and "feat(git)"). Turns are short line segments of a quarter circle:
+`PathBuilder::cubic_bezier_to` drew the leftward turns square. The radius is `CORNER` (45% of a lane).
+
+## Simple by default (2026-12-15)
+
+The rules are `rulebook/ui.md`, "Simple by default"; the plan and its audit are `simple-by-default.md` on the
+`plan/forges-and-next` branch. Why they exist: the token sign-in card (phase 15b) showed five numbered steps, eleven
+checkboxes, a raw folder path and a table of gh's prompts on one scrolling Settings page. Every feature since
+phase 10 pushed the same way. How to apply them when building a view:
+
+- **Before writing a hint, ask whether the app could do the step.** Detecting gh, choosing the account folder,
+  setting the git helper, checking status: do them, then show one line ("Signed in as @alice"). A problem is one
+  plain line with one "Fix" button, never a paragraph of causes.
+- **A setup is a dialog, not a Settings section.** One decision per screen with a default already picked, Back and
+  Next. If a screen needs a scrollbar it is two screens.
+- **Count before and after.** Note the clicks to finish the main task and the words on screen in the phase. If the
+  change raises either, the phase says why.
+- **Machinery goes behind "Details".** A path, an env var (`GH_CONFIG_DIR`), a config key, a git or gh command
+  line belongs in a closed disclosure or in the command log, which already shows every command.
+- **Open set-up where it is needed.** Push with no account opens sign-in, then pushes; the PR panel with no gh
+  offers to install it. Settings only changes a choice already made.
+- **Settings rows are one line**: label on the left, control on the right, a tooltip or "Learn more" for the
+  explanation. Rare settings go in Advanced.
+- **Words**: say what the user gets ("Sign in to GitHub"), not the mechanism ("credential helper"). A new UI word
+  that differs from the code word gets the glossary's UI word column.
+
+## Traps
+
+- **`use super::*` in a test module under a file that has `use gpui_kit::*` imports GPUI's own `test`
+  attribute**, which shadows the built-in one and recurses ("recursion limit reached while expanding
+  `#[test]`"). Import what the tests use by name instead.
+
+- **A splitter's mouse-down must not `stop_propagation`**: GPUI's own `on_drag` listener on the same element
+  needs the press too. A resizable header column keeps its splitter in a fixed-width wrapper beside the title, or
+  a long title pushes it out of reach.
+- **A flex row of buttons needs `min_w_0` on each `flex_1` button** (and a tooltip for the clipped label), or
+  stacking below a width (`layout::BUTTON_ROW_MIN`): without it each keeps its whole label and the row runs off
+  the panel (the commit panel's "Commit and push", 2026-12-15).
+- **gpui-kit's `Button` sets `cursor_default()` after the caller's styles**, so `.cursor_pointer()` on a Button
+  has no effect; only link and text variants get the pointer (`issues/gpui-kit-button-cursor.md`). Our own
+  clickable `div`s set `.cursor_pointer()` themselves.
+- **Menus**: wrap every `context_menu` / `dropdown_menu` builder in `ui::menus::full`, which lifts gpui-kit's
+  half-window cap to the window height and turns on scrolling.
+- **Settings (phase S3)** lives in `ui::tab::settings`: groups and items, and the search over label, hint
+  and keywords, are pure in `ui::settings_index` (add a setting there, with keywords, then draw it in
+  `render_setting`). Rows use `setting_row`; controls are `switch` (gpui-kit's fixed-size switch, size picked from
+  the zoom), `select` (a small button with a menu) or a small button. Text fields save on Enter or blur. Key
+  context `"Settings"`: Ctrl+F search, Alt+Up/Down between groups.
+- **A page that re-renders on clicks keeps its scroll in a `ScrollHandle`** it owns (`SettingsPage::scroll`:
+  `.track_scroll(&h).overflow_y_scroll()` on the body, `.vertical_scrollbar(&h)` on a `relative` wrapper): with
+  `.overflow_y_scrollbar()` the Settings page jumped to the top on every button press (2026-12-15).
+- **Scrollbars**: use `.overflow_y_scrollbar()` (gpui-kit), never `.overflow_y_scroll()`; the theme's
+  `scrollbar_mode` is `Always` (`app_state::apply_appearance`).
+- **Posted mouse coordinates are client coordinates**: a `PrintWindow` shot includes the frame, so subtract
+  about 8 px from x and 31 px from the shot's y (a 6 px splitter is missed otherwise).
+- **A focus ring on our own element**: keep a `FocusHandle` per element with `window.use_keyed_state(id, ..)`
+  (`tab_stop(true)`), `track_focus` it, and draw the ring as an absolute `inset_0` bordered child so it does not
+  move the layout; GPUI turns Enter or Space on a focused element with `on_click` into a keyboard click.
+- **Ctrl+wheel without scrolling the list underneath**: register `window.on_mouse_event` for `ScrollEvent` in the
+  capture phase from a zero-size `canvas` and `stop_propagation` (`shell.rs`).
+- **Testing the running app on Windows**: screenshots by `PrintWindow` with `PW_RENDERFULLCONTENT`; input by
+  posted window messages (never the real mouse). GPUI tests a mouse-down against the hitbox hovered in the LAST
+  frame, so post a move, wait a frame, then the press; a drag needs `WM_MOUSEMOVE` with `MK_LBUTTON` in wParam.
+  `WM_MOUSEHWHEEL` takes screen coordinates. In PowerShell, `$h` and `$H` are the same variable.
+- **A binding with no key context outranks every deeper one** (GPUI gives it the full stack depth), so a
+  context-less Escape took Escape from an open menu. Give a key that should yield to menus and inputs a context
+  (`Some("Tab")`); `keymap::bind` adds a `NoAction` in `"PopupMenu"` for every context-less key so F1 and
+  the rest do nothing while a menu has the keyboard. Window coordinates: posted mouse messages are CLIENT
+  coordinates, a PrintWindow shot includes the title bar (about 45px at 150%).
+- **`overflow_y_scrollbar()` fills its maximum height**: its wrapper sizes to the box, so a `max_h` area with a
+  one-line body becomes a tall empty band (the submodule summary). Scroll only when the content is long, or
+  give the box a fixed height on purpose.
+- **A pane header with many buttons scrolls them** (`diff-head-tools`, tracked by `diff_head_h`, shaded by
+  `ui::edges`) and keeps Close outside the scroll; a plain flex row ran past a narrow pane and hid Close. Since
+  N2j its controls are `button::icon` / `icon_segmented` with tooltips, so they fit an ordinary pane without
+  scrolling; the scroll stays as the last resort below about 380 px.
+- **Single-letter keys in a key context steal typing**: the rebase list binds P R E S F D, so the message box
+  sits outside the `"Rebase"` context div; keep text inputs out of any context with letter bindings.
+
+- **Unusual characters split a line into pieces**: `ui::unusual::line` turns a line with any into a flex row of
+  `StyledText` pieces and boxes, rebasing the word / Find highlights onto each piece (a box takes a highlight's
+  background). A line with none stays one `StyledText`. A new text view calls it rather than drawing its own.
+- **Line selection is ours**: `Tab::line_selection` holds (anchor, head) as (hunk, line index); a press
+  on a row selects, Shift extends, a drag extends while the left button is held. `selected_lines` lists the range
+  in patch order; staging keeps only change lines, Ctrl+C / the menu copies them all.
+- **Ctrl+Enter inside the message inputs** is consumed by the input and arrives as
+  `InputEvent::PressEnter { secondary: true }`; the window binding covers the rest. Handle both.
+- **Rows move after a write**: `run_write` clears `hovered_row`, found again on the next pointer move.
+- **The code editor (N2l) and the window-wide keys**: a context-less Ctrl+Z / Ctrl+Y / Ctrl+F outranks the kit's
+  `Input` bindings, so `editor::bind_editor_keys` rebinds them, after `keymap::bind`, in `"FileEditor > Input"`
+  (same depth, later wins). Tab accepting a completion is a `capture_action::<IndentInline>` on the pane that
+  dispatches the kit's `Enter` while `completion_menu_state().open`; the kit's menu itself only takes Enter,
+  Escape and the arrows. Completions read other open editors' text, never the one asking (it is mid-update).
+- **Asking about unsaved edits from where no window is at hand** (`open_diff` has none): `ask_leave_later` keeps
+  the window handle from the last render and asks on the next frame; the shell asks before switching, closing or
+  moving a tab and in `on_window_should_close` (return false, then `remove_window` once answered).
+- **Never call git in a render or event handler directly**: it freezes the window on a large repo.
+
+## What the gate cannot see
+
+- A successful git push may offer optional GitHub sign-in once per repository
+  (`RepoPrefs::push_signin_offered`, `offer_push_signin`). Persist the offer before opening the dialog so
+  another tab cannot repeat it. Commit-and-push uses the same offer; a failed push never shows it.
+- Graph drops between two other local branches use `Risky::MergeInto` / `RebaseBranch` to preview the
+  actual branches without checking out first, then `Repo::checkout_and_merge` / `checkout_and_rebase`.
+  Never preview HEAD for this case: HEAD belongs to neither branch.
+- Approval and asking for changes are separate capabilities (`reviews`, `request_changes`); GitLab's
+  approval remains visible while asking for changes is hidden.
+
+How it looks. Run the app on a throwaway repo and screenshot both themes where colour is touched; say what was not
+checked (real keyboard chords, light theme by eye).
+
+## Deliberately not done
+
+- **The diff draws no `@@` header**: each hunk's divider row says "Lines 10–24 · fn name" (`hunk_label`) in a
+  band of the theme's `border` colour and holds that hunk's Stage / Unstage / Discard; the bar above the diff
+  holds only the selected-lines buttons, or the note that staging is off while whitespace is hidden.
+- English only; the catalog exists so translation can come later.

@@ -1,0 +1,484 @@
+//! Pure parsers for glab's JSON (GitLab's REST API objects, which `--output json` and `glab api`
+//! both print), converted into the neutral types. The fixtures in `fixtures/` are written from
+//! GitLab's REST API documentation and trimmed to the fields read here; nothing calls GitLab.
+
+use serde::Deserialize;
+
+use crate::forge::types::{self as t, CheckState, review, state};
+use crate::git::GitError;
+
+fn parse<T: for<'de> Deserialize<'de>>(what: &'static str, bytes: &[u8]) -> Result<T, GitError> {
+    let text = String::from_utf8_lossy(bytes);
+    let text = if text.trim().is_empty() {
+        "[]"
+    } else {
+        text.as_ref()
+    };
+    serde_json::from_str(text).map_err(|e| GitError::Parse {
+        what,
+        detail: e.to_string(),
+    })
+}
+
+fn parse_object<T: for<'de> Deserialize<'de>>(
+    what: &'static str,
+    bytes: &[u8],
+) -> Result<T, GitError> {
+    serde_json::from_slice(bytes).map_err(|e| GitError::Parse {
+        what,
+        detail: e.to_string(),
+    })
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct User {
+    pub username: String,
+}
+
+impl From<User> for t::ForgeUser {
+    fn from(u: User) -> Self {
+        t::ForgeUser { login: u.username }
+    }
+}
+
+/// A pipeline's or job's status, as one check state.
+pub fn status_state(status: &str) -> CheckState {
+    match status {
+        "success" => CheckState::Pass,
+        "failed" | "canceled" | "canceling" => CheckState::Fail,
+        "skipped" | "manual" => CheckState::Neutral,
+        "" => CheckState::None,
+        _ => CheckState::Pending, // created, pending, running, preparing, scheduled, ...
+    }
+}
+
+fn cr_state(s: &str) -> String {
+    match s {
+        "opened" => state::OPEN,
+        "merged" => state::MERGED,
+        _ => state::CLOSED, // closed, locked
+    }
+    .to_string()
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct PipelineRef {
+    pub id: u64,
+    pub status: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct DiffRefs {
+    pub base_sha: String,
+    pub head_sha: String,
+}
+
+/// One merge request, from `glab mr list` / `glab mr view --output json`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct MergeRequest {
+    pub iid: u64,
+    pub title: String,
+    pub description: Option<String>,
+    pub state: String,
+    pub draft: bool,
+    pub work_in_progress: bool,
+    pub author: User,
+    pub assignees: Vec<User>,
+    pub reviewers: Vec<User>,
+    pub source_branch: String,
+    pub target_branch: String,
+    pub sha: String,
+    pub source_project_id: u64,
+    pub target_project_id: u64,
+    pub labels: Vec<String>,
+    pub head_pipeline: Option<PipelineRef>,
+    pub diff_refs: Option<DiffRefs>,
+    pub detailed_merge_status: String,
+    pub web_url: String,
+    pub updated_at: String,
+}
+
+impl MergeRequest {
+    fn is_fork(&self) -> bool {
+        self.source_project_id != 0 && self.source_project_id != self.target_project_id
+    }
+
+    fn checks(&self) -> CheckState {
+        self.head_pipeline
+            .as_ref()
+            .map_or(CheckState::None, |p| status_state(&p.status))
+    }
+}
+
+fn reviewers(v: Vec<User>) -> Vec<t::Reviewer> {
+    v.into_iter()
+        .map(|u| t::Reviewer {
+            login: u.username,
+            team: String::new(),
+        })
+        .collect()
+}
+
+impl From<MergeRequest> for t::ChangeRequest {
+    fn from(m: MergeRequest) -> Self {
+        t::ChangeRequest {
+            checks_state: m.checks(),
+            from_fork: m.is_fork(),
+            number: m.iid,
+            title: m.title,
+            author: m.author.into(),
+            assignees: m.assignees.into_iter().map(Into::into).collect(),
+            state: cr_state(&m.state),
+            is_draft: m.draft || m.work_in_progress,
+            // The list carries no approvals; the detail reads them.
+            review_decision: String::new(),
+            review_requests: reviewers(m.reviewers),
+            head_branch: m.source_branch,
+            head_sha: m.sha,
+            base_branch: m.target_branch,
+            url: m.web_url,
+            updated_at: m.updated_at,
+        }
+    }
+}
+
+pub fn parse_mr_list(bytes: &[u8]) -> Result<Vec<t::ChangeRequest>, GitError> {
+    let list: Vec<MergeRequest> = parse("glab mr list", bytes)?;
+    Ok(list.into_iter().map(Into::into).collect())
+}
+
+pub fn parse_mr_view(bytes: &[u8]) -> Result<MergeRequest, GitError> {
+    parse_object("glab mr view", bytes)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct ApprovedBy {
+    pub user: User,
+}
+
+/// `merge_requests/:iid/approvals`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Approvals {
+    pub approved: bool,
+    pub approvals_left: u32,
+    pub approved_by: Vec<ApprovedBy>,
+}
+
+impl Approvals {
+    /// The neutral review decision.
+    pub fn decision(&self) -> String {
+        if self.approved && self.approvals_left == 0 {
+            review::APPROVED
+        } else if self.approvals_left > 0 {
+            review::REVIEW_REQUIRED
+        } else {
+            ""
+        }
+        .to_string()
+    }
+}
+
+pub fn parse_approvals(bytes: &[u8]) -> Result<Approvals, GitError> {
+    parse_object("glab api approvals", bytes)
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Commit {
+    pub id: String,
+    pub title: String,
+    pub author_name: String,
+    pub author_email: String,
+    pub authored_date: String,
+}
+
+pub fn parse_commits(bytes: &[u8]) -> Result<Vec<Commit>, GitError> {
+    parse("glab api commits", bytes)
+}
+
+/// One merge request in full: the view, its approvals and its commits.
+pub fn detail(m: MergeRequest, a: &Approvals, commits: Vec<Commit>) -> t::ChangeRequestDetail {
+    let (base_sha, head_sha) = m
+        .diff_refs
+        .clone()
+        .map_or((String::new(), m.sha.clone()), |d| (d.base_sha, d.head_sha));
+    let approvers: Vec<String> = a
+        .approved_by
+        .iter()
+        .map(|b| b.user.username.clone())
+        .collect();
+    t::ChangeRequestDetail {
+        number: m.iid,
+        title: m.title.clone(),
+        body: m.description.clone().unwrap_or_default(),
+        author: m.author.clone().into(),
+        state: cr_state(&m.state),
+        is_draft: m.draft || m.work_in_progress,
+        review_decision: a.decision(),
+        // Asked reviewers who have not approved yet.
+        review_requests: reviewers(
+            m.reviewers
+                .iter()
+                .filter(|r| !approvers.contains(&r.username))
+                .cloned()
+                .collect(),
+        ),
+        reviews: approvers
+            .into_iter()
+            .map(|login| t::Review {
+                author: t::ForgeUser { login },
+                state: review::APPROVED.into(),
+            })
+            .collect(),
+        labels: m.labels.clone(),
+        commits: commits
+            .into_iter()
+            .map(|c| t::ChangeCommit {
+                id: c.id,
+                subject: c.title,
+                authors: vec![t::CommitAuthor {
+                    login: String::new(),
+                    name: c.author_name,
+                    email: c.author_email,
+                }],
+                date: c.authored_date,
+            })
+            .collect(),
+        // GitLab's diff API gives patches, not counts; the view reads files from git.
+        files: Vec::new(),
+        head_branch: m.source_branch.clone(),
+        head_sha,
+        base_branch: m.target_branch.clone(),
+        base_sha,
+        from_fork: m.is_fork(),
+        mergeable: m.detailed_merge_status.clone(),
+        url: m.web_url.clone(),
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Job {
+    pub id: u64,
+    pub name: String,
+    pub stage: String,
+    pub status: String,
+    pub web_url: String,
+}
+
+/// A pipeline's jobs as checks.
+pub fn parse_jobs(bytes: &[u8]) -> Result<Vec<t::Check>, GitError> {
+    let jobs: Vec<Job> = parse("glab api jobs", bytes)?;
+    Ok(jobs
+        .into_iter()
+        .map(|j| t::Check {
+            state: status_state(&j.status),
+            description: j.status,
+            name: j.name,
+            pipeline: j.stage,
+            link: j.web_url,
+        })
+        .collect())
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Pipeline {
+    pub id: u64,
+    pub status: String,
+    pub source: String,
+    #[serde(rename = "ref")]
+    pub git_ref: String,
+    pub sha: String,
+    pub web_url: String,
+}
+
+/// The newest pipeline for `head` (glab lists newest first): GitLab runs one pipeline per push,
+/// so it stands for every "workflow".
+pub fn parse_pipelines(bytes: &[u8], head: &str) -> Result<Vec<t::CheckRun>, GitError> {
+    let list: Vec<Pipeline> = parse("glab ci list", bytes)?;
+    Ok(list
+        .into_iter()
+        .filter(|p| p.sha == head)
+        .take(1)
+        .map(|p| t::CheckRun {
+            id: p.id,
+            pipeline: format!("pipeline #{}", p.id),
+            title: p.source,
+            state: status_state(&p.status),
+            branch: p.git_ref,
+            head_sha: p.sha,
+            url: p.web_url,
+            attempt: 1,
+        })
+        .collect())
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct GlIssue {
+    pub iid: u64,
+    pub title: String,
+    pub author: User,
+    pub labels: Vec<String>,
+    pub web_url: String,
+    pub updated_at: String,
+}
+
+pub fn parse_issues(bytes: &[u8]) -> Result<Vec<t::Issue>, GitError> {
+    let list: Vec<GlIssue> = parse("glab issue list", bytes)?;
+    Ok(list
+        .into_iter()
+        .map(|i| t::Issue {
+            number: i.iid,
+            title: i.title,
+            author: i.author.into(),
+            labels: i.labels,
+            url: i.web_url,
+            updated_at: i.updated_at,
+        })
+        .collect())
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct Links {
+    #[serde(rename = "self")]
+    pub self_url: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct GlRelease {
+    pub tag_name: String,
+    pub name: String,
+    pub released_at: String,
+    pub upcoming_release: bool,
+    #[serde(rename = "_links")]
+    pub links: Links,
+}
+
+pub fn parse_releases(bytes: &[u8]) -> Result<Vec<t::Release>, GitError> {
+    let list: Vec<GlRelease> = parse("glab release list", bytes)?;
+    Ok(list
+        .into_iter()
+        .map(|r| t::Release {
+            tag: r.tag_name,
+            name: r.name,
+            url: r.links.self_url,
+            published_at: r.released_at,
+            draft: false,
+            prerelease: r.upcoming_release,
+        })
+        .collect())
+}
+
+pub fn parse_user(bytes: &[u8]) -> Result<String, GitError> {
+    let u: User = parse_object("glab api user", bytes)?;
+    if u.username.is_empty() {
+        return Err(GitError::Parse {
+            what: "glab api user",
+            detail: "no username".into(),
+        });
+    }
+    Ok(u.username)
+}
+
+pub fn parse_default_branch(bytes: &[u8]) -> Result<String, GitError> {
+    #[derive(Deserialize)]
+    struct Project {
+        default_branch: String,
+    }
+    let p: Project = parse_object("glab api project", bytes)?;
+    Ok(p.default_branch)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_requests_read_drafts_forks_pipelines_and_people() {
+        let mrs = parse_mr_list(include_bytes!("fixtures/mr_list.json")).unwrap();
+        assert_eq!(mrs.len(), 2);
+        let a = &mrs[0];
+        assert_eq!((a.number, a.state.as_str()), (42, state::OPEN));
+        assert_eq!(a.local_branch(), Some("feature/parser"));
+        assert!(a.assigned_to("me-reviewer") && a.wants_review_from("ME-REVIEWER"));
+        assert_eq!(
+            a.checks(),
+            CheckState::None,
+            "the list has no pipeline here"
+        );
+        let b = &mrs[1];
+        assert!(b.is_draft && b.from_fork);
+        assert_eq!(b.local_branch(), None);
+        assert_eq!(b.checks(), CheckState::Fail);
+        assert!(parse_mr_list(b"").unwrap().is_empty());
+        assert!(parse_mr_list(b"nope").is_err());
+    }
+
+    #[test]
+    fn the_detail_joins_view_approvals_and_commits() {
+        let m = parse_mr_view(include_bytes!("fixtures/mr_view.json")).unwrap();
+        let a = parse_approvals(include_bytes!("fixtures/approvals.json")).unwrap();
+        let c = parse_commits(include_bytes!("fixtures/commits.json")).unwrap();
+        let d = detail(m, &a, c);
+        assert_eq!(d.review_decision, review::REVIEW_REQUIRED);
+        assert_eq!(d.reviews[0].author.login, "carol");
+        assert_eq!(d.review_requests[0].who(), "me-reviewer");
+        assert!(d.body.starts_with("Reads the thing"));
+        assert!(d.base_sha.ends_with("abc") && d.head_sha.starts_with("1111"));
+        assert_eq!(d.labels, ["backend", "parser"]);
+        assert_eq!(d.commits[0].authors[0].name, "Alice");
+        let ok = Approvals {
+            approved: true,
+            ..Default::default()
+        };
+        assert_eq!(ok.decision(), review::APPROVED);
+    }
+
+    #[test]
+    fn jobs_and_pipelines_are_checks() {
+        let jobs = parse_jobs(include_bytes!("fixtures/jobs.json")).unwrap();
+        let states: Vec<_> = jobs.iter().map(|j| j.state).collect();
+        assert_eq!(
+            states,
+            [CheckState::Pending, CheckState::Pass, CheckState::Neutral]
+        );
+        assert_eq!(jobs[0].pipeline, "test");
+        let head = "1111111111111111111111111111111111111111";
+        let runs = parse_pipelines(include_bytes!("fixtures/ci_list.json"), head).unwrap();
+        assert_eq!(runs.len(), 1, "the newest pipeline only");
+        assert_eq!((runs[0].id, runs[0].state), (5000, CheckState::Fail));
+        assert!(
+            parse_pipelines(include_bytes!("fixtures/ci_list.json"), "other")
+                .unwrap()
+                .is_empty()
+        );
+    }
+
+    #[test]
+    fn issues_releases_user_and_project() {
+        let i = parse_issues(include_bytes!("fixtures/issue_list.json")).unwrap();
+        assert_eq!((i[0].number, i[0].labels[0].as_str()), (3, "bug"));
+        let r = parse_releases(include_bytes!("fixtures/release_list.json")).unwrap();
+        assert_eq!(r[0].url, "https://gitlab.com/g/p/-/releases/v1.2.0");
+        assert!(r[1].prerelease);
+        assert_eq!(
+            parse_user(include_bytes!("fixtures/user.json")).unwrap(),
+            "me-reviewer"
+        );
+        assert!(parse_user(b"{}").is_err());
+        assert_eq!(
+            parse_default_branch(include_bytes!("fixtures/project.json")).unwrap(),
+            "trunk"
+        );
+    }
+}

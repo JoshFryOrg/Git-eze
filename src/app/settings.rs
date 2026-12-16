@@ -1,0 +1,894 @@
+//! The app's own settings and recent repositories, as TOML in the OS config directory. Nothing secret is
+//! ever stored here: credentials stay with git and gh.
+
+use std::path::{Path, PathBuf};
+
+use serde::{Deserialize, Serialize};
+
+const MAX_RECENT: usize = 12;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Settings {
+    /// Path to `git`; `None` means `git` on `PATH`.
+    pub git_path: Option<PathBuf>,
+    /// Path to `gh`; `None` means `gh` on `PATH`.
+    pub gh_path: Option<PathBuf>,
+    /// Path to `glab` (GitLab); `None` means `glab` on `PATH`.
+    pub glab_path: Option<PathBuf>,
+    /// Path to `az` (Azure DevOps, with its `azure-devops` extension); `None` means `az` on `PATH`.
+    pub az_path: Option<PathBuf>,
+    /// Path to `tea` (Gitea and Forgejo); `None` means `tea` on `PATH`.
+    pub tea_path: Option<PathBuf>,
+    /// Turn off author pictures (fetched from GitHub or Gravatar; Gravatar is sent a hash of the
+    /// author's email).
+    pub no_avatars: bool,
+    /// `theme = "dark"` (the default) or `"light"`.
+    pub theme: ThemeChoice,
+    /// Most recent first.
+    pub recent: Vec<PathBuf>,
+    /// How Pull integrates the upstream: `"ff-if-possible"` (default), `"ff-only"` or `"rebase"`.
+    pub pull_mode: crate::git::branch_ops::PullMode,
+    /// Minutes between background fetches of every remote; `0` (the default) turns it off.
+    pub fetch_interval_minutes: u32,
+    /// Repositories pinned to the top of the welcome screen and the repository switcher.
+    pub pinned: Vec<PathBuf>,
+    /// The interface font; `None` keeps the theme's own.
+    pub ui_font: Option<String>,
+    /// The font for diffs and code; `None` keeps the theme's own.
+    pub mono_font: Option<String>,
+    /// Interface scale in percent (the base text size), 100 by default.
+    pub ui_scale: u32,
+    /// The base branch "Start a pull request" suggests; `None` means the repository's default.
+    pub default_pr_base: Option<String>,
+    /// Also walk refs other tools keep outside branches, remote branches and tags (off by
+    /// default: they fill the graph with unrelated commits).
+    pub show_private_refs: bool,
+    /// Reopen the windows and tabs of the last session at start (on by default).
+    pub restore_session: bool,
+    /// Turn off the daily check for new versions of Git-eze, git, gh and josh (phase 13c).
+    pub no_update_check: bool,
+    /// When on, switching tabs or opening a repository also switches the account the user's
+    /// terminals use (`gh auth switch` in their own gh config) to that repository's account, when
+    /// it is signed in there (phase 13e). Off by default.
+    pub terminals_follow_account: bool,
+    /// Choices remembered for each repository, by its folder ([`Settings::repo`]).
+    pub repos: std::collections::BTreeMap<String, RepoPrefs>,
+    /// Panel widths and graph columns, as the user last dragged and chose them.
+    pub layout: LayoutPrefs,
+    /// Write git's commit-graph cache by itself when a large repository's history loads slowly
+    /// (on by default; `git commit-graph write --reachable` only adds files under
+    /// `objects/info`).
+    pub auto_commit_graph: bool,
+    /// The first-launch welcome (open a repository, sign in, pick a theme) was finished or
+    /// skipped, so it never shows by itself again (phase 18c).
+    pub welcome_done: bool,
+    /// Diffs show the old and new side by side ("Split") instead of one column ("Unified").
+    pub diff_split: bool,
+    /// Draw invisible and unusual characters (zero-width, odd spaces, direction controls,
+    /// look-alike letters) as small outlined boxes in diffs, blame and file views (N2k). On by
+    /// default.
+    pub show_unusual_chars: bool,
+    /// Also show notifications (a review asked of you, a failed check, a merge) as the
+    /// system's own notifications, besides the bell (N3b). Off by default.
+    pub os_notifications: bool,
+    /// Workspaces (N3e): named sets of repositories opened together, by name.
+    #[serde(rename = "workspaces")]
+    pub repo_sets: std::collections::BTreeMap<String, Vec<PathBuf>>,
+    /// AI assistance: the switch, profiles and the default (plan `ai-assist`).
+    pub ai: crate::ai::AiSettings,
+    /// Which provider backend a self-hosted host uses (`[forge_hosts] "ghe.corp" = "github"`);
+    /// known hosts such as github.com need no entry (plan `forges`, F1).
+    pub forge_hosts: std::collections::BTreeMap<String, crate::forge::ForgeKind>,
+}
+
+/// A column of the commit graph.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GraphColumn {
+    Refs,
+    Graph,
+    Message,
+    Author,
+    Date,
+    Sha,
+}
+
+impl GraphColumn {
+    /// Every column, left to right.
+    pub const ALL: [GraphColumn; 6] = [
+        GraphColumn::Refs,
+        GraphColumn::Graph,
+        GraphColumn::Message,
+        GraphColumn::Author,
+        GraphColumn::Date,
+        GraphColumn::Sha,
+    ];
+}
+
+/// Panel widths and graph columns (`[layout]` in settings).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayoutPrefs {
+    pub sidebar_width: f32,
+    pub detail_width: f32,
+    /// Columns the user hid (the message column is always shown).
+    pub hidden_columns: Vec<GraphColumn>,
+    pub refs_width: f32,
+    pub author_width: f32,
+    pub date_width: f32,
+    /// The graph column's width as the user dragged it; 0 sizes it to the lanes.
+    pub graph_width: f32,
+    pub sha_width: f32,
+    /// The left panel is folded to a rail of icons (also forced on a narrow window).
+    pub sidebar_folded: bool,
+}
+
+impl Default for LayoutPrefs {
+    fn default() -> Self {
+        Self {
+            sidebar_width: 240.,
+            detail_width: 320.,
+            hidden_columns: Vec::new(),
+            refs_width: 170.,
+            author_width: 110.,
+            date_width: 100.,
+            graph_width: 0.,
+            sha_width: 72.,
+            sidebar_folded: false,
+        }
+    }
+}
+
+/// What the app remembers about one repository.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RepoPrefs {
+    /// Which pull requests the left panel lists (D8).
+    pub pr_filter: crate::app::github_state::PrFilter,
+    /// The full ref (`refs/heads/main`) whose first-parent line keeps the graph's leftmost lane
+    /// ("Pin to left", D9).
+    pub pinned_branch: Option<String>,
+    /// The GitHub account gh uses for this repository (D15); `None` is gh's own active account.
+    pub gh_account: Option<GhAccount>,
+    /// The optional GitHub sign-in offer after a successful git push was shown.
+    pub push_signin_offered: bool,
+    /// Left panel sections the user closed (`local`, `remote`, `tags`, ...).
+    pub collapsed: Vec<String>,
+    /// The graph table's column widths in this repository, once the user resized one.
+    pub columns: Option<ColumnWidths>,
+    /// The whitespace differences diffs leave out ("Ignore whitespace" and its More menu).
+    pub diff_whitespace: crate::git::diff::Whitespace,
+    /// AI for this repository: off, or a profile other than the default.
+    pub ai: crate::ai::RepoAi,
+    /// Legacy stack metadata, retained until repository-local git config migration succeeds.
+    pub stacks: Vec<crate::git::stack::Stack>,
+    /// Saved graph views (N2f), by name.
+    pub views: Vec<crate::app::views::SavedView>,
+}
+
+/// The graph table's resizable column widths, remembered per repository.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ColumnWidths {
+    pub refs: f32,
+    pub author: f32,
+    pub date: f32,
+    pub graph: f32,
+    pub sha: f32,
+}
+
+impl LayoutPrefs {
+    /// The column widths in these prefs.
+    pub fn columns(&self) -> ColumnWidths {
+        ColumnWidths {
+            refs: self.refs_width,
+            author: self.author_width,
+            date: self.date_width,
+            graph: self.graph_width,
+            sha: self.sha_width,
+        }
+    }
+
+    /// These prefs with `c`'s column widths.
+    pub fn with_columns(mut self, c: ColumnWidths) -> Self {
+        self.refs_width = c.refs;
+        self.author_width = c.author;
+        self.date_width = c.date;
+        self.graph_width = c.graph;
+        self.sha_width = c.sha;
+        self
+    }
+}
+
+/// A GitHub account chosen for one repository: its login (shown) and the gh config folder it is
+/// signed in to (`None` for the user's own gh config). Never a token.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct GhAccount {
+    pub login: String,
+    pub config_dir: Option<PathBuf>,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            git_path: None,
+            gh_path: None,
+            glab_path: None,
+            az_path: None,
+            tea_path: None,
+            no_avatars: false,
+            theme: ThemeChoice::default(),
+            recent: Vec::new(),
+            pull_mode: Default::default(),
+            fetch_interval_minutes: 0,
+            pinned: Vec::new(),
+            ui_font: None,
+            mono_font: None,
+            ui_scale: DEFAULT_SCALE,
+            default_pr_base: None,
+            show_private_refs: false,
+            restore_session: true,
+            no_update_check: false,
+            terminals_follow_account: false,
+            repos: Default::default(),
+            layout: LayoutPrefs::default(),
+            auto_commit_graph: true,
+            welcome_done: false,
+            diff_split: false,
+            show_unusual_chars: true,
+            os_notifications: false,
+            repo_sets: Default::default(),
+            ai: Default::default(),
+            forge_hosts: Default::default(),
+        }
+    }
+}
+
+/// The interface scale bounds, in percent.
+pub const DEFAULT_SCALE: u32 = 100;
+pub const MIN_SCALE: u32 = 50;
+pub const MAX_SCALE: u32 = 300;
+
+/// Overrides the settings folder, so a test run or an agent's run of the app never touches the user's real
+/// settings and recent list.
+pub const CONFIG_DIR_ENV: &str = "GIT_EZE_CONFIG_DIR";
+/// Overrides the cache folder (author pictures), for the same reason.
+pub const CACHE_DIR_ENV: &str = "GIT_EZE_CACHE_DIR";
+
+/// Overrides the data folder (the josh program the app installs, folder views), for the same
+/// reason.
+pub const DATA_DIR_ENV: &str = "GIT_EZE_DATA_DIR";
+
+/// The names the three overrides had before the app was renamed from RustyGit; still read when
+/// the new name is unset, so existing scripts keep working.
+pub const OLD_CONFIG_DIR_ENV: &str = "RUSTYGIT_CONFIG_DIR";
+pub const OLD_CACHE_DIR_ENV: &str = "RUSTYGIT_CACHE_DIR";
+pub const OLD_DATA_DIR_ENV: &str = "RUSTYGIT_DATA_DIR";
+
+/// The app's folder name in the OS config, cache and data folders.
+const APP_DIR: &str = "Git-eze";
+/// The folder name before the rename, copied from once ([`migrate_folder`]).
+#[cfg(not(test))]
+const OLD_APP_DIR: &str = "RustyGit";
+
+/// The variable `name`, else `old` (its name before the rename); an empty value counts as unset.
+pub fn env_with_fallback(name: &str, old: &str) -> Option<std::ffi::OsString> {
+    pick_env(std::env::var_os(name), std::env::var_os(old))
+}
+
+fn pick_env(
+    new: Option<std::ffi::OsString>,
+    old: Option<std::ffi::OsString>,
+) -> Option<std::ffi::OsString> {
+    new.filter(|v| !v.is_empty())
+        .or_else(|| old.filter(|v| !v.is_empty()))
+}
+
+/// An override from the environment wins over the OS default; an empty value counts as unset.
+pub fn dir_with_override(
+    value: Option<std::ffi::OsString>,
+    default: impl FnOnce() -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    match value {
+        Some(v) if !v.is_empty() => Some(PathBuf::from(v)),
+        _ => default(),
+    }
+}
+
+/// Set when a folder was copied from the old name this run, for the one-line notice.
+static MIGRATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this run copied the old RustyGit folders, once: the first window to ask shows the
+/// notice, the rest don't.
+pub fn take_migrated() -> bool {
+    MIGRATED.swap(false, std::sync::atomic::Ordering::Relaxed)
+}
+
+/// The OS folder `pick` chooses for the app, copied from the RustyGit folder first when that
+/// exists and the new one doesn't. Never in a test build: tests must not read the user's folders.
+fn os_dir(pick: fn(&directories::ProjectDirs) -> &Path) -> Option<PathBuf> {
+    let new = pick(&directories::ProjectDirs::from("", "", APP_DIR)?).to_path_buf();
+    #[cfg(not(test))]
+    if let Some(old) = directories::ProjectDirs::from("", "", OLD_APP_DIR) {
+        match migrate_folder(pick(&old), &new) {
+            Ok(true) => MIGRATED.store(true, std::sync::atomic::Ordering::Relaxed),
+            Ok(false) => {}
+            Err(e) => tracing::warn!("could not copy {}: {e}", pick(&old).display()),
+        }
+    }
+    Some(new)
+}
+
+/// Copies `old` to `new` when `old` is a folder and `new` does not exist yet; the old folder is
+/// left as it was, so going back to an older build loses nothing. The copy goes to a sibling
+/// first and is renamed into place, so an interrupted copy is retried whole next time. Returns
+/// whether it copied.
+pub fn migrate_folder(old: &Path, new: &Path) -> std::io::Result<bool> {
+    if !old.is_dir() || new.exists() {
+        return Ok(false);
+    }
+    let parent = new.parent().unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let name = new.file_name().unwrap_or_default().to_string_lossy();
+    let partial = parent.join(format!(".{name}.copying"));
+    if partial.exists() {
+        std::fs::remove_dir_all(&partial)?;
+    }
+    copy_tree(old, &partial)?;
+    std::fs::rename(&partial, new)?;
+    Ok(true)
+}
+
+/// Copies the folder `from` to `to`, files and folders; links are skipped (none are written there).
+fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(to)?;
+    for entry in std::fs::read_dir(from)? {
+        let entry = entry?;
+        let kind = entry.file_type()?;
+        let dest = to.join(entry.file_name());
+        if kind.is_dir() {
+            copy_tree(&entry.path(), &dest)?;
+        } else if kind.is_file() {
+            std::fs::copy(entry.path(), &dest)?;
+        }
+    }
+    Ok(())
+}
+
+/// The settings folder: `GIT_EZE_CONFIG_DIR` (or `RUSTYGIT_CONFIG_DIR`), else the OS config dir.
+/// Read once per run.
+pub fn config_dir() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        dir_with_override(
+            env_with_fallback(CONFIG_DIR_ENV, OLD_CONFIG_DIR_ENV),
+            || os_dir(directories::ProjectDirs::config_dir),
+        )
+    })
+    .clone()
+}
+
+/// The cache folder: `GIT_EZE_CACHE_DIR` (or `RUSTYGIT_CACHE_DIR`), else the OS cache dir. Read
+/// once per run.
+pub fn cache_dir() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        dir_with_override(env_with_fallback(CACHE_DIR_ENV, OLD_CACHE_DIR_ENV), || {
+            os_dir(directories::ProjectDirs::cache_dir)
+        })
+    })
+    .clone()
+}
+
+/// The data folder: `GIT_EZE_DATA_DIR` (or `RUSTYGIT_DATA_DIR`), else the OS local data dir.
+/// Holds what must survive a cache clean: programs the app installed (`tools/`) and folder views
+/// (`josh-views/`), which can carry commits not yet written back. Read once per run.
+pub fn data_dir() -> Option<PathBuf> {
+    static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+    DIR.get_or_init(|| {
+        dir_with_override(env_with_fallback(DATA_DIR_ENV, OLD_DATA_DIR_ENV), || {
+            os_dir(directories::ProjectDirs::data_local_dir)
+        })
+    })
+    .clone()
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ThemeChoice {
+    #[default]
+    Dark,
+    Light,
+    /// A deep blue dark theme.
+    Midnight,
+    /// A warm, paper-coloured light theme.
+    Paper,
+    /// Follow the operating system's light or dark appearance (Dark or Light).
+    System,
+}
+
+impl ThemeChoice {
+    /// Every choice, in the order the settings page and the cycle command use.
+    pub const ALL: [ThemeChoice; 5] = [
+        ThemeChoice::Dark,
+        ThemeChoice::Light,
+        ThemeChoice::Midnight,
+        ThemeChoice::Paper,
+        ThemeChoice::System,
+    ];
+
+    /// The next choice in [`Self::ALL`], wrapping round.
+    pub fn next(self) -> ThemeChoice {
+        let i = Self::ALL.iter().position(|c| *c == self).unwrap_or(0);
+        Self::ALL[(i + 1) % Self::ALL.len()]
+    }
+}
+
+impl Settings {
+    pub fn git(&self) -> PathBuf {
+        self.git_path
+            .clone()
+            .unwrap_or_else(|| PathBuf::from("git"))
+    }
+
+    /// The CLI for a forge backend (`gh` for GitHub); plain git runs nothing.
+    pub fn forge_program(&self, kind: crate::forge::ForgeKind) -> PathBuf {
+        match kind {
+            crate::forge::ForgeKind::GitHub => self.gh(),
+            crate::forge::ForgeKind::GitLab => self
+                .glab_path
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("glab")),
+            crate::forge::ForgeKind::AzureDevOps => {
+                self.az_path.clone().unwrap_or_else(|| PathBuf::from("az"))
+            }
+            crate::forge::ForgeKind::Gitea => self
+                .tea_path
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("tea")),
+            crate::forge::ForgeKind::Bitbucket | crate::forge::ForgeKind::Plain => self.git(),
+        }
+    }
+
+    /// Any program path set by hand (Settings, Advanced, Programs, behind Details).
+    pub fn custom_programs(&self) -> bool {
+        self.git_path.is_some()
+            || self.gh_path.is_some()
+            || self.glab_path.is_some()
+            || self.az_path.is_some()
+            || self.tea_path.is_some()
+    }
+
+    pub fn gh(&self) -> PathBuf {
+        self.gh_path.clone().unwrap_or_else(|| PathBuf::from("gh"))
+    }
+
+    /// The interface scale, kept within bounds whatever the file says.
+    pub fn scale(&self) -> u32 {
+        self.ui_scale.clamp(MIN_SCALE, MAX_SCALE)
+    }
+
+    /// Pins or unpins a repository.
+    pub fn toggle_pin(&mut self, repo: &Path) {
+        if let Some(i) = self.pinned.iter().position(|p| p == repo) {
+            self.pinned.remove(i);
+        } else {
+            self.pinned.push(repo.to_path_buf());
+        }
+    }
+
+    /// What is remembered for `repo` (defaults when nothing is).
+    pub fn repo(&self, repo: &Path) -> RepoPrefs {
+        self.repos.get(&repo_key(repo)).cloned().unwrap_or_default()
+    }
+
+    /// Changes what is remembered for `repo`; an entry back at its defaults is dropped.
+    pub fn update_repo(&mut self, repo: &Path, f: impl FnOnce(&mut RepoPrefs)) {
+        let key = repo_key(repo);
+        let mut prefs = self.repos.remove(&key).unwrap_or_default();
+        f(&mut prefs);
+        if prefs != RepoPrefs::default() {
+            self.repos.insert(key, prefs);
+        }
+    }
+
+    /// Recent repositories that are not pinned, most recent first.
+    pub fn unpinned_recent(&self) -> impl Iterator<Item = &PathBuf> {
+        self.recent.iter().filter(|p| !self.pinned.contains(p))
+    }
+
+    /// Moves `repo` to the front of the recent list.
+    pub fn touch_recent(&mut self, repo: &Path) {
+        self.recent.retain(|p| p != repo);
+        self.recent.insert(0, repo.to_path_buf());
+        self.recent.truncate(MAX_RECENT);
+    }
+
+    pub fn file() -> Option<PathBuf> {
+        config_dir().map(|d| d.join("settings.toml"))
+    }
+
+    pub fn load() -> Self {
+        Self::file()
+            .map(|f| Self::load_from(&f))
+            .unwrap_or_default()
+    }
+
+    /// A missing or unreadable file gives defaults; a broken file is logged, never fatal.
+    pub fn load_from(file: &Path) -> Self {
+        match std::fs::read_to_string(file) {
+            Ok(text) => toml::from_str(&text).unwrap_or_else(|e| {
+                tracing::warn!("ignoring unreadable settings {}: {e}", file.display());
+                Self::default()
+            }),
+            Err(_) => Self::default(),
+        }
+    }
+
+    /// The file's settings, or `None` when it is missing or cannot be read (so a merge never
+    /// takes "everything at its default" from a file that is not there).
+    pub fn read_file(file: &Path) -> Option<Self> {
+        toml::from_str(&std::fs::read_to_string(file).ok()?).ok()
+    }
+
+    pub fn save(&self) {
+        if let Some(f) = Self::file()
+            && let Err(e) = self.save_to(&f)
+        {
+            tracing::warn!("could not save settings to {}: {e}", f.display());
+        }
+    }
+
+    pub fn save_to(&self, file: &Path) -> anyhow::Result<()> {
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        // Write then rename, so a crash mid-write never leaves a truncated file.
+        let tmp = file.with_extension("toml.tmp");
+        std::fs::write(&tmp, toml::to_string_pretty(self)?)?;
+        std::fs::rename(tmp, file)?;
+        Ok(())
+    }
+}
+
+/// Three-way merge of settings, leaf by leaf: where `theirs` (the file, changed by another
+/// program such as the command line) differs from `base` (what this app last read or wrote),
+/// theirs wins; everywhere else `ours` (the app's own copy) stays. So an outside edit is not
+/// clobbered by the app's next save, and the app's own changes are not lost to a stale file.
+pub fn merge(base: &Settings, ours: &Settings, theirs: &Settings) -> Settings {
+    fn go(base: &serde_json::Value, ours: &mut serde_json::Value, theirs: &serde_json::Value) {
+        use serde_json::Value;
+        if let (Value::Object(b), Value::Object(o), Value::Object(t)) = (base, &mut *ours, theirs) {
+            let null = Value::Null;
+            let keys: Vec<String> = t.keys().chain(b.keys()).cloned().collect();
+            for k in keys {
+                let (bv, tv) = (b.get(&k).unwrap_or(&null), t.get(&k).unwrap_or(&null));
+                let ov = o.entry(k).or_insert(Value::Null);
+                go(bv, ov, tv);
+            }
+        } else if base != theirs {
+            *ours = theirs.clone();
+        }
+    }
+    let (Ok(b), Ok(mut o), Ok(t)) = (
+        serde_json::to_value(base),
+        serde_json::to_value(ours),
+        serde_json::to_value(theirs),
+    ) else {
+        return ours.clone();
+    };
+    go(&b, &mut o, &t);
+    serde_json::from_value(o).unwrap_or_else(|_| ours.clone())
+}
+
+fn repo_key(repo: &Path) -> String {
+    repo.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn provider_per_host_reads_and_writes_as_toml() {
+        use super::*;
+        let s: Settings =
+            toml::from_str("[forge_hosts]\n\"ghe.corp\" = \"github\"\n\"git.corp\" = \"plain\"\n")
+                .unwrap();
+        assert_eq!(
+            s.forge_hosts.get("ghe.corp"),
+            Some(&crate::forge::ForgeKind::GitHub)
+        );
+        let back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert_eq!(back.forge_hosts, s.forge_hosts);
+        assert!(Settings::default().forge_hosts.is_empty());
+    }
+
+    #[test]
+    fn an_outside_edit_survives_the_apps_next_save() {
+        use super::*;
+        let base = Settings::default();
+        // The command line changed the theme and pinned a repository in the file...
+        let mut theirs = base.clone();
+        theirs.theme = ThemeChoice::Light;
+        theirs.pinned.push(PathBuf::from("/cli"));
+        // ...while the app changed the scale and one repository's choices.
+        let mut ours = base.clone();
+        ours.ui_scale = 125;
+        ours.update_repo(Path::new("/r"), |p| {
+            p.pinned_branch = Some("refs/heads/main".into())
+        });
+        let merged = merge(&base, &ours, &theirs);
+        assert_eq!(merged.theme, ThemeChoice::Light);
+        assert_eq!(merged.pinned, vec![PathBuf::from("/cli")]);
+        assert_eq!(merged.ui_scale, 125);
+        assert_eq!(
+            merged.repo(Path::new("/r")).pinned_branch.as_deref(),
+            Some("refs/heads/main")
+        );
+        // Both changed one key: the file (the later, outside write) wins.
+        let mut ours2 = ours.clone();
+        ours2.theme = ThemeChoice::Paper;
+        assert_eq!(merge(&base, &ours2, &theirs).theme, ThemeChoice::Light);
+        // A key set back to None in the file is taken too.
+        let mut base3 = base.clone();
+        base3.ui_font = Some("Inter".into());
+        let ours3 = base3.clone();
+        assert_eq!(merge(&base3, &ours3, &base).ui_font, None);
+    }
+
+    #[test]
+    fn a_merged_save_through_the_file_keeps_the_outside_edit() {
+        use super::*;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.toml");
+        let base = Settings::default();
+        base.save_to(&file).unwrap();
+        // Another program writes the file.
+        let mut outside = Settings::load_from(&file);
+        outside.no_avatars = true;
+        outside.save_to(&file).unwrap();
+        // The app saves its own change, merging with what is on disk.
+        let mut ours = base.clone();
+        ours.diff_split = true;
+        let merged = merge(&base, &ours, &Settings::load_from(&file));
+        merged.save_to(&file).unwrap();
+        let back = Settings::load_from(&file);
+        assert!(back.no_avatars && back.diff_split);
+    }
+
+    #[test]
+    fn new_env_name_wins_and_the_old_one_is_the_fallback() {
+        use std::ffi::OsString;
+        let (a, b) = (Some(OsString::from("new")), Some(OsString::from("old")));
+        assert_eq!(super::pick_env(a.clone(), b.clone()), a);
+        assert_eq!(super::pick_env(None, b.clone()), b);
+        assert_eq!(super::pick_env(Some(OsString::new()), b.clone()), b);
+        assert_eq!(super::pick_env(None, Some(OsString::new())), None);
+    }
+
+    #[test]
+    fn old_folder_is_copied_once_and_left_in_place() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("RustyGit").join("config");
+        std::fs::create_dir_all(old.join("gh-accounts").join("work")).unwrap();
+        std::fs::write(old.join("settings.toml"), "theme = \"light\"\n").unwrap();
+        std::fs::write(old.join("gh-accounts").join("work").join("hosts.yml"), "x").unwrap();
+        let new = d.path().join("Git-eze").join("config");
+
+        assert!(super::migrate_folder(&old, &new).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(new.join("settings.toml")).unwrap(),
+            "theme = \"light\"\n"
+        );
+        assert!(
+            new.join("gh-accounts")
+                .join("work")
+                .join("hosts.yml")
+                .is_file()
+        );
+        // Copied, never moved.
+        assert!(old.join("settings.toml").is_file());
+        assert!(!d.path().join("Git-eze").join(".config.copying").exists());
+
+        // The new folder exists now: never copied over again, so later changes stay.
+        std::fs::write(new.join("settings.toml"), "theme = \"dark\"\n").unwrap();
+        assert!(!super::migrate_folder(&old, &new).unwrap());
+        assert_eq!(
+            std::fs::read_to_string(new.join("settings.toml")).unwrap(),
+            "theme = \"dark\"\n"
+        );
+    }
+
+    #[test]
+    fn nothing_to_copy_without_an_old_folder() {
+        let d = tempfile::tempdir().unwrap();
+        let new = d.path().join("Git-eze");
+        assert!(!super::migrate_folder(&d.path().join("RustyGit"), &new).unwrap());
+        assert!(!new.exists());
+    }
+
+    #[test]
+    fn a_half_finished_copy_is_redone() {
+        let d = tempfile::tempdir().unwrap();
+        let old = d.path().join("old");
+        std::fs::create_dir_all(&old).unwrap();
+        std::fs::write(old.join("a"), "1").unwrap();
+        let stale = d.path().join(".new.copying");
+        std::fs::create_dir_all(&stale).unwrap();
+        std::fs::write(stale.join("junk"), "").unwrap();
+        let new = d.path().join("new");
+        assert!(super::migrate_folder(&old, &new).unwrap());
+        assert!(new.join("a").is_file());
+        assert!(!new.join("junk").exists());
+    }
+
+    use super::*;
+
+    #[test]
+    fn recent_list_dedupes_and_caps() {
+        let mut s = Settings::default();
+        for i in 0..20 {
+            s.touch_recent(Path::new(&format!("/r{i}")));
+        }
+        s.touch_recent(Path::new("/r5"));
+        assert_eq!(s.recent.len(), MAX_RECENT);
+        assert_eq!(s.recent[0], PathBuf::from("/r5"));
+        assert_eq!(
+            s.recent
+                .iter()
+                .filter(|p| p.as_path() == Path::new("/r5"))
+                .count(),
+            1
+        );
+    }
+
+    #[test]
+    fn env_override_wins_and_empty_is_unset() {
+        let default = || Some(PathBuf::from("/os/default"));
+        assert_eq!(
+            dir_with_override(Some("/scratch/cfg".into()), default),
+            Some(PathBuf::from("/scratch/cfg"))
+        );
+        assert_eq!(
+            dir_with_override(Some("".into()), default),
+            Some(PathBuf::from("/os/default"))
+        );
+        assert_eq!(
+            dir_with_override(None, default),
+            Some(PathBuf::from("/os/default"))
+        );
+        assert_eq!(dir_with_override(None, || None), None);
+    }
+
+    #[test]
+    fn old_settings_files_still_load() {
+        // A file written before phase 13: none of the new keys, every old one.
+        let old = r#"
+git_path = "/usr/bin/git"
+no_avatars = true
+theme = "light"
+recent = ["/a", "/b"]
+pull_mode = "rebase"
+fetch_interval_minutes = 5
+"#;
+        let s: Settings = toml::from_str(old).unwrap();
+        assert_eq!(s.git_path, Some(PathBuf::from("/usr/bin/git")));
+        assert!(s.no_avatars);
+        assert_eq!(s.theme, ThemeChoice::Light);
+        assert_eq!(s.recent.len(), 2);
+        assert_eq!(s.fetch_interval_minutes, 5);
+        assert_eq!(s.ui_scale, DEFAULT_SCALE);
+        assert!(s.restore_session);
+        assert!(s.pinned.is_empty());
+        assert!(!s.show_private_refs);
+        assert!(!s.no_update_check, "update checks are on unless turned off");
+        assert!(
+            !s.terminals_follow_account,
+            "terminals are left alone unless turned on"
+        );
+        // A phase 1 file with only the recent list.
+        let s: Settings = toml::from_str("recent = []").unwrap();
+        assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn new_fields_round_trip_and_scale_is_bounded() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("settings.toml");
+        let mut s = Settings {
+            theme: ThemeChoice::System,
+            ui_font: Some("Inter".into()),
+            mono_font: Some("JetBrains Mono".into()),
+            ui_scale: 125,
+            default_pr_base: Some("develop".into()),
+            show_private_refs: true,
+            restore_session: false,
+            show_unusual_chars: false,
+            ..Default::default()
+        };
+        s.toggle_pin(Path::new("/p"));
+        s.touch_recent(Path::new("/p"));
+        s.touch_recent(Path::new("/q"));
+        s.save_to(&f).unwrap();
+        let back = Settings::load_from(&f);
+        assert_eq!(back, s);
+        assert_eq!(
+            back.unpinned_recent().collect::<Vec<_>>(),
+            [Path::new("/q")]
+        );
+        s.toggle_pin(Path::new("/p"));
+        assert!(s.pinned.is_empty());
+        s.ui_scale = 5;
+        assert_eq!(s.scale(), MIN_SCALE);
+        s.ui_scale = 900;
+        assert_eq!(s.scale(), MAX_SCALE);
+        assert!(!tmp.path().join("settings.toml.tmp").exists());
+    }
+
+    #[test]
+    fn repo_choices_round_trip_and_defaults_are_dropped() {
+        use crate::app::github_state::PrFilter;
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("settings.toml");
+        let mut s = Settings::default();
+        let (a, b) = (Path::new("C:\\repos\\a b"), Path::new("/r/b"));
+        s.update_repo(a, |p| p.pr_filter = PrFilter::Assigned);
+        s.update_repo(b, |p| p.pinned_branch = Some("refs/heads/main".into()));
+        s.save_to(&f).unwrap();
+        let back = Settings::load_from(&f);
+        assert_eq!(back, s);
+        assert_eq!(back.repo(a).pr_filter, PrFilter::Assigned);
+        assert_eq!(
+            back.repo(b).pinned_branch.as_deref(),
+            Some("refs/heads/main")
+        );
+        assert_eq!(back.repo(Path::new("/other")), RepoPrefs::default());
+        s.update_repo(a, |p| p.pr_filter = PrFilter::All);
+        assert_eq!(s.repos.len(), 1);
+    }
+
+    #[test]
+    fn a_repo_account_round_trips_and_old_entries_load() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("settings.toml");
+        let mut s = Settings::default();
+        let a = Path::new("/r/a");
+        s.update_repo(a, |p| {
+            p.gh_account = Some(GhAccount {
+                login: "work".into(),
+                config_dir: Some("/data/gh-accounts/1".into()),
+            })
+        });
+        s.save_to(&f).unwrap();
+        assert_eq!(Settings::load_from(&f), s);
+        let old: Settings =
+            toml::from_str("[repos.\"/r/b\"]\npinned_branch = \"refs/heads/x\"\n").unwrap();
+        assert_eq!(old.repo(Path::new("/r/b")).gh_account, None);
+    }
+
+    #[test]
+    fn theme_defaults_to_dark_and_reads_light() {
+        assert_eq!(Settings::default().theme, ThemeChoice::Dark);
+        let s: Settings = toml::from_str("theme = \"light\"").unwrap();
+        assert_eq!(s.theme, ThemeChoice::Light);
+    }
+
+    #[test]
+    fn round_trips_and_survives_garbage() {
+        let tmp = tempfile::tempdir().unwrap();
+        let f = tmp.path().join("sub/settings.toml");
+        let mut s = Settings::default();
+        s.touch_recent(Path::new("/a b"));
+        s.git_path = Some("/opt/git".into());
+        s.theme = ThemeChoice::Light;
+        s.save_to(&f).unwrap();
+        assert_eq!(Settings::load_from(&f), s);
+        std::fs::write(&f, "this is = = not toml").unwrap();
+        assert_eq!(Settings::load_from(&f), Settings::default());
+        assert_eq!(
+            Settings::load_from(&tmp.path().join("missing")),
+            Settings::default()
+        );
+    }
+}

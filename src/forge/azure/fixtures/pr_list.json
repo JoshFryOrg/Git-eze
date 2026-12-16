@@ -1,0 +1,33 @@
+[
+  {
+    "pullRequestId": 12,
+    "title": "Sign in with the new form",
+    "status": "active",
+    "isDraft": false,
+    "createdBy": {"displayName": "Alice", "uniqueName": "alice@contoso.com"},
+    "creationDate": "2026-12-01T10:00:00Z",
+    "reviewers": [
+      {"displayName": "Me", "uniqueName": "me@contoso.com", "vote": 0, "isRequired": true}
+    ],
+    "sourceRefName": "refs/heads/feature/login",
+    "targetRefName": "refs/heads/main",
+    "lastMergeSourceCommit": {"commitId": "aaaa000000000000000000000000000000000000"},
+    "mergeStatus": "succeeded"
+  },
+  {
+    "pullRequestId": 13,
+    "title": "Draft from a fork",
+    "status": "active",
+    "isDraft": true,
+    "createdBy": {"displayName": "Bob", "uniqueName": "bob@contoso.com"},
+    "creationDate": "2026-12-02T10:00:00Z",
+    "reviewers": [
+      {"displayName": "Carol", "uniqueName": "carol@contoso.com", "vote": -5},
+      {"displayName": "[Web]\\Web Team", "uniqueName": "vstfs:///Classification/TeamProject/1\\Web Team", "vote": 0, "isContainer": true}
+    ],
+    "sourceRefName": "refs/heads/fix",
+    "targetRefName": "refs/heads/main",
+    "forkSource": {"name": "refs/heads/fix"},
+    "mergeStatus": "conflicts"
+  }
+]

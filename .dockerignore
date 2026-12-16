@@ -1,0 +1,6 @@
+# Context for ci/Dockerfile: the source only.
+target/
+.git/
+.claude/settings.local.json
+PROJECT.md
+agent-messageboard.md

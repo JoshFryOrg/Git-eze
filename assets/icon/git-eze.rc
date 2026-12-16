@@ -1,0 +1,3 @@
+// The app icon. GPUI on Windows loads icon resource 1 for every window, and Explorer shows it
+// for the program.
+1 ICON "icon.ico"

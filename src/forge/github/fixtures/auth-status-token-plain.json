@@ -1,0 +1,1 @@
+{"hosts":{"github.com":[{"state":"success","active":true,"host":"github.com","login":"someone","tokenSource":"/home/someone/.config/gh/hosts.yml","scopes":"","gitProtocol":"https"},{"state":"success","active":false,"host":"github.com","login":"octo-dev","tokenSource":"keyring","gitProtocol":"https"}]}}
