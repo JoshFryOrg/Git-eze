@@ -659,6 +659,11 @@ pub const COMMANDS: &[Spec] = &[
         "Fetches every remote of each repository of a workspace",
         "{name, repos: [{path, ok, error}]}",
     ),
+    gui(spec(
+        "workspace.open",
+        "Opens a workspace's repositories in the running app, one tab each (exit 7 when it is not running)",
+        "{name, opened, already_open, missing}",
+    )),
     repo(spec(
         "signing.status",
         "Whether new commits are signed here, and with which format and key",

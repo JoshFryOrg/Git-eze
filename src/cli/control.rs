@@ -61,6 +61,22 @@ fn top(path: &Path, cx: &Context) -> Result<std::path::PathBuf, CliError> {
     Ok(plain_path(&root))
 }
 
+/// Each folder's repository top folder as the app keys its tabs, and the folders that are no
+/// longer a repository.
+pub fn repo_tops(
+    paths: &[std::path::PathBuf],
+    cx: &Context,
+) -> (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) {
+    let (mut found, mut missing) = (Vec::new(), Vec::new());
+    for p in paths {
+        match top(p, cx) {
+            Ok(t) => found.push(t),
+            Err(_) => missing.push(p.clone()),
+        }
+    }
+    (found, missing)
+}
+
 pub fn repo_open(path: &Path, cx: &Context) -> Result<Outcome, CliError> {
     let path = top(path, cx)?;
     let data = send(Request::TabOpen {

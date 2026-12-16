@@ -800,7 +800,15 @@ fn the_command_line_talks_to_a_headless_control_server() {
     assert_eq!(code, 0, "{v}");
     let (code, _) = env.json(&["tab", "move", "5", "--new-window"]);
     assert_eq!(code, 0);
+    // `workspace open` sends the workspace's repositories in one request.
+    let (code, v) = env.json(&["workspace", "save", "live", s(&r)]);
+    assert_eq!(code, 0, "{v}");
+    let (code, v) = env.json(&["workspace", "open", "live"]);
+    assert_eq!(code, 0, "{v}");
     let seen = seen.lock().unwrap();
+    assert!(seen.contains(&Request::WorkspaceOpen {
+        paths: vec![r.clone()]
+    }));
     let opened = seen.iter().find_map(|q| match q {
         Request::TabOpen { path, .. } => Some(path.clone()),
         _ => None,
@@ -1153,6 +1161,11 @@ fn workspaces_save_status_fetch_and_remove() {
     assert_eq!(v["data"]["repos"][1]["changed"], 1);
     let (code, v) = env.json(&["workspace", "fetch", "team", "--dry-run"]);
     assert_eq!(code, 0, "{v}");
+    // Opening needs the running app.
+    let (code, v) = env.json(&["workspace", "open", "team"]);
+    assert_eq!(code, 7, "{v}");
+    let (code, _) = env.json(&["workspace", "open", "nope"]);
+    assert_eq!(code, 4);
     let (code, _) = env.json(&["workspace", "status", "nope"]);
     assert_eq!(code, 4);
     let (code, _) = env.json(&["workspace", "remove", "team"]);

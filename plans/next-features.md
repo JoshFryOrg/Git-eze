@@ -176,7 +176,8 @@ Every feature here keeps the non-negotiables:
   Built later on `next/0.1.2`: line comments for GitLab (`glab api` discussions), Azure DevOps (`az devops
   invoke` threads) and Gitea (`tea api` reviews), each tested on its fake CLI; comment markers beside their lines
   in the diff; answering a thread (`Forge::reply_review_comment`, `review_replies`: GitHub, GitLab, Azure DevOps;
-  Gitea's API cannot), the Reply button and `pr reply`. Not checked against the real providers; the diff markers
+  Gitea's API cannot), the Reply button and `pr reply`; `workspace open NAME` through the control channel
+  (`Request::WorkspaceOpen`, one window, exit 7 without the app). Not checked against the real providers; the diff markers
   and Reply button not seen on screen.
 
 ## Order

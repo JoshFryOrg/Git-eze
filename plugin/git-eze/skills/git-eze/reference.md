@@ -1059,6 +1059,14 @@ Data: `{name, repos: [{path, ok, error}]}`
 
 - `<name>` (required)
 
+### `workspace open`
+
+Opens a workspace's repositories in the running app, one tab each (exit 7 when it is not running). (needs the running app)
+
+Data: `{name, opened, already_open, missing}`
+
+- `<name>` (required)
+
 ### `signing status`
 
 Whether new commits are signed here, and with which format and key. (works on a repository)

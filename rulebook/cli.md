@@ -45,9 +45,10 @@ in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git
 - **`rebase REV -i --todo FILE`** takes git's todo format (`parse_todo`), ids shortened or not; the todo must name
   every commit after the base once, `exec` lines are refused, reword and squash messages come from
   `--message ID=FILE`. Dropped or pushed commits need `--yes`. This program is the sequence editor, as the app is.
-- **Window, tab, `repo open` and `log-commands` go through the control channel** (`cli::control`, `control::client`)
+- **Window, tab, `repo open`, `workspace open` and `log-commands` go through the control channel** (`cli::control`, `control::client`)
   and need the running app (exit 7 `gui_not_running` without one; another protocol version is exit 5 `version`).
-  Paths are sent as the repository's canonical top folder; the app refuses any other (`control::check`). The app
+  Paths are sent as the repository's canonical top folder; the app refuses any other (`control::check`, every path
+  of a `workspace-open` too). The app
   runs each request on its main thread from a polling task (`ui::remote`); its server threads only parse.
 - **One app per data folder** (single instance): `git-eze [<path>]` asks a running app to open the repository
   (or a new window) and exits (`main::hand_over`). A throwaway `GIT_EZE_DATA_DIR` is its own instance.
