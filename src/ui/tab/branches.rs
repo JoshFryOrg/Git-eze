@@ -1231,48 +1231,55 @@ impl Tab {
                         )),
                 )
             })
-            .when_some(self.op_error.clone(), |d, e| {
-                d.child(
-                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
-                        .items_start()
-                        .child(
-                            div()
-                                .id("op-error")
-                                .flex_1()
-                                .min_w_0()
-                                .max_h(px(110.))
-                                .overflow_y_scrollbar()
-                                .child(e),
-                        )
-                        .when(self.ai_available(cx), |d| {
-                            d.child(crate::ui::toolbar::pointer(
-                                crate::ui::button::ghost(
-                                    "explain-error",
+            .when_some(
+                self.op_error
+                    .clone()
+                    .filter(|e| super::history::shows_as_error(e)),
+                |d, e| {
+                    d.child(
+                        crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
+                            .items_start()
+                            .child(
+                                div()
+                                    .id("op-error")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .max_h(px(110.))
+                                    .overflow_y_scrollbar()
+                                    .child(e),
+                            )
+                            .when(self.ai_available(cx), |d| {
+                                d.child(crate::ui::toolbar::pointer(
+                                    crate::ui::button::ghost(
+                                        "explain-error",
+                                        crate::ui::button::Size::Small,
+                                    )
+                                    .label(s::AI_EXPLAIN)
+                                    .tooltip(s::AI_EXPLAIN_TIP)
+                                    .disabled(self.busy)
+                                    .on_click(
+                                        cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
+                                    ),
+                                    !self.busy,
+                                ))
+                            })
+                            .child(crate::ui::toolbar::pointer(
+                                crate::ui::button::secondary(
+                                    "dismiss-error",
                                     crate::ui::button::Size::Small,
                                 )
-                                .label(s::AI_EXPLAIN)
-                                .tooltip(s::AI_EXPLAIN_TIP)
-                                .disabled(self.busy)
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
-                                ),
-                                !self.busy,
-                            ))
-                        })
-                        .child(crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "dismiss-error",
-                                crate::ui::button::Size::Small,
-                            )
-                            .label(s::DISMISS)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.op_error = None;
-                                cx.notify();
-                            })),
-                            true,
-                        )),
-                )
-            })
+                                .label(s::DISMISS)
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.op_error = None;
+                                        cx.notify();
+                                    },
+                                )),
+                                true,
+                            )),
+                    )
+                },
+            )
     }
 
     /// Whether the left panel section `key` is open (sections start open; closing one is

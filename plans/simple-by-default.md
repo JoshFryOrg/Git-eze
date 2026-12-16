@@ -549,7 +549,7 @@ Not run: creating a worktree through the app (it needs the OS folder picker), jo
 
 ### D3. When git stops for conflicts, should the window show one bar or two?
 
-status: answered
+status: applied
 
 **Evidence:** shots `47` and `52`: a red bar ("Stopped for conflicts. Press Resolve ... or press Abort ...") sits
 above the yellow bar ("A cherry-pick is in progress. 1 file needs you." with Resolve, Continue, Skip, Abort);
@@ -570,6 +570,9 @@ B:  [ Stopped for conflicts. Press Resolve ... or press Abort ...           Dism
 **Recommendation:** A, because the buttons already say the next step and one bar keeps the graph higher.
 
 **Answer:** A, only the yellow bar (maintainer, 2026-12-16).
+
+**Applied** (2026-12-16, `next/0.1.2`): the red bar no longer shows a stop for conflicts
+(`history::shows_as_error`); a real error stays red. Test: `a_stop_for_conflicts_is_not_shown_as_a_red_error`.
 
 ### D2. How should the diff show where one hunk ends and the next begins?
 
