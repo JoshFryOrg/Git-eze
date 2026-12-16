@@ -20,6 +20,20 @@ pub fn run(cmd: &RepoCmd, cx: &Context) -> Result<Outcome, CliError> {
         RepoCmd::Forget { path } => forget(cx, path.clone()),
         RepoCmd::Info => info(cx),
         RepoCmd::Open { path } => crate::cli::control::repo_open(path, cx),
+        RepoCmd::Clone {
+            url,
+            dest,
+            partial,
+            sparse,
+        } => crate::cli::groups::large::clone(
+            url,
+            dest,
+            crate::git::large::CloneOptions {
+                partial: *partial,
+                sparse: *sparse,
+            },
+            cx,
+        ),
     }
 }
 

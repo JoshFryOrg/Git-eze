@@ -710,6 +710,7 @@ impl Workspace {
         &mut self,
         url: String,
         dest: PathBuf,
+        opts: crate::git::large::CloneOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -724,7 +725,9 @@ impl Workspace {
         cx.spawn_in(window, async move |this, cx| {
             let target = dest.clone();
             let result = cx
-                .background_spawn(async move { branch_ops::clone(&git, &url, &target, &log, &p) })
+                .background_spawn(async move {
+                    branch_ops::clone_with(&git, &url, &target, opts, &log, &p)
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;

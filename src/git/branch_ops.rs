@@ -395,6 +395,18 @@ pub fn clone(
     log: &CommandLog,
     progress: &Progress,
 ) -> Result<(), GitError> {
+    clone_with(git, url, dest, Default::default(), log, progress)
+}
+
+/// [`clone`], with a partial clone or a sparse start when asked (N3c).
+pub fn clone_with(
+    git: &Path,
+    url: &str,
+    dest: &Path,
+    opts: super::large::CloneOptions,
+    log: &CommandLog,
+    progress: &Progress,
+) -> Result<(), GitError> {
     let parent = dest
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -403,13 +415,16 @@ pub fn clone(
     let runner = Runner::new(git, parent, log.clone());
     runner
         .run_streaming(
-            [
-                "clone".into(),
-                "--progress".into(),
-                "--".into(),
-                std::ffi::OsString::from(url),
-                dest.as_os_str().to_owned(),
-            ],
+            ["clone", "--progress"]
+                .into_iter()
+                .chain(opts.args())
+                .map(std::ffi::OsString::from)
+                .chain([
+                    "--".into(),
+                    std::ffi::OsString::from(url),
+                    dest.as_os_str().to_owned(),
+                ])
+                .collect::<Vec<_>>(),
             Mode::User,
             progress,
         )

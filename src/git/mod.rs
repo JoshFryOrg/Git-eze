@@ -11,6 +11,7 @@ pub mod diff;
 pub mod file_history;
 pub mod history;
 pub mod hooks;
+pub mod large;
 pub mod lfs;
 pub mod log;
 pub mod oid;

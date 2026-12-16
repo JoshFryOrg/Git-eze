@@ -152,6 +152,8 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Pr(c) => groups::github::pr(c, cx),
         Cmd::Issue(c) => groups::github::issue(c, cx),
         Cmd::Notifications(c) => groups::github::notifications(c, cx),
+        Cmd::Sparse(c) => groups::large::sparse(c, cx),
+        Cmd::Tune(c) => groups::large::tune(c, cx),
         Cmd::Search(a) => groups::inspect::search(a, cx),
         Cmd::Blame(a) => groups::inspect::blame(a, cx),
         Cmd::Compare { a, b } => groups::inspect::compare(a, b, cx),

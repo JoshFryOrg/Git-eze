@@ -29,6 +29,7 @@ mod explore;
 mod folders;
 mod github;
 mod history;
+mod large;
 mod notices;
 mod preview;
 mod publish;
@@ -477,6 +478,10 @@ impl Workspace {
                 self.follow_terminal_account(cx);
                 self.refresh(cx);
                 self.schedule_background_fetch(cx);
+                // N3c: a large repository gets one quiet line about making git faster.
+                if !self.repo.as_ref().is_some_and(|s| s.repo.bare) {
+                    self.check_large(cx);
+                }
                 cx.emit(WorkspaceEvent::Changed);
             }
             Err(e) => {
@@ -1365,6 +1370,8 @@ impl Render for Workspace {
                 cx.listener(|this, _: &SuggestChange, w, cx| this.comment_on_lines(true, w, cx)),
             )
             .on_action(cx.listener(|this, _: &ShowNotices, w, cx| this.open_notices(w, cx)))
+            .on_action(cx.listener(|this, _: &ChooseFolders, w, cx| this.open_sparse(w, cx)))
+            .on_action(cx.listener(|this, _: &MakeFaster, w, cx| this.open_tunes(w, cx)))
             .on_action(cx.listener(|this, _: &BisectGood, w, cx| {
                 this.bisect_step(crate::git::bisect::Mark::Good, w, cx)
             }))

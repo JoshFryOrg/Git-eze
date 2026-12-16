@@ -118,6 +118,11 @@ pub const COMMANDS: &[Spec] = &[
         "Opens a repository in the running app (brought forward when already open)",
         "{path, tab?, opened}",
     )),
+    spec(
+        "repo.clone",
+        "Clones a repository; --partial downloads file contents when needed, --sparse starts with the top files only",
+        "{url, dest, partial, sparse}",
+    ),
     repo(spec(
         "repo.info",
         "A repository's folder, branch, object format and remembered choices",
@@ -599,6 +604,36 @@ pub const COMMANDS: &[Spec] = &[
         "Approves a pull request (--approve) or requests changes (--request-changes --body)",
         "{number, verdict}",
     )),
+    repo(spec(
+        "sparse.status",
+        "Whether only some folders are checked out (sparse checkout), and which",
+        "{enabled, cone, dirs}",
+    )),
+    repo(destructive(spec(
+        "sparse.set",
+        "Checks out only these folders and the files at the top (cone mode; changes git's config)",
+        "{dirs, add, state}",
+    ))),
+    repo(destructive(spec(
+        "sparse.add",
+        "Adds folders to those checked out",
+        "{dirs, add, state}",
+    ))),
+    repo(destructive(spec(
+        "sparse.disable",
+        "Checks every file out again",
+        "{changed}",
+    ))),
+    repo(spec(
+        "tune.list",
+        "Settings worth turning on in a large repository (file system monitor, many files)",
+        "{files, suggestions: [{key, value}]}",
+    )),
+    repo(destructive(spec(
+        "tune.apply",
+        "Turns one suggested setting on in this repository's config",
+        "{key, value, changed}",
+    ))),
     repo(spec(
         "notifications.list",
         "What needs you now: reviews asked of you, and your pull requests with failing checks",

@@ -134,6 +134,17 @@ Data: `{path, tab?, opened}`
 
 - `<path>` (required)
 
+### `repo clone`
+
+Clones a repository; --partial downloads file contents when needed, --sparse starts with the top files only.
+
+Data: `{url, dest, partial, sparse}`
+
+- `<url>` (required)
+- `<dest>` (required)
+- `--partial` one of true, false: Download file contents only when first needed (--filter=blob:none)
+- `--sparse` one of true, false: Start with only the files at the top checked out (then `sparse set`)
+
 ### `repo info`
 
 A repository's folder, branch, object format and remembered choices. (works on a repository)
@@ -956,6 +967,48 @@ Data: `{number, verdict}`
 - `--approve` (required) one of true, false
 - `--request-changes` (required) one of true, false
 - `--body`
+
+### `sparse status`
+
+Whether only some folders are checked out (sparse checkout), and which. (works on a repository)
+
+Data: `{enabled, cone, dirs}`
+
+### `sparse set`
+
+Checks out only these folders and the files at the top (cone mode; changes git's config). (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{dirs, add, state}`
+
+- `<dirs>`
+
+### `sparse add`
+
+Adds folders to those checked out. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{dirs, add, state}`
+
+- `<dirs>`
+
+### `sparse disable`
+
+Checks every file out again. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{changed}`
+
+### `tune list`
+
+Settings worth turning on in a large repository (file system monitor, many files). (works on a repository)
+
+Data: `{files, suggestions: [{key, value}]}`
+
+### `tune apply`
+
+Turns one suggested setting on in this repository's config. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{key, value, changed}`
+
+- `<key>` (required)
 
 ### `notifications list`
 

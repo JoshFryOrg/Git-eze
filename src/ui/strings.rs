@@ -1611,3 +1611,35 @@ pub const SET_OS_NOTES: &str = "System notifications";
 pub const SETH_OS_NOTES: &str =
     "Also show review requests, failed checks and merges outside the app";
 pub const SETK_OS_NOTES: &str = "notifications bell alerts toast desktop review checks merged";
+
+// ---- Large repositories (N3c) -----------------------------------------------------------------
+pub const CMD_SPARSE: &str = "Choose folders to check out";
+pub const CMD_TUNES: &str = "Make git faster in this repository";
+pub const SPARSE_TITLE: &str = "Choose folders to check out";
+pub const SPARSE_PLACEHOLDER: &str = "One folder per line, for example src/app";
+pub const SPARSE_TOPS: &str = "Folders at the top:";
+pub const SPARSE_ON: &str = "Only these folders (and the files at the top) are checked out:";
+pub const SPARSE_OFF: &str =
+    "Every file is checked out. List folders to check out only those (and the files at the top).";
+pub const SPARSE_SET: &str = "Check out these";
+pub const SPARSE_ALL: &str = "Check out everything";
+pub const SPARSE_GO: &str = "Change";
+pub const SPARSE_CONFIRM: &str =
+    "Files outside these folders leave the work folder; their history stays. Check out only:";
+pub const SPARSE_ALL_CONFIRM: &str = "Every file of the repository is checked out again.";
+pub const SPARSE_BAD: &str = "Not a folder of this repository:";
+pub const SPARSE_NONE: &str = "List at least one folder.";
+pub const SPARSE_DONE: &str = "The checked-out folders changed.";
+pub const TUNE_TITLE: &str = "Make git faster here";
+pub const TUNE_NONE: &str = "Nothing to change: git is already set up well for this repository.";
+pub const TUNE_MONITOR: &str = "Watch for file changes";
+pub const TUNE_MONITOR_WHY: &str = "git keeps a small helper running that notices changed files, so status no longer reads every folder.";
+pub const TUNE_MANY_FILES: &str = "Settings for many files";
+pub const TUNE_MANY_FILES_WHY: &str = "A smaller staging file and a cache of untracked files: faster status and commits in big trees.";
+pub const TUNE_ON: &str = "Turn on";
+pub const TUNE_CONFIRM: &str = "Changes this repository's own git settings only:";
+pub const TUNE_DONE: &str = "Turned on for this repository.";
+pub const TUNE_NOTICE: &str =
+    "This repository is large: \"Make git faster in this repository\" (in the palette) can help.";
+pub const CLONE_PARTIAL: &str = "Download file contents only when needed";
+pub const CLONE_SPARSE: &str = "Start with only the files at the top (choose folders later)";

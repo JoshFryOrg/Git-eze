@@ -1004,3 +1004,33 @@ fn a_guided_bisect_from_the_command_line() {
     assert_eq!(code, 0, "{v}");
     assert_eq!(v["data"]["bisecting"], false);
 }
+
+#[test]
+fn sparse_checkout_and_tunes_from_the_command_line() {
+    let env = Env::new();
+    let r = env.repo("big");
+    let repo = s(&r);
+    for d in ["app", "docs"] {
+        std::fs::create_dir_all(r.join(d)).unwrap();
+        std::fs::write(r.join(d).join("f.txt"), d).unwrap();
+    }
+    env.git(&r, &["add", "."]);
+    env.git(&r, &["commit", "-q", "-m", "two folders"]);
+    let (code, v) = env.json(&["sparse", "status", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["enabled"], false);
+    let (code, _) = env.json(&["sparse", "set", "app", "--repo", repo]);
+    assert_eq!(code, 3, "changing the checkout needs --yes");
+    let (code, v) = env.json(&["sparse", "set", "app", "--yes", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["state"]["dirs"][0], "app");
+    assert!(!r.join("docs").join("f.txt").exists());
+    let (code, v) = env.json(&["sparse", "disable", "--yes", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert!(r.join("docs").join("f.txt").exists());
+    let (code, v) = env.json(&["tune", "list", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["suggestions"].as_array().unwrap().len(), 0);
+    let (code, _) = env.json(&["tune", "apply", "user.name", "--repo", repo]);
+    assert_eq!(code, 2);
+}

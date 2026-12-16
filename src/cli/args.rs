@@ -172,6 +172,12 @@ pub enum Cmd {
     Pr(PrCmd),
     #[command(subcommand)]
     Notifications(NotificationsCmd),
+    /// Sparse checkout: only some folders checked out (cone mode).
+    #[command(subcommand)]
+    Sparse(SparseCmd),
+    /// Settings that make git faster in a large repository.
+    #[command(subcommand)]
+    Tune(TuneCmd),
     /// Issues on GitHub, through gh.
     #[command(subcommand)]
     Issue(IssueCmd),
@@ -495,6 +501,26 @@ pub enum PrCmd {
         #[arg(long)]
         body: Option<String>,
     },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SparseCmd {
+    /// Whether only some folders are checked out, and which.
+    Status,
+    /// Checks out only these folders (and the files at the top); needs --yes.
+    Set { dirs: Vec<String> },
+    /// Adds folders to those checked out; needs --yes.
+    Add { dirs: Vec<String> },
+    /// Checks every file out again; needs --yes.
+    Disable,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum TuneCmd {
+    /// The settings worth turning on here (file system monitor, many files), from its size.
+    List,
+    /// Turns one suggested setting on in this repository's config; needs --yes.
+    Apply { key: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -967,6 +993,17 @@ pub enum RepoCmd {
     Info,
     /// Opens the repository at PATH in the running app (a tab; brought forward when open).
     Open { path: PathBuf },
+    /// Clones URL into DEST (a new folder named after it inside DEST when DEST holds files).
+    Clone {
+        url: String,
+        dest: PathBuf,
+        /// Download file contents only when first needed (--filter=blob:none).
+        #[arg(long)]
+        partial: bool,
+        /// Start with only the files at the top checked out (then `sparse set`).
+        #[arg(long)]
+        sparse: bool,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -1003,6 +1040,7 @@ impl Cmd {
                 RepoCmd::Pin => "repo.pin",
                 RepoCmd::Unpin => "repo.unpin",
                 RepoCmd::Forget { .. } => "repo.forget",
+                RepoCmd::Clone { .. } => "repo.clone",
                 RepoCmd::Info => "repo.info",
                 RepoCmd::Open { .. } => "repo.open",
             },
@@ -1135,6 +1173,16 @@ impl Cmd {
                 PrCmd::Comments { .. } => "pr.comments",
                 PrCmd::Comment { .. } => "pr.comment",
                 PrCmd::Review { .. } => "pr.review",
+            },
+            Cmd::Sparse(c) => match c {
+                SparseCmd::Status => "sparse.status",
+                SparseCmd::Set { .. } => "sparse.set",
+                SparseCmd::Add { .. } => "sparse.add",
+                SparseCmd::Disable => "sparse.disable",
+            },
+            Cmd::Tune(c) => match c {
+                TuneCmd::List => "tune.list",
+                TuneCmd::Apply { .. } => "tune.apply",
             },
             Cmd::Notifications(c) => match c {
                 NotificationsCmd::List => "notifications.list",

@@ -153,3 +153,11 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   (`git::bisect`), never kept by the app. A test command is split into words (`ops::command_words`) and handed to
   `git bisect run` as an argument vector, never a shell. Stopping asks first. Reason: the bisect survives a
   restart and the user's terminal sees the same bisect.
+- **Large repositories (N3c) change config only through the user's git, after a confirmation** (`git::large`):
+  sparse checkout is always cone mode (`git sparse-checkout set --cone`, `add`, `disable`), typed folders are
+  cleaned and refused when they start with `-` or hold `..` (`parse_dirs`); the suggested settings are only
+  `TUNE_KEYS` (`core.fsmonitor`, where git has its own monitor, from 20,000 tracked files; `feature.manyFiles`
+  from 100,000), set with `git config --local`. The suggestion is one quiet line when a large repository opens
+  (asked at the moment of need), never a dialog by itself. A partial clone (`--filter=blob:none`) and a sparse
+  start (`--sparse`) sit under the clone dialog's More options, closed by default. The command line asks `--yes`
+  for every one of these changes.

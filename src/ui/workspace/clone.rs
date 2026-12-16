@@ -12,19 +12,40 @@ use crate::git::branch_ops;
 use crate::ui::button::{self, Size};
 use crate::ui::zoom::px;
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::checkbox::Checkbox;
+use std::cell::Cell;
+use std::rc::Rc;
+
+/// The clone dialog's More options (N3c), closed by default.
+#[derive(Clone, Default)]
+struct Extra {
+    open: Rc<Cell<bool>>,
+    partial: Rc<Cell<bool>>,
+    sparse: Rc<Cell<bool>>,
+}
+
+impl Extra {
+    fn options(&self) -> crate::git::large::CloneOptions {
+        crate::git::large::CloneOptions {
+            partial: self.partial.get(),
+            sparse: self.sparse.get(),
+        }
+    }
+}
 
 impl Workspace {
     pub(super) fn clone_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let home = directories::UserDirs::new()
             .map(|d| d.home_dir().display().to_string())
             .unwrap_or_default();
+        let extra = Extra::default();
         let url = cx.new(|cx| InputState::new(window, cx).placeholder(s::CLONE_URL_HINT));
         let folder = cx.new(|cx| InputState::new(window, cx).default_value(home));
         for input in [&url, &folder] {
-            let (u, f) = (url.clone(), folder.clone());
+            let (u, f, x) = (url.clone(), folder.clone(), extra.clone());
             cx.subscribe_in(input, window, move |this, _, ev: &InputEvent, w, cx| {
                 if let InputEvent::PressEnter { .. } = ev {
-                    this.clone_go(&u, &f, w, cx);
+                    this.clone_go(&u, &f, x.options(), w, cx);
                 }
             })
             .detach();
@@ -33,6 +54,7 @@ impl Workspace {
         let (u0, f0) = (url.clone(), folder.clone());
         window.open_dialog(cx, move |dialog, _, cx| {
             let (u, f) = (u0.clone(), f0.clone());
+            let x = extra.clone();
             let address = u.read(cx).value().trim().to_string();
             let save_in = f.read(cx).value().trim().to_string();
             let target = branch_ops::clone_target(&address, std::path::Path::new(&save_in));
@@ -82,6 +104,40 @@ impl Workspace {
                                 ),
                         ),
                 )
+                .child({
+                    let o = x.open.clone();
+                    button::secondary("clone-more", Size::Small)
+                        .label(if x.open.get() {
+                            format!("▾ {}", s::SET_MORE)
+                        } else {
+                            format!("▸ {}", s::SET_MORE)
+                        })
+                        .on_click(move |_, w, _| {
+                            o.set(!o.get());
+                            w.refresh();
+                        })
+                })
+                .when(x.open.get(), |d| {
+                    let (p, sp) = (x.partial.clone(), x.sparse.clone());
+                    d.child(
+                        Checkbox::new("clone-partial")
+                            .label(s::CLONE_PARTIAL)
+                            .checked(x.partial.get())
+                            .on_click(move |c: &bool, w, _| {
+                                p.set(*c);
+                                w.refresh();
+                            }),
+                    )
+                    .child(
+                        Checkbox::new("clone-sparse")
+                            .label(s::CLONE_SPARSE)
+                            .checked(x.sparse.get())
+                            .on_click(move |c: &bool, w, _| {
+                                sp.set(*c);
+                                w.refresh();
+                            }),
+                    )
+                })
                 .when(!address.is_empty() && !save_in.is_empty(), |d| {
                     d.child(
                         div()
@@ -104,7 +160,8 @@ impl Workspace {
                         .label(s::CLONE)
                         .disabled(address.is_empty())
                         .on_click(move |_, w, cx| {
-                            let _ = wc.update(cx, |this, cx| this.clone_go(&uc, &fc, w, cx));
+                            let o = x.options();
+                            let _ = wc.update(cx, |this, cx| this.clone_go(&uc, &fc, o, w, cx));
                         }),
                 );
             dialog
@@ -146,6 +203,7 @@ impl Workspace {
         &mut self,
         url: &Entity<InputState>,
         folder: &Entity<InputState>,
+        opts: crate::git::large::CloneOptions,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -156,6 +214,6 @@ impl Workspace {
         let save_in = folder.read(cx).value().trim().to_string();
         let dest = branch_ops::clone_target(&address, std::path::Path::new(&save_in));
         window.close_dialog(cx);
-        self.start_clone(address, dest, window, cx);
+        self.start_clone(address, dest, opts, window, cx);
     }
 }

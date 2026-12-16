@@ -117,6 +117,8 @@ actions!(
         CommentOnLine,
         SuggestChange,
         ShowNotices,
+        ChooseFolders,
+        MakeFaster,
         BisectGood,
         BisectBad,
         BisectSkip,
@@ -665,6 +667,8 @@ pub fn commands() -> Vec<Command> {
             D
         ),
         cmd!("show-notices", s::CMD_NOTICES, ShowNotices, [], None),
+        cmd!("choose-folders", s::CMD_SPARSE, ChooseFolders, [], None),
+        cmd!("make-faster", s::CMD_TUNES, MakeFaster, [], None),
     ]
 }
 
@@ -779,6 +783,8 @@ pub fn cli(id: &str) -> Option<Cli> {
         "comment-on-line" => Cli::Command("pr comment --path --line"),
         "suggest-change" => Cli::Command("pr comment --suggest"),
         "show-notices" => Cli::Command("notifications list"),
+        "choose-folders" => Cli::Command("sparse set"),
+        "make-faster" => Cli::Command("tune list"),
         "bisect-good" => Cli::Command("bisect good"),
         "bisect-bad" => Cli::Command("bisect bad"),
         "bisect-skip" => Cli::Command("bisect skip"),
