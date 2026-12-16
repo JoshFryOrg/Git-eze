@@ -25,7 +25,7 @@ commit.
 | `GLOSSARY.md` | One word per thing. Read before naming anything; edit its row in the same commit as a rename. |
 | `decisions/` | One file per feature: the maintainer's decisions worth keeping, and open questions about no plan. |
 | `plans/` | Work in flight and its questions. Deleted when it lands. |
-| `issues/` | Faults in something we depend on (`gpui-kit`, `git`, `gh`): the report, reproduction, workaround. A defect in THIS app is fixed, never filed there. |
+| `issues/` | Faults in something we depend on (`gpui-kit`, `git`, `gh`, `claude`): the report, reproduction, workaround. A defect in THIS app is fixed, never filed there. |
 | `agent-messageboard.md` | UNTRACKED, live only: what each agent is doing now. |
 
 **No agent memory store.** Auto memory is off in `.claude/settings.json`. Anything worth keeping goes in one of the
@@ -72,13 +72,18 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
 - **One implementation, two front ends.** A CLI command calls the same typed function the app calls; logic one
   side needs that sits in `src/cli` or `src/ui` moves down into `src/git`, `src/github`, `src/josh`,
   `src/updates` or `src/app` first (`rulebook/cli.md`).
-- **No credential is kept.** Git work runs the user's `git`; GitHub work runs the user's `gh`. The app never
+- **No credential is kept.** Git work runs the user's `git`; GitHub work runs the user's `gh`; AI work runs the
+  user's own AI command-line program (Claude Code's `claude` first), which signs in itself, in a terminal, while
+  the app reads only who is signed in. The app never
   stores, logs or sends a credential anywhere except handing it straight to the user's git or gh, which keep it (a
   token pasted on the Accounts page goes to `gh auth login --with-token` on stdin; maintainer's decision,
   2026-12-15). **The app's only network of its own is author pictures** (maintainer's request,
   2026-12-14): public images over HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`,
   `github.com/<login>.png`) or Gravatar (sent a SHA-256 of the email), cached on disk, and off when
   `no_avatars = true` in settings. Anything else that needs the network goes through `git` or `gh`.
+  AI assistance (maintainer's request, 2026-12-15; plan `ai-assist`, D7) runs the user's AI program through
+  `Runner` with no tools, on a user action only; it shows when a signed-in provider is found, says once what is
+  sent, can be turned off globally and per repository, and never sends ignored, binary or secret-looking files.
   Filtered history views (a folder as its own repo) run the `josh` program the same way, through `Runner`
   (maintainer's decision, 2026-12-15, replacing the built-in `josh-core`). Updates to the app itself and to
   `git`, `gh` and `josh` are fetched through `gh` (the repo is private), after the user confirms.

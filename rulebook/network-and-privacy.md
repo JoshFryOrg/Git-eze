@@ -84,7 +84,43 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **Tests make no network calls**: avatar tests cover the pure URL and hash functions only; GitHub tests parse
   recorded fixtures, check argument vectors and run flows through a fake `gh` script (`github::fake::FakeGh`).
   Nothing is created, commented, merged or closed on GitHub by a test or an agent's check.
-- Never log a credential, a token or the user's file contents.
+- Never log a credential, a token or the user's file contents, or a prompt or AI answer.
+- **AI assistance through provider programs** (maintainer's request, 2026-12-15; plan `ai-assist`, D1-D7). Code:
+  `src/ai/`.
+  - The provider is the user's own program (`claude` first), found in settings then on `PATH` (`ai::locate`), run
+    through `Runner` as an argument vector; the app has no AI SDK and no HTTP of its own to any AI service.
+  - **No tools, no session, no customisations**: every call is `claude -p --output-format stream-json --verbose
+    --include-partial-messages --json-schema <schema> --tools "" --permission-mode dontAsk
+    --no-session-persistence --strict-mcp-config --disable-slash-commands --system-prompt <one fixed line>`, plus
+    `--safe-mode` (no CLAUDE.md, skills, plugins, hooks or MCP servers) unless the profile opted in to the
+    repository folder (D4), whose warning says the repository's own Claude hooks and tools may run then. The
+    default working folder is the app's empty `<data>/ai/work`. Reason: `claude -p` runs a folder's hooks and
+    `.mcp.json` servers even untrusted (code.claude.com/docs/en/headless), and a cloned repository must never run
+    code because the user asked for a commit message. Flags were checked against `claude --help` 2.1.346 and the
+    headless docs on 2026-12-16 (`ai::claude::args`).
+  - **Input goes on stdin** (the task's instructions and the data), never argv, under the app's cap (200 KB,
+    `ai::context::Limits`; the CLI's own cap is 10 MB). The command log records the argv and `[stdin: N bytes]`,
+    never the stdin, the streamed text or the answer.
+  - **Only on a user action**, with a timeout (`Profile::timeout_secs`, 120 by default) and Cancel; never in the
+    background.
+  - **The privacy filter** (`ai::context`, `ai::secrets`): only tracked or staged content goes; skipped and listed
+    in the preview are ignored paths, binary files, LFS pointers, files over 256 KB of diff, lockfiles over 50 KB
+    (as "lockfile changed: N lines"), secret-looking paths (`.env*`, `*.pem`, `*.key`, `id_rsa*`, `*.p12`,
+    `*.pfx`, `credentials*`, `*.kdbx`) and any file with a secret-looking line (a private key block, `AKIA...`,
+    `ghp_`/`github_pat_`, `sk-`, `xoxb-`/`xoxp-`). Past the total cap the largest files are cut to their stat line.
+  - **The preview** ("What will be sent"): files with sizes, skipped files with reasons, and the full text behind
+    "Show full text". A one-time notice says what is sent the first time anything would be (D1,
+    `AiSettings::notice_seen`); the preview shows again whenever something was skipped as a secret.
+  - **Accounts**: another Claude account is a config folder of its own, `<data>/ai-accounts/claude/<n>`, passed as
+    `CLAUDE_CONFIG_DIR`; the user signs it in with `claude auth login` in a terminal the app opens (D5). An
+    existing CLI-signed folder is an advanced option. The app reads `claude auth status` (account and billing
+    kind) only; it never sets `ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN` and never reads a credential.
+    `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` is set for the app's calls.
+  - **Cost** is shown, and the per-call cap `--max-budget-usd` passed, only when `claude auth status` reports an
+    API key or console billing (D6).
+  - **The app writes, never the provider**: a suggestion is applied by the app's typed writes after the user
+    accepts it.
+  - **Tests make no AI calls**: a fake provider program (`ai::fake::FakeClaude`) and recorded JSON fixtures.
 - **The control channel is local only** (CLI plan D3, phase 4; `src/control/`): a per-user named pipe on Windows
   (DACL granting only the current user's SID, `PIPE_REJECT_REMOTE_CLIENTS`, the first instance claimed so the name
   cannot be squatted) or a Unix socket (0700 folder, 0600 socket, the peer's uid checked), never a TCP port.

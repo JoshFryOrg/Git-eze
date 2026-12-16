@@ -6,6 +6,8 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Every command goes through `Runner`** (`src/git/runner.rs`) and is recorded in the `CommandLog`. Never spawn
   `git` or `gh` any other way. Reason: the command log is the product's promise that anything the app did can be
   pasted into a terminal, and one spawn point is where `Mode` is applied.
+- **An AI suggestion is written only by the app's typed writes after the user accepts it** (plan `ai-assist`):
+  the provider runs with no tools and returns text; nothing it says is run as a command.
 - **Commands are argument vectors, never shell strings.** User text goes in as an argument or a file
   (`git commit -F <tempfile>`); paths come after `--`; revisions end with `--` so a file named like a ref is never
   read as one. Branch names are checked with `git check-ref-format --branch` before use. Reason: no quoting bugs,
