@@ -1,6 +1,6 @@
 # Next features: making git easy and safe
 
-status: planned (2026-12-15), nothing built. These come after the plans in flight (`plans/rustygit.md`,
+status: in progress (N1, N2 and N3 built; see each track's Landed note). These come after the plans in flight (`plans/rustygit.md`,
 `plans/forges.md`, `plans/cli-and-plugin.md`, `plans/ai-assist.md`). Open decisions are below.
 branch: `plan/forges-and-next` holds this plan. Building it means one branch per phase, `phase/17<letter>-<name>`.
 
@@ -155,6 +155,25 @@ Every feature here keeps the non-negotiables:
   confirmation). Verified marks in the graph and commit panel (`%G?` in the log format).
 - **N3e. Workspaces.** A named set of repos opened together, with fetch-all and a status overview across them
   (branch, ahead/behind, dirty).
+- **Landed (2026-12-16, `phase/27a-teams`, N3a to N3e):** N3a `136cb03`: `Forge` gains `review_comments` and
+  `add_review_comment` behind a new `inline_comments` capability (GitHub through `gh api`; others off, D9); a pull
+  request's file opens in our own diff view and Alt+C / Alt+S comment on the selected lines or suggest a change
+  (a `suggestion` block); the pull request view lists its comments on lines; approve and request changes follow
+  `reviews`; checks show on graph rows (`GithubState::checks_of`); `pr comments|comment|review`. N3b `817cb68`:
+  notifications from comparing reads of the open change requests (`app::notify`, D8), every 5 minutes and on focus
+  (D3), rate-limit aware; the bell ("Alerts") in the toolbar; system notifications a setting, off by default;
+  `notifications list`. N3c `827a8e2`: `git::large`: sparse checkout in cone mode ("Choose folders to check out"),
+  "Make git faster in this repository" (`core.fsmonitor`, `feature.manyFiles`, each confirmed, `git config
+  --local`), a quiet line when a large repository opens, partial clone and a sparse start under the clone dialog's
+  More options; `sparse`, `tune`, `repo clone --partial --sparse`. N3d `6756b53`: `git::signing`: SSH and GPG keys
+  found, the config commands under Details and in the confirmation, this repository by default (D10); locks on
+  graph rows and a line in the commit panel from `%G?`; `signing status|keys|setup|check`. N3e `aad609c`:
+  workspaces (code word "repo set", D7): saved from a window's tabs, opened together, a status overview with Fetch
+  all; `workspace list|save|remove|status|fetch`. Gates green (587 + 31 tests). The app ran with throwaway
+  `GIT_EZE_*_DIR` folders and did not fail; screen capture fails here (CopyFromScreen "The handle is invalid"), so
+  screenshots of the bell, the review diff, the sparse and signing dialogs and the workspace overview are owed.
+  Not built: line comments for GitLab, Azure DevOps and Gitea; comment markers drawn inside the diff (comments
+  are listed in the pull request view); answering a comment thread; opening a workspace from the command line.
 
 ## Order
 
@@ -260,5 +279,73 @@ status: open
   the app would write git's config, which the non-negotiables keep to the user's git.
 
 **Recommendation:** A, because it keeps git's config untouched.
+
+**Answer:**
+
+### D7. What should the code call a workspace (a named set of repositories)?
+
+status: open
+
+**Evidence:** "workspace" already names `ui::workspace::Workspace`, the tab's view, in the code and `GLOSSARY.md`.
+N3e needs a code word for the plan's "workspace" (`src/app/repo_sets.rs`).
+
+- **A. UI says "workspace", code says "repo set" (recommended, built).** Example: Settings holds `[workspaces]`,
+  read into `Settings::repo_sets`; the palette says "Workspaces…". Drawback: two words for one idea, held together by
+  the glossary row.
+- **B. Rename the tab's view (`Workspace` to `RepoTab`) and use "workspace" everywhere.** Example: `app::workspaces`.
+  Drawback: a wide rename across `src/ui` for no change a user sees.
+
+**Recommendation:** A, because it changes nothing a user sees and nothing that already works.
+
+**Answer:**
+
+### D8. Where should notifications come from?
+
+status: open
+
+**Evidence:** GitHub has a notifications inbox (`gh api notifications`); GitLab, Azure DevOps and Gitea each have
+something different or nothing their CLI prints as machine output. The app already reads the open change requests
+every 90 seconds while focused (`src/app/github_state.rs`).
+
+- **A. Compare two reads of the open change requests (recommended, built).** Example: a review asked of you shows
+  in the bell at the next read; the same code works for every provider. Drawback: only the three kinds in the plan;
+  a mention in a comment does not show.
+- **B. The provider's own inbox where it has one.** Example: GitHub's mentions and comments show too. Drawback: one
+  reader per provider, more calls, and the inbox's read marks are shared with the website.
+
+**Recommendation:** A, because it costs no extra calls and works the same everywhere.
+
+**Answer:**
+
+### D9. Which providers take comments on lines from the app?
+
+status: open
+
+**Evidence:** GitHub's comments on lines go through `gh api repos/{repo}/pulls/{n}/comments`; glab, az and tea
+have no line-comment command with machine output, so each would need its own REST call through `glab api`,
+`az devops invoke` or none (`src/forge/mod.rs`, `inline_comments`).
+
+- **A. GitHub now, the others when wired (recommended, built).** Example: on GitLab the "Comments on lines" section
+  and Alt+C are hidden. Drawback: GitLab users review lines on the website for now.
+- **B. Wire GitLab through `glab api` in this phase too.** Example: Alt+C works on a merge request. Drawback: more
+  untested REST shapes now.
+
+**Recommendation:** A, because each provider's shape needs its own fixtures before it is offered.
+
+**Answer:**
+
+### D10. Where does "Set up commit signing" write its settings by default?
+
+status: open
+
+**Evidence:** `git config --local` changes one repository; `--global` changes every repository of the user
+(`src/git/signing.rs`, `setup_commands`).
+
+- **A. This repository, with a tick for all repositories (recommended, built).** Example: signing is on in this
+  clone only unless "For all my repositories" is ticked. Drawback: a second repository needs the same steps.
+- **B. All repositories by default.** Example: one setup signs everywhere. Drawback: the app changes the user's
+  global git config with one click.
+
+**Recommendation:** A, because a change outside the open repository should be asked for, not assumed.
 
 **Answer:**
