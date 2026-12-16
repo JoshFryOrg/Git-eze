@@ -109,7 +109,7 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   object store and keep private refs under `refs/josh/` (never shown as branches, clearable by the app)
   (maintainer's decision, 2026-12-14; reason in `rulebook/git-integration.md`). Before a destructive action the
   app writes a backup ref `refs/git-eze/backup/<time>-<action>/<what>` with the user's `git update-ref`: hidden,
-  listed in the timeline, removed after 30 days, clearable (plans/next-features.md D1, D2, 2026-12-15).
+  listed in the timeline, removed after 30 days, clearable (decisions/next-features.md D1, D2, 2026-12-15).
   Stack parents are repository-local `branch.<name>.stackParent`, read and written only through the user's
   git; old app settings migrate without being cleared until the import succeeds (maintainer, 2026-12-16).
 - **Tests never touch a real repo**: they use `tempfile` repos built by `git::repo::testutil`.

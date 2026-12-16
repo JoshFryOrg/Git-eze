@@ -1,7 +1,7 @@
 # The command line
 
-Written by agents and can be wrong: the maintainer is the authority. From the CLI plan (`plans/cli-and-plugin.md`
-in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git-eze-cli.rs`.
+Written by agents and can be wrong: the maintainer is the authority. From the CLI plan (deleted once built; its answers are in
+`decisions/cli-and-plugin.md`; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git-eze-cli.rs`.
 
 - **One implementation, two front ends.** A command calls the same typed function the app calls (`git::*`,
   `app::settings`, `github`, `josh`, `updates`), through the same `Runner`. Logic the command line needs that sits

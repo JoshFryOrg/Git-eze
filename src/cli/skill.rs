@@ -390,7 +390,7 @@ mod tests {
         let plugin = read("plugin/git-eze/.claude-plugin/plugin.json");
         assert_eq!(plugin_problems(&plugin), Vec::<String>::new());
         let market = read(".claude-plugin/marketplace.json");
-        assert_eq!(marketplace_problems(&market, &root()), Vec::<String>::new());
+        assert_eq!(marketplace_problems(&market, root()), Vec::<String>::new());
         // The skill's frontmatter opens the file and names it with a description short enough
         // for the listing (1,536 characters).
         let skill = std::fs::read_to_string(root().join("plugin/git-eze/skills/git-eze/SKILL.md"))
@@ -428,7 +428,7 @@ mod tests {
         }
         let m = serde_json::json!({"name": "a b", "owner": {}, "plugins": [
             {"name": "x", "source": "../up"}, {"source": "./nope"}]});
-        let p = marketplace_problems(&m, &root());
+        let p = marketplace_problems(&m, root());
         for want in ["characters", "owner.name", "stay inside", "no name"] {
             assert!(p.iter().any(|x| x.contains(want)), "{want}: {p:?}");
         }
