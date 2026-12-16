@@ -72,6 +72,7 @@ actions!(
         ToggleIgnoreWhitespace,
         CopyDiffLines,
         ToggleWholeFile,
+        ToggleRendered,
         CycleWordHighlight,
         EditFile,
         SaveFile,
@@ -496,6 +497,7 @@ pub fn commands() -> Vec<Command> {
             [],
             None
         ),
+        cmd!("toggle-rendered", s::CMD_RENDERED, ToggleRendered, [], None),
         cmd!(
             "cycle-word-highlight",
             s::CMD_WORD_HIGHLIGHT,

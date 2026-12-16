@@ -231,6 +231,158 @@ impl Tab {
         .detach();
     }
 
+    /// Turns the rendered view of Markdown, CSV and JSON on or off (kept across files).
+    pub(super) fn toggle_rendered(&mut self, cx: &mut Context<Self>) {
+        self.diff_rendered = !self.diff_rendered;
+        self.load_rendered(cx);
+        cx.notify();
+    }
+
+    /// Reads and renders the open file's newer version, when the rendered view is on and the
+    /// file is a kind that has one.
+    pub(super) fn load_rendered(&mut self, cx: &mut Context<Self>) {
+        use crate::app::file_preview::text::{render, text_kind};
+        self.diff_render = None;
+        let (Some(src), Some(state)) = (self.diff_open.clone(), self.repo.as_ref()) else {
+            return;
+        };
+        let Some(kind) = text_kind(src.path()).filter(|_| self.diff_rendered) else {
+            return;
+        };
+        let repo = state.repo.clone();
+        self.diff_render = Some((src.clone(), None));
+        cx.spawn(async move |this, cx| {
+            let wanted = src.clone();
+            let rendered = cx
+                .background_spawn(async move {
+                    let pair = crate::app::file_preview::load::load_pair(&repo, &src, false);
+                    let side = pair.new.or(pair.old)?.ok()?;
+                    let text = side
+                        .blob
+                        .complete
+                        .then(|| String::from_utf8(side.blob.bytes).ok())
+                        .flatten()?;
+                    Some(render(kind, &text))
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some((s, r)) = this.diff_render.as_mut()
+                    && *s == wanted
+                {
+                    // Unreadable or too large: say so rather than hide the diff silently.
+                    *r =
+                        Some(rendered.unwrap_or(crate::app::file_preview::text::Rendered::Invalid));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The rendered file in place of the diff rows, while the rendered view is on.
+    pub(super) fn render_rendered(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::app::file_preview::text::Rendered;
+        use crate::forge::github::text::Line;
+        let (src, rendered) = self.diff_render.as_ref()?;
+        if self.diff_open.as_ref() != Some(src) {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        let Some(rendered) = rendered else {
+            return Some(crate::ui::pattern::loading(s::LOADING, cx).into_any_element());
+        };
+        let mut body = div().flex().flex_col().min_w_0().p_3().gap_0p5();
+        match rendered {
+            Rendered::Markdown(lines) => {
+                for line in lines {
+                    body = body.child(match line {
+                        Line::Heading(t) => div()
+                            .pt_1()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(t.clone()),
+                        Line::Bullet(t) => div()
+                            .flex()
+                            .gap_1()
+                            .child(div().flex_none().child("•"))
+                            .child(div().min_w_0().child(t.clone())),
+                        Line::Code(t) => div()
+                            .px_2()
+                            .bg(theme.muted)
+                            .font_family(theme.mono_font_family.clone())
+                            .text_xs()
+                            .whitespace_nowrap()
+                            .child(t.clone()),
+                        Line::Text(t) => div().min_w_0().child(t.clone()),
+                        Line::Blank => div().h_2(),
+                    });
+                }
+            }
+            Rendered::Json(text) => {
+                body = body.child(
+                    div()
+                        .font_family(theme.mono_font_family.clone())
+                        .text_xs()
+                        .whitespace_nowrap()
+                        .children(text.lines().map(|l| div().child(l.to_string()))),
+                );
+            }
+            Rendered::Table(t) => {
+                let mut grid = div()
+                    .flex()
+                    .flex_col()
+                    .border_1()
+                    .border_color(theme.border);
+                for (r, row) in t.rows.iter().enumerate() {
+                    let mut line = div()
+                        .flex()
+                        .when(r > 0, |d| d.border_t_1().border_color(theme.border));
+                    if r == 0 {
+                        line = line.font_weight(FontWeight::SEMIBOLD).bg(theme.muted);
+                    }
+                    for c in row {
+                        line = line.child(
+                            div()
+                                .w(px(140.))
+                                .flex_none()
+                                .px_2()
+                                .overflow_hidden()
+                                .whitespace_nowrap()
+                                .border_r_1()
+                                .border_color(theme.border)
+                                .child(c.replace('\n', " ")),
+                        );
+                    }
+                    grid = grid.child(line);
+                }
+                body = body.child(grid);
+                if t.cut_short {
+                    body = body.child(
+                        div()
+                            .pt_1()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(s::FP_TABLE_CUT),
+                    );
+                }
+            }
+            Rendered::Invalid => {
+                body = body.child(
+                    div()
+                        .text_color(theme.muted_foreground)
+                        .child(s::FP_RENDER_INVALID),
+                );
+            }
+        }
+        Some(
+            div()
+                .id("fp-rendered")
+                .size_full()
+                .overflow_scroll()
+                .child(body)
+                .into_any_element(),
+        )
+    }
+
     /// The preview for a binary file, in place of the diff text.
     pub(super) fn render_file_view(&self, view: &FileView, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();

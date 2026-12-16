@@ -744,3 +744,37 @@ fn a_binary_conflict_previews_both_versions(cx: &mut TestAppContext) {
     assert!(lines.1.contains("30×30"), "incoming is theirs: {lines:?}");
     assert_eq!(label(&h, cx, "fpc-swipe"), s::FP_SWIPE);
 }
+
+/// A CSV file's diff has a rendered view: the toggle shows it as a table, and again shows the
+/// changes.
+#[gpui_kit::test]
+fn a_csv_change_can_be_shown_rendered_as_a_table(cx: &mut TestAppContext) {
+    use crate::app::file_preview::text::Rendered;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    std::fs::write(dir.join("data.csv"), "name,n\na,1\n").unwrap();
+    git(&dir, &["add", "data.csv"]);
+    git(&dir, &["commit", "-q", "-m", "csv"]);
+    std::fs::write(dir.join("data.csv"), "name,n\na,1\nb,2\n").unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| {
+        t.open_diff(
+            crate::git::diff::PatchSource::Unstaged {
+                path: "data.csv".into(),
+            },
+            cx,
+        )
+    });
+    h.settle(cx);
+    h.with(cx, |window, cx| window.click("diff-rendered", cx));
+    h.settle(cx);
+    let rows = cx.update(|cx| match tab.read(cx).diff_render.as_ref() {
+        Some((_, Some(Rendered::Table(t)))) => t.rows.len(),
+        other => panic!("not a table: {other:?}"),
+    });
+    assert_eq!(rows, 3);
+    h.with(cx, |window, cx| window.click("diff-rendered", cx));
+    h.settle(cx);
+    assert!(cx.update(|cx| tab.read(cx).diff_render.is_none()));
+}

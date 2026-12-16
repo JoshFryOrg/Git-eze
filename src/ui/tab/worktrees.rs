@@ -996,6 +996,7 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         self.diff_extra = None;
+        self.load_rendered(cx);
         let Some(state) = self.repo.as_ref() else {
             return;
         };

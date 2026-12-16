@@ -41,6 +41,7 @@ prev-hunk
 copy-diff-lines
 toggle-ignore-whitespace
 toggle-whole-file
+toggle-rendered
 cycle-word-highlight
 edit-file
 save-file

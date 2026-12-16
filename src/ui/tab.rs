@@ -272,6 +272,13 @@ pub struct Tab {
     diff_find: Option<tools::DiffFind>,
     /// The open diff shows the whole file rather than the changes with a little context.
     whole_file: bool,
+    /// Show text that reads better rendered (Markdown, CSV, JSON) rendered instead of its diff.
+    diff_rendered: bool,
+    /// The rendered file for the open diff: its source, and the result once read.
+    diff_render: Option<(
+        PatchSource,
+        Option<crate::app::file_preview::text::Rendered>,
+    )>,
     /// A working-tree file being edited, shown in place of the diff (N2l).
     editor: Option<editor::FileEditor>,
     /// What waits on the editor's Save / Discard / Cancel prompt, and whether it closes the editor.
@@ -386,6 +393,8 @@ impl Tab {
             sheet_query: None,
             diff_find: None,
             whole_file: false,
+            diff_rendered: false,
+            diff_render: None,
             _subs: Vec::new(),
         };
         // Settings are shared by every window: follow changes made in any of them.
@@ -1322,6 +1331,7 @@ impl Render for Tab {
                 this.toggle_ignore_whitespace(cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleWholeFile, _, cx| this.toggle_whole_file(cx)))
+            .on_action(cx.listener(|this, _: &ToggleRendered, _, cx| this.toggle_rendered(cx)))
             .on_action(
                 cx.listener(|this, _: &CycleWordHighlight, _, cx| this.cycle_word_highlight(cx)),
             )
@@ -2944,6 +2954,29 @@ impl Tab {
                                             true,
                                         )
                                     })
+                                    .when(
+                                        crate::app::file_preview::text::text_kind(source.path())
+                                            .is_some(),
+                                        |d| {
+                                            let on = self.diff_rendered;
+                                            d.child(crate::ui::toolbar::pointer(
+                                                crate::ui::button::icon(
+                                                    "diff-rendered",
+                                                    icons::VIEW,
+                                                    if on {
+                                                        s::DIFF_SHOW_CHANGES_TIP
+                                                    } else {
+                                                        s::DIFF_RENDERED_TIP
+                                                    },
+                                                    on,
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.toggle_rendered(cx)
+                                                })),
+                                                true,
+                                            ))
+                                        },
+                                    )
                                     .child(crate::ui::toolbar::pointer(
                                         crate::ui::button::icon(
                                             "diff-whole",
@@ -3008,7 +3041,9 @@ impl Tab {
             .children(self.render_hunk_bar(cx))
             .children(extra)
             .child({
-                let rows = if self.diff_error.is_none() && !hide_text {
+                let rows = if let Some(r) = self.render_rendered(cx) {
+                    Some(r)
+                } else if self.diff_error.is_none() && !hide_text {
                     self.render_diff_rows(cx)
                 } else {
                     None

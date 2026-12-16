@@ -9,6 +9,7 @@ pub mod archive;
 pub mod image;
 pub mod kind;
 pub mod load;
+pub mod text;
 
 pub use kind::{ImageFormat, Kind};
 
