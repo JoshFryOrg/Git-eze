@@ -77,6 +77,11 @@ pub(crate) fn open_forge(
             )));
         }
         _ => {
+            if rf.kind.capabilities().git_credentials {
+                return Err(CliError::new(exit::PRECONDITION, "signed_out",
+                    "this provider needs a saved Git login with API access")
+                    .hint("choose the repository's saved Git login in Settings > Repository > More options"));
+            }
             return Err(CliError::new(
                 exit::PRECONDITION,
                 "signed_out",

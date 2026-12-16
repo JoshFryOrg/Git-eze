@@ -105,6 +105,9 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 - The sign-in dialog asks `forge::signin` (token page, CLI found, paste, signed-in login) and the capabilities;
   GitHub's extra steps (git credential helper, `gh auth status` findings) stay GitHub's. A new backend adds an arm
   in each `forge::signin` function.
+- A backend with `git_credentials` uses the saved git-login settings when signed out, not a provider token
+  dialog. Bitbucket's normal and dry API operations get metadata-only command-log entries; never include an
+  authorization header, body or server-supplied query string.
 - App updates use `gh` directly (`src/updates/`), on purpose: they are the app's own releases.
 
 ## Bitbucket Cloud (`forge/bitbucket`)

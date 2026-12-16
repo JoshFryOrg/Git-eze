@@ -23,6 +23,8 @@ pub struct Capabilities {
     pub issues: bool,
     /// The provider has its own accounts that the app can sign in to (through its CLI).
     pub accounts: bool,
+    /// Provider API authentication reuses git's repository-local saved login.
+    pub git_credentials: bool,
     pub releases: bool,
     /// The app can sign in by pasting a token, handed to the CLI on standard input.
     pub token_signin: bool,
@@ -45,6 +47,7 @@ impl Capabilities {
         check_reruns: false,
         issues: false,
         accounts: false,
+        git_credentials: false,
         releases: false,
         token_signin: false,
         browser_signin: false,
@@ -61,6 +64,7 @@ impl Capabilities {
         check_reruns: true,
         issues: true,
         accounts: true,
+        git_credentials: false,
         releases: true,
         token_signin: true,
         browser_signin: true,

@@ -240,3 +240,7 @@ layers, allowing the base to have advanced. `merge-base --is-ancestor` exit 1 me
 not an ancestor; other errors must be surfaced
 ([for-each-ref](https://git-scm.com/docs/git-for-each-ref),
 [merge-base](https://git-scm.com/docs/git-merge-base), checked 2026-12-16).
+
+A refresh that imports legacy stack settings carries its repository root through completion. If the tab
+has opened a different repository in the meantime, discard that result before updating state or clearing
+settings. Migration may finish for the original repo; its next read safely retries the identical links.

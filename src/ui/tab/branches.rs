@@ -692,6 +692,7 @@ impl Tab {
             .is_some_and(|s| s.branch.upstream.is_some());
         let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let pushed_root = this.root();
+            let failed_root = pushed_root.clone();
             this.run_long_full(
                 s::PUSHING,
                 window,
@@ -705,7 +706,12 @@ impl Tab {
                         this.offer_push_signin(w, cx);
                     }
                 },
-                move |this, e, _, cx| {
+                move |this, e, w, cx| {
+                    if this.root() == failed_root
+                        && this.signin_after_push_failure(&e, force, w, cx)
+                    {
+                        return;
+                    }
                     if crate::git::lfs::is_locked_push_error(&e) {
                         // git-lfs's pre-push hook refused: skipping hooks would skip the upload.
                         this.op_error = Some(format!("{}\n\n{e}", s::LFS_PUSH_LOCKED));
@@ -735,6 +741,21 @@ impl Tab {
             );
         } else {
             go(self, window, cx);
+        }
+    }
+
+    pub(super) fn signin_after_push_failure(
+        &mut self,
+        error: &str,
+        force: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if error == s::ERR_SIGN_IN && self.needs_sign_in(cx) {
+            self.open_sign_in(Some(super::signin_dialog::After::Push { force }), w, cx);
+            true
+        } else {
+            false
         }
     }
 

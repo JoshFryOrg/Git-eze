@@ -105,6 +105,15 @@ fn saved_username_and_default_are_selected_by_git_without_logging_secrets() {
         assert!(!e.stderr.contains("secret-"));
     }
     assert_eq!(mock.calls.lock().unwrap().len(), 3);
+    assert_eq!(
+        b.runner
+            .log
+            .snapshot()
+            .iter()
+            .filter(|e| e.display.starts_with("Bitbucket GET "))
+            .count(),
+        3
+    );
 }
 #[test]
 fn pagination_is_complete_and_refuses_credential_exfiltration_and_loops() {

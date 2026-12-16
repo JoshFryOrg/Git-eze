@@ -188,6 +188,7 @@ impl Bitbucket {
             .runner
             .credential_fill(input.as_bytes())
             .map_err(|_| err(SIGNED_OUT))?;
+        let started = std::time::Instant::now();
         let result = (|| {
             let text = std::str::from_utf8(&output).map_err(|_| err(SIGNED_OUT))?;
             let token = text
@@ -198,6 +199,23 @@ impl Bitbucket {
             self.transport.send(method, url, token, body)
         })();
         output.fill(0);
+        std::hint::black_box(&output);
+        // Keep the operation visible without headers, bodies or server-supplied query data.
+        self.runner.log.push(crate::git::runner::LogEntry {
+            display: format!(
+                "Bitbucket {method} {}",
+                url.split('?').next().unwrap_or(url)
+            ),
+            exit_code: Some(if result.is_ok() { 0 } else { 1 }),
+            stderr: String::new(),
+            duration: started.elapsed(),
+            background: method == "GET",
+            dry_run: false,
+            at: std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs() as i64)
+                .unwrap_or(0),
+        });
         result
     }
 

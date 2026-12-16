@@ -48,7 +48,7 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   switcher's "Add account" is greyed with the reason once the host has one (`Capabilities::many_accounts_per_host`,
   `forge::accounts::add_refused`). A folder never signed in to the host is signed out without asking glab
   (`gitlab::folder_has_host`). Reason: a token file in the app's data bends "the app never stores a credential";
-  B is the safe default until the maintainer answers plan D5 (2026-12-16). GitHub (`gh`, keyring by default) and
+  the maintainer chose the keyring and one account per host in D5 (2026-12-16). GitHub (`gh`, keyring by default) and
   Azure DevOps (`az devops login`, its own store) are never passed a file-storage flag; tea takes no token from the
   app.
 - **The account switcher and "needs sign-in" list the repository's own provider and host**

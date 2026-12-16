@@ -99,7 +99,7 @@ pub fn bind_keys(cx: &mut App) {
     editor::bind_editor_keys(cx);
 }
 
-/// What a workspace tells the window holding it.
+/// What a tab tells the window holding it.
 pub enum TabEvent {
     /// A repository was opened or closed here: the tab's title and the session change.
     Changed,
@@ -538,6 +538,7 @@ impl Tab {
         }
         state.refreshing = true;
         let repo = state.repo.clone();
+        let refreshed_root = repo.root.clone();
         let mut walk = state.walk.clone();
         walk.private_refs = self.settings.show_private_refs;
         let legacy_stacks = self.settings.repo(&repo.root).stacks;
@@ -579,6 +580,10 @@ impl Tab {
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
+                // A tab may have opened another repository while the read/import ran.
+                if this.root().as_ref() != Some(&refreshed_root) {
+                    return;
+                }
                 let mut start_speedup = false;
                 let mut read_accounts = false;
                 if let Some(state) = this.repo.as_mut() {
@@ -1239,7 +1244,7 @@ impl Render for Tab {
         let mut overlays = self.render_overlays(cx);
         overlays.extend(self.render_welcome_flow(cx));
         div()
-            .id("workspace")
+            .id("tab")
             .track_focus(&self.focus)
             .key_context("Tab")
             .on_action(cx.listener(Self::on_open))

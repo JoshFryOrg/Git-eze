@@ -108,11 +108,6 @@ pub fn pulls_merge(repo: &str, login: Option<&str>, index: u64, style: &str) -> 
     )
 }
 
-/// Approves with no comment.
-pub fn pulls_approve(repo: &str, login: Option<&str>, index: u64) -> Vec<String> {
-    target(v(&["pulls", "approve", &index.to_string()]), repo, login)
-}
-
 /// Put options before the positional text and terminate them so a leading '-' stays text.
 pub fn comment(repo: &str, login: Option<&str>, index: u64, body: &str) -> Vec<String> {
     let mut a = target(v(&["comment"]), repo, login);
@@ -166,8 +161,10 @@ mod tests {
             v(&["pulls", "merge", "4", "--style", "squash", "--repo", "o/r"])
         );
         assert_eq!(
-            pulls_approve("o/r", Some("cb"), 4),
-            v(&["pulls", "approve", "4", "--repo", "o/r", "--login", "cb"])
+            review("o/r", Some("cb"), 4, true, ""),
+            v(&[
+                "pulls", "approve", "--repo", "o/r", "--login", "cb", "--", "4"
+            ])
         );
         let c = pulls_create(
             "o/r",

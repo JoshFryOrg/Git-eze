@@ -136,6 +136,14 @@ impl Tab {
         self.open_settings_at(Group::General, window, cx);
     }
 
+    pub(super) fn open_git_login_settings(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_settings_at(Group::Repository, window, cx);
+        if let Some(page) = self.settings_page.as_mut() {
+            page.repo_more_open = true;
+        }
+        cx.notify();
+    }
+
     /// Opens Settings at `group` (the toolbar's Repo opens it at Repository), or moves an open
     /// page there.
     pub(super) fn open_settings_at(

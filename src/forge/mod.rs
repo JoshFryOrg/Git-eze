@@ -92,6 +92,8 @@ impl ForgeKind {
                 change_requests: true,
                 drafts: true,
                 reviews: true,
+                request_changes: true,
+                git_credentials: true,
                 merge: true,
                 checks: true,
                 many_accounts_per_host: true,

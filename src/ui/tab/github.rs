@@ -1223,12 +1223,19 @@ impl Tab {
             Some(Availability::Ready { .. }) => {}
             Some(other) => {
                 let missing = matches!(other, Availability::Missing);
-                let text = if missing {
+                let git_login = self.forge_capabilities().git_credentials;
+                let text = if git_login {
+                    s::FORGE_GIT_LOGIN_NEEDED
+                } else if missing {
                     s::GH_MISSING
                 } else {
                     s::GH_SIGNED_OUT
                 };
-                let action = if missing {
+                let action = if git_login {
+                    crate::ui::button::secondary("forge-git-login", crate::ui::button::Size::Small)
+                        .label(s::FORGE_GIT_LOGIN_CHOOSE)
+                        .on_click(cx.listener(|this, _, w, cx| this.open_git_login_settings(w, cx)))
+                } else if missing {
                     crate::ui::button::secondary("gh-recheck", crate::ui::button::Size::Small)
                         .label(s::GH_CHECK_AGAIN)
                         .on_click(cx.listener(|this, _, _, cx| this.recheck_github(cx)))

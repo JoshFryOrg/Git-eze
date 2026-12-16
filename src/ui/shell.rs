@@ -1,4 +1,4 @@
-//! A window's root view: its repository tabs over the active tab's workspace. Each tab is a
+//! A window's root view: its repository tabs over the active repository view. Each tab is a
 //! `Tab`; the repository state behind it is shared with every other window showing the
 //! same repository (`app_state`).
 

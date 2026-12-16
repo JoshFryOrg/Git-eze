@@ -1428,6 +1428,8 @@ pub const AI_DISCARD_MESSAGE: &str = "Discard the AI suggestion";
 
 pub const DND_TITLE: &str = "What should happen?";
 pub const PUSH_SIGNIN_OFFER: &str = "Sign in to GitHub for this repo?";
+pub const FORGE_GIT_LOGIN_NEEDED: &str = "This provider needs a saved Git login with API access.";
+pub const FORGE_GIT_LOGIN_CHOOSE: &str = "Choose saved Git login";
 pub const DND_BODY: &str = "Each choice shows what it would do before it runs.";
 pub const DND_NEEDS_BRANCH: &str =
     "Check out a branch first: a drop changes the checked-out branch.";

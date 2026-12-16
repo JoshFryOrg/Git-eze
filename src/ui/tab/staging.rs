@@ -776,6 +776,9 @@ impl Tab {
                         Some(HookedOp::Push) => {
                             // The commit was made: only the push is retried.
                             clear(this, window, cx);
+                            if this.signin_after_push_failure(&e, false, window, cx) {
+                                return;
+                            }
                             this.report_hook_failure(
                                 HookedOp::Push,
                                 e,

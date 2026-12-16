@@ -90,6 +90,9 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   Filtered history views (a folder as its own repo) run the `josh` program the same way, through `Runner`
   (maintainer's decision, 2026-12-15, replacing the built-in `josh-core`). Updates to the app itself and to
   `git`, `gh` and `josh` are fetched through `gh` (the repo is private), after the user confirms.
+  **Bitbucket Cloud is the explicit exception** (maintainer, 2026-12-16): its API uses a saved credential
+  from the user's `git credential fill` for one HTTPS exchange to `api.bitbucket.org`, with no token storage,
+  credential logging or redirects (`rulebook/network-and-privacy.md`). Git owns account selection per repo.
 - **MIT licensed, our own code only.** Code under a copyleft licence (AGPL and the like) is read for ideas only,
   never copied or translated. Other clients are a reference for features and workflow, never for look or branding.
 - **Commands are argument vectors**, never shell strings. User text goes in as an argument or a file
@@ -107,6 +110,8 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   (maintainer's decision, 2026-12-14; reason in `rulebook/git-integration.md`). Before a destructive action the
   app writes a backup ref `refs/git-eze/backup/<time>-<action>/<what>` with the user's `git update-ref`: hidden,
   listed in the timeline, removed after 30 days, clearable (plans/next-features.md D1, D2, 2026-12-15).
+  Stack parents are repository-local `branch.<name>.stackParent`, read and written only through the user's
+  git; old app settings migrate without being cleared until the import succeeds (maintainer, 2026-12-16).
 - **Tests never touch a real repo**: they use `tempfile` repos built by `git::repo::testutil`.
 - **No blocking work on the UI thread**: git calls run in `cx.background_spawn`.
 
