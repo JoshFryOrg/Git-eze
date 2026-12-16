@@ -1,6 +1,6 @@
 # Git-eze CLI and the Claude Code plugin
 
-status: building (2026-12-16) on `phase/22a-cli`. Step 0 and phases 1 to 3 done; phases 4 to 7 in progress.
+status: built (2026-12-16) on `phase/22a-cli`, all phases; open: D5 to D7, the items "Not verified" below, the PR into `develop`.
 names: copied from `plan/cli-and-plugin` with the rename applied (`plans/rename-git-eze.md`): the programs are
 `git-eze` and `git-eze-cli`, the env vars `GIT_EZE_*`, the plugin and skill `git-eze`. The maintainer's quote
 below keeps its original words. D1 to D4 answered by the maintainer (2026-12-15): two programs with
@@ -389,7 +389,15 @@ Progress (2026-12-16), commits on `phase/22a-cli`:
   `keymap::cli` (`Cli::Command` / `Cli::UiOnly`), the drift tests, the glossary test. The deliberately unmapped
   case was seen failing ("switch-account names `account use`, not a CLI command") before the `account` group
   (list, get, use), which phase 1 had not built, was added.
-- Phases 6 (plugin and skill), 7 (docs): in progress.
+- Phase 6: done (`0123045`). `skill print|path|render|install`, template, `plugin/git-eze/`, root
+  `.claude-plugin/marketplace.json`; tests: rendered skill equals the committed one, plugin version equals the
+  app's, manifests hold. Verified: `claude plugin validate --strict` on both (Claude Code 2.1.346); marketplace add
+  of the checkout and install into a scratch `CLAUDE_CONFIG_DIR` (Skills (1) git-eze); `skill install` there. Not
+  verified: install from the pushed GitHub branch, a Claude session switching the theme (screenshot), CI running
+  `claude plugin validate` (the runner has no Claude Code; the Rust manifest test stands in).
+- Phase 7: done (`8a64a8f`). README sections, AGENTS.md non-negotiable and code map rows, `git-eze-cli` repo skill,
+  RELEASING.md version step; rulebook amendments landed with their phases (`rulebook/cli.md`, `ui.md`,
+  `network-and-privacy.md`, `dependencies.md`). Not applied: the `project-and-stack.md` CI line (no CI step).
 
 Each phase is its own branch and PR into `develop`. Gate for all: fmt, clippy (`-D warnings`), tests green.
 
