@@ -132,7 +132,7 @@ pub(super) enum DiffExtra {
         preview: Option<Result<PathBuf, String>>,
     },
     /// Any other binary file (and every image, archive, PDF and video): what each side is.
-    File(super::file_preview::FileView),
+    File(Box<super::file_preview::FileView>),
 }
 
 /// The file path a patch source is about.
@@ -1028,7 +1028,12 @@ impl Tab {
         }
         let Some((old, new)) = lfs::pointer_change(text) else {
             if super::file_preview::wants_preview(&path, binary) {
-                self.load_file_view(source, false, binary, cx);
+                self.load_file_view(
+                    super::file_preview::Target::Diff(source.clone()),
+                    false,
+                    binary,
+                    cx,
+                );
             }
             return;
         };

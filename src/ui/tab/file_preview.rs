@@ -21,8 +21,41 @@ pub(super) enum Compare {
     Onion,
 }
 
-/// What the diff panel shows for a previewed file.
+/// Where a preview is shown, and so where its two sides come from.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    /// The diff panel, for this change.
+    Diff(PatchSource),
+    /// The binary-conflict card for this path: the current (stage 2) and incoming (stage 3)
+    /// versions.
+    Conflict(String),
+}
+
+impl Target {
+    /// The prefix of this preview's element ids, so two previews never share one.
+    fn prefix(&self) -> &'static str {
+        match self {
+            Target::Diff(_) => "fp",
+            Target::Conflict(_) => "fpc",
+        }
+    }
+
+    fn id(&self, what: &str) -> ElementId {
+        ElementId::Name(format!("{}-{what}", self.prefix()).into())
+    }
+
+    /// The labels of the two sides.
+    fn labels(&self) -> (&'static str, &'static str) {
+        match self {
+            Target::Diff(_) => (s::IMAGE_BEFORE, s::IMAGE_AFTER),
+            Target::Conflict(_) => (s::OURS, s::THEIRS),
+        }
+    }
+}
+
+/// What the diff panel (or a binary conflict) shows for a previewed file.
 pub(super) struct FileView {
+    pub(super) target: Target,
     /// Both sides, once read.
     pub(super) pair: Option<Pair>,
     /// git saw the change as binary (no diff text to show under the preview).
@@ -112,22 +145,43 @@ fn read_error(e: &ReadError) -> String {
 }
 
 impl Tab {
-    /// Reads both sides of `source` for the preview, past the cap when `anyway`.
+    /// The preview shown for `target`, if it is still the one on screen.
+    pub(super) fn file_view_mut(&mut self, target: &Target) -> Option<&mut FileView> {
+        match target {
+            Target::Diff(src) => {
+                if self.diff_open.as_ref() != Some(src) {
+                    return None;
+                }
+                match self.diff_extra.as_mut() {
+                    Some(worktrees::DiffExtra::File(v)) if &v.target == target => Some(v.as_mut()),
+                    _ => None,
+                }
+            }
+            Target::Conflict(path) => self
+                .conflict
+                .as_mut()
+                .filter(|c| &c.path == path)
+                .and_then(|c| c.preview.as_mut())
+                .filter(|v| &v.target == target),
+        }
+    }
+
+    /// Reads both sides for the preview at `target`, past the cap when `anyway`.
     pub(super) fn load_file_view(
         &mut self,
-        source: &PatchSource,
+        target: Target,
         anyway: bool,
         binary: bool,
         cx: &mut Context<Self>,
     ) {
+        use crate::app::file_preview::load::{Source, load_pair_at, sides};
         let Some(state) = self.repo.as_ref() else {
             return;
         };
         let repo = state.repo.clone();
-        let mode = match self.diff_extra.as_ref() {
-            Some(worktrees::DiffExtra::File(v)) => v.mode,
-            _ => Compare::SideBySide,
-        };
+        let mode = self
+            .file_view_mut(&target)
+            .map_or(Compare::SideBySide, |v| v.mode);
         let slider = cx.new(|_| {
             SliderState::new()
                 .min(0.)
@@ -136,26 +190,38 @@ impl Tab {
                 .default_value(50.)
         });
         let sub = cx.observe(&slider, |_, _, cx| cx.notify());
-        self.diff_extra = Some(worktrees::DiffExtra::File(FileView {
+        let view = FileView {
+            target: target.clone(),
             pair: None,
             binary,
             images: [None, None],
             mode,
             slider,
             _slider_sub: sub,
-        }));
-        let wanted = source.clone();
-        let src = source.clone();
+        };
+        let (old, new) = match &target {
+            Target::Diff(src) => {
+                self.diff_extra = Some(worktrees::DiffExtra::File(Box::new(view)));
+                sides(src)
+            }
+            Target::Conflict(path) => {
+                let Some(ed) = self.conflict.as_mut().filter(|c| &c.path == path) else {
+                    return;
+                };
+                ed.preview = Some(view);
+                // `:2:path` and `:3:path`: the staging area's current and incoming versions.
+                (
+                    Some((Source::Rev(":2".into()), path.clone())),
+                    Some((Source::Rev(":3".into()), path.clone())),
+                )
+            }
+        };
         cx.spawn(async move |this, cx| {
             let pair = cx
-                .background_spawn(async move {
-                    crate::app::file_preview::load::load_pair(&repo, &src, anyway)
-                })
+                .background_spawn(async move { load_pair_at(&repo, old, new, anyway) })
                 .await;
             let _ = this.update(cx, |this, cx| {
-                if this.diff_open.as_ref() == Some(&wanted)
-                    && let Some(worktrees::DiffExtra::File(v)) = this.diff_extra.as_mut()
-                {
+                if let Some(v) = this.file_view_mut(&target) {
                     v.images = [picture(&pair.old), picture(&pair.new)];
                     v.pair = Some(pair);
                     cx.notify();
@@ -193,7 +259,9 @@ impl Tab {
                         .text_color(theme.muted_foreground)
                         .child(label),
                 )
-                .child(crate::ui::labels::clip(("fp-line", ix), text).flex_1())
+                .child(
+                    crate::ui::labels::clip(view.target.id(&format!("line-{ix}")), text).flex_1(),
+                )
         };
         let too_large = [&pair.old, &pair.new]
             .iter()
@@ -207,8 +275,8 @@ impl Tab {
             .p_3()
             .border_b_1()
             .border_color(theme.border)
-            .child(line(0, s::IMAGE_BEFORE, &pair.old))
-            .child(line(1, s::IMAGE_AFTER, &pair.new));
+            .child(line(0, view.target.labels().0, &pair.old))
+            .child(line(1, view.target.labels().1, &pair.new));
         if let Some(size) = too_large {
             col = col.child(
                 div()
@@ -222,26 +290,27 @@ impl Tab {
                         human_size(size)
                     )))
                     .child(
-                        crate::ui::button::secondary("fp-anyway", crate::ui::button::Size::Small)
-                            .label(s::FP_PREVIEW_ANYWAY)
-                            .tooltip(s::FP_PREVIEW_ANYWAY_TIP)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let binary = matches!(
-                                    this.diff_extra,
-                                    Some(worktrees::DiffExtra::File(FileView { binary: true, .. }))
-                                );
-                                if let Some(source) = this.diff_open.clone() {
-                                    this.load_file_view(&source, true, binary, cx);
-                                    cx.notify();
-                                }
-                            })),
+                        crate::ui::button::secondary(
+                            view.target.id("anyway"),
+                            crate::ui::button::Size::Small,
+                        )
+                        .label(s::FP_PREVIEW_ANYWAY)
+                        .tooltip(s::FP_PREVIEW_ANYWAY_TIP)
+                        .on_click({
+                            let target = view.target.clone();
+                            let binary = view.binary;
+                            cx.listener(move |this, _, _, cx| {
+                                this.load_file_view(target.clone(), true, binary, cx);
+                                cx.notify();
+                            })
+                        }),
                     ),
             );
         }
         if let Some(images) = self.render_images(view, pair, cx) {
             col = col.child(images);
         }
-        if let Some(list) = render_archive(pair, cx) {
+        if let Some(list) = render_archive(&view.target, pair, cx) {
             col = col.child(list);
         }
         col.into_any_element()
@@ -265,14 +334,19 @@ impl Tab {
         let both = old.is_some() && new.is_some();
         if both {
             let mode_button = |id: &'static str, m: Compare, label: &'static str| {
-                crate::ui::button::choice(id, view.mode == m, crate::ui::button::Size::Small)
-                    .label(label)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(worktrees::DiffExtra::File(v)) = this.diff_extra.as_mut() {
-                            v.mode = m;
-                            cx.notify();
-                        }
-                    }))
+                let target = view.target.clone();
+                crate::ui::button::choice(
+                    view.target.id(id),
+                    view.mode == m,
+                    crate::ui::button::Size::Small,
+                )
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(v) = this.file_view_mut(&target) {
+                        v.mode = m;
+                        cx.notify();
+                    }
+                }))
             };
             col = col.child(
                 div()
@@ -284,8 +358,8 @@ impl Tab {
                         Compare::SideBySide,
                         s::FP_SIDE_BY_SIDE,
                     ))
-                    .child(mode_button("fp-swipe", Compare::Swipe, s::FP_SWIPE))
-                    .child(mode_button("fp-onion", Compare::Onion, s::FP_ONION)),
+                    .child(mode_button("swipe", Compare::Swipe, s::FP_SWIPE))
+                    .child(mode_button("onion", Compare::Onion, s::FP_ONION)),
             );
         }
         let picture = |image: &Arc<gpui_kit::Image>, w: f32, h: f32| {
@@ -335,8 +409,8 @@ impl Tab {
                     div()
                         .flex()
                         .gap_3()
-                        .child(one(s::IMAGE_BEFORE, old, dims(&pair.old)))
-                        .child(one(s::IMAGE_AFTER, new, dims(&pair.new))),
+                        .child(one(view.target.labels().0, old, dims(&pair.old)))
+                        .child(one(view.target.labels().1, new, dims(&pair.new))),
                 );
             }
             Compare::Swipe | Compare::Onion => {
@@ -385,10 +459,11 @@ impl Tab {
                             .child(picture(n, w, h)),
                     )
                 };
+                let (before, after) = view.target.labels();
                 let (left, right) = if mode == Compare::Swipe {
-                    (s::IMAGE_AFTER, s::IMAGE_BEFORE)
+                    (after, before)
                 } else {
-                    (s::IMAGE_BEFORE, s::IMAGE_AFTER)
+                    (before, after)
                 };
                 let label = |t: &'static str| {
                     div()
@@ -481,11 +556,11 @@ pub(super) fn archive_rows(pair: &Pair) -> Option<(Vec<ArchiveRow>, bool)> {
 }
 
 /// An archive's list of changed (or all) entries.
-fn render_archive(pair: &Pair, cx: &mut Context<Tab>) -> Option<AnyElement> {
+fn render_archive(target: &Target, pair: &Pair, cx: &mut Context<Tab>) -> Option<AnyElement> {
     let theme = cx.theme().clone();
     let (rows, cut_short) = archive_rows(pair)?;
     let mut list = div()
-        .id("fp-archive")
+        .id(target.id("archive"))
         .flex()
         .flex_col()
         .pt_2()
@@ -506,7 +581,7 @@ fn render_archive(pair: &Pair, cx: &mut Context<Tab>) -> Option<AnyElement> {
                 .gap_2()
                 .min_w_0()
                 .child(crate::ui::status::mark(r.letter, &theme))
-                .child(clip(("fp-entry", i), r.path.clone()).flex_1())
+                .child(clip(target.id(&format!("entry-{i}")), r.path.clone()).flex_1())
                 .child(
                     div()
                         .flex_none()

@@ -50,6 +50,8 @@ pub(super) struct ConflictEditor {
     error: Option<String>,
     /// AI suggestions, keyed by the conflict's raw text (indexes move as conflicts are chosen).
     pub(super) ai: Vec<(Vec<u8>, crate::ai::tasks::conflict_hunks::Suggestion)>,
+    /// A binary conflict's preview of the current and incoming versions.
+    pub(super) preview: Option<super::file_preview::FileView>,
     _sub: Subscription,
 }
 
@@ -218,6 +220,7 @@ impl Tab {
             rows,
             error: None,
             ai: Vec::new(),
+            preview: None,
             _sub: sub,
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -253,7 +256,16 @@ impl Tab {
                         ed.editable =
                             c.kind == ConflictKind::Text && conflict::to_display(&bytes).is_some();
                         ed.master = bytes;
+                        let binary = c.kind == ConflictKind::Binary;
                         ed.conflict = Some(c);
+                        if binary {
+                            this.load_file_view(
+                                super::file_preview::Target::Conflict(path.clone()),
+                                false,
+                                true,
+                                cx,
+                            );
+                        }
                         this.show_master(window, cx);
                         this.go_to_conflict(0, window, cx);
                     }
@@ -1121,6 +1133,12 @@ impl Tab {
                 )
             })
             .child(div().flex().flex_wrap().gap_2().children(buttons))
+            .children(
+                ed.preview
+                    .as_ref()
+                    .filter(|_| c.kind == ConflictKind::Binary)
+                    .map(|v| self.render_file_view(v, cx)),
+            )
             .into_any_element()
     }
 }

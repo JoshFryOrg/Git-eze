@@ -116,6 +116,11 @@ pub fn cap(anyway: bool) -> u64 {
 /// Reads and summarises both sides of `source`.
 pub fn load_pair(repo: &Repo, source: &PatchSource, anyway: bool) -> Pair {
     let (old, new) = sides(source);
+    load_pair_at(repo, old, new, anyway)
+}
+
+/// Reads and summarises two sides given by where they are (a binary conflict's stages).
+pub fn load_pair_at(repo: &Repo, old: Option<At>, new: Option<At>, anyway: bool) -> Pair {
     let one = |side: Option<At>| -> Option<Result<Loaded, ReadError>> {
         let (src, path) = side?;
         match read(repo, &src, &path, cap(anyway)) {

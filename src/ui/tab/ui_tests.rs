@@ -692,3 +692,55 @@ fn a_large_archive_offers_preview_anyway_then_lists_its_files(cx: &mut TestAppCo
     });
     assert_eq!(rows, Some(2));
 }
+
+/// A binary conflict's card previews the current and incoming versions side by side.
+#[gpui_kit::test]
+fn a_binary_conflict_previews_both_versions(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    std::fs::write(dir.join("logo.png"), png(10, 10, 0)).unwrap();
+    git(&dir, &["add", "logo.png"]);
+    git(&dir, &["commit", "-q", "-m", "logo"]);
+    git(&dir, &["checkout", "-q", "-b", "feature"]);
+    std::fs::write(dir.join("logo.png"), png(30, 30, 3)).unwrap();
+    git(&dir, &["commit", "-q", "-am", "theirs"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    std::fs::write(dir.join("logo.png"), png(20, 20, 2)).unwrap();
+    git(&dir, &["commit", "-q", "-am", "ours"]);
+    let merge = std::process::Command::new("git")
+        .current_dir(&dir)
+        .args([
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@e",
+            "merge",
+            "feature",
+        ])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(!merge.status.success(), "the merge conflicts");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.open_conflict("logo.png".into(), window, cx))
+    });
+    h.settle(cx);
+    let lines = cx.update(|cx| {
+        let t = tab.read(cx);
+        let v = t
+            .conflict
+            .as_ref()
+            .and_then(|c| c.preview.as_ref())
+            .expect("a binary conflict gets a preview");
+        let pair = v.pair.as_ref().expect("both stages read");
+        let line = |s: &Option<Result<crate::app::file_preview::load::Loaded, _>>| {
+            super::file_preview::side_line(&s.as_ref().unwrap().as_ref().unwrap().side)
+        };
+        (line(&pair.old), line(&pair.new))
+    });
+    assert!(lines.0.contains("20×20"), "current is ours: {lines:?}");
+    assert!(lines.1.contains("30×30"), "incoming is theirs: {lines:?}");
+    assert_eq!(label(&h, cx, "fpc-swipe"), s::FP_SWIPE);
+}
