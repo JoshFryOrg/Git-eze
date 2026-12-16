@@ -1,7 +1,7 @@
 # Providers beyond GitHub (forges)
 
-status: in progress (2026-12-16). F0, F5, F1, F2 and F4 built on branch `phase/24a-forge` (pushed); F3 (GitLab)
-and F6 to F8 not started. D3 still open.
+status: in progress (2026-12-16). F0, F5, F1, F2, F4 and F3 (GitLab) built on branch `phase/24a-forge` (pushed);
+F6 and F7 not started; F8 waits on D3. D3 and D4 open.
 branch: `plan/forges-and-next` holds this plan. Building it means one branch per phase, `phase/16<letter>-forge-<name>`.
 Order (D1, answered): the CLI plan and the AI plan are built first; then F0 moves their GitHub calls behind
 `Forge`. Every provider is wanted (D2): GitLab, Azure DevOps, Gitea/Forgejo and Bitbucket, plus plain git and local git.
@@ -82,8 +82,21 @@ shows pull requests, checks, issues or accounts. Putting one interface in betwee
   dialog itself is still GitHub's; the CLI does not migrate.
 - **F4 done** (`35470ee`): `forge::fake::{FakeForge, contract}` across GitHub (FakeGh), NoForge and FakeForge;
   skill `git-eze-forges`.
-- **Owed**: screenshots of the plain-git repo and the two new settings rows (PrintWindow returned a black window in
-  this session); F3 GitLab (check `glab` JSON output first), which is also when the neutral types become own structs.
+- **F0/F2 gaps closed** (`a405ea9`): neutral types are own structs (`forge::types`), converted from GitHub with
+  `From`; `Forge::releases` and `Forge::problem`, errors sorted per backend (`forge::problem(kind, e)`);
+  capabilities `releases`, `token_signin`, `browser_signin`; the sign-in dialog asks `forge::signin` for the
+  origin's provider (token page, CLI check, paste, login); the CLI migrates old account folders like the app
+  (`forge::accounts::migrate_at_start`, not on a dry run).
+- **F3 done** (`d05db2c`): `forge::gitlab::Gl` through `glab` (`--output json` and `glab api` only, checked in
+  glab's docs 2026-12-16): merge requests, approvals, head-pipeline jobs as checks, pipelines as runs with re-run,
+  issues, releases, default branch; self-hosted through `host=gitlab` overrides (`GITLAB_HOST`, `--hostname`,
+  the server's own token page); `GLAB_CONFIG_DIR` accounts; token scope table; `FakeGlab` and the contract.
+- **Left to do**: the command line's `pr` / `issue` commands still open `gh` directly (`cli/groups/github.rs`
+  `open_gh`) and refuse a GitLab origin; the account switcher and "needs sign-in" still list gh's accounts only;
+  a Settings field for the `glab` path (`glab_path` is in the file, not in the UI); F6 (Azure DevOps), F7
+  (Gitea/Forgejo); D4.
+- **Owed**: screenshots of the plain-git repo, the two settings rows and a GitLab repo's panel and sign-in
+  dialog. Screen capture fails in these sessions (PrintWindow black; CopyFromScreen "handle is invalid").
 
 ## Risks
 
@@ -92,6 +105,8 @@ shows pull requests, checks, issues or accounts. Putting one interface in betwee
 - **CLIs differ in how complete their JSON output is.** `glab` and `az` don't offer `--json` on every command. A
   command with no machine output is not used (the "parse machine formats only" rule). The feature is marked
   unsupported in the capabilities instead.
+- **glab may keep tokens in the system keyring**, keyed by host, so two app account folders for one GitLab host
+  may share a token. Check on a real machine before calling GitLab accounts per repo done.
 - **Self-hosted servers** with old versions: detect the server's version where the CLI reports it, and turn off
   capabilities to match.
 
@@ -144,5 +159,23 @@ program, but never keeps one itself.
   like GitHub's. Drawback: the app becomes something that stores a credential, which goes against the rule.
 
 **Recommendation:** A, because it keeps "the app stores no login" true. Revisit it when someone asks for Bitbucket.
+
+**Answer:**
+
+### D4. GitLab has no "request changes" that glab can send: what should the button do on a GitLab repo?
+
+status: open
+
+**Evidence:** glab offers `mr approve` and `mr revoke` but no request-changes command (glab docs, 2026-12-16);
+`forge::gitlab::Gl::review` refuses it today with "leave a comment instead" (`src/forge/gitlab/mod.rs`).
+
+- **A. Refuse with the reason (recommended, built).** Example: on merge request !42, "Request changes" shows
+  "GitLab cannot request changes from here: leave a comment instead". Drawback: one more click to comment.
+- **B. Withdraw my approval and post the text as a comment.** Example: the button runs `mr revoke 42` and adds the
+  note. Drawback: it reads like a block to the author but blocks nothing on GitLab.
+- **C. Hide the button on GitLab** through a new capability. Example: only Approve and Comment show. Drawback: one
+  more capability for one button.
+
+**Recommendation:** A, because it never pretends GitLab did something it did not.
 
 **Answer:**
