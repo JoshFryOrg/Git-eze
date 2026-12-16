@@ -44,6 +44,11 @@ impl CommandLog {
     pub fn len(&self) -> usize {
         self.inner.lock().map(|l| l.len()).unwrap_or(0)
     }
+
+    #[cfg(test)]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
 }
 
 /// How a command is run.

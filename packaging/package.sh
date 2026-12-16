@@ -34,13 +34,14 @@ for t in $TARGETS; do
   name="git-eze-$version-$t"
   case "$t" in
     *windows*)
-      wixl -v -a x64 -D Version="$version" -D Exe="target/$t/release/git-eze.exe" -D License=LICENSE \
+      wixl -v -a x64 -D Version="$version" -D Exe="target/$t/release/git-eze.exe" \
+        -D CliExe="target/$t/release/git-eze-cli.exe" -D License=LICENSE \
         -o "$dist/$name.msi" packaging/windows/git-eze.wxs
       asset="$name.msi" ;;
     *)
       stage=$(mktemp -d)
       mkdir "$stage/$name"
-      cp "target/$t/release/git-eze" LICENSE README.md "$stage/$name/"
+      cp "target/$t/release/git-eze" "target/$t/release/git-eze-cli" LICENSE README.md "$stage/$name/"
       tar -C "$stage" -czf "$dist/$name.tar.gz" "$name"
       rm -rf "$stage"
       asset="$name.tar.gz" ;;

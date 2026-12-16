@@ -6,7 +6,10 @@ Written by agents and can be wrong: the maintainer is the authority.
 
 - A desktop Git client in Rust on GPUI (via `gpui-kit`), Windows, macOS and Linux. It drives the user's own `git`
   and `gh` (maintainer's direction, 2026-12-14: "use my git and gh CLI", no GitHub login).
-- **One Cargo package at the repo root** (`Cargo.toml`, `src/main.rs`), modules under `src/`. No workspace split
+- **One Cargo package at the repo root**: a library (`src/lib.rs`, every module) and two programs, the app
+  `git-eze` (`src/main.rs`) and the command line `git-eze-cli` (`src/bin/git-eze-cli.rs`, a console program on
+  every OS: CLI plan D1, answered 2026-12-15). Doc tests are off (`doctest = false`): doc comments show argument
+  vectors, not examples. No workspace split
   until there is a reason. Reason: the maintainer asked for code under `src/`, and one crate keeps the build simple.
 - **Git through the `git` CLI only**, not libgit2 or gitoxide. Reason: identical behaviour to the terminal (hooks,
   `includeIf`, LFS, signing, credential helpers, `safe.directory`) and zero credential handling. Revisited only

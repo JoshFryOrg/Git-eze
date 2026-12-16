@@ -37,18 +37,21 @@ that makes one wrong updates it in the same commit.
 | Area | Code | Rulebook | Skill |
 | --- | --- | --- | --- |
 | Agent process: asking, plans, commits, git, the board | | `rulebook/agent-process.md` | |
-| Structure, toolchain, the gates, licence | `Cargo.toml`, `src/main.rs` | `rulebook/project-and-stack.md` | `git-eze-gate-and-structure` |
+| Structure, toolchain, the gates, licence | `Cargo.toml`, `src/lib.rs`, `src/main.rs` | `rulebook/project-and-stack.md` | `git-eze-gate-and-structure` |
 | Git runner, parsers, typed reads and writes | `src/git/`, `src/graph/` | `rulebook/git-integration.md` | `git-eze-git-integration` |
 | UI: views, layout, theme, strings, keys | `src/ui/`, `src/app/` | `rulebook/ui.md` | `git-eze-ui-and-layout` |
 | CI, cross-builds, releases, installers | `.github/workflows/`, `ci/`, `packaging/` | `rulebook/project-and-stack.md`, `rulebook/dependencies.md` | `git-eze-ci-and-release` |
 | Network and privacy: no login, author pictures, updates | `src/avatar/`, `src/updates/`, `src/app/settings.rs` | `rulebook/network-and-privacy.md` | |
+| Command line: `git-eze-cli`, `--json`, exit codes | `src/cli/`, `src/bin/git-eze-cli.rs` | `rulebook/cli.md` | |
 | Dependencies, Dependabot, moving `gpui-kit` | `Cargo.toml`, `.github/dependabot.yml` | `rulebook/dependencies.md` | |
 
 ### Code map
 
 | Path | What |
 | --- | --- |
-| `src/main.rs` | Starts GPUI, binds the keys, opens the windows (`ui::app_state::open_initial`). |
+| `src/lib.rs` | The library both programs share (every module below). |
+| `src/main.rs` | The app: starts GPUI, binds the keys, opens the windows (`ui::app_state::open_initial`); `git-eze <command>` hands over to the command line (`cli::is_cli_call`). |
+| `src/cli/`, `src/bin/git-eze-cli.rs` | The command line `git-eze-cli` (a console program): `table.rs` (every command, the one source for help and schema), `args.rs` (clap), `output.rs` (the `--json` envelope, schema `git-eze.cli/1`), `exit.rs`, `context.rs`, `groups/` (thin: call the same typed function the app calls, shape the answer). Never imports the UI kit. |
 | `src/git/` | `runner.rs` (spawning, `Mode`, `CommandLog`), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`, `patch.rs`), `repo.rs` (typed reads, `testutil`), `ops.rs` and `branch_ops.rs` (typed writes), `history.rs` (reset, revert, cherry-pick, drop, patches, in-progress operations), `reflog.rs` (undo/redo), `stash.rs`, `hooks.rs`, `oid.rs` (object ids of any length, `ObjectFormat`), `rebase.rs` (interactive rebase; the binary is its own sequence editor, `--sequence-editor`), `conflict.rs` (unmerged stages, conflict markers as bytes, resolutions), `search.rs` (commit search), `blame.rs`, `file_history.rs`, `compare.rs` (two revisions, checkout a file from one), `worktree.rs`, `submodule.rs`, `lfs.rs` (Git LFS through `git lfs`), `credentials.rs` (per-repo saved login and identity, local config only); `repo.rs` also writes the commit-graph cache for slow repos (the one automatic write, `rulebook/git-integration.md`). |
 | `src/graph/` | Pure lane layout, paged. |
 | `packaging/`, `RELEASING.md` | Release builds: `Dockerfile` + `package.sh` (Linux x86_64/aarch64 `.tar.gz`, Windows x86_64 `.msi` via mingw and wixl, `<asset>.sha256`), `windows/git-eze.wxs`, gpui's Direct3D shaders compiled on Linux by a pinned `vkd3d-compiler` (D16); run by `.github/workflows/release.yml` on a `vX.Y.Z` tag. |

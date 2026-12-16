@@ -467,6 +467,12 @@ impl Settings {
         }
     }
 
+    /// The file's settings, or `None` when it is missing or cannot be read (so a merge never
+    /// takes "everything at its default" from a file that is not there).
+    pub fn read_file(file: &Path) -> Option<Self> {
+        toml::from_str(&std::fs::read_to_string(file).ok()?).ok()
+    }
+
     pub fn save(&self) {
         if let Some(f) = Self::file()
             && let Err(e) = self.save_to(&f)
@@ -487,12 +493,95 @@ impl Settings {
     }
 }
 
+/// Three-way merge of settings, leaf by leaf: where `theirs` (the file, changed by another
+/// program such as the command line) differs from `base` (what this app last read or wrote),
+/// theirs wins; everywhere else `ours` (the app's own copy) stays. So an outside edit is not
+/// clobbered by the app's next save, and the app's own changes are not lost to a stale file.
+pub fn merge(base: &Settings, ours: &Settings, theirs: &Settings) -> Settings {
+    fn go(base: &serde_json::Value, ours: &mut serde_json::Value, theirs: &serde_json::Value) {
+        use serde_json::Value;
+        if let (Value::Object(b), Value::Object(o), Value::Object(t)) = (base, &mut *ours, theirs) {
+            let null = Value::Null;
+            let keys: Vec<String> = t.keys().chain(b.keys()).cloned().collect();
+            for k in keys {
+                let (bv, tv) = (b.get(&k).unwrap_or(&null), t.get(&k).unwrap_or(&null));
+                let ov = o.entry(k).or_insert(Value::Null);
+                go(bv, ov, tv);
+            }
+        } else if base != theirs {
+            *ours = theirs.clone();
+        }
+    }
+    let (Ok(b), Ok(mut o), Ok(t)) = (
+        serde_json::to_value(base),
+        serde_json::to_value(ours),
+        serde_json::to_value(theirs),
+    ) else {
+        return ours.clone();
+    };
+    go(&b, &mut o, &t);
+    serde_json::from_value(o).unwrap_or_else(|_| ours.clone())
+}
+
 fn repo_key(repo: &Path) -> String {
     repo.to_string_lossy().into_owned()
 }
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_outside_edit_survives_the_apps_next_save() {
+        use super::*;
+        let base = Settings::default();
+        // The command line changed the theme and pinned a repository in the file...
+        let mut theirs = base.clone();
+        theirs.theme = ThemeChoice::Light;
+        theirs.pinned.push(PathBuf::from("/cli"));
+        // ...while the app changed the scale and one repository's choices.
+        let mut ours = base.clone();
+        ours.ui_scale = 125;
+        ours.update_repo(Path::new("/r"), |p| {
+            p.pinned_branch = Some("refs/heads/main".into())
+        });
+        let merged = merge(&base, &ours, &theirs);
+        assert_eq!(merged.theme, ThemeChoice::Light);
+        assert_eq!(merged.pinned, vec![PathBuf::from("/cli")]);
+        assert_eq!(merged.ui_scale, 125);
+        assert_eq!(
+            merged.repo(Path::new("/r")).pinned_branch.as_deref(),
+            Some("refs/heads/main")
+        );
+        // Both changed one key: the file (the later, outside write) wins.
+        let mut ours2 = ours.clone();
+        ours2.theme = ThemeChoice::Paper;
+        assert_eq!(merge(&base, &ours2, &theirs).theme, ThemeChoice::Light);
+        // A key set back to None in the file is taken too.
+        let mut base3 = base.clone();
+        base3.ui_font = Some("Inter".into());
+        let ours3 = base3.clone();
+        assert_eq!(merge(&base3, &ours3, &base).ui_font, None);
+    }
+
+    #[test]
+    fn a_merged_save_through_the_file_keeps_the_outside_edit() {
+        use super::*;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("settings.toml");
+        let base = Settings::default();
+        base.save_to(&file).unwrap();
+        // Another program writes the file.
+        let mut outside = Settings::load_from(&file);
+        outside.no_avatars = true;
+        outside.save_to(&file).unwrap();
+        // The app saves its own change, merging with what is on disk.
+        let mut ours = base.clone();
+        ours.diff_split = true;
+        let merged = merge(&base, &ours, &Settings::load_from(&file));
+        merged.save_to(&file).unwrap();
+        let back = Settings::load_from(&file);
+        assert!(back.no_avatars && back.diff_split);
+    }
+
     #[test]
     fn new_env_name_wins_and_the_old_one_is_the_fallback() {
         use std::ffi::OsString;

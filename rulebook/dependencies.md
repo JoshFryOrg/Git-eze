@@ -18,6 +18,8 @@ Written by agents and can be wrong: the maintainer is the authority.
   Reason (2026-12-15): `josh-core` could not be built because every version of its dependency `bisync` had been
   yanked (gitoxide issue #2939), which cost a phase; the `josh` program replaced it (maintainer's decision,
   2026-12-15).
+- **`clap`** (MIT OR Apache-2.0, vetted 2026-12-16 at 4.6.10) parses the command line, with default features off
+  (`std`, `derive`, `help`, `usage`, `error-context`). Its tree is walked for `schema`.
 - **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Hand pins Dependabot cannot move** (maintainer's answer D16, 2026-12-15): `VKD3D_COMMIT` in

@@ -18,6 +18,11 @@ use crate::app::settings::{Settings, ThemeChoice};
 
 pub struct AppState {
     pub settings: Settings,
+    /// What `settings.toml` held when this app last read or wrote it: the base of the merge
+    /// that keeps an outside edit (the command line) from being clobbered (`settings::merge`).
+    settings_base: Settings,
+    /// Watches the settings folder for outside edits.
+    _settings_watch: Option<(notify::RecommendedWatcher, Task<()>)>,
     hub: Hub<WeakEntity<Workspace>>,
     watchers: HashMap<String, (notify::RecommendedWatcher, Task<()>)>,
     /// Every open window's root view, in the order the windows were opened.
@@ -48,7 +53,10 @@ pub fn init(cx: &mut App) {
         t.mono_font_family.clone(),
         t.font_size,
     );
+    let settings_watch = watch_settings(cx);
     cx.set_global(AppState {
+        settings_base: settings.clone(),
+        _settings_watch: settings_watch,
         settings,
         hub: Hub::default(),
         watchers: HashMap::new(),
@@ -150,9 +158,81 @@ pub fn settings(cx: &App) -> &Settings {
 pub fn update_settings(cx: &mut App, f: impl FnOnce(&mut Settings)) {
     let state = cx.global_mut::<AppState>();
     f(&mut state.settings);
+    // Merge with the file first: another program may have written it since the watcher last
+    // ran, and its change must survive this save.
+    if let Some(theirs) = Settings::file().and_then(|f| Settings::read_file(&f))
+        && theirs != state.settings_base
+    {
+        state.settings =
+            crate::app::settings::merge(&state.settings_base, &state.settings, &theirs);
+    }
     state.settings.save();
+    state.settings_base = state.settings.clone();
     apply_appearance(cx);
     cx.refresh_windows();
+}
+
+/// Watches the settings folder; an outside change to `settings.toml` (the command line's
+/// `settings set`, `theme set`, `repo pin`) is merged in and applied in every window at once.
+fn watch_settings(cx: &mut App) -> Option<(notify::RecommendedWatcher, Task<()>)> {
+    use notify::{RecursiveMode, Watcher};
+    let file = Settings::file()?;
+    let dir = file.parent()?.to_path_buf();
+    std::fs::create_dir_all(&dir).ok()?;
+    let (tx, rx) = mpsc::channel::<()>();
+    let name = file.file_name()?.to_os_string();
+    let mut watcher = notify::recommended_watcher(move |ev: notify::Result<notify::Event>| {
+        if let Ok(ev) = ev
+            && !matches!(ev.kind, notify::EventKind::Access(_))
+            && ev
+                .paths
+                .iter()
+                .any(|p| p.file_name() == Some(name.as_os_str()))
+        {
+            let _ = tx.send(());
+        }
+    })
+    .map_err(|e| tracing::warn!("settings watching unavailable: {e}"))
+    .ok()?;
+    if let Err(e) = watcher.watch(&dir, RecursiveMode::NonRecursive) {
+        tracing::warn!("could not watch {}: {e}", dir.display());
+        return None;
+    }
+    let task = cx.spawn(async move |cx| {
+        loop {
+            cx.background_executor()
+                .timer(Duration::from_millis(250))
+                .await;
+            let mut changed = false;
+            while rx.try_recv().is_ok() {
+                changed = true;
+            }
+            if changed {
+                let file = file.clone();
+                cx.update(|cx| settings_file_changed(&file, cx));
+            }
+        }
+    });
+    Some((watcher, task))
+}
+
+fn settings_file_changed(file: &std::path::Path, cx: &mut App) {
+    let Some(theirs) = Settings::read_file(file) else {
+        return;
+    };
+    let state = cx.global::<AppState>();
+    // The app's own save comes back here too: nothing new.
+    if theirs == state.settings_base {
+        return;
+    }
+    let merged = crate::app::settings::merge(&state.settings_base, &state.settings, &theirs);
+    let state = cx.global_mut::<AppState>();
+    state.settings_base = theirs;
+    if merged != state.settings {
+        state.settings = merged;
+        apply_appearance(cx);
+        cx.refresh_windows();
+    }
 }
 
 /// The app's own themes (`assets/themes/git-eze.json`, made by `generate.py` there, which checks

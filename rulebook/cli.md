@@ -1,0 +1,29 @@
+# The command line
+
+Written by agents and can be wrong: the maintainer is the authority. From the CLI plan (`plans/cli-and-plugin.md`
+in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git-eze-cli.rs`.
+
+- **One implementation, two front ends.** A command calls the same typed function the app calls (`git::*`,
+  `app::settings`, `github`, `josh`, `updates`), through the same `Runner`. Logic the command line needs that sits
+  in `src/ui` moves down first. Reason: a command line that drifted from the app would tell an agent one thing works
+  while the user sees another.
+- **Two programs** (D1): `git-eze-cli` is a console program everywhere; the app `git-eze` hands `git-eze <command>`
+  to it (on Windows release builds by running `git-eze-cli.exe` beside it and passing on the exit code). Reason: a
+  Windows GUI-subsystem program has no console, so a terminal sees neither its output nor its exit code. A folder
+  named like a command still opens as a repository (`cli::is_cli_call`).
+- **The table is the one list** (`cli::table::COMMANDS`): `help`, `schema` and the plugin's skill print it; a test
+  fails when the clap tree and the table name different commands.
+- **`--json` prints exactly one object on stdout**, the envelope `{schema, command, ok, data | error, commands}`;
+  progress, `--log` and warnings go to stderr. Adding a field is compatible; renaming or removing one bumps the
+  schema (`git-eze.cli/1` to `/2`). `data` is built for the command line, never an internal type serialised as is,
+  so an internal rename does not break it.
+- **Exit codes are stable** (`cli::exit`): 0 ok, 1 git/gh/josh refused, 2 usage, 3 needs `--yes`, 4 not found,
+  5 precondition, 6 tool missing, 7 app not running, 8 stopped on conflicts. A code never changes meaning.
+- **Destructive commands need `--yes`**; without it they exit 3 and say what would be lost (in `error` and
+  `data`). Every write takes `--dry-run`, which changes nothing. Repeats are idempotent (`"changed": false`).
+- **Never a prompt.** A missing choice is a usage error naming the flag.
+- **Settings are written only through `Settings::save_to`** (write then rename). The app watches the file and
+  merges an outside change in (`settings::merge`, three-way, leaf by leaf, the file winning where it changed), and
+  merges before its own save, so neither side clobbers the other.
+- **Nothing reads or stores a credential**; commands are argument vectors; tests use `tempfile` repos and throwaway
+  `GIT_EZE_*_DIR` folders (`tests/cli.rs`).

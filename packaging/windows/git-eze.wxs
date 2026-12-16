@@ -27,6 +27,8 @@
       <Component Id="App" Guid="B4D37C2A-9ED5-47D8-B980-E85D60BE8F4F">
         <RegistryValue Root="HKCU" Key="Software\Git-eze" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
         <File Id="AppExe" Name="git-eze.exe" Source="$(var.Exe)" />
+        <!-- The command line (a console program, so a terminal sees its output and exit code). -->
+        <File Id="CliExe" Name="git-eze-cli.exe" Source="$(var.CliExe)" />
         <File Id="LicenseFile" Name="LICENSE.txt" Source="$(var.License)" />
         <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
         <RemoveFolder Id="RemoveInstallDir" On="uninstall" />

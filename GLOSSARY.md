@@ -6,6 +6,7 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | Word | What it IS | What it is NOT |
 | --- | --- | --- |
 | Git-eze | The app's name (tagline "Git made easy"); the program is `git-eze` (and so `git eze`), the CLI plan's second program `git-eze-cli`. | Not git itself. |
+| command line (CLI) | `git-eze-cli` (and `git-eze <command>`): every command in `cli::table::COMMANDS`, named `group.verb` (`settings.set`); `--json` prints one envelope (schema `git-eze.cli/1`). | Not a second implementation: it calls the app's own typed functions. Not the command log (the git commands the app ran). |
 | RustyGit (retired name) | The app's name before 2026-12-15. Still read on purpose in a few places so nothing is lost across the rename: the `RUSTYGIT_*` folder variables, the copy of the old `RustyGit` OS folders, the `Rix-Group/RustyGit` update fallback and `rustygit-` asset names, old `rustygit undo` reflog entries and `rustygit-josh-view` headers. | Never used for anything new. |
 | commit | A git commit, read by `git log` into `git::log::Commit` and drawn as one graph row. | Not the work-in-progress row, which is not a commit yet. |
 | work-in-progress row (UI: WIP row) | Row 0 of the graph when the working tree is dirty, showing a count of changed files; selecting it is `Selection::WorkingTree`. | Not a commit, and not a stash. |
