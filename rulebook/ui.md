@@ -110,6 +110,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   applies a named set of filters remembered per repository (`RepoPrefs::views`); ref patterns with `*` are
   expanded against the refs that exist when applied, "the last N days" counts from that day, and a pattern that
   matches nothing shows nothing rather than everything (`app::views::SavedView::to_walk`). `git-eze-cli view`.
+  A view saved in the app also keeps the graph columns (widths, hidden, order) and restores them; an older view
+  without them leaves the columns alone; a view needs a name (Save is disabled, saying why) (2026-12-16).
+- **Graph search dims, never hides** (2026-12-16): while a search has matches the other rows show at 40%;
+  "1 of N", Up/Down (and Enter / Shift+Enter) in the box step between matches, Escape clears.
+- **Branch and tag names fold by slash** in the left panel (`app::name_tree`, 2026-12-16): one folder per slash
+  with its count, opened and closed for the session. A rail icon opens the panel with only its section open.
 - **"What happened here?"** (N2d, 2026-12-16): from a blame line's menu, the diff's menu or Alt+W in the diff,
   one panel names the line's last change, the pull request that brought it in, and every commit that changed
   the line (`git log -L`), with Show in graph and Open the pull request. The number comes from git alone (the

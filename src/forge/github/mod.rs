@@ -441,7 +441,11 @@ mod tests {
         assert!(g.checks(15330).unwrap().is_empty());
         let calls = f.calls();
         assert!(calls[0].starts_with("pr list -R o/r --state open"));
-        assert!(calls.iter().all(|c| c.contains("o/r") || c.contains("owner=o")));
+        assert!(
+            calls
+                .iter()
+                .all(|c| c.contains("o/r") || c.contains("owner=o"))
+        );
         assert!(log.snapshot().iter().all(|e| e.background));
     }
 
