@@ -233,6 +233,14 @@ pub fn availability_in(
     config_dir: Option<&Path>,
 ) -> Availability {
     let host = host.unwrap_or(DEFAULT_HOST);
+    // glab's keyring entry is per host, shared by every config folder: an app folder with no
+    // token of its own would sign in as whoever last used the keyring. Such a folder has no
+    // credential, and glab is not asked.
+    if let Some(c) = config_dir
+        && !folder_has_token(c, host)
+    {
+        return Availability::SignedOut;
+    }
     let r = runner(program, dir, log, host, config_dir);
     match r.run(args::user(host), Mode::Background) {
         Err(GitError::Spawn { .. }) => Availability::Missing,
@@ -279,7 +287,16 @@ pub fn paste_login(
         host,
         Some(config_dir),
     );
-    let out = r.run_with_input(args::paste_login(host), Mode::User, Some(line.as_bytes()));
+    // The token is kept in the folder's own file, not the keyring glab shares across folders
+    // (`--insecure-storage`, glab 1.85 and later; older glab stores it in the file anyway).
+    let mut out = r.run_with_input(args::paste_login(host), Mode::User, Some(line.as_bytes()));
+    if let Err(GitError::Failed { stderr, .. }) = &out
+        && stderr.contains("insecure-storage")
+    {
+        let mut a = args::paste_login(host);
+        a.retain(|x| x != "--insecure-storage");
+        out = r.run_with_input(a, Mode::User, Some(line.as_bytes()));
+    }
     // Overwrite the copy before it is freed.
     let mut bytes = line.into_bytes();
     bytes.iter_mut().for_each(|b| *b = 0);
@@ -304,6 +321,98 @@ pub fn signed_in_login(
         Availability::Ready { login } => Some(login),
         _ => None,
     }
+}
+
+/// Whether glab's config file in `config_dir` holds a token of its own for `host` (a
+/// non-empty `token:` under `hosts: <host>:`). A folder signed in through the keyring has an
+/// empty token there, and its credential is not its own (see [`availability_in`]).
+pub fn folder_has_token(config_dir: &Path, host: &str) -> bool {
+    std::fs::read_to_string(config_dir.join("config.yml"))
+        .is_ok_and(|text| config_has_token(&text, host))
+}
+
+/// [`folder_has_token`] on the file's text (pure).
+pub fn config_has_token(text: &str, host: &str) -> bool {
+    let unquote = |s: &str| s.trim().trim_matches(|c| c == '"' || c == '\'').to_string();
+    let indent = |l: &str| l.len() - l.trim_start().len();
+    let mut in_hosts: Option<usize> = None;
+    let mut in_host: Option<usize> = None;
+    for line in text.lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with('#') {
+            continue;
+        }
+        let ind = indent(line);
+        if let Some(h) = in_host {
+            if ind <= h {
+                in_host = None;
+            } else {
+                if let Some(v) = t.strip_prefix("token:") {
+                    return !unquote(v).is_empty();
+                }
+                continue;
+            }
+        }
+        if let Some(h) = in_hosts
+            && ind <= h
+        {
+            in_hosts = None;
+        }
+        if t == "hosts:" {
+            in_hosts = Some(ind);
+        } else if in_hosts.is_some()
+            && let Some(name) = t.strip_suffix(':')
+            && unquote(name).eq_ignore_ascii_case(host)
+        {
+            in_host = Some(ind);
+        }
+    }
+    false
+}
+
+/// The GitLab hosts accounts are read for: gitlab.com and every host overridden to GitLab.
+pub fn account_hosts(overrides: &std::collections::BTreeMap<String, ForgeKind>) -> Vec<String> {
+    let mut hosts = vec![DEFAULT_HOST.to_string()];
+    hosts.extend(
+        overrides
+            .iter()
+            .filter(|(_, k)| **k == ForgeKind::GitLab)
+            .map(|(h, _)| h.clone())
+            .filter(|h| h != DEFAULT_HOST),
+    );
+    hosts
+}
+
+/// Every GitLab account glab is signed in to, for each of `hosts`, across the user's own glab
+/// config and the app's folders (`forge-accounts/gitlab/<n>`). Logins only.
+pub fn list_accounts(
+    program: &Path,
+    log: &CommandLog,
+    data_dir: Option<&Path>,
+    hosts: &[String],
+) -> Vec<crate::forge::github::accounts::Account> {
+    let mut dirs: Vec<Option<PathBuf>> = vec![None];
+    if let Some(d) = data_dir {
+        dirs.extend(
+            crate::forge::accounts::managed_dirs(d, ForgeKind::GitLab)
+                .into_iter()
+                .map(Some),
+        );
+    }
+    let mut out = Vec::new();
+    for host in hosts {
+        for dir in &dirs {
+            if let Some(login) = signed_in_login(program, log, dir.as_deref(), Some(host)) {
+                out.push(crate::forge::github::accounts::Account {
+                    kind: ForgeKind::GitLab,
+                    login,
+                    host: (host != DEFAULT_HOST).then(|| host.clone()),
+                    config_dir: dir.clone(),
+                });
+            }
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -545,5 +654,40 @@ mod tests {
             u.starts_with("https://gitlab.example.org/-/user_settings/personal_access_tokens?")
         );
         assert!(u.contains("scopes=api,read_user,write_repository"));
+    }
+
+    #[test]
+    fn a_folder_without_its_own_token_has_no_credential() {
+        let file = "git_protocol: https\nhosts:\n  gitlab.com:\n    api_host: gitlab.com\n    token: glpat-abc\n  gitlab.example.org:\n    token: \"\"\n    use_keyring: true\n";
+        assert!(config_has_token(file, "gitlab.com"));
+        assert!(
+            !config_has_token(file, "gitlab.example.org"),
+            "keyring: empty token"
+        );
+        assert!(!config_has_token(file, "other.org"));
+        assert!(
+            !config_has_token("token: x\n", "gitlab.com"),
+            "not under hosts"
+        );
+        // An app folder with no token is signed out without asking glab (whose keyring is shared).
+        let log = CommandLog::default();
+        let f = FakeGlab::new();
+        f.answer("api-user", include_str!("fixtures/user.json"));
+        let cfg = f.dir.path().join("acct");
+        std::fs::create_dir_all(&cfg).unwrap();
+        assert_eq!(
+            availability_in(&f.program, f.dir.path(), log.clone(), None, Some(&cfg)),
+            Availability::SignedOut
+        );
+        assert!(f.calls().is_empty());
+        std::fs::write(cfg.join("config.yml"), file).unwrap();
+        assert!(matches!(
+            availability_in(&f.program, f.dir.path(), log.clone(), None, Some(&cfg)),
+            Availability::Ready { .. }
+        ));
+        let mut o = std::collections::BTreeMap::new();
+        o.insert("gitlab.example.org".to_string(), ForgeKind::GitLab);
+        o.insert("ghe.example.org".to_string(), ForgeKind::GitHub);
+        assert_eq!(account_hosts(&o), ["gitlab.com", "gitlab.example.org"]);
     }
 }

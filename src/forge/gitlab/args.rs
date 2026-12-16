@@ -214,6 +214,7 @@ pub fn paste_login(host: &str) -> Vec<String> {
         "--stdin",
         "--git-protocol",
         "https",
+        "--insecure-storage",
     ])
 }
 
@@ -302,7 +303,8 @@ mod tests {
                 "gitlab.example.org",
                 "--stdin",
                 "--git-protocol",
-                "https"
+                "https",
+                "--insecure-storage"
             ])
         );
     }

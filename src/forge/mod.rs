@@ -123,19 +123,31 @@ pub struct Target {
 impl Target {
     /// The backend for this target.
     pub fn open(&self) -> Arc<dyn Forge> {
+        self.open_with(false)
+    }
+
+    /// The backend, recording its actions instead of running them when `dry_run` (the command
+    /// line's `--dry-run`); reads still run.
+    pub fn open_with(&self, dry_run: bool) -> Arc<dyn Forge> {
         match self.kind {
-            ForgeKind::GitHub => Arc::new(
-                github::Gh::new(&self.program, &self.dir, self.log.clone(), &self.repo)
-                    .with_config_dir(self.config_dir.as_deref()),
-            ),
-            ForgeKind::GitLab => Arc::new(gitlab::Gl::new(
-                &self.program,
-                &self.dir,
-                self.log.clone(),
-                self.host.as_deref(),
-                &self.repo,
-                self.config_dir.as_deref(),
-            )),
+            ForgeKind::GitHub => {
+                let mut g = github::Gh::new(&self.program, &self.dir, self.log.clone(), &self.repo)
+                    .with_config_dir(self.config_dir.as_deref());
+                g.runner.dry_run = dry_run;
+                Arc::new(g)
+            }
+            ForgeKind::GitLab => {
+                let mut g = gitlab::Gl::new(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    self.host.as_deref(),
+                    &self.repo,
+                    self.config_dir.as_deref(),
+                );
+                g.runner.dry_run = dry_run;
+                Arc::new(g)
+            }
             ForgeKind::Plain => Arc::new(NoForge),
         }
     }

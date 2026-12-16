@@ -425,6 +425,11 @@ impl Settings {
         }
     }
 
+    /// Any program path set by hand (Settings, Advanced, Programs, behind Details).
+    pub fn custom_programs(&self) -> bool {
+        self.git_path.is_some() || self.gh_path.is_some() || self.glab_path.is_some()
+    }
+
     pub fn gh(&self) -> PathBuf {
         self.gh_path.clone().unwrap_or_else(|| PathBuf::from("gh"))
     }

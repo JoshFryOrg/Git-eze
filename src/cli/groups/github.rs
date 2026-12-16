@@ -1,5 +1,6 @@
-//! Pull requests and issues, through the user's `gh` with the account the app uses for the
-//! repository (`github::accounts::shown_account`, D15): the same `github::Gh` calls the app makes.
+//! Pull requests and issues, through the repository's provider (`forge::Forge`, whichever CLI
+//! it runs: gh, glab, ...) with the account the app uses for the repository (D15): the same
+//! calls the app makes.
 //! Nothing reads or stores a token.
 
 use serde_json::{Value, json};
@@ -9,8 +10,10 @@ use crate::cli::args::{AccountCmd, IssueCmd, PrCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
-use crate::forge::github::{self, Availability, Gh};
-use crate::forge::{ChangeRequest as PullRequest, CheckState, Forge};
+use std::sync::Arc;
+
+use crate::forge::github::{self, Availability};
+use crate::forge::{ChangeRequest as PullRequest, CheckState, Forge, ForgeKind, Target};
 
 fn state_word(s: CheckState) -> &'static str {
     match s {
@@ -22,59 +25,71 @@ fn state_word(s: CheckState) -> &'static str {
     }
 }
 
-/// The repository's `gh`, and who it is signed in as; refused in plain terms when origin is not
-/// on GitHub, gh is missing or nobody is signed in.
-fn open_gh(cx: &Context) -> Result<(Gh, String, crate::git::repo::Repo), CliError> {
+/// The repository's provider (through `forge::Target`, the account the app uses for it), and
+/// who it is signed in as; refused in plain terms when origin has no provider, its CLI is missing
+/// or nobody is signed in.
+fn open_forge(cx: &Context) -> Result<(Arc<dyn Forge>, String, crate::git::repo::Repo), CliError> {
     let (settings, repo) = cx.open()?;
-    let forge = repo.origin_forge(&settings.forge_hosts);
-    let name = (forge.kind == crate::forge::ForgeKind::GitHub)
-        .then_some(forge.repo)
-        .ok_or_else(|| {
-            CliError::new(
-                exit::PRECONDITION,
-                "not_github",
-                "origin is not a GitHub repository",
-            )
-        })?;
-    let program = settings.gh();
-    let chosen = settings.repo(&repo.root).gh_account;
+    let rf = repo.origin_forge(&settings.forge_hosts);
+    if !rf.kind.capabilities().change_requests || rf.repo.is_empty() {
+        return Err(CliError::new(
+            exit::PRECONDITION,
+            "no_provider",
+            "origin is not on a provider with pull requests",
+        )
+        .hint("set the provider for its host in Settings, Advanced, \"Provider per host\""));
+    }
+    let program = settings.forge_program(rf.kind);
     let data = crate::app::settings::data_dir();
-    let accounts = github::accounts::list(&program, &cx.log, data.as_deref());
-    let config_dir = match github::accounts::shown_account(&accounts, chosen.as_ref()) {
-        Some(a) => a.config_dir,
-        None => github::accounts::config_dir_for(&settings.repo(&repo.root)),
+    let prefs = settings.repo(&repo.root);
+    let config_dir = match rf.kind {
+        ForgeKind::GitHub => {
+            let accounts = github::accounts::list(&program, &cx.log, data.as_deref());
+            match github::accounts::shown_account(&accounts, prefs.gh_account.as_ref()) {
+                Some(a) => a.config_dir,
+                None => github::accounts::config_dir_for(&prefs),
+            }
+        }
+        kind => crate::forge::accounts::chosen_dir(kind, &prefs, data.as_deref()),
     };
-    let login = match github::availability_in(
-        &program,
-        &repo.root,
-        cx.log.clone(),
-        Some(&name),
-        config_dir.as_deref(),
-    ) {
+    let target = Target {
+        kind: rf.kind,
+        program,
+        dir: repo.root.clone(),
+        log: cx.log.clone(),
+        repo: rf.repo,
+        host: rf.host,
+        config_dir,
+    };
+    let cli = crate::forge::signin::cli_name(rf.kind);
+    let login = match target.availability() {
         Availability::Ready { login } => login,
         Availability::Missing => {
-            return Err(
-                CliError::new(exit::TOOL_MISSING, "tool_missing", "gh is not installed")
-                    .hint("install GitHub CLI (https://cli.github.com)"),
-            );
+            return Err(CliError::new(
+                exit::TOOL_MISSING,
+                "tool_missing",
+                format!("{cli} is not installed"),
+            )
+            .hint(format!(
+                "install {cli}, or set its path in Settings, Advanced, Programs"
+            )));
         }
         _ => {
             return Err(CliError::new(
                 exit::PRECONDITION,
                 "signed_out",
-                "gh is not signed in to github.com",
+                format!("{cli} is not signed in for this repository"),
             )
-            .hint("run `gh auth login` in a terminal"));
+            .hint(format!(
+                "run `{cli} auth login` in a terminal, or sign in from the app"
+            )));
         }
     };
-    let mut gh =
-        Gh::new(&program, &repo.root, cx.log.clone(), &name).with_config_dir(config_dir.as_deref());
-    gh.runner.dry_run = cx.dry_run;
-    Ok((gh, login, repo))
+    Ok((target.open_with(cx.dry_run), login, repo))
 }
 
 pub fn pr(cmd: &PrCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (gh, login, repo) = open_gh(cx)?;
+    let (gh, login, repo) = open_forge(cx)?;
     let head = repo
         .git
         .run(
@@ -84,7 +99,7 @@ pub fn pr(cmd: &PrCmd, cx: &Context) -> Result<Outcome, CliError> {
         .ok()
         .map(|o| String::from_utf8_lossy(&o).trim().to_string())
         .filter(|h| !h.is_empty());
-    pr_with(cmd, &gh, &login, head.as_deref(), cx.dry_run)
+    pr_with(cmd, gh.as_ref(), &login, head.as_deref(), cx.dry_run)
 }
 
 fn pr_row(p: &PullRequest) -> Value {
@@ -220,8 +235,8 @@ pub(crate) fn pr_with(
 }
 
 pub fn issue(cmd: &IssueCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (gh, _, _) = open_gh(cx)?;
-    issue_with(cmd, &gh)
+    let (gh, _, _) = open_forge(cx)?;
+    issue_with(cmd, gh.as_ref())
 }
 
 pub(crate) fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome, CliError> {
@@ -329,6 +344,7 @@ pub fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::forge::github::Gh;
     use crate::forge::github::fake::FakeGh;
     use crate::git::CommandLog;
 
@@ -399,5 +415,37 @@ mod tests {
         pr_with(&PrCmd::Checkout { number: 7 }, &g, "x", None, true).unwrap();
         assert!(f.calls().is_empty());
         assert_eq!(g.runner.log.snapshot().len(), 1);
+    }
+
+    #[test]
+    fn pr_and_issue_commands_work_against_gitlab_through_forge() {
+        use crate::forge::gitlab::{Gl, fake::FakeGlab};
+        let f = FakeGlab::new();
+        f.answer(
+            "mr-list",
+            include_str!("../../forge/gitlab/fixtures/mr_list.json"),
+        );
+        f.answer(
+            "issue-list",
+            include_str!("../../forge/gitlab/fixtures/issue_list.json"),
+        );
+        let g = Gl::new(
+            &f.program,
+            f.dir.path(),
+            CommandLog::default(),
+            None,
+            "g/p",
+            None,
+        );
+        let all = PrCmd::List {
+            assigned: false,
+            review_requested: false,
+            all: true,
+        };
+        let out = pr_with(&all, &g, "me-reviewer", None, false).unwrap();
+        assert_eq!(out.data["pull_requests"].as_array().unwrap().len(), 2);
+        let out = issue_with(&IssueCmd::List, &g).unwrap();
+        assert_eq!(out.data["issues"][0]["number"], 3);
+        assert!(f.calls().iter().all(|c| c.contains("g/p")));
     }
 }

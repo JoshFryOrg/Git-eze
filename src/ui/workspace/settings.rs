@@ -26,6 +26,7 @@ const FETCH_CHOICES: [u32; 5] = [0, 5, 15, 30, 60];
 pub(super) struct SettingsPage {
     git: Entity<InputState>,
     gh: Entity<InputState>,
+    glab: Entity<InputState>,
     ui_font: Entity<InputState>,
     mono_font: Entity<InputState>,
     pr_base: Entity<InputState>,
@@ -168,6 +169,7 @@ impl Workspace {
         };
         let git = field(path(&st.git_path), s::SET_GIT_HINT, window, cx);
         let gh = field(path(&st.gh_path), s::SET_GH_HINT, window, cx);
+        let glab = field(path(&st.glab_path), s::SET_GLAB_HINT, window, cx);
         let ui_font = field(
             st.ui_font.clone().unwrap_or_default(),
             s::SET_FONT_HINT,
@@ -194,16 +196,24 @@ impl Workspace {
         );
         let search = field(String::new(), s::SET_SEARCH, window, cx);
         // Text fields save when the user leaves them or presses Enter; no Save button.
-        let mut subs: Vec<Subscription> = [&git, &gh, &ui_font, &mono_font, &pr_base, &forge_hosts]
-            .into_iter()
-            .map(|f| {
-                cx.subscribe_in(f, window, |this, _, ev: &InputEvent, _, cx| {
-                    if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                        this.save_settings_page(cx);
-                    }
-                })
+        let mut subs: Vec<Subscription> = [
+            &git,
+            &gh,
+            &glab,
+            &ui_font,
+            &mono_font,
+            &pr_base,
+            &forge_hosts,
+        ]
+        .into_iter()
+        .map(|f| {
+            cx.subscribe_in(f, window, |this, _, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                    this.save_settings_page(cx);
+                }
             })
-            .collect();
+        })
+        .collect();
         subs.push(
             cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -218,13 +228,14 @@ impl Workspace {
         self.settings_page = Some(SettingsPage {
             git,
             gh,
+            glab,
             ui_font,
             mono_font,
             pr_base,
             forge_hosts,
             search,
             group,
-            programs_open: st.git_path.is_some() || st.gh_path.is_some(),
+            programs_open: st.custom_programs(),
             repo_more_open: false,
             repo_details_open: false,
             ai_more_open: false,
@@ -282,6 +293,7 @@ impl Workspace {
         };
         let text = |i: &Entity<InputState>| i.read(cx).value().trim().to_string();
         let opt = |t: String| (!t.is_empty()).then_some(t);
+        let glab = opt(text(&page.glab)).map(PathBuf::from);
         let (git, gh, ui, mono, base) = (
             opt(text(&page.git)).map(PathBuf::from),
             opt(text(&page.gh)).map(PathBuf::from),
@@ -294,6 +306,7 @@ impl Workspace {
         let st = &self.settings;
         if st.git_path == git
             && st.gh_path == gh
+            && st.glab_path == glab
             && st.ui_font == ui
             && st.mono_font == mono
             && st.default_pr_base == base
@@ -304,6 +317,7 @@ impl Workspace {
         app_state::update_settings(cx, move |s| {
             s.git_path = git;
             s.gh_path = gh;
+            s.glab_path = glab;
             s.ui_font = ui;
             s.mono_font = mono;
             s.default_pr_base = base;
@@ -729,7 +743,7 @@ impl Workspace {
             }
             Item::Programs => {
                 let open = page.programs_open;
-                let custom = st.git_path.is_some() || st.gh_path.is_some();
+                let custom = st.custom_programs();
                 let toggle =
                     self.disclosure("set-programs-details", s::SET_DETAILS, open, cx, |p| {
                         p.programs_open = !p.programs_open
@@ -756,7 +770,8 @@ impl Workspace {
                     };
                     col = col
                         .child(sub(s::SET_GIT, &page.git))
-                        .child(sub(s::SET_GH, &page.gh));
+                        .child(sub(s::SET_GH, &page.gh))
+                        .child(sub(s::SET_GLAB, &page.glab));
                 }
                 col
             }

@@ -39,3 +39,13 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   and saved choices are rewritten to follow. Each account carries its `ForgeKind`,
   and the switcher shows it. The minimum token permissions are one pure table per backend
   (`forge::accounts::minimum_permissions`).
+- **An app account folder gives only its own credential.** glab keeps tokens in the OS keyring keyed by host
+  (`glab:<host>:token`), shared by every `GLAB_CONFIG_DIR`; so the app's GitLab sign-in stores the token in the
+  folder's own `config.yml` (`glab auth login --stdin --insecure-storage`, the folder is under the app's data), and a
+  folder whose file has no token for the host is signed out without asking glab (`gitlab::folder_has_token`).
+  Reason: two accounts for one host would otherwise both read whichever token was saved last (plan D5, 2026-12-16).
+- **The account switcher and "needs sign-in" list the repository's own provider and host**
+  (`Workspace::repo_accounts`: GitHub's `gh_accounts`, else `forge_accounts` through `forge::accounts::for_host`).
+  A saved account folder is handed only to the CLI it was made for (`forge::accounts::chosen_dir`).
+- **The command line's `pr` and `issue` run through `forge::Target`** like the app, so every backend with change
+  requests works there.

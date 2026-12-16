@@ -744,10 +744,10 @@ fn submodules_lfs_and_github_without_a_github_remote() {
         let (code, _) = env.json(&["lfs", "track", "*.psd", "--repo", repo]);
         assert_eq!(code, 6);
     }
-    // No origin on GitHub: refused in plain terms, nothing sent to gh.
+    // No origin on a provider: refused in plain terms, nothing sent to any CLI.
     let (code, v) = env.json(&["pr", "list", "--repo", repo]);
     assert_eq!(code, 5, "{v}");
-    assert_eq!(v["error"]["code"], "not_github");
+    assert_eq!(v["error"]["code"], "no_provider");
     let (code, v) = env.json(&["folder-view", "list", "--repo", repo]);
     assert_eq!(code, 0, "{v}");
     let (code, _) = env.json(&["update", "install", "josh"]);

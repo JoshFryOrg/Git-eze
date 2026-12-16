@@ -137,8 +137,9 @@ fn regular_button(id: impl Into<ElementId>, label: &'static str) -> Button {
 }
 
 impl Workspace {
-    /// Whether a push or the GitHub panel should ask to sign in first: the repository is on
-    /// GitHub, gh has no account anywhere and none is chosen for it.
+    /// Whether a push or the provider panel should ask to sign in first: the repository is on a
+    /// provider with token sign-in, its CLI has no account for that host anywhere and none is
+    /// chosen for it.
     pub(super) fn needs_sign_in(&self, cx: &App) -> bool {
         let Some(st) = self.repo.as_ref() else {
             return false;
@@ -146,11 +147,7 @@ impl Workspace {
         st.forge.kind.capabilities().token_signin
             && !st.forge.repo.is_empty()
             && self.settings.repo(&st.repo.root).gh_account.is_none()
-            && cx
-                .global::<app_state::AppState>()
-                .gh_accounts
-                .as_ref()
-                .is_some_and(|l| l.is_empty())
+            && self.repo_accounts(cx).is_some_and(|l| l.is_empty())
     }
 
     /// Opens the dialog ("Add account…", Accounts, the palette, or a push or the GitHub panel with
@@ -631,6 +628,7 @@ impl Workspace {
                     accounts::Account {
                         kind: crate::forge::ForgeKind::GitHub,
                         login,
+                        host: None,
                         config_dir: dir,
                     },
                     cx,

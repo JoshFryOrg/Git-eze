@@ -28,6 +28,8 @@ pub struct Account {
     /// The provider this account signs in to.
     pub kind: crate::forge::ForgeKind,
     pub login: String,
+    /// The provider's host for a self-hosted server; `None` is the provider's public host.
+    pub host: Option<String>,
     /// `None`: the user's own gh config (what their terminals use). `Some`: an app-managed folder.
     pub config_dir: Option<PathBuf>,
 }
@@ -77,6 +79,7 @@ pub fn merge(per_dir: Vec<(Option<PathBuf>, Vec<String>)>) -> Vec<Account> {
                 out.push(Account {
                     kind: crate::forge::ForgeKind::GitHub,
                     login,
+                    host: None,
                     config_dir: dir.clone(),
                 });
             }
@@ -390,11 +393,13 @@ mod tests {
                 Account {
                     kind: crate::forge::ForgeKind::GitHub,
                     login: "me".into(),
+                    host: None,
                     config_dir: None
                 },
                 Account {
                     kind: crate::forge::ForgeKind::GitHub,
                     login: "work".into(),
+                    host: None,
                     config_dir: Some(a)
                 },
             ]
@@ -462,6 +467,7 @@ mod tests {
         Account {
             kind: crate::forge::ForgeKind::GitHub,
             login: login.into(),
+            host: None,
             config_dir: dir.map(PathBuf::from),
         }
     }

@@ -45,6 +45,73 @@ pub fn minimum_permissions(
     }
 }
 
+/// The app's account folders for `kind` under `data_dir`, sorted by name.
+pub fn managed_dirs(data_dir: &Path, kind: ForgeKind) -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(accounts_dir(data_dir, kind))
+        .map(|rd| {
+            rd.filter_map(|e| e.ok())
+                .map(|e| e.path())
+                .filter(|p| p.is_dir())
+                .collect()
+        })
+        .unwrap_or_default();
+    dirs.sort();
+    dirs
+}
+
+/// Every signed-in account of the providers other than GitHub (whose list is
+/// `github::accounts::list`, kept apart for the GitHub-only screens), for the account switcher
+/// and the "needs sign-in" check. Logins only; runs each CLI in the background.
+pub fn list_others(
+    settings: &crate::app::settings::Settings,
+    log: &crate::git::CommandLog,
+    data_dir: Option<&Path>,
+) -> Vec<super::github::accounts::Account> {
+    super::gitlab::list_accounts(
+        &settings.forge_program(ForgeKind::GitLab),
+        log,
+        data_dir,
+        &super::gitlab::account_hosts(&settings.forge_hosts),
+    )
+}
+
+/// The provider's public host, which accounts list as `host: None`.
+pub fn public_host(kind: ForgeKind) -> &'static str {
+    match kind {
+        ForgeKind::GitHub => "github.com",
+        ForgeKind::GitLab => super::gitlab::DEFAULT_HOST,
+        ForgeKind::Plain => "",
+    }
+}
+
+/// The accounts of one provider host out of a mixed list: `kind` and `host` (`None` is the
+/// provider's public host) both match.
+pub fn for_host(
+    list: &[super::github::accounts::Account],
+    kind: ForgeKind,
+    host: Option<&str>,
+    public_host: &str,
+) -> Vec<super::github::accounts::Account> {
+    let want = host.filter(|h| !h.eq_ignore_ascii_case(public_host));
+    list.iter()
+        .filter(|a| a.kind == kind && a.host.as_deref() == want)
+        .cloned()
+        .collect()
+}
+
+/// The saved account folder for a repository on a backend other than GitHub (GitHub's own
+/// choice, with its fallbacks, is `github::accounts::shown_account`): the chosen folder only when
+/// it was made for `kind`, so a GitHub folder is never handed to another provider's CLI.
+pub fn chosen_dir(
+    kind: ForgeKind,
+    prefs: &crate::app::settings::RepoPrefs,
+    data_dir: Option<&Path>,
+) -> Option<PathBuf> {
+    let dir = prefs.gh_account.as_ref()?.config_dir.clone()?;
+    let base = accounts_dir(data_dir?, kind);
+    dir.starts_with(&base).then_some(dir)
+}
+
 /// Moves `<data>/gh-accounts/<n>` to `<data>/forge-accounts/github/<n>` (a free number when the
 /// name is taken) and removes the emptied old folder. Returns each (old, new) move. Runs once at
 /// start, before any gh call; a folder that cannot be moved stays where it is and keeps working,
@@ -195,6 +262,48 @@ mod tests {
                 ("read_user", "Read-only"),
                 ("write_repository", "Read and write")
             ]
+        );
+    }
+
+    #[test]
+    fn accounts_are_picked_per_provider_and_host() {
+        use crate::forge::github::accounts::Account;
+        let a = |kind, login: &str, host: Option<&str>| Account {
+            kind,
+            login: login.into(),
+            host: host.map(Into::into),
+            config_dir: None,
+        };
+        let list = vec![
+            a(ForgeKind::GitHub, "gh-me", None),
+            a(ForgeKind::GitLab, "gl-me", None),
+            a(ForgeKind::GitLab, "corp-me", Some("gitlab.corp")),
+        ];
+        let got = for_host(&list, ForgeKind::GitLab, Some("gitlab.com"), "gitlab.com");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].login, "gl-me");
+        let got = for_host(&list, ForgeKind::GitLab, Some("gitlab.corp"), "gitlab.com");
+        assert_eq!(got[0].login, "corp-me");
+        assert!(for_host(&list, ForgeKind::Plain, None, "").is_empty());
+
+        let t = tempfile::tempdir().unwrap();
+        let gl = accounts_dir(t.path(), ForgeKind::GitLab).join("1");
+        let gh = accounts_dir(t.path(), ForgeKind::GitHub).join("1");
+        let prefs = |dir: &Path| crate::app::settings::RepoPrefs {
+            gh_account: Some(GhAccount {
+                login: "x".into(),
+                config_dir: Some(dir.to_path_buf()),
+            }),
+            ..Default::default()
+        };
+        assert_eq!(
+            chosen_dir(ForgeKind::GitLab, &prefs(&gl), Some(t.path())),
+            Some(gl.clone())
+        );
+        assert_eq!(
+            chosen_dir(ForgeKind::GitLab, &prefs(&gh), Some(t.path())),
+            None,
+            "a GitHub folder never reaches glab"
         );
     }
 }

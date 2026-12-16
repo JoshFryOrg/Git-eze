@@ -141,11 +141,14 @@ impl Workspace {
             config_dir: match kind {
                 forge_api::ForgeKind::GitHub => self.gh_config_dir(cx),
                 // The account chosen for this repository, when it was made for this provider.
-                forge_api::ForgeKind::GitLab => self
-                    .settings
-                    .repo(&st.repo.root)
-                    .gh_account
-                    .and_then(|a| a.config_dir),
+                kind @ forge_api::ForgeKind::GitLab => {
+                    let data = crate::app::settings::data_dir();
+                    forge_api::accounts::chosen_dir(
+                        kind,
+                        &self.settings.repo(&st.repo.root),
+                        data.as_deref(),
+                    )
+                }
                 forge_api::ForgeKind::Plain => None,
             },
         })

@@ -12,16 +12,36 @@ use crate::forge::github::accounts::{self, Account};
 impl Workspace {
     // ---- The account switcher in the top bar (phase 13e) ------------------------------------
 
+    /// The accounts of the provider this tab's repository is on (GitHub's, GitLab's for its
+    /// host, ...); `None` while still being read. Plain git has none.
+    pub(super) fn repo_accounts(&self, cx: &App) -> Option<Vec<Account>> {
+        let st = self.repo.as_ref()?;
+        let state = cx.global::<app_state::AppState>();
+        match st.forge.kind {
+            crate::forge::ForgeKind::GitHub => state.gh_accounts.clone(),
+            crate::forge::ForgeKind::Plain => Some(Vec::new()),
+            kind => state.forge_accounts.as_deref().map(|l| {
+                crate::forge::accounts::for_host(
+                    l,
+                    kind,
+                    st.forge.host.as_deref(),
+                    crate::forge::accounts::public_host(kind),
+                )
+            }),
+        }
+    }
+
     /// The account this tab's repository uses, from the shared list (or the saved choice while
     /// the list is still being read).
     pub(super) fn shown_gh_account(&self, cx: &App) -> Option<Account> {
         let root = &self.repo.as_ref()?.repo.root;
         let chosen = self.settings.repo(root).gh_account;
-        match cx.global::<app_state::AppState>().gh_accounts.as_deref() {
+        match self.repo_accounts(cx).as_deref() {
             Some(list) => accounts::shown_account(list, chosen.as_ref()),
             None => chosen.map(|c| Account {
                 kind: crate::forge::ForgeKind::GitHub,
                 login: c.login,
+                host: None,
                 config_dir: c.config_dir,
             }),
         }
@@ -29,8 +49,8 @@ impl Workspace {
 
     /// The top bar's account button: hidden without a repository or with only one account.
     pub(super) fn render_account_switcher(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let list = cx.global::<app_state::AppState>().gh_accounts.as_deref()?;
-        if self.repo.is_none() || !accounts::show_switcher(list) {
+        let list = self.repo_accounts(cx)?;
+        if !accounts::show_switcher(&list) {
             return None;
         }
         let login = self.shown_gh_account(cx)?.login;
@@ -59,11 +79,7 @@ impl Workspace {
             .repo
             .as_ref()
             .and_then(|st| self.settings.repo(&st.repo.root).gh_account);
-        let list = cx
-            .global::<app_state::AppState>()
-            .gh_accounts
-            .clone()
-            .unwrap_or_default();
+        let list = self.repo_accounts(cx).unwrap_or_default();
         accounts::switcher_entries(&list, chosen.as_ref())
     }
 

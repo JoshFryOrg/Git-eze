@@ -38,6 +38,8 @@ pub struct AppState {
     /// again on request; `None` until the first read lands.
     pub gh_accounts: Option<Vec<crate::forge::github::accounts::Account>>,
     pub gh_accounts_reading: bool,
+    /// Every signed-in account of the other providers (GitLab, ...), read with `gh_accounts`.
+    pub forge_accounts: Option<Vec<crate::forge::github::accounts::Account>>,
     /// This start is the first launch: no repository given, no session to restore and the
     /// welcome never finished. The first empty tab takes it and shows the welcome (phase 18c).
     pub first_launch: bool,
@@ -69,6 +71,7 @@ pub fn init(cx: &mut App) {
         update_log: Default::default(),
         gh_accounts: None,
         gh_accounts_reading: false,
+        forge_accounts: None,
         first_launch: false,
     });
     read_gh_accounts(cx);
@@ -126,25 +129,29 @@ pub fn check_updates(log: crate::git::CommandLog, cx: &mut App) {
     .detach();
 }
 
-/// Reads every signed-in GitHub account (the user's own gh config and the app's folders) off the
-/// UI thread, for the account switcher in each window's top bar.
+/// Reads every signed-in account (GitHub's across gh config folders, and every other provider's)
+/// off the UI thread, for the account switcher in each window's top bar.
 pub fn read_gh_accounts(cx: &mut App) {
     let state = cx.global_mut::<AppState>();
     if state.gh_accounts_reading {
         return;
     }
     state.gh_accounts_reading = true;
-    let (gh, log) = (state.settings.gh(), state.update_log.clone());
+    let (settings, log) = (state.settings.clone(), state.update_log.clone());
     cx.spawn(async move |cx| {
-        let list = cx
+        let (list, others) = cx
             .background_spawn(async move {
                 let data = crate::app::settings::data_dir();
-                crate::forge::github::accounts::list(&gh, &log, data.as_deref())
+                (
+                    crate::forge::github::accounts::list(&settings.gh(), &log, data.as_deref()),
+                    crate::forge::accounts::list_others(&settings, &log, data.as_deref()),
+                )
             })
             .await;
         cx.update(|cx| {
             let state = cx.global_mut::<AppState>();
             state.gh_accounts = Some(list);
+            state.forge_accounts = Some(others);
             state.gh_accounts_reading = false;
             cx.refresh_windows();
         });

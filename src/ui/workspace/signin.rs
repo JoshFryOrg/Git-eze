@@ -167,6 +167,7 @@ impl Workspace {
                                         Account {
                                             kind: crate::forge::ForgeKind::GitHub,
                                             login: pick.login.clone(),
+                                            host: None,
                                             config_dir: pick.config_dir.clone(),
                                         },
                                         cx,

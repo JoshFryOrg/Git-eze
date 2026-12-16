@@ -26,12 +26,14 @@ how and why.
    check revisions with `check_rev` and paths before anything runs, call `cx.confirm(..)` for a destructive one,
    map git errors with `CliError::git` (or `conflict_or` for operations that can stop on conflicts), and build
    `data` with `json!` from the internal type, never the type itself. Add `"dry_run"` to a write's data.
-5. **`--dry-run`**: `Runner::dry_run` records writes for git and gh. josh and downloads cannot be recorded:
+5. **`--dry-run`**: `Runner::dry_run` records writes for git and every provider CLI (`forge::Target::open_with(dry_run)`). josh and downloads cannot be recorded:
    answer the dry run yourself before running anything.
 6. **Tests**: `tests/cli.rs` runs the built program against temp repos and throwaway `GIT_EZE_*_DIR`. gh and josh
-   are tested inside the crate with `github::fake::FakeGh` and `josh::fake::FakeJosh` through a `*_with`
-   function that takes the ready `Gh` / `Josh` (they are `cfg(test)` and a Windows `.cmd` fake cannot be found
-   as `josh.exe`). Never real GitHub.
+   are tested inside the crate with `github::fake::FakeGh` (and each provider's fake CLI, e.g. `FakeGlab`) and
+   `josh::fake::FakeJosh` through a `*_with` function that takes a ready `&dyn Forge` / `Josh` (the fakes are
+   `cfg(test)` and a Windows `.cmd` fake cannot be found as `josh.exe`). Never a real provider. `pr` and `issue`
+   open the repository's provider through `forge::Target` (`groups/github.rs` `open_forge`), so they work for
+   every backend with change requests; an origin with none is refused as `no_provider`.
 7. **Regenerate the skill**: `cargo run --bin git-eze-cli -- skill render plugin/git-eze/skills/git-eze`.
 8. **The keymap**: if an app command does the same, point its `keymap::cli` entry at the new words.
 

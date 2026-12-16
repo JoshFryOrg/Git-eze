@@ -48,8 +48,14 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
   pipeline's failed jobs (`pipelines/:id/retry`).
 - `FakeGlab` answers `glab a b` with `a-b.json` and a `glab api --hostname h path` GET with
   `api-<last path segment>.json`. On Windows, Rust quotes an argument holding `%`, so compare calls loosely.
-- glab may keep tokens in the system keyring, keyed by host; separate account folders may not separate tokens
-  for one host (an open risk in the plan).
+- glab keeps tokens in the system keyring keyed by host (`glab:<host>:token`, the default since glab's
+  keyring-by-default change; `--use-keyring` before it), shared across `GLAB_CONFIG_DIR` folders. The app's
+  sign-in passes `--insecure-storage` (retried without it on an older glab, which stores in the file anyway) so
+  the token lives in the account folder's `config.yml`, and `availability_in` refuses an app folder whose file
+  has no token for the host before running glab (`config_has_token`, pure). Sources: glab MR 3528 and
+  `glab auth login` docs (checked 2026-12-16).
+- Accounts: `gitlab::list_accounts` asks each folder x each host (`account_hosts`: gitlab.com plus overrides to
+  `gitlab`); the switcher filters with `forge::accounts::for_host`.
 
 ## Traps
 
