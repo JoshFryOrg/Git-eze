@@ -338,6 +338,9 @@ impl Tab {
             div()
                 .key_context("SearchBar")
                 .on_action(cx.listener(|this, _: &CloseSearch, w, cx| this.close_search(w, cx)))
+                // The graph area under the bar focuses the graph on a press; stop the press here so
+                // a click into the box (or its buttons) keeps the focus the box just took.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .flex()
                 .items_center()
                 .gap_1()
@@ -345,7 +348,12 @@ impl Tab {
                 .py_1()
                 .border_b_1()
                 .border_color(theme.border)
-                .child(div().flex_1().min_w(px(120.)).child(Input::new(&bar.input)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(120.))
+                        .child(Input::new(&bar.input).id("search-input")),
+                )
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::secondary("search-field", crate::ui::button::Size::Regular)
                         .label(field_label(field))

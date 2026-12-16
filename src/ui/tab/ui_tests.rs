@@ -371,9 +371,7 @@ fn a_rail_icon_opens_the_panel_with_only_its_section(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = small_repo(tmp.path(), "repo");
     let h = open_repo(cx, &dir, ThemeChoice::Dark);
-    cx.update(|cx| {
-        crate::ui::app_state::update_settings(cx, |s| s.layout.sidebar_folded = true)
-    });
+    cx.update(|cx| crate::ui::app_state::update_settings(cx, |s| s.layout.sidebar_folded = true));
     h.settle(cx);
     let tab = h.tab(cx, 0);
     cx.update(|cx| assert!(tab.read(cx).panels.folded, "the rail shows"));
@@ -396,7 +394,9 @@ fn a_view_with_an_empty_name_is_not_saved(cx: &mut TestAppContext) {
     let dir = small_repo(tmp.path(), "repo");
     let h = open_repo(cx, &dir, ThemeChoice::Dark);
     let tab = h.tab(cx, 0);
-    h.with(cx, |window, cx| tab.update(cx, |t, cx| t.save_view(window, cx)));
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.save_view(window, cx))
+    });
     h.settle(cx);
     assert!(dialog_open(&h, cx));
     assert_eq!(label(&h, cx, "ask-ok"), s::SAVE);
@@ -410,4 +410,30 @@ fn a_view_with_an_empty_name_is_not_saved(cx: &mut TestAppContext) {
             .any(|p| !p.views.is_empty())
     });
     assert!(!saved, "nothing was saved");
+}
+
+/// The graph's search box takes the keyboard when clicked, even after the graph had it.
+#[gpui_kit::test]
+fn clicking_the_search_box_focuses_it(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.open_search(window, cx))
+    });
+    h.settle(cx);
+    h.with(cx, |window, cx| {
+        let f = tab.read(cx).graph_focus.clone();
+        window.focus(&f, cx);
+    });
+    h.settle(cx);
+    h.with(cx, |window, cx| window.click("search-input", cx));
+    h.settle(cx);
+    let focused = h.with(cx, |window, cx| {
+        let t = tab.read(cx);
+        let input = t.search.as_ref().unwrap().input.clone();
+        gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+    });
+    assert!(focused, "the search box has the keyboard");
 }
