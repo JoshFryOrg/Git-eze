@@ -1,6 +1,8 @@
 # Git-eze CLI and the Claude Code plugin
 
-status: building (2026-12-16). Step 0 (editor safety) done; phase 1 in progress on `phase/22a-cli`.
+status: building (2026-12-16) on `phase/22a-cli`. Step 0, phase 1, phase 2 and the git half of phase 3 done;
+phase 3's GitHub, folder-view, LFS, submodule, conflict, search, blame, compare and update groups, and phases 4 to 7,
+not started.
 names: copied from `plan/cli-and-plugin` with the rename applied (`plans/rename-git-eze.md`): the programs are
 `git-eze` and `git-eze-cli`, the env vars `GIT_EZE_*`, the plugin and skill `git-eze`. The maintainer's quote
 below keeps its original words. D1 to D4 answered by the maintainer (2026-12-15): two programs with
@@ -359,8 +361,22 @@ Fallback: `git-eze-cli skill install` writes the skill for the installed binary 
 
 ## Phases
 
-Progress (2026-12-16): step 0 (the editor never saves over a file changed on disk unasked) done, commit
-`7d51031`.
+Progress (2026-12-16), commits on `phase/22a-cli`:
+- Step 0, editor safety: done (`7d51031`). A save over a file changed on disk asks Overwrite / Reload / Cancel; a
+  clean editor reloads by itself. Unit tests; the dialog was not looked at in a running window (see below).
+- Phase 1: done (`191717f`). Library + `git-eze` + `git-eze-cli`; `version`, `help`, `schema`, `settings`, `theme`,
+  `repo`; envelope `git-eze.cli/1`; exit codes; settings watcher and three-way merge in the app. clap 4.6.10 vetted.
+  Verified: gates on Windows MSVC; `tests/cli.rs` against the built binary; PowerShell `$LASTEXITCODE` and a pipe
+  into `ConvertFrom-Json`; the app run with throwaway folders while `theme set` changed `settings.toml`, and the
+  app did not overwrite it. Not verified: a screenshot of the theme changing (this session's desktop could not be
+  captured: `CopyFromScreen` failed and `PrintWindow` gives black for GPUI's swap chain).
+- Phase 2: done (`4b7d3c4`). status, log, diff, stage, unstage, discard, commit, branch, checkout, tag, remote,
+  stash, undo, redo, fetch, pull, push. `--dry-run` is `Runner::dry_run` (writes recorded, not run).
+- Phase 3: git half done (`f0d5f42`): merge, rebase, cherry-pick, revert, reset, drop, continue / skip / abort,
+  worktree, file-history. Left: conflict, submodule, lfs, folder-view (josh fake), pr / issue (gh fake), search,
+  blame, compare, update, and `rebase --interactive --todo`.
+- Phases 4 (live GUI link: control channel, window / tab, single instance), 5 (keymap ids), 6 (plugin and skill),
+  7 (docs): not started. `rulebook/cli.md` already holds the phase 1 to 3 rules.
 
 Each phase is its own branch and PR into `develop`. Gate for all: fmt, clippy (`-D warnings`), tests green.
 
@@ -430,6 +446,25 @@ Each phase is its own branch and PR into `develop`. Gate for all: fmt, clippy (`
   runner has Claude Code (phase 6)."
 
 ## Maintainer decisions
+
+### D5. Should the Windows installer put `git-eze-cli` on the PATH?
+
+status: open (the recommended option is what was built, 2026-12-16)
+
+**Evidence:** The `.msi` now installs `git-eze-cli.exe` beside `git-eze.exe` (`packaging/windows/git-eze.wxs`),
+but adds nothing to PATH. It is built on Linux by `wixl`, whose support for the `Environment` element has not been
+checked. The plugin's skill can look in the install folder (`%LOCALAPPDATA%\Programs\Git-eze` style) instead.
+
+- **A. No PATH change; the skill and `git-eze --help` name the folder (recommended).** Example: an agent runs
+  `"<install folder>\git-eze-cli.exe" theme get --json`. Drawback: a person must type the full path or add it
+  themselves.
+- **B. The installer adds the folder to the user's PATH.** Example: `git-eze-cli status` works in any new
+  terminal. Drawback: needs `wixl` support checked (or a different packager) and a clean uninstall test.
+
+**Recommendation:** A, because it ships now and B can follow without changing any command.
+
+**Answer:**
+
 
 ### D1. Should the command line be the same `git-eze` program or a separate one?
 
