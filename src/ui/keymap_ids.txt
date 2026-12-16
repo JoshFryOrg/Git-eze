@@ -78,3 +78,9 @@ expand-folders
 pr-filter-assigned
 pr-filter-review-requested
 pr-filter-all
+open-resolver
+continue-operation
+abort-operation
+stage-selected-lines
+select-line-down
+select-line-up

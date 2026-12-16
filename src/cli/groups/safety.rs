@@ -100,9 +100,10 @@ pub fn preview(cmd: &PreviewCmd, cx: &Context) -> Result<Outcome, CliError> {
         PreviewCmd::Reset { rev } => Risky::Reset(rev.clone()),
         PreviewCmd::Merge { rev } => Risky::Merge(rev.clone()),
         PreviewCmd::Rebase { rev } => Risky::Rebase(rev.clone()),
+        PreviewCmd::CherryPick { rev } => Risky::CherryPick(rev.clone()),
         PreviewCmd::ForcePush => Risky::ForcePush,
     };
-    if let Risky::Reset(r) | Risky::Merge(r) | Risky::Rebase(r) = &action {
+    if let Risky::Reset(r) | Risky::Merge(r) | Risky::Rebase(r) | Risky::CherryPick(r) = &action {
         crate::cli::groups::history::commit_of(&repo, r)?;
     }
     let p = repo.preview(&action).map_err(CliError::git)?;
@@ -132,4 +133,25 @@ pub fn preview(cmd: &PreviewCmd, cx: &Context) -> Result<Outcome, CliError> {
         }),
         human,
     ))
+}
+
+/// `suggest`: the next steps, the same pure `app::suggest` list the palette shows first.
+pub fn suggest(cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open()?;
+    let status = repo.status().map_err(CliError::git)?;
+    let op = repo.in_progress().map_err(CliError::git)?;
+    let list = crate::app::suggest::suggestions(&crate::app::suggest::Facts::read(&status, op));
+    let rows: Vec<Value> = list
+        .iter()
+        .map(|s| json!({"id": s.id(), "command": s.command_id(), "cli": s.cli()}))
+        .collect();
+    let human = if list.is_empty() {
+        "nothing to suggest: all caught up".to_string()
+    } else {
+        list.iter()
+            .map(|s| format!("{:<14} git-eze-cli {}", s.id(), s.cli()))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    Ok(Outcome::new(json!({ "suggestions": rows }), human))
 }

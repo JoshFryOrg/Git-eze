@@ -117,6 +117,44 @@ impl Repo {
         }
     }
 
+    /// Stages (or, with `stage` false, unstages) only the changed lines of `path` numbered
+    /// `from..=to` (N2c): the same partial patch the diff's line selection builds, applied with
+    /// `git apply --cached`. Returns how many changed lines it took (0: nothing there).
+    pub fn stage_lines(
+        &self,
+        path: &str,
+        from: usize,
+        to: usize,
+        stage: bool,
+    ) -> Result<usize, GitError> {
+        use super::diff::PatchSource;
+        use super::patch::{Direction, FilePatch, PatchError};
+        let source = if stage {
+            PatchSource::Unstaged { path: path.into() }
+        } else {
+            PatchSource::Staged { path: path.into() }
+        };
+        let text = self.patch_with_context(&source, None, super::diff::Whitespace::default())?;
+        if text.trim().is_empty() {
+            return Ok(0);
+        }
+        let fp = FilePatch::parse(&text).map_err(|e| GitError::Other(e.to_string()))?;
+        let lines = fp.changes_numbered(from, to);
+        if lines.is_empty() {
+            return Ok(0);
+        }
+        let (dir, to_side) = if stage {
+            (Direction::Forward, ApplyTo::Index)
+        } else {
+            (Direction::Reverse, ApplyTo::IndexReverse)
+        };
+        let patch = fp
+            .select(&lines, dir)
+            .map_err(|e: PatchError| GitError::Other(e.to_string()))?;
+        self.apply(&patch, to_side)?;
+        Ok(lines.len())
+    }
+
     /// Applies a patch built by `git::patch`, fed on stdin.
     pub fn apply(&self, patch: &str, to: ApplyTo) -> Result<(), GitError> {
         let mut args = strs(&["apply", "--whitespace=nowarn"]);
@@ -399,6 +437,31 @@ mod tests {
 
     fn status_of<'a>(st: &'a crate::git::status::Status, path: &str) -> &'a FileEntry {
         st.files.iter().find(|f| f.path == path).expect(path)
+    }
+
+    #[test]
+    fn stages_and_unstages_single_lines_by_number() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let repo = user_repo(dir);
+        std::fs::write(dir.join("f.txt"), "a\nb\nc\nd\n").unwrap();
+        repo.stage_all().unwrap();
+        repo.commit("first", CommitOptions::default()).unwrap();
+        std::fs::write(dir.join("f.txt"), "A\nb\nc\nD\n").unwrap();
+        // Line 1 only: its removal and its addition.
+        assert_eq!(repo.stage_lines("f.txt", 1, 1, true).unwrap(), 2);
+        assert_eq!(git(dir, &["show", ":f.txt"]), "A\nb\nc\nd\n");
+        assert_eq!(repo.stage_lines("f.txt", 2, 3, true).unwrap(), 0);
+        assert_eq!(repo.stage_lines("f.txt", 4, 4, true).unwrap(), 2);
+        assert_eq!(git(dir, &["show", ":f.txt"]), "A\nb\nc\nD\n");
+        assert_eq!(repo.stage_lines("f.txt", 1, 1, false).unwrap(), 2);
+        assert_eq!(git(dir, &["show", ":f.txt"]), "a\nb\nc\nD\n");
+        // The working tree is never touched.
+        assert_eq!(
+            std::fs::read_to_string(dir.join("f.txt")).unwrap(),
+            "A\nb\nc\nD\n"
+        );
     }
 
     #[test]

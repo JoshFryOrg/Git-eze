@@ -94,6 +94,8 @@ pub enum Cmd {
     Undo,
     /// Does again what the last undo took back.
     Redo,
+    /// The next steps worth taking here (the palette's suggestions).
+    Suggest,
     /// Fetches every remote and prunes deleted remote branches.
     Fetch,
     /// Pulls the current branch's upstream.
@@ -579,6 +581,9 @@ pub struct PathsArgs {
     /// Every changed file.
     #[arg(long)]
     pub all: bool,
+    /// Only the changed lines numbered A-B (or one line, A) of the one file named.
+    #[arg(long, value_name = "A-B", conflicts_with = "all")]
+    pub lines: Option<String>,
     pub paths: Vec<String>,
 }
 
@@ -705,6 +710,9 @@ pub enum PreviewCmd {
     Merge { rev: String },
     /// Rebasing onto REV: the commits replayed and the files that may conflict.
     Rebase { rev: String },
+    /// Cherry-picking REV onto the current branch: the commit copied and the files that would
+    /// conflict.
+    CherryPick { rev: String },
     /// Force-pushing the current branch: the remote commits replaced, and whether the remote
     /// moved since the last fetch.
     ForcePush,
@@ -891,6 +899,7 @@ impl Cmd {
                 StashCmd::Drop { .. } => "stash.drop",
             },
             Cmd::Undo => "undo",
+            Cmd::Suggest => "suggest",
             Cmd::Redo => "redo",
             Cmd::Fetch => "fetch",
             Cmd::Pull(_) => "pull",
@@ -927,6 +936,7 @@ impl Cmd {
                 PreviewCmd::Reset { .. } => "preview.reset",
                 PreviewCmd::Merge { .. } => "preview.merge",
                 PreviewCmd::Rebase { .. } => "preview.rebase",
+                PreviewCmd::CherryPick { .. } => "preview.cherry-pick",
                 PreviewCmd::ForcePush => "preview.force-push",
             },
             Cmd::Timeline(c) => match c {

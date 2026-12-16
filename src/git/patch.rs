@@ -248,6 +248,26 @@ impl FilePatch {
         Ok(out)
     }
 
+    /// The changed lines numbered `from..=to` in the file: an addition by its new number, a
+    /// removal by its old one (N2c, the command line's `--lines`). Patch order.
+    pub fn changes_numbered(&self, from: usize, to: usize) -> Vec<(usize, usize)> {
+        let within = |n: Option<usize>| n.is_some_and(|n| n >= from && n <= to);
+        let mut out = Vec::new();
+        for (hi, h) in self.hunks.iter().enumerate() {
+            for (li, l) in h.lines.iter().enumerate() {
+                let hit = match l.kind {
+                    LineKind::Added => within(l.new_no),
+                    LineKind::Removed => within(l.old_no),
+                    LineKind::Context => false,
+                };
+                if hit {
+                    out.push((hi, li));
+                }
+            }
+        }
+        out
+    }
+
     fn header_text(&self) -> String {
         let mut out = String::new();
         for h in &self.header {
@@ -364,6 +384,16 @@ index 1111111..2222222 100644
         );
         let j2 = &p.hunks[1].lines[2];
         assert_eq!((j2.kind, j2.new_no), (LineKind::Added, Some(10)));
+    }
+
+    #[test]
+    fn changes_are_found_by_their_line_numbers() {
+        let p = FilePatch::parse(TWO_HUNKS).unwrap();
+        // Line 2: the removal (old 2) and the addition (new 2).
+        assert_eq!(p.changes_numbered(2, 2), vec![(0, 1), (0, 2)]);
+        assert_eq!(p.changes_numbered(10, 10), vec![(1, 2)]);
+        assert!(p.changes_numbered(5, 7).is_empty());
+        assert_eq!(p.changes_numbered(1, 100).len(), 3);
     }
 
     #[test]

@@ -102,6 +102,12 @@ actions!(
         PrFilterAssigned,
         PrFilterReviewRequested,
         PrFilterAll,
+        OpenResolver,
+        ContinueOperation,
+        AbortOperation,
+        StageSelectedLines,
+        SelectLineDown,
+        SelectLineUp,
     ]
 );
 
@@ -559,6 +565,42 @@ pub fn commands() -> Vec<Command> {
             None
         ),
         cmd!("pr-filter-all", s::CMD_PR_ALL, PrFilterAll, [], None),
+        cmd!(
+            "open-resolver",
+            s::CMD_OPEN_RESOLVER,
+            OpenResolver,
+            [],
+            None
+        ),
+        cmd!(
+            "continue-operation",
+            s::CMD_CONTINUE_OP,
+            ContinueOperation,
+            [],
+            None
+        ),
+        cmd!("abort-operation", s::CMD_ABORT_OP, AbortOperation, [], None),
+        cmd!(
+            "stage-selected-lines",
+            s::CMD_STAGE_LINES,
+            StageSelectedLines,
+            ["s"],
+            D
+        ),
+        cmd!(
+            "select-line-down",
+            s::CMD_SELECT_LINE_DOWN,
+            SelectLineDown,
+            ["shift-down"],
+            D
+        ),
+        cmd!(
+            "select-line-up",
+            s::CMD_SELECT_LINE_UP,
+            SelectLineUp,
+            ["shift-up"],
+            D
+        ),
     ]
 }
 
@@ -662,6 +704,11 @@ pub fn cli(id: &str) -> Option<Cli> {
         "pr-filter-assigned" => Cli::Command("pr list --assigned"),
         "pr-filter-review-requested" => Cli::Command("pr list --review-requested"),
         "pr-filter-all" => Cli::Command("pr list --all"),
+        "open-resolver" => Cli::Command("conflict list"),
+        "continue-operation" => Cli::Command("continue"),
+        "abort-operation" => Cli::Command("abort"),
+        "stage-selected-lines" => Cli::Command("stage --lines"),
+        "select-line-down" | "select-line-up" => Cli::UiOnly("selection"),
         _ => return None,
     })
 }

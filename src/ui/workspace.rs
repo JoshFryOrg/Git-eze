@@ -22,6 +22,7 @@ mod branches;
 mod clone;
 mod conflicts;
 mod diff_view;
+mod drop;
 mod editor;
 mod explore;
 mod folders;
@@ -1316,6 +1317,30 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &PrFilterAll, _, cx| {
                 this.set_pr_filter(crate::app::github_state::PrFilter::All, cx)
             }))
+            .on_action(cx.listener(|this, _: &OpenResolver, w, cx| {
+                if let Some(p) = this.next_conflicted(None) {
+                    this.open_conflict(p, w, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ContinueOperation, w, cx| {
+                if this.can_act() {
+                    this.continue_current(w, cx)
+                }
+            }))
+            .on_action(
+                cx.listener(|this, _: &StageSelectedLines, w, cx| this.stage_selection(w, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectLineDown, _, cx| this.step_line_selection(true, cx)),
+            )
+            .on_action(
+                cx.listener(|this, _: &SelectLineUp, _, cx| this.step_line_selection(false, cx)),
+            )
+            .on_action(cx.listener(|this, _: &AbortOperation, w, cx| {
+                if this.can_act() {
+                    this.abort_current(w, cx)
+                }
+            }))
             // While autoscrolling, the pointer is followed anywhere in the window, and any button
             // press stops it (the middle button's own toggle is handled on the graph).
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
@@ -2230,6 +2255,13 @@ impl Workspace {
         };
         let base = div()
             .id(("row", ix))
+            // N2b: a branch label dropped here offers merge, rebase or cherry-pick.
+            .when(ix > 0, |d| {
+                d.drag_over::<drop::DraggedRef>(|st, _, _, cx| st.bg(cx.theme().drop_target))
+                    .on_drop(cx.listener(move |this, d: &drop::DraggedRef, w, cx| {
+                        this.on_ref_drop(d, ix, w, cx)
+                    }))
+            })
             .w_full()
             .h(px(row_height(theme)))
             .flex()
@@ -2462,6 +2494,11 @@ impl Workspace {
                     }
                 }));
         }
+        // N2b: the row's first local branch can be dragged onto another row.
+        let cell = match Self::draggable_ref(labels) {
+            Some(r) => cell.on_drag(r, |d, _, _, cx| cx.new(|_| d.clone())),
+            None => cell,
+        };
         let cell = cell.children(badge);
         if !expanded {
             return cell.into_any_element();

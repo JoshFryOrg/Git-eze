@@ -401,6 +401,68 @@ impl Workspace {
         fp.select(&lines, action.direction())
     }
 
+    /// Stages (or, in a staged diff, unstages) the selected lines: the keyboard's way to the
+    /// selection buttons (N2c). Discarding stays a button, with its confirmation.
+    pub(super) fn stage_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.busy {
+            return;
+        }
+        let pick = self
+            .hunk_actions()
+            .iter()
+            .copied()
+            .find(|a| *a != HunkAction::Discard)
+            .map(|a| (a, self.selection_patch(a)));
+        match pick {
+            Some((a, Ok(p))) => self.apply_patch(p, a, window, cx),
+            Some((_, Err(e))) => {
+                self.op_notice = Some(match e {
+                    PatchError::NothingSelected => s::SELECT_LINES_HINT.to_string(),
+                    e => e.to_string(),
+                });
+                cx.notify();
+            }
+            None => {}
+        }
+    }
+
+    /// Moves the line selection's moving end to the next (or previous) changed line, keeping its
+    /// anchor, so Shift+Down from nothing selects the first change and goes on extending.
+    pub(super) fn step_line_selection(&mut self, down: bool, cx: &mut Context<Self>) {
+        let Some(fp) = self.diff_shown.as_ref() else {
+            return;
+        };
+        let changes: Vec<(usize, usize)> = fp
+            .hunks
+            .iter()
+            .enumerate()
+            .flat_map(|(h, hunk)| {
+                hunk.lines
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, l)| l.is_change())
+                    .map(move |(i, _)| (h, i))
+            })
+            .collect();
+        let Some(&first) = changes.first() else {
+            return;
+        };
+        let next = match self.line_selection {
+            None => first,
+            Some((_, head)) if down => changes.iter().copied().find(|&c| c > head).unwrap_or(head),
+            Some((_, head)) => changes
+                .iter()
+                .rev()
+                .copied()
+                .find(|&c| c < head)
+                .unwrap_or(head),
+        };
+        let anchor = self.line_selection.map_or(next, |(a, _)| a);
+        self.line_selection = Some((anchor, next));
+        self.scroll_diff_to(next);
+        cx.notify();
+    }
+
     /// The patch hunk and line staging build from: only while the diff shows the real change
     /// (not the whole file, and no whitespace left out).
     fn staging_patch(&self) -> Option<&FilePatch> {

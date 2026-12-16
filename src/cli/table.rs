@@ -138,11 +138,15 @@ pub const COMMANDS: &[Spec] = &[
         "Unstaged (or --staged) changes as a patch",
         "{staged, files: [{path, patch}]}",
     )),
-    repo(spec("stage", "Stages files, or --all", "{paths, changed}")),
+    repo(spec(
+        "stage",
+        "Stages files, or --all, or only --lines A-B of one file",
+        "{paths, changed} or {path, from, to, lines, changed}",
+    )),
     repo(spec(
         "unstage",
-        "Unstages files, or --all",
-        "{paths, changed}",
+        "Unstages files, or --all, or only --lines A-B of one file",
+        "{paths, changed} or {path, from, to, lines, changed}",
     )),
     repo(destructive(spec(
         "discard",
@@ -262,6 +266,11 @@ pub const COMMANDS: &[Spec] = &[
         "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
     )),
     repo(spec(
+        "preview.cherry-pick",
+        "The commit cherry-picking REV copies, and the files that would conflict",
+        "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
+    )),
+    repo(spec(
         "preview.force-push",
         "The remote commits a force-push would replace, and whether the remote moved",
         "{safe, lost: [commit], moved, conflicts, remote_moved}",
@@ -281,6 +290,11 @@ pub const COMMANDS: &[Spec] = &[
         "Removes every backup the app saved before destructive actions here",
         "{cleared, dry_run}",
     ))),
+    repo(spec(
+        "suggest",
+        "The next steps worth taking here: pull, push, resolve, continue, a branch for a detached HEAD",
+        "{suggestions: [{id, command, cli}]}",
+    )),
     repo(spec(
         "redo",
         "Does again what the last undo took back",

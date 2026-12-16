@@ -105,7 +105,7 @@ impl Workspace {
         self.repo.as_ref()?.status.as_ref()?.branch.oid.clone()
     }
 
-    fn current_branch(&self) -> Option<String> {
+    pub(super) fn current_branch(&self) -> Option<String> {
         self.repo.as_ref()?.status.as_ref()?.branch.head.clone()
     }
 
@@ -202,6 +202,26 @@ impl Workspace {
                     .map_err(|e| explain(r, e))
             },
             |_, _, _| {},
+        );
+    }
+
+    /// Cherry-picks `id` (the tip of `branch`) after a preview of what it copies and where it
+    /// would conflict (N2b's drop).
+    pub(super) fn cherry_pick_previewed(
+        &mut self,
+        id: String,
+        branch: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let base = s::drop_cherry_pick_body(&branch);
+        self.confirm_with_preview(
+            window,
+            cx,
+            crate::git::preview::Risky::CherryPick(id.clone()),
+            (s::CHERRY_PICK_TITLE, s::CHERRY_PICK_OK),
+            base,
+            move |this, w, cx| this.cherry_pick(id.clone(), w, cx),
         );
     }
 
@@ -536,6 +556,32 @@ impl Workspace {
     }
 
     // ---- In-progress operations -----------------------------------------------------------
+
+    /// Continues whatever git has paused (the palette's "Continue", N2e).
+    pub(super) fn continue_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(op) = self.repo.as_ref().and_then(|s| s.in_progress) {
+            self.continue_op(op, window, cx);
+        }
+    }
+
+    /// Aborts whatever git has paused, after the same confirmation as the banner's button.
+    pub(super) fn abort_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(op) = self.repo.as_ref().and_then(|s| s.in_progress) {
+            self.abort_op(op, window, cx);
+        }
+    }
+
+    /// The next steps the palette offers first (N2e), from the state last read.
+    pub(super) fn suggestions(&self) -> Vec<crate::app::suggest::Suggestion> {
+        let Some(state) = self.repo.as_ref() else {
+            return Vec::new();
+        };
+        let Some(st) = state.status.as_ref() else {
+            return Vec::new();
+        };
+        let facts = crate::app::suggest::Facts::read(st, state.in_progress);
+        crate::app::suggest::suggestions(&facts)
+    }
 
     fn continue_op(&mut self, op: InProgress, window: &mut Window, cx: &mut Context<Self>) {
         self.run_write(

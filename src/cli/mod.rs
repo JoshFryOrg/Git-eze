@@ -121,6 +121,7 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Stash(c) => groups::sync::stash(c, cx),
         Cmd::Undo => groups::sync::undo(cx),
         Cmd::Redo => groups::sync::redo(cx),
+        Cmd::Suggest => groups::safety::suggest(cx),
         Cmd::Fetch => groups::sync::fetch(cx),
         Cmd::Pull(a) => groups::sync::pull(a, cx),
         Cmd::Push(a) => groups::sync::push(a, cx),

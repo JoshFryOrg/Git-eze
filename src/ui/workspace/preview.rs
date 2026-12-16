@@ -32,6 +32,7 @@ pub(super) fn preview_text(action: &Risky, p: &Preview, abbrev: usize) -> String
     if !p.moved.is_empty() {
         let head = match action {
             Risky::Merge(_) => s::PV_COMING_IN,
+            Risky::CherryPick(_) => s::PV_COPIED,
             _ => s::PV_REPLAYED,
         };
         parts.push(format!("{head} ({})\n{}", p.moved.len(), list(&p.moved)));

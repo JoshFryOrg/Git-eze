@@ -88,6 +88,17 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `app::autocomplete`, no language server. Unusual characters are framed by the kit's range decorations; a
   zero-width one has no width to frame and no tooltip there (the diff's boxes have both). Reason: a small fix
   should not need another program, and nothing typed is lost without being asked.
+- **Next steps first in the palette** (N2e, 2026-12-16): with nothing typed, the command palette lists
+  `app::suggest::suggestions` first ("Suggested: ..."), each a keymap command; the same list is
+  `git-eze-cli suggest`. A paused operation hides everyday steps. Reason: the next step is the one the user
+  most often came for.
+- **Drag and drop in the graph** (N2b, 2026-12-16): a refs cell carries its first local branch; a drop on a row
+  offers only what changes the checked-out branch (`app::drop::choices`): merge, rebase, or cherry-pick the
+  dragged tip, each through the same preview and confirmation as the menus. Reason: a drop must never check
+  out or move a branch the user is not on.
+- **Single lines stage from the keyboard** (N2c, 2026-12-16): Shift+Up/Down moves the diff's line selection over
+  changed lines, `s` stages it (unstages in a staged diff), the diff's right-click menu has the same item, in the
+  unified and split layouts; `git-eze-cli stage PATH --lines A-B` builds the same patch (`Repo::stage_lines`).
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
 

@@ -286,10 +286,16 @@ impl Workspace {
                 .child(list)
                 .scrollbar(&self.diff_scroll, ScrollbarAxis::Both)
                 .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
-                    let weak = weak.clone();
+                    let (weak, w2) = (weak.clone(), weak.clone());
                     menu.item(PopupMenuItem::new(s::COPY_LINES).on_click(move |_, _, cx| {
                         let _ = weak.update(cx, |this, cx| this.copy_diff_lines(cx));
                     }))
+                    // N2c: the selection staged from the menu too, in both layouts.
+                    .item(
+                        PopupMenuItem::new(s::CMD_STAGE_LINES).on_click(move |_, w, cx| {
+                            let _ = w2.update(cx, |this, cx| this.stage_selection(w, cx));
+                        }),
+                    )
                 }))
                 .into_any_element(),
         )

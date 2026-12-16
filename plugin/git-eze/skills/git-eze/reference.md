@@ -168,20 +168,22 @@ Data: `{staged, files: [{path, patch}]}`
 
 ### `stage`
 
-Stages files, or --all. (works on a repository)
+Stages files, or --all, or only --lines A-B of one file. (works on a repository)
 
-Data: `{paths, changed}`
+Data: `{paths, changed} or {path, from, to, lines, changed}`
 
 - `--all` one of true, false: Every changed file
+- `--lines`: Only the changed lines numbered A-B (or one line, A) of the one file named
 - `<paths>`
 
 ### `unstage`
 
-Unstages files, or --all. (works on a repository)
+Unstages files, or --all, or only --lines A-B of one file. (works on a repository)
 
-Data: `{paths, changed}`
+Data: `{paths, changed} or {path, from, to, lines, changed}`
 
 - `--all` one of true, false: Every changed file
+- `--lines`: Only the changed lines numbered A-B (or one line, A) of the one file named
 - `<paths>`
 
 ### `discard`
@@ -393,6 +395,14 @@ Data: `{safe, lost, moved: [commit], conflicts: [path], remote_moved}`
 
 - `<rev>` (required)
 
+### `preview cherry-pick`
+
+The commit cherry-picking REV copies, and the files that would conflict. (works on a repository)
+
+Data: `{safe, lost, moved: [commit], conflicts: [path], remote_moved}`
+
+- `<rev>` (required)
+
 ### `preview force-push`
 
 The remote commits a force-push would replace, and whether the remote moved. (works on a repository)
@@ -418,6 +428,12 @@ Data: `{moment, dry_run}`
 Removes every backup the app saved before destructive actions here. (destructive: `--dry-run` first, then `--yes`; works on a repository)
 
 Data: `{cleared, dry_run}`
+
+### `suggest`
+
+The next steps worth taking here: pull, push, resolve, continue, a branch for a detached HEAD. (works on a repository)
+
+Data: `{suggestions: [{id, command, cli}]}`
 
 ### `redo`
 

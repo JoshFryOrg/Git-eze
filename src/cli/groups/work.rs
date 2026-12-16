@@ -194,6 +194,9 @@ pub fn diff(a: &DiffArgs, cx: &Context) -> Result<Outcome, CliError> {
 
 pub fn stage(a: &PathsArgs, stage: bool, cx: &Context) -> Result<Outcome, CliError> {
     let (_, repo) = cx.open()?;
+    if let Some(range) = &a.lines {
+        return stage_lines(a, range, stage, &repo, cx);
+    }
     if !a.all && a.paths.is_empty() {
         return Err(CliError::usage(
             "missing_paths",
@@ -390,4 +393,65 @@ pub fn commit(a: &CommitArgs, cx: &Context) -> Result<Outcome, CliError> {
         json!({"id": id, "subject": subject, "amend": a.amend, "dry_run": false}),
         human,
     ))
+}
+
+/// `A-B` or `A` as an inclusive line range. Pure.
+pub fn parse_lines(s: &str) -> Option<(usize, usize)> {
+    let (a, b) = s.split_once('-').unwrap_or((s, s));
+    let (a, b) = (a.trim().parse().ok()?, b.trim().parse().ok()?);
+    (a >= 1 && a <= b).then_some((a, b))
+}
+
+/// `stage PATH --lines A-B` / `unstage PATH --lines A-B` (N2c): the same partial patch the
+/// app's line selection applies.
+fn stage_lines(
+    a: &PathsArgs,
+    range: &str,
+    stage: bool,
+    repo: &crate::git::repo::Repo,
+    cx: &Context,
+) -> Result<Outcome, CliError> {
+    let [path] = a.paths.as_slice() else {
+        return Err(CliError::usage(
+            "one_path",
+            "--lines takes exactly one file",
+        ));
+    };
+    let Some((from, to)) = parse_lines(range) else {
+        return Err(CliError::usage(
+            "bad_lines",
+            "--lines takes A-B or A, line numbers from 1",
+        ));
+    };
+    let n = repo
+        .stage_lines(path, from, to, stage)
+        .map_err(CliError::git)?;
+    let verb = if stage { "staged" } else { "unstaged" };
+    let data = serde_json::json!({
+        "path": path,
+        "from": from,
+        "to": to,
+        "lines": n,
+        "changed": n > 0,
+        "dry_run": cx.dry_run,
+    });
+    let human = if n == 0 {
+        format!("no changed lines {from}-{to} in {path}")
+    } else {
+        format!("{verb} {n} changed line(s) of {path}")
+    };
+    Ok(Outcome::new(data, human))
+}
+
+#[cfg(test)]
+mod line_tests {
+    #[test]
+    fn line_ranges_parse() {
+        use super::parse_lines;
+        assert_eq!(parse_lines("3"), Some((3, 3)));
+        assert_eq!(parse_lines("3-7"), Some((3, 7)));
+        assert_eq!(parse_lines("7-3"), None);
+        assert_eq!(parse_lines("0"), None);
+        assert_eq!(parse_lines("x"), None);
+    }
 }

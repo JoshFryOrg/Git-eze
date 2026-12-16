@@ -22,6 +22,8 @@ pub enum Risky {
     Merge(String),
     /// Replay the current branch's own commits onto this revision.
     Rebase(String),
+    /// Copy this commit onto the current branch.
+    CherryPick(String),
     /// Push the current branch over its upstream.
     ForcePush,
 }
@@ -107,20 +109,33 @@ impl Repo {
     /// Files a merge of `ours` and `theirs` would conflict on, worked out in the object store
     /// only (git 2.38 and later; an older git gives none).
     pub fn merge_conflicts(&self, ours: &str, theirs: &str) -> Result<Vec<String>, GitError> {
-        match self.git.run_accepting(
-            [
-                "merge-tree",
-                "--write-tree",
-                "--name-only",
-                "--no-messages",
-                "-z",
-                ours,
-                theirs,
-            ],
-            Mode::Background,
-            None,
-            &[0, 1],
-        ) {
+        self.merge_conflicts_from(None, ours, theirs)
+    }
+
+    /// As [`Repo::merge_conflicts`], with an explicit merge base (a cherry-pick's is the
+    /// commit's parent).
+    fn merge_conflicts_from(
+        &self,
+        base: Option<&str>,
+        ours: &str,
+        theirs: &str,
+    ) -> Result<Vec<String>, GitError> {
+        let mut args: Vec<String> = vec![
+            "merge-tree".into(),
+            "--write-tree".into(),
+            "--name-only".into(),
+            "--no-messages".into(),
+            "-z".into(),
+        ];
+        if let Some(b) = base {
+            args.push(format!("--merge-base={b}"));
+        }
+        args.push(ours.into());
+        args.push(theirs.into());
+        match self
+            .git
+            .run_accepting(args, Mode::Background, None, &[0, 1])
+        {
             Ok(out) => Ok(parse_merge_tree(&out)),
             // An old git without `--write-tree`: no conflict preview, the action still asks.
             Err(GitError::Failed {
@@ -147,6 +162,11 @@ impl Repo {
                 // The branch's changes against the new base as one merge: the files a replay
                 // may stop on.
                 conflicts: self.merge_conflicts(onto, "HEAD")?,
+                ..Default::default()
+            }),
+            Risky::CherryPick(rev) => Ok(Preview {
+                moved: self.commits(&["-n1".to_string(), rev.clone()])?,
+                conflicts: self.merge_conflicts_from(Some(&format!("{rev}^")), "HEAD", rev)?,
                 ..Default::default()
             }),
             Risky::ForcePush => Ok(Preview {
@@ -272,6 +292,17 @@ mod tests {
         assert_eq!(p.moved.len(), 2);
         assert_eq!(p.conflicts, ["f"]);
         assert!(p.lost.is_empty());
+
+        // Cherry-picking side's tip conflicts on f; one with an unrelated file does not.
+        let p = repo.preview(&Risky::CherryPick("side".into())).unwrap();
+        assert_eq!(p.moved.len(), 1);
+        assert_eq!(p.conflicts, ["f"]);
+        git(&dir, &["switch", "-q", "side"]);
+        commit(&repo, &dir, "h", "h\n", "new file on side");
+        git(&dir, &["switch", "-q", "main"]);
+        let p = repo.preview(&Risky::CherryPick("side".into())).unwrap();
+        assert!(p.conflicts.is_empty(), "{:?}", p.conflicts);
+        assert_eq!(git(&dir, &["status", "--porcelain"]), before);
     }
 
     #[test]

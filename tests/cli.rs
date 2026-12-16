@@ -817,3 +817,50 @@ fn the_command_line_talks_to_a_headless_control_server() {
     let (code, v) = env.json(&["tab", "list"]);
     assert_eq!(code, 1, "{v}");
 }
+
+#[test]
+fn suggest_follows_the_repository_state() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    let ids = |v: &Value| -> Vec<String> {
+        v["data"]["suggestions"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["id"].as_str().unwrap().to_string())
+            .collect()
+    };
+    let (code, v) = env.json(&["suggest", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert!(ids(&v).is_empty(), "{v}");
+    std::fs::write(r.join("a.txt"), "two\n").unwrap();
+    env.git(&r, &["add", "a.txt"]);
+    let (_, v) = env.json(&["suggest", "--repo", repo]);
+    assert_eq!(ids(&v), ["commit"]);
+    assert_eq!(v["data"]["suggestions"][0]["command"], "commit-staged");
+    env.git(&r, &["commit", "-q", "-m", "two"]);
+    env.git(&r, &["checkout", "-q", "--detach", "HEAD~1"]);
+    let (_, v) = env.json(&["suggest", "--repo", repo]);
+    assert_eq!(ids(&v), ["create-branch"]);
+}
+
+#[test]
+fn stage_and_unstage_single_lines() {
+    let env = Env::new();
+    let r = env.repo("w");
+    let repo = s(&r);
+    std::fs::write(r.join("f.txt"), "a\nb\nc\n").unwrap();
+    env.git(&r, &["add", "f.txt"]);
+    env.git(&r, &["commit", "-q", "-m", "first"]);
+    std::fs::write(r.join("f.txt"), "A\nb\nC\n").unwrap();
+    let (code, v) = env.json(&["stage", "f.txt", "--lines", "3", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["lines"], 2);
+    assert_eq!(env.git(&r, &["show", ":f.txt"]), "a\nb\nC\n");
+    let (code, v) = env.json(&["unstage", "f.txt", "--lines", "3-3", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(env.git(&r, &["show", ":f.txt"]), "a\nb\nc\n");
+    let (code, _) = env.json(&["stage", "f.txt", "--lines", "x", "--repo", repo]);
+    assert_eq!(code, 2);
+}

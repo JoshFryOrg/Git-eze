@@ -730,6 +730,14 @@ pub const CMD_PULL: &str = "Pull";
 pub const CMD_PUSH: &str = "Push";
 pub const CMD_NEW_BRANCH: &str = "New branch…";
 pub const PALETTE_PLACEHOLDER: &str = "Type a command…";
+pub const CMD_OPEN_RESOLVER: &str = "Resolve the next conflict";
+pub const CMD_CONTINUE_OP: &str = "Continue the paused operation";
+pub const CMD_ABORT_OP: &str = "Abort the paused operation";
+pub const CMD_STAGE_LINES: &str = "Stage or unstage the selected lines";
+pub const CMD_SELECT_LINE_DOWN: &str = "Select the next changed line";
+pub const CMD_SELECT_LINE_UP: &str = "Select the previous changed line";
+/// Before a next-step suggestion at the top of the command palette (N2e).
+pub const SUGGESTED: &str = "Suggested:";
 pub const SWITCH_PLACEHOLDER: &str = "Type a repository name…";
 pub const FIND_IN_DIFF: &str = "Find in this diff";
 pub const FIND_NEXT: &str = "Next match (Enter)";
@@ -971,6 +979,7 @@ pub const PV_LOST: &str = "These commits will no longer be on any branch, remote
 pub const PV_LOST_REMOTE: &str =
     "These commits on the remote will be replaced and leave its branch:";
 pub const PV_COMING_IN: &str = "These commits come in:";
+pub const PV_COPIED: &str = "This commit is copied:";
 pub const PV_REPLAYED: &str = "These commits are replayed onto the new base:";
 pub const PV_CONFLICT: &str = "These files will conflict:";
 pub const PV_MAY_CONFLICT: &str = "These files may conflict while replaying:";
@@ -1414,3 +1423,30 @@ pub const AI_USE_MESSAGE: &str = "Use this message";
 pub const AI_DISCARD: &str = "Discard";
 pub const AI_DRAFT_HINT: &str = "Claude's suggestion: use it to put it in the box.";
 pub const AI_DISCARD_MESSAGE: &str = "Discard the AI suggestion";
+
+// ---- Drag and drop in the graph (N2b) --------------------------------------------------------
+
+pub const DND_TITLE: &str = "What should happen?";
+pub const DND_BODY: &str = "Each choice shows what it would do before it runs.";
+pub const DND_NEEDS_BRANCH: &str =
+    "Check out a branch first: a drop changes the checked-out branch.";
+pub const DND_NOTHING: &str =
+    "Nothing to do there: drop onto the checked-out branch, or drag the checked-out branch.";
+pub const CHERRY_PICK_TITLE: &str = "Cherry-pick?";
+pub const CHERRY_PICK_OK: &str = "Cherry-pick";
+
+pub fn drop_merge(from: &str, into: &str) -> String {
+    format!("Merge {from} into {into}")
+}
+
+pub fn drop_rebase(branch: &str, onto: &str) -> String {
+    format!("Rebase {branch} onto {onto}")
+}
+
+pub fn drop_cherry_pick(branch: &str, onto: &str) -> String {
+    format!("Cherry-pick {branch}'s last commit onto {onto}")
+}
+
+pub fn drop_cherry_pick_body(branch: &str) -> String {
+    format!("Copy the last commit of {branch} onto the current branch.")
+}

@@ -222,6 +222,18 @@ impl Workspace {
                     .into_iter()
                     .filter(|c| ai || !c.id.starts_with("ai-"))
                     .collect();
+                // N2e: with nothing typed yet, the next steps for this repository come first.
+                if p.query.is_empty() {
+                    for sug in self.suggestions() {
+                        if let Some(c) = commands.iter().find(|c| c.id == sug.command_id()) {
+                            command = command.item(
+                                CommandItem::new()
+                                    .label(format!("{} {}", s::SUGGESTED, c.label))
+                                    .action((c.action)()),
+                            );
+                        }
+                    }
+                }
                 for i in palette::rank(&p.query, commands.iter().map(|c| c.label)) {
                     command = command.item(
                         CommandItem::new()

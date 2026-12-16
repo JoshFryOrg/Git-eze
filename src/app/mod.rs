@@ -3,6 +3,7 @@
 
 pub mod autocomplete;
 pub mod diff_rows;
+pub mod drop;
 pub mod file_edit;
 pub mod file_tree;
 pub mod find;
@@ -15,6 +16,7 @@ pub mod ref_labels;
 pub mod repo_view;
 pub mod session;
 pub mod settings;
+pub mod suggest;
 pub mod time;
 pub mod unusual;
 pub mod watch_filter;
