@@ -281,8 +281,7 @@ before calling it done, and add the next one here in the same change that fixes 
   just closes (2026-12-16, `packaging/windows/tables`).
 - **The app icon**: a tree with a real rust texture on a rust background, the tree in a lighter rust, its
   branches and trunk drawn as a git graph (2026-12-15).
-- **Words**: the public line
-  is "Git made easy" and the film nod stays private; the README assumes the user is in the repo folder and
+- **Words**: the public line is "Git made easy" and the film nod stays private; the README assumes the user is in the repo folder and
   shows passing a repository (2026-12-15).
 
 ## Traps

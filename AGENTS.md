@@ -126,7 +126,7 @@ lines.
 
 **Running and checking** (full text in `rulebook/project-and-stack.md`)
 - **The gates**: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. CI runs them on
-  x86_64 Linux on the org's runner (`ci/Dockerfile`), plus clippy for aarch64 Linux (and an arm64 link) and for
+  x86_64 Linux on GitHub's `ubuntu-latest` (`ci/Dockerfile`), plus clippy for aarch64 Linux (and an arm64 link) and for
   Windows through the GNU target; Windows MSVC is checked locally; macOS is not compiled anywhere yet (plan's
   "Platform support").
 - **App runs use throwaway data**: set `GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` under the scratchpad; a
@@ -175,9 +175,9 @@ with whatever does not depend on it.** One format: the question in one plain sen
 source; two to four options, each with `Example:` and `Drawback:`; a `**Recommendation:**` with one reason; an empty
 `**Answer:**`. No jargon. The lifecycle is `decisions/README.md`.
 
-## What is not adopted from the standard, and why
+## What this repo leaves out, and why
 
-- **No hooks yet** (`.claude/hooks/`): the standard's hooks are Bun scripts aimed at a web app; this repo has no
+- **No hooks yet** (`.claude/hooks/`): agent hooks are usually Bun scripts aimed at web apps; this repo has no
   Bun. The rules they enforce are followed by hand (see `decisions/standard-adoption.md`).
 - **No sync engine, SSE, Docker, `/healthz` or server observability**: the app has no server. "Nothing the user does
   is lost" applies as: a refused git write is shown with its stderr, never swallowed.

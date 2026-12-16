@@ -2,8 +2,7 @@
 //! the user's `gh` (`gh release view/download`), every spawn through [`Runner`] (logged), and
 //! nothing is installed until the user confirms in the UI (`ui::tab::updates`).
 //!
-//! - **Git-eze** comes from the private repository's releases ([`release::APP_REPOS`]: the new
-//!   name, then the name before the rename),
+//! - **Git-eze** comes from the private repository's releases ([`release::APP_REPOS`]),
 //!   checked against its published SHA-256. On Windows it is the `.msi` installer, started with
 //!   `msiexec /i <file> /passive` while the app quits ([`self_update`] returns
 //!   [`SelfUpdate::Installer`]). On macOS and Linux it is unpacked with the system `tar` and swapped
@@ -725,7 +724,7 @@ mod tests {
     }
 
     #[test]
-    fn app_release_tries_the_new_repository_then_the_old() {
+    fn app_release_reads_the_one_repository() {
         let f = FakeGh::new();
         let log = CommandLog::default();
         let gh = gh_runner(&f.program, f.dir.path(), &log);
@@ -735,9 +734,8 @@ mod tests {
         );
         assert_eq!(latest_app_release(&gh), Ok(None));
         let calls = f.calls();
-        assert_eq!(calls.len(), 2, "{calls:?}");
+        assert_eq!(calls.len(), 1, "{calls:?}");
         assert!(calls[0].contains(release::APP_REPO), "{calls:?}");
-        assert!(calls[1].contains(release::OLD_APP_REPO), "{calls:?}");
         // Signed out is an answer, not a reason to try the old name.
         f.fail(
             "release-view",

@@ -33,7 +33,7 @@ Written by agents and can be wrong: the maintainer is the authority.
 ## The gates
 
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. All three green before a commit
-  that claims something works; CI (`.github/workflows/ci.yml`, `ci/Dockerfile`, the org's one self-hosted
+  that claims something works; CI (`.github/workflows/ci.yml`, `ci/Dockerfile`, GitHub's hosted
   x64 Linux runner, on pull requests) runs all three on x86_64 Linux, and cross-builds on the same runner: clippy
   `--all-targets -D warnings` for `aarch64-unknown-linux-gnu` (plus a linked `cargo build`) and for
   `x86_64-pc-windows-gnu`. Windows MSVC is gated locally on the maintainer's machine. The MSVC and Apple targets

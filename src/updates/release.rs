@@ -22,11 +22,8 @@ use crate::git::GitError;
 
 /// The app's own (private) repository.
 pub const APP_REPO: &str = "Rix-Group/Git-eze";
-/// Its name before the rename from RustyGit: tried when [`APP_REPO`] is not found, so a build
-/// made before the repository was renamed still finds its updates, and the other way round.
-pub const OLD_APP_REPO: &str = "Rix-Group/RustyGit";
-/// Where the app's releases are looked for, in order.
-pub const APP_REPOS: [&str; 2] = [APP_REPO, OLD_APP_REPO];
+/// Where the app's releases are looked for: the one repository.
+pub const APP_REPOS: [&str; 1] = [APP_REPO];
 /// The program's name inside an archive, then its name before the rename.
 pub const APP_PROGRAMS: [&str; 2] = ["git-eze", "rustygit"];
 /// The asset name prefixes, new then old.

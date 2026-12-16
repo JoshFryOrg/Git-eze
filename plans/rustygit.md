@@ -695,7 +695,7 @@ Phase 13d, what landed and what diverged:
 Phase 13c, what landed and what diverged:
 - `src/updates/` (no crate added: `sha2` was already a dependency; archives are unpacked by the system `tar`,
   `%SystemRoot%\System32\tar.exe` on Windows, through `Runner`). Latest versions come from `gh release view -R
-  <repo> --json tagName,assets` for `Rix-Group/Git-eze` (then the old `Rix-Group/RustyGit`), `cli/cli`, `josh-project/josh` and (Windows only)
+  <repo> --json tagName,assets` for `Rix-Group/Git-eze`, `cli/cli`, `josh-project/josh` and (Windows only)
   `git-for-windows/git`; off Windows git's latest is shown as Unknown with the update command still offered.
   "release not found" is "No release has been published yet".
 - **Asset naming for phase 14** (D14 A): `rustygit-<version>-<target>.zip` (Windows) / `.tar.gz` (macOS, Linux)

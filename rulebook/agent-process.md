@@ -38,8 +38,8 @@ code or gives no reason is asked about, and an upheld challenge is fixed here in
   (maintainer, 2026-12-16).
 - **One branch and one PR per release, not one per fix** (maintainer, 2026-12-16): work for the next release
   collects on `next/<version>`, gated locally (the CI image in Docker runs the same gate), and gets a single PR
-  when it is ready. Reason: every PR and push runs CI on the org's self-hosted runner, and a stream of small PRs
-  overloaded it.
+  when it is ready. Reason: every PR runs CI, and a stream of small PRs
+  overloaded the runner.
 - **Clean up as you go**: delete a branch and its worktree once its work is in `develop` (2026-12-15).
 - **One subagent at a time** while the maintainer is away; work on without stopping and gather every question
   for when they return, asked in one batch, in plain words (the maintainer does not write Rust) (2026-12-15).

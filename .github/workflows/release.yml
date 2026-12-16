@@ -20,10 +20,9 @@ concurrency:
 
 jobs:
   release:
-    # Rix-Group's self-hosted x64 Linux runner (maintainer's request, 2026-12-15), which also builds Windows. The
-    # builds run inside `docker build` (packaging/Dockerfile), like ci.yml, because the runner cannot use job
-    # containers; `--output` writes the assets to dist/ without a bind mount.
-    runs-on: self-hosted
+    # GitHub's hosted Ubuntu runner (maintainer's request, 2026-12-16), which also builds Windows. The builds run
+    # inside `docker build` (packaging/Dockerfile), like ci.yml; `--output` writes the assets to dist/.
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     env:

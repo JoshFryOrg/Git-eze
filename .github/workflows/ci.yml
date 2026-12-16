@@ -15,10 +15,9 @@ concurrency:
 
 jobs:
   check:
-    # Rix-Group's own runner (maintainer's request, 2026-12-14). The gate runs inside `docker build` (ci/Dockerfile),
-    # so it needs no sudo, leaves nothing installed on the runner and works whether or not the runner itself runs in
-    # Docker. It also cross-lints aarch64 Linux and Windows (GNU); MSVC is checked locally, macOS nowhere yet.
-    runs-on: self-hosted
+    # GitHub's hosted Ubuntu runner (maintainer's request, 2026-12-16). The gate runs inside `docker build`
+    # (ci/Dockerfile), so the same image runs here and locally. It also cross-lints aarch64 Linux and Windows (GNU); MSVC is checked locally, macOS nowhere yet.
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - name: Gate (fmt, clippy, test) on Linux, cross-lint aarch64 Linux and Windows

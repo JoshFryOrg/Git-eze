@@ -9,7 +9,7 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   through `Tab::run_write`, confirmations through `Tab::confirm`. Reason: a slow repo or network must
   never freeze the window.
 - **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
-  added later. Reason: the standard's i18n bar, adapted to a desktop app.
+  added later. Reason: the i18n bar, adapted to a desktop app.
 - **Dark theme by default; Light, Midnight, Paper and follow-the-system available** (`ThemeChoice`), maintainer's
   direction 2026-12-14, themes added 2026-12-15. The themes are `assets/themes/git-eze.json`, written by
   `assets/themes/generate.py`, which refuses text under 4.5:1 and lane colours under 3:1; fonts and interface scale come from settings

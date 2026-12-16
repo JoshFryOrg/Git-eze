@@ -2,7 +2,7 @@
 name: git-eze-ci-and-release
 description: >-
   Use in Git-eze before changing .github/workflows/, ci/Dockerfile, packaging/ or RELEASING.md, when a CI or
-  release run fails on the self-hosted runner, when adding a build target (a new OS or CPU), when the Windows
+  release run fails on the runner, when adding a build target (a new OS or CPU), when the Windows
   release renders nothing or the shaders fail to compile, or when moving VKD3D_COMMIT. For the gate itself and
   where code goes use git-eze-gate-and-structure.
 ---
@@ -18,7 +18,7 @@ why the pipeline looks the way it does, and the traps found building it (phases 
 
 ## Why everything runs inside `docker build`
 
-- The org's runner is self-hosted x64 Linux. A job `container:` failed with
+- Both workflows run on `ubuntu-latest` (maintainer, 2026-12-16). Earlier, on a self-hosted runner, a job `container:` failed with
   `/__e/node24/bin/node: no such file or directory` (run 49331793247, 2026-12-14): the runner cannot mount its
   own Node externals into a job container, so every `uses:` step inside it dies. `docker build` sends its context
   over the Docker API instead, so it works whether or not the runner itself runs in Docker
