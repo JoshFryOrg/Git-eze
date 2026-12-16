@@ -222,8 +222,8 @@ pub fn source_repo(tool: Tool, p: Platform) -> Option<&'static str> {
         Tool::Gh => Some(release::GH_REPO),
         Tool::Josh => Some(release::JOSH_REPO),
         Tool::Git => (p.os == Os::Windows).then_some(release::GIT_FOR_WINDOWS_REPO),
-        // Claude Code checks for its own updates (`claude update`).
-        Tool::Claude => None,
+        // Read through gh; `claude update` still does the update itself.
+        Tool::Claude => Some(release::CLAUDE_REPO),
     }
 }
 

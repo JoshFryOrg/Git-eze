@@ -961,7 +961,7 @@ pub const UPD_UNKNOWN: &str = "Unknown";
 pub const UPD_UP_TO_DATE: &str = "Up to date";
 pub const UPD_UPDATE: &str = "Update";
 pub const UPD_INSTALL: &str = "Install";
-pub const UPD_RUN: &str = "Run";
+pub const UPD_RUN: &str = "Check and update";
 pub const UPD_GH_MISSING: &str =
     "Updates need the GitHub CLI. Install it from cli.github.com, then press Check now.";
 pub const UPD_GH_SIGNED_OUT: &str = "Sign in to GitHub to look for updates.";

@@ -34,6 +34,8 @@ const APP_ASSET_PREFIXES: [&str; 2] = ["git-eze", "rustygit"];
 pub const JOSH_REPO: &str = "josh-project/josh";
 pub const GH_REPO: &str = "cli/cli";
 pub const GIT_FOR_WINDOWS_REPO: &str = "git-for-windows/git";
+/// Claude Code's releases (tags like `v2.1.348`), read through gh so the row can say "Up to date".
+pub const CLAUDE_REPO: &str = "anthropics/claude-code";
 /// Where josh says how to install it where it publishes no binary.
 /// Where Claude Code's own install instructions are (shown when it is missing).
 pub const CLAUDE_INSTALL_DOCS: &str = "https://docs.claude.com/en/docs/claude-code/setup";

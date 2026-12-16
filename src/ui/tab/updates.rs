@@ -618,6 +618,14 @@ mod tests {
             RowAction::ClaudeDocs
         ));
         assert!(matches!(
+            row_action(&st(Tool::Claude, Some("2.1.348"), Some("v2.1.348")), true, WIN),
+            RowAction::None
+        ));
+        assert!(matches!(
+            row_action(&st(Tool::Claude, Some("2.1.346"), Some("v2.1.348")), true, WIN),
+            RowAction::Command(_)
+        ));
+        assert!(matches!(
             row_action(&st(Tool::Claude, Some("2.0.14"), None), true, LINUX),
             RowAction::Command(c) if c.display() == "claude update"
         ));
