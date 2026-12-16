@@ -226,9 +226,21 @@ impl Tab {
         let home = directories::UserDirs::new()
             .map(|d| d.home_dir().display().to_string())
             .unwrap_or_default();
-        let branch_name = branch_ops::default_initial_branch(&self.settings.git(), &self.log);
         let folder = cx.new(|cx| InputState::new(window, cx).default_value(home));
-        let branch = cx.new(|cx| InputState::new(window, cx).default_value(branch_name));
+        let branch = cx.new(|cx| InputState::new(window, cx).default_value("main"));
+        // git's own default is read off the UI thread and fills the field when it differs.
+        let (git, log, field) = (self.settings.git(), self.log.clone(), branch.clone());
+        cx.spawn_in(window, async move |_, cx| {
+            let name = cx
+                .background_spawn(async move { branch_ops::default_initial_branch(&git, &log) })
+                .await;
+            let _ = field.update_in(cx, |i, w, cx| {
+                if i.value() == "main" && name != "main" {
+                    i.set_value(name, w, cx);
+                }
+            });
+        })
+        .detach();
         for input in [&folder, &branch] {
             let (f, b) = (folder.clone(), branch.clone());
             cx.subscribe_in(input, window, move |this, _, ev: &InputEvent, w, cx| {
