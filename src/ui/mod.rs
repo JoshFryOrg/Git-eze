@@ -24,6 +24,8 @@ pub mod size;
 pub mod status;
 pub mod strings;
 pub mod tab;
+#[cfg(test)]
+pub(crate) mod test_harness;
 pub mod toolbar;
 pub mod unusual;
 pub mod zoom;

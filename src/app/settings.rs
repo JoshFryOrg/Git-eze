@@ -307,18 +307,37 @@ pub fn take_migrated() -> bool {
 }
 
 /// The OS folder `pick` chooses for the app, copied from the RustyGit folder first when that
-/// exists and the new one doesn't. Never in a test build: tests must not read the user's folders.
+/// exists and the new one doesn't. In a test build, a throwaway folder per process instead:
+/// tests never read or write the user's folders (the UI harness opens real windows, which read
+/// and write the settings and the session).
 fn os_dir(pick: fn(&directories::ProjectDirs) -> &Path) -> Option<PathBuf> {
     let new = pick(&directories::ProjectDirs::from("", "", APP_DIR)?).to_path_buf();
-    #[cfg(not(test))]
-    if let Some(old) = directories::ProjectDirs::from("", "", OLD_APP_DIR) {
-        match migrate_folder(pick(&old), &new) {
-            Ok(true) => MIGRATED.store(true, std::sync::atomic::Ordering::Relaxed),
-            Ok(false) => {}
-            Err(e) => tracing::warn!("could not copy {}: {e}", pick(&old).display()),
-        }
+    #[cfg(test)]
+    {
+        static BASE: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        let base = BASE.get_or_init(|| tempfile::tempdir().expect("temp dir").keep());
+        // The last two parts tell config, cache and data apart on every OS.
+        let tail: PathBuf = new
+            .iter()
+            .rev()
+            .take(2)
+            .collect::<Vec<_>>()
+            .into_iter()
+            .rev()
+            .collect();
+        Some(base.join(tail))
     }
-    Some(new)
+    #[cfg(not(test))]
+    {
+        if let Some(old) = directories::ProjectDirs::from("", "", OLD_APP_DIR) {
+            match migrate_folder(pick(&old), &new) {
+                Ok(true) => MIGRATED.store(true, std::sync::atomic::Ordering::Relaxed),
+                Ok(false) => {}
+                Err(e) => tracing::warn!("could not copy {}: {e}", pick(&old).display()),
+            }
+        }
+        Some(new)
+    }
 }
 
 /// Copies `old` to `new` when `old` is a folder and `new` does not exist yet; the old folder is

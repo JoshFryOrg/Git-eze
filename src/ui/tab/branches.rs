@@ -393,7 +393,7 @@ impl Tab {
     /// commit checks it out; only behind checks out and fast-forwards; ahead or diverged asks
     /// (check out as it is, the default, or reset to the remote after a backup). Changes to
     /// tracked files refuse with a plain reason.
-    fn checkout_remote(
+    pub(super) fn checkout_remote(
         &mut self,
         remote_branch: String,
         window: &mut Window,

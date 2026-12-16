@@ -172,6 +172,12 @@ impl Shell {
         self.tabs.iter().map(|t| t.read(cx).command_log()).collect()
     }
 
+    /// The tab at `ix` (UI tests).
+    #[cfg(test)]
+    pub(crate) fn tab(&self, ix: usize) -> Option<Entity<Tab>> {
+        self.tabs.get(ix).cloned()
+    }
+
     pub fn index_of(&self, id: EntityId) -> Option<usize> {
         self.tabs.iter().position(|t| t.entity_id() == id)
     }

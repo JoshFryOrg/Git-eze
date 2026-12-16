@@ -41,6 +41,8 @@ mod stacks;
 mod staging;
 mod timeline;
 mod tools;
+#[cfg(test)]
+mod ui_tests;
 mod updates;
 mod welcome;
 mod why;

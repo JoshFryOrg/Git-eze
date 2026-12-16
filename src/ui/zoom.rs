@@ -79,6 +79,8 @@ mod tests {
             // The consistency scan: `px(` appears only in its patterns and fixtures.
             "scan.rs",
             "size.rs",
+            // UI tests: pointer positions and scroll geometry are gpui's own window pixels.
+            "ui_tests.rs",
         ];
         let mut bad = Vec::new();
         for entry in walk(std::path::Path::new("src/ui")) {
