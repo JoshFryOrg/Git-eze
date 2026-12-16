@@ -2332,7 +2332,7 @@ impl Tab {
                                     let near_end = this
                                         .repo
                                         .as_ref()
-                                        .is_some_and(|s| range.end + 200 > s.commits.len() + 1);
+                                        .is_some_and(|s| s.wants_page(range.end));
                                     if near_end {
                                         this.load_more(cx);
                                     }
@@ -2383,7 +2383,7 @@ impl Tab {
     fn render_graph_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = &cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
-        if ix > state.commits.len() {
+        if state.is_placeholder(ix) {
             // Counted but not read yet: an empty row of the same height until its page arrives.
             return div()
                 .id(("row", ix))

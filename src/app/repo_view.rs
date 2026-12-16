@@ -267,6 +267,18 @@ impl RepoState {
         commits + 1
     }
 
+    /// Row `ix` of the graph list is counted but its commit not read yet: it shows as an empty
+    /// placeholder row until its page arrives.
+    pub fn is_placeholder(&self, ix: usize) -> bool {
+        ix > self.commits.len()
+    }
+
+    /// The list is showing rows up to `range_end`: near enough the loaded end (200 rows) that
+    /// the next page should be asked for.
+    pub fn wants_page(&self, range_end: usize) -> bool {
+        range_end + 200 > self.commits.len() + 1
+    }
+
     /// The commit the pinned branch points at, if it is pinned and still exists.
     pub fn pinned_tip(&self) -> Option<String> {
         let pinned = self.pinned_branch.as_deref()?;
@@ -372,6 +384,77 @@ mod tests {
         assert_eq!(s.row_count(), 5_001, "sized to the whole history");
         s.append_page(vec![], 0);
         assert_eq!(s.row_count(), 3, "the last page: exactly what was listed");
+    }
+
+    /// The graph's long history end to end on a real repository with more than one page:
+    /// the counted total sizes the list, rows past the first page are placeholders, and
+    /// scrolling to the end asks for and loads the last page (the calls `Tab::refresh` and
+    /// `Tab::load_more` make).
+    #[test]
+    fn a_long_history_is_counted_shown_as_placeholders_and_paged_in() {
+        use crate::git::repo::testutil::{init, user_repo};
+        use std::io::Write;
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("long");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let n = PAGE + 57;
+        let mut stream = String::new();
+        for i in 1..=n {
+            let msg = format!("c{i}");
+            stream.push_str(&format!(
+                "commit refs/heads/main\nmark :{i}\ncommitter T <t@x> {} +0000\ndata {}\n{msg}\n",
+                1_700_000_000 + i,
+                msg.len()
+            ));
+            if i > 1 {
+                stream.push_str(&format!("from :{}\n", i - 1));
+            }
+            stream.push('\n');
+        }
+        let mut child = std::process::Command::new("git")
+            .args(["fast-import", "--quiet"])
+            .current_dir(&dir)
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(stream.as_bytes())
+            .unwrap();
+        assert!(child.wait().unwrap().success());
+        let counted = crate::git::repo::testutil::git(&dir, &["rev-list", "--count", "--all"]);
+        let counted: usize = counted.trim().parse().unwrap();
+        assert_eq!(counted, n);
+
+        let repo = user_repo(&dir);
+        let walk = crate::git::log::Walk::default();
+        let mut s = RepoState::new(repo.clone());
+        let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &[]).unwrap();
+        assert_eq!(listed, PAGE, "a full first page");
+        s.reset_graph(commits, listed);
+        assert!(s.more);
+        s.total = Some(repo.graph_total(&walk, &[]).unwrap());
+        assert_eq!(
+            s.row_count(),
+            counted + 1,
+            "the working tree, then every commit"
+        );
+        assert!(!s.is_placeholder(PAGE), "the last loaded row is real");
+        assert!(s.is_placeholder(PAGE + 1), "beyond the page: a placeholder");
+        assert!(s.is_placeholder(counted));
+        assert!(!s.wants_page(100), "the top of the list asks for nothing");
+        // Dragged to the end: the visible range ends at the row count.
+        assert!(s.wants_page(s.row_count()));
+        let (commits, listed) = repo.graph_page(&walk, s.listed, PAGE, &[]).unwrap();
+        assert_eq!(listed, 57);
+        s.append_page(commits, listed);
+        assert!(!s.more, "the last page");
+        assert_eq!(s.row_count(), counted + 1);
+        assert!(!s.is_placeholder(counted), "the last row is now read");
+        assert_eq!(s.commits.last().unwrap().subject, "c1");
     }
 
     #[test]
