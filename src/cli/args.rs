@@ -178,6 +178,9 @@ pub enum Cmd {
     /// Settings that make git faster in a large repository.
     #[command(subcommand)]
     Tune(TuneCmd),
+    /// Commit signing: set it up with an SSH or GPG key, and check a commit's signature.
+    #[command(subcommand)]
+    Signing(SigningCmd),
     /// Issues on GitHub, through gh.
     #[command(subcommand)]
     Issue(IssueCmd),
@@ -513,6 +516,30 @@ pub enum SparseCmd {
     Add { dirs: Vec<String> },
     /// Checks every file out again; needs --yes.
     Disable,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SigningCmd {
+    /// Whether new commits are signed here, and with which format and key.
+    Status,
+    /// The SSH public keys and GPG signing keys found on this computer.
+    Keys,
+    /// Signs every new commit with a key (this repository, or --global); needs --yes.
+    Setup {
+        /// An SSH public key file (`~/.ssh/id_ed25519.pub`).
+        #[arg(long, conflicts_with = "gpg")]
+        ssh: Option<PathBuf>,
+        /// A GPG key id (from `signing keys`).
+        #[arg(long)]
+        gpg: Option<String>,
+        #[arg(long)]
+        global: bool,
+    },
+    /// A commit's signature as git verifies it (default HEAD).
+    Check {
+        #[arg(default_value = "HEAD")]
+        rev: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1179,6 +1206,12 @@ impl Cmd {
                 SparseCmd::Set { .. } => "sparse.set",
                 SparseCmd::Add { .. } => "sparse.add",
                 SparseCmd::Disable => "sparse.disable",
+            },
+            Cmd::Signing(c) => match c {
+                SigningCmd::Status => "signing.status",
+                SigningCmd::Keys => "signing.keys",
+                SigningCmd::Setup { .. } => "signing.setup",
+                SigningCmd::Check { .. } => "signing.check",
             },
             Cmd::Tune(c) => match c {
                 TuneCmd::List => "tune.list",

@@ -119,6 +119,7 @@ actions!(
         ShowNotices,
         ChooseFolders,
         MakeFaster,
+        SetUpSigning,
         BisectGood,
         BisectBad,
         BisectSkip,
@@ -669,6 +670,7 @@ pub fn commands() -> Vec<Command> {
         cmd!("show-notices", s::CMD_NOTICES, ShowNotices, [], None),
         cmd!("choose-folders", s::CMD_SPARSE, ChooseFolders, [], None),
         cmd!("make-faster", s::CMD_TUNES, MakeFaster, [], None),
+        cmd!("set-up-signing", s::CMD_SIGNING, SetUpSigning, [], None),
     ]
 }
 
@@ -785,6 +787,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "show-notices" => Cli::Command("notifications list"),
         "choose-folders" => Cli::Command("sparse set"),
         "make-faster" => Cli::Command("tune list"),
+        "set-up-signing" => Cli::Command("signing setup"),
         "bisect-good" => Cli::Command("bisect good"),
         "bisect-bad" => Cli::Command("bisect bad"),
         "bisect-skip" => Cli::Command("bisect skip"),

@@ -1051,19 +1051,29 @@ impl Workspace {
         } else {
             st.github.checks_of(id)
         };
-        if checks == CheckState::None {
+        let sig = self.sig_mark(ix, id, cx);
+        if checks == CheckState::None && sig.is_none() {
             return None;
         }
         let theme = cx.theme().clone();
         let (glyph, colour, words) = check_look(checks, &theme);
         Some(
             div()
-                .id(("row-checks", ix))
+                .flex()
                 .flex_none()
-                .pr_1()
-                .text_color(colour)
-                .child(glyph)
-                .tooltip(crate::ui::menus::tip(format!("{}: {words}", s::CHECKS)))
+                .items_center()
+                .children(sig)
+                .when(checks != CheckState::None, |d| {
+                    d.child(
+                        div()
+                            .id(("row-checks", ix))
+                            .flex_none()
+                            .pr_1()
+                            .text_color(colour)
+                            .child(glyph)
+                            .tooltip(crate::ui::menus::tip(format!("{}: {words}", s::CHECKS))),
+                    )
+                })
                 .into_any_element(),
         )
     }

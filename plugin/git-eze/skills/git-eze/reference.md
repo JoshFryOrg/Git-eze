@@ -996,6 +996,36 @@ Checks every file out again. (destructive: `--dry-run` first, then `--yes`; work
 
 Data: `{changed}`
 
+### `signing status`
+
+Whether new commits are signed here, and with which format and key. (works on a repository)
+
+Data: `{sign_commits, format, key}`
+
+### `signing keys`
+
+The SSH public keys and GPG signing keys on this computer. (works on a repository)
+
+Data: `{keys: [{kind, path | id, ...}]}`
+
+### `signing setup`
+
+Signs every new commit with an SSH (--ssh FILE.pub) or GPG (--gpg ID) key; --global for all repositories. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{key, global, commands}`
+
+- `--ssh`: An SSH public key file (`~/.ssh/id_ed25519.pub`)
+- `--gpg`: A GPG key id (from `signing keys`)
+- `--global` one of true, false
+
+### `signing check`
+
+A commit's signature as git verifies it: verified, unverified, bad or none. (works on a repository)
+
+Data: `{id, signature, signer}`
+
+- `<rev>`
+
 ### `tune list`
 
 Settings worth turning on in a large repository (file system monitor, many files). (works on a repository)

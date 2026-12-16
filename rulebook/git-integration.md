@@ -161,3 +161,10 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   (asked at the moment of need), never a dialog by itself. A partial clone (`--filter=blob:none`) and a sparse
   start (`--sparse`) sit under the clone dialog's More options, closed by default. The command line asks `--yes`
   for every one of these changes.
+- **Commit signing (N3d) is set up only through the user's git, after a confirmation that shows the commands**
+  (`git::signing::setup_commands`: `gpg.format`, `user.signingkey`, `commit.gpgsign`), in this repository's config
+  by default, every repository's (`--global`) only when the user ticks "For all my repositories". Keys are found
+  from `~/.ssh/*.pub` (public halves only; a private key file is never opened) and `gpg --list-secret-keys
+  --with-colons` through `Runner`. Signatures are git's own verdict (`%G?` through `git log --no-walk --stdin`,
+  `Mode::Background`), read for the newest 300 commits of the graph and for the selected commit; the app never
+  verifies anything itself.

@@ -70,6 +70,8 @@ pub struct RepoState {
     pub remote_forges: Vec<(String, crate::forge::RemoteForge)>,
     /// The selected commit's full message, once loaded: (commit id, message).
     pub commit_message: Option<(String, String)>,
+    /// Commits' signatures as git verified them (N3d), by id: the mark and the signer.
+    pub sigs: std::collections::HashMap<String, (crate::git::signing::Sig, String)>,
     /// The selected commit's changed files, once loaded: (commit id, files).
     pub commit_files: Option<(String, Vec<ChangedFile>)>,
     /// Commits git listed for the graph so far, stash bookkeeping commits included (the next
@@ -196,6 +198,7 @@ impl RepoState {
             forge: crate::forge::RemoteForge::default_plain(),
             remote_forges: Vec::new(),
             commit_message: None,
+            sigs: Default::default(),
             commit_files: None,
             listed: 0,
             stashes: Vec::new(),

@@ -13,5 +13,6 @@ pub mod meta;
 pub mod repo;
 pub mod safety;
 pub mod settings;
+pub mod signing;
 pub mod sync;
 pub mod work;

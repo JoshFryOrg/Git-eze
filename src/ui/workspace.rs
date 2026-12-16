@@ -36,6 +36,7 @@ mod publish;
 mod review;
 mod signin;
 mod signin_dialog;
+mod signing;
 mod stacks;
 mod staging;
 mod timeline;
@@ -635,6 +636,7 @@ impl Workspace {
                 {
                     this.refresh_github(false, cx);
                 }
+                this.read_signatures(cx);
                 if std::mem::take(&mut this.refresh_pending) {
                     this.refresh(cx);
                 }
@@ -673,6 +675,7 @@ impl Workspace {
                         Err(e) => state.error = Some(e.to_string()),
                     }
                 }
+                this.read_signatures(cx);
                 this.continue_jump(cx);
                 cx.notify();
             });
@@ -802,11 +805,15 @@ impl Workspace {
         state.commit_files = None;
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
-            let (files, message) = {
+            let (files, message, sigs) = {
                 let id = id.clone();
-                cx.background_spawn(
-                    async move { (repo.commit_files(&id), repo.commit_message(&id)) },
-                )
+                cx.background_spawn(async move {
+                    (
+                        repo.commit_files(&id),
+                        repo.commit_message(&id),
+                        repo.signatures(std::slice::from_ref(&id)),
+                    )
+                })
                 .await
             };
             let _ = this.update(cx, |this, cx| {
@@ -815,6 +822,9 @@ impl Workspace {
                 {
                     if let Ok(m) = message {
                         state.commit_message = Some((id.clone(), m));
+                    }
+                    if let Ok(found) = sigs {
+                        state.sigs.extend(found);
                     }
                     match files {
                         Ok(f) => state.commit_files = Some((id, f)),
@@ -1372,6 +1382,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ShowNotices, w, cx| this.open_notices(w, cx)))
             .on_action(cx.listener(|this, _: &ChooseFolders, w, cx| this.open_sparse(w, cx)))
             .on_action(cx.listener(|this, _: &MakeFaster, w, cx| this.open_tunes(w, cx)))
+            .on_action(cx.listener(|this, _: &SetUpSigning, w, cx| this.open_signing(w, cx)))
             .on_action(cx.listener(|this, _: &BisectGood, w, cx| {
                 this.bisect_step(crate::git::bisect::Mark::Good, w, cx)
             }))
@@ -3193,6 +3204,7 @@ impl Workspace {
                                 ),
                         ),
                 )
+                .children(self.render_signature(&c.id, cx))
                 .child(
                     div()
                         .flex()

@@ -26,6 +26,7 @@ pub mod refs;
 pub mod repo;
 pub mod runner;
 pub mod search;
+pub mod signing;
 pub mod stack;
 pub mod stash;
 pub mod status;

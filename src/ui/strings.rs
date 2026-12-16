@@ -1643,3 +1643,22 @@ pub const TUNE_NOTICE: &str =
     "This repository is large: \"Make git faster in this repository\" (in the palette) can help.";
 pub const CLONE_PARTIAL: &str = "Download file contents only when needed";
 pub const CLONE_SPARSE: &str = "Start with only the files at the top (choose folders later)";
+
+// ---- Commit signing (N3d) ---------------------------------------------------------------------
+pub const CMD_SIGNING: &str = "Set up commit signing";
+pub const SIGNING_TITLE: &str = "Sign your commits";
+pub const SIGNING_ON: &str =
+    "Your commits are signed here. Pick a key to sign with a different one.";
+pub const SIGNING_OFF: &str =
+    "Signed commits show others they really came from you. Pick the key to sign with:";
+pub const SIGNING_NO_KEYS: &str = "No SSH or GPG key found on this computer. Create one (for example with ssh-keygen), then come back.";
+pub const SIGNING_EVERYWHERE: &str = "For all my repositories";
+pub const SIGNING_GO: &str = "Turn on signing";
+pub const SIGNING_CONFIRM: &str = "Sign every new commit with";
+pub const SIGNING_HERE: &str = "In this repository only.";
+pub const SIGNING_ALL: &str = "In all your repositories.";
+pub const SIGNING_DONE: &str = "New commits are signed.";
+pub const SIG_VERIFIED: &str = "Signed and verified";
+pub const SIG_UNVERIFIED: &str = "Signed, not verified";
+pub const SIG_BAD: &str = "Bad signature";
+pub const SIG_BY: &str = "by";

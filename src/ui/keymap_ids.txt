@@ -100,3 +100,4 @@ suggest-change
 show-notices
 choose-folders
 make-faster
+set-up-signing

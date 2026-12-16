@@ -1034,3 +1034,34 @@ fn sparse_checkout_and_tunes_from_the_command_line() {
     let (code, _) = env.json(&["tune", "apply", "user.name", "--repo", repo]);
     assert_eq!(code, 2);
 }
+
+#[test]
+fn signing_setup_needs_yes_and_check_reads_the_signature() {
+    let env = Env::new();
+    let r = env.repo("signed");
+    let repo = s(&r);
+    std::fs::write(r.join("f"), "x").unwrap();
+    env.git(&r, &["add", "f"]);
+    env.git(&r, &["commit", "-q", "-m", "one"]);
+    let (code, v) = env.json(&["signing", "check", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["signature"], "none");
+    // A public key in a temp folder only: nothing is generated or signed.
+    let key = r.parent().unwrap().join("k.pub");
+    std::fs::write(&key, "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample t@x\n").unwrap();
+    let (code, _) = env.json(&["signing", "setup", "--ssh", s(&key), "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, v) = env.json(&[
+        "signing",
+        "setup",
+        "--ssh",
+        s(&key),
+        "--yes",
+        "--repo",
+        repo,
+    ]);
+    assert_eq!(code, 0, "{v}");
+    let (_, v) = env.json(&["signing", "status", "--repo", repo]);
+    assert_eq!(v["data"]["sign_commits"], true);
+    assert_eq!(v["data"]["format"], "ssh");
+}

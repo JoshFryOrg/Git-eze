@@ -625,6 +625,26 @@ pub const COMMANDS: &[Spec] = &[
         "{changed}",
     ))),
     repo(spec(
+        "signing.status",
+        "Whether new commits are signed here, and with which format and key",
+        "{sign_commits, format, key}",
+    )),
+    repo(spec(
+        "signing.keys",
+        "The SSH public keys and GPG signing keys on this computer",
+        "{keys: [{kind, path | id, ...}]}",
+    )),
+    repo(destructive(spec(
+        "signing.setup",
+        "Signs every new commit with an SSH (--ssh FILE.pub) or GPG (--gpg ID) key; --global for all repositories",
+        "{key, global, commands}",
+    ))),
+    repo(spec(
+        "signing.check",
+        "A commit's signature as git verifies it: verified, unverified, bad or none",
+        "{id, signature, signer}",
+    )),
+    repo(spec(
         "tune.list",
         "Settings worth turning on in a large repository (file system monitor, many files)",
         "{files, suggestions: [{key, value}]}",
