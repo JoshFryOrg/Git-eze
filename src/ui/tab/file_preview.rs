@@ -126,9 +126,28 @@ pub(super) fn side_line(side: &Side) -> String {
         Detail::Image { width, height } => parts.push(format!("{width}×{height}")),
         Detail::Archive(Ok(l)) => parts.push(s::fp_files(l.entries.len(), l.cut_short)),
         Detail::Archive(Err(e)) => parts.push(s::fp_archive_error(*e).to_string()),
+        Detail::Video(v) => {
+            if let Some(ms) = v.duration_ms {
+                parts.push(duration(ms));
+            }
+            if let (Some(w), Some(h)) = (v.width, v.height) {
+                parts.push(format!("{w}×{h}"));
+            }
+        }
         Detail::None => {}
     }
     parts.join(", ")
+}
+
+/// A length as `m:ss`, or `h:mm:ss` from an hour. Pure.
+pub(super) fn duration(ms: u64) -> String {
+    let secs = ms / 1000;
+    let (h, m, s) = (secs / 3600, secs / 60 % 60, secs % 60);
+    if h > 0 {
+        format!("{h}:{m:02}:{s:02}")
+    } else {
+        format!("{m}:{s:02}")
+    }
 }
 
 /// Whether drawing this side needs the whole file (an image, an archive), so a side past the cap
@@ -757,7 +776,7 @@ fn render_archive(target: &Target, pair: &Pair, cx: &mut Context<Tab>) -> Option
 
 #[cfg(test)]
 mod tests {
-    use super::{archive_rows, needs_whole, side_line, wants_preview};
+    use super::{archive_rows, duration, needs_whole, side_line, wants_preview};
     use crate::app::file_preview::archive::fixtures::zip;
     use crate::app::file_preview::load::{Loaded, Pair};
     use crate::git::blob::Blob;
@@ -798,6 +817,24 @@ mod tests {
             side: crate::app::file_preview::summarize(path, &blob),
             blob,
         }
+    }
+
+    #[test]
+    fn video_lines_and_lengths() {
+        assert_eq!(duration(42_500), "0:42");
+        assert_eq!(duration(3_725_000), "1:02:05");
+        let mut mvhd = vec![0u8; 100];
+        mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
+        mvhd[16..20].copy_from_slice(&65_000u32.to_be_bytes());
+        let b = |kind: &[u8], body: &[u8]| {
+            let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+            v.extend_from_slice(kind);
+            v.extend_from_slice(body);
+            v
+        };
+        let file = [b(b"ftyp", b"isom"), b(b"moov", &b(b"mvhd", &mvhd))].concat();
+        let side = loaded("clip.mp4", file).side;
+        assert_eq!(side_line(&side), "MP4 video, 128 B, 1:05");
     }
 
     #[test]
