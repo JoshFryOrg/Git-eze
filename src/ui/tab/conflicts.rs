@@ -588,8 +588,20 @@ impl Tab {
         };
         let keep = choice_label(s::TAKE_OURS, ed.ours_short.as_deref());
         let take = choice_label(s::TAKE_THEIRS, ed.theirs_short.as_deref());
-        // One card per conflict: the two versions, then the three choices.
+        // One card per conflict: the two versions, then the three choices. Invisible and
+        // unusual characters are boxed line by line (N2k) when the setting is on.
+        let show_unusual = self.settings.show_unusual_chars;
         let side = |id: (&'static str, usize), title: String, text: String| {
+            let lines = text.split('\n').enumerate().map(|(i, l)| {
+                crate::ui::unusual::line(
+                    format!("{}-{}-u{i}", id.0, id.1),
+                    SharedString::from(l.to_string()),
+                    Vec::new(),
+                    show_unusual,
+                    cx,
+                )
+            });
+            let body = div().flex().flex_col().children(lines.collect::<Vec<_>>());
             div()
                 .flex_1()
                 .min_w_0()
@@ -610,7 +622,7 @@ impl Tab {
                         .text_xs()
                         .font_family(theme.mono_font_family.clone())
                         .overflow_hidden()
-                        .child(text),
+                        .child(body),
                 )
         };
         let mut cards = div()
@@ -678,6 +690,20 @@ impl Tab {
                                 ed.theirs_name.clone(),
                                 preview(&h.theirs, 8),
                             )),
+                    )
+                    .children(
+                        if show_unusual {
+                            crate::app::unusual::layout(&h.ours, &h.theirs)
+                        } else {
+                            Vec::new()
+                        }
+                        .into_iter()
+                        .map(|l| {
+                            div()
+                                .text_xs()
+                                .text_color(theme.warning)
+                                .child(s::unusual_layout(l))
+                        }),
                     )
                     .children(
                         ed.ai

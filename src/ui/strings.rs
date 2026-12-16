@@ -1278,6 +1278,17 @@ pub const SETK_UNUSUAL: &str =
     "invisible whitespace unicode zero width nbsp bom bidi control confusable homoglyph";
 pub const UNUSUAL_LOOKS_LIKE: &str = "looks like";
 
+/// What a conflict card says about its two sides' layout (N2k).
+pub fn unusual_layout(l: crate::app::unusual::Layout) -> &'static str {
+    use crate::app::unusual::Layout::*;
+    match l {
+        MixedEndings => "Line endings are mixed (Windows and Unix) in this conflict.",
+        EndingsDiffer => "The two versions use different line endings (Windows and Unix).",
+        MixedIndent => "Tabs and spaces are mixed in the indentation here.",
+        IndentDiffers => "One version indents with tabs, the other with spaces.",
+    }
+}
+
 /// The short label drawn in an unusual character's box.
 pub fn unusual_label(kind: crate::app::unusual::Kind, ch: char) -> String {
     use crate::app::unusual::Kind::*;

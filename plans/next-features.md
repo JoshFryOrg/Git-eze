@@ -91,8 +91,9 @@ Every feature here keeps the non-negotiables:
     N2j: `ui::button::{icon, icon_segmented}`; the diff header, hunk and selected-line staging buttons are ghost
     icons with tooltips from `strings.rs`; the one-row sideways scroll stays as a last resort. N2k: `app::unusual`
     (pure, tested) and `ui::unusual::line`, in the diff (so the file view) and blame, setting
-    `show_unusual_chars` under Appearance, on by default. Not done: the editor (N2l does not exist yet), the
-    conflict view. Unverified: no screenshots (the screen was locked, PrintWindow returned black), so the header at
+    `show_unusual_chars` under Appearance, on by default. Not done then: the editor (built with N2l), the
+    conflict view (built later on `next/0.1.2`: each card's two versions box unusual characters line by line, and
+    `app::unusual::layout` notes mixed or differing line endings and tab/space indentation under the card). Unverified: no screenshots (the screen was locked, PrintWindow returned black), so the header at
     narrow widths, the tooltips, the boxes in dark and light, and the box height within a diff row are owed.
 - **N2l. Edit a file in place, with basic autocomplete** (maintainer, 2026-12-15).
   - An "Edit" action on a working-tree file (from staging, the file tree or blame) opens it in an editor pane,
