@@ -443,10 +443,35 @@ pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
                 format!("added {} ({branch})", path.display()),
             )
         }
-        WorktreeCmd::Remove { path, force } => {
+        WorktreeCmd::Remove {
+            path,
+            force,
+            delete_branch,
+        } => {
             let w = find(path)?;
+            if let Some(why) = repo.remove_refusal(&w.path).map_err(CliError::git)? {
+                return Err(CliError::new(exit::PRECONDITION, "refused", why));
+            }
             let changes = repo.worktree_changes(&w.path).unwrap_or(0);
-            let data = json!({"path": w.path, "branch": w.branch, "changes": changes});
+            // Its branch, when asked to go too: what it would lose is checked first.
+            let branch = match (&w.branch, *delete_branch) {
+                (Some(b), true) => {
+                    let plan = repo.delete_plan(b, None).map_err(CliError::git)?;
+                    let lost = repo
+                        .lost_commits(&plan, crate::git::branch_ops::DeleteWhere::Local)
+                        .map_err(CliError::git)?;
+                    Some((plan, lost))
+                }
+                _ => None,
+            };
+            let lost = branch.as_ref().map_or(0, |(_, l)| l.len());
+            let data = json!({
+                "path": w.path,
+                "branch": w.branch,
+                "changes": changes,
+                "delete_branch": branch.is_some(),
+                "lost": branch.as_ref().map(|(_, l)| l.clone()),
+            });
             if changes > 0 && !force {
                 return Err(CliError::new(
                     exit::PRECONDITION,
@@ -456,12 +481,31 @@ pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
                 .hint("add --force as well to remove it and lose them")
                 .with_data(data));
             }
+            if lost > 0 && !force {
+                return Err(CliError::new(
+                    exit::PRECONDITION,
+                    "unmerged",
+                    format!("{lost} commits are only on its branch and would be lost"),
+                )
+                .hint("add --force as well to delete the branch anyway (a backup ref is kept)")
+                .with_data(data));
+            }
             cx.confirm(
                 format!("this removes the worktree folder {}", w.path.display()),
                 data.clone(),
             )?;
             repo.remove_worktree(&w.path, *force)
                 .map_err(CliError::git)?;
+            if let Some((plan, _)) = &branch {
+                // The worktree held it, so the plan read it as not checked out here.
+                repo.delete_branch_in(
+                    plan,
+                    crate::git::branch_ops::DeleteWhere::Local,
+                    true,
+                    &crate::git::runner::Progress::default(),
+                )
+                .map_err(CliError::git)?;
+            }
             done(cx, data, format!("removed {}", w.path.display()))
         }
         WorktreeCmd::Lock { path, reason } => {

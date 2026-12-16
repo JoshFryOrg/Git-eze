@@ -196,6 +196,9 @@ pub struct Tab {
     line_selection: Option<(diff_view::LineAt, diff_view::LineAt)>,
     /// The graph row whose ref labels are expanded (the pointer is over them).
     hovered_refs: Option<usize>,
+    /// The pointer left the expanded labels while a right-click menu opened from one was up:
+    /// they stay until the menu closes, or the menu (its trigger) would vanish with them.
+    refs_held: bool,
     /// The long command running now (fetch, pull, push, clone) and its progress.
     progress: Option<(&'static str, crate::git::runner::Progress)>,
     _progress_task: Option<Task<()>>,
@@ -336,6 +339,7 @@ impl Tab {
             hovered_row: None,
             line_selection: None,
             hovered_refs: None,
+            refs_held: false,
             progress: None,
             _progress_task: None,
             _fetch_task: None,
@@ -1246,6 +1250,14 @@ impl Render for Tab {
         div()
             .id("tab")
             .track_focus(&self.focus)
+            // Labels held open for a menu collapse once it has closed and the pointer moves.
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, window, cx| {
+                if this.refs_held && !crate::ui::menus::any_open(window, cx) {
+                    this.refs_held = false;
+                    this.hovered_refs = None;
+                    cx.notify();
+                }
+            }))
             .key_context("Tab")
             .on_action(cx.listener(Self::on_open))
             .on_action(cx.listener(Self::on_refresh))
@@ -1548,7 +1560,27 @@ impl Tab {
                     .radius_box()
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.list_hover))
-                    .child(clip("repo-title", title).font_weight(FontWeight::SEMIBOLD))
+                    // The repository picker's visible way in: the name with a caret, the
+                    // tooltip naming the shortcut.
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        crate::ui::labels::clip_with_tip(
+                            "repo-title",
+                            title.clone(),
+                            format!(
+                                "{title}\n{}",
+                                crate::ui::keymap::tip_with_keys("switch-repo")
+                            ),
+                        )
+                        .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        icons::inline(icons::MENU_CARET)
+                            .flex_none()
+                            .text_color(theme.muted_foreground),
+                    )
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.open_palette(tools::PaletteKind::Repos, w, cx)
                     })),
@@ -2658,8 +2690,14 @@ impl Tab {
             .pl_1()
             .flex()
             .flex_col()
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !*hovered {
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                if *hovered {
+                    this.refs_held = false;
+                } else if crate::ui::menus::any_open(window, cx) {
+                    // The menu opened over the labels covers the pointer: collapsing now would
+                    // drop the element that owns the menu, and the menu with it.
+                    this.refs_held = true;
+                } else {
                     this.hovered_refs = None;
                     cx.notify();
                 }
@@ -3532,70 +3570,96 @@ fn commit_menu(
     &mut Context<gpui_kit::component::menu::PopupMenu>,
 ) -> gpui_kit::component::menu::PopupMenu
 + 'static {
-    // The everyday items first; the rarer ones (tags, worktree, patches, rebase and move, the
-    // compare variants, the other copies) under "More" (S4b, audit 13).
+    // The everyday items at the top; related actions grouped into submenus (Reset, Rebase,
+    // Compare, Tag, Patch, Bisect, Copy), every item with an icon (maintainer, 2026-12-16).
     move |menu, window, cx| {
-        let full = id.clone();
+        let action =
+            |label: &'static str, f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
+                commit_action(&weak, label, &id, f)
+            };
         let menu = menu
-            .item(commit_action(
-                &weak,
-                s::CREATE_BRANCH_HERE,
-                &id,
-                Tab::create_branch_at,
+            .item(action(s::CREATE_BRANCH_HERE, Tab::create_branch_at))
+            .item(action(s::CHECKOUT_DETACHED, Tab::checkout_commit))
+            .item(action(s::CHERRY_PICK_MENU, Tab::cherry_pick).disabled(is_head))
+            .item(action(s::REVERT_MENU, Tab::revert_commit))
+            .item(if is_head {
+                action(s::EDIT_MESSAGE_MENU, Tab::edit_message)
+            } else {
+                action(s::EDIT_MESSAGE_MENU, Tab::reword_older)
+            });
+        let menu = rebase::commit_marked_items(menu, &weak, marked).separator();
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::RESET_MENU, window, cx, move |m, _, _| {
+            history::reset_items(m, &w, &i)
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::REBASE_SUBMENU, window, cx, move |m, _, _| {
+            rebase::commit_rebase_items(m, &w, &i, is_head, is_root).item(commit_action(
+                &w,
+                s::DROP_MENU,
+                &i,
+                Tab::drop_commit,
             ))
-            .item(commit_action(
-                &weak,
-                s::CHECKOUT_DETACHED,
-                &id,
-                Tab::checkout_commit,
-            ));
-        let menu = history::commit_history_items(menu, &weak, &id, is_head, window, cx);
-        let menu = rebase::commit_marked_items(menu, &weak, marked)
-            .separator()
-            .item(commit_action(
-                &weak,
-                s::COMPARE_WITH_CURRENT,
-                &id,
-                Tab::compare_with_current,
-            ))
-            .item(PopupMenuItem::new(s::COPY_SHA).on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(full.clone()))
-            }))
-            .separator();
-        let (weak, id, subject, github) =
-            (weak.clone(), id.clone(), subject.clone(), github.clone());
-        menu.submenu(s::MORE_MENU, window, cx, move |m, window, cx| {
-            let (short, subj) = (id[..8].to_string(), subject.clone());
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::COMPARE_SUBMENU, window, cx, move |m, _, _| {
             let m = m
                 .item(commit_action(
-                    &weak,
-                    s::CREATE_TAG_HERE,
-                    &id,
-                    |t, id, w, cx| t.create_tag_at(id, false, w, cx),
+                    &w,
+                    s::COMPARE_WITH_CURRENT,
+                    &i,
+                    Tab::compare_with_current,
                 ))
                 .item(commit_action(
-                    &weak,
-                    s::CREATE_ANNOTATED_TAG_HERE,
-                    &id,
-                    |t, id, w, cx| t.create_tag_at(id, true, w, cx),
-                ))
-                .item(commit_action(&weak, s::WT_CREATE, &id, |t, id, w, cx| {
-                    t.create_worktree(id, None, w, cx)
-                }))
-                .separator();
-            let m = rebase::commit_rebase_items(m, &weak, &id, is_head, is_root);
-            let m = explore::commit_explore_items(m, &weak, &id, marked);
-            let m = history::commit_history_more(m, &weak, &id, github.clone(), window, cx);
-            m.item(
-                PopupMenuItem::new(s::COPY_SHORT_SHA).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(short.clone()))
-                }),
-            )
-            .item(
-                PopupMenuItem::new(s::COPY_SUBJECT).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(subj.clone()))
-                }),
-            )
+                    &w,
+                    s::COMPARE_MENU,
+                    &i,
+                    Tab::compare_with_worktree,
+                ));
+            explore::commit_explore_items(m, &w, &i, marked)
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::TAG_SUBMENU, window, cx, move |m, _, _| {
+            m.item(commit_action(&w, s::CREATE_TAG_HERE, &i, |t, id, w, cx| {
+                t.create_tag_at(id, false, w, cx)
+            }))
+            .item(commit_action(
+                &w,
+                s::CREATE_ANNOTATED_TAG_HERE,
+                &i,
+                |t, id, w, cx| t.create_tag_at(id, true, w, cx),
+            ))
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::PATCH_SUBMENU, window, cx, move |m, _, _| {
+            history::patch_items(m, &w, &i)
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::BISECT_SUBMENU, window, cx, move |m, _, _| {
+            history::bisect_items(m, &w, &i)
+        });
+        let menu = menu
+            .item(action(s::WT_CREATE, |t, id, w, cx| {
+                t.create_worktree(id, None, w, cx)
+            }))
+            .separator();
+        let (full, subject) = (id.clone(), subject.clone());
+        let link = history::commit_link(github.clone(), &id);
+        crate::ui::menus::sub(menu, s::COPY_SUBMENU, window, cx, move |m, _, _| {
+            let copy = |label: &'static str, text: Option<String>| {
+                crate::ui::menus::item(label)
+                    .disabled(text.is_none())
+                    .on_click(move |_, _, cx| {
+                        if let Some(t) = &text {
+                            cx.write_to_clipboard(ClipboardItem::new_string(t.clone()))
+                        }
+                    })
+            };
+            let short = full.get(..8).unwrap_or(&full).to_string();
+            m.item(copy(s::COPY_SHA, Some(full.clone())))
+                .item(copy(s::COPY_SHORT_SHA, Some(short)))
+                .item(copy(s::COPY_SUBJECT, Some(subject.clone())))
+                .item(copy(s::COPY_COMMIT_LINK, link.clone()))
         })
     }
 }
@@ -3628,7 +3692,7 @@ fn commit_action(
     f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>),
 ) -> PopupMenuItem {
     let (weak, id) = (weak.clone(), id.to_string());
-    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+    crate::ui::menus::item(label).on_click(move |_, window, cx| {
         let _ = weak.update(cx, |this, cx| f(this, id.clone(), window, cx));
     })
 }

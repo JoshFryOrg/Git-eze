@@ -1379,14 +1379,16 @@ impl Tab {
                     .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                         let (a, b) = (u1.clone(), u2.clone());
                         menu.item(
-                            PopupMenuItem::new(s::OPEN_IN_BROWSER)
+                            crate::ui::menus::item(s::OPEN_IN_BROWSER)
                                 .on_click(move |_, _, cx| cx.open_url(&a)),
                         )
-                        .item(PopupMenuItem::new(s::COPY_LINK).on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(b.clone()))
-                        }))
                         .item(
-                            PopupMenuItem::new(s::COPY_CLOSES).on_click(move |_, _, cx| {
+                            crate::ui::menus::item(s::COPY_LINK).on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(b.clone()))
+                            }),
+                        )
+                        .item(
+                            crate::ui::menus::item(s::COPY_CLOSES).on_click(move |_, _, cx| {
                                 cx.write_to_clipboard(ClipboardItem::new_string(format!(
                                     "Closes #{n}"
                                 )))
@@ -1478,21 +1480,25 @@ impl Tab {
             .on_click(cx.listener(move |this, _, _, cx| this.open_pr(number, cx)))
             .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                 let (w1, w2, u1, u2) = (weak.clone(), weak.clone(), url.clone(), url.clone());
-                menu.item(PopupMenuItem::new(s::OPEN_PR).on_click(move |_, _, cx| {
-                    let _ = w1.update(cx, |this, cx| this.open_pr(number, cx));
-                }))
+                menu.item(
+                    crate::ui::menus::item(s::OPEN_PR).on_click(move |_, _, cx| {
+                        let _ = w1.update(cx, |this, cx| this.open_pr(number, cx));
+                    }),
+                )
                 .item(
-                    PopupMenuItem::new(s::CHECKOUT_PR).on_click(move |_, window, cx| {
+                    crate::ui::menus::item(s::CHECKOUT_PR).on_click(move |_, window, cx| {
                         let _ = w2.update(cx, |this, cx| this.checkout_pr(number, window, cx));
                     }),
                 )
                 .item(
-                    PopupMenuItem::new(s::OPEN_IN_BROWSER)
+                    crate::ui::menus::item(s::OPEN_IN_BROWSER)
                         .on_click(move |_, _, cx| cx.open_url(&u1)),
                 )
-                .item(PopupMenuItem::new(s::COPY_LINK).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(u2.clone()))
-                }))
+                .item(
+                    crate::ui::menus::item(s::COPY_LINK).on_click(move |_, _, cx| {
+                        cx.write_to_clipboard(ClipboardItem::new_string(u2.clone()))
+                    }),
+                )
             }))
             .into_any_element()
     }
@@ -1927,7 +1933,7 @@ pub(super) fn remote_forges_text(remotes: &[(String, forge_api::RemoteForge)]) -
 
 pub(super) fn start_pr_item(weak: &WeakEntity<Tab>, branch: &str, enabled: bool) -> PopupMenuItem {
     let (weak, branch) = (weak.clone(), branch.to_string());
-    PopupMenuItem::new(s::START_PR)
+    crate::ui::menus::item(s::START_PR)
         .disabled(!enabled)
         .on_click(move |_, window, cx| {
             let _ = weak.update(cx, |this, cx| {

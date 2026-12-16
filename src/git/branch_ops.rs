@@ -46,6 +46,115 @@ pub fn is_diverged_error(e: &GitError) -> bool {
         if stderr.contains("Not possible to fast-forward") || stderr.contains("Diverging branches"))
 }
 
+/// Where a branch is deleted: on this computer, on its remote, or both (maintainer,
+/// 2026-12-16).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DeleteWhere {
+    Local,
+    Remote,
+    Both,
+}
+
+impl DeleteWhere {
+    pub fn local(self) -> bool {
+        matches!(self, DeleteWhere::Local | DeleteWhere::Both)
+    }
+
+    pub fn remote(self) -> bool {
+        matches!(self, DeleteWhere::Remote | DeleteWhere::Both)
+    }
+
+    /// The choice offered first: the place the branch exists, this computer when it is in both
+    /// (the one that can be undone without the network).
+    pub fn default_for(local: bool, remote: bool) -> Option<Self> {
+        match (local, remote) {
+            (true, _) => Some(DeleteWhere::Local),
+            (false, true) => Some(DeleteWhere::Remote),
+            (false, false) => None,
+        }
+    }
+
+    /// The choices that make sense where the branch exists.
+    pub fn choices(local: bool, remote: bool) -> Vec<Self> {
+        match (local, remote) {
+            (true, true) => vec![DeleteWhere::Local, DeleteWhere::Remote, DeleteWhere::Both],
+            (true, false) => vec![DeleteWhere::Local],
+            (false, true) => vec![DeleteWhere::Remote],
+            (false, false) => Vec::new(),
+        }
+    }
+}
+
+/// What deleting a branch would touch, read before asking.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct DeletePlan {
+    pub name: String,
+    /// A local branch of that name exists.
+    pub local: bool,
+    /// It is the branch checked out here (never deleted).
+    pub checked_out: bool,
+    /// Its copy on a remote: (remote, branch there). The upstream when set, else
+    /// `<remote>/<name>` (origin first).
+    pub remote: Option<(String, String)>,
+}
+
+/// A commit only the deleted branch holds: lost with it (but for the backup ref).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct LostCommit {
+    pub id: String,
+    pub summary: String,
+}
+
+/// `git log` format for [`parse_lost`]: short id and subject, unit and record separators.
+pub const LOST_FORMAT: &str = "--format=%h%x1f%s%x1e";
+
+/// Parses `git log` printed with [`LOST_FORMAT`].
+pub fn parse_lost(out: &[u8]) -> Vec<LostCommit> {
+    String::from_utf8_lossy(out)
+        .split('\x1e')
+        .filter_map(|rec| {
+            let rec = rec.trim_start_matches(['\n', '\r']);
+            let (id, summary) = rec.split_once('\x1f')?;
+            (!id.is_empty()).then(|| LostCommit {
+                id: id.to_string(),
+                summary: summary.trim_end().to_string(),
+            })
+        })
+        .collect()
+}
+
+/// The arguments listing the commits deleting `plan`'s branch `which` way would leave on no
+/// other branch, remote branch or tag (the copies being deleted excluded). Refs are named by
+/// `--glob`, not `--all`, so another worktree's HEAD on the branch does not count as a keeper,
+/// nor do the app's own backups.
+pub fn lost_args(plan: &DeletePlan, which: DeleteWhere) -> Option<Vec<String>> {
+    let mut tips = Vec::new();
+    let mut not = Vec::new();
+    if which.local() && plan.local {
+        tips.push(format!("refs/heads/{}", plan.name));
+        not.push(format!("--exclude=refs/heads/{}", plan.name));
+    }
+    if which.remote()
+        && let Some((r, b)) = &plan.remote
+    {
+        tips.push(format!("refs/remotes/{r}/{b}"));
+        not.push(format!("--exclude=refs/remotes/{r}/{b}"));
+    }
+    if tips.is_empty() {
+        return None;
+    }
+    let mut a = vec!["log".to_string(), LOST_FORMAT.to_string()];
+    a.extend(tips);
+    a.push("--not".into());
+    // `--exclude` applies to the next `--glob` only, so it is repeated before each.
+    for glob in ["refs/heads/*", "refs/remotes/*", "refs/tags/*"] {
+        a.extend(not.iter().cloned());
+        a.push(format!("--glob={glob}"));
+    }
+    a.push("--".into());
+    Some(a)
+}
 /// The local branch name a remote branch checks out as: the part after the remote.
 pub fn local_name_for(remote_branch: &str, remotes: &[String]) -> Option<String> {
     super::refs::split_remote(remote_branch, remotes).map(|(_, b)| b.to_string())
@@ -217,6 +326,11 @@ impl Repo {
         branch: &str,
         progress: &Progress,
     ) -> Result<(), GitError> {
+        self.backup(
+            "delete-remote-branch",
+            &format!("refs/remotes/{remote}/{branch}"),
+            &format!("remotes/{remote}/{branch}"),
+        )?;
         self.git
             .run_streaming(
                 [
@@ -232,6 +346,96 @@ impl Repo {
             .map(|_| ())
     }
 
+    /// What deleting branch `name` would touch. `remote` names the remote copy (a remote row's
+    /// `origin/x`); else it is the upstream, or `<remote>/<name>` with origin first.
+    pub fn delete_plan(
+        &self,
+        name: &str,
+        remote: Option<(&str, &str)>,
+    ) -> Result<DeletePlan, GitError> {
+        self.check_branch_name(name)?;
+        let refs = self.refs()?;
+        let remotes = self.remotes()?;
+        let local = refs
+            .iter()
+            .find(|r| r.kind == super::refs::RefKind::Branch && r.name == name);
+        let exists = |full: &str| {
+            refs.iter()
+                .any(|r| r.kind == super::refs::RefKind::Remote && r.name == full)
+        };
+        let pair = |full: &str| {
+            super::refs::split_remote(full, &remotes).map(|(r, b)| (r.to_string(), b.to_string()))
+        };
+        let remote = match remote {
+            Some((r, b)) => exists(&format!("{r}/{b}")).then(|| (r.to_string(), b.to_string())),
+            None => local
+                .and_then(|l| l.upstream.clone())
+                .filter(|u| exists(u))
+                .and_then(|u| pair(&u))
+                .or_else(|| {
+                    let mut order: Vec<&String> =
+                        remotes.iter().filter(|r| *r == "origin").collect();
+                    order.extend(remotes.iter().filter(|r| *r != "origin"));
+                    order
+                        .into_iter()
+                        .find(|r| exists(&format!("{r}/{name}")))
+                        .map(|r| (r.clone(), name.to_string()))
+                }),
+        };
+        Ok(DeletePlan {
+            name: name.to_string(),
+            local: local.is_some(),
+            checked_out: local.is_some_and(|l| l.is_head),
+            remote,
+        })
+    }
+
+    /// The commits deleting `plan`'s branch `which` way would leave on no other ref.
+    pub fn lost_commits(
+        &self,
+        plan: &DeletePlan,
+        which: DeleteWhere,
+    ) -> Result<Vec<LostCommit>, GitError> {
+        match lost_args(plan, which) {
+            Some(a) => Ok(parse_lost(&self.git.run(a, Mode::Background)?)),
+            None => Ok(Vec::new()),
+        }
+    }
+
+    /// Deletes `plan`'s branch here (`git branch -d`, `-D` when `force`), on its remote (`git
+    /// push <remote> --delete`), or both, each after a backup ref. Refuses the branch checked
+    /// out here and a place the branch is not.
+    pub fn delete_branch_in(
+        &self,
+        plan: &DeletePlan,
+        which: DeleteWhere,
+        force: bool,
+        progress: &Progress,
+    ) -> Result<(), GitError> {
+        let name = &plan.name;
+        if which.local() && plan.checked_out {
+            return Err(GitError::Other(format!(
+                "{name} is the branch checked out here; switch to another branch first"
+            )));
+        }
+        if which.local() && !plan.local {
+            return Err(GitError::Other(format!("there is no local branch {name}")));
+        }
+        let remote = match (&plan.remote, which.remote()) {
+            (Some(r), true) => Some(r),
+            (None, true) => {
+                return Err(GitError::Other(format!("{name} is not on a remote")));
+            }
+            (_, false) => None,
+        };
+        if which.local() {
+            self.delete_branch(name, force)?;
+        }
+        if let Some((r, b)) = remote {
+            self.delete_remote_branch(r, b, progress)?;
+        }
+        Ok(())
+    }
     /// Adds a remote `name` at `url` (`git remote add -- <name> <url>`), the user's git writing
     /// the config.
     pub fn add_remote(&self, name: &str, url: &str) -> Result<(), GitError> {
@@ -666,6 +870,133 @@ mod tests {
         assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "");
         // A merged branch deletes without force.
         repo.delete_branch("here", false).unwrap();
+    }
+
+    #[test]
+    fn parses_lost_commits_and_offers_the_places_that_exist() {
+        let out = b"abc1234\x1ffeat: one\x1e\ndef5678\x1ffix: two words\x1e\n";
+        assert_eq!(
+            parse_lost(out),
+            vec![
+                LostCommit {
+                    id: "abc1234".into(),
+                    summary: "feat: one".into()
+                },
+                LostCommit {
+                    id: "def5678".into(),
+                    summary: "fix: two words".into()
+                },
+            ]
+        );
+        assert!(parse_lost(b"").is_empty());
+        assert_eq!(
+            DeleteWhere::default_for(true, true),
+            Some(DeleteWhere::Local)
+        );
+        assert_eq!(
+            DeleteWhere::default_for(false, true),
+            Some(DeleteWhere::Remote)
+        );
+        assert_eq!(DeleteWhere::default_for(false, false), None);
+        assert_eq!(DeleteWhere::choices(true, true).len(), 3);
+        assert_eq!(DeleteWhere::choices(false, true), vec![DeleteWhere::Remote]);
+        let plan = DeletePlan {
+            name: "x".into(),
+            local: true,
+            checked_out: false,
+            remote: Some(("origin".into(), "x".into())),
+        };
+        let a = lost_args(&plan, DeleteWhere::Both).unwrap();
+        assert!(a.contains(&"refs/heads/x".to_string()));
+        assert!(a.contains(&"--exclude=refs/remotes/origin/x".to_string()));
+        assert_eq!(a.last().map(String::as_str), Some("--"));
+        let local_only = DeletePlan {
+            remote: None,
+            ..plan
+        };
+        assert!(lost_args(&local_only, DeleteWhere::Remote).is_none());
+    }
+
+    /// Delete a branch here, on the remote, or both, against a bare remote.
+    #[test]
+    fn deletes_a_branch_locally_remotely_or_both() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (dir, remote, repo) = with_remote(tmp.path());
+        let p = Progress::default();
+        let on_remote = |b: &str| !git(&remote, &["branch", "--list", b]).trim().is_empty();
+
+        // The checked-out branch is refused, in plain words, and left alone.
+        let plan = repo.delete_plan("main", None).unwrap();
+        assert!(plan.checked_out);
+        assert_eq!(plan.remote, Some(("origin".into(), "main".into())));
+        let err = repo
+            .delete_branch_in(&plan, DeleteWhere::Local, true, &p)
+            .unwrap_err();
+        assert!(err.to_string().contains("checked out"), "{err}");
+
+        // A pushed branch with one commit only on it.
+        git(&dir, &["checkout", "-q", "-b", "feat"]);
+        commit(&dir, "g", "only on feat");
+        git(&dir, &["push", "-q", "-u", "origin", "feat"]);
+        git(&dir, &["checkout", "-q", "main"]);
+        let plan = repo.delete_plan("feat", None).unwrap();
+        assert!(plan.local && !plan.checked_out);
+        assert_eq!(plan.remote, Some(("origin".into(), "feat".into())));
+        // Deleting one copy loses nothing (the other holds it); both loses the commit.
+        assert!(
+            repo.lost_commits(&plan, DeleteWhere::Local)
+                .unwrap()
+                .is_empty()
+        );
+        assert!(
+            repo.lost_commits(&plan, DeleteWhere::Remote)
+                .unwrap()
+                .is_empty()
+        );
+        let lost = repo.lost_commits(&plan, DeleteWhere::Both).unwrap();
+        assert_eq!(lost.len(), 1);
+        assert_eq!(lost[0].summary, "only on feat");
+
+        // Remote only: the local branch stays, a backup ref is written.
+        repo.delete_branch_in(&plan, DeleteWhere::Remote, false, &p)
+            .unwrap();
+        assert!(!on_remote("feat"));
+        assert!(repo.branch_exists("feat"));
+        assert!(
+            repo.backups()
+                .unwrap()
+                .iter()
+                .any(|b| b.action == "delete-remote-branch")
+        );
+        // Now the local copy is the last: it would lose the commit, so -d refuses.
+        git(&dir, &["fetch", "-q", "--prune"]);
+        let plan = repo.delete_plan("feat", None).unwrap();
+        assert_eq!(plan.remote, None);
+        assert_eq!(
+            repo.lost_commits(&plan, DeleteWhere::Local).unwrap().len(),
+            1
+        );
+        assert!(
+            repo.delete_branch_in(&plan, DeleteWhere::Remote, false, &p)
+                .is_err()
+        );
+        let err = repo
+            .delete_branch_in(&plan, DeleteWhere::Local, false, &p)
+            .unwrap_err();
+        assert!(is_unmerged_error(&err), "{err}");
+        repo.delete_branch_in(&plan, DeleteWhere::Local, true, &p)
+            .unwrap();
+        assert!(!repo.branch_exists("feat"));
+
+        // Both at once, and a remote row naming its copy.
+        git(&dir, &["checkout", "-q", "-b", "both"]);
+        git(&dir, &["push", "-q", "-u", "origin", "both"]);
+        git(&dir, &["checkout", "-q", "main"]);
+        let plan = repo.delete_plan("both", Some(("origin", "both"))).unwrap();
+        repo.delete_branch_in(&plan, DeleteWhere::Both, false, &p)
+            .unwrap();
+        assert!(!on_remote("both"));
+        assert!(!repo.branch_exists("both"));
     }
 
     #[test]

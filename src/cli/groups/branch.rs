@@ -140,33 +140,70 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
                 format!("renamed {old} to {new}"),
             ))
         }
-        BranchCmd::Delete { name, force } => {
-            let r = refs(&repo)?
-                .into_iter()
-                .find(|r| matches!(r.kind, RefKind::Branch) && r.name == *name)
-                .ok_or_else(|| not_found("branch", name))?;
-            let data = json!({"name": name, "target": r.target, "force": force});
+        BranchCmd::Delete {
+            name,
+            force,
+            remote,
+            both,
+        } => {
+            use crate::git::branch_ops::DeleteWhere;
+            let which = match (*remote, *both) {
+                (_, true) => DeleteWhere::Both,
+                (true, false) => DeleteWhere::Remote,
+                (false, false) => DeleteWhere::Local,
+            };
+            let plan = repo.delete_plan(name, None).map_err(CliError::git)?;
+            if which.local() && !plan.local {
+                return Err(not_found("branch", name));
+            }
+            if which.local() && plan.checked_out {
+                return Err(CliError::new(
+                    exit::PRECONDITION,
+                    "checked_out",
+                    format!("{name} is the branch checked out here"),
+                )
+                .hint("switch to another branch first"));
+            }
+            if which.remote() && plan.remote.is_none() {
+                return Err(not_found("remote branch", name));
+            }
+            let lost = repo.lost_commits(&plan, which).map_err(CliError::git)?;
+            let remote_copy = plan.remote.as_ref().map(|(r, b)| format!("{r}/{b}"));
+            let data = json!({
+                "name": name,
+                "where": which,
+                "remote": remote_copy,
+                "lost": lost,
+                "force": force,
+            });
+            let place = match which {
+                DeleteWhere::Local => "here".to_string(),
+                DeleteWhere::Remote => format!("on {}", remote_copy.clone().unwrap_or_default()),
+                DeleteWhere::Both => {
+                    format!("here and on {}", remote_copy.clone().unwrap_or_default())
+                }
+            };
             cx.confirm(
-                format!("this deletes the branch {name} (at {})", r.target),
+                format!("this deletes the branch {name} {place}"),
                 data.clone(),
             )?;
-            match repo.delete_branch(name, *force) {
-                Ok(()) => {}
-                Err(e) if crate::git::branch_ops::is_unmerged_error(&e) => {
-                    return Err(CliError::new(
-                        exit::PRECONDITION,
-                        "unmerged",
-                        format!("{name} is not merged: its commits would be lost"),
-                    )
-                    .hint("add --force as well to delete it anyway")
-                    .with_data(data));
-                }
-                Err(e) => return Err(CliError::git(e)),
+            if !lost.is_empty() && !force {
+                return Err(CliError::new(
+                    exit::PRECONDITION,
+                    "unmerged",
+                    format!(
+                        "{} commits are only on {name} and would be lost",
+                        lost.len()
+                    ),
+                )
+                .hint("add --force as well to delete it anyway (a backup ref is kept)")
+                .with_data(data));
             }
-            Ok(Outcome::new(
-                json!({"name": name, "target": r.target, "dry_run": cx.dry_run}),
-                format!("deleted {name} (was {})", r.target),
-            ))
+            repo.delete_branch_in(&plan, which, true, &Progress::default())
+                .map_err(CliError::git)?;
+            let mut out = data;
+            out["dry_run"] = json!(cx.dry_run);
+            Ok(Outcome::new(out, format!("deleted {name} {place}")))
         }
         BranchCmd::Upstream { upstream, branch } => {
             let branch = match branch {

@@ -289,34 +289,38 @@ impl Tab {
                 .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let (weak, w2, w3) = (weak.clone(), weak.clone(), weak.clone());
                     let (w4, w5) = (w3.clone(), w3.clone());
-                    menu.item(PopupMenuItem::new(s::COPY_LINES).on_click(move |_, _, cx| {
-                        let _ = weak.update(cx, |this, cx| this.copy_diff_lines(cx));
-                    }))
+                    menu.item(
+                        crate::ui::menus::item(s::COPY_LINES).on_click(move |_, _, cx| {
+                            let _ = weak.update(cx, |this, cx| this.copy_diff_lines(cx));
+                        }),
+                    )
                     // N2c: the selection staged from the menu too, in both layouts.
                     .item(
-                        PopupMenuItem::new(s::CMD_STAGE_LINES).on_click(move |_, w, cx| {
+                        crate::ui::menus::item(s::CMD_STAGE_LINES).on_click(move |_, w, cx| {
                             let _ = w2.update(cx, |this, cx| this.stage_selection(w, cx));
                         }),
                     )
                     // N2d: the selected line's story.
                     .item(
-                        PopupMenuItem::new(s::CMD_WHAT_HAPPENED).on_click(move |_, w, cx| {
+                        crate::ui::menus::item(s::CMD_WHAT_HAPPENED).on_click(move |_, w, cx| {
                             let _ = w3.update(cx, |this, cx| this.what_happened_in_diff(w, cx));
                         }),
                     )
                     // N3a: comments and suggested changes on a pull request's lines.
                     .when(reviewing, |m| {
-                        m.item(PopupMenuItem::new(s::CMD_COMMENT_ON_LINE).on_click(
+                        m.item(crate::ui::menus::item(s::CMD_COMMENT_ON_LINE).on_click(
                             move |_, w, cx| {
                                 let _ =
                                     w4.update(cx, |this, cx| this.comment_on_lines(false, w, cx));
                             },
                         ))
                         .item(
-                            PopupMenuItem::new(s::CMD_SUGGEST_CHANGE).on_click(move |_, w, cx| {
-                                let _ =
-                                    w5.update(cx, |this, cx| this.comment_on_lines(true, w, cx));
-                            }),
+                            crate::ui::menus::item(s::CMD_SUGGEST_CHANGE).on_click(
+                                move |_, w, cx| {
+                                    let _ = w5
+                                        .update(cx, |this, cx| this.comment_on_lines(true, w, cx));
+                                },
+                            ),
                         )
                     })
                 }))

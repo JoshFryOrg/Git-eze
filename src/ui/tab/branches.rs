@@ -3,6 +3,8 @@
 //! Every write goes through `run_write` (or `run_long` for network commands), so the graph, refs
 //! and status are read again after it.
 
+use std::rc::Rc;
+
 use gpui_kit::component::Disableable as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::component::input::{Input, InputState};
@@ -13,6 +15,7 @@ use crate::git::branch_ops::{self, PullMode};
 use crate::git::refs::{Ref, split_remote};
 use crate::git::runner::Progress;
 use crate::git::{GitError, Mode};
+use crate::ui::button::Size;
 use crate::ui::zoom::px;
 
 /// The text shown for a failed git command: git's own stderr when there is one.
@@ -49,6 +52,8 @@ pub(super) fn plain_error(stderr: &str) -> Option<&'static str> {
 }
 
 type Menu = PopupMenu;
+/// A window action shared by several buttons of one dialog.
+type WindowAction = Rc<dyn Fn(&mut Window, &mut App)>;
 
 fn offer_signin_after_push(github: bool, signed_out: bool, offered: bool) -> bool {
     github && signed_out && !offered
@@ -448,56 +453,12 @@ impl Tab {
         );
     }
 
-    /// Asks, deletes with `-d`, and when git says the branch is not merged asks again before `-D`.
+    /// Delete a local branch: here, on its remote, or both (asked).
     fn delete_branch(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.confirm(
-            window,
-            cx,
-            s::DELETE_BRANCH_TITLE,
-            format!("{} {name}", s::DELETE_BRANCH_DESC),
-            s::DELETE,
-            move |this, window, cx| {
-                let n = name.clone();
-                this.run_write_with(
-                    window,
-                    cx,
-                    move |r| match r.delete_branch(&n, false) {
-                        Ok(()) => Ok(false),
-                        Err(e) if branch_ops::is_unmerged_error(&e) => Ok(true),
-                        Err(e) => Err(error_text(&e)),
-                    },
-                    {
-                        let name = name.clone();
-                        move |this, unmerged, window, cx| {
-                            if unmerged {
-                                this.force_delete_branch(name, window, cx);
-                            }
-                        }
-                    },
-                );
-            },
-        );
+        self.ask_delete_branch(name, None, window, cx);
     }
 
-    fn force_delete_branch(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
-        self.confirm(
-            window,
-            cx,
-            s::FORCE_DELETE_TITLE,
-            format!("{name}: {}", s::FORCE_DELETE_DESC),
-            s::FORCE_DELETE,
-            move |this, window, cx| {
-                let name = name.clone();
-                this.run_write(
-                    window,
-                    cx,
-                    move |r| r.delete_branch(&name, true).map_err(|e| error_text(&e)),
-                    |_, _, _| {},
-                );
-            },
-        );
-    }
-
+    /// Delete a remote branch (`origin/x`): there, here, or both (asked, the remote first).
     fn delete_remote_branch(
         &mut self,
         remote_branch: String,
@@ -510,19 +471,191 @@ impl Tab {
         else {
             return;
         };
-        self.confirm(
-            window,
-            cx,
-            s::DELETE_REMOTE_BRANCH_TITLE,
-            format!("{} {remote_branch}", s::DELETE_REMOTE_BRANCH_DESC),
-            s::DELETE,
-            move |this, window, cx| {
-                let (remote, branch) = (remote.clone(), branch.clone());
-                this.run_long(s::DELETING_REMOTE_BRANCH, window, cx, move |r, p| {
-                    r.delete_remote_branch(&remote, &branch, p)
+        self.ask_delete_branch(branch, Some(remote), window, cx);
+    }
+
+    /// Reads where branch `name` exists and what deleting it each way would lose (off the UI
+    /// thread), then asks which (maintainer, 2026-12-16). `remote` names the remote copy (from
+    /// a remote row, which then offers the remote first).
+    pub(super) fn ask_delete_branch(
+        &mut self,
+        name: String,
+        remote: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use branch_ops::DeleteWhere::{Both, Local, Remote};
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        let from_remote = remote.is_some();
+        cx.spawn_in(window, async move |this, cx| {
+            let read = cx
+                .background_spawn(async move {
+                    let plan =
+                        repo.delete_plan(&name, remote.as_deref().map(|r| (r, name.as_str())))?;
+                    let lost = [Local, Remote, Both]
+                        .map(|w| repo.lost_commits(&plan, w).unwrap_or_default());
+                    Ok::<_, GitError>((plan, lost))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| match read {
+                Ok((plan, lost)) => this.show_delete_branch(plan, lost, from_remote, window, cx),
+                Err(e) => {
+                    this.op_error = Some(error_text(&e));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    fn show_delete_branch(
+        &mut self,
+        plan: branch_ops::DeletePlan,
+        lost: [Vec<branch_ops::LostCommit>; 3],
+        from_remote: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use branch_ops::DeleteWhere;
+        let choices = DeleteWhere::choices(plan.local && !plan.checked_out, plan.remote.is_some());
+        let first = if from_remote && plan.remote.is_some() {
+            Some(DeleteWhere::Remote)
+        } else {
+            DeleteWhere::default_for(plan.local && !plan.checked_out, plan.remote.is_some())
+        };
+        let Some(first) = first else {
+            // Checked out here and on no remote: nothing may be deleted.
+            self.op_error = Some(format!("{} {}", plan.name, s::DEL_CHECKED_OUT));
+            cx.notify();
+            return;
+        };
+        let chosen = Rc::new(std::cell::Cell::new(first));
+        let weak = cx.entity().downgrade();
+        let title = SharedString::from(format!("{} {}", s::DELETE_BRANCH_WHERE, plan.name));
+        let remote_name = plan
+            .remote
+            .as_ref()
+            .map(|(r, _)| r.clone())
+            .unwrap_or_default();
+        let label = move |w: DeleteWhere| match w {
+            DeleteWhere::Local => s::DEL_HERE.to_string(),
+            DeleteWhere::Remote => format!("{} {remote_name}", s::DEL_ON),
+            DeleteWhere::Both => s::DEL_BOTH.to_string(),
+        };
+        let lost_for = move |w: DeleteWhere| match w {
+            DeleteWhere::Local => lost[0].clone(),
+            DeleteWhere::Remote => lost[1].clone(),
+            DeleteWhere::Both => lost[2].clone(),
+        };
+        let go: WindowAction = {
+            let (chosen, plan, weak, lost_for) =
+                (chosen.clone(), plan.clone(), weak.clone(), lost_for.clone());
+            Rc::new(move |window, cx| {
+                let which = chosen.get();
+                let plan = plan.clone();
+                let lost = lost_for(which);
+                let _ = weak.update(cx, |this, cx| {
+                    let run = move |this: &mut Tab, window: &mut Window, cx: &mut Context<Tab>| {
+                        let plan = plan.clone();
+                        this.run_long(s::DELETING_BRANCH, window, cx, move |r, p| {
+                            // What is lost was shown and, when anything is, confirmed twice.
+                            r.delete_branch_in(&plan, which, true, p)
+                        });
+                    };
+                    if lost.is_empty() {
+                        run(this, window, cx);
+                    } else {
+                        // A second, explicit confirmation before commits are lost.
+                        this.confirm(
+                            window,
+                            cx,
+                            s::FORCE_DELETE_TITLE,
+                            format!("{}: {}", lost.len(), s::FORCE_DELETE_DESC),
+                            s::FORCE_DELETE,
+                            run,
+                        );
+                    }
                 });
-            },
-        );
+            })
+        };
+        let checked_out = plan.checked_out;
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let theme = cx.theme().clone();
+            let now = chosen.get();
+            let row = choices.iter().enumerate().fold(
+                div().flex().flex_wrap().gap_1(),
+                |row, (i, &w)| {
+                    let chosen = chosen.clone();
+                    row.child(
+                        crate::ui::button::choice(("del-where", i), w == now, Size::Small)
+                            .label(label(w))
+                            .on_click(move |_, window, _| {
+                                chosen.set(w);
+                                window.refresh();
+                            }),
+                    )
+                },
+            );
+            let lost = lost_for(now);
+            let mut body = div().flex().flex_col().gap_2().w_full().child(row);
+            if checked_out {
+                body = body.child(div().text_sm().child(s::DEL_CHECKED_OUT_NOTE));
+            }
+            if now.remote() {
+                body = body.child(div().text_sm().child(s::DEL_REMOTE_NOTE));
+            }
+            body = if lost.is_empty() {
+                body.child(div().text_sm().child(s::DEL_NOTHING_LOST))
+            } else {
+                const SHOWN: usize = 8;
+                body.child(div().text_sm().text_color(theme.danger).child(format!(
+                    "{} {}",
+                    lost.len(),
+                    s::DEL_LOST
+                )))
+                .children(lost.iter().take(SHOWN).enumerate().map(|(i, c)| {
+                    crate::ui::labels::clip(("del-lost", i), format!("{}  {}", c.id, c.summary))
+                        .text_xs()
+                        .font_family(theme.mono_font_family.clone())
+                }))
+                .when(lost.len() > SHOWN, |d| {
+                    d.child(
+                        div()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .child(format!("{} {}", s::DEL_AND_MORE, lost.len() - SHOWN)),
+                    )
+                })
+            };
+            let (go1, go2) = (go.clone(), go.clone());
+            dialog
+                .title(title.clone())
+                .child(body)
+                .on_ok(move |_, w, cx| {
+                    let go = go1.clone();
+                    w.defer(cx, move |w, cx| go(w, cx));
+                    true
+                })
+                .footer(
+                    crate::ui::pattern::dialog_footer()
+                        .child(
+                            crate::ui::button::secondary("del-cancel", Size::Regular)
+                                .label(s::CANCEL)
+                                .on_click(|_, w, cx| w.close_dialog(cx)),
+                        )
+                        .child(
+                            crate::ui::button::danger("del-ok", Size::Regular)
+                                .label(s::DELETE)
+                                .on_click(move |_, w, cx| {
+                                    w.close_dialog(cx);
+                                    go2(w, cx);
+                                }),
+                        ),
+                )
+        });
     }
 
     fn set_upstream(&mut self, branch: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -887,13 +1020,14 @@ impl Tab {
                             (PullMode::Rebase, s::PULL_REBASE),
                         ] {
                             let weak = weak.clone();
-                            menu =
-                                menu.item(PopupMenuItem::new(label).checked(m == mode).on_click(
+                            menu = menu.item(
+                                crate::ui::menus::item(label).checked(m == mode).on_click(
                                     move |_, window, cx| {
                                         let _ =
                                             weak.update(cx, |this, cx| this.pull(m, window, cx));
                                     },
-                                ));
+                                ),
+                            );
                         }
                         menu
                     })),
@@ -905,11 +1039,13 @@ impl Tab {
                     .disabled(busy)
                     .menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                         let (a, b) = (weak2.clone(), weak2.clone());
-                        menu.item(PopupMenuItem::new(s::PUSH).on_click(move |_, window, cx| {
-                            let _ = a.update(cx, |this, cx| this.push(false, window, cx));
-                        }))
+                        menu.item(
+                            crate::ui::menus::item(s::PUSH).on_click(move |_, window, cx| {
+                                let _ = a.update(cx, |this, cx| this.push(false, window, cx));
+                            }),
+                        )
                         .item(
-                            PopupMenuItem::new(s::FORCE_PUSH_MENU).on_click(
+                            crate::ui::menus::item(s::FORCE_PUSH_MENU).on_click(
                                 move |_, window, cx| {
                                     let _ = b.update(cx, |this, cx| this.push(true, window, cx));
                                 },
@@ -1417,7 +1553,7 @@ pub(super) fn ref_menu(
     weak: WeakEntity<Tab>,
     r: Ref,
 ) -> impl Fn(Menu, &mut Window, &mut Context<Menu>) -> Menu + 'static {
-    move |menu: Menu, _, cx| {
+    move |menu: Menu, window, cx| {
         let github = weak
             .upgrade()
             .and_then(|w| w.read(cx).repo.as_ref().and_then(|s| s.github_repo.clone()));
@@ -1436,12 +1572,12 @@ pub(super) fn ref_menu(
                     arg: String,
                     f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
             let weak = weak.clone();
-            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            crate::ui::menus::item(label).on_click(move |_, window, cx| {
                 let _ = weak.update(cx, |this, cx| f(this, arg.clone(), window, cx));
             })
         };
         let copy = |label: &'static str, text: String| {
-            PopupMenuItem::new(label).on_click(move |_, _, cx| {
+            crate::ui::menus::item(label).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
             })
         };
@@ -1453,7 +1589,7 @@ pub(super) fn ref_menu(
                     .is_some_and(|s| s.pinned_branch.as_deref() == Some(full.as_str()))
             });
             let weak = weak.clone();
-            PopupMenuItem::new(if pinned { s::UNPIN } else { s::PIN_TO_LEFT }).on_click(
+            crate::ui::menus::item(if pinned { s::UNPIN } else { s::PIN_TO_LEFT }).on_click(
                 move |_, _, cx| {
                     let _ = weak.update(cx, |this, cx| this.toggle_pin_branch(full.clone(), cx));
                 },
@@ -1480,7 +1616,7 @@ pub(super) fn ref_menu(
                 use super::tools::Target;
                 let open = |label: &'static str, target: Target| {
                     let (weak, path) = (weak.clone(), path.clone());
-                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                    crate::ui::menus::item(label).on_click(move |_, window, cx| {
                         let _ = weak.update(cx, |this, cx| {
                             this.open_worktree(path.clone(), target, window, cx)
                         });
@@ -1493,78 +1629,106 @@ pub(super) fn ref_menu(
             }
             _ => menu,
         };
-        let built = match r.kind {
-            RefKind::Branch => menu
-                .item(item(s::CHECKOUT, n.clone(), Tab::checkout_local).disabled(r.is_head))
-                .item(item(
-                    s::CREATE_BRANCH_HERE,
-                    n.clone(),
-                    Tab::create_branch_at,
-                ))
-                .item(item(s::CREATE_TAG_HERE, n.clone(), |t, n, w, c| {
-                    t.create_tag_at(n, false, w, c)
-                }))
-                .item(item(
-                    s::CREATE_ANNOTATED_TAG_HERE,
-                    n.clone(),
-                    |t, n, w, c| t.create_tag_at(n, true, w, c),
-                ))
-                .item(item(s::WT_CREATE, n.clone(), |t, n, w, c| {
-                    t.create_worktree(n.clone(), Some(n), w, c)
-                }))
-                .separator()
-                .item(item(s::SET_UPSTREAM_MENU, n.clone(), Tab::set_upstream))
-                .item(item(s::RENAME_MENU, n.clone(), Tab::rename_branch))
-                .item(
-                    item(s::DELETE_BRANCH_MENU, n.clone(), Tab::delete_branch).disabled(r.is_head),
-                )
-                .separator()
-                .item(item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch).disabled(r.is_head))
-                .item(item(s::REBASE_CURRENT_ONTO, n.clone(), Tab::rebase_onto).disabled(r.is_head))
-                .item(
-                    item(
+        // Every item has an icon; related actions sit in submenus (maintainer, 2026-12-16).
+        let rebase_sub = |n: String| {
+            let weak = weak.clone();
+            move |m: Menu, _: &mut Window, _: &mut Context<Menu>| {
+                let item =
+                    |label: &'static str,
+                     f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
+                        let (weak, n) = (weak.clone(), n.clone());
+                        crate::ui::menus::item(label).on_click(move |_, window, cx| {
+                            let _ = weak.update(cx, |this, cx| f(this, n.clone(), window, cx));
+                        })
+                    };
+                m.item(item(s::REBASE_CURRENT_ONTO, Tab::rebase_onto))
+                    .item(item(
                         s::REBASE_ONTO_INTERACTIVE,
-                        n.clone(),
                         Tab::rebase_onto_interactive,
+                    ))
+            }
+        };
+        let built = match r.kind {
+            RefKind::Branch => {
+                let m = menu
+                    .item(item(s::CHECKOUT, n.clone(), Tab::checkout_local).disabled(r.is_head))
+                    .item(item(
+                        s::CREATE_BRANCH_HERE,
+                        n.clone(),
+                        Tab::create_branch_at,
+                    ))
+                    .item(
+                        item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch)
+                            .disabled(r.is_head),
+                    );
+                let m = if r.is_head {
+                    m.item(crate::ui::menus::item(s::REBASE_SUBMENU).disabled(true))
+                } else {
+                    crate::ui::menus::sub(m, s::REBASE_SUBMENU, window, cx, rebase_sub(n.clone()))
+                };
+                let m = m
+                    .item(super::github::start_pr_item(&weak, &n, can_cr))
+                    .separator();
+                let (w, tn) = (weak.clone(), n.clone());
+                let m = crate::ui::menus::sub(m, s::TAG_SUBMENU, window, cx, move |m, _, _| {
+                    let item = |label: &'static str, annotated: bool| {
+                        let (w, tn) = (w.clone(), tn.clone());
+                        crate::ui::menus::item(label).on_click(move |_, window, cx| {
+                            let _ = w.update(cx, |t, cx| {
+                                t.create_tag_at(tn.clone(), annotated, window, cx)
+                            });
+                        })
+                    };
+                    m.item(item(s::CREATE_TAG_HERE, false))
+                        .item(item(s::CREATE_ANNOTATED_TAG_HERE, true))
+                });
+                let m = m
+                    .item(item(s::WT_CREATE, n.clone(), |t, n, w, c| {
+                        t.create_worktree(n.clone(), Some(n), w, c)
+                    }))
+                    .item(item(s::SET_UPSTREAM_MENU, n.clone(), Tab::set_upstream))
+                    .item(item(s::RENAME_MENU, n.clone(), Tab::rename_branch))
+                    .item(
+                        item(s::DELETE_BRANCH_MENU, n.clone(), Tab::delete_branch)
+                            .disabled(r.is_head),
                     )
-                    .disabled(r.is_head),
-                )
-                .separator()
-                .item(super::github::start_pr_item(&weak, &n, can_cr))
-                .separator()
-                .map(|m| super::stacks::stack_items(m, &weak, &n, in_stack, can_cr))
-                .separator()
-                .item(copy(s::COPY_BRANCH_NAME, n.clone()))
-                .item(match &github {
-                    Some(g) => copy(
-                        s::COPY_BRANCH_LINK,
-                        crate::git::history::github_branch_url(g, &n),
-                    ),
-                    None => PopupMenuItem::new(s::COPY_BRANCH_LINK).disabled(true),
-                }),
-            RefKind::Remote => menu
-                .item(item(s::CHECKOUT_TRACKING, n.clone(), Tab::checkout_remote))
-                .item(item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch))
-                .item(item(s::REBASE_CURRENT_ONTO, n.clone(), Tab::rebase_onto))
-                .item(item(
-                    s::REBASE_ONTO_INTERACTIVE,
+                    .separator()
+                    .map(|m| super::stacks::stack_items(m, &weak, &n, in_stack, can_cr))
+                    .separator();
+                let (name, link) = (
                     n.clone(),
-                    Tab::rebase_onto_interactive,
-                ))
-                .item(item(
-                    s::CREATE_BRANCH_HERE,
-                    n.clone(),
-                    Tab::create_branch_at,
-                ))
-                .separator()
-                .item(super::github::start_pr_item(&weak, &n, can_cr))
-                .item(item(
-                    s::DELETE_REMOTE_BRANCH_MENU,
-                    n.clone(),
-                    Tab::delete_remote_branch,
-                ))
-                .separator()
-                .item(copy(s::COPY_BRANCH_NAME, n)),
+                    github
+                        .as_ref()
+                        .map(|g| crate::git::history::github_branch_url(g, &n)),
+                );
+                crate::ui::menus::sub(m, s::COPY_SUBMENU, window, cx, move |m, _, _| {
+                    m.item(copy(s::COPY_BRANCH_NAME, name.clone()))
+                        .item(match &link {
+                            Some(l) => copy(s::COPY_BRANCH_LINK, l.clone()),
+                            None => crate::ui::menus::item(s::COPY_BRANCH_LINK).disabled(true),
+                        })
+                })
+            }
+            RefKind::Remote => {
+                let m = menu
+                    .item(item(s::CHECKOUT_TRACKING, n.clone(), Tab::checkout_remote))
+                    .item(item(
+                        s::CREATE_BRANCH_HERE,
+                        n.clone(),
+                        Tab::create_branch_at,
+                    ))
+                    .item(item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch));
+                crate::ui::menus::sub(m, s::REBASE_SUBMENU, window, cx, rebase_sub(n.clone()))
+                    .item(super::github::start_pr_item(&weak, &n, can_cr))
+                    .separator()
+                    .item(item(
+                        s::DELETE_REMOTE_BRANCH_MENU,
+                        n.clone(),
+                        Tab::delete_remote_branch,
+                    ))
+                    .separator()
+                    .item(copy(s::COPY_BRANCH_NAME, n))
+            }
             RefKind::Tag => menu
                 .item(item(
                     s::CHECKOUT_DETACHED,
@@ -1590,7 +1754,7 @@ pub(super) fn ref_menu(
                 .separator()
                 .item(copy(s::COPY_STASH_NAME, n)),
         };
-        super::explore::ref_explore_items(built, &weak, &r, soloing)
+        super::explore::ref_explore_items(built, &weak, &r, soloing, window, cx)
     }
 }
 

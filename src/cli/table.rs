@@ -180,8 +180,8 @@ pub const COMMANDS: &[Spec] = &[
     )),
     repo(destructive(spec(
         "branch.delete",
-        "Deletes a local branch (unmerged also needs --force)",
-        "{name, target, merged}",
+        "Deletes a branch here, on its remote (--remote) or both (--both); losing commits also needs --force",
+        "{name, where, remote, lost: [{id, summary}], force}",
     ))),
     repo(spec(
         "branch.upstream",
@@ -468,8 +468,8 @@ pub const COMMANDS: &[Spec] = &[
     repo(spec("worktree.add", "Adds a worktree", "{path, branch}")),
     repo(destructive(spec(
         "worktree.remove",
-        "Removes a worktree (one with changes also needs --force)",
-        "{path, changes}",
+        "Removes a worktree, never the main or open one (changes also need --force; --delete-branch deletes its branch)",
+        "{path, branch, changes, delete_branch, lost}",
     ))),
     repo(spec("worktree.lock", "Locks a worktree", "{path}")),
     repo(spec("worktree.unlock", "Unlocks a worktree", "{path}")),

@@ -1158,3 +1158,82 @@ fn workspaces_save_status_fetch_and_remove() {
     let (code, _) = env.json(&["workspace", "remove", "team"]);
     assert_eq!(code, 0);
 }
+
+#[test]
+fn branches_delete_here_on_the_remote_or_both_and_worktrees_take_their_branch() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    let bare = env.root.join("remote.git");
+    env.git(&env.root, &["init", "-q", "--bare", "-b", "main", s(&bare)]);
+    env.git(&r, &["remote", "add", "origin", s(&bare)]);
+    env.git(&r, &["push", "-q", "-u", "origin", "main"]);
+    // The checked-out branch is refused in plain words.
+    let (code, v) = env.json(&["branch", "delete", "main", "--yes", "--repo", repo]);
+    assert_eq!(code, 5, "{v}");
+    assert_eq!(v["error"]["code"], "checked_out");
+    // A pushed branch: only the remote copy, then here, then both for another.
+    env.git(&r, &["branch", "feat"]);
+    env.git(&r, &["push", "-q", "-u", "origin", "feat"]);
+    let (code, v) = env.json(&[
+        "branch", "delete", "feat", "--remote", "--yes", "--repo", repo,
+    ]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["where"], "remote");
+    assert!(
+        env.git(&bare, &["branch", "--list", "feat"])
+            .trim()
+            .is_empty()
+    );
+    assert!(!env.git(&r, &["branch", "--list", "feat"]).trim().is_empty());
+    let (code, v) = env.json(&[
+        "branch", "delete", "feat", "--remote", "--yes", "--repo", repo,
+    ]);
+    assert_eq!(code, 4, "{v}");
+    env.git(&r, &["branch", "both"]);
+    env.git(&r, &["push", "-q", "-u", "origin", "both"]);
+    let (code, v) = env.json(&[
+        "branch", "delete", "both", "--both", "--yes", "--repo", repo,
+    ]);
+    assert_eq!(code, 0, "{v}");
+    assert!(
+        env.git(&bare, &["branch", "--list", "both"])
+            .trim()
+            .is_empty()
+    );
+    assert!(env.git(&r, &["branch", "--list", "both"]).trim().is_empty());
+    // Worktrees: never the main one; --delete-branch takes its branch, refusing lost commits.
+    let wt = env.root.join("wt");
+    env.git(&r, &["worktree", "add", "-q", "-b", "wtb", s(&wt)]);
+    let (code, v) = env.json(&["worktree", "remove", repo, "--yes", "--repo", repo]);
+    assert_eq!(code, 5, "{v}");
+    assert_eq!(v["error"]["code"], "refused");
+    std::fs::write(wt.join("n.txt"), "n\n").unwrap();
+    env.git(&wt, &["add", "n.txt"]);
+    env.git(&wt, &["commit", "-q", "-m", "only on wtb"]);
+    let (code, v) = env.json(&[
+        "worktree",
+        "remove",
+        s(&wt),
+        "--delete-branch",
+        "--yes",
+        "--repo",
+        repo,
+    ]);
+    assert_eq!(code, 5, "{v}");
+    assert_eq!(v["error"]["code"], "unmerged");
+    assert!(wt.exists());
+    let (code, v) = env.json(&[
+        "worktree",
+        "remove",
+        s(&wt),
+        "--delete-branch",
+        "--force",
+        "--yes",
+        "--repo",
+        repo,
+    ]);
+    assert_eq!(code, 0, "{v}");
+    assert!(!wt.exists());
+    assert!(env.git(&r, &["branch", "--list", "wtb"]).trim().is_empty());
+}

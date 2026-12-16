@@ -993,7 +993,7 @@ impl Tab {
             for a in TodoAction::ALL {
                 let (l, _) = action_label(a);
                 let w = menu_weak.clone();
-                m = m.item(PopupMenuItem::new(l).on_click(move |_, window, cx| {
+                m = m.item(crate::ui::menus::item(l).on_click(move |_, window, cx| {
                     let _ = w.update(cx, |t, cx| {
                         if let Some(ed) = t.rebase.as_mut() {
                             ed.selected = ix;
@@ -1124,14 +1124,14 @@ pub(super) fn commit_marked_items(
         menu = menu
             .separator()
             .item(
-                PopupMenuItem::new(format!("{} ({marked})", s::CHERRY_PICK_N)).on_click(
+                crate::ui::menus::item(format!("{} ({marked})", s::CHERRY_PICK_N)).on_click(
                     move |_, window, cx| {
                         let _ = w1.update(cx, |t, cx| t.cherry_pick_marked(window, cx));
                     },
                 ),
             )
             .item(
-                PopupMenuItem::new(format!("{} ({marked})", s::SQUASH_N)).on_click(
+                crate::ui::menus::item(format!("{} ({marked})", s::SQUASH_N)).on_click(
                     move |_, window, cx| {
                         let _ = w2.update(cx, |t, cx| t.squash_marked(window, cx));
                     },

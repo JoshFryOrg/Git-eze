@@ -913,11 +913,11 @@ impl Tab {
         };
         let explore_items = self.file_explore_items(rev, &path, gone, cx);
         let lfs_items = self.lfs_file_items(&path, cx);
-        move |menu, _, _| {
+        move |menu, window, cx| {
             let mut menu = menu;
             let item = |label: &'static str, f: Then| {
                 let weak = weak.clone();
-                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                crate::ui::menus::item(label).on_click(move |_, window, cx| {
                     let f = f.clone();
                     let _ = weak.update(cx, |this, cx| f(this, window, cx));
                 })
@@ -979,54 +979,76 @@ impl Tab {
                     ));
                 }
                 if kind == ListKind::Unstaged {
-                    menu = menu.separator();
-                    for (k, pattern) in ops::ignore_choices(&entry.path) {
-                        let label = match k {
-                            IgnoreKind::File => s::IGNORE_FILE,
-                            IgnoreKind::Folder => s::IGNORE_FOLDER,
-                            IgnoreKind::Extension => s::IGNORE_EXT,
-                        };
-                        menu = menu.item(item(
-                            label,
-                            Rc::new(move |this, w, cx| this.ignore(pattern.clone(), w, cx)),
-                        ));
-                    }
+                    let (weak, ipath) = (weak.clone(), entry.path.clone());
+                    menu = crate::ui::menus::sub(
+                        menu.separator(),
+                        s::IGNORE_SUBMENU,
+                        window,
+                        cx,
+                        move |mut m, _, _| {
+                            for (k, pattern) in ops::ignore_choices(&ipath) {
+                                let label = match k {
+                                    IgnoreKind::File => s::IGNORE_FILE,
+                                    IgnoreKind::Folder => s::IGNORE_FOLDER,
+                                    IgnoreKind::Extension => s::IGNORE_EXT,
+                                };
+                                let weak = weak.clone();
+                                m = m.item(crate::ui::menus::item(label).on_click(
+                                    move |_, w, cx| {
+                                        let p = pattern.clone();
+                                        let _ = weak.update(cx, |this, cx| this.ignore(p, w, cx));
+                                    },
+                                ));
+                            }
+                            m
+                        },
+                    );
                 }
                 menu = lfs_items(menu.separator());
             }
             menu = explore_items(menu).separator();
             let full = root.join(&path);
             let text = path.clone();
-            menu = menu.item(PopupMenuItem::new(s::COPY_PATH).on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
-            }));
+            menu = menu.item(
+                crate::ui::menus::item(s::COPY_PATH).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+                }),
+            );
             // The working-tree copy: from a commit's list too, while the file is still there.
-            if !gone || kind != ListKind::Commit {
-                let (pe, po) = (path.clone(), path.clone());
-                let (we, wo) = (weak.clone(), weak.clone());
-                menu = menu
-                    .item(PopupMenuItem::new(s::EDIT_FILE).on_click(move |_, w, cx| {
-                        let _ = we.update(cx, |this, cx| this.edit_file(pe.clone(), w, cx));
-                    }))
+            let editable = !gone || kind != ListKind::Commit;
+            let (pe, po, weak) = (path.clone(), path.clone(), weak.clone());
+            crate::ui::menus::sub(menu, s::OPEN_SUBMENU, window, cx, move |m, _, _| {
+                let (pe, po, we, wo) = (pe.clone(), po.clone(), weak.clone(), weak.clone());
+                let m = if editable {
+                    m.item(
+                        crate::ui::menus::item(s::EDIT_FILE).on_click(move |_, w, cx| {
+                            let _ = we.update(cx, |this, cx| this.edit_file(pe.clone(), w, cx));
+                        }),
+                    )
                     .item(
-                        PopupMenuItem::new(s::OPEN_IN_EDITOR).on_click(move |_, _, cx| {
+                        crate::ui::menus::item(s::OPEN_IN_EDITOR).on_click(move |_, _, cx| {
                             let _ = wo.update(cx, |this, cx| this.open_in_editor(po.clone(), cx));
                         }),
-                    );
-            }
-            let f = full.clone();
-            menu = menu.item(PopupMenuItem::new(s::OPEN_FILE).on_click(move |_, _, _| {
-                if let Err(e) = ops::open_with_os(&f) {
-                    tracing::warn!("could not open {}: {e}", f.display());
-                }
-            }));
-            menu.item(
-                PopupMenuItem::new(s::SHOW_IN_FOLDER).on_click(move |_, _, _| {
-                    if let Err(e) = ops::show_in_folder(&full) {
-                        tracing::warn!("could not show {}: {e}", full.display());
-                    }
-                }),
-            )
+                    )
+                } else {
+                    m
+                };
+                let (f, full) = (full.clone(), full.clone());
+                m.item(
+                    crate::ui::menus::item(s::OPEN_FILE).on_click(move |_, _, _| {
+                        if let Err(e) = ops::open_with_os(&f) {
+                            tracing::warn!("could not open {}: {e}", f.display());
+                        }
+                    }),
+                )
+                .item(
+                    crate::ui::menus::item(s::SHOW_IN_FOLDER).on_click(move |_, _, _| {
+                        if let Err(e) = ops::show_in_folder(&full) {
+                            tracing::warn!("could not show {}: {e}", full.display());
+                        }
+                    }),
+                )
+            })
         }
     }
 
