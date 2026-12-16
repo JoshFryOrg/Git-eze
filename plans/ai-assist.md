@@ -1,6 +1,6 @@
 # AI assistance through provider CLIs (Claude CLI first)
 
-status: in progress (2026-12-16). A0-A5 built on `phase/23a-ai` (see "Progress"); A6-A8 next. D1-D7 answered (2026-12-15); D8-D10 open, the recommended option built.
+status: in progress (2026-12-16). A0-A8 built on `phase/23a-ai` (see "Progress"); some A6-A8 GUI entries owed. D1-D7 answered (2026-12-15); D8-D10 open, the recommended option built.
 branch: `plan/ai-assist` holds this plan; the build is one branch per phase, `phase/23<letter>-ai-<name>` (first: `phase/23a-ai`, on `phase/22a-cli`), stacked on
 whatever `develop` holds when it starts (phase 14, release, is in flight on `phase/14a-release`).
 supersedes: nothing. Builds on `plans/git-eze.md` (Runner/CommandLog, D15 accounts per repo, josh as a program).
@@ -54,7 +54,13 @@ step (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo t
   `docs/ai-accounts.md` by a test); Settings > Repository "AI for this repository".
 - **A5 done** (`d390083`): conflict view "Suggest with AI", per-card "Suggested" + Accept, "Resolve all with AI"
   with one confirm showing the combined file; CLI `ai conflict PATH [--save]`.
-- **Verified**: the app was started with throwaway `GIT_EZE_*` folders under the scratchpad after A4 and A2; it
+- **A6-A8 done** (`0d3de89`, skill `0146919`): tasks and CLI commands for explain-error, pr-text, explain,
+  summarize, branch-name, stash-message, rebase-plan and review (each sends only with `--yes`); GUI: "Explain" on
+  the error banner, palette "Review staged changes with AI" and "Explain this commit with AI". **GUI owed**: AI
+  fill in the PR dialog, branch-name suggestions in the create-branch dialog, stash message in the stash dialog,
+  the rebase plan in the rebase list, the range summary, streamed text greyed in the commit box, "Show full text"
+  in the preview.
+- **Verified**: the app was started with throwaway `GIT_EZE_*` folders under the scratchpad after A4, A2 and A6-A8; it
   opened and stayed responsive, and nothing was written to the real data folder. **Owed**: screenshots of the
   commit box button, the preview, the settings rows and the conflict cards in dark and light (the capture failed:
   screen locked); a real call by the maintainer (no model was called by any test or check).
