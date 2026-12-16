@@ -129,8 +129,14 @@ pub const BRANCH: &str = "Branch";
 pub const CLONE: &str = "Clone";
 pub const CLONE_MENU: &str = "Clone…";
 pub const REMOTE_CHECKOUT_TITLE: &str = "Your branch has its own commits";
-pub const REMOTE_CHECKOUT_AHEAD: &str = "commits not on";
-pub const REMOTE_CHECKOUT_BEHIND: &str = "behind it";
+/// "main has 1 commit that isn't on origin/main." The count's words come from
+/// `remote_checkout_desc`.
+pub const REMOTE_CHECKOUT_ONE: &str = "commit that isn't on";
+pub const REMOTE_CHECKOUT_MANY: &str = "commits that aren't on";
+pub const REMOTE_CHECKOUT_THEIRS_ONE: &str = "has 1 commit you don't have.";
+pub const REMOTE_CHECKOUT_THEIRS_MANY: &str = "commits you don't have.";
+pub const REMOTE_CHECKOUT_RESET_NOTE: &str =
+    "Resetting keeps a backup of your commits in the Timeline.";
 pub const REMOTE_CHECKOUT_KEEP_A: &str = "Check out";
 pub const REMOTE_CHECKOUT_KEEP_B: &str = "as it is";
 pub const REMOTE_CHECKOUT_RESET_A: &str = "Reset";

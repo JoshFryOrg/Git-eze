@@ -470,11 +470,7 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         let weak = cx.entity().downgrade();
-        let desc = format!(
-            "{local}: {ahead} {} {remote_branch}, {behind} {}",
-            s::REMOTE_CHECKOUT_AHEAD,
-            s::REMOTE_CHECKOUT_BEHIND
-        );
+        let desc = remote_checkout_desc(&local, &remote_branch, ahead, behind);
         let keep_label = format!(
             "{} {local} {}",
             s::REMOTE_CHECKOUT_KEEP_A,
@@ -1913,5 +1909,43 @@ mod tests {
             Some(s::ERR_OFFLINE)
         );
         assert_eq!(plain_error("something else"), None);
+    }
+}
+
+/// The diverged-checkout dialog's text, in plain words with the right plurals:
+/// "main has 1 commit that isn't on origin/main. origin/main has 2 commits you don't have.
+/// Resetting keeps a backup of your commits in the Timeline."
+fn remote_checkout_desc(local: &str, remote: &str, ahead: usize, behind: usize) -> String {
+    let mine = if ahead == 1 {
+        format!("{local} has 1 {} {remote}.", s::REMOTE_CHECKOUT_ONE)
+    } else {
+        format!("{local} has {ahead} {} {remote}.", s::REMOTE_CHECKOUT_MANY)
+    };
+    let theirs = match behind {
+        0 => String::new(),
+        1 => format!(" {remote} {}", s::REMOTE_CHECKOUT_THEIRS_ONE),
+        n => format!(" {remote} has {n} {}", s::REMOTE_CHECKOUT_THEIRS_MANY),
+    };
+    format!("{mine}{theirs} {}", s::REMOTE_CHECKOUT_RESET_NOTE)
+}
+
+#[cfg(test)]
+mod remote_checkout_desc_tests {
+    use super::remote_checkout_desc;
+
+    #[test]
+    fn plain_words_and_plurals() {
+        assert_eq!(
+            remote_checkout_desc("main", "origin/main", 1, 0),
+            "main has 1 commit that isn't on origin/main. Resetting keeps a backup of your commits in the Timeline."
+        );
+        assert_eq!(
+            remote_checkout_desc("main", "origin/main", 3, 2),
+            "main has 3 commits that aren't on origin/main. origin/main has 2 commits you don't have. Resetting keeps a backup of your commits in the Timeline."
+        );
+        assert!(
+            remote_checkout_desc("main", "origin/main", 2, 1)
+                .contains("has 1 commit you don't have.")
+        );
     }
 }
