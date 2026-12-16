@@ -191,6 +191,249 @@ mod tests {
         assert!(entry.get("version").is_none());
     }
 
+    /// The manifest fields Claude Code documents (code.claude.com/docs/en/plugins/manifest-reference
+    /// and marketplace-reference, read 2026-12-16), checked here because CI has no `claude` to run
+    /// `claude plugin validate --strict`. Stricter than the loader: an unknown key fails (the
+    /// validator only warns), so a typo cannot slip through.
+    fn plugin_problems(plugin: &serde_json::Value) -> Vec<String> {
+        const KEYS: &[&str] = &[
+            "$schema",
+            "name",
+            "displayName",
+            "version",
+            "description",
+            "author",
+            "homepage",
+            "repository",
+            "license",
+            "keywords",
+            "metadata",
+            "icon",
+            "documentationUrl",
+            "supportUrl",
+            "privacyPolicyUrl",
+            "termsOfServiceUrl",
+            "defaultEnabled",
+            "engines",
+            "dependencies",
+            "network",
+            "userConfig",
+            "types",
+            "channels",
+            "skills",
+            "commands",
+            "agents",
+            "hooks",
+            "mcpServers",
+            "lspServers",
+            "outputStyles",
+            "workflows",
+            "experimental",
+        ];
+        const STRINGS: &[&str] = &[
+            "displayName",
+            "version",
+            "description",
+            "homepage",
+            "repository",
+            "license",
+        ];
+        let mut out = Vec::new();
+        let Some(obj) = plugin.as_object() else {
+            return vec!["plugin.json is not an object".into()];
+        };
+        for k in obj.keys().filter(|k| !KEYS.contains(&k.as_str())) {
+            out.push(format!("unknown key {k}"));
+        }
+        for k in STRINGS {
+            if obj.get(*k).is_some_and(|v| !v.is_string()) {
+                out.push(format!("{k} is not a string"));
+            }
+        }
+        match obj.get("name").and_then(|n| n.as_str()) {
+            None => out.push("name is missing".into()),
+            Some(n) => out.extend(name_problems(n, true)),
+        }
+        if obj.get("version").is_none() {
+            out.push("version is missing (a validator warning)".into());
+        }
+        if let Some(a) = obj.get("author")
+            && !a["name"].as_str().is_some_and(|n| !n.is_empty())
+        {
+            out.push("author.name is missing".into());
+        }
+        if let Some(k) = obj.get("keywords")
+            && !k
+                .as_array()
+                .is_some_and(|a| a.iter().all(|x| x.is_string()))
+        {
+            out.push("keywords is not a list of strings".into());
+        }
+        for k in ["skills", "commands", "agents", "outputStyles"] {
+            for p in obj.get(k).into_iter().flat_map(|v| match v {
+                serde_json::Value::String(s) => vec![s.clone()],
+                serde_json::Value::Array(a) => a
+                    .iter()
+                    .filter_map(|x| x.as_str().map(str::to_string))
+                    .collect(),
+                _ => Vec::new(),
+            }) {
+                if !p.starts_with("./") || p.contains("..") {
+                    out.push(format!("{k} path {p} must start with ./ and stay inside"));
+                }
+            }
+        }
+        out
+    }
+
+    /// A plugin or marketplace name: non-empty, letters, digits, `.`, `_`, `-`, starting with a
+    /// letter or digit, no `..`; a plugin's in kebab-case; none of the reserved names.
+    fn name_problems(n: &str, kebab: bool) -> Vec<String> {
+        let mut out = Vec::new();
+        let ok_chars = n
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'));
+        if n.is_empty()
+            || !ok_chars
+            || n.contains("..")
+            || !n.starts_with(|c: char| c.is_ascii_alphanumeric())
+        {
+            out.push(format!("name {n:?} has characters a name cannot"));
+        }
+        if kebab
+            && !n
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
+        {
+            out.push(format!("name {n:?} is not kebab-case"));
+        }
+        let reserved_prefix = [
+            "claude-",
+            "anthropic-",
+            "anthropics-",
+            "cc-plugin-",
+            "claudeai-",
+        ];
+        let reserved = [
+            "claude",
+            "anthropic",
+            "anthropics",
+            "claude-code",
+            "claude-mods",
+            "inline",
+            "builtin",
+            "skills-dir",
+            "synced",
+        ];
+        if reserved.contains(&n) || reserved_prefix.iter().any(|p| n.starts_with(p)) {
+            out.push(format!("name {n:?} is reserved"));
+        }
+        out
+    }
+
+    fn marketplace_problems(m: &serde_json::Value, root: &std::path::Path) -> Vec<String> {
+        const KEYS: &[&str] = &[
+            "$schema",
+            "name",
+            "owner",
+            "plugins",
+            "description",
+            "version",
+            "metadata",
+            "forceRemoveDeletedPlugins",
+            "allowCrossMarketplaceDependenciesOn",
+            "renames",
+        ];
+        let mut out = Vec::new();
+        let Some(obj) = m.as_object() else {
+            return vec!["marketplace.json is not an object".into()];
+        };
+        for k in obj.keys().filter(|k| !KEYS.contains(&k.as_str())) {
+            out.push(format!("unknown key {k}"));
+        }
+        match obj.get("name").and_then(|n| n.as_str()) {
+            None => out.push("name is missing".into()),
+            Some(n) => out.extend(name_problems(n, false)),
+        }
+        if !m["owner"]["name"].as_str().is_some_and(|n| !n.is_empty()) {
+            out.push("owner.name is missing".into());
+        }
+        let Some(plugins) = m["plugins"].as_array() else {
+            out.push("plugins is missing".into());
+            return out;
+        };
+        for p in plugins {
+            match p["name"].as_str() {
+                None => out.push("a plugin has no name".into()),
+                Some(n) => out.extend(name_problems(n, false)),
+            }
+            match &p["source"] {
+                serde_json::Value::String(s) => {
+                    if !(s == "." || s.starts_with("./")) || s.contains("..") {
+                        out.push(format!("source {s} must start with ./ and stay inside"));
+                    } else if !root.join(s).is_dir() {
+                        out.push(format!("source {s} does not exist"));
+                    }
+                }
+                serde_json::Value::Object(o) if o.get("source").is_some_and(|v| v.is_string()) => {}
+                _ => out.push("a plugin's source is neither a path nor a source object".into()),
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn the_manifests_follow_the_documented_schema() {
+        let read = |p: &str| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(root().join(p)).unwrap()).unwrap()
+        };
+        let plugin = read("plugin/git-eze/.claude-plugin/plugin.json");
+        assert_eq!(plugin_problems(&plugin), Vec::<String>::new());
+        let market = read(".claude-plugin/marketplace.json");
+        assert_eq!(marketplace_problems(&market, &root()), Vec::<String>::new());
+        // The skill's frontmatter opens the file and names it with a description short enough
+        // for the listing (1,536 characters).
+        let skill = std::fs::read_to_string(root().join("plugin/git-eze/skills/git-eze/SKILL.md"))
+            .unwrap()
+            .replace("\r\n", "\n");
+        let front = skill
+            .strip_prefix("---\n")
+            .and_then(|r| r.split_once("\n---\n"))
+            .map(|(f, _)| f)
+            .expect("frontmatter on the first line");
+        assert!(
+            front.lines().any(|l| l.trim() == "name: git-eze"),
+            "{front}"
+        );
+        let desc = front
+            .lines()
+            .find_map(|l| l.strip_prefix("description:"))
+            .expect("a description");
+        assert!(!desc.trim().is_empty() && desc.len() <= 1536);
+    }
+
+    #[test]
+    fn the_schema_checks_catch_what_the_validator_refuses() {
+        let bad = serde_json::json!({"name": "claude-tools", "author": {}, "versoin": "1",
+            "skills": "skills/x"});
+        let p = plugin_problems(&bad);
+        for want in [
+            "unknown key versoin",
+            "reserved",
+            "author.name",
+            "version is missing",
+            "skills path",
+        ] {
+            assert!(p.iter().any(|x| x.contains(want)), "{want}: {p:?}");
+        }
+        let m = serde_json::json!({"name": "a b", "owner": {}, "plugins": [
+            {"name": "x", "source": "../up"}, {"source": "./nope"}]});
+        let p = marketplace_problems(&m, &root());
+        for want in ["characters", "owner.name", "stay inside", "no name"] {
+            assert!(p.iter().any(|x| x.contains(want)), "{want}: {p:?}");
+        }
+    }
+
     #[test]
     fn every_command_is_in_the_reference() {
         let r = reference_md();

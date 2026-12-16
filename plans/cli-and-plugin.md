@@ -396,7 +396,8 @@ Progress (2026-12-16), commits on `phase/22a-cli`:
   app's, manifests hold. Verified: `claude plugin validate --strict` on both (Claude Code 2.1.346); marketplace add
   of the checkout and install into a scratch `CLAUDE_CONFIG_DIR` (Skills (1) git-eze); `skill install` there. Not
   verified: install from the pushed GitHub branch, a Claude session switching the theme (screenshot), CI running
-  `claude plugin validate` (the runner has no Claude Code; the Rust manifest test stands in).
+  `claude plugin validate` (the runner has no Claude Code; the Rust manifest test stands in, made a full check of
+  the documented manifest and marketplace fields on `next/0.1.2`, `cli::skill` tests, recorded in `rulebook/cli.md`).
 - Phase 7: done (`8a64a8f`). README sections, AGENTS.md non-negotiable and code map rows, `git-eze-cli` repo skill,
   RELEASING.md version step; rulebook amendments landed with their phases (`rulebook/cli.md`, `ui.md`,
   `network-and-privacy.md`, `dependencies.md`). Not applied: the `project-and-stack.md` CI line (no CI step).
