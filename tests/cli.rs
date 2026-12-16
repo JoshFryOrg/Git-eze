@@ -590,3 +590,152 @@ fn reset_drop_revert_cherry_pick_worktrees_and_file_history() {
     let (_, v) = env.json(&["file-history", "a.txt", "--repo", repo]);
     assert!(v["data"]["commits"].as_array().unwrap().len() >= 3);
 }
+
+#[test]
+fn conflicts_list_take_resolve_and_unresolve() {
+    let env = Env::new();
+    let r = env.repo_with_commit("c");
+    let repo = s(&r);
+    env.git(&r, &["switch", "-q", "-c", "side"]);
+    std::fs::write(r.join("a.txt"), "side\n").unwrap();
+    env.git(&r, &["commit", "-q", "-am", "side"]);
+    env.git(&r, &["switch", "-q", "main"]);
+    std::fs::write(r.join("a.txt"), "main\n").unwrap();
+    env.git(&r, &["commit", "-q", "-am", "main"]);
+    let (code, _) = env.json(&["merge", "side", "--repo", repo]);
+    assert_eq!(code, 8);
+    let (code, v) = env.json(&["conflict", "list", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["conflicts"][0]["path"], "a.txt");
+    assert_eq!(v["data"]["conflicts"][0]["kind"], "text");
+    assert_eq!(v["data"]["conflicts"][0]["markers"], 1);
+    // Markers left: resolve refuses without --yes.
+    let (code, v) = env.json(&["conflict", "resolve", "a.txt", "--repo", repo]);
+    assert_eq!(code, 5, "{v}");
+    let (code, _) = env.json(&["conflict", "take", "theirs", "a.txt", "--repo", repo]);
+    assert_eq!(code, 0);
+    assert_eq!(std::fs::read_to_string(r.join("a.txt")).unwrap(), "side\n");
+    let (code, v) = env.json(&["conflict", "list", "--repo", repo]);
+    assert_eq!(code, 0);
+    assert_eq!(v["data"]["conflicts"].as_array().unwrap().len(), 0);
+    let (code, _) = env.json(&["conflict", "unresolve", "a.txt", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, _) = env.json(&["conflict", "unresolve", "a.txt", "--yes", "--repo", repo]);
+    assert_eq!(code, 0);
+    let (code, v) = env.json(&["conflict", "take", "ours", "nope.txt", "--repo", repo]);
+    assert_eq!(code, 4, "{v}");
+    std::fs::write(r.join("a.txt"), "both\n").unwrap();
+    let (code, _) = env.json(&["conflict", "resolve", "a.txt", "--repo", repo]);
+    assert_eq!(code, 0);
+}
+
+#[test]
+fn interactive_rebase_from_a_todo_file() {
+    let env = Env::new();
+    let r = env.repo_with_commit("i");
+    let repo = s(&r);
+    for n in ["two", "three", "four"] {
+        std::fs::write(r.join(format!("{n}.txt")), n).unwrap();
+        env.git(&r, &["add", "-A"]);
+        env.git(&r, &["commit", "-q", "-m", n]);
+    }
+    let ids: Vec<String> = env
+        .git(&r, &["log", "--reverse", "--format=%h", "HEAD~3..HEAD"])
+        .lines()
+        .map(str::to_string)
+        .collect();
+    let todo = env.root.join("todo.txt");
+    let msg = env.root.join("msg.txt");
+    std::fs::write(&msg, "three, reworded\n").unwrap();
+    // Drop "two" and reword "three": a drop needs --yes.
+    std::fs::write(
+        &todo,
+        format!("drop {}\nreword {}\npick {}\n", ids[0], ids[1], ids[2]),
+    )
+    .unwrap();
+    let base = "HEAD~3";
+    let t = s(&todo);
+    let m = format!("{}={}", ids[1], s(&msg));
+    let args = [
+        "rebase",
+        base,
+        "-i",
+        "--todo",
+        t,
+        "--message",
+        &m,
+        "--repo",
+        repo,
+    ];
+    let (code, v) = env.json(&args);
+    assert_eq!(code, 3, "{v}");
+    let mut dry = args.to_vec();
+    dry.push("--dry-run");
+    let (code, v) = env.json(&dry);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(env.git(&r, &["rev-list", "--count", "HEAD"]).trim(), "4");
+    let mut yes = args.to_vec();
+    yes.push("--yes");
+    let (code, v) = env.json(&yes);
+    assert_eq!(code, 0, "{v}");
+    let subjects = env.git(&r, &["log", "--format=%s"]);
+    assert_eq!(subjects, "four\nthree, reworded\nfirst\n");
+    // A todo that leaves a commit out is a usage error naming the commits.
+    std::fs::write(&todo, "pick 0000000\n").unwrap();
+    let (code, _) = env.json(&["rebase", "HEAD~2", "-i", "--todo", t, "--repo", repo]);
+    assert_eq!(code, 2);
+}
+
+#[test]
+fn search_blame_and_compare() {
+    let env = Env::new();
+    let r = env.repo_with_commit("s");
+    let repo = s(&r);
+    env.git(&r, &["switch", "-q", "-c", "side"]);
+    std::fs::write(r.join("a.txt"), "one\ntwo\n").unwrap();
+    env.git(&r, &["commit", "-q", "-am", "Add the second line"]);
+    let (code, v) = env.json(&["search", "second", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["commits"].as_array().unwrap().len(), 1);
+    assert_eq!(v["data"]["commits"][0]["subject"], "Add the second line");
+    let (_, v) = env.json(&["search", "Test", "--author", "--repo", repo]);
+    assert_eq!(v["data"]["commits"].as_array().unwrap().len(), 2, "{v}");
+    let (code, v) = env.json(&["blame", "a.txt", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["lines"][1]["text"], "two");
+    assert_eq!(v["data"]["lines"][1]["summary"], "Add the second line");
+    let (code, v) = env.json(&["compare", "main", "side", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["count_b"], 1);
+    assert_eq!(v["data"]["count_a"], 0);
+    assert_eq!(v["data"]["files"][0]["path"], "a.txt");
+    let (code, _) = env.json(&["compare", "main", "nope", "--repo", repo]);
+    assert_eq!(code, 4);
+}
+
+#[test]
+fn submodules_lfs_and_github_without_a_github_remote() {
+    let env = Env::new();
+    let r = env.repo_with_commit("l");
+    let repo = s(&r);
+    let (code, v) = env.json(&["submodule", "list", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["submodules"].as_array().unwrap().len(), 0);
+    // Works whether or not git lfs is installed here: status says which.
+    let (code, v) = env.json(&["lfs", "status", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    if v["data"]["installed"] == false {
+        let (code, _) = env.json(&["lfs", "track", "*.psd", "--repo", repo]);
+        assert_eq!(code, 6);
+    }
+    // No origin on GitHub: refused in plain terms, nothing sent to gh.
+    let (code, v) = env.json(&["pr", "list", "--repo", repo]);
+    assert_eq!(code, 5, "{v}");
+    assert_eq!(v["error"]["code"], "not_github");
+    let (code, v) = env.json(&["folder-view", "list", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    let (code, _) = env.json(&["update", "install", "josh"]);
+    assert_eq!(code, 3);
+    let (code, v) = env.json(&["update", "commands"]);
+    assert_eq!(code, 0, "{v}");
+}

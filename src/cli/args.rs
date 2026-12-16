@@ -102,8 +102,9 @@ pub enum Cmd {
     Push(PushArgs),
     /// Merges a branch or commit into the current branch.
     Merge { rev: String },
-    /// Replays the current branch's own commits on top of REV.
-    Rebase { rev: String },
+    /// Replays the current branch's own commits on top of REV; with --interactive --todo, as the
+    /// todo file says.
+    Rebase(RebaseArgs),
     /// Copies commits onto the current branch, oldest first.
     CherryPick {
         #[arg(required = true)]
@@ -126,6 +127,235 @@ pub enum Cmd {
     Worktree(WorktreeCmd),
     /// The commits that changed one file.
     FileHistory { path: String },
+    /// Files in conflict, and resolving them.
+    #[command(subcommand)]
+    Conflict(ConflictCmd),
+    /// Submodules.
+    #[command(subcommand)]
+    Submodule(SubmoduleCmd),
+    /// Git LFS, through `git lfs`.
+    #[command(subcommand)]
+    Lfs(LfsCmd),
+    /// Folder views: a folder as its own repository, through josh.
+    #[command(subcommand)]
+    FolderView(FolderViewCmd),
+    /// Pull requests on GitHub, through gh.
+    #[command(subcommand, alias = "pull-request")]
+    Pr(PrCmd),
+    /// Issues on GitHub, through gh.
+    #[command(subcommand)]
+    Issue(IssueCmd),
+    /// Finds commits by message, author, id, change or path.
+    Search(SearchArgs),
+    /// Which commit last changed each line of a file.
+    Blame(BlameArgs),
+    /// Two revisions side by side: the files that differ and the commits only on each side.
+    Compare { a: String, b: String },
+    /// Updates to Git-eze, git, gh and josh, through gh.
+    #[command(subcommand)]
+    Update(UpdateCmd),
+}
+
+#[derive(Args, Debug)]
+pub struct RebaseArgs {
+    /// The branch or commit to replay onto (with --interactive: the commit after which to
+    /// rewrite, or a branch to replay onto).
+    pub rev: String,
+    /// Rewrite the commits as a todo file says (needs --todo).
+    #[arg(long, short = 'i', requires = "todo")]
+    pub interactive: bool,
+    /// The todo: one `pick|reword|edit|squash|fixup|drop <id>` line per commit, oldest first
+    /// (the format of git's own todo; ids may be shortened).
+    #[arg(long, requires = "interactive")]
+    pub todo: Option<PathBuf>,
+    /// A new message for a reword or a squash group's first commit: ID=FILE (repeatable).
+    #[arg(long = "message", value_name = "ID=FILE", requires = "interactive")]
+    pub messages: Vec<String>,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum ConflictCmd {
+    /// Every file in conflict, with its kind and how many conflicts its markers hold.
+    List,
+    /// Takes one side's whole file and marks it resolved.
+    Take { side: SideArg, path: String },
+    /// Marks a file resolved as it is now (refuses one with conflict markers unless --yes).
+    Resolve { path: String },
+    /// Puts a resolved file back in conflict, markers and all (needs --yes: the file's content
+    /// is replaced).
+    Unresolve { path: String },
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum SideArg {
+    Ours,
+    Theirs,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SubmoduleCmd {
+    List,
+    /// Initialises and checks out the recorded commit (of one submodule, or every one).
+    Update {
+        path: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum LfsCmd {
+    /// Whether git lfs is installed and used here, the tracked patterns and the LFS files.
+    Status,
+    /// Tracks a pattern (`*.psd`) with LFS.
+    Track {
+        pattern: String,
+    },
+    /// Stops tracking a pattern.
+    Untrack {
+        pattern: String,
+    },
+    /// The locked files.
+    Locks,
+    Lock {
+        path: String,
+    },
+    /// Unlocks a file (--force, someone else's lock, needs --yes).
+    Unlock {
+        path: String,
+        #[arg(long)]
+        force: bool,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum FolderViewCmd {
+    /// The folder views made of this repository.
+    List,
+    /// Makes (or refreshes) the view of these folders at a branch (default the current one).
+    Open {
+        #[arg(required = true)]
+        folders: Vec<String>,
+        #[arg(long)]
+        branch: Option<String>,
+    },
+    /// Refreshes a view from the repository.
+    Update {
+        #[arg(required = true)]
+        folders: Vec<String>,
+        #[arg(long)]
+        branch: Option<String>,
+    },
+    /// Writes a view's new commits back to its branch.
+    WriteBack {
+        #[arg(required = true)]
+        folders: Vec<String>,
+        #[arg(long)]
+        branch: Option<String>,
+    },
+    /// Deletes josh's refs and this repository's views, with any commits not written back
+    /// (needs --yes).
+    Clear,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum PrCmd {
+    /// Open pull requests (all, or those assigned to you or asking for your review).
+    List {
+        #[arg(long, group = "who")]
+        assigned: bool,
+        #[arg(long, group = "who")]
+        review_requested: bool,
+        #[arg(long, group = "who")]
+        all: bool,
+    },
+    View {
+        number: u64,
+    },
+    /// Checks the pull request's branch out.
+    Checkout {
+        number: u64,
+    },
+    /// Opens a pull request from the current branch.
+    Create {
+        #[arg(long)]
+        title: String,
+        /// The description.
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+        /// The branch to merge into (default the repository's default branch).
+        #[arg(long)]
+        base: Option<String>,
+        #[arg(long)]
+        draft: bool,
+    },
+    /// The pull request's checks.
+    Checks {
+        number: u64,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum IssueCmd {
+    List,
+    View { number: u64 },
+}
+
+#[derive(Args, Debug)]
+pub struct SearchArgs {
+    pub text: String,
+    /// What to match (default the message).
+    #[arg(long = "in", value_enum, default_value_t = SearchField::Message)]
+    pub field: SearchField,
+    /// Shorthand for --in author.
+    #[arg(long, conflicts_with = "field")]
+    pub author: bool,
+    /// Read the text as an extended regular expression.
+    #[arg(long)]
+    pub regex: bool,
+    #[arg(long)]
+    pub match_case: bool,
+    #[arg(long)]
+    pub whole_word: bool,
+    /// At most this many commits.
+    #[arg(long, default_value_t = 50)]
+    pub limit: usize,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchField {
+    Message,
+    Author,
+    Id,
+    Changes,
+    ChangedLines,
+    Path,
+}
+
+#[derive(Args, Debug)]
+pub struct BlameArgs {
+    pub path: String,
+    /// Blame this revision's version (default the working file).
+    #[arg(long)]
+    pub rev: Option<String>,
+    #[arg(long)]
+    pub ignore_whitespace: bool,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum UpdateCmd {
+    /// The installed and latest versions of Git-eze, git, gh and josh.
+    Check,
+    /// Installs the latest Git-eze or josh, checked against its SHA-256 (needs --yes).
+    Install { what: InstallArg },
+    /// The commands that update git and gh on this computer.
+    Commands,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum InstallArg {
+    App,
+    Josh,
 }
 
 #[derive(Args, Debug)]
@@ -497,7 +727,7 @@ impl Cmd {
             Cmd::Pull(_) => "pull",
             Cmd::Push(_) => "push",
             Cmd::Merge { .. } => "merge",
-            Cmd::Rebase { .. } => "rebase",
+            Cmd::Rebase(_) => "rebase",
             Cmd::CherryPick { .. } => "cherry-pick",
             Cmd::Revert { .. } => "revert",
             Cmd::Reset(_) => "reset",
@@ -514,6 +744,50 @@ impl Cmd {
                 WorktreeCmd::Prune => "worktree.prune",
             },
             Cmd::FileHistory { .. } => "file-history",
+            Cmd::Conflict(c) => match c {
+                ConflictCmd::List => "conflict.list",
+                ConflictCmd::Take { .. } => "conflict.take",
+                ConflictCmd::Resolve { .. } => "conflict.resolve",
+                ConflictCmd::Unresolve { .. } => "conflict.unresolve",
+            },
+            Cmd::Submodule(c) => match c {
+                SubmoduleCmd::List => "submodule.list",
+                SubmoduleCmd::Update { .. } => "submodule.update",
+            },
+            Cmd::Lfs(c) => match c {
+                LfsCmd::Status => "lfs.status",
+                LfsCmd::Track { .. } => "lfs.track",
+                LfsCmd::Untrack { .. } => "lfs.untrack",
+                LfsCmd::Locks => "lfs.locks",
+                LfsCmd::Lock { .. } => "lfs.lock",
+                LfsCmd::Unlock { .. } => "lfs.unlock",
+            },
+            Cmd::FolderView(c) => match c {
+                FolderViewCmd::List => "folder-view.list",
+                FolderViewCmd::Open { .. } => "folder-view.open",
+                FolderViewCmd::Update { .. } => "folder-view.update",
+                FolderViewCmd::WriteBack { .. } => "folder-view.write-back",
+                FolderViewCmd::Clear => "folder-view.clear",
+            },
+            Cmd::Pr(c) => match c {
+                PrCmd::List { .. } => "pr.list",
+                PrCmd::View { .. } => "pr.view",
+                PrCmd::Checkout { .. } => "pr.checkout",
+                PrCmd::Create { .. } => "pr.create",
+                PrCmd::Checks { .. } => "pr.checks",
+            },
+            Cmd::Issue(c) => match c {
+                IssueCmd::List => "issue.list",
+                IssueCmd::View { .. } => "issue.view",
+            },
+            Cmd::Search(_) => "search",
+            Cmd::Blame(_) => "blame",
+            Cmd::Compare { .. } => "compare",
+            Cmd::Update(c) => match c {
+                UpdateCmd::Check => "update.check",
+                UpdateCmd::Install { .. } => "update.install",
+                UpdateCmd::Commands => "update.commands",
+            },
         }
     }
 }

@@ -461,7 +461,18 @@ pub fn self_update(
             // A release made before the rename holds `rustygit`.
             Err(e) => find_file(&out, &p.exe(release::APP_PROGRAMS[1])).ok_or(e)?,
         };
-        swap_binary(current, &program).map(|_| SelfUpdate::Swapped)
+        swap_binary(current, &program)?;
+        // The command line beside the app is replaced too, when the archive has it.
+        let cli = current.with_file_name(p.exe(crate::cli::BIN));
+        if let Some(new_cli) = find_file(&out, &p.exe(crate::cli::BIN)) {
+            if cli.is_file() {
+                swap_binary(&cli, &new_cli)?;
+            } else {
+                std::fs::copy(&new_cli, &cli).map_err(io_err)?;
+                make_executable(&cli).map_err(io_err)?;
+            }
+        }
+        Ok(SelfUpdate::Swapped)
     });
     let _ = std::fs::remove_dir_all(work);
     result

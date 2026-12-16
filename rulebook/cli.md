@@ -34,3 +34,14 @@ in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git
   merges before its own save, so neither side clobbers the other.
 - **Nothing reads or stores a credential**; commands are argument vectors; tests use `tempfile` repos and throwaway
   `GIT_EZE_*_DIR` folders (`tests/cli.rs`).
+- **GitHub commands run the user's `gh`** with the account the app shows for the repository
+  (`github::accounts::shown_account`, D15), through `github::Gh`; origin not on GitHub is exit 5 `not_github`, gh
+  missing exit 6, signed out exit 5 `signed_out`. Tests drive `groups::github::pr_with` / `issue_with` with
+  `github::fake::FakeGh` and never reach GitHub.
+- **josh and update downloads cannot be recorded by `Runner::dry_run`** (josh runs in app folders, downloads write
+  files), so `folder-view open|update|write-back` and `update install` answer a dry run themselves and run nothing.
+  `update install app` refuses while the app runs (`cli::control::app_running`); an archive update replaces
+  `git-eze-cli` beside the app too (`updates::self_update`).
+- **`rebase REV -i --todo FILE`** takes git's todo format (`parse_todo`), ids shortened or not; the todo must name
+  every commit after the base once, `exec` lines are refused, reword and squash messages come from
+  `--message ID=FILE`. Dropped or pushed commits need `--yes`. This program is the sequence editor, as the app is.

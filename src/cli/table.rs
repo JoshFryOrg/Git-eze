@@ -324,6 +324,152 @@ pub const COMMANDS: &[Spec] = &[
         "The commits that changed one file",
         "{path, commits: [{id, path, subject, author_name, author_time}]}",
     )),
+    repo(spec(
+        "conflict.list",
+        "Files in conflict, with their kind and how many conflicts their markers hold",
+        "{conflicts: [{path, kind, ours, theirs, base, markers}]}",
+    )),
+    repo(spec(
+        "conflict.take",
+        "Takes one side's whole file (ours or theirs) and marks it resolved",
+        "{path, side}",
+    )),
+    repo(spec(
+        "conflict.resolve",
+        "Marks a file resolved as it is (one with conflict markers needs --yes)",
+        "{path}",
+    )),
+    repo(destructive(spec(
+        "conflict.unresolve",
+        "Puts a resolved file back in conflict, replacing its content with the markers",
+        "{path}",
+    ))),
+    repo(spec(
+        "submodule.list",
+        "Submodules and where each stands",
+        "{submodules: [{path, commit, state}]}",
+    )),
+    repo(spec(
+        "submodule.update",
+        "Initialises submodules and checks out their recorded commits",
+        "{path}",
+    )),
+    repo(spec(
+        "lfs.status",
+        "Whether git lfs is installed and used, the tracked patterns and the LFS files",
+        "{installed, version, used, patterns, files: [{path, oid, downloaded}]}",
+    )),
+    repo(spec(
+        "lfs.track",
+        "Tracks a pattern with LFS",
+        "{pattern, changed}",
+    )),
+    repo(spec(
+        "lfs.untrack",
+        "Stops tracking a pattern",
+        "{pattern, changed}",
+    )),
+    repo(spec(
+        "lfs.locks",
+        "Locked files",
+        "{locks: [{id, path, owner, locked_at}]}",
+    )),
+    repo(spec("lfs.lock", "Locks a file", "{path}")),
+    repo(spec(
+        "lfs.unlock",
+        "Unlocks a file (--force, someone else's, needs --yes)",
+        "{path, force}",
+    )),
+    repo(spec(
+        "folder-view.list",
+        "The folder views made of this repository",
+        "{views: [{folders, branch, path}]}",
+    )),
+    repo(spec(
+        "folder-view.open",
+        "Makes or refreshes the view of folders at a branch, through josh",
+        "{folders, branch, path, sync}",
+    )),
+    repo(spec(
+        "folder-view.update",
+        "Refreshes a folder view from the repository",
+        "{folders, branch, path, sync}",
+    )),
+    repo(spec(
+        "folder-view.write-back",
+        "Writes a folder view's new commits back to its branch",
+        "{folders, branch, commits}",
+    )),
+    repo(destructive(spec(
+        "folder-view.clear",
+        "Deletes josh's refs and this repository's folder views",
+        "{refs, views}",
+    ))),
+    repo(spec(
+        "pr.list",
+        "Open pull requests (--assigned, --review-requested or --all)",
+        "{login, filter, pull_requests: [{number, title, author, draft, review, checks, head, base, url}]}",
+    )),
+    repo(spec(
+        "pr.view",
+        "One pull request: description, reviews, commits and files",
+        "{number, title, body, author, state, draft, review, head, base, mergeable, url, labels, commits, files}",
+    )),
+    repo(spec(
+        "pr.checkout",
+        "Checks a pull request's branch out",
+        "{number}",
+    )),
+    repo(spec(
+        "pr.create",
+        "Opens a pull request from the current branch",
+        "{url, head, base, draft}",
+    )),
+    repo(spec(
+        "pr.checks",
+        "A pull request's checks",
+        "{number, state, checks: [{name, workflow, state, link}]}",
+    )),
+    repo(spec(
+        "issue.list",
+        "Open issues",
+        "{issues: [{number, title, author, labels, url}]}",
+    )),
+    repo(spec(
+        "issue.view",
+        "One open issue",
+        "{number, title, author, labels, url, updated_at}",
+    )),
+    repo(spec(
+        "search",
+        "Commits whose message, author, id, changes or paths match",
+        "{query, commits: [Commit], more}",
+    )),
+    repo(spec(
+        "blame",
+        "Which commit last changed each line of a file",
+        "{path, rev, lines: [{line, id, author, author_time, summary, text}]}",
+    )),
+    repo(spec(
+        "compare",
+        "Two revisions: the files that differ and the commits only on each side",
+        "{a, b, files: [{status, path, old_path}], only_a, only_b, count_a, count_b}",
+    )),
+    spec(
+        "update.check",
+        "Installed and latest versions of Git-eze, git, gh and josh",
+        "{gh, tools: [{tool, installed, latest, waiting, note}]}",
+    ),
+    destructive(spec(
+        "update.install",
+        "Installs the latest Git-eze or josh through gh, checked against its SHA-256",
+        "{what, version, path}",
+    )),
+    spec(
+        "update.commands",
+        "The commands that update git and gh on this computer",
+        "{commands: [{tool, command, runnable}]}",
+    ),
 ];
 
 /// The spec for `id`.

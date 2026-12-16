@@ -11,6 +11,7 @@
 
 pub mod args;
 pub mod context;
+pub mod control;
 pub mod exit;
 pub mod groups;
 pub mod output;
@@ -118,7 +119,7 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Pull(a) => groups::sync::pull(a, cx),
         Cmd::Push(a) => groups::sync::push(a, cx),
         Cmd::Merge { rev } => groups::history::merge(rev, cx),
-        Cmd::Rebase { rev } => groups::history::rebase(rev, cx),
+        Cmd::Rebase(a) => groups::history::rebase(a, cx),
         Cmd::CherryPick { revs } => groups::history::cherry_pick(revs, cx),
         Cmd::Revert { rev } => groups::history::revert(rev, cx),
         Cmd::Reset(a) => groups::history::reset(a, cx),
@@ -128,6 +129,16 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Abort => groups::history::paused(groups::history::Paused::Abort, cx),
         Cmd::Worktree(c) => groups::history::worktree(c, cx),
         Cmd::FileHistory { path } => groups::history::file_history(path, cx),
+        Cmd::Conflict(c) => groups::inspect::conflict(c, cx),
+        Cmd::Submodule(c) => groups::inspect::submodule(c, cx),
+        Cmd::Lfs(c) => groups::inspect::lfs(c, cx),
+        Cmd::FolderView(c) => groups::folders::folder_view(c, cx),
+        Cmd::Pr(c) => groups::github::pr(c, cx),
+        Cmd::Issue(c) => groups::github::issue(c, cx),
+        Cmd::Search(a) => groups::inspect::search(a, cx),
+        Cmd::Blame(a) => groups::inspect::blame(a, cx),
+        Cmd::Compare { a, b } => groups::inspect::compare(a, b, cx),
+        Cmd::Update(c) => groups::folders::update(c, cx),
     }
 }
 

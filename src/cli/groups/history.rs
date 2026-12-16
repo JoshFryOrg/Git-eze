@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::cli::args::{ResetArgs, WorktreeCmd};
+use crate::cli::args::{RebaseArgs, ResetArgs, WorktreeCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::groups::branch::resolve;
@@ -70,10 +70,14 @@ pub fn merge(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
     done(cx, json!({"rev": rev}), format!("merged {rev}"))
 }
 
-pub fn rebase(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
+pub fn rebase(a: &RebaseArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let rev = a.rev.as_str();
     let (_, repo) = cx.open()?;
     not_busy(&repo)?;
     commit_of(&repo, rev)?;
+    if a.interactive {
+        return interactive(a, &repo, cx);
+    }
     repo.rebase_onto(rev).map_err(|e| conflict_or(&repo, e))?;
     done(cx, json!({"rev": rev}), format!("rebased onto {rev}"))
 }
@@ -103,6 +107,132 @@ pub fn revert(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
     repo.revert(&id, is_merge(&repo, &id))
         .map_err(|e| conflict_or(&repo, e))?;
     done(cx, json!({"rev": id}), format!("reverted {rev}"))
+}
+
+/// `rebase REV --interactive --todo FILE`: the todo (git's own format) names every commit after
+/// the base once; the app's prepared rebase runs it, this program being the sequence editor.
+fn interactive(a: &RebaseArgs, repo: &Repo, cx: &Context) -> Result<Outcome, CliError> {
+    use crate::git::rebase::{Base, RangeProblem, TodoItem, TodoLine, parse_todo};
+    let todo = a.todo.as_ref().expect("clap requires --todo");
+    let text = std::fs::read_to_string(todo).map_err(|e| {
+        CliError::new(
+            exit::NOT_FOUND,
+            "not_found",
+            format!("{}: {e}", todo.display()),
+        )
+    })?;
+    let lines = parse_todo(&text).map_err(|e| CliError::usage("bad_todo", e.to_string()))?;
+    // A commit of the branch is the point after which to rewrite; anything else is replayed onto.
+    let id = commit_of(repo, &a.rev)?;
+    let mut base = Base::Commit(id);
+    let mut range = repo.rebase_range(&base).map_err(CliError::git)?;
+    if matches!(range, Err(RangeProblem::NotOnBranch)) {
+        base = Base::Onto(a.rev.clone());
+        range = repo.rebase_range(&base).map_err(CliError::git)?;
+    }
+    let range = range.map_err(|p| {
+        let what = match p {
+            RangeProblem::NotOnBranch => "the revision is not on the current branch",
+            RangeProblem::Merges => "the commits include a merge, which this rebase does not keep",
+            RangeProblem::Nothing => "there are no commits to rewrite",
+        };
+        CliError::new(exit::PRECONDITION, "bad_range", what)
+    })?;
+    let mut messages = std::collections::HashMap::new();
+    for m in &a.messages {
+        let (id, file) = m
+            .split_once('=')
+            .ok_or_else(|| CliError::usage("bad_message", format!("{m:?} is not ID=FILE")))?;
+        let body = std::fs::read_to_string(file)
+            .map_err(|e| CliError::new(exit::NOT_FOUND, "not_found", format!("{file}: {e}")))?;
+        messages.insert(id.to_string(), body);
+    }
+    let mut items = Vec::new();
+    for line in lines {
+        let (action, short) = match line {
+            TodoLine::Commit(action, id) => (action, id),
+            TodoLine::Exec(_) => {
+                return Err(CliError::usage("bad_todo", "exec lines are not taken"));
+            }
+        };
+        let hits: Vec<_> = range
+            .commits
+            .iter()
+            .filter(|c| c.id.starts_with(&short))
+            .collect();
+        let [commit] = hits[..] else {
+            return Err(CliError::usage(
+                "bad_todo",
+                format!("{short} names no single commit after the base"),
+            ));
+        };
+        let new_message = messages
+            .iter()
+            .find(|(k, _)| commit.id.starts_with(k.as_str()))
+            .map(|(_, v)| v.clone());
+        items.push(TodoItem {
+            commit: commit.clone(),
+            action,
+            new_message,
+        });
+    }
+    let mut named: Vec<&str> = items.iter().map(|i| i.commit.id.as_str()).collect();
+    named.sort_unstable();
+    let before = named.len();
+    named.dedup();
+    if named.len() != before || named.len() != range.commits.len() {
+        return Err(CliError::usage(
+            "bad_todo",
+            format!(
+                "the todo must name each of the {} commits after the base exactly once",
+                range.commits.len()
+            ),
+        )
+        .with_data(json!({"commits": range.commits.iter().map(|c| json!({"id": c.id, "subject": c.subject})).collect::<Vec<_>>()})));
+    }
+    let lost: Vec<&str> = items
+        .iter()
+        .filter(|i| i.action == crate::git::rebase::TodoAction::Drop)
+        .map(|i| i.commit.subject.as_str())
+        .collect();
+    if range.pushed || !lost.is_empty() {
+        cx.confirm(
+            if range.pushed {
+                "these commits are on a remote; rewriting them changes history others have"
+                    .to_string()
+            } else {
+                format!("{} commits would be dropped", lost.len())
+            },
+            json!({"pushed": range.pushed, "dropped": lost}),
+        )?;
+    }
+    crate::git::rebase::build(&items).map_err(|e| CliError::usage("bad_todo", format!("{e:?}")))?;
+    let actions: Vec<Value> = items
+        .iter()
+        .map(|i| json!({"id": i.commit.id, "action": i.action.word()}))
+        .collect();
+    if cx.dry_run {
+        return done(
+            cx,
+            json!({"rev": a.rev, "todo": actions}),
+            "(dry run) the todo reads back; nothing ran".into(),
+        );
+    }
+    let dirty = repo.status().map(|s| !s.files.is_empty()).unwrap_or(false);
+    let exe = std::env::current_exe()
+        .map_err(|e| CliError::new(exit::REFUSED, "refused", e.to_string()))?;
+    repo.interactive_rebase(&base, &items, &exe, dirty)
+        .map_err(|e| conflict_or(repo, e))?;
+    let paused = repo.in_progress().ok().flatten().is_some();
+    done(
+        cx,
+        json!({"rev": a.rev, "todo": actions, "paused": paused}),
+        if paused {
+            "the rebase stopped (an edit, or conflicts): go on with `git-eze-cli continue`".into()
+        } else {
+            "rewritten".into()
+        },
+    )
 }
 
 fn head(repo: &Repo) -> Option<String> {
