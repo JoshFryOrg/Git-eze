@@ -169,7 +169,7 @@ the large `az` CLI). Gitea/Forgejo have `tea`. Bitbucket has no official CLI.
 
 ### D3. Where a provider has no official CLI (Bitbucket), may the app call its web API itself?
 
-status: open
+status: answered
 
 **Evidence:** The non-negotiables allow the app's own network for author pictures only; everything else goes
 through `git` or `gh` (`AGENTS.md`). Since 2026-12-15 the app may hand a credential straight to the user's
@@ -182,11 +182,11 @@ program, but never keeps one itself.
 
 **Recommendation:** A, because it keeps "the app stores no login" true. Revisit it when someone asks for Bitbucket.
 
-**Answer:**
+**Answer:** Reuse git's saved login (maintainer, 2026-12-16), after research (Sourcetree and GitHub Desktop keep a Bitbucket API token in the keychain through Git Credential Manager; app passwords stopped working 2026-06-09, atlassian.com/bitbucket/blog/app-passwords-bitbucket-cloud). Bitbucket PR calls ask the user's git for its saved login (`git credential fill`, matched by the repo's username so several accounts per host work), use it for that one HTTPS call and never store or log it.
 
 ### D4. GitLab has no "request changes" that glab can send: what should the button do on a GitLab repo?
 
-status: open
+status: answered
 
 **Evidence:** glab offers `mr approve` and `mr revoke` but no request-changes command (glab docs, 2026-12-16);
 `forge::gitlab::Gl::review` refuses it today with "leave a comment instead" (`src/forge/gitlab/mod.rs`).
@@ -200,11 +200,11 @@ status: open
 
 **Recommendation:** A, because it never pretends GitLab did something it did not.
 
-**Answer:**
+**Answer:** C, hide the button on GitLab through a capability (maintainer, 2026-12-16).
 
 ### D5. glab shares one keyring token per host across account folders: where should the app's GitLab sign-in keep the token?
 
-status: open
+status: answered
 
 **Evidence:** glab stores tokens in the OS keyring as `glab:<host>:token` (glab MR 3528, "store credentials in OS
 keyring by default"; `glab auth login` docs, checked 2026-12-16); the entry does not depend on `GLAB_CONFIG_DIR`, so
@@ -227,11 +227,11 @@ with the reason once a GitLab host has an account. A's code was removed (it is i
 again is the sign-in flag, the file check and the switch. No other backend writes a token file: gh and az keep
 their own stores, tea takes no token from the app.
 
-**Answer:**
+**Answer:** B, keyring with one account per GitLab host (maintainer, 2026-12-16), after research: glab has no supported multi-account-per-host (gitlab-org/cli#1134; docs.gitlab.com/cli/configuration). Revisit if glab adds it.
 
 ### D6. tea takes descriptions, comments and tokens only as command arguments: what should Gitea repos do?
 
-status: open
+status: answered
 
 **Evidence:** `tea pulls create --description`, `tea comment <text>`, `tea pulls reject <reason>` and `tea login add
 --token` all take the text as an argument (tea's CLI docs, 2026-12-16); the app's rule is that user text and
@@ -248,4 +248,4 @@ file body that was found.
 
 **Recommendation:** A, because it keeps both non-negotiables and says plainly what to do instead.
 
-**Answer:**
+**Answer:** B, pass the text as an argument for Gitea (maintainer, 2026-12-16), after a plain-words explanation that it is visible to other programs and in the command log. Needs the rule's exception written in `AGENTS.md` and the rulebook (Gitea/tea only).

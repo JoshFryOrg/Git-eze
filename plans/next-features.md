@@ -233,7 +233,7 @@ hour for GitHub with a token).
 
 ### D4. Should a backup ref's name also say what it saved?
 
-status: open
+status: answered
 
 **Evidence:** N1c's plan names a backup `refs/git-eze/backup/<time>-<action>`. Putting one back needs to know
 whether it held a branch (which one), a stash or a remote branch's last fetched tip; git keeps no reflog for refs
@@ -248,11 +248,11 @@ outside `refs/heads` by default (`core.logAllRefUpdates`), so the name is the on
 
 **Recommendation:** A, because "Put it back" can then return each thing as what it was.
 
-**Answer:**
+**Answer:** A (maintainer, 2026-12-16).
 
 ### D5. What should dropping one branch onto another do when neither is checked out?
 
-status: open
+status: answered
 
 **Evidence:** N2b's menu offers merge, rebase or cherry-pick only when the dragged or the target branch is the
 checked-out one (`src/app/drop.rs`, `choices`); dropping `a` onto `b` while on `main` shows "Nothing to do there".
@@ -264,11 +264,11 @@ checked-out one (`src/app/drop.rs`, `choices`); dropping `a` onto `b` while on `
 
 **Recommendation:** A, because a drop should never move the user to another branch unasked.
 
-**Answer:**
+**Answer:** "If we're aiming it to be a merge, then offer the option of switch checkout and merge, rebase, or cancel" (maintainer, 2026-12-16): dropping a onto b with neither checked out offers "Check out b and merge a", "Rebase a onto b" (checks out a) and Cancel.
 
 ### D6. Where should a stack of branches be remembered?
 
-status: open
+status: answered
 
 **Evidence:** N2a needs the list of branches in a stack between runs. git has no such idea; `git rebase
 --update-refs` works from the top branch alone (`src/git/stack.rs`).
@@ -280,11 +280,11 @@ status: open
 
 **Recommendation:** A, because it keeps git's config untouched.
 
-**Answer:**
+**Answer:** B, git config (`branch.<name>.stackParent`, written by the user's git) (maintainer, 2026-12-16), after the downsides were explained. Needs the non-negotiable on git config amended for this key.
 
 ### D7. What should the code call a workspace (a named set of repositories)?
 
-status: open
+status: answered
 
 **Evidence:** "workspace" already names `ui::workspace::Workspace`, the tab's view, in the code and `GLOSSARY.md`.
 N3e needs a code word for the plan's "workspace" (`src/app/repo_sets.rs`).
@@ -297,11 +297,11 @@ N3e needs a code word for the plan's "workspace" (`src/app/repo_sets.rs`).
 
 **Recommendation:** A, because it changes nothing a user sees and nothing that already works.
 
-**Answer:**
+**Answer:** "Keep it simple by renaming things so we're not clashing names. But keep names simple" (maintainer, 2026-12-16): rename the tab's view so "workspace" means one thing everywhere; short names, glossary updated.
 
 ### D8. Where should notifications come from?
 
-status: open
+status: answered
 
 **Evidence:** GitHub has a notifications inbox (`gh api notifications`); GitLab, Azure DevOps and Gitea each have
 something different or nothing their CLI prints as machine output. The app already reads the open change requests
@@ -315,11 +315,11 @@ every 90 seconds while focused (`src/app/github_state.rs`).
 
 **Recommendation:** A, because it costs no extra calls and works the same everywhere.
 
-**Answer:**
+**Answer:** A (maintainer, 2026-12-16).
 
 ### D9. Which providers take comments on lines from the app?
 
-status: open
+status: answered
 
 **Evidence:** GitHub's comments on lines go through `gh api repos/{repo}/pulls/{n}/comments`; glab, az and tea
 have no line-comment command with machine output, so each would need its own REST call through `glab api`,
@@ -332,11 +332,11 @@ have no line-comment command with machine output, so each would need its own RES
 
 **Recommendation:** A, because each provider's shape needs its own fixtures before it is offered.
 
-**Answer:**
+**Answer:** A (maintainer, 2026-12-16).
 
 ### D10. Where does "Set up commit signing" write its settings by default?
 
-status: open
+status: answered
 
 **Evidence:** `git config --local` changes one repository; `--global` changes every repository of the user
 (`src/git/signing.rs`, `setup_commands`).
@@ -348,4 +348,4 @@ status: open
 
 **Recommendation:** A, because a change outside the open repository should be asked for, not assumed.
 
-**Answer:**
+**Answer:** A (maintainer, 2026-12-16).

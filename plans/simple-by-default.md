@@ -454,7 +454,7 @@ commit panel (7, 8, 9); S4e menus, toolbar, sidebar and strings (11, 13 to 20).
 
 ### D4. Should a push to GitHub open the sign-in dialog when git already has a login?
 
-status: open
+status: answered
 
 **Evidence:** In S1 (`phase/18b-simple-signin`), a push opens the dialog only when there is no gh account AND git has
 no credential helper. Many people push through a credential manager and never set up gh.
@@ -466,7 +466,7 @@ no credential helper. Many people push through a credential manager and never se
 
 **Recommendation:** A, because it never blocks a push that works today.
 
-**Answer:**
+**Answer:** Ask the user (maintainer, 2026-12-16): when git can already push but the repo has no gh account, the push goes ahead and the app asks once whether to sign in to GitHub for this repo (Yes / Not now); it never blocks the push.
 
 ## Seen running (2026-12-15)
 
@@ -549,7 +549,7 @@ Not run: creating a worktree through the app (it needs the OS folder picker), jo
 
 ### D3. When git stops for conflicts, should the window show one bar or two?
 
-status: open
+status: answered
 
 **Evidence:** shots `47` and `52`: a red bar ("Stopped for conflicts. Press Resolve ... or press Abort ...") sits
 above the yellow bar ("A cherry-pick is in progress. 1 file needs you." with Resolve, Continue, Skip, Abort);
@@ -569,7 +569,7 @@ B:  [ Stopped for conflicts. Press Resolve ... or press Abort ...           Dism
 
 **Recommendation:** A, because the buttons already say the next step and one bar keeps the graph higher.
 
-**Answer:**
+**Answer:** A, only the yellow bar (maintainer, 2026-12-16).
 
 ### D2. How should the diff show where one hunk ends and the next begins?
 

@@ -470,7 +470,7 @@ Each phase is its own branch and PR into `develop`. Gate for all: fmt, clippy (`
 
 ### D6. How should the command line reach the running app on each operating system?
 
-status: open (the recommended option is what was built, 2026-12-16)
+status: answered
 
 **Evidence:** The plan left the choice to phase 4 (Crates). `windows-sys` 0.61.2, `libc` 0.2.191 and `getrandom`
 0.3.4 are already in `Cargo.lock` through gpui (none yanked, all MIT OR Apache-2.0, crates.io API 2026-12-16);
@@ -484,11 +484,11 @@ status: open (the recommended option is what was built, 2026-12-16)
 
 **Recommendation:** A, because it adds no new code from outside and the security checks are ours either way.
 
-**Answer:**
+**Answer:** A, our own small endpoint (maintainer, 2026-12-16).
 
 ### D7. What should a second start of the app with no folder do when one is already running?
 
-status: open (the recommended option is what was built, 2026-12-16)
+status: answered
 
 **Evidence:** Single instance (D3) says `git-eze <path>` sends `repo.open`; it does not say what a bare start (Start
 menu, desktop shortcut) does. Built in `src/main.rs` `hand_over`.
@@ -500,11 +500,11 @@ menu, desktop shortcut) does. Built in `src/main.rs` `hand_over`.
 
 **Recommendation:** A, because it matches "New window" in the app's own menu and loses nothing.
 
-**Answer:**
+**Answer:** A, a new window (maintainer, 2026-12-16).
 
 ### D5. Should the Windows installer put `git-eze-cli` on the PATH?
 
-status: open (the recommended option is what was built, 2026-12-16)
+status: answered
 
 **Evidence:** The `.msi` now installs `git-eze-cli.exe` beside `git-eze.exe` (`packaging/windows/git-eze.wxs`),
 but adds nothing to PATH. It is built on Linux by `wixl`, whose support for the `Environment` element has not been
@@ -518,7 +518,7 @@ checked. The plugin's skill can look in the install folder (`%LOCALAPPDATA%\Prog
 
 **Recommendation:** A, because it ships now and B can follow without changing any command.
 
-**Answer:**
+**Answer:** "Check if we can have it as an option, and enable by default." (maintainer, 2026-12-16): the installer offers "Add git-eze-cli to PATH", ticked by default; needs wixl's Environment support checked (or another packager) and an uninstall test.
 
 
 ### D1. Should the command line be the same `git-eze` program or a separate one?

@@ -257,7 +257,7 @@ first".
 
 ### D8. When Claude Code is not installed, should "Write with AI" be hidden or shown greyed?
 
-status: open
+status: answered
 
 **Evidence:** Goal 1 says greyed with "Install Claude Code"; `plans/simple-by-default.md` rules 3 and 4 say show
 the one path most people need and no machinery in the main view. Built: hidden when `claude` is not found or AI is
@@ -272,11 +272,11 @@ off; a signed-out `claude` shows the button and says "Claude Code is not signed 
 
 **Recommendation:** A, because the simplicity rules put setup at the moment of need, and Settings still says how.
 
-**Answer:**
+**Answer:** A, hidden (maintainer, 2026-12-16).
 
 ### D9. On the command line, should AI commands need `--yes` to send?
 
-status: open
+status: answered
 
 **Evidence:** The safety rule "the user sees a preview of what will be sent before it is sent"; `rulebook/cli.md`
 has no prompts, and exit 3 already means "needs --yes" with `data` saying what happens. Built: `ai commit-message`
@@ -290,11 +290,11 @@ with exit 0 (`src/cli/groups/ai.rs`).
 
 **Recommendation:** A, because it is the command line's form of the preview the plan requires.
 
-**Answer:**
+**Answer:** A, `--yes` to send (maintainer, 2026-12-16).
 
 ### D10. Are fixtures built from the documented `stream-json` shapes acceptable until one is recorded?
 
-status: open
+status: answered
 
 **Evidence:** The brief forbids spending tokens; `src/ai/claude/fixtures/README.md` says which fixtures are real
 (`auth status`, recorded and scrubbed) and which are built from code.claude.com/docs/en/headless.
@@ -305,7 +305,7 @@ status: open
 
 **Recommendation:** A, because the parser only reads documented fields and ignores the rest.
 
-**Answer:**
+**Answer:** "Test it against my local Claude sub" (maintainer, 2026-12-16): record one trivial call on the maintainer's own signed-in claude, scrub it and replace the built fixtures.
 
 ## Orientation (facts this plan rests on)
 
