@@ -178,6 +178,16 @@ pub fn page_args(
     args
 }
 
+/// Arguments to count every commit the graph would list for `walk` (all pages together), so the
+/// scrollbar can span the whole history before the later pages are read.
+pub fn count_args(walk: &Walk, with_head: bool, extra: &[String]) -> Vec<String> {
+    let mut args: Vec<String> = vec!["rev-list".into(), "--count".into()];
+    args.extend(walk.revs(with_head, extra));
+    args.extend(walk.limits());
+    args.push("--".into());
+    args
+}
+
 /// Drops a stash's bookkeeping commits (its staged state and untracked files) from a page, and
 /// cuts the stash commit's parents down to the commit it was made on, so the graph shows each stash
 /// as one node beside its base. Returns the commits kept.
@@ -244,6 +254,15 @@ mod tests {
 
     fn h(c: char) -> String {
         c.to_string().repeat(40)
+    }
+
+    #[test]
+    fn count_args_count_what_the_pages_list() {
+        let args = count_args(&Walk::default(), true, &["s1".to_string()]);
+        assert_eq!(&args[..2], ["rev-list", "--count"]);
+        assert!(args.contains(&"s1".to_string()));
+        assert_eq!(args.last().map(String::as_str), Some("--"));
+        assert!(!args.iter().any(|a| a.starts_with("--skip")));
     }
 
     #[test]

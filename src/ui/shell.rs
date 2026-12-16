@@ -6,7 +6,7 @@ use crate::ui::size::Radius as _;
 use std::path::PathBuf;
 
 use gpui_kit::component::ActiveTheme;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -170,6 +170,12 @@ impl Shell {
     /// Every tab's command log (the control channel's `log-commands`).
     pub fn command_logs(&self, cx: &App) -> Vec<crate::git::CommandLog> {
         self.tabs.iter().map(|t| t.read(cx).command_log()).collect()
+    }
+
+    /// The tab at `ix` (UI tests).
+    #[cfg(test)]
+    pub(crate) fn tab(&self, ix: usize) -> Option<Entity<Tab>> {
+        self.tabs.get(ix).cloned()
     }
 
     pub fn index_of(&self, id: EntityId) -> Option<usize> {
@@ -462,18 +468,18 @@ impl Shell {
                     .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                         let (a, b, c) = (w1.clone(), w1.clone(), w1.clone());
                         let mut menu = menu
-                            .item(
-                                PopupMenuItem::new(s::CMD_CLOSE_TAB).on_click(move |_, w, cx| {
+                            .item(crate::ui::menus::item(s::CMD_CLOSE_TAB).on_click(
+                                move |_, w, cx| {
                                     let _ = a.update(cx, |t, cx| t.close(ix, w, cx));
-                                }),
-                            )
-                            .item(PopupMenuItem::new(s::TAB_CLOSE_OTHERS).on_click(
+                                },
+                            ))
+                            .item(crate::ui::menus::item(s::TAB_CLOSE_OTHERS).on_click(
                                 move |_, w, cx| {
                                     let _ = b.update(cx, |t, cx| t.close_others(ix, w, cx));
                                 },
                             ))
                             .separator()
-                            .item(PopupMenuItem::new(s::TAB_MOVE_NEW_WINDOW).on_click(
+                            .item(crate::ui::menus::item(s::TAB_MOVE_NEW_WINDOW).on_click(
                                 move |_, w, cx| {
                                     let _ = c.update(cx, |t, cx| t.move_to_new_window(ix, w, cx));
                                 },
@@ -481,12 +487,11 @@ impl Shell {
                         for (h, name) in &others {
                             let (h, w2) = (*h, w1.clone());
                             menu = menu.item(
-                                PopupMenuItem::new(format!("{} {name}", s::TAB_MOVE_TO)).on_click(
-                                    move |_, w, cx| {
+                                crate::ui::menus::item(format!("{} {name}", s::TAB_MOVE_TO))
+                                    .on_click(move |_, w, cx| {
                                         let _ =
                                             w2.update(cx, |t, cx| t.move_to_window(ix, h, w, cx));
-                                    },
-                                ),
+                                    }),
                             );
                         }
                         menu

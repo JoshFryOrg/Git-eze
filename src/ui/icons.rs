@@ -40,6 +40,8 @@ pub const WORKTREE: IconName = IconName::TreePine;
 pub const OPEN_REPO: IconName = IconName::FolderOpen;
 /// Clone a repository: the toolbar's Clone, the welcome and the empty window.
 pub const CLONE: IconName = IconName::FolderDown;
+/// A new, empty repository: the welcome, the Open menu, the repository picker and the palette.
+pub const NEW_REPO: IconName = IconName::FolderPlus;
 /// A repository in a list (the welcome's and the empty window's recent repositories).
 pub const REPO: IconName = IconName::FolderGit2;
 /// A folder in a file tree (open or closed: the chevron beside it says which).
@@ -183,3 +185,161 @@ pub const SAVE: IconName = IconName::Save;
 pub const OPEN_EXTERNAL: IconName = IconName::SquareArrowOutUpRight;
 /// Back to the view the editor covers.
 pub const BACK: IconName = IconName::ArrowLeft;
+
+// ---- Right-click menus (2026-12-16: every item has an icon) -------------------------------
+
+/// Delete or drop something (a branch, a tag, a stash, a worktree, a commit).
+pub const DELETE: IconName = IconName::Trash;
+/// Rename.
+pub const RENAME: IconName = IconName::TextCursorInput;
+/// Check out, switch to.
+pub const CHECKOUT: IconName = IconName::LogIn;
+/// Merge.
+pub const MERGE: IconName = IconName::GitMerge;
+/// Rebase, and the Rebase submenu.
+pub const REBASE: IconName = IconName::GitPullRequestArrow;
+/// Compare two versions, and the Compare submenu.
+pub const COMPARE: IconName = IconName::GitCompare;
+/// Reset a branch, and the Reset submenu.
+pub const RESET: IconName = IconName::RotateCcwSquare;
+/// Revert a commit.
+pub const REVERT: IconName = IconName::UndoDot;
+/// Cherry-pick.
+pub const CHERRY_PICK: IconName = IconName::Cherry;
+/// Bisect, and the Bisect submenu.
+pub const BISECT: IconName = IconName::Bug;
+/// A patch file, and the Patch submenu.
+pub const PATCH: IconName = IconName::Bandage;
+/// Squash or fix up commits.
+pub const SQUASH: IconName = IconName::Combine;
+/// Edit a commit's message.
+pub const REWORD: IconName = IconName::PencilLine;
+/// Move a commit up or down.
+pub const MOVE: IconName = IconName::ArrowUpDown;
+/// Pin a branch to the left panel's top, and unpin it.
+pub const PIN: IconName = IconName::Pin;
+pub const UNPIN: IconName = IconName::PinOff;
+/// A branch's upstream.
+pub const UPSTREAM: IconName = IconName::Link2;
+/// Force push.
+pub const FORCE_PUSH: IconName = IconName::Upload;
+/// Show in the file manager.
+pub const SHOW_IN_FOLDER: IconName = IconName::FolderSearch;
+/// Open here (this tab).
+pub const OPEN_HERE: IconName = IconName::Navigation;
+/// Open in a new tab.
+pub const OPEN_TAB: IconName = IconName::PanelTop;
+/// Open in a new window.
+pub const OPEN_WINDOW: IconName = IconName::AppWindow;
+/// A file's or a line's history.
+pub const HISTORY: IconName = IconName::GitCommitVertical;
+/// Who changed each line (blame).
+pub const BLAME: IconName = IconName::UserSearch;
+/// Show in the graph, jump to.
+pub const SHOW_IN_GRAPH: IconName = IconName::Crosshair;
+/// Filter what the graph shows (show only, hide).
+pub const FILTER: IconName = IconName::ListFilter;
+/// Look at something (a stash, a commit's files).
+pub const VIEW: IconName = IconName::Eye;
+/// Apply a stash.
+pub const STASH_APPLY: IconName = IconName::ClipboardPaste;
+/// Ignore a file.
+pub const IGNORE: IconName = IconName::EyeOff;
+/// Unlock (a worktree, an LFS file).
+pub const UNLOCKED: IconName = IconName::Unlink;
+/// A stack of branches.
+pub const STACK: IconName = IconName::Layers;
+/// A comment.
+pub const COMMENT: IconName = IconName::MessageSquarePlus;
+/// Suggest a change in a review.
+pub const SUGGEST: IconName = IconName::MessageSquareDiff;
+/// "What happened here?"
+pub const WHY: IconName = IconName::MessageCircleQuestionMark;
+/// Forget what is gone (prune).
+pub const PRUNE: IconName = IconName::Scissors;
+/// Any other menu action: a menu item with no picture of its own.
+pub const ACTION: IconName = IconName::Dot;
+
+/// The icon of a right-click menu item, from its words (English only for now, like the
+/// catalog): one rule per meaning, the most specific first. Every item goes through
+/// `ui::menus::item`, so no item is left without one.
+pub fn for_menu(label: &str) -> IconName {
+    let l = label.to_lowercase();
+    let has = |w: &str| l.contains(w);
+    const RULES: &[(&[&str], IconName)] = &[
+        (&["copy"], COPY),
+        (&["unpin"], UNPIN),
+        (&["pin "], PIN),
+        (&["force push", "force-push"], FORCE_PUSH),
+        (&["delete", "remove", "drop"], DELETE),
+        (&["discard"], DISCARD),
+        (&["rename"], RENAME),
+        (&["reset"], RESET),
+        (&["revert"], REVERT),
+        (&["cherry"], CHERRY_PICK),
+        (
+            &["bisect", "mark good", "mark bad", "as good", "as bad"],
+            BISECT,
+        ),
+        (&["patch"], PATCH),
+        (&["squash", "fixup", "fix up"], SQUASH),
+        (&["move "], MOVE),
+        (&["message", "reword"], REWORD),
+        (&["rebase"], REBASE),
+        (&["merge"], MERGE),
+        (&["compare", "differences"], COMPARE),
+        (&["what happened", "why"], WHY),
+        (&["worktree"], WORKTREE),
+        (&["tag"], TAG),
+        (
+            &["pull request", "change request", "merge request"],
+            PULL_REQUEST,
+        ),
+        (&["comment"], COMMENT),
+        (&["suggest"], SUGGEST),
+        (&["stack"], STACK),
+        (&["unstage"], UNSTAGE),
+        (&["stage"], STAGE),
+        (&["pop"], STASH_POP),
+        (&["apply"], STASH_APPLY),
+        (&["stash"], STASH),
+        (&["push"], PUSH),
+        (&["pull"], PULL),
+        (&["fetch"], FETCH),
+        (&["check out", "checkout", "switch"], CHECKOUT),
+        (&["upstream", "track"], UPSTREAM),
+        (&["create branch", "new branch", "branch here"], NEW_BRANCH),
+        (&["history"], HISTORY),
+        (&["blame", "who changed"], BLAME),
+        (&["browser", "github", "on the web", "link"], OPEN_LINK),
+        (&["new window"], OPEN_WINDOW),
+        (&["new tab"], OPEN_TAB),
+        (&["folder", "explorer", "finder"], SHOW_IN_FOLDER),
+        (&["external", "editor", "open with"], OPEN_EXTERNAL),
+        (&["edit"], EDIT),
+        (&["graph", "jump"], SHOW_IN_GRAPH),
+        (
+            &["only", "hide", "show ", "filter", "first parent", "merges"],
+            FILTER,
+        ),
+        (&["ignore"], IGNORE),
+        (&["unlock"], UNLOCKED),
+        (&["lock"], LOCKED),
+        (&["submodule", "update"], SUBMODULE),
+        (&["prune"], PRUNE),
+        (&["browse", "view", "files at"], VIEW),
+        (&["with ai", "explain"], AI),
+        (&["open"], OPEN_HERE),
+        (&["save"], SAVE),
+        (&["close"], CLOSE),
+    ];
+    RULES
+        .iter()
+        .find(|(words, _)| words.iter().any(|w| has(w)))
+        .map_or(ACTION, |(_, icon)| *icon)
+}
+
+/// [`for_menu`] as a drawable icon (a submenu's).
+pub fn menu_icon(label: &str) -> Icon {
+    Icon::new(for_menu(label))
+}

@@ -165,8 +165,30 @@ impl Repo {
         self.git.run(add_args(path, start), Mode::User).map(|_| ())
     }
 
-    /// Removes a worktree's folder; the branch stays. `force` also drops its changes.
+    /// Why the worktree at `path` may not be removed: the main one holds the repository, and
+    /// the one open here is in use. `None` when it may.
+    pub fn remove_refusal(&self, path: &Path) -> Result<Option<String>, GitError> {
+        let list = self.worktrees()?;
+        if list.first().is_some_and(|m| same_path(&m.path, path)) {
+            return Ok(Some(
+                "this is the main worktree, which holds the repository; it cannot be removed"
+                    .into(),
+            ));
+        }
+        if same_path(&self.root, path) {
+            return Ok(Some(
+                "this worktree is the one open here; open another one first".into(),
+            ));
+        }
+        Ok(None)
+    }
+
+    /// Removes a worktree's folder; the branch stays. `force` also drops its changes. Refuses
+    /// the main worktree and the one open here ([`Repo::remove_refusal`]).
     pub fn remove_worktree(&self, path: &Path, force: bool) -> Result<(), GitError> {
+        if let Some(why) = self.remove_refusal(path)? {
+            return Err(GitError::Other(why));
+        }
         let mut a = vec!["worktree".into(), "remove".into()];
         if force {
             a.push("--force".to_string());
@@ -281,6 +303,15 @@ worktree C:/w t\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0branch refs/head
         let n = l.iter().find(|w| same_path(&w.path, &nb)).unwrap();
         assert_eq!(n.locked.as_deref(), Some("on a stick"));
         repo.unlock_worktree(&nb).unwrap();
+
+        // The main worktree is refused, and so is the one open (seen from the linked one).
+        assert!(repo.remove_refusal(&dir).unwrap().is_some());
+        assert!(repo.remove_worktree(&dir, true).is_err());
+        assert!(dir.exists());
+        let from_side = user_repo(&wt);
+        assert!(from_side.remove_refusal(&wt).unwrap().is_some());
+        assert!(from_side.remove_worktree(&wt, true).is_err());
+        assert_eq!(repo.remove_refusal(&wt).unwrap(), None);
 
         // Dirty: plain remove refuses, force works, and the branch stays.
         let err = repo.remove_worktree(&wt, false).unwrap_err();

@@ -1,0 +1,345 @@
+//! UI integration tests: the real window drawn headlessly (`ui::test_harness`), driven by
+//! simulated clicks and scrolling. Each test names the flow it covers in the
+//! `git-eze-gate-and-structure` skill's table.
+
+use std::path::{Path, PathBuf};
+
+use gpui_kit::test::TestWindowExt;
+use gpui_kit::{
+    Modifiers, PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase,
+    point, px,
+};
+
+use crate::app::repo_view::PAGE;
+use crate::app::settings::ThemeChoice;
+use crate::git::repo::testutil::{git, init};
+use crate::ui::strings as s;
+use crate::ui::test_harness::{self, Harness};
+
+/// A repository with one commit on `main`, in the folder `name` under `tmp`.
+fn small_repo(tmp: &Path, name: &str) -> PathBuf {
+    let dir = tmp.join(name);
+    std::fs::create_dir(&dir).unwrap();
+    init(&dir);
+    std::fs::write(dir.join("a.txt"), "a\n").unwrap();
+    git(&dir, &["add", "a.txt"]);
+    git(&dir, &["commit", "-q", "-m", "first"]);
+    toplevel(&dir)
+}
+
+/// The folder as git reports it (tabs key their repository by git's top-level path).
+fn toplevel(dir: &Path) -> PathBuf {
+    PathBuf::from(git(dir, &["rev-parse", "--show-toplevel"]).trim())
+}
+
+/// Opens one tab on `dir` and checks the repository was read.
+fn open_repo(cx: &mut TestAppContext, dir: &Path, theme: ThemeChoice) -> Harness {
+    let h = test_harness::open(cx, vec![dir.to_path_buf()], theme);
+    let tab = h.tab(cx, 0);
+    cx.update(|cx| {
+        let t = tab.read(cx);
+        assert!(t.root().is_some(), "the tab opened the repository");
+        assert!(
+            t.repo.as_ref().is_some_and(|st| !st.commits.is_empty()),
+            "the graph was read"
+        );
+    });
+    h
+}
+
+/// The label of the observed element `id` (kit buttons report their text as their label).
+fn label(h: &Harness, cx: &mut TestAppContext, id: &'static str) -> String {
+    h.with(cx, |window, _| {
+        window
+            .find(id)
+            .label()
+            .map(|l| l.to_string())
+            .unwrap_or_default()
+    })
+}
+
+fn dialog_open(h: &Harness, cx: &mut TestAppContext) -> bool {
+    h.with(cx, |window, cx| {
+        gpui_kit::component::WindowExt::has_active_dialog(window, cx)
+    })
+}
+
+/// Rendering, per theme: a repository tab, the New repository dialog and the remote-checkout
+/// dialog (the local branch has its own commits) all draw, with their words on the buttons.
+fn draws_every_screen_in(theme: ThemeChoice, name: &str, cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    // A remote whose branch and the local one have both moved on.
+    let origin = small_repo(tmp.path(), "origin");
+    git(tmp.path(), &["clone", "-q", "origin", "clone"]);
+    let dir = toplevel(&tmp.path().join("clone"));
+    git(&dir, &["checkout", "-q", "-b", "topic"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    git(&origin, &["checkout", "-q", "-b", "topic"]);
+    git(&origin, &["commit", "-q", "--allow-empty", "-m", "theirs"]);
+    git(&dir, &["fetch", "-q", "origin"]);
+
+    let h = open_repo(cx, &dir, theme);
+    let tab = h.tab(cx, 0);
+    let applied = cx.update(|cx| gpui_kit::component::Theme::global(cx).theme_name().clone());
+    assert_eq!(applied.as_ref(), name, "the theme in use");
+
+    // New repository…: the dialog draws with its Create and Cancel buttons; Cancel closes it.
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.new_repo_dialog(window, cx));
+    });
+    h.settle(cx);
+    assert!(dialog_open(&h, cx), "the New repository dialog opened");
+    assert_eq!(label(&h, cx, "new-repo-go"), s::NEW_REPO_CREATE);
+    assert_eq!(label(&h, cx, "new-repo-cancel"), s::CANCEL);
+    h.with(cx, |window, cx| window.click("new-repo-cancel", cx));
+    h.settle(cx);
+    assert!(!dialog_open(&h, cx), "Cancel closed it");
+
+    // Checking out origin/topic, which has diverged from the local topic: the dialog offers
+    // keeping the local branch or resetting it; Cancel leaves everything as it was.
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| {
+            t.checkout_remote("origin/topic".into(), window, cx)
+        });
+    });
+    h.settle(cx);
+    assert!(dialog_open(&h, cx), "the remote-checkout dialog opened");
+    assert_eq!(
+        label(&h, cx, "rco-keep"),
+        format!(
+            "{} topic {}",
+            s::REMOTE_CHECKOUT_KEEP_A,
+            s::REMOTE_CHECKOUT_KEEP_B
+        )
+    );
+    assert_eq!(
+        label(&h, cx, "rco-reset"),
+        format!(
+            "{} topic {} origin",
+            s::REMOTE_CHECKOUT_RESET_A,
+            s::REMOTE_CHECKOUT_RESET_B
+        )
+    );
+    h.with(cx, |window, cx| window.click("rco-cancel", cx));
+    h.settle(cx);
+    assert!(!dialog_open(&h, cx), "Cancel closed it");
+    assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "main");
+}
+
+#[gpui_kit::test]
+fn every_screen_draws_in_git_eze_dark(cx: &mut TestAppContext) {
+    draws_every_screen_in(ThemeChoice::Dark, "Git-eze Dark", cx);
+}
+
+#[gpui_kit::test]
+fn every_screen_draws_in_git_eze_light(cx: &mut TestAppContext) {
+    draws_every_screen_in(ThemeChoice::Light, "Git-eze Light", cx);
+}
+
+#[gpui_kit::test]
+fn every_screen_draws_in_midnight(cx: &mut TestAppContext) {
+    draws_every_screen_in(ThemeChoice::Midnight, "Midnight", cx);
+}
+
+#[gpui_kit::test]
+fn every_screen_draws_in_paper(cx: &mut TestAppContext) {
+    draws_every_screen_in(ThemeChoice::Paper, "Paper", cx);
+}
+
+/// Worktrees: the row's Remove button asks first; confirming removes the worktree, closes the
+/// tab that showed it and offers to delete its branch.
+#[gpui_kit::test]
+fn removing_a_worktree_from_its_row_asks_removes_it_and_closes_its_tab(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "main");
+    git(&dir, &["worktree", "add", "-q", "-b", "side", "../side"]);
+    let side = toplevel(&tmp.path().join("side"));
+
+    let h = test_harness::open(cx, vec![dir.clone(), side.clone()], ThemeChoice::Dark);
+    assert_eq!(h.tab_count(cx), 2);
+    // The main repository's tab in front, so its worktree list shows.
+    h.with(cx, |window, cx| {
+        h.shell.update(cx, |sh, cx| sh.activate(0, window, cx));
+    });
+    h.settle(cx);
+
+    h.with(cx, |window, cx| window.click(("wt-remove", 1usize), cx));
+    h.settle(cx);
+    assert!(dialog_open(&h, cx), "Remove asks first");
+    assert_eq!(label(&h, cx, "ask-ok"), s::WT_REMOVE_OK);
+    assert!(side.exists(), "nothing removed before the answer");
+
+    h.with(cx, |window, cx| window.click("ask-ok", cx));
+    h.settle(cx);
+    assert!(!side.exists(), "the worktree's folder is gone");
+    assert!(!git(&dir, &["worktree", "list"]).contains("side"));
+    assert_eq!(h.tab_count(cx), 1, "the tab showing it closed");
+    let first = h.tab(cx, 0);
+    let left = cx.update(|cx| first.read(cx).root());
+    assert_eq!(left.as_deref(), Some(dir.as_path()));
+    // Its branch is free now: the delete-branch question follows; Cancel keeps the branch.
+    assert!(dialog_open(&h, cx), "deleting the branch is offered");
+    assert_eq!(label(&h, cx, "del-ok"), s::DELETE);
+    h.with(cx, |window, cx| window.click("del-cancel", cx));
+    h.settle(cx);
+    assert!(git(&dir, &["branch", "--list", "side"]).contains("side"));
+}
+
+/// A history longer than one page, built with `git fast-import` (quick for a thousand commits).
+fn long_repo(tmp: &Path, n: usize) -> PathBuf {
+    use std::io::Write;
+    let dir = tmp.join("long");
+    std::fs::create_dir(&dir).unwrap();
+    init(&dir);
+    let mut stream = String::new();
+    for i in 1..=n {
+        let msg = format!("c{i}");
+        stream.push_str(&format!(
+            "commit refs/heads/main\nmark :{i}\ncommitter T <t@x> {} +0000\ndata {}\n{msg}\n",
+            1_700_000_000 + i,
+            msg.len()
+        ));
+        if i > 1 {
+            stream.push_str(&format!("from :{}\n", i - 1));
+        }
+        stream.push('\n');
+    }
+    let mut child = std::process::Command::new("git")
+        .args(["fast-import", "--quiet"])
+        .current_dir(&dir)
+        .stdin(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(stream.as_bytes())
+        .unwrap();
+    assert!(child.wait().unwrap().success());
+    toplevel(&dir)
+}
+
+/// Graph, long history: scrolling the graph with the mouse wheel to the very end loads the
+/// last page, and the last commit's row is drawn as a commit, not a placeholder.
+#[gpui_kit::test]
+fn scrolling_a_long_graph_to_the_end_loads_and_draws_the_last_commit(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let n = PAGE + 57;
+    let dir = long_repo(tmp.path(), n);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let (listed, rows) = cx.update(|cx| {
+        let st = tab.read(cx).repo.as_ref().unwrap();
+        (st.commits.len(), st.row_count())
+    });
+    assert_eq!(listed, PAGE, "one page read at first");
+    assert_eq!(
+        rows,
+        n + 1,
+        "the working tree row, then every commit, counted"
+    );
+    let last = n; // the working tree is row 0
+
+    // Wheel down over the graph until it stops moving (each step redraws, which asks for the
+    // next page when the rows near the end are drawn).
+    let handle = cx.update(|cx| tab.read(cx).graph_scroll.clone());
+    for _ in 0..200 {
+        let (center, before) = {
+            let st = handle.0.borrow();
+            (st.base_handle.bounds().center(), st.base_handle.offset().y)
+        };
+        h.with(cx, |window, cx| {
+            window.dispatch_event(
+                PlatformInput::Scroll(ScrollEvent {
+                    position: center,
+                    delta: ScrollDelta::Pixels(point(px(0.), px(-4000.))),
+                    modifiers: Modifiers::default(),
+                    touch_phase: TouchPhase::Moved,
+                    source: ScrollSource::Pointer,
+                }),
+                cx,
+            );
+        });
+        h.settle(cx);
+        let after = handle.0.borrow().base_handle.offset().y;
+        let done = cx.update(|cx| tab.read(cx).repo.as_ref().unwrap().commits.len() == n);
+        if after == before && done {
+            break;
+        }
+    }
+    cx.update(|cx| {
+        let st = tab.read(cx).repo.as_ref().unwrap();
+        assert_eq!(st.commits.len(), n, "the last page loaded");
+        assert!(!st.more, "nothing left to read");
+        assert!(!st.is_placeholder(last), "the last row is a commit");
+        assert_eq!(st.commits[n - 1].subject, "c1", "the oldest commit is last");
+    });
+    // The list is at its end: the last row lies inside the visible area.
+    let st = handle.0.borrow();
+    let view = st.base_handle.bounds();
+    let max = st.base_handle.max_offset().y;
+    assert!(max > px(0.), "the graph overflows its area");
+    assert!(
+        st.base_handle.offset().y <= -max + px(1.),
+        "scrolled to the end"
+    );
+    let row = st.last_item_size.map(|s| s.item.height).unwrap();
+    assert!(view.size.height >= row, "at least one row fits");
+}
+
+/// Graph, long history: dragging the scrollbar thumb to the bottom with the pointer (press,
+/// move, release) reaches the end, loads the last page and draws the last commit.
+#[gpui_kit::test]
+fn dragging_the_graph_scrollbar_to_the_bottom_loads_the_last_page(cx: &mut TestAppContext) {
+    use gpui_kit::MouseButton;
+    use gpui_kit::test::TestEventExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let n = PAGE + 57;
+    let dir = long_repo(tmp.path(), n);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let (handle, outer) = cx.update(|cx| {
+        let t = tab.read(cx);
+        (t.graph_scroll.clone(), t.graph_h.clone())
+    });
+    for _ in 0..20 {
+        // The thumb sits at the right edge, at the top while the list is at its start; drag it
+        // well past the bottom (the list clamps), as a person flicking it down would.
+        // The bar is drawn on the graph's outer area (the header and the sideways scroller).
+        let view = outer.bounds();
+        let x = view.right() - px(6.);
+        let max = handle.0.borrow().base_handle.max_offset().y;
+        let frac = -handle.0.borrow().base_handle.offset().y / max;
+        let start = point(x, view.top() + (view.size.height - px(20.)) * frac + px(6.));
+        let end = point(x, view.bottom() + px(400.));
+        // Hover first: the bar takes a press only once it knows the pointer is over it.
+        h.with(cx, |window, cx| window.pointer_move(start, None, cx));
+        h.settle(cx);
+        h.with(cx, |window, cx| {
+            window.pointer_down(start, MouseButton::Left, cx);
+            window.pointer_move(end, Some(MouseButton::Left), cx);
+            window.pointer_up(end, MouseButton::Left, cx);
+        });
+        h.settle(cx);
+        let done = cx.update(|cx| tab.read(cx).repo.as_ref().unwrap().commits.len() == n);
+        let at_end = {
+            let st = handle.0.borrow();
+            st.base_handle.offset().y <= -st.base_handle.max_offset().y + px(1.)
+        };
+        if done && at_end {
+            break;
+        }
+    }
+    cx.update(|cx| {
+        let st = tab.read(cx).repo.as_ref().unwrap();
+        assert_eq!(st.commits.len(), n, "the last page loaded");
+        assert!(!st.is_placeholder(n), "the last row is a commit");
+    });
+    let st = handle.0.borrow();
+    assert!(
+        st.base_handle.offset().y <= -st.base_handle.max_offset().y + px(1.),
+        "the thumb drag reached the end"
+    );
+}

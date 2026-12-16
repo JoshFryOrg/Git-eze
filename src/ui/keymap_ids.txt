@@ -2,6 +2,7 @@ command-palette
 shortcut-sheet
 open-repo
 switch-repo
+new-repo
 new-tab
 close-tab
 next-tab

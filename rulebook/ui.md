@@ -9,7 +9,7 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   through `Tab::run_write`, confirmations through `Tab::confirm`. Reason: a slow repo or network must
   never freeze the window.
 - **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
-  added later. Reason: the standard's i18n bar, adapted to a desktop app.
+  added later. Reason: the i18n bar, adapted to a desktop app.
 - **Dark theme by default; Light, Midnight, Paper and follow-the-system available** (`ThemeChoice`), maintainer's
   direction 2026-12-14, themes added 2026-12-15. The themes are `assets/themes/git-eze.json`, written by
   `assets/themes/generate.py`, which refuses text under 4.5:1 and lane colours under 3:1; fonts and interface scale come from settings
@@ -161,9 +161,10 @@ counts what is in use today and lists the migration.
 - **One icon set, one icon size per context** (toolbar, row, inline). The same action always has the same icon and
   the same word everywhere; the map lives in `src/ui/icons.rs` and views name icons only through it. Reason: an icon
   used for two things, or two icons for one thing, makes the user re-learn the screen (maintainer, 2026-12-15).
-- **A menu's items all have an icon or none do.** Right-click menus (ref, worktree, file, commit) have none; the
-  toolbar's Open and More menus give every item one. Reason: one icon among plain items reads as a highlight, and
-  the visual pass found exactly that on the branch and worktree menus (2026-12-15).
+- **A menu's items all have an icon or none do, and right-click menus have one on every item** (maintainer,
+  2026-12-16, replacing "right-click menus have none" of 2026-12-15). Related actions go into submenus (Reset,
+  Bisect, Compare, Copy, Tag, Patch); no flat list ending in a "More" catch-all. Reason: one icon among plain
+  items reads as a highlight, and a long flat menu is hard to scan.
 - **One way to show each pattern**: lists and rows, section headers, empty, loading and error states, banners,
   dialogs (header, body, footer), menus, badges and pills, and spacing and radius tokens. Each is one shared
   function; a second way to draw one is folded into the first. Reason: four banner renderers and two header

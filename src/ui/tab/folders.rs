@@ -279,7 +279,7 @@ impl Tab {
             }
             let item = |label: &'static str, f: super::staging::Then| {
                 let weak = weak.clone();
-                PopupMenuItem::new(label)
+                crate::ui::menus::item(label)
                     .disabled(busy)
                     .on_click(move |_, w, cx| {
                         let f = f.clone();

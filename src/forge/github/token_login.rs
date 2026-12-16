@@ -523,8 +523,7 @@ mod tests {
         .unwrap();
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::git::repo::testutil::make_executable(&gh);
         }
         let acct = d.path().join("gh-accounts").join("1");
         let repo = testutil::user_repo(&dir);

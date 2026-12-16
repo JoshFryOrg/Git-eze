@@ -983,24 +983,28 @@ impl Tab {
                     .disabled(busy || bare)
                     .menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                         let (a, b, c, d) = (weak.clone(), weak.clone(), weak.clone(), weak.clone());
-                        menu.item(PopupMenuItem::new(s::STASH_ALL).on_click(move |_, w, cx| {
-                            let _ = a.update(cx, |t, cx| t.stash(String::new(), true, w, cx));
-                        }))
+                        menu.item(
+                            crate::ui::menus::item(s::STASH_ALL).on_click(move |_, w, cx| {
+                                let _ = a.update(cx, |t, cx| t.stash(String::new(), true, w, cx));
+                            }),
+                        )
                         .item(
-                            PopupMenuItem::new(s::STASH_TRACKED).on_click(move |_, w, cx| {
+                            crate::ui::menus::item(s::STASH_TRACKED).on_click(move |_, w, cx| {
                                 let _ = b.update(cx, |t, cx| t.stash(String::new(), false, w, cx));
                             }),
                         )
-                        .item(PopupMenuItem::new(s::STASH_WITH_MESSAGE).on_click(
+                        .item(crate::ui::menus::item(s::STASH_WITH_MESSAGE).on_click(
                             move |_, w, cx| {
                                 let _ = c.update(cx, |t, cx| t.stash_with_message(w, cx));
                             },
                         ))
                         .separator()
                         .item(
-                            PopupMenuItem::new(s::APPLY_PATCH_MENU).on_click(move |_, w, cx| {
-                                let _ = d.update(cx, |t, cx| t.apply_patch_file(w, cx));
-                            }),
+                            crate::ui::menus::item(s::APPLY_PATCH_MENU).on_click(
+                                move |_, w, cx| {
+                                    let _ = d.update(cx, |t, cx| t.apply_patch_file(w, cx));
+                                },
+                            ),
                         )
                     })),
             )
@@ -1272,95 +1276,49 @@ impl Tab {
     }
 }
 
-/// The history items of a commit's right-click menu (after the copy and create items).
-pub(super) fn commit_history_items(
-    menu: PopupMenu,
-    weak: &WeakEntity<Tab>,
-    id: &str,
-    is_head: bool,
-    window: &mut Window,
-    cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
-    let action = |label: &'static str, f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
-        super::commit_action(weak, label, id, f)
-    };
-    let (w1, w2, w3, id1) = (weak.clone(), weak.clone(), weak.clone(), id.to_string());
-    let (id2, id3) = (id1.clone(), id1.clone());
-    let reset = move |m: PopupMenu, _: &mut Window, _: &mut Context<PopupMenu>| {
-        let item = |label: &'static str, mode: ResetMode, w: WeakEntity<Tab>, id: String| {
-            PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                let _ = w.update(cx, |t, cx| t.reset_to(id.clone(), mode, window, cx));
-            })
-        };
-        m.item(item(
-            s::RESET_SOFT,
-            ResetMode::Soft,
-            w1.clone(),
-            id1.clone(),
-        ))
-        .item(item(
-            s::RESET_MIXED,
-            ResetMode::Mixed,
-            w2.clone(),
-            id2.clone(),
-        ))
-        .item(item(
-            s::RESET_HARD,
-            ResetMode::Hard,
-            w3.clone(),
-            id3.clone(),
-        ))
-    };
-    menu.separator()
-        .submenu(s::RESET_MENU, window, cx, reset)
-        .item(action(s::REVERT_MENU, Tab::revert_commit))
-        .item(action(s::CHERRY_PICK_MENU, Tab::cherry_pick).disabled(is_head))
-        .item(if is_head {
-            action(s::EDIT_MESSAGE_MENU, Tab::edit_message)
-        } else {
-            action(s::EDIT_MESSAGE_MENU, Tab::reword_older)
+/// The commit menu's Reset submenu: soft, mixed, hard.
+pub(super) fn reset_items(menu: PopupMenu, weak: &WeakEntity<Tab>, id: &str) -> PopupMenu {
+    let item = |label: &'static str, mode: ResetMode| {
+        let (w, id) = (weak.clone(), id.to_string());
+        crate::ui::menus::item(label).on_click(move |_, window, cx| {
+            let _ = w.update(cx, |t, cx| t.reset_to(id.clone(), mode, window, cx));
         })
-        .item(action(s::DROP_MENU, Tab::drop_commit))
-        .separator()
-        .item(action(s::BISECT_MARK_BAD, |t, id, w, cx| {
-            t.bisect_pick(id, crate::git::bisect::Mark::Bad, w, cx)
-        }))
-        .item(action(s::BISECT_MARK_GOOD, |t, id, w, cx| {
-            t.bisect_pick(id, crate::git::bisect::Mark::Good, w, cx)
-        }))
+    };
+    menu.item(item(s::RESET_SOFT, ResetMode::Soft))
+        .item(item(s::RESET_MIXED, ResetMode::Mixed))
+        .item(item(s::RESET_HARD, ResetMode::Hard))
 }
 
-/// The commit menu's rarer history items, under "More": compare with the working directory,
-/// patches and the GitHub link.
-pub(super) fn commit_history_more(
-    menu: PopupMenu,
-    weak: &WeakEntity<Tab>,
-    id: &str,
-    github: Option<String>,
-    _window: &mut Window,
-    _cx: &mut Context<PopupMenu>,
-) -> PopupMenu {
+/// The commit menu's Bisect submenu: mark this commit bad or good.
+pub(super) fn bisect_items(menu: PopupMenu, weak: &WeakEntity<Tab>, id: &str) -> PopupMenu {
     let action = |label: &'static str, f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
         super::commit_action(weak, label, id, f)
     };
-    let link = github.map(|repo| history::github_commit_url(&repo, id));
-    menu.separator()
-        .item(action(s::COMPARE_MENU, Tab::compare_with_worktree))
-        .item(action(s::CREATE_PATCH_MENU, Tab::save_patch))
-        .item({
-            let w = weak.clone();
-            PopupMenuItem::new(s::APPLY_PATCH_MENU).on_click(move |_, window, cx| {
-                let _ = w.update(cx, |t, cx| t.apply_patch_file(window, cx));
-            })
-        })
-        .item({
-            let enabled = link.is_some();
-            PopupMenuItem::new(s::COPY_COMMIT_LINK)
-                .disabled(!enabled)
-                .on_click(move |_, _, cx| {
-                    if let Some(l) = &link {
-                        cx.write_to_clipboard(ClipboardItem::new_string(l.clone()))
-                    }
-                })
-        })
+    menu.item(action(s::BISECT_MARK_BAD, |t, id, w, cx| {
+        t.bisect_pick(id, crate::git::bisect::Mark::Bad, w, cx)
+    }))
+    .item(action(s::BISECT_MARK_GOOD, |t, id, w, cx| {
+        t.bisect_pick(id, crate::git::bisect::Mark::Good, w, cx)
+    }))
+}
+
+/// The commit menu's Patch submenu: save this commit as a patch, apply a patch file.
+pub(super) fn patch_items(menu: PopupMenu, weak: &WeakEntity<Tab>, id: &str) -> PopupMenu {
+    let w = weak.clone();
+    menu.item(super::commit_action(
+        weak,
+        s::CREATE_PATCH_MENU,
+        id,
+        Tab::save_patch,
+    ))
+    .item(
+        crate::ui::menus::item(s::APPLY_PATCH_MENU).on_click(move |_, window, cx| {
+            let _ = w.update(cx, |t, cx| t.apply_patch_file(window, cx));
+        }),
+    )
+}
+
+/// The commit's address on GitHub, for the Copy submenu.
+pub(super) fn commit_link(github: Option<String>, id: &str) -> Option<String> {
+    github.map(|repo| history::github_commit_url(&repo, id))
 }

@@ -74,8 +74,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   pictures' `gh api` lookups use the repository's account. Code: `github::accounts::follow_terminals`.
 - **`no_avatars = true` in settings turns all of it off**; initials on a name-picked colour are shown instead.
 - **Updates go through `gh`** (maintainer's request, 2026-12-15): Git-eze's own releases (the repo is private,
-  so `gh release` with the user's sign-in; `Rix-Group/Git-eze` first, then the name before the rename,
-  `Rix-Group/RustyGit`, and asset names starting `git-eze-` or the old `rustygit-` are both accepted) and `josh`'s published binaries are downloaded by `gh release
+  so `gh release` with the user's sign-in; `Rix-Group/Git-eze`; asset names start `git-eze-`) and `josh`'s published binaries are downloaded by `gh release
   download`, checked against their published SHA-256, and installed only after the user confirms. On Windows
   Git-eze's update is its `.msi`, started as `msiexec /i <file> /passive` through `Runner` while the app quits
   (D14, 2026-12-15); elsewhere the `tar.gz` is unpacked and swapped in. `git` and `gh`
@@ -133,7 +132,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   no command to run. Reason: any process of the same user can already run git and edit the settings, so the
   channel adds no power such a process lacks, and other users and the network cannot reach it at all.
 
-## Bitbucket Cloud exception (maintainer, 2026-12-16; apply-decisions phase 6)
+## Bitbucket Cloud exception (maintainer, 2026-12-16)
 
 Bitbucket Cloud is the authorized exception to the provider CLI and direct-network rules above.
 `forge::bitbucket` asks the user's git for a saved credential using `git credential fill` through

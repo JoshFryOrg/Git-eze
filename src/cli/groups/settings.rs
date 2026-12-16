@@ -23,11 +23,7 @@ pub fn run(cmd: &SettingsCmd, cx: &Context) -> Result<Outcome, CliError> {
 fn path() -> Result<Outcome, CliError> {
     use crate::app::settings::{CONFIG_DIR_ENV, cache_dir, config_dir, data_dir};
     let file = Settings::file();
-    let overridden = crate::app::settings::env_with_fallback(
-        CONFIG_DIR_ENV,
-        crate::app::settings::OLD_CONFIG_DIR_ENV,
-    )
-    .is_some();
+    let overridden = crate::app::settings::env_var(CONFIG_DIR_ENV).is_some();
     let data = json!({
         "config_dir": config_dir(),
         "file": file,

@@ -2,9 +2,7 @@
 <!-- Git-eze's Windows installer, built by wixl (msitools) in packaging/package.sh with -D Version, Exe, License.
      Per-user (no admin prompt, so the in-app update runs msiexec /passive without elevation): installs to
      %LocalAppData%\Programs\Git-eze with a Start menu shortcut. The UpgradeCode never changes, so each new version
-     replaces the old one (MajorUpgrade). It is the same UpgradeCode as the RustyGit installer before the rename, so a
-     Git-eze install removes RustyGit's (its folder, shortcut and registry key); the components have new GUIDs because
-     their key paths moved to Software\Git-eze. -->
+     replaces the old one (MajorUpgrade). The components' key paths are under Software\Git-eze. -->
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
   <Product Id="*" Name="Git-eze" Language="1033" Version="$(var.Version)" Manufacturer="Git-eze"
            UpgradeCode="6B0F2E7A-4C1D-4E8B-9A57-3D2C1B0E9F41">
@@ -14,6 +12,8 @@
     <Property Id="ALLUSERS" Value="2" />
     <Property Id="MSIINSTALLPERUSER" Value="1" />
     <Property Id="ADD_CLI_TO_PATH" Value="1" />
+    <!-- Every run writes a log to %TEMP% (MSI*.LOG); the failure dialog shows its path. -->
+    <Property Id="MsiLogging" Value="voicewarmupx" />
     <Property Id="DefaultUIFont" Value="InstallerFont" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">

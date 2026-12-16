@@ -4,7 +4,7 @@
 use std::cell::RefCell;
 
 use crate::ui::zoom::px;
-use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::menu::{PopupMenu, PopupMenuItem};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::{
     AnyView, App, AppContext as _, Context, EmptyView, Focusable as _, SharedString, Styled as _,
@@ -64,4 +64,24 @@ pub fn tip(text: impl Into<SharedString>) -> impl Fn(&mut Window, &mut App) -> A
                 .build(window, cx)
         }
     }
+}
+
+/// A right-click menu item: its words and the icon `ui::icons::for_menu` gives them, so every
+/// item has one (maintainer, 2026-12-16).
+pub fn item(label: impl Into<SharedString>) -> PopupMenuItem {
+    let label: SharedString = label.into();
+    let icon = crate::ui::icons::for_menu(&label);
+    PopupMenuItem::new(label).icon(icon)
+}
+
+/// A submenu of related actions (Reset, Compare, Copy, Tag, Patch, Rebase, Bisect) with its icon.
+pub fn sub(
+    menu: PopupMenu,
+    label: &'static str,
+    window: &mut Window,
+    cx: &mut Context<PopupMenu>,
+    f: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static,
+) -> PopupMenu {
+    let icon = crate::ui::icons::menu_icon(label);
+    menu.submenu_with_icon(Some(icon), label, window, cx, f)
 }

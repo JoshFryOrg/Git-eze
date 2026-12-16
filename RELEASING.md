@@ -9,7 +9,8 @@ The maintainer picks every version (maintainer's answer, 2026-12-15). The first 
 2. Merge `develop` into `main` (a pull request, as every release).
 3. On `main`, tag and push: `git tag v0.1.0 && git push origin v0.1.0`. Only the maintainer pushes tags.
 
-The tag starts `.github/workflows/release.yml` on the org's self-hosted Linux runner. It refuses a tag that is not
+The tag starts `.github/workflows/deploy.yml`. It first runs the Windows (MSVC) and macOS gates and the
+aarch64 and Windows (GNU) cross-lints; only when they pass does the release job on `ubuntu-latest` run. It refuses a tag that is not
 `v` + the `Cargo.toml` version, builds in Docker (`packaging/Dockerfile`, which runs `packaging/package.sh`) and
 publishes a GitHub release with:
 
@@ -32,6 +33,13 @@ compiler is pinned to a commit in `packaging/Dockerfile` (`VKD3D_COMMIT`), moved
 
 To try the build locally (Docker with Linux containers):
 `docker build -f packaging/Dockerfile --output type=local,dest=dist .`
+
+**Checking the installer's screens**: `cargo test --test installer` checks the source (`git-eze.wxs` and the
+imported tables in `packaging/windows/tables/`): the options, progress, finished, cancelled and failed screens, their
+buttons, `MsiLogging` and the PATH option on by default. To check a built `.msi` without a full release, the image
+already has msitools: `msiinfo tables dist/<asset>.msi` should list `Dialog`, `Control`, `ControlEvent`,
+`InstallUISequence` and `Environment`, and `msiinfo export dist/<asset>.msi InstallUISequence` should show
+`DoneDlg -1`, `CancelledDlg -2`, `FailedDlg -3`. Clicking through the installer on Windows still needs a person.
 
 **Versions** follow [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`. Before 1.0, a release that
 changes how the app stores settings or behaves in a way users must relearn bumps MINOR (0.1.0 to 0.2.0), anything

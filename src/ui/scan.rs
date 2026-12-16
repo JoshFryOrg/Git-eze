@@ -204,4 +204,44 @@ mod tests {
             vec!["FolderOpen: OPEN_REPO and TREE_OPEN"]
         );
     }
+
+    /// `.tooltip(X)` next to `.label(X)` on one control (within a few lines): a tooltip that only
+    /// repeats the visible words (maintainer, 2026-12-16: "Why do buttons with text need
+    /// tooltips"). A labelled button's tooltip must add something the label does not say.
+    fn repeated_tips(file: &str, text: &str) -> Vec<String> {
+        let lines: Vec<&str> = text.lines().collect();
+        let mut out = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            let code = line.split("//").next().unwrap_or("").trim();
+            let Some(arg) = code
+                .strip_prefix(".tooltip(")
+                .and_then(|r| r.strip_suffix(')'))
+            else {
+                continue;
+            };
+            let label = format!(".label({arg})");
+            let near = lines[i.saturating_sub(4)..(i + 5).min(lines.len())].join(" ");
+            if near.contains(&label) {
+                out.push(format!("{file}:{}: tooltip repeats the label {arg}", i + 1));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn no_tooltip_repeats_its_buttons_label() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let mut all = Vec::new();
+        files(&root, &mut all);
+        let mut found = Vec::new();
+        for f in all {
+            let rel = f.strip_prefix(&root).unwrap().display().to_string();
+            found.extend(repeated_tips(&rel, &std::fs::read_to_string(&f).unwrap()));
+        }
+        assert!(found.is_empty(), "{}", found.join("\n"));
+        let bad = "b\n    .tooltip(s::COMMIT)\n    .label(s::COMMIT)";
+        assert_eq!(repeated_tips("bad.rs", bad).len(), 1, "negative control");
+        let good = "b\n    .tooltip(s::COMMIT_TIP)\n    .label(s::COMMIT)";
+        assert!(repeated_tips("good.rs", good).is_empty());
+    }
 }
