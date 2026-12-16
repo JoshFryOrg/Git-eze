@@ -30,6 +30,33 @@ The first start after the rename copies an existing `RustyGit` folder to `Git-ez
 
 Keys: `Ctrl+O` open, `F5` or `Ctrl+R` refresh, `Ctrl+`` ` command log, `↑`/`↓` or `j`/`k` move through the graph.
 
+## Command line
+
+`git-eze-cli` (installed beside the app) reaches every setting and action: `git-eze-cli help` lists the commands,
+`git-eze-cli schema --json` describes them for scripts. Add `--json` for one machine-readable answer; destructive
+commands need `--yes` and show what they would do with `--dry-run`. Window and tab commands drive the running app
+over a local, per-user channel (no network port). `git-eze <command>` works too.
+
+```
+git-eze-cli theme set light
+git-eze-cli status --repo C:/code/project --json
+git-eze-cli discard a.txt --dry-run
+git-eze-cli repo open C:/code/project
+```
+
+## Claude Code plugin
+
+The `git-eze` plugin teaches Claude to drive Git-eze through `git-eze-cli` safely. It is installed from this
+repository (private, so your git needs access, e.g. `gh auth login && gh auth setup-git`), never published:
+
+```
+claude plugin marketplace add Rix-Group/Git-eze
+claude plugin install git-eze@git-eze
+```
+
+Or in one step: `/plugin install git-eze --marketplace Rix-Group/Git-eze`. Without git access to the repository,
+`git-eze-cli skill install` writes the same skill into `~/.claude/skills/git-eze`.
+
 ## Status
 
 Under construction; see [plans/rustygit.md](plans/rustygit.md).

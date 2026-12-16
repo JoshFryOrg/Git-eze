@@ -2,7 +2,9 @@
 
 The maintainer picks every version (maintainer's answer, 2026-12-15). The first release is 0.1.0.
 
-1. On a branch from `develop`, set `version` in `Cargo.toml` (run `cargo check` so `Cargo.lock` follows) and open a
+1. On a branch from `develop`, set `version` in `Cargo.toml` (run `cargo check` so `Cargo.lock` follows), the same
+   `version` in `plugin/git-eze/.claude-plugin/plugin.json`, regenerate the skill (`cargo run --bin git-eze-cli --
+   skill render plugin/git-eze/skills/git-eze`; tests fail otherwise), and open a
    pull request into `develop`.
 2. Merge `develop` into `main` (a pull request, as every release).
 3. On `main`, tag and push: `git tag v0.1.0 && git push origin v0.1.0`. Only the maintainer pushes tags.
