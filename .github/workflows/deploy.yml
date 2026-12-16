@@ -62,7 +62,7 @@ jobs:
           git config --global user.email ci@localhost
           git config --global init.defaultBranch main
       - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo nextest run
+      - run: cargo nextest run --no-fail-fast
 
   release:
     needs: [cross, native]

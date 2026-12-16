@@ -98,7 +98,13 @@ pub fn same_path(a: &Path, b: &Path) -> bool {
         let s = s.trim_end_matches('/').to_string();
         if cfg!(windows) { s.to_lowercase() } else { s }
     };
+    // The same folder can be spelled two ways when a link is on the path (macOS's /var is
+    // /private/var, and git reports the resolved form): compare the resolved paths too.
     norm(a) == norm(b)
+        || matches!(
+            (std::fs::canonicalize(a), std::fs::canonicalize(b)),
+            (Ok(x), Ok(y)) if norm(&x) == norm(&y)
+        )
 }
 
 /// What a new worktree checks out.
