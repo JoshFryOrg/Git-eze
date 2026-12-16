@@ -69,6 +69,102 @@ pub(super) fn error_words(e: &AiError) -> String {
 }
 
 impl Workspace {
+    /// Reads Settings' AI status line in the background: found, and who is signed in.
+    pub(super) fn read_ai_status(&mut self, cx: &mut Context<Self>) {
+        let settings = crate::ui::app_state::settings(cx).clone();
+        let log = self.log.clone();
+        cx.spawn(async move |this, cx| {
+            let line = cx
+                .background_spawn(async move {
+                    match ai::ready(&settings, None, &log) {
+                        Ok(r) => format!(
+                            "{} {}",
+                            s::AI_STATUS_SIGNED_IN,
+                            r.sign_in.email.unwrap_or_default()
+                        ),
+                        Err(e) if e.kind == ErrorKind::NotInstalled => {
+                            s::AI_STATUS_NOT_FOUND.into()
+                        }
+                        Err(e) if e.kind == ErrorKind::SignedOut => s::AI_STATUS_SIGNED_OUT.into(),
+                        Err(_) => s::SETH_AI.into(),
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.ai_status = Some(line);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// "Add account…": a new account folder, a terminal running `claude auth login` in it, and
+    /// a profile for it (D5). The app never sees the sign-in.
+    pub(super) fn ai_add_account(&mut self, cx: &mut Context<Self>) {
+        let settings = crate::ui::app_state::settings(cx).clone();
+        let Some(program) = ai::locate::claude(settings.ai.claude_path.as_deref()) else {
+            self.op_error = Some(s::AI_NOT_INSTALLED.into());
+            cx.notify();
+            return;
+        };
+        let Some(data) = crate::app::settings::data_dir() else {
+            return;
+        };
+        match ai::accounts::add(&program, &data, &self.log) {
+            Ok(dir) => {
+                self.ai_add_profile(dir, cx);
+                self.op_notice = Some(s::AI_ADDED.into());
+            }
+            Err(e) => self.op_error = Some(super::branches::error_text(&e)),
+        }
+        cx.notify();
+    }
+
+    /// "Use a folder…": a Claude config folder the user signed in with the CLI (D5, advanced).
+    pub(super) fn ai_use_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let paths = cx.prompt_for_paths(PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(s::AI_PICK_FOLDER.into()),
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(paths))) = paths.await
+                && let Some(dir) = paths.into_iter().next()
+            {
+                let _ = this.update(cx, |this, cx| {
+                    this.ai_add_profile(dir, cx);
+                    this.read_ai_status(cx);
+                });
+            }
+        })
+        .detach();
+    }
+
+    fn ai_add_profile(&mut self, dir: std::path::PathBuf, cx: &mut Context<Self>) {
+        let mut profile = ai::accounts::profile_for_dir(&dir);
+        crate::ui::app_state::update_settings(cx, move |s| {
+            if s.ai.profiles.is_empty() {
+                s.ai.profiles.push(ai::Profile::default());
+            }
+            if s.ai
+                .profiles
+                .iter()
+                .any(|p| p.account_dir.as_deref() == Some(dir.as_path()))
+            {
+                return;
+            }
+            // Keep ids unique when a chosen folder shares a number with an app folder.
+            let base = profile.id.clone();
+            let mut n = 2;
+            while s.ai.profiles.iter().any(|p| p.id == profile.id) {
+                profile.id = format!("{base}-{n}");
+                n += 1;
+            }
+            s.ai.profiles.push(profile);
+        });
+    }
+
     pub(super) fn on_ai_commit_message(
         &mut self,
         _: &crate::ui::keymap::AiCommitMessage,

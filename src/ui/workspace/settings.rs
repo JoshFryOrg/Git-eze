@@ -34,6 +34,8 @@ pub(super) struct SettingsPage {
     programs_open: bool,
     repo_more_open: bool,
     repo_details_open: bool,
+    ai_more_open: bool,
+    ai_diy_open: bool,
     /// The content's scroll position, kept on the page rather than in the frame's element state
     /// so a click that re-renders it never sends it back to the top.
     scroll: ScrollHandle,
@@ -140,6 +142,7 @@ impl Workspace {
     ) {
         self.accounts_info = Default::default();
         self.read_accounts_info(cx);
+        self.read_ai_status(cx);
         if self.repo.is_some() {
             self.load_repo_page(cx);
         }
@@ -216,6 +219,8 @@ impl Workspace {
             programs_open: st.git_path.is_some() || st.gh_path.is_some(),
             repo_more_open: false,
             repo_details_open: false,
+            ai_more_open: false,
+            ai_diy_open: false,
             scroll: ScrollHandle::new(),
             _subs: subs,
         });
@@ -530,6 +535,80 @@ impl Workspace {
                     s.restore_session = !s.restore_session
                 }),
             ),
+            Item::Ai => row(
+                s::SET_AI,
+                Some(
+                    self.ai_status
+                        .clone()
+                        .map(SharedString::from)
+                        .unwrap_or_else(|| s::SETH_AI.into()),
+                ),
+                switch("set-ai", st.ai.enabled, |s| s.ai.enabled = !s.ai.enabled),
+            ),
+            Item::AiMore => {
+                let open = page.ai_more_open || searching;
+                let mut col = div().flex().flex_col().child(self.disclosure(
+                    "set-ai-more",
+                    s::SET_MORE,
+                    open,
+                    cx,
+                    |p| p.ai_more_open = !p.ai_more_open,
+                ));
+                if open {
+                    col = col.child(self.render_ai_more(cx));
+                }
+                col
+            }
+            Item::RepoAi => {
+                let state = self.repo.as_ref()?;
+                let root = state.repo.root.clone();
+                let prefs = st.repo(&root).ai;
+                let mut choices: Vec<Choice> = Vec::new();
+                let r = root.clone();
+                choices.push((
+                    s::AI_REPO_DEFAULT.into(),
+                    !prefs.off && prefs.profile.is_none(),
+                    Rc::new(move |cx: &mut App| {
+                        let r = r.clone();
+                        app_state::update_settings(cx, move |s| {
+                            s.update_repo(&r, |p| {
+                                p.ai.off = false;
+                                p.ai.profile = None;
+                            })
+                        })
+                    }),
+                ));
+                let r = root.clone();
+                choices.push((
+                    s::AI_REPO_OFF.into(),
+                    prefs.off,
+                    Rc::new(move |cx: &mut App| {
+                        let r = r.clone();
+                        app_state::update_settings(cx, move |s| {
+                            s.update_repo(&r, |p| p.ai.off = true)
+                        })
+                    }),
+                ));
+                if st.ai.profiles.len() > 1 {
+                    for prof in st.ai.all_profiles() {
+                        let (r, id) = (root.clone(), prof.id.clone());
+                        choices.push((
+                            prof.name.clone().into(),
+                            !prefs.off && prefs.profile.as_deref() == Some(prof.id.as_str()),
+                            Rc::new(move |cx: &mut App| {
+                                let (r, id) = (r.clone(), id.clone());
+                                app_state::update_settings(cx, move |s| {
+                                    s.update_repo(&r, |p| {
+                                        p.ai.off = false;
+                                        p.ai.profile = Some(id);
+                                    })
+                                })
+                            }),
+                        ));
+                    }
+                }
+                row(s::SET_REPO_AI, None, select("set-repo-ai", choices))
+            }
             Item::Theme => {
                 let choices = ThemeChoice::ALL
                     .iter()
@@ -751,6 +830,170 @@ impl Workspace {
             }
         };
         Some(el.into_any_element())
+    }
+
+    /// AI assistance's "More options": message style, the default account, the repository
+    /// folder opt-in (D4), another account (D5), and the manual steps behind "Do it yourself".
+    fn render_ai_more(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let st = self.settings.clone();
+        let page = self.settings_page.as_ref().expect("settings open");
+        let row = |label: &'static str, hint: Option<SharedString>, c: AnyElement| {
+            setting_row(Item::AiMore, label, hint, c, &theme)
+        };
+        let mut col = div().flex().flex_col().pl_4();
+        col = col.child(row(
+            s::SET_AI_CONVENTIONAL,
+            Some(s::SETH_AI_CONVENTIONAL.into()),
+            switch("set-ai-cc", st.ai.conventional_commits, |s| {
+                s.ai.conventional_commits = !s.ai.conventional_commits
+            }),
+        ));
+        let profiles = st.ai.all_profiles();
+        if profiles.len() > 1 {
+            let current = st.ai.default_choice().id;
+            let choices = profiles
+                .iter()
+                .map(|p| -> Choice {
+                    let id = p.id.clone();
+                    (
+                        p.name.clone().into(),
+                        p.id == current,
+                        Rc::new(move |cx: &mut App| {
+                            let id = id.clone();
+                            app_state::update_settings(cx, move |s| s.ai.default_profile = Some(id))
+                        }),
+                    )
+                })
+                .collect();
+            col = col.child(row(
+                s::SET_AI_PROFILE,
+                None,
+                select("set-ai-profile", choices),
+            ));
+        }
+        let repo_folder = st.ai.default_choice().workdir == crate::ai::WorkdirPolicy::Repository;
+        col = col.child(row(
+            s::SET_AI_REPO_FOLDER,
+            Some(s::SETH_AI_REPO_FOLDER.into()),
+            switch("set-ai-folder", repo_folder, |s| {
+                let id = s.ai.default_choice().id;
+                if s.ai.profiles.is_empty() {
+                    s.ai.profiles.push(crate::ai::Profile::default());
+                }
+                if let Some(p) = s.ai.profiles.iter_mut().find(|p| p.id == id) {
+                    p.workdir = match p.workdir {
+                        crate::ai::WorkdirPolicy::AppFolder => crate::ai::WorkdirPolicy::Repository,
+                        crate::ai::WorkdirPolicy::Repository => crate::ai::WorkdirPolicy::AppFolder,
+                    };
+                }
+            }),
+        ));
+        col = col.child(row(
+            s::SET_AI_ADD,
+            Some(s::SETH_AI_ADD.into()),
+            div()
+                .flex()
+                .gap_2()
+                .child(pointer(
+                    crate::ui::button::secondary("set-ai-add", crate::ui::button::Size::Small)
+                        .label(s::AI_ADD_BTN)
+                        .on_click(cx.listener(|this, _, _, cx| this.ai_add_account(cx))),
+                    true,
+                ))
+                .child(pointer(
+                    crate::ui::button::ghost("set-ai-existing", crate::ui::button::Size::Small)
+                        .label(s::AI_EXISTING_BTN)
+                        .on_click(cx.listener(|this, _, w, cx| this.ai_use_folder(w, cx))),
+                    true,
+                ))
+                .into_any_element(),
+        ));
+        // The manual commands: machinery, so behind a closed disclosure (simple by default).
+        let open = page.ai_diy_open;
+        col = col.child(div().pt_1().child(self.disclosure(
+            "set-ai-diy",
+            s::SET_AI_DIY,
+            open,
+            cx,
+            |p| p.ai_diy_open = !p.ai_diy_open,
+        )));
+        if open {
+            let folder = crate::app::settings::data_dir()
+                .map(|d| crate::ai::accounts::next_dir(&d, crate::ai::ProviderKind::Claude))
+                .unwrap_or_default();
+            for (si, shell) in crate::ai::manual::Shell::for_this_os()
+                .into_iter()
+                .enumerate()
+            {
+                col = col.child(
+                    div()
+                        .pt_2()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(shell.label()),
+                );
+                for (i, step) in crate::ai::manual::steps(shell, &folder)
+                    .into_iter()
+                    .enumerate()
+                {
+                    let what = match step.kind {
+                        crate::ai::manual::StepKind::CreateFolder => s::AI_STEP_CREATE,
+                        crate::ai::manual::StepKind::PointClaude => s::AI_STEP_POINT,
+                        crate::ai::manual::StepKind::SignIn => s::AI_STEP_SIGNIN,
+                        crate::ai::manual::StepKind::Check => s::AI_STEP_CHECK,
+                    };
+                    let text = step.command.clone();
+                    col = col.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .py_1()
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .text_xs()
+                                            .text_color(theme.muted_foreground)
+                                            .child(what),
+                                    )
+                                    .child(
+                                        clip(
+                                            SharedString::from(format!("ai-diy-{si}-{i}")),
+                                            step.command,
+                                        )
+                                        .font_family(theme.mono_font_family.clone())
+                                        .text_xs(),
+                                    ),
+                            )
+                            .child(pointer(
+                                crate::ui::button::ghost(
+                                    SharedString::from(format!("ai-diy-copy-{si}-{i}")),
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::AI_COPY)
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+                                }),
+                                true,
+                            )),
+                    );
+                }
+            }
+            col = col.child(
+                div()
+                    .pt_1()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(s::AI_DOCS),
+            );
+        }
+        col.into_any_element()
     }
 
     /// A small "Details" or "More options" button with a chevron, toggling `f` on the page.

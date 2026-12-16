@@ -168,6 +168,8 @@ pub struct Workspace {
     op_error: Option<String>,
     /// `claude` was found for "Write with AI" (looked up once per tab).
     ai_found: std::cell::Cell<Option<bool>>,
+    /// Settings' AI status line (`claude auth status`), read when Settings opens.
+    ai_status: Option<String>,
     /// A refresh was asked for while one was running.
     refresh_pending: bool,
     /// The file row under the pointer: (list id, row key).
@@ -307,6 +309,7 @@ impl Workspace {
             busy: false,
             op_error: None,
             ai_found: Default::default(),
+            ai_status: None,
             refresh_pending: false,
             hovered_row: None,
             line_selection: None,

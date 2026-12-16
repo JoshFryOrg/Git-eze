@@ -171,6 +171,19 @@ pub fn start_in_terminal(
     config_dir: Option<&Path>,
     log: &CommandLog,
 ) -> Result<(), GitError> {
+    let env: Vec<(std::ffi::OsString, std::ffi::OsString)> = config_dir
+        .map(|c| vec![(CONFIG_DIR_ENV.into(), c.as_os_str().to_owned())])
+        .unwrap_or_default();
+    start_in_terminal_env(argv, &env, log)
+}
+
+/// As [`start_in_terminal`], with any environment for the program (the AI accounts pass
+/// `CLAUDE_CONFIG_DIR`, `ai::accounts`).
+pub fn start_in_terminal_env(
+    argv: &[String],
+    env: &[(std::ffi::OsString, std::ffi::OsString)],
+    log: &CommandLog,
+) -> Result<(), GitError> {
     let os = std::env::consts::OS;
     let line = argv
         .iter()
@@ -214,10 +227,7 @@ pub fn start_in_terminal(
     };
     for (program, args) in launches {
         let mut r = Runner::new(program, std::env::temp_dir(), log.clone());
-        if let Some(c) = config_dir {
-            r.env
-                .push((CONFIG_DIR_ENV.into(), c.as_os_str().to_owned()));
-        }
+        r.env.extend(env.iter().cloned());
         match r.run(args, Mode::User) {
             Err(GitError::Spawn { source, .. })
                 if source.kind() == std::io::ErrorKind::NotFound => {}

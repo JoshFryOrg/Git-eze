@@ -49,6 +49,8 @@ pub enum Item {
     Fetch,
     PrBase,
     Restore,
+    Ai,
+    AiMore,
     Theme,
     Scale,
     UiFont,
@@ -59,6 +61,7 @@ pub enum Item {
     Identity,
     Signin,
     Lfs,
+    RepoAi,
     RepoMore,
     UpdateCheck,
     AutoCommitGraph,
@@ -94,6 +97,8 @@ pub fn entries() -> Vec<Entry> {
         e(Fetch, General, s::SET_FETCH, s::SETH_FETCH, s::SETK_FETCH),
         e(PrBase, General, s::SET_PR_BASE, "", s::SETK_PR_BASE),
         e(Restore, General, s::SET_RESTORE, "", s::SETK_RESTORE),
+        e(Ai, General, s::SET_AI, s::SETH_AI, s::SETK_AI),
+        e(AiMore, General, s::SET_MORE, s::SET_AI, s::SETK_AI),
         e(Theme, Appearance, s::SET_THEME, "", s::SETK_THEME),
         e(Scale, Appearance, s::SET_SCALE, "", s::SETK_SCALE),
         e(UiFont, Appearance, s::SET_UI_FONT, "", s::SETK_FONT),
@@ -122,6 +127,7 @@ pub fn entries() -> Vec<Entry> {
         e(Identity, Repository, s::ACCT_IDENTITY, "", s::SETK_IDENTITY),
         e(Signin, Repository, s::ACCT_GITHUB, "", s::SETK_SIGNIN),
         e(Lfs, Repository, s::RS_LFS, "", s::SETK_LFS),
+        e(RepoAi, Repository, s::SET_REPO_AI, "", s::SETK_REPO_AI),
         e(RepoMore, Repository, s::SET_MORE, "", s::SETK_REPO_MORE),
         e(
             UpdateCheck,
@@ -229,6 +235,8 @@ mod tests {
         assert!(items("email").contains(&Item::Identity));
         assert!(items("commit-graph").contains(&Item::AutoCommitGraph));
         assert!(items("path").contains(&Item::Programs));
+        assert!(items("claude").contains(&Item::Ai));
+        assert!(items("claude").contains(&Item::RepoAi));
     }
 
     #[test]

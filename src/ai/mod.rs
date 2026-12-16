@@ -3,11 +3,13 @@
 //! returns JSON that a pure parser per task reads, and the app does every write after the user
 //! accepts. Rules: `rulebook/network-and-privacy.md` ("AI assistance through provider programs").
 
+pub mod accounts;
 pub mod claude;
 pub mod context;
 #[cfg(test)]
 pub(crate) mod fake;
 pub mod locate;
+pub mod manual;
 pub mod secrets;
 pub mod tasks;
 
