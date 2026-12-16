@@ -1,6 +1,6 @@
 # File previews: images, video, archives, PDFs and more
 
-status: planned (2026-12-16), nothing built. Decisions D1-D4 below are open.
+status: planned (2026-12-16), nothing built. Decisions D1-D4 answered the same day; ready to build from P1.
 branch: on the release branch in flight (`next/0.1.2` or later), one commit per phase.
 supersedes: nothing.
 
@@ -34,8 +34,9 @@ the working-tree file, renders locally, and sends nothing anywhere. The counter-
 2. A changed archive (`.zip` and the zip-based formats: `.jar`, `.apk`, `.nupkg`, `.docx`, `.xlsx`, `.pptx`,
    `.vsix`; plus `.tar`, `.tar.gz`, `.tgz`) shows its file list, with sizes, and what changed between the two
    versions: added, removed, resized. Entries are listed, never extracted or opened (v1).
-3. A changed PDF shows its page count and the first pages as pictures, old and new (D2).
-4. A changed video shows its length, size and resolution and a few still frames (D3); no playback in v1.
+3. A changed PDF shows its pages as pictures, old and new, with the page count, through a bundled PDFium (D2).
+4. A changed video shows its length, size and resolution from its header (D3). Showing the video itself is
+   researched below and built as an optional install if a sound way exists.
 5. The same previews appear wherever a file is shown: the diff panel (working tree, index, any commit), file
    history, the Explore file tree, and the binary-conflict screen (so "pick a side" shows the sides).
 6. Text that is better seen rendered gets a "Preview" toggle next to the diff: Markdown, CSV/TSV as a table, and
@@ -74,7 +75,7 @@ the working-tree file, renders locally, and sends nothing anywhere. The counter-
 - **Out (v1), with reasons:**
   - Opening a file inside an archive. It needs decompression of untrusted data (zip bombs) and a nested viewer.
     Listed as a later phase.
-  - Video or audio playback. GPUI has no media pipeline; frames are enough to see what changed.
+  - Video playback in the first video phase: the summary comes first; playback follows the research below (D3).
   - Editing images or PDFs. The editor is for text (`app::file_edit`).
   - Office documents rendered (docx/xlsx/pptx). Their file list (goal 2) shows what changed; rendering them is a
     document engine.
@@ -117,8 +118,9 @@ duration), so an agent can ask what a binary change is. No pictures on the comma
 | P3 | Archives: zip-family and tar listing with changes (goal 2) | `app::preview::archive` | fixtures incl. a zip bomb header and a truncated file |
 | P4 | Previews on every surface: history, Explore, binary conflicts (goal 5) | `ui::tab::{history,explore,conflicts}` | harness tests |
 | P5 | Rendered toggle for Markdown, CSV, JSON (goal 6) | `app::preview::text`, gpui-kit's markdown view if it has one | unit tests; screenshots |
-| P6 | PDFs (goal 3), by D2 | `app::preview::pdf` | fixtures |
-| P7 | Video (goal 4), by D3 | `app::preview::video` | fake program tests |
+| P6 | PDFs through bundled PDFium (goal 3, D2): vet and pin the library, package it in `packaging/` for every target, render pages off the UI thread | `app::preview::pdf`, `packaging/` | fixtures; installer and archive contain the library |
+| P7 | Video summary from MP4/WebM/MKV headers (goal 4) | `app::preview::video` | fixtures |
+| P7b | Video playback as an optional install, by the research below | `app::preview::player` | fake program tests; a real run |
 | P8 | CLI `show --json` preview field | `cli::groups` | CLI tests; plugin skill regenerated |
 | Later | Open a file inside an archive; audio waveform; font specimen; 3D models | | |
 
@@ -134,11 +136,28 @@ duration), so an agent can ask what a binary change is. No pictures on the comma
 | 3D models (`.glb`, `.stl`) | No for now | Needs a renderer. |
 | Executables and libraries | Summary only | Size and type; nothing executes. |
 
+## Playing video (research for D3)
+
+The maintainer asked to look into showing videos, even as an optional install. Options, to settle before P7b:
+
+- **The user's `ffmpeg`, offered as an optional install like `josh`** (downloaded through `gh` from a pinned,
+  checksummed release, after the user confirms; `updates`). The app asks it for decoded frames (`ffmpeg -i <file>
+  -f rawvideo -pix_fmt rgba -`) on a background thread and paints them into a `gpui::img` at the video's frame
+  rate, with play, pause and a scrubber; no sound in the first cut. Fits the "run the user's programs through
+  `Runner`" rule; cost: a large download when chosen, and frame copying limits it to modest resolutions.
+- **libmpv** (a player library) embedded: smooth playback with sound. Cost: a native library and a window handle
+  GPUI does not give out today; probably not possible without changes to gpui.
+- **Open in the system player** ("Open video" hands the blob, written to the app's cache, to the OS default app).
+  Cheapest and works everywhere; it leaves the app.
+
+The likely order: system player first (one button), then ffmpeg frames as the optional install. The build phase
+records which was chosen and why.
+
 ## Maintainer decisions
 
 ### D1. How should Git-eze read zip archives?
 
-status: open
+status: answered
 
 **Evidence:** No zip reader is in the tree today (`Cargo.toml`; `cargo tree` shows `flate2` and `zune-inflate` only).
 Listing needs only the central directory, a fixed documented layout (PKWARE APPNOTE).
@@ -151,11 +170,11 @@ Listing needs only the central directory, a fixed documented layout (PKWARE APPN
 
 **Recommendation:** A, because the list is all v1 needs and it adds no dependency.
 
-**Answer:**
+**Answer:** A, our own reader (maintainer, 2026-12-16).
 
 ### D2. How should PDFs be previewed?
 
-status: open
+status: answered
 
 **Evidence:** No PDF renderer is in the tree. Rendering pages needs a PDF engine: PDFium (a C++ library from the
 Chromium project), MuPDF (AGPL, so code is off limits by our licence rule), or a user's own program
@@ -172,11 +191,13 @@ Chromium project), MuPDF (AGPL, so code is off limits by our licence rule), or a
 **Recommendation:** A now, B as a follow-up, because it keeps the download small and matches how the app already
 uses other programs.
 
-**Answer:**
+**Answer:** C, bundle PDFium (maintainer, 2026-12-16). Pages render everywhere; the download grows by the
+PDFium library per platform. Vet the binary source (prebuilt PDFium builds, pinned by version and checksum as a
+hand pin in `rulebook/dependencies.md`) and the Rust binding before P6.
 
 ### D3. How should videos be previewed?
 
-status: open
+status: answered
 
 **Evidence:** GPUI has no video support. Reading length and resolution needs a container parser; frames need a
 decoder. `ffprobe`/`ffmpeg` (the user's program) do both; MP4's `moov` box gives length and size without decoding.
@@ -190,11 +211,12 @@ decoder. `ffprobe`/`ffmpeg` (the user's program) do both; MP4's `moov` box gives
 
 **Recommendation:** A, because the summary works for everyone and frames come free where ffmpeg already exists.
 
-**Answer:**
+**Answer:** The summary from our own header reader for everyone, and look into showing the video itself, even
+as an optional install (maintainer, 2026-12-16). See "Playing video (research for D3)" below.
 
 ### D4. How large a file should be previewed?
 
-status: open
+status: answered
 
 **Evidence:** Decoding is in memory. A 200 MB PSD or video read whole would stall a background thread and use
 that much memory; `git cat-file --batch` reports the size before sending the body.
@@ -207,7 +229,8 @@ that much memory; `git cat-file --batch` reports the size before sending the bod
 
 **Recommendation:** A, because headers are cheap and the button keeps the choice with the user.
 
-**Answer:**
+**Answer:** 10 MB with a "Preview anyway" button (maintainer, 2026-12-16). Header-only summaries still work at
+any size.
 
 ## Test steps the maintainer can run
 

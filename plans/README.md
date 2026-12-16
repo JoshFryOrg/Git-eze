@@ -10,4 +10,4 @@ history). What each plan below still owes, besides screenshots:
 | [cli-and-plugin](cli-and-plugin.md) | Phases 1-7 built | `log-commands --follow`; `claude plugin validate` in CI | none |
 | [next-features](next-features.md) | N1-N3 built | Backup ref before a merge (N1c); per-commit rebase preview (N1b); bisect range shading (N2h); unusual characters in conflicts (N2k); review comments beyond GitHub, in the diff, with replies (N3a); `workspace open` in the CLI (N3e) | none |
 | [simple-by-default](simple-by-default.md) | S0-S4c built | The S5 usability pass (D3, the grouped shortcut sheet and the four third-pass leftovers built on `next/0.1.2`, 2026-12-16) | none |
-| [file-preview](file-preview.md) | Planned, nothing built | Answer D1-D4, then P1 | D1-D4 |
+| [file-preview](file-preview.md) | Planned, D1-D4 answered | P1: blob reader and summaries | none |
