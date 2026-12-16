@@ -2,7 +2,8 @@
 
 The maintainer picks every version (maintainer's answer, 2026-12-15). The first release is 0.1.0.
 
-1. On a branch from `develop`, set `version` in `Cargo.toml` (run `cargo check` so `Cargo.lock` follows), the same
+1. On the release branch itself (`next/<version>`, before its pull request into `develop`; maintainer,
+   2026-12-16, so a release is two pull requests), set `version` in `Cargo.toml` (run `cargo check` so `Cargo.lock` follows), the same
    `version` in `plugin/git-eze/.claude-plugin/plugin.json`, regenerate the skill (`cargo run --bin git-eze-cli --
    skill render plugin/git-eze/skills/git-eze`; tests fail otherwise), and open a
    pull request into `develop`.

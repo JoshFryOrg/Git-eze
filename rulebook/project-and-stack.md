@@ -46,6 +46,10 @@ Written by agents and can be wrong: the maintainer is the authority.
   touches platform code runs `docker build -f ci/Dockerfile .` locally before its PR. The MSVC and Apple targets cannot be checked from Linux
   without Microsoft's or Apple's SDKs, which is why they run on their own runners. Reason: one gate everywhere means a green CI is the same claim as a green
   local run.
+- **CI builds light, the app runs smooth**: `pr-checks.yml` sets `CARGO_PROFILE_DEV_DEBUG=0` and unoptimised
+  dependencies (`--config profile.dev.package."*".opt-level=0`), since CI only lints and tests; the local
+  `[profile.dev]` keeps optimised dependencies so a debug app is usable (maintainer, 2026-12-16). PR caches stay
+  per branch: nothing runs on `develop` to warm one (maintainer's choice, the same day).
 - **Fast inner loop, full gate before the PR** (maintainer, 2026-12-16, to cut minutes off every item): while
   working through a batch, each commit runs `cargo fmt --check`, `cargo clippy --lib --bins -- -D warnings`
   (`--tests` too when test code changed) and only the touched modules' tests (`cargo test --lib <module>`, or
