@@ -118,6 +118,30 @@ Every feature here keeps the non-negotiables:
     Not done: reloading a clean editor when the file changes on disk; a save does not check whether the file
     changed on disk since it was opened.
 
+- **Landed (2026-12-16, `phase/26a-ease`, N2a to N2h, from `phase/25a-safety`):**
+  `1704e7e` N2e + N2b + N2c (one commit: they share the keymap, strings and CLI files). N2e: `app::suggest`
+  (pure) puts "Suggested: ..." first in the palette while nothing is typed (resolve, continue, abort, a branch
+  for a detached HEAD, commit, pull, push); new commands open-resolver, continue-operation, abort-operation;
+  `git-eze-cli suggest`. N2b: a refs cell drags its first local branch onto another row; `app::drop::choices`
+  offers merge, rebase or cherry-pick on the checked-out branch only (D5), each through the N1b preview
+  (`Risky::CherryPick` added, `preview cherry-pick`) and a confirmation. N2c: Shift+Up/Down over changed lines,
+  `s` stages (unstages in a staged diff), the diff menu item, both layouts; `stage|unstage PATH --lines A-B`
+  (`Repo::stage_lines`). `7fcc821` N2a: `git::stack` (stacks in `RepoPrefs::stacks`, D6), detect, rebase with
+  `--update-refs` after a backup of each branch, push with a lease, one change request per layer through
+  `Forge`; branch menu items; `git-eze-cli stack`. `187c628` N2g: `app::commit_help`, the commit box's Help menu
+  and Ctrl+Alt+T type list, issue key from the branch, `commit.template` into an empty description;
+  `commit-help`. `6da827c` N2f: `app::views` (patterns with `*`, the last N days), the graph bar's Views menu,
+  the palette; `git-eze-cli view`. `fbc66b5` N2d: `git::why` (`git log -L`, the merge that brought a commit in,
+  `(#N)` squashes), the panel from blame, the diff menu and Alt+W; `git-eze-cli why`. `8459819` N2h:
+  `git::bisect`, two commit menu picks start it, a banner with Fine / Has the problem / Skip / Run a test / Stop,
+  tinted rows; `git-eze-cli bisect`. Gates green after each item (563 unit + 28 CLI tests at the end). The app
+  ran with throwaway `GIT_EZE_*_DIR` folders and stayed up. **Owed:** every screenshot (palette suggestions, the
+  drop dialog, line staging by key, the stack menu, the Help menu, the Views menu, the why panel, the bisect
+  banner): screen capture fails here (CopyFromScreen "The handle is invalid", 2026-12-16), so nothing was
+  driven or looked at. Not built: AI in N2g (the AI button already does it), the remaining range of a bisect
+  shaded in the graph (only the tested commit and the marked ends are tinted), a drop between two branches
+  neither of which is checked out.
+
 ## Track N3: teams and large repos
 
 - **N3a. Review in the app.** A change request's diff with inline comments, suggested changes, approve or request
@@ -204,5 +228,37 @@ outside `refs/heads` by default (`core.logAllRefUpdates`), so the name is the on
   `backup-1765880000`. Drawback: the user has to rename it, and a dropped stash comes back as a branch.
 
 **Recommendation:** A, because "Put it back" can then return each thing as what it was.
+
+**Answer:**
+
+### D5. What should dropping one branch onto another do when neither is checked out?
+
+status: open
+
+**Evidence:** N2b's menu offers merge, rebase or cherry-pick only when the dragged or the target branch is the
+checked-out one (`src/app/drop.rs`, `choices`); dropping `a` onto `b` while on `main` shows "Nothing to do there".
+
+- **A. Only act on the checked-out branch (recommended, built).** Example: drag `main` onto `feature` to rebase
+  it; drag `feature` onto `main` to merge. Drawback: rebasing `a` onto `b` from `main` needs a checkout first.
+- **B. Also offer "Rebase a onto b", checking `a` out.** Example: the drop runs `git rebase b a`, leaving `a`
+  checked out. Drawback: a drop silently changes which branch is checked out.
+
+**Recommendation:** A, because a drop should never move the user to another branch unasked.
+
+**Answer:**
+
+### D6. Where should a stack of branches be remembered?
+
+status: open
+
+**Evidence:** N2a needs the list of branches in a stack between runs. git has no such idea; `git rebase
+--update-refs` works from the top branch alone (`src/git/stack.rs`).
+
+- **A. In the app's settings, per repository (recommended, built).** Example: `RepoPrefs::stacks` in the
+  settings file; the command line reads the same file. Drawback: another clone or another tool does not see it.
+- **B. In git's config (`branch.<name>.stackParent`).** Example: each branch names the one below it. Drawback:
+  the app would write git's config, which the non-negotiables keep to the user's git.
+
+**Recommendation:** A, because it keeps git's config untouched.
 
 **Answer:**
