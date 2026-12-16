@@ -210,8 +210,6 @@ pub struct Tab {
     op_notice: Option<String>,
     /// The first commit picked to start a bisect, and what it was marked (N2h).
     bisect_first: Option<(String, crate::git::bisect::Mark)>,
-    /// The first window after the old RustyGit folders were copied says so once.
-    migrated_notice: bool,
     /// A commit or push stopped by a hook, with Retry.
     hook_failure: Option<history::HookFailure>,
     /// The interactive rebase editor, shown in place of the graph while open.
@@ -347,7 +345,6 @@ impl Tab {
             _fetch_task: None,
             op_notice: None,
             bisect_first: None,
-            migrated_notice: crate::app::settings::take_migrated(),
             hook_failure: None,
             rebase: None,
             marked: Vec::new(),
@@ -1474,24 +1471,6 @@ impl Render for Tab {
             .text_color(theme.foreground)
             .text_sm()
             .child(self.render_toolbar(cx))
-            .when(self.migrated_notice, |d| {
-                d.child(
-                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
-                        .child(div().flex_1().min_w_0().child(s::MIGRATED_NOTICE))
-                        .child(crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "dismiss-migrated",
-                                crate::ui::button::Size::Small,
-                            )
-                            .label(s::DISMISS)
-                            .on_click(cx.listener(|t, _, _, cx| {
-                                t.migrated_notice = false;
-                                cx.notify();
-                            })),
-                            true,
-                        )),
-                )
-            })
             .child(div().flex_1().min_h_0().child(body))
             .when(self.show_timeline && self.repo.is_some(), |d| {
                 d.child(self.render_timeline(cx))

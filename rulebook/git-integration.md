@@ -89,8 +89,7 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Conflicts are resolved on the file's bytes** (phase 9): markers are parsed from the raw file (`git::conflict::Doc`), only the hunks the user resolves change, and a hand edit keeps every untouched line's bytes (`conflict::apply_edit`), so line endings and encodings survive. Resolutions are recorded only through git (`add`, `rm`, `checkout --ours|--theirs`, `update-index --cacheinfo` for a submodule) and undone with `checkout -m`, confirmed. Reason: rewriting a whole file would change line endings the user never touched and show as noise in the merge commit.
 - **Undo never takes back a push** (maintainer's direction, phase 7): Undo is driven by HEAD's reflog
   (`git::reflog::plan`) and refuses when HEAD is on a remote and the undo would take it off the branch. Undo and
-  redo run with `GIT_REFLOG_ACTION=git-eze undo|redo` so the next undo steps over them (entries written before
-  the rename, `rustygit undo|redo`, are still recognised); they never discard work
+  redo run with `GIT_REFLOG_ACTION=git-eze undo|redo` so the next undo steps over them; they never discard work
   (`--soft`, `--keep`, or `--mixed` only when the files already match).
 - **The undo timeline puts things back only with git's own non-destructive moves** (N1a, 2026-12-16):
   `git::timeline` reads HEAD's reflog with `--date=unix`, dropped stashes from `git fsck --unreachable

@@ -25,8 +25,7 @@ That reopens the windows and tabs from last time, or the welcome screen with you
 
 Settings and the recent list live in the OS config folder, author pictures in the OS cache folder. Set
 `GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` to use other folders (a test run, or trying the app without
-touching your own settings). The names from before the rename (`RUSTYGIT_CONFIG_DIR` and the rest) still work.
-The first start after the rename copies an existing `RustyGit` folder to `Git-eze`, leaving the old one in place.
+touching your own settings).
 
 Keys: `Ctrl+O` open, `F5` or `Ctrl+R` refresh, `Ctrl+`` ` command log, `↑`/`↓` or `j`/`k` move through the graph.
 
@@ -67,7 +66,7 @@ repository. From the command line: `git-eze-cli ai status` and `git-eze-cli ai c
 
 ## Status
 
-Under construction; see [plans/rustygit.md](plans/rustygit.md).
+Under construction; see [plans/git-eze.md](plans/git-eze.md).
 
 ## License
 

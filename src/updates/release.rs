@@ -8,8 +8,7 @@
 //! (`x86_64-pc-windows-gnu`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, ...) and
 //! `<ext>` `msi` on Windows (the installer, D14 answered 2026-12-15), `tar.gz` elsewhere; beside
 //! it `<asset>.sha256` whose first word is the file's SHA-256 in hex. The version is the tag
-//! without its `v`. Releases made before the rename from RustyGit used `rustygit-` and the
-//! program `rustygit`; both are still accepted ([`pick_app`], [`APP_PROGRAMS`]).
+//! without its `v`.
 //! Windows releases are built for the GNU target (mingw-w64, on the Linux runner:
 //! `packaging/Dockerfile`), so an MSVC build made locally updates to the GNU one too.
 
@@ -24,10 +23,8 @@ use crate::git::GitError;
 pub const APP_REPO: &str = "Rix-Group/Git-eze";
 /// Where the app's releases are looked for: the one repository.
 pub const APP_REPOS: [&str; 1] = [APP_REPO];
-/// The program's name inside an archive, then its name before the rename.
-pub const APP_PROGRAMS: [&str; 2] = ["git-eze", "rustygit"];
-/// The asset name prefixes, new then old.
-const APP_ASSET_PREFIXES: [&str; 2] = ["git-eze", "rustygit"];
+/// The program's name inside an archive, and the prefix of its asset names.
+pub const APP_PROGRAM: &str = "git-eze";
 pub const JOSH_REPO: &str = "josh-project/josh";
 pub const GH_REPO: &str = "cli/cli";
 pub const GIT_FOR_WINDOWS_REPO: &str = "git-for-windows/git";
@@ -223,7 +220,7 @@ pub fn app_target(p: Platform) -> String {
 /// The app's own asset name for `version` on `p` (see the module notes).
 #[cfg(test)]
 pub fn app_asset(version: &str, p: Platform) -> String {
-    asset_with_prefix(APP_ASSET_PREFIXES[0], version, p)
+    asset_with_prefix(APP_PROGRAM, version, p)
 }
 
 fn asset_with_prefix(prefix: &str, version: &str, p: Platform) -> String {
@@ -231,20 +228,18 @@ fn asset_with_prefix(prefix: &str, version: &str, p: Platform) -> String {
     format!("{prefix}-{version}-{}.{ext}", app_target(p))
 }
 
-/// The app's asset for `p`: the new name, else the name releases had before the rename.
+/// The app's asset for `p`.
 pub fn pick_app(release: &Release, p: Platform) -> Option<Pick> {
     let packing = if p.os == Os::Windows {
         Packing::Installer
     } else {
         Packing::Archive
     };
-    APP_ASSET_PREFIXES.iter().find_map(|prefix| {
-        pick_named(
-            release,
-            &asset_with_prefix(prefix, &release.version(), p),
-            packing,
-        )
-    })
+    pick_named(
+        release,
+        &asset_with_prefix(APP_PROGRAM, &release.version(), p),
+        packing,
+    )
 }
 
 /// `msiexec /i <file> /passive`: the installer with a progress bar and no questions.
@@ -373,15 +368,15 @@ mod tests {
             tag_name: "v0.2.0".into(),
             assets: vec![
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-gnu.msi".into(),
+                    name: "git-eze-0.2.0-x86_64-pc-windows-gnu.msi".into(),
                     digest: None,
                 },
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-gnu.msi.sha256".into(),
+                    name: "git-eze-0.2.0-x86_64-pc-windows-gnu.msi.sha256".into(),
                     digest: None,
                 },
                 Asset {
-                    name: "rustygit-0.2.0-x86_64-pc-windows-gnu.zip".into(),
+                    name: "git-eze-0.2.0-x86_64-pc-windows-gnu.zip".into(),
                     digest: None,
                 },
             ],
@@ -390,28 +385,9 @@ mod tests {
         assert_eq!(w.packing, Packing::Installer);
         assert_eq!(
             w.sha_asset.as_deref(),
-            Some("rustygit-0.2.0-x86_64-pc-windows-gnu.msi.sha256")
+            Some("git-eze-0.2.0-x86_64-pc-windows-gnu.msi.sha256")
         );
         assert_eq!(pick_app(&r, LINUX), None);
-    }
-
-    #[test]
-    fn new_asset_name_is_picked_before_the_old_one() {
-        let asset = |name: &str| Asset {
-            name: name.into(),
-            digest: None,
-        };
-        let r = Release {
-            tag_name: "v0.3.0".into(),
-            assets: vec![
-                asset("rustygit-0.3.0-x86_64-unknown-linux-gnu.tar.gz"),
-                asset("git-eze-0.3.0-x86_64-unknown-linux-gnu.tar.gz"),
-                asset("git-eze-0.3.0-x86_64-unknown-linux-gnu.tar.gz.sha256"),
-            ],
-        };
-        let l = pick_app(&r, LINUX).unwrap();
-        assert_eq!(l.asset, "git-eze-0.3.0-x86_64-unknown-linux-gnu.tar.gz");
-        assert_eq!(pick_app(&r, WIN), None);
     }
 
     #[test]

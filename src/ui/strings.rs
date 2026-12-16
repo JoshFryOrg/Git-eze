@@ -1,8 +1,6 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
 pub const APP_NAME: &str = "Git-eze";
-/// The one-line notice after the first start of the renamed app copied the old folders.
-pub const MIGRATED_NOTICE: &str = "Your RustyGit settings, sign-ins and folder views were copied to Git-eze. The old folders are left as they were.";
 pub const OPEN_REPO: &str = "Open repository…";
 pub const OPEN_PROMPT: &str = "Choose a Git repository";
 pub const RECENT: &str = "Recent";

@@ -1,9 +1,7 @@
-# RustyGit: a desktop Git client in Rust
+# Git-eze: a desktop Git client in Rust
 
-status: phases 1-6 built (2026-12-14). Phases 1-3 on `phase/1-skeleton` (pushed); phase 4 on `phase/4-diffs`;
-phase 5 on `phase/5-staging`; phase 6 on `phase/6-branches`; phase 7 and 7b on `phase/7-history`; phase 8 on
-`phase/8-rebase`; phase 9 on `phase/9-conflicts`; phase 10 on `phase/10-github`; phase 11 on `phase/11-explore`; phase 12 on `phase/12-worktrees`; phase 12b on `phase/12b-josh`; phase 13 and 13b on `phase/13-polish`; phase 13c on `phase/13c-updates`; phase 13d on `phase/13d-accounts`; phase 13e on `phase/13e-switcher`. Next: phase 14 (release). D13, D14 and D15 are applied. The phase list was widened on 2026-12-14 to cover the features of
-the reference clients (see "Feature map"). See "Progress" below.
+status: 0.1.0 released 2026-12-16 (Rix-Group/Git-eze); 0.1.1 on `next/0.1.1` in review. The phase history
+below is kept as the record of what was built.
 branch: one branch per phase, `phase/<n>-<name>`, stacked; their PRs go into `develop` in order (`phase/1` first),
 and `main` only receives releases from `develop` (maintainer's decision, 2026-12-14).
 supersedes: nothing.
@@ -17,7 +15,7 @@ So: a fast, native, graphical Git client with the everyday features of a full-fe
 staging, branches, merge/rebase, stashes, conflicts, pull requests), but **no accounts, no OAuth, no tokens held
 by the app**. Every Git operation runs the user's own `git`; every GitHub operation runs the user's own `gh`.
 Whatever `git config`, credential helper, SSH agent, signing key, hooks and `gh auth` already do on this machine,
-RustyGit does too, with nothing to set up.
+Git-eze does too, with nothing to set up.
 
 It is its own product: its own name, layout, colours and icons. It takes the *kind* of features such clients
 have, not any product's branding or visual design.
@@ -31,7 +29,7 @@ one `git status --porcelain=v2 -z` per refresh) and parsing only machine formats
 
 ## Goals
 
-1. Open any local repository (picker, recent list, or `rustygit <path>`) and show its commit graph: lanes,
+1. Open any local repository (picker, recent list, or `git-eze <path>`) and show its commit graph: lanes,
    branch/tag/remote labels, HEAD, stashes; scrolls smoothly through 100k+ commits (paged loading).
 2. Show working-tree changes; stage/unstage/discard whole files, hunks and lines; write and amend commits.
 3. Diffs: unified and side-by-side, with syntax highlighting, for working tree, index and any commit.
@@ -88,7 +86,7 @@ its own commit, with the app run after. Source: https://github.com/longbridge/gp
 
 **Answer:** GitHub via `gh` only. Applied: no `Forge` trait; `src/github/` calls `gh` directly.
 
-### D5. How should RustyGit use josh (Rust Innovation Lab, history filtering)?
+### D5. How should Git-eze use josh (Rust Innovation Lab, history filtering)?
 
 status: answered
 
@@ -111,7 +109,7 @@ we can use it as standard, then compile it into the app and use it" (maintainer,
 **Applied as:** option B, scoped. `josh-core` (gix-based, MIT; confirm the crates.io licence field, shown as
 "non-standard", against the repo's LICENSE before adding it) is compiled in ONLY for filtered history views: "Open
 folder as its own repo", combined folder views, "Split folder into a new repo" and folder-scoped history. Everyday
-git stays on the user's `git`. Every josh operation is logged in the `CommandLog`. RustyGit never edits git's
+git stays on the user's `git`. Every josh operation is logged in the `CommandLog`. Git-eze never edits git's
 pointers or staging area itself (refs, HEAD, index, config); those change only through the user's git. `josh-core`
 may add objects to the user's object store and keep its own private refs under `refs/josh/`, which never show as
 branches and which the app can clear. Reason: objects are content-addressed and append-only, so adding them cannot
@@ -189,17 +187,17 @@ status: applied
 **Answer:** A, the app's own copy (maintainer, 2026-12-15). Landed as built in phase 12b (`src/josh/`, views under
 `<data>/josh-views/`).
 
-### D14. How should RustyGit's own release files be named and packed?
+### D14. How should Git-eze's own release files be named and packed?
 
 status: applied
 
 **Answer:** "Windows installer (.msi)" (maintainer, 2026-12-15), not the zip first built. Landed in phase 13e:
-Windows downloads `rustygit-<version>-<target>.msi` (`x86_64` and `aarch64`) with `<asset>.sha256` through gh,
+Windows downloads `git-eze-<version>-<target>.msi` (`x86_64` and `aarch64`) with `<asset>.sha256` through gh,
 checks the SHA-256, and after a confirm starts `msiexec /i <file> /passive` (through `cmd /c start`, via `Runner`)
-and quits; the user reopens RustyGit when it finishes. macOS and Linux keep `rustygit-<version>-<target>.tar.gz`
+and quits; the user reopens Git-eze when it finishes. macOS and Linux keep `git-eze-<version>-<target>.tar.gz`
 and the in-place swap. Phase 14 must build that MSI (see phase 14).
 
-### D15. How should RustyGit use a different GitHub account for one repository without changing the account your terminals use?
+### D15. How should Git-eze use a different GitHub account for one repository without changing the account your terminals use?
 
 status: applied
 
@@ -249,7 +247,7 @@ to 11196); the exe from the MSI drew a repository (text, pictures, graph lines, 
 
 ### Phase 15: look and feel (2026-12-15)
 
-Built: gpui-kit icons in toolbars and panels; four themes (RustyGit Dark default, RustyGit Light, Midnight, Paper;
+Built: gpui-kit icons in toolbars and panels; four themes (Git-eze Dark default, Git-eze Light, Midnight, Paper;
 `assets/themes/`, contrast checked by its generator); status colours and icons (`ui::status`); a tab menu and
 moving any tab, welcome tabs included, to another window (a drag cannot cross windows on Windows: the source keeps
 mouse capture, so dropping a tab on the body tears it off instead); "Loading" before a diff, parsed off the UI
@@ -401,7 +399,7 @@ Phase 5, what landed and what diverged:
   Open file / Show in folder.
 
 - **Agent conventions set up** (2026-12-14, non-web Rust desktop): `AGENTS.md` is now the index, full
-  rules in `rulebook/`, skills in `.claude/skills/rustygit-*`, `GLOSSARY.md`, `decisions/`, `issues/`,
+  rules in `rulebook/`, skills in `.claude/skills/git-eze-*`, `GLOSSARY.md`, `decisions/`, `issues/`,
   `.claude/settings.json` (auto memory off, no hooks yet: open question `decisions/standard-adoption.md` D1),
   `.gitattributes`/`.editorconfig` (LF) and a PR template into `main`. Read the map in `AGENTS.md` before phase 6.
 
@@ -459,7 +457,7 @@ Phase 6, what landed and what diverged:
 
 Phase 7 and 7b, what landed and what diverged:
 - **Agent app runs never touch real settings** (first commit of the phase, after phase 6 testing put scratch
-  repos into the maintainer's recent list): `RUSTYGIT_CONFIG_DIR` and `RUSTYGIT_CACHE_DIR`, read once at start
+  repos into the maintainer's recent list): `GIT_EZE_CONFIG_DIR` and `GIT_EZE_CACHE_DIR`, read once at start
   (`app::settings::{config_dir, cache_dir}`); rule in `rulebook/project-and-stack.md`.
 - `src/git/history.rs`: reset (`ResetMode` soft / mixed / hard), revert (a merge against parent 1), cherry-pick,
   reword the latest commit (`commit --amend --only -F`, staged work stays out), drop a commit (`rebase
@@ -472,7 +470,7 @@ Phase 7 and 7b, what landed and what diverged:
 - `src/git/reflog.rs`: Undo / Redo from HEAD's reflog. `plan` (pure) maps the newest action to `Soft` (commit,
   amend), `Keep` (merge, cherry-pick, revert, pull, rebase back to its `(start)`, am), `Restore` (a reset:
   `--mixed` when the files already match the old commit, else `--keep`) or `Checkout` (back to the branch we came
-  from), stepping over no-op `reset: moving to HEAD` entries and the app's own `rustygit undo` entries
+  from), stepping over no-op `reset: moving to HEAD` entries and the app's own `git-eze undo` entries
   (`GIT_REFLOG_ACTION`). Never undoes a push (`undo_unpushes`); no undo discards work, so none asks. Redo is kept
   in memory on `RepoState::redo` and only offered while HEAD is where the undo left it. Branch create / delete are
   not in HEAD's reflog and are not undone (they are one click to reverse by hand).
@@ -546,7 +544,7 @@ Phase 8, what landed and what diverged:
   with spaces and a quote, `GIT_EDITOR=false`.
 - **Owed visual checks** (2026-12-14: the Windows session is disconnected, `query user` shows Disc, and
   `PrintWindow` gives a black frame, `p8/s8_00.png` in the session scratchpad; the app was run with scratch
-  `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR` and nothing was written to the real settings). Each needs running
+  `GIT_EZE_CONFIG_DIR` / `GIT_EZE_CACHE_DIR` and nothing was written to the real settings). Each needs running
   on a throwaway repo and the result confirmed with `git log`:
   - phase 7: every commit-menu action (reset soft / mixed / hard, revert, cherry-pick, edit message, drop, compare,
     save / apply patch, copy GitHub link); the Undo / Redo tooltips; the stash panel and the stash node in the
@@ -605,7 +603,7 @@ Phase 8, what landed and what diverged:
     progress, Prune with its confirm, Read locks with a server that has none or errors). A bare repository:
     the banner, Pull / Stash / Pop disabled, the right pane's reason.
   - phase 13 and 13b (2026-12-14: still Disc, `p13/s13_00.png` black; the release build was launched with
-    scratch `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR` on a throwaway repo, stayed up, wrote
+    scratch `GIT_EZE_CONFIG_DIR` / `GIT_EZE_CACHE_DIR` on a throwaway repo, stayed up, wrote
     `session.toml` with the window's bounds and tab, and a second start with no folder restored it): the tab
     bar (titles clipping, ×, +, middle-click close, drag to reorder, the tab menu with Close other tabs, Move tab
     to new window and Move tab to window: X); Ctrl+T / Ctrl+W / Ctrl+Tab / Ctrl+Shift+Tab; the welcome screen's
@@ -633,7 +631,7 @@ Phase 8, what landed and what diverged:
     the leftmost lane after scrolling past the first page, another tab of the same repository following, and
     the pin back after a restart.
   - phase 12b (2026-12-15: screenshots black, not looked at; the debug build was started with scratch
-    `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR` / `RUSTYGIT_DATA_DIR` on a throwaway repo with josh in the
+    `GIT_EZE_CONFIG_DIR` / `GIT_EZE_CACHE_DIR` / `GIT_EZE_DATA_DIR` on a throwaway repo with josh in the
     scratch tools folder and stayed up): the folder menu on a Tree-view folder row (three items; greyed out with
     "Install josh" when josh is missing, and its notice); "Open folder as its own repo" opening a new tab with the
     view banner (clipping on a narrow window), a commit there, then "Write back → branch" and the repository's
@@ -642,7 +640,7 @@ Phase 8, what landed and what diverged:
     Open, "Clear josh data" and its confirm) in both themes.
   - phase 13c (2026-12-15: the app was not run): the toolbar's Updates button and its dot when an update waits;
     the Updates page (four rows, Installed / Latest columns clipping on a narrow window, "gh is needed to update"
-    with gh missing and signed out, "No release has been published yet" for RustyGit, Check now / Checking…);
+    with gh missing and signed out, "No release has been published yet" for Git-eze, Check now / Checking…);
     each confirm (Update and restart, Install josh, Run with the exact command) in both themes; "Install josh"
     from the folder menu opening the page and the confirm, then the folder items turning on; the settings page's
     "Check for updates daily" toggle; the palette's "Updates" command.
@@ -674,7 +672,7 @@ Phase 13e, what landed and what diverged:
   pick in the switcher. An account that lives only in an app folder can't be followed (by design).
 - Author pictures' `gh api` lookups now run with the repository's account (`accounts::runner_in`). The update
   check stays on gh's active account: it is app-wide, not per repository.
-- D14: `release::{rustygit_asset, pick_rustygit}` give `.msi` / `Packing::Installer` on Windows;
+- D14: `release::{app_asset, pick_app}` give `.msi` / `Packing::Installer` on Windows;
   `release::{msiexec_args, installer_launch}`; `updates::self_update` returns `SelfUpdate::{Swapped,
   Installer(path)}` and `updates::start_installer` runs it. The installer is left in `<data>/update-download`
   (msiexec reads it after the app quits; the next update replaces it). No relaunch: `msiexec` has none of its
@@ -698,8 +696,8 @@ Phase 13c, what landed and what diverged:
   <repo> --json tagName,assets` for `Rix-Group/Git-eze`, `cli/cli`, `josh-project/josh` and (Windows only)
   `git-for-windows/git`; off Windows git's latest is shown as Unknown with the update command still offered.
   "release not found" is "No release has been published yet".
-- **Asset naming for phase 14** (D14 A): `rustygit-<version>-<target>.zip` (Windows) / `.tar.gz` (macOS, Linux)
-  holding `rustygit[.exe]` anywhere inside, plus `<asset>.sha256` (first word the hex). `<version>` is the tag
+- **Asset naming for phase 14** (D14 A): `git-eze-<version>-<target>.zip` (Windows) / `.tar.gz` (macOS, Linux)
+  holding `git-eze[.exe]` anywhere inside, plus `<asset>.sha256` (first word the hex). `<version>` is the tag
   without `v`; `<target>` the Rust triple. A release without a checksum (no `.sha256`, no GitHub digest) is refused.
 - josh: the `.sha256` asset, else GitHub's `digest` (macOS's bare binary has no `.sha256` file); Linux and macOS
   x86_64 have no asset and get josh's install guide link. `josh::request_install` now installs; "Install josh" in
@@ -729,18 +727,18 @@ Phase 12b, what landed and what diverged:
   `rulebook/git-integration.md`). Folder history is the view's own graph (the same view as "Open folder as its own
   repo", reached from its own menu item). "Clear josh data" still deletes `refs/josh/` in the repository (left by
   josh run there by hand) through `git update-ref --stdin`, plus the app's views.
-- New setting folder `app::settings::data_dir` (`RUSTYGIT_DATA_DIR`): views can hold commits not yet written back,
+- New setting folder `app::settings::data_dir` (`GIT_EZE_DATA_DIR`): views can hold commits not yet written back,
   so they are not in the cache.
 - "Install josh" is a placeholder (`josh::request_install`, a notice naming the tools folder): phase 13c replaces
   it with `gh release download` into `josh::tools_dir()` after a confirm.
 - Tests: 202 (10 new): argv, filters, versions; view folders and `view.txt` round trip with a fixture;
   `for-each-ref` and count parsers; `locate` order; a fake josh (`josh::fake::FakeJosh`) failing a clone, logged,
   the repository unchanged; clear deleting only `refs/josh/` and this repository's views; the folder list prompt
-  parser; and the real round trip (`RUSTYGIT_TEST_JOSH`): open a view of `frontend/`, commit in it while the
+  parser; and the real round trip (`GIT_EZE_TEST_JOSH`): open a view of `frontend/`, commit in it while the
   repository commits in `backend/`, write back (fast-forward of the checked-out branch, no `refs/josh/` left in the
   repository), update after a repository commit, a combined view, split into a new repository with no remote.
   Run with josh r26.12.04 (Windows x64 release asset, SHA-256 checked): passed. Without the variable it prints
-  `SKIPPED: set RUSTYGIT_TEST_JOSH ...`; CI has no josh, so it is skipped there.
+  `SKIPPED: set GIT_EZE_TEST_JOSH ...`; CI has no josh, so it is skipped there.
 
 Phase 10, what landed and what diverged:
 - `src/github/`: `args.rs` builds every `gh` argument vector (always `-R owner/repo`, so gh never asks which
@@ -788,7 +786,7 @@ Phase 10, what landed and what diverged:
   reaches GitHub.
 - **Not verified in the running app**: the session is disconnected (first screenshot black). The exact read
   commands were run once by hand against a public repository (read-only) and parse. The debug build was launched
-  with scratch `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
+  with scratch `GIT_EZE_CONFIG_DIR` / `GIT_EZE_CACHE_DIR`; the real settings folder was not touched.
 
 Phase 13 and 13b, what landed and what diverged:
 - **Windows and tabs** (`src/ui/shell.rs`, `src/ui/app_state.rs`): each window's root view is a `Shell` holding
@@ -854,7 +852,7 @@ Phase 13 and 13b, what landed and what diverged:
 
 Handover for phase 14 (release): the app starts in `ui::app_state::open_initial`; a macOS app menu
 (`cx.set_menus` with New Window, Settings, Quit) and Dock reopen belong to packaging. Settings and the session
-live in `RUSTYGIT_CONFIG_DIR` or the OS config dir; the image-diff and LFS previews in the cache dir. New
+live in `GIT_EZE_CONFIG_DIR` or the OS config dir; the image-diff and LFS previews in the cache dir. New
 commands go in `ui::keymap::commands` only (keys, palette and sheet follow). D10 (folder views) and D11 (shared
 repository state) are open.
 
@@ -908,8 +906,8 @@ Phase 12, what landed and what diverged:
   test ran; where it is missing it prints `SKIPPED: git-lfs is not installed` and passes.
 - **Not verified in the running app** (2026-12-14): the Windows session is still disconnected (`query user`:
   Disc) and the first screenshot was black (`p12/s12_00.png`), so phases 7-11 stay owed and phase 12's are added
-  to "Owed visual checks". The release build was launched with scratch `RUSTYGIT_CONFIG_DIR` /
-  `RUSTYGIT_CACHE_DIR` on a repo with worktrees, LFS and a submodule, on the submodule and on a bare clone, and
+  to "Owed visual checks". The release build was launched with scratch `GIT_EZE_CONFIG_DIR` /
+  `GIT_EZE_CACHE_DIR` on a repo with worktrees, LFS and a submodule, on the submodule and on a bare clone, and
   stayed up; the real settings folder was not touched.
 
 Handover for phase 12b (folder views with josh): per-repo state is on `RepoState` (`worktrees`, `submodules`,
@@ -972,7 +970,7 @@ Phase 11, what landed and what diverged:
 - **Not verified in the running app** (2026-12-14): the Windows session is disconnected again (`query user`:
   Disc) and the first screenshot was black (`p11/s11_00.png` in the session scratchpad), so nothing was looked at;
   phases 7-10 stay owed and phase 11's are added to "Owed visual checks". The app was launched once with scratch
-  `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
+  `GIT_EZE_CONFIG_DIR` / `GIT_EZE_CACHE_DIR`; the real settings folder was not touched.
 
 Handover for phase 12 (worktrees, submodules, LFS): graph contents now depend on `RepoState::walk`; a WORKTREES
 section can reuse `explore::ref_explore_items` for its branch menus. Per-window view state added here
@@ -1029,7 +1027,7 @@ Phase 9, what landed and what diverged:
 - **Not verified in the running app** (2026-12-14): the Windows session is still disconnected (`query user`:
   Disc) and the first screenshot was black (`p9/s9_00.png` in the session scratchpad), so the phase 7 and 8 checks
   stay owed and phase 9's are added below. The release build was launched once with scratch
-  `RUSTYGIT_CONFIG_DIR` / `RUSTYGIT_CACHE_DIR`; the real settings folder was not touched.
+  `GIT_EZE_CONFIG_DIR` / `GIT_EZE_CACHE_DIR`; the real settings folder was not touched.
 
 Handover for phase 10 (GitHub via `gh`, kept for reference): conflicts need nothing from phase 10. New per-repo state goes on
 `RepoState` (as `resolved` and `merge_tool` did). `history::read_state` is where cheap per-refresh reads live; a
@@ -1236,12 +1234,12 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
    commit-msg and pre-push hooks, output captured.
 8. **Interactive rebase.** Todo list editor (reorder by drag or keys, pick/squash/fixup/reword/edit/drop);
    the todo is fully prepared before starting, then `git rebase -i <base>` runs with `GIT_SEQUENCE_EDITOR` set to
-   the app binary in a helper mode (`rustygit --sequence-editor <prepared-todo>`, which copies the prepared todo
+   the app binary in a helper mode (`git-eze --sequence-editor <prepared-todo>`, which copies the prepared todo
    over the file `git` passes and exits). Git runs that value through `sh`, so the exe path is written with
    forward slashes and single-quoted (Windows paths with spaces). **Reword** is not done through `GIT_EDITOR`
    (it is called once per commit with no stable key); instead the todo gets `pick <sha>` followed by
    `exec git commit --amend --file=<msg-file>`, one message file per reworded commit. **Squash/fixup** run with
-   `GIT_EDITOR` set to the helper in accept mode (`rustygit --accept-editor`, exits 0 leaving the combined
+   `GIT_EDITOR` set to the helper in accept mode (`git-eze --accept-editor`, exits 0 leaving the combined
    message), the message having been edited in the app's list first via the same `exec` amend. Banners for
    `edit` stops and conflicts; continue/skip/abort run with the same environment. Proof:
    temp-repo tests for each action, a mid-rebase conflict, and abort restoring the original HEAD.
@@ -1319,14 +1317,14 @@ Each phase is commit-sized, its own branch and PR. Gate for all: fmt, clippy, te
     entries, the shown account, the follow plan, a fake gh asserting `gh auth switch` only with the setting on, the
     msi asset and msiexec argv.
 14. **Release.** Packaging (`cargo dist` or similar) and signing for Windows, macOS and Linux. **Windows ships an
-    MSI** (D14): `rustygit-<version>-<target>.msi` plus `<file>.sha256` for x86_64 and aarch64, e.g. built with
+    MSI** (D14): `git-eze-<version>-<target>.msi` plus `<file>.sha256` for x86_64 and aarch64, e.g. built with
     cargo-wix (WiX). Note: a per-user install (`ALLUSERS=2` / `MSIINSTALLPERUSER=1`, under
     `%LocalAppData%\Programs`) that needs no admin is preferred so updates don't prompt; consider a "launch
-    RustyGit after install" action so the update reopens the app. **14a done (2026-12-15):** a `vX.Y.Z` tag
+    Git-eze after install" action so the update reopens the app. **14a done (2026-12-15):** a `vX.Y.Z` tag
     builds on the self-hosted Linux runner (`.github/workflows/release.yml`, `packaging/Dockerfile`,
     `packaging/package.sh`): Linux x86_64 and aarch64 `.tar.gz`, Windows x86_64 `.msi` through the GNU target and
-    wixl (per-user, `%LocalAppData%\Programs\RustyGit`, fixed UpgradeCode, MajorUpgrade), each with
-    `<asset>.sha256`; the updater asks for `x86_64-pc-windows-gnu` (`release::rustygit_target`). Local proof: one
+    wixl (per-user, `%LocalAppData%\Programs\Git-eze`, fixed UpgradeCode, MajorUpgrade), each with
+    `<asset>.sha256`; the updater asks for `x86_64-pc-windows-gnu` (`release::app_target`). Local proof: one
     `docker build` 17m40s of compile (each target 4m40s to 6m20s, apt layer 150s cold), assets 25.5 MB (Linux x64),
     26.1 MB (Linux arm64), 31.9 MB (MSI); the exe from the MSI opened its window here. Shaders compiled on Linux (D16 B): build 27m28s cold for the
     vkd3d stage (vkd3d build 183s); the exe drew a repository correctly. Left: code signing (Windows
@@ -1389,7 +1387,7 @@ checklist for local and GitHub features. Its source is AGPLv3: ideas only, no co
 
 ## Test steps the maintainer can run
 
-1. `cargo run -- C:\repos\RustyGit`: the window opens on this repo; the graph shows the same commits, labels and
+1. `cargo run -- C:\repos\Git-eze`: the window opens on this repo; the graph shows the same commits, labels and
    merges as `git log --graph --oneline --all` in a terminal.
 2. Edit `README.md`; within a second it appears as modified. Stage one line, commit; the graph shows the new
    commit and `git log -1` in a terminal agrees.
@@ -1399,6 +1397,6 @@ checklist for local and GitHub features. Its source is AGPLv3: ideas only, no co
    how to fix it; staging and committing still work. Clear the setting: PRs appear without restarting. (Not
    `gh auth logout`: the test must not change the real login.)
 5. Push a branch from the app over SSH or HTTPS: it uses the existing credential setup with no prompt from
-   RustyGit itself.
+   Git-eze itself.
 6. Each action above appears in the command log with the exact command; pasting it into a terminal does the
    same thing.

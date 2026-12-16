@@ -10,9 +10,6 @@ use super::{GitError, Mode};
 pub const UNDO_ACTION: &str = "git-eze undo";
 /// Reflog subject prefix of the app's own redo.
 pub const REDO_ACTION: &str = "git-eze redo";
-/// The undo and redo reflog messages written before the rename; still recognised.
-const OLD_UNDO_ACTION: &str = "rustygit undo";
-const OLD_REDO_ACTION: &str = "rustygit redo";
 
 /// `git reflog` format read by [`parse`]: `%H %gs`, unit-separated, one entry per line.
 pub const FORMAT: &str = "--format=%H%x1f%gs";
@@ -99,7 +96,7 @@ pub fn plan(entries: &[Entry]) -> Result<Plan, NoUndo> {
             i += 1;
             continue;
         }
-        if e.subject.starts_with(UNDO_ACTION) || e.subject.starts_with(OLD_UNDO_ACTION) {
+        if e.subject.starts_with(UNDO_ACTION) {
             undone += 1;
             i += 1;
             continue;
@@ -123,10 +120,7 @@ pub fn plan(entries: &[Entry]) -> Result<Plan, NoUndo> {
                 Some(from) => Action::Checkout(from),
                 None => return Err(NoUndo::Unknown(e.subject.clone())),
             },
-            v if v.starts_with("reset")
-                || v.starts_with(REDO_ACTION)
-                || v.starts_with(OLD_REDO_ACTION) =>
-            {
+            v if v.starts_with("reset") || v.starts_with(REDO_ACTION) => {
                 Action::Restore(before.id.clone())
             }
             v if v.starts_with("merge")
@@ -159,7 +153,7 @@ pub fn plan(entries: &[Entry]) -> Result<Plan, NoUndo> {
 /// when they already match, else `--keep`, which refuses to overwrite work).
 pub fn redo_plan(entries: &[Entry]) -> Option<Action> {
     let last = entries.first()?;
-    if !(last.subject.starts_with(UNDO_ACTION) || last.subject.starts_with(OLD_UNDO_ACTION)) {
+    if !last.subject.starts_with(UNDO_ACTION) {
         return None;
     }
     let before = entries.get(1)?;

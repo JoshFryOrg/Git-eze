@@ -51,13 +51,10 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **An agent's app run never touches the user's real settings** (maintainer's request, 2026-12-14, after phase 6
   testing put scratch repos into the real recent list): every agent's app run sets `GIT_EZE_CONFIG_DIR` and
   `GIT_EZE_CACHE_DIR` (and `GIT_EZE_DATA_DIR`, phase 12b: installed tools and folder views) to a throwaway folder
-  under the scratchpad, and never reads or writes the OS folders' `Git-eze` (or old `RustyGit`) folders. All are
-  read once at start (`app::settings::{config_dir, cache_dir, data_dir}`). The names before the rename
-  (`RUSTYGIT_CONFIG_DIR` and the rest) are still read when the new ones are unset.
-- **The rename from RustyGit copies, never moves** (maintainer's plan, 2026-12-15): when an OS folder is the
-  default (no override) and the old `RustyGit` folder exists but `Git-eze` does not, `settings::migrate_folder`
-  copies it once and the first window shows a one-line notice. Never in a test build (`#[cfg(not(test))]`), so
-  `cargo test` cannot read the user's folders; its tests use `tempfile` folders.
+  under the scratchpad, and never reads or writes the OS folders' `Git-eze` folders. All are
+  read once at start (`app::settings::{config_dir, cache_dir, data_dir}`).
+- **A test build never reads the user's folders** (`#[cfg(test)]` in `settings::os_dir`): its tests use `tempfile`
+  folders.
 - **If testing ever leaks into the maintainer's real Git-eze data** (settings, recent list, avatar cache), the
   leaked entries are removed straight away and the maintainer told; everything else in the file is left as it
   was. Standing answer: always remove (maintainer, 2026-12-14).

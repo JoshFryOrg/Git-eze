@@ -261,29 +261,12 @@ pub const CACHE_DIR_ENV: &str = "GIT_EZE_CACHE_DIR";
 /// reason.
 pub const DATA_DIR_ENV: &str = "GIT_EZE_DATA_DIR";
 
-/// The names the three overrides had before the app was renamed from RustyGit; still read when
-/// the new name is unset, so existing scripts keep working.
-pub const OLD_CONFIG_DIR_ENV: &str = "RUSTYGIT_CONFIG_DIR";
-pub const OLD_CACHE_DIR_ENV: &str = "RUSTYGIT_CACHE_DIR";
-pub const OLD_DATA_DIR_ENV: &str = "RUSTYGIT_DATA_DIR";
-
 /// The app's folder name in the OS config, cache and data folders.
 const APP_DIR: &str = "Git-eze";
-/// The folder name before the rename, copied from once ([`migrate_folder`]).
-#[cfg(not(test))]
-const OLD_APP_DIR: &str = "RustyGit";
 
-/// The variable `name`, else `old` (its name before the rename); an empty value counts as unset.
-pub fn env_with_fallback(name: &str, old: &str) -> Option<std::ffi::OsString> {
-    pick_env(std::env::var_os(name), std::env::var_os(old))
-}
-
-fn pick_env(
-    new: Option<std::ffi::OsString>,
-    old: Option<std::ffi::OsString>,
-) -> Option<std::ffi::OsString> {
-    new.filter(|v| !v.is_empty())
-        .or_else(|| old.filter(|v| !v.is_empty()))
+/// The variable `name`; an empty value counts as unset.
+pub fn env_var(name: &str) -> Option<std::ffi::OsString> {
+    std::env::var_os(name).filter(|v| !v.is_empty())
 }
 
 /// An override from the environment wins over the OS default; an empty value counts as unset.
@@ -297,17 +280,7 @@ pub fn dir_with_override(
     }
 }
 
-/// Set when a folder was copied from the old name this run, for the one-line notice.
-static MIGRATED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Whether this run copied the old RustyGit folders, once: the first window to ask shows the
-/// notice, the rest don't.
-pub fn take_migrated() -> bool {
-    MIGRATED.swap(false, std::sync::atomic::Ordering::Relaxed)
-}
-
-/// The OS folder `pick` chooses for the app, copied from the RustyGit folder first when that
-/// exists and the new one doesn't. In a test build, a throwaway folder per process instead:
+/// The OS folder `pick` chooses for the app. In a test build, a throwaway folder per process instead:
 /// tests never read or write the user's folders (the UI harness opens real windows, which read
 /// and write the settings and the session).
 fn os_dir(pick: fn(&directories::ProjectDirs) -> &Path) -> Option<PathBuf> {
@@ -329,85 +302,41 @@ fn os_dir(pick: fn(&directories::ProjectDirs) -> &Path) -> Option<PathBuf> {
     }
     #[cfg(not(test))]
     {
-        if let Some(old) = directories::ProjectDirs::from("", "", OLD_APP_DIR) {
-            match migrate_folder(pick(&old), &new) {
-                Ok(true) => MIGRATED.store(true, std::sync::atomic::Ordering::Relaxed),
-                Ok(false) => {}
-                Err(e) => tracing::warn!("could not copy {}: {e}", pick(&old).display()),
-            }
-        }
         Some(new)
     }
 }
 
-/// Copies `old` to `new` when `old` is a folder and `new` does not exist yet; the old folder is
-/// left as it was, so going back to an older build loses nothing. The copy goes to a sibling
-/// first and is renamed into place, so an interrupted copy is retried whole next time. Returns
-/// whether it copied.
-pub fn migrate_folder(old: &Path, new: &Path) -> std::io::Result<bool> {
-    if !old.is_dir() || new.exists() {
-        return Ok(false);
-    }
-    let parent = new.parent().unwrap_or(Path::new("."));
-    std::fs::create_dir_all(parent)?;
-    let name = new.file_name().unwrap_or_default().to_string_lossy();
-    let partial = parent.join(format!(".{name}.copying"));
-    if partial.exists() {
-        std::fs::remove_dir_all(&partial)?;
-    }
-    copy_tree(old, &partial)?;
-    std::fs::rename(&partial, new)?;
-    Ok(true)
-}
-
-/// Copies the folder `from` to `to`, files and folders; links are skipped (none are written there).
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(to)?;
-    for entry in std::fs::read_dir(from)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        let dest = to.join(entry.file_name());
-        if kind.is_dir() {
-            copy_tree(&entry.path(), &dest)?;
-        } else if kind.is_file() {
-            std::fs::copy(entry.path(), &dest)?;
-        }
-    }
-    Ok(())
-}
-
-/// The settings folder: `GIT_EZE_CONFIG_DIR` (or `RUSTYGIT_CONFIG_DIR`), else the OS config dir.
+/// The settings folder: `GIT_EZE_CONFIG_DIR`, else the OS config dir.
 /// Read once per run.
 pub fn config_dir() -> Option<PathBuf> {
     static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
-        dir_with_override(
-            env_with_fallback(CONFIG_DIR_ENV, OLD_CONFIG_DIR_ENV),
-            || os_dir(directories::ProjectDirs::config_dir),
-        )
+        dir_with_override(env_var(CONFIG_DIR_ENV), || {
+            os_dir(directories::ProjectDirs::config_dir)
+        })
     })
     .clone()
 }
 
-/// The cache folder: `GIT_EZE_CACHE_DIR` (or `RUSTYGIT_CACHE_DIR`), else the OS cache dir. Read
+/// The cache folder: `GIT_EZE_CACHE_DIR`, else the OS cache dir. Read
 /// once per run.
 pub fn cache_dir() -> Option<PathBuf> {
     static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
-        dir_with_override(env_with_fallback(CACHE_DIR_ENV, OLD_CACHE_DIR_ENV), || {
+        dir_with_override(env_var(CACHE_DIR_ENV), || {
             os_dir(directories::ProjectDirs::cache_dir)
         })
     })
     .clone()
 }
 
-/// The data folder: `GIT_EZE_DATA_DIR` (or `RUSTYGIT_DATA_DIR`), else the OS local data dir.
+/// The data folder: `GIT_EZE_DATA_DIR`, else the OS local data dir.
 /// Holds what must survive a cache clean: programs the app installed (`tools/`) and folder views
 /// (`josh-views/`), which can carry commits not yet written back. Read once per run.
 pub fn data_dir() -> Option<PathBuf> {
     static DIR: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     DIR.get_or_init(|| {
-        dir_with_override(env_with_fallback(DATA_DIR_ENV, OLD_DATA_DIR_ENV), || {
+        dir_with_override(env_var(DATA_DIR_ENV), || {
             os_dir(directories::ProjectDirs::data_local_dir)
         })
     })
@@ -674,72 +603,6 @@ mod tests {
         merged.save_to(&file).unwrap();
         let back = Settings::load_from(&file);
         assert!(back.no_avatars && back.diff_split);
-    }
-
-    #[test]
-    fn new_env_name_wins_and_the_old_one_is_the_fallback() {
-        use std::ffi::OsString;
-        let (a, b) = (Some(OsString::from("new")), Some(OsString::from("old")));
-        assert_eq!(super::pick_env(a.clone(), b.clone()), a);
-        assert_eq!(super::pick_env(None, b.clone()), b);
-        assert_eq!(super::pick_env(Some(OsString::new()), b.clone()), b);
-        assert_eq!(super::pick_env(None, Some(OsString::new())), None);
-    }
-
-    #[test]
-    fn old_folder_is_copied_once_and_left_in_place() {
-        let d = tempfile::tempdir().unwrap();
-        let old = d.path().join("RustyGit").join("config");
-        std::fs::create_dir_all(old.join("gh-accounts").join("work")).unwrap();
-        std::fs::write(old.join("settings.toml"), "theme = \"light\"\n").unwrap();
-        std::fs::write(old.join("gh-accounts").join("work").join("hosts.yml"), "x").unwrap();
-        let new = d.path().join("Git-eze").join("config");
-
-        assert!(super::migrate_folder(&old, &new).unwrap());
-        assert_eq!(
-            std::fs::read_to_string(new.join("settings.toml")).unwrap(),
-            "theme = \"light\"\n"
-        );
-        assert!(
-            new.join("gh-accounts")
-                .join("work")
-                .join("hosts.yml")
-                .is_file()
-        );
-        // Copied, never moved.
-        assert!(old.join("settings.toml").is_file());
-        assert!(!d.path().join("Git-eze").join(".config.copying").exists());
-
-        // The new folder exists now: never copied over again, so later changes stay.
-        std::fs::write(new.join("settings.toml"), "theme = \"dark\"\n").unwrap();
-        assert!(!super::migrate_folder(&old, &new).unwrap());
-        assert_eq!(
-            std::fs::read_to_string(new.join("settings.toml")).unwrap(),
-            "theme = \"dark\"\n"
-        );
-    }
-
-    #[test]
-    fn nothing_to_copy_without_an_old_folder() {
-        let d = tempfile::tempdir().unwrap();
-        let new = d.path().join("Git-eze");
-        assert!(!super::migrate_folder(&d.path().join("RustyGit"), &new).unwrap());
-        assert!(!new.exists());
-    }
-
-    #[test]
-    fn a_half_finished_copy_is_redone() {
-        let d = tempfile::tempdir().unwrap();
-        let old = d.path().join("old");
-        std::fs::create_dir_all(&old).unwrap();
-        std::fs::write(old.join("a"), "1").unwrap();
-        let stale = d.path().join(".new.copying");
-        std::fs::create_dir_all(&stale).unwrap();
-        std::fs::write(stale.join("junk"), "").unwrap();
-        let new = d.path().join("new");
-        assert!(super::migrate_folder(&old, &new).unwrap());
-        assert!(new.join("a").is_file());
-        assert!(!new.join("junk").exists());
     }
 
     use super::*;

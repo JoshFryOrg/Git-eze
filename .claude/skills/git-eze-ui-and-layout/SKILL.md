@@ -13,7 +13,7 @@ last-verified: 2026-12-15
 
 Written by agents and can be wrong: the maintainer is the authority. A living file: the change that makes it wrong
 updates it in the same commit. The rules are in `rulebook/ui.md`; this skill carries the GPUI patterns the code
-uses, the workspace's shape and the traps. GPUI is pre-1.0: when an API here does not compile, check
+uses, the tab's shape and the traps. GPUI is pre-1.0: when an API here does not compile, check
 https://github.com/longbridge/gpui-component and update this file.
 
 ## Windows, tabs and what they share
@@ -90,8 +90,8 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
 - **Confirmations**: `Tab::confirm` opens `window.open_alert_dialog` with a danger OK button; every destructive
   action uses it. `confirm_as` with `ButtonVariant::Primary` is a preview before a safe action (apply a patch).
 - **Step-by-step dialogs** (the sign-in dialog, `ui::tab::signin_dialog`, the model for any setup flow):
-  state on the workspace (`signin_flow`), the screen machine pure (`github::signin_flow::Screen`), and
-  `window.open_dialog` whose builder re-runs every frame and calls back into the workspace
+  state on the tab (`signin_flow`), the screen machine pure (`github::signin_flow::Screen`), and
+  `window.open_dialog` whose builder re-runs every frame and calls back into the tab
   (`render_sign_in(dialog, ..)`), so `cx.listener` works and a `cx.notify()` redraws it. `on_ok` (Enter) runs
   Next and returns `false` to stay open; `on_cancel` (Escape) cleans up. A masked `Input` also gets Enter through
   its `PressEnter` event. Async steps use `cx.spawn_in(window, ..)` so carrying on (the push that opened it)
@@ -102,7 +102,7 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   `plain_error`; add a pattern there (with a fixture) rather than rewording an error at a call site.
 - **Submenus**: `PopupMenu::submenu(label, window, cx, builder)` (reset's soft / mixed / hard).
 - **Context menus**: `.context_menu(...)` from `gpui_kit::component::menu::ContextMenuExt` with `PopupMenuItem`s, on
-  commit rows, file rows and branch/remote/tag rows. An item that calls a workspace method holds a
+  commit rows, file rows and branch/remote/tag rows. An item that calls a tab method holds a
   `WeakEntity<Tab>` (`commit_action`). Toolbar dropdowns use `DropdownButton` with `.dropdown_menu`;
   `PopupMenuItem::checked` marks the remembered choice.
 - **Double-click**: `on_click` with `ClickEvent::click_count() == 2` (branch rows).

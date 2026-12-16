@@ -58,7 +58,7 @@ One package at the root; modules under `src/` (map in `AGENTS.md`). Where a new 
   module in `src/git/` with fixture tests. Never parse in a view.
 - Pure logic (layout, formatting, tree building) lives outside `src/ui/` (`src/graph/`, `src/app/`) so it is unit
   tested without a window.
-- A view: `src/ui/`; a part of the workspace that grows large becomes a child module under `src/ui/tab/`
+- A view: `src/ui/`; a part of the tab that grows large becomes a child module under `src/ui/tab/`
   sharing the `Tab` struct (as `staging.rs` does).
 - A user-visible word: `src/ui/strings.rs`.
 - A command-line command: a row in `cli::table::COMMANDS`, a variant in `cli::args` (same `group.verb` id; a
@@ -76,7 +76,7 @@ One package at the root; modules under `src/` (map in `AGENTS.md`). Where a new 
 - The maintainer's home folder is itself a git repo, so a temp dir is "inside a repo"; a test that needs "not a
   repo" sets `GIT_CEILING_DIRECTORIES` through `Runner::env`.
 - **A test that searches for a built file checks `is_file()`, not `exists()`.** On Linux the binary has no `.exe`
-  suffix, so a search up the ancestors of the test binary for `rustygit` matched the `target/.../rustygit`
+  suffix, so a search up the ancestors of the test binary for the program's name matched a `target/...` folder of that name
   *directory*, and five rebase tests failed on Linux only, passing on Windows (fixed in `git::rebase` tests'
   `editor_exe`, commit 1c9a3b0, 2026-12-14). Name a path by `std::env::consts::EXE_SUFFIX` and test it on both.
 - **After any app run or test session, look at the real settings folder** (the OS config dir's `Git-eze`) to

@@ -172,7 +172,7 @@ pub fn gh_state_in(gh: &Path, log: &CommandLog, config_dir: Option<&Path>) -> Gh
 }
 
 /// The app's latest release and the repository it was found in: [`release::APP_REPOS`] in order,
-/// the next tried when one does not exist or has no release yet (the rename from RustyGit).
+/// the next tried when one does not exist or has no release yet.
 pub fn latest_app_release(gh: &Runner) -> Result<Option<(&'static str, Release)>, UpdateError> {
     for repo in release::APP_REPOS {
         match gh.run(release::view_latest(repo), Mode::Background) {
@@ -470,12 +470,8 @@ pub fn self_update(
     }
     let result = file.and_then(|file| {
         let out = work.join("out");
-        let new_name = p.exe(release::APP_PROGRAMS[0]);
-        let program = match unpack_program(tar, &file, &out, &new_name, &gh.log) {
-            Ok(program) => program,
-            // A release made before the rename holds `rustygit`.
-            Err(e) => find_file(&out, &p.exe(release::APP_PROGRAMS[1])).ok_or(e)?,
-        };
+        let new_name = p.exe(release::APP_PROGRAM);
+        let program = unpack_program(tar, &file, &out, &new_name, &gh.log)?;
         swap_binary(current, &program)?;
         // The command line beside the app is replaced too, when the archive has it.
         let cli = current.with_file_name(p.exe(crate::cli::BIN));
@@ -864,12 +860,12 @@ mod tests {
     #[test]
     fn swaps_a_copy_of_the_binary_and_cleans_up() {
         let d = tempfile::tempdir().unwrap();
-        let current = d.path().join("rustygit.exe");
+        let current = d.path().join("git-eze.exe");
         let new = d.path().join("new.exe");
         std::fs::write(&current, b"old version").unwrap();
         std::fs::write(&new, b"new version").unwrap();
         let old = swap_binary(&current, &new).unwrap();
-        assert_eq!(old, d.path().join("rustygit.exe.old"));
+        assert_eq!(old, d.path().join("git-eze.exe.old"));
         assert_eq!(std::fs::read(&current).unwrap(), b"new version");
         assert_eq!(std::fs::read(&old).unwrap(), b"old version");
         clean_old_binary(&current);
@@ -973,7 +969,7 @@ mod tests {
     #[test]
     fn windows_self_update_leaves_a_checked_installer() {
         let f = FakeGh::new();
-        let name = "rustygit-0.2.0-x86_64-pc-windows-gnu.msi";
+        let name = "git-eze-0.2.0-x86_64-pc-windows-gnu.msi";
         let body = b"msi bytes";
         f.asset(name, body);
         f.asset(&format!("{name}.sha256"), hex(body).as_bytes());
@@ -985,7 +981,7 @@ mod tests {
             os: Os::Windows,
             arch: "x86_64",
         };
-        let current = work.with_file_name("rustygit.exe");
+        let current = work.with_file_name("git-eze.exe");
         let got = self_update(
             &gh,
             release::APP_REPO,
