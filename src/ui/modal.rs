@@ -12,8 +12,8 @@ use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
 use gpui_kit::component::Disableable as _;
-use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::WindowExt as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use crate::ui::button::{self, Size};
@@ -72,10 +72,6 @@ pub fn ask_checked(
         let (ok_click, ok_enter) = (on_ok.clone(), on_ok.clone());
         let why = blocked(cx);
         let enter_blocked = blocked.clone();
-        let main_button = match main {
-            Main::Primary => button::primary("ask-ok", Size::Regular),
-            Main::Danger => button::danger("ask-ok", Size::Regular),
-        };
         let footer = crate::ui::pattern::dialog_footer()
             .child(
                 button::secondary("ask-cancel", Size::Regular)
@@ -83,15 +79,18 @@ pub fn ask_checked(
                     .on_click(|_, w, cx| w.close_dialog(cx)),
             )
             .child(
-                main_button
-                    .label(ok.clone())
-                    .disabled(why.is_some())
-                    .when_some(why.clone(), |b, why| b.tooltip(why))
-                    .on_click(move |_, w, cx| {
-                        // Closed first: `on_ok` may open the next dialog (a second confirmation).
-                        w.close_dialog(cx);
-                        ok_click(w, cx);
-                    }),
+                match main {
+                    Main::Primary => button::primary("ask-ok", Size::Regular),
+                    Main::Danger => button::danger("ask-ok", Size::Regular),
+                }
+                .label(ok.clone())
+                .disabled(why.is_some())
+                .when_some(why.clone(), |b, why| b.tooltip(why))
+                .on_click(move |_, w, cx| {
+                    // Closed first: `on_ok` may open the next dialog (a second confirmation).
+                    w.close_dialog(cx);
+                    ok_click(w, cx);
+                }),
             );
         dialog
             .title(title.clone())
