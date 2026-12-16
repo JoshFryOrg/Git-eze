@@ -191,7 +191,7 @@ status: answered
 keep private refs under `refs/josh/` (maintainer's decision, 2026-12-14). A backup ref would be written by the
 user's git (`git update-ref`), but on the app's initiative.
 
-- **A. Yes, under `refs/rustygit/backup/`, hidden and clearable (recommended).** Example: you reset `main` by mistake;
+- **A. Yes, under `refs/git-eze/backup/`, hidden and clearable (recommended).** Example: you reset `main` by mistake;
   the undo timeline shows "Before reset, 10:41" and puts it back even after the reflog expires. Drawback: extra refs
   in the repo (they never push, because they sit outside `refs/heads` and `refs/tags`).
 - **B. No: rely on the reflog only.** Example: the same undo works until `gc` expires the reflog entry (90 days by
@@ -199,7 +199,7 @@ user's git (`git update-ref`), but on the app's initiative.
 
 **Recommendation:** A, because "nothing the user does is lost" should not depend on gc timing.
 
-**Answer:** A, hidden under `refs/rustygit/backup/` (maintainer, 2026-12-15).
+**Answer:** A, hidden under `refs/git-eze/backup/` (maintainer, 2026-12-15).
 
 ### D2. How long are backup refs kept?
 

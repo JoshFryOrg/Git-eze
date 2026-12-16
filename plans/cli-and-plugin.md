@@ -12,8 +12,8 @@ supersedes: nothing. Builds on `plans/git-eze.md` (phases 1 to 13f).
 
 ## Why (the maintainer's direction)
 
-> "Make rustygit have its own CLI for everything, so agents can manage and modify rustygit as well as a plugin that
-> adds a skill called `git-eze` so Claude could manage rustygit's settings and actions etc through the CLI."
+> "Make git-eze have its own CLI for everything, so agents can manage and modify git-eze as well as a plugin that
+> adds a skill called `git-eze` so Claude could manage git-eze's settings and actions etc through the CLI."
 > (maintainer, 2026-12-15)
 
 So two deliverables:

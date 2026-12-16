@@ -21,7 +21,7 @@ What went wrong with the token card, and why it matters beyond that card:
 Every feature added since phase 10 (accounts, josh, updates, the commit-graph speed-up, AI and CLI settings) has
 pushed in the same direction. This plan sets the rule and then pays down what is already there.
 
-## The rules (they go into `rulebook/ui.md`, and the `rustygit-ui-and-layout` skill gets the reasoning)
+## The rules (they go into `rulebook/ui.md`, and the `git-eze-ui-and-layout` skill gets the reasoning)
 
 1. **Do it, don't explain it.** If the app can take a step safely, it takes it, and a short line says what happened
    ("Pushes from this repo now use @alice").
