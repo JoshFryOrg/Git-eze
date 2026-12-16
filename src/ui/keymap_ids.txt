@@ -84,3 +84,6 @@ abort-operation
 stage-selected-lines
 select-line-down
 select-line-up
+pick-commit-type
+insert-issue-key
+use-commit-template

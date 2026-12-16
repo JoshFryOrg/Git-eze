@@ -901,3 +901,30 @@ fn stacks_mark_rebase_and_forget() {
     let (code, _) = env.json(&["stack", "rebase", "a", "--yes", "--repo", repo]);
     assert_eq!(code, 4);
 }
+
+#[test]
+fn commit_help_reads_the_branch_key_and_the_template() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    env.git(&r, &["switch", "-q", "-c", "feature/ABC-12-login"]);
+    std::fs::write(r.join("tpl"), "Why:\n# hint\n").unwrap();
+    env.git(&r, &["config", "commit.template", "tpl"]);
+    let (code, v) = env.json(&["commit-help", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["issue_key"], "ABC-12");
+    assert_eq!(v["data"]["prefill"], "ABC-12: ");
+    assert_eq!(v["data"]["template"], "Why:");
+    let (_, v) = env.json(&[
+        "commit-help",
+        "--type",
+        "fix",
+        "--summary",
+        "feat: x",
+        "--repo",
+        repo,
+    ]);
+    assert_eq!(v["data"]["summary"], "fix: x");
+    let (code, _) = env.json(&["commit-help", "--type", "nope", "--repo", repo]);
+    assert_eq!(code, 2);
+}

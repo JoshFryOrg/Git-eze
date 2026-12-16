@@ -155,6 +155,30 @@ impl Repo {
         Ok(lines.len())
     }
 
+    /// The text of the file `commit.template` names (N2g), read through the user's git config
+    /// (`--path` expands `~`; a relative path is from the work tree). None when unset or
+    /// unreadable.
+    pub fn commit_template(&self) -> Option<String> {
+        let out = self
+            .git
+            .run(
+                ["config", "--path", "--get", "commit.template"],
+                Mode::Background,
+            )
+            .ok()?;
+        let path = String::from_utf8_lossy(&out).trim().to_string();
+        if path.is_empty() {
+            return None;
+        }
+        let p = std::path::Path::new(&path);
+        let p = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            self.root.join(p)
+        };
+        std::fs::read_to_string(p).ok()
+    }
+
     /// Applies a patch built by `git::patch`, fed on stdin.
     pub fn apply(&self, patch: &str, to: ApplyTo) -> Result<(), GitError> {
         let mut args = strs(&["apply", "--whitespace=nowarn"]);
@@ -437,6 +461,18 @@ mod tests {
 
     fn status_of<'a>(st: &'a crate::git::status::Status, path: &str) -> &'a FileEntry {
         st.files.iter().find(|f| f.path == path).expect(path)
+    }
+
+    #[test]
+    fn reads_the_commit_template_git_names() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let repo = user_repo(dir);
+        assert_eq!(repo.commit_template(), None);
+        std::fs::write(dir.join("tpl.txt"), "Why:\n# hint\n").unwrap();
+        git(dir, &["config", "commit.template", "tpl.txt"]);
+        assert_eq!(repo.commit_template().as_deref(), Some("Why:\n# hint\n"));
     }
 
     #[test]

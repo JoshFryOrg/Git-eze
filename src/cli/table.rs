@@ -291,6 +291,11 @@ pub const COMMANDS: &[Spec] = &[
         "{cleared, dry_run}",
     ))),
     repo(spec(
+        "commit-help",
+        "Conventional commit types, the branch's issue key, git's commit template, and --type applied to --summary",
+        "{types: [{type, what}], issue_key, prefill, template, summary?}",
+    )),
+    repo(spec(
         "suggest",
         "The next steps worth taking here: pull, push, resolve, continue, a branch for a detached HEAD",
         "{suggestions: [{id, command, cli}]}",

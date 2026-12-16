@@ -2,6 +2,7 @@
 //! repository, one open repository, time formatting, fuzzy matching.
 
 pub mod autocomplete;
+pub mod commit_help;
 pub mod diff_rows;
 pub mod drop;
 pub mod file_edit;

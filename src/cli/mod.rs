@@ -122,6 +122,9 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Undo => groups::sync::undo(cx),
         Cmd::Redo => groups::sync::redo(cx),
         Cmd::Suggest => groups::safety::suggest(cx),
+        Cmd::CommitHelp { r#type, summary } => {
+            groups::ease::commit_help(r#type.as_deref(), summary, cx)
+        }
         Cmd::Fetch => groups::sync::fetch(cx),
         Cmd::Pull(a) => groups::sync::pull(a, cx),
         Cmd::Push(a) => groups::sync::push(a, cx),

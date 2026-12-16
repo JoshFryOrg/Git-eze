@@ -429,6 +429,15 @@ Removes every backup the app saved before destructive actions here. (destructive
 
 Data: `{cleared, dry_run}`
 
+### `commit-help`
+
+Conventional commit types, the branch's issue key, git's commit template, and --type applied to --summary. (works on a repository)
+
+Data: `{types: [{type, what}], issue_key, prefill, template, summary?}`
+
+- `--type`
+- `--summary`
+
 ### `suggest`
 
 The next steps worth taking here: pull, push, resolve, continue, a branch for a detached HEAD. (works on a repository)

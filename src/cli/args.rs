@@ -96,6 +96,14 @@ pub enum Cmd {
     Redo,
     /// The next steps worth taking here (the palette's suggestions).
     Suggest,
+    /// Commit message help: the conventional types, the branch's issue key, git's commit
+    /// template, and a summary with --type applied to --summary.
+    CommitHelp {
+        #[arg(long = "type")]
+        r#type: Option<String>,
+        #[arg(long, default_value = "")]
+        summary: String,
+    },
     /// Fetches every remote and prunes deleted remote branches.
     Fetch,
     /// Pulls the current branch's upstream.
@@ -928,6 +936,7 @@ impl Cmd {
             },
             Cmd::Undo => "undo",
             Cmd::Suggest => "suggest",
+            Cmd::CommitHelp { .. } => "commit-help",
             Cmd::Redo => "redo",
             Cmd::Fetch => "fetch",
             Cmd::Pull(_) => "pull",

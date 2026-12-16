@@ -1337,6 +1337,13 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &SelectLineUp, _, cx| this.step_line_selection(false, cx)),
             )
+            .on_action(cx.listener(|this, _: &PickCommitType, w, cx| {
+                this.open_palette(tools::PaletteKind::CommitTypes, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &InsertIssueKey, w, cx| this.insert_issue_key(w, cx)))
+            .on_action(
+                cx.listener(|this, _: &UseCommitTemplate, w, cx| this.use_commit_template(w, cx)),
+            )
             .on_action(cx.listener(|this, _: &AbortOperation, w, cx| {
                 if this.can_act() {
                     this.abort_current(w, cx)

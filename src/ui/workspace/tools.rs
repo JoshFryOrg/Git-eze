@@ -23,6 +23,8 @@ pub(super) enum PaletteKind {
     Repos,
     /// The GitHub account switcher (phase 13e).
     Accounts,
+    /// A conventional commit type for the summary (N2g).
+    CommitTypes,
 }
 
 pub(super) struct Palette {
@@ -277,6 +279,27 @@ impl Workspace {
                                     Target::Here
                                 };
                                 t.open_repo_in(path, target, w, cx);
+                            });
+                        });
+            }
+            PaletteKind::CommitTypes => {
+                let types = crate::app::commit_help::TYPES;
+                let labels: Vec<String> = types.iter().map(|(t, w)| format!("{t}: {w}")).collect();
+                let order = palette::rank(&p.query, labels.iter().map(String::as_str));
+                let picked: Vec<&'static str> = order.iter().map(|&i| types[i].0).collect();
+                for &i in &order {
+                    command = command.item(CommandItem::new().label(labels[i].clone()));
+                }
+                command =
+                    command
+                        .placeholder(s::COMMIT_TYPE_PLACEHOLDER)
+                        .on_confirm(move |ix, w, cx| {
+                            let Some(ty) = picked.get(ix.row).copied() else {
+                                return;
+                            };
+                            let _ = w3.update(cx, |t, cx| {
+                                t.close_palette(w, cx);
+                                t.set_commit_type(ty, w, cx);
                             });
                         });
             }

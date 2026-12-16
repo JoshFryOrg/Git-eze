@@ -1487,3 +1487,17 @@ pub fn stack_push_body(remote: &str, branches: &[String]) -> String {
 pub fn stack_opened(made: usize, layers: usize) -> String {
     format!("{made} new pull request(s); {layers} layer(s) in the stack.")
 }
+
+// ---- Commit message help (N2g) ----------------------------------------------------------------
+
+pub const COMMIT_HELP: &str = "Help";
+pub const COMMIT_HELP_TIP: &str =
+    "A commit type, the issue key from the branch name, or the commit template";
+pub const CMD_PICK_COMMIT_TYPE: &str = "Choose the commit type";
+pub const CMD_INSERT_ISSUE_KEY: &str = "Add the issue key from the branch name";
+pub const CMD_USE_TEMPLATE: &str = "Use the commit template";
+pub const COMMIT_TYPE_PLACEHOLDER: &str = "Choose a commit type…";
+pub const COMMIT_NO_KEY: &str = "This branch's name has no issue key (like ABC-123).";
+pub const COMMIT_NO_TEMPLATE: &str = "Git has no commit template set for this repository.";
+pub const COMMIT_TEMPLATE_KEPT: &str =
+    "The description already has text, so the template was not put in.";

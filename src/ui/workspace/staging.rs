@@ -401,6 +401,82 @@ impl Workspace {
         fp.select(&lines, action.direction())
     }
 
+    /// Sets the summary's conventional type (N2g), adding the branch's issue key in front when
+    /// the summary has none yet.
+    pub(super) fn set_commit_type(
+        &mut self,
+        ty: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::app::commit_help;
+        let current = self.commit_box.summary.read(cx).value().to_string();
+        let mut next = commit_help::with_type(&current, ty);
+        if let Some(key) = self
+            .current_branch()
+            .as_deref()
+            .and_then(commit_help::issue_key)
+            && !current.contains(&key)
+        {
+            next = format!("{key}: {next}");
+        }
+        self.commit_box
+            .summary
+            .update(cx, |i, cx| i.set_value(next, window, cx));
+        cx.notify();
+    }
+
+    /// Puts the branch's issue key (`ABC-123: `) in front of the summary (N2g).
+    pub(super) fn insert_issue_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let branch = self.current_branch();
+        let Some(prefix) = crate::app::commit_help::prefill(branch.as_deref()) else {
+            self.op_notice = Some(s::COMMIT_NO_KEY.to_string());
+            cx.notify();
+            return;
+        };
+        let current = self.commit_box.summary.read(cx).value().to_string();
+        if current.starts_with(&prefix) {
+            return;
+        }
+        self.commit_box.summary.update(cx, |i, cx| {
+            i.set_value(format!("{prefix}{current}"), window, cx)
+        });
+        cx.notify();
+    }
+
+    /// Fills the description from git's `commit.template` (comment lines left out), read off
+    /// the UI thread; an empty description only, so nothing typed is replaced.
+    pub(super) fn use_commit_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(repo) = self.repo.as_ref().map(|s| s.repo.clone()) else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            let text = cx
+                .background_spawn(async move {
+                    repo.commit_template()
+                        .and_then(|t| crate::app::commit_help::template_text(&t))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                match text {
+                    None => this.op_notice = Some(s::COMMIT_NO_TEMPLATE.to_string()),
+                    Some(t) => {
+                        let d = this.commit_box.description.read(cx).value().to_string();
+                        if d.trim().is_empty() {
+                            this.commit_box
+                                .description
+                                .update(cx, |i, cx| i.set_value(t, window, cx));
+                        } else {
+                            this.op_notice = Some(s::COMMIT_TEMPLATE_KEPT.to_string());
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
     /// Stages (or, in a staged diff, unstages) the selected lines: the keyboard's way to the
     /// selection buttons (N2c). Discarding stays a button, with its confirmation.
     pub(super) fn stage_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -1247,6 +1323,39 @@ impl Workspace {
         )
     }
 
+    /// The "Message help" menu (N2g): a conventional type, the branch's issue key, git's commit
+    /// template.
+    fn render_message_help(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        use gpui_kit::component::menu::DropdownMenu as _;
+        let weak = cx.entity().downgrade();
+        crate::ui::button::ghost("commit-help", crate::ui::button::Size::Small)
+            .label(s::COMMIT_HELP)
+            .tooltip(s::COMMIT_HELP_TIP)
+            .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
+                let mut menu = menu;
+                for (ty, what) in crate::app::commit_help::TYPES {
+                    let weak = weak.clone();
+                    menu = menu.item(PopupMenuItem::new(format!("{ty}: {what}")).on_click(
+                        move |_, w, cx| {
+                            let _ = weak.update(cx, |this, cx| this.set_commit_type(ty, w, cx));
+                        },
+                    ));
+                }
+                let (w1, w2) = (weak.clone(), weak.clone());
+                menu.separator()
+                    .item(
+                        PopupMenuItem::new(s::CMD_INSERT_ISSUE_KEY).on_click(move |_, w, cx| {
+                            let _ = w1.update(cx, |this, cx| this.insert_issue_key(w, cx));
+                        }),
+                    )
+                    .item(
+                        PopupMenuItem::new(s::CMD_USE_TEMPLATE).on_click(move |_, w, cx| {
+                            let _ = w2.update(cx, |this, cx| this.use_commit_template(w, cx));
+                        }),
+                    )
+            }))
+    }
+
     fn render_commit_box(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let show_ai = self.ai_available(cx);
         let theme = cx.theme().clone();
@@ -1276,6 +1385,7 @@ impl Workspace {
                             .text_color(theme.muted_foreground)
                             .child(s::COMMIT_MESSAGE),
                     )
+                    .child(div().mr_2().child(self.render_message_help(cx)))
                     .when(show_ai, |d| {
                         d.child(
                             div().mr_2().child(crate::ui::toolbar::pointer(

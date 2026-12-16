@@ -99,6 +99,11 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **Single lines stage from the keyboard** (N2c, 2026-12-16): Shift+Up/Down moves the diff's line selection over
   changed lines, `s` stages it (unstages in a staged diff), the diff's right-click menu has the same item, in the
   unified and split layouts; `git-eze-cli stage PATH --lines A-B` builds the same patch (`Repo::stage_lines`).
+- **Commit message help** (N2g, 2026-12-16): the commit box's "Help" menu and the palette (Ctrl+Alt+T opens the
+  type list) set a conventional type on the summary (`app::commit_help::with_type`, keeping a scope, `!` and an
+  issue key), add the issue key the branch name carries (`feature/ABC-123-x` gives `ABC-123: `), and fill an
+  empty description from git's `commit.template`; nothing typed is replaced. AI help stays the AI button.
+  `git-eze-cli commit-help` answers the same.
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
 

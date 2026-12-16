@@ -108,6 +108,9 @@ actions!(
         StageSelectedLines,
         SelectLineDown,
         SelectLineUp,
+        PickCommitType,
+        InsertIssueKey,
+        UseCommitTemplate,
     ]
 );
 
@@ -601,6 +604,27 @@ pub fn commands() -> Vec<Command> {
             ["shift-up"],
             D
         ),
+        cmd!(
+            "pick-commit-type",
+            s::CMD_PICK_COMMIT_TYPE,
+            PickCommitType,
+            [concat!(MOD!(), "-alt-t")],
+            None
+        ),
+        cmd!(
+            "insert-issue-key",
+            s::CMD_INSERT_ISSUE_KEY,
+            InsertIssueKey,
+            [],
+            None
+        ),
+        cmd!(
+            "use-commit-template",
+            s::CMD_USE_TEMPLATE,
+            UseCommitTemplate,
+            [],
+            None
+        ),
     ]
 }
 
@@ -709,6 +733,9 @@ pub fn cli(id: &str) -> Option<Cli> {
         "abort-operation" => Cli::Command("abort"),
         "stage-selected-lines" => Cli::Command("stage --lines"),
         "select-line-down" | "select-line-up" => Cli::UiOnly("selection"),
+        "pick-commit-type" | "insert-issue-key" | "use-commit-template" => {
+            Cli::Command("commit-help")
+        }
         _ => return None,
     })
 }

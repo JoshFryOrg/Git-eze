@@ -170,6 +170,54 @@ pub fn stack_pr_with(forge: &dyn crate::forge::Forge, st: &Stack) -> Result<Outc
     Ok(Outcome::new(json!({ "layers": rows }), human))
 }
 
+/// `commit-help`: what the commit box's Help menu offers, for this repository and branch.
+pub fn commit_help(ty: Option<&str>, summary: &str, cx: &Context) -> Result<Outcome, CliError> {
+    use crate::app::commit_help as ch;
+    let (_, repo) = cx.open()?;
+    if let Some(t) = ty
+        && !ch::TYPES.iter().any(|(k, _)| *k == t)
+    {
+        return Err(CliError::usage(
+            "bad_type",
+            format!("--type must be one of the conventional types, not {t}"),
+        ));
+    }
+    let branch = repo.status().map_err(CliError::git)?.branch.head;
+    let key = branch.as_deref().and_then(ch::issue_key);
+    let template = repo.commit_template().and_then(|t| ch::template_text(&t));
+    let shaped = ty.map(|t| ch::with_type(summary, t));
+    let types: Vec<Value> = ch::TYPES
+        .iter()
+        .map(|(t, w)| json!({"type": t, "what": w}))
+        .collect();
+    let human = match &shaped {
+        Some(s) => s.clone(),
+        None => {
+            let mut lines: Vec<String> = ch::TYPES
+                .iter()
+                .map(|(t, w)| format!("{t:<9} {w}"))
+                .collect();
+            if let Some(k) = &key {
+                lines.push(format!("issue key: {k}"));
+            }
+            if template.is_some() {
+                lines.push("commit template: set".into());
+            }
+            lines.join("\n")
+        }
+    };
+    Ok(Outcome::new(
+        json!({
+            "types": types,
+            "issue_key": key,
+            "prefill": ch::prefill(branch.as_deref()),
+            "template": template,
+            "summary": shaped,
+        }),
+        human,
+    ))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
