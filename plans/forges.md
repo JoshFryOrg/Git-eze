@@ -122,8 +122,8 @@ shows pull requests, checks, issues or accounts. Putting one interface in betwee
   command with no machine output is not used (the "parse machine formats only" rule). The feature is marked
   unsupported in the capabilities instead.
 - **glab keeps tokens in the system keyring keyed by host** (`glab:<host>:token`; keyring by default in new glab,
-  glab MR 3528), shared by every `GLAB_CONFIG_DIR`. Handled by D5: the app's folders keep their own token in the
-  file, and a folder with none is signed out without asking glab.
+  glab MR 3528), shared by every `GLAB_CONFIG_DIR`. Handled by D5 (built: B, one account per host, until
+  answered); a folder never signed in to the host is signed out without asking glab.
 - **az's PAT may also be shared across `AZURE_CONFIG_DIR` folders** (it may sit in the system keyring per
   organisation, and `AZURE_DEVOPS_EXT_PAT` overrides every folder). Unverified: check on a real machine before
   calling Azure DevOps accounts per repo done.
@@ -210,16 +210,22 @@ status: open
 keyring by default"; `glab auth login` docs, checked 2026-12-16); the entry does not depend on `GLAB_CONFIG_DIR`, so
 two app folders for gitlab.com would both read whichever token was saved last.
 
-- **A. In the account folder's own file (recommended, built).** Example: signing in a second gitlab.com account
+- **A. In the account folder's own file (recommended).** Example: signing in a second gitlab.com account
   runs `glab auth login --stdin --insecure-storage` with `GLAB_CONFIG_DIR=<data>/forge-accounts/gitlab/2`, the token
   lands in that folder's `config.yml`, and a folder with no token there is shown signed out. Drawback: the token
   is a file in the app's data folder (readable by the user's account) rather than in the keyring.
-- **B. Keep the keyring and allow one account per GitLab host.** Example: "Add another GitLab account" is greyed
+- **B. Keep the keyring and allow one account per GitLab host (built: B as the safe default until answered).** Example: "Add another GitLab account" is greyed
   for gitlab.com once one is signed in. Drawback: no work and personal accounts side by side on one host.
 - **C. Keep the keyring and warn.** Example: the switcher shows two accounts but both act as the last one signed
   in, with a notice. Drawback: actions run as the wrong person.
 
 **Recommendation:** A, because each account must act as itself, and the folder is the user's own data.
+
+**Built: B as the safe default until answered** (2026-12-16, `phase/25a-safety`): A writes a plain-text token in
+the app's data folder, which bends "the app never stores a credential". The switcher's "Add account" is greyed
+with the reason once a GitLab host has an account. A's code was removed (it is in phase 24a's history); building A
+again is the sign-in flag, the file check and the switch. No other backend writes a token file: gh and az keep
+their own stores, tea takes no token from the app.
 
 **Answer:**
 
