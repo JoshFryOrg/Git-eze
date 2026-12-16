@@ -7,7 +7,7 @@ rules here apply to them from the start.
 
 ## Why (the maintainer's direction)
 
-> "this is a horrible UX design. We should going forward and now look at how we can make RustyGit simple to use and
+> "this is a horrible UX design. We should going forward and now look at how we can make Git-eze simple to use and
 > configure." (maintainer, 2026-12-15, on the token sign-in card)
 
 What went wrong with the token card, and why it matters beyond that card:
@@ -282,7 +282,7 @@ pushed in the same direction. This plan sets the rule and then pays down what is
   conflict. Note every hesitation. Fix those and repeat.
 
   **Usability script (for the maintainer to run).** About 20 minutes. Use a person who uses git but has not seen
-  RustyGit. Use a fresh profile (`RUSTYGIT_CONFIG_DIR`, `RUSTYGIT_CACHE_DIR` and `RUSTYGIT_DATA_DIR` set to empty
+  Git-eze. Use a fresh profile (`GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` set to empty
   folders) and a throwaway GitHub repository they may push to. Prepare a second clone that already pushed a change
   to the same line of `README.md`, so task 5 has a conflict. Read each task aloud as written. Don't point, and
   don't name buttons. Ask them to think aloud. If they are stuck for two minutes, help them, and count it as a

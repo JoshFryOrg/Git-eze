@@ -8,12 +8,12 @@ shared code, the plugin installed straight from this repo (not published), the f
 command group released together.
 branch: written on `plan/cli-and-plugin`; tracked here on `plan/forges-and-next`. Built on `phase/22a-cli` (from
 `phase/21b-edit`), one commit per phase.
-supersedes: nothing. Builds on `plans/rustygit.md` (phases 1 to 13f).
+supersedes: nothing. Builds on `plans/git-eze.md` (phases 1 to 13f).
 
 ## Why (the maintainer's direction)
 
 > "Make rustygit have its own CLI for everything, so agents can manage and modify rustygit as well as a plugin that
-> adds a skill called `rustygit` so Claude could manage rustygit's settings and actions etc through the CLI."
+> adds a skill called `git-eze` so Claude could manage rustygit's settings and actions etc through the CLI."
 > (maintainer, 2026-12-15)
 
 So two deliverables:

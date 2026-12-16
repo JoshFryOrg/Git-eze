@@ -1,6 +1,6 @@
 # Next features: making git easy and safe
 
-status: in progress (N1, N2 and N3 built; see each track's Landed note). These come after the plans in flight (`plans/rustygit.md`,
+status: in progress (N1, N2 and N3 built; see each track's Landed note). These come after the plans in flight (`plans/git-eze.md`,
 `plans/forges.md`, `plans/cli-and-plugin.md`, `plans/ai-assist.md`). Open decisions are below.
 branch: `plan/forges-and-next` holds this plan. Building it means one branch per phase, `phase/17<letter>-<name>`.
 
