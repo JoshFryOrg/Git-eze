@@ -385,7 +385,11 @@ Progress (2026-12-16), commits on `phase/22a-cli`:
   `theme = "light"`). The Unix endpoint was type-checked and clippy-clean for x86_64-linux in a scratch crate,
   not run. Not verified: screenshots (the desktop could not be captured again: `CopyFromScreen` "handle is
   invalid"). `log-commands --follow` was not built (a snapshot only).
-- Phases 5 (keymap ids), 6 (plugin and skill), 7 (docs): in progress.
+- Phase 5: done (`84bf431`). `id` on every keymap command (`src/ui/keymap_ids.txt` holds the stable list),
+  `keymap::cli` (`Cli::Command` / `Cli::UiOnly`), the drift tests, the glossary test. The deliberately unmapped
+  case was seen failing ("switch-account names `account use`, not a CLI command") before the `account` group
+  (list, get, use), which phase 1 had not built, was added.
+- Phases 6 (plugin and skill), 7 (docs): in progress.
 
 Each phase is its own branch and PR into `develop`. Gate for all: fmt, clippy (`-D warnings`), tests green.
 
