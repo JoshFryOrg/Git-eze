@@ -42,6 +42,7 @@ that makes one wrong updates it in the same commit.
 | UI: views, layout, theme, strings, keys | `src/ui/`, `src/app/` | `rulebook/ui.md` | `git-eze-ui-and-layout` |
 | CI, cross-builds, releases, installers | `.github/workflows/`, `ci/`, `packaging/` | `rulebook/project-and-stack.md`, `rulebook/dependencies.md` | `git-eze-ci-and-release` |
 | Network and privacy: no login, author pictures, updates | `src/avatar/`, `src/updates/`, `src/app/settings.rs` | `rulebook/network-and-privacy.md` | |
+| AI assistance: provider calls, what is sent, AI tasks | `src/ai/`, `src/cli/groups/ai.rs`, `src/ui/workspace/ai.rs` | `rulebook/network-and-privacy.md` | `git-eze-ai` |
 | Command line, control channel, Claude Code plugin | `src/cli/`, `src/control/`, `plugin/` | `rulebook/cli.md` | `git-eze-cli` |
 | Dependencies, Dependabot, moving `gpui-kit` | `Cargo.toml`, `.github/dependabot.yml` | `rulebook/dependencies.md` | |
 
