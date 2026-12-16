@@ -70,6 +70,15 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   tooltip. One classifier (`app::unusual`), one renderer (`ui::unusual::line`), used by the diff (and so the file
   view) and blame; `show_unusual_chars` under Appearance, on by default. The text is never changed, so copying and
   staging use the real characters. Reason: trojan-source and pasted invisibles hide in plain sight.
+- **Editing a file in place** (N2l, maintainer, 2026-12-15): `ui::workspace::editor`, gpui-kit's code editor
+  in place of the diff, opened from a file row's menu, the diff and blame headers' pencil, a blame line's menu or
+  Ctrl+E in the diff. Reads and writes go only through `app::file_edit` (refusals as one plain line, atomic
+  save, line endings and BOM kept, UTF-8 only, 2 MB limit). Unsaved changes ask Save / Discard / Cancel before
+  anything takes the editor's place, the tab switches, closes or moves, or the window closes
+  (`Workspace::ask_leave`, `Shell::guarded`); an Unsaved badge shows meanwhile. Word completion is the pure
+  `app::autocomplete`, no language server. Unusual characters are framed by the kit's range decorations; a
+  zero-width one has no width to frame and no tooltip there (the diff's boxes have both). Reason: a small fix
+  should not need another program, and nothing typed is lost without being asked.
 - **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
 - **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
 

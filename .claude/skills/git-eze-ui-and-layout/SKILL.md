@@ -292,6 +292,14 @@ phase 10 pushed the same way. How to apply them when building a view:
 - **Ctrl+Enter inside the message inputs** is consumed by the input and arrives as
   `InputEvent::PressEnter { secondary: true }`; the window binding covers the rest. Handle both.
 - **Rows move after a write**: `run_write` clears `hovered_row`, found again on the next pointer move.
+- **The code editor (N2l) and the window-wide keys**: a context-less Ctrl+Z / Ctrl+Y / Ctrl+F outranks the kit's
+  `Input` bindings, so `editor::bind_editor_keys` rebinds them, after `keymap::bind`, in `"FileEditor > Input"`
+  (same depth, later wins). Tab accepting a completion is a `capture_action::<IndentInline>` on the pane that
+  dispatches the kit's `Enter` while `completion_menu_state().open`; the kit's menu itself only takes Enter,
+  Escape and the arrows. Completions read other open editors' text, never the one asking (it is mid-update).
+- **Asking about unsaved edits from where no window is at hand** (`open_diff` has none): `ask_leave_later` keeps
+  the window handle from the last render and asks on the next frame; the shell asks before switching, closing or
+  moving a tab and in `on_window_should_close` (return false, then `remove_window` once answered).
 - **Never call git in a render or event handler directly**: it freezes the window on a large repo.
 
 ## What the gate cannot see
