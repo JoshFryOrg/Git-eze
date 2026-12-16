@@ -275,7 +275,12 @@ impl Workspace {
                     .iter()
                     .map(|e| match e {
                         SwitcherEntry::Account { account, current } => {
-                            let mut l = format!("@{}", account.login);
+                            // Each account says which provider it signs in to.
+                            let mut l = format!(
+                                "@{}  {}",
+                                account.login,
+                                super::github::forge_name(account.kind)
+                            );
                             if account.config_dir.is_none() {
                                 l = format!("{l}  {}", s::ACCT_YOUR_GH);
                             }

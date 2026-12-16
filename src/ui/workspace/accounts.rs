@@ -20,6 +20,7 @@ impl Workspace {
         match cx.global::<app_state::AppState>().gh_accounts.as_deref() {
             Some(list) => accounts::shown_account(list, chosen.as_ref()),
             None => chosen.map(|c| Account {
+                kind: crate::forge::ForgeKind::GitHub,
                 login: c.login,
                 config_dir: c.config_dir,
             }),

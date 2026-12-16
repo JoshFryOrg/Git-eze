@@ -165,6 +165,7 @@ impl Workspace {
                                 move |this, _, _, cx| {
                                     this.switch_account(
                                         Account {
+                                            kind: crate::forge::ForgeKind::GitHub,
                                             login: pick.login.clone(),
                                             config_dir: pick.config_dir.clone(),
                                         },

@@ -1,6 +1,6 @@
 //! GitHub accounts per repository (phase 13d, D15). The user's own gh config folder holds their
 //! usual sign-in; each extra account lives in a gh config folder of its own under the app's data
-//! folder (`gh-accounts/<n>`), handed to gh as `GH_CONFIG_DIR`. gh keeps the token in the system
+//! folder (`forge-accounts/github/<n>`), handed to gh as `GH_CONFIG_DIR`. gh keeps the token in the system
 //! credential store as always: the app only ever reads logins (`gh auth status --json hosts`,
 //! never `--show-token`), and signs in only by starting `gh auth login` for the user to finish in
 //! gh's own browser flow. The account the user's terminals use changes only when they turn on
@@ -16,12 +16,17 @@ use crate::git::{CommandLog, GitError, Mode, Runner};
 /// The environment variable gh reads its config folder from (`gh help environment`).
 pub const CONFIG_DIR_ENV: &str = "GH_CONFIG_DIR";
 
-/// The folder, under the app's data folder, that holds the app-managed gh config folders.
-pub const ACCOUNTS_DIR: &str = "gh-accounts";
+/// The folder that holds the app-managed gh config folders: `<data>/forge-accounts/github`
+/// (`gh-accounts` before F2, moved by `forge::accounts::migrate`).
+fn accounts_base(data_dir: &Path) -> PathBuf {
+    crate::forge::accounts::accounts_dir(data_dir, crate::forge::ForgeKind::GitHub)
+}
 
 /// One signed-in github.com account and the gh config folder it lives in.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Account {
+    /// The provider this account signs in to.
+    pub kind: crate::forge::ForgeKind,
     pub login: String,
     /// `None`: the user's own gh config (what their terminals use). `Some`: an app-managed folder.
     pub config_dir: Option<PathBuf>,
@@ -70,6 +75,7 @@ pub fn merge(per_dir: Vec<(Option<PathBuf>, Vec<String>)>) -> Vec<Account> {
         for login in logins {
             if !out.iter().any(|a| a.login.eq_ignore_ascii_case(&login)) {
                 out.push(Account {
+                    kind: crate::forge::ForgeKind::GitHub,
                     login,
                     config_dir: dir.clone(),
                 });
@@ -81,7 +87,7 @@ pub fn merge(per_dir: Vec<(Option<PathBuf>, Vec<String>)>) -> Vec<Account> {
 
 /// The app-managed gh config folders under `data_dir`, sorted by name.
 pub fn managed_dirs(data_dir: &Path) -> Vec<PathBuf> {
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(data_dir.join(ACCOUNTS_DIR))
+    let mut dirs: Vec<PathBuf> = std::fs::read_dir(accounts_base(data_dir))
         .map(|rd| {
             rd.filter_map(|e| e.ok())
                 .map(|e| e.path())
@@ -93,9 +99,10 @@ pub fn managed_dirs(data_dir: &Path) -> Vec<PathBuf> {
     dirs
 }
 
-/// A fresh, unused folder for one more account: `gh-accounts/<n>` with the next free number.
+/// A fresh, unused folder for one more account: `forge-accounts/github/<n>` with the next free
+/// number.
 pub fn next_dir(data_dir: &Path) -> PathBuf {
-    let base = data_dir.join(ACCOUNTS_DIR);
+    let base = accounts_base(data_dir);
     (1u32..)
         .map(|n| base.join(n.to_string()))
         .find(|p| !p.exists())
@@ -381,10 +388,12 @@ mod tests {
             got,
             vec![
                 Account {
+                    kind: crate::forge::ForgeKind::GitHub,
                     login: "me".into(),
                     config_dir: None
                 },
                 Account {
+                    kind: crate::forge::ForgeKind::GitHub,
                     login: "work".into(),
                     config_dir: Some(a)
                 },
@@ -397,7 +406,9 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         assert!(managed_dirs(d.path()).is_empty());
         let one = next_dir(d.path());
-        assert!(one.ends_with("gh-accounts/1") || one.ends_with("gh-accounts\\1"));
+        assert!(
+            one.ends_with("forge-accounts/github/1") || one.ends_with("forge-accounts\\github\\1")
+        );
         std::fs::create_dir_all(&one).unwrap();
         let two = next_dir(d.path());
         assert!(two.ends_with("2"));
@@ -433,7 +444,7 @@ mod tests {
         let f = FakeGh::new();
         f.answer("auth-status", TWO);
         let data = tempfile::tempdir().unwrap();
-        let extra = data.path().join(ACCOUNTS_DIR).join("1");
+        let extra = accounts_base(data.path()).join("1");
         std::fs::create_dir_all(&extra).unwrap();
         let log = CommandLog::default();
         let got = list(&f.program, &log, Some(data.path()));
@@ -449,6 +460,7 @@ mod tests {
 
     fn acct(login: &str, dir: Option<&str>) -> Account {
         Account {
+            kind: crate::forge::ForgeKind::GitHub,
             login: login.into(),
             config_dir: dir.map(PathBuf::from),
         }

@@ -538,6 +538,7 @@ impl Workspace {
                 let dir = self.signin_flow.as_ref().and_then(|f| f.folder.clone());
                 self.switch_account(
                     accounts::Account {
+                        kind: crate::forge::ForgeKind::GitHub,
                         login,
                         config_dir: dir,
                     },

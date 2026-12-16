@@ -51,7 +51,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   no request of its own. Reads back off when GitHub's rate limit is reached and run on a timer only while the
   window is focused. Code: `src/forge/`, `ui::workspace::github`.
 - **Accounts per repository** (maintainer's request, 2026-12-15; D15): an extra GitHub account lives in a gh config
-  folder of its own under the app's data folder (`gh-accounts/<n>`), passed to gh as `GH_CONFIG_DIR` through
+  folder of its own under the app's data folder (`forge-accounts/github/<n>`; `gh-accounts/<n>` before forges F2, moved at the app's start), passed to gh as `GH_CONFIG_DIR` through
   `Runner` for the repositories that chose it (`RepoPrefs::gh_account`). The user signs it in with
   the "Sign in to GitHub" dialog above ("Add account…" in the switcher, Add account in Settings); gh stores the token in the system credential store. The app reads
   logins only, never passes `GH_TOKEN` (it would mean reading a token), and runs `gh auth switch` only under the

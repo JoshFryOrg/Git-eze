@@ -3,6 +3,7 @@
 //! own CLI through [`Runner`](crate::git::Runner) (logged, argument vectors, machine output read
 //! by pure parsers) and declares its [`Capabilities`]. Full rules: `rulebook/forges.md`.
 
+pub mod accounts;
 pub mod capabilities;
 pub mod github;
 pub mod none;
