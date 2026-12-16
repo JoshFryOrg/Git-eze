@@ -1051,6 +1051,16 @@ pub enum RepoCmd {
     Info,
     /// Opens the repository at PATH in the running app (a tab; brought forward when open).
     Open { path: PathBuf },
+    /// Makes PATH (created when missing) a new repository with git init.
+    Init {
+        path: PathBuf,
+        /// The first branch's name (default: git's init.defaultBranch, else main).
+        #[arg(long)]
+        branch: Option<String>,
+        /// Also commit the files already in the folder ("Initial commit").
+        #[arg(long)]
+        commit: bool,
+    },
     /// Clones URL into DEST (a new folder named after it inside DEST when DEST holds files).
     Clone {
         url: String,
@@ -1099,6 +1109,7 @@ impl Cmd {
                 RepoCmd::Unpin => "repo.unpin",
                 RepoCmd::Forget { .. } => "repo.forget",
                 RepoCmd::Clone { .. } => "repo.clone",
+                RepoCmd::Init { .. } => "repo.init",
                 RepoCmd::Info => "repo.info",
                 RepoCmd::Open { .. } => "repo.open",
             },

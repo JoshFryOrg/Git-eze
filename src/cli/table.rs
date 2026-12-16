@@ -119,6 +119,11 @@ pub const COMMANDS: &[Spec] = &[
         "{path, tab?, opened}",
     )),
     spec(
+        "repo.init",
+        "Makes a folder a new repository (--branch names the first branch; --commit commits its files)",
+        "{path, branch, committed}",
+    ),
+    spec(
         "repo.clone",
         "Clones a repository; --partial downloads file contents when needed, --sparse starts with the top files only",
         "{url, dest, partial, sparse}",

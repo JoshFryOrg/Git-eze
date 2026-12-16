@@ -134,6 +134,16 @@ Data: `{path, tab?, opened}`
 
 - `<path>` (required)
 
+### `repo init`
+
+Makes a folder a new repository (--branch names the first branch; --commit commits its files).
+
+Data: `{path, branch, committed}`
+
+- `<path>` (required)
+- `--branch`: The first branch's name (default: git's init.defaultBranch, else main)
+- `--commit` one of true, false: Also commit the files already in the folder ("Initial commit")
+
 ### `repo clone`
 
 Clones a repository; --partial downloads file contents when needed, --sparse starts with the top files only.

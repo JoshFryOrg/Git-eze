@@ -128,6 +128,16 @@ pub const PUSH: &str = "Push";
 pub const BRANCH: &str = "Branch";
 pub const CLONE: &str = "Clone";
 pub const CLONE_MENU: &str = "Clone…";
+pub const NEW_REPO_MENU: &str = "New repository…";
+pub const NEW_REPO_TITLE: &str = "New repository";
+pub const NEW_REPO_FOLDER: &str = "Folder";
+pub const NEW_REPO_BRANCH: &str = "First branch";
+pub const NEW_REPO_CREATE: &str = "Create";
+pub const NEW_REPO_COMMIT_TITLE: &str = "Commit the files already here?";
+pub const NEW_REPO_COMMIT_DESC: &str =
+    "The folder already has files. A first commit saves them all as the start of the history.";
+pub const NEW_REPO_COMMIT: &str = "Commit them";
+pub const NEW_REPO_INITIAL_MESSAGE: &str = "Initial commit";
 pub const PULL_FF: &str = "Fast-forward if possible";
 pub const PULL_FF_ONLY: &str = "Fast-forward only";
 pub const PULL_REBASE: &str = "Rebase";

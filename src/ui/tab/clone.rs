@@ -10,8 +10,10 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::*;
 use crate::git::branch_ops;
 use crate::ui::button::{self, Size};
+use crate::ui::tab::branches::error_text;
 use crate::ui::zoom::px;
 use gpui_kit::component::Disableable as _;
+use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::checkbox::Checkbox;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -215,5 +217,178 @@ impl Tab {
         let dest = branch_ops::clone_target(&address, std::path::Path::new(&save_in));
         window.close_dialog(cx);
         self.start_clone(address, dest, opts, window, cx);
+    }
+
+    /// New repository…: a folder (with Choose) and the first branch's name, filled from git's
+    /// `init.defaultBranch` (else `main`). Create runs the user's `git init`, offers a first
+    /// commit when the folder already holds files, then opens the repository here.
+    pub(super) fn new_repo_dialog(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let home = directories::UserDirs::new()
+            .map(|d| d.home_dir().display().to_string())
+            .unwrap_or_default();
+        let branch_name = branch_ops::default_initial_branch(&self.settings.git(), &self.log);
+        let folder = cx.new(|cx| InputState::new(window, cx).default_value(home));
+        let branch = cx.new(|cx| InputState::new(window, cx).default_value(branch_name));
+        for input in [&folder, &branch] {
+            let (f, b) = (folder.clone(), branch.clone());
+            cx.subscribe_in(input, window, move |this, _, ev: &InputEvent, w, cx| {
+                if let InputEvent::PressEnter { .. } = ev {
+                    this.new_repo_go(&f, &b, w, cx);
+                }
+            })
+            .detach();
+        }
+        let weak = cx.entity().downgrade();
+        let (f0, b0) = (folder.clone(), branch.clone());
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let (f, b) = (f0.clone(), b0.clone());
+            let ready =
+                !f.read(cx).value().trim().is_empty() && !b.read(cx).value().trim().is_empty();
+            let label = |text: &'static str| div().text_sm().child(text);
+            let (wc, wo, wb) = (weak.clone(), weak.clone(), weak.clone());
+            let (fc, bc, fb) = (f.clone(), b.clone(), f.clone());
+            let body = div()
+                .flex()
+                .flex_col()
+                .gap(rems(0.75))
+                .w_full()
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(rems(0.25))
+                        .child(label(s::NEW_REPO_FOLDER))
+                        .child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(rems(0.5))
+                                .child(
+                                    div()
+                                        .flex_1()
+                                        .min_w_0()
+                                        .child(crate::ui::size::field(Input::new(&f))),
+                                )
+                                .child(
+                                    button::secondary("new-repo-choose", Size::Regular)
+                                        .label(s::CLONE_CHOOSE)
+                                        .on_click(move |_, w, cx| {
+                                            let fb = fb.clone();
+                                            let _ = wb.update(cx, |this, cx| {
+                                                this.clone_choose(fb, w, cx)
+                                            });
+                                        }),
+                                ),
+                        ),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap(rems(0.25))
+                        .child(label(s::NEW_REPO_BRANCH))
+                        .child(crate::ui::size::field(Input::new(&b))),
+                );
+            let footer = crate::ui::pattern::dialog_footer()
+                .child(
+                    button::secondary("new-repo-cancel", Size::Regular)
+                        .label(s::CANCEL)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            let _ = wo.update(cx, |_, cx| cx.notify());
+                        }),
+                )
+                .child(
+                    button::primary("new-repo-go", Size::Regular)
+                        .label(s::NEW_REPO_CREATE)
+                        .disabled(!ready)
+                        .on_click(move |_, w, cx| {
+                            let _ = wc.update(cx, |this, cx| this.new_repo_go(&fc, &bc, w, cx));
+                        }),
+                );
+            dialog
+                .title(s::NEW_REPO_TITLE)
+                .w(px(520.))
+                .child(body)
+                .footer(footer)
+        });
+        folder.update(cx, |i, cx| i.focus(window, cx));
+    }
+
+    /// Create (or Enter): closes the dialog, runs `git init` off the UI thread, offers the first
+    /// commit when there are files, and opens the new repository.
+    fn new_repo_go(
+        &mut self,
+        folder: &Entity<InputState>,
+        branch: &Entity<InputState>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dir = PathBuf::from(folder.read(cx).value().trim());
+        let name = branch.read(cx).value().trim().to_string();
+        if dir.as_os_str().is_empty() || name.is_empty() || self.busy {
+            return;
+        }
+        window.close_dialog(cx);
+        let (git, log) = (self.settings.git(), self.log.clone());
+        self.busy = true;
+        self.op_error = None;
+        self.open_error = None;
+        cx.spawn_in(window, async move |this, cx| {
+            let target = dir.clone();
+            let result = cx
+                .background_spawn(async move {
+                    branch_ops::init_repo(&git, &target, &name, &log)
+                        .map(|()| branch_ops::has_files(&target))
+                })
+                .await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.busy = false;
+                match result {
+                    Ok(true) => {
+                        let d = dir.clone();
+                        this.open(dir.clone(), cx);
+                        this.confirm_as(
+                            w,
+                            cx,
+                            ButtonVariant::Primary,
+                            (s::NEW_REPO_COMMIT_TITLE, s::NEW_REPO_COMMIT),
+                            s::NEW_REPO_COMMIT_DESC.to_string(),
+                            move |this, _, cx| this.new_repo_first_commit(d.clone(), cx),
+                        );
+                    }
+                    Ok(false) => this.open(dir.clone(), cx),
+                    Err(e) => {
+                        let text = error_text(&e);
+                        this.open_error = Some(text.clone());
+                        this.op_error = Some(text);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The first commit the dialog offered: every file, "Initial commit", then a refresh.
+    fn new_repo_first_commit(&mut self, dir: PathBuf, cx: &mut Context<Self>) {
+        let (git, log) = (self.settings.git(), self.log.clone());
+        self.busy = true;
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_spawn(async move {
+                    branch_ops::first_commit(&git, &dir, s::NEW_REPO_INITIAL_MESSAGE, &log)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                if let Err(e) = result {
+                    this.op_error = Some(error_text(&e));
+                }
+                this.refresh(cx);
+                cx.notify();
+            });
+        })
+        .detach();
     }
 }

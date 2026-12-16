@@ -20,6 +20,11 @@ pub fn run(cmd: &RepoCmd, cx: &Context) -> Result<Outcome, CliError> {
         RepoCmd::Forget { path } => forget(cx, path.clone()),
         RepoCmd::Info => info(cx),
         RepoCmd::Open { path } => crate::cli::control::repo_open(path, cx),
+        RepoCmd::Init {
+            path,
+            branch,
+            commit,
+        } => init(cx, path, branch.as_deref(), *commit),
         RepoCmd::Clone {
             url,
             dest,
@@ -35,6 +40,37 @@ pub fn run(cmd: &RepoCmd, cx: &Context) -> Result<Outcome, CliError> {
             cx,
         ),
     }
+}
+
+/// `repo init`: the same typed functions the New repository dialog calls.
+fn init(
+    cx: &Context,
+    path: &std::path::Path,
+    branch: Option<&str>,
+    commit: bool,
+) -> Result<Outcome, CliError> {
+    use crate::git::branch_ops;
+    let (_, s) = cx.settings()?;
+    let git = s.git();
+    let branch = branch
+        .map(str::to_string)
+        .unwrap_or_else(|| branch_ops::default_initial_branch(&git, &cx.log));
+    let commit = commit && branch_ops::has_files(path);
+    let data = |committed: bool| json!({"path": path, "branch": branch, "committed": committed, "dry_run": cx.dry_run});
+    if cx.dry_run {
+        return Ok(Outcome::new(
+            data(false),
+            format!("would make {} a repository on {branch}", path.display()),
+        ));
+    }
+    branch_ops::init_repo(&git, path, &branch, &cx.log).map_err(CliError::git)?;
+    if commit {
+        branch_ops::first_commit(&git, path, "Initial commit", &cx.log).map_err(CliError::git)?;
+    }
+    Ok(Outcome::new(
+        data(commit),
+        format!("made {} a repository on {branch}", path.display()),
+    ))
 }
 
 fn list(cx: &Context, only_recent: bool, only_pinned: bool) -> Result<Outcome, CliError> {

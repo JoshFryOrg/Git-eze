@@ -681,11 +681,88 @@ pub fn clone_with(
         .map(|_| ())
 }
 
+/// The first branch name a new repository gets: the user's `init.defaultBranch`, else `main`.
+pub fn default_initial_branch(git: &Path, log: &CommandLog) -> String {
+    let runner = Runner::new(git, std::env::temp_dir(), log.clone());
+    runner
+        .run(["config", "--get", "init.defaultBranch"], Mode::Background)
+        .ok()
+        .map(|out| String::from_utf8_lossy(&out).trim().to_string())
+        .filter(|b| !b.is_empty())
+        .unwrap_or_else(|| "main".to_string())
+}
+
+/// Whether `dir` holds anything besides a `.git` folder (a first commit is then offered).
+pub fn has_files(dir: &Path) -> bool {
+    std::fs::read_dir(dir)
+        .map(|entries| entries.flatten().any(|e| e.file_name() != ".git"))
+        .unwrap_or(false)
+}
+
+/// Makes `dir` (created when missing) a new repository on `branch`, with the user's `git init`.
+pub fn init_repo(git: &Path, dir: &Path, branch: &str, log: &CommandLog) -> Result<(), GitError> {
+    let branch = branch.trim();
+    if branch.is_empty() || branch.starts_with('-') {
+        return Err(GitError::Other(format!("{branch:?} is not a branch name")));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| GitError::Other(e.to_string()))?;
+    Runner::new(git, dir, log.clone())
+        .run(["init", "-b", branch], Mode::User)
+        .map(|_| ())
+}
+
+/// The first commit of a new repository: every file in it, with `message`.
+pub fn first_commit(
+    git: &Path,
+    dir: &Path,
+    message: &str,
+    log: &CommandLog,
+) -> Result<(), GitError> {
+    let runner = Runner::new(git, dir, log.clone());
+    runner.run(["add", "--all", "--", "."], Mode::User)?;
+    let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
+    runner
+        .run(
+            vec![
+                "commit".to_string(),
+                "-F".to_string(),
+                file.path.to_string_lossy().into_owned(),
+            ],
+            Mode::User,
+        )
+        .map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::git::refs::RefKind;
     use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn a_new_repository_starts_on_the_chosen_branch_and_can_commit_its_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("fresh");
+        let log = CommandLog::default();
+        let g = Path::new("git");
+        assert!(
+            init_repo(g, &dir, "-x", &log).is_err(),
+            "no option for a name"
+        );
+        init_repo(g, &dir, "trunk", &log).unwrap();
+        assert!(!has_files(&dir), "only .git so far");
+        assert_eq!(
+            git(&dir, &["symbolic-ref", "--short", "HEAD"]).trim(),
+            "trunk"
+        );
+        std::fs::write(dir.join("a.txt"), "a").unwrap();
+        assert!(has_files(&dir));
+        git(&dir, &["config", "user.name", "T"]);
+        git(&dir, &["config", "user.email", "t@example.com"]);
+        first_commit(g, &dir, "Initial commit", &log).unwrap();
+        assert_eq!(git(&dir, &["log", "--format=%s"]).trim(), "Initial commit");
+        assert!(!default_initial_branch(g, &log).is_empty());
+    }
 
     #[test]
     fn clone_target_adds_the_name_only_inside_a_busy_folder() {

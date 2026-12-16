@@ -40,6 +40,8 @@ pub const WORKTREE: IconName = IconName::TreePine;
 pub const OPEN_REPO: IconName = IconName::FolderOpen;
 /// Clone a repository: the toolbar's Clone, the welcome and the empty window.
 pub const CLONE: IconName = IconName::FolderDown;
+/// A new, empty repository: the welcome, the Open menu, the repository picker and the palette.
+pub const NEW_REPO: IconName = IconName::FolderPlus;
 /// A repository in a list (the welcome's and the empty window's recent repositories).
 pub const REPO: IconName = IconName::FolderGit2;
 /// A folder in a file tree (open or closed: the chevron beside it says which).

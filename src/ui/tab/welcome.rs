@@ -622,6 +622,13 @@ impl Tab {
                     .on_click(cx.listener(|this, _, w, cx| this.clone_dialog(w, cx))),
                 true,
             ))
+            .child(crate::ui::toolbar::pointer(
+                crate::ui::button::secondary((id, 2usize), crate::ui::button::Size::Regular)
+                    .icon(icons::NEW_REPO)
+                    .label(s::NEW_REPO_MENU)
+                    .on_click(cx.listener(|this, _, w, cx| this.new_repo_dialog(w, cx))),
+                true,
+            ))
             .into_any_element()
     }
 

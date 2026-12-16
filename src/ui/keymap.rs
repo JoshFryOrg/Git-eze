@@ -52,6 +52,7 @@ actions!(
         NewWindow,
         MoveTabToNewWindow,
         SwitchRepo,
+        NewRepo,
         CommandPalette,
         ShortcutSheet,
         GoBack,
@@ -188,6 +189,7 @@ pub fn commands() -> Vec<Command> {
             [concat!(MOD!(), "-shift-o")],
             None
         ),
+        cmd!("new-repo", s::NEW_REPO_MENU, NewRepo, [], None),
         cmd!(
             "new-tab",
             s::CMD_NEW_TAB,
@@ -703,6 +705,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "shortcut-sheet" => Cli::Command("help"),
         "open-repo" => Cli::Command("repo open"),
         "switch-repo" => Cli::Command("tab open"),
+        "new-repo" => Cli::Command("repo init"),
         "new-tab" => Cli::UiOnly(
             "an empty tab shows the welcome screen; `tab open <path>` opens a repository",
         ),

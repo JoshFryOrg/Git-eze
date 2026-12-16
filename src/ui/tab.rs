@@ -1288,6 +1288,7 @@ impl Render for Tab {
             .on_action(cx.listener(|this, _: &CommandPalette, w, cx| {
                 this.open_palette(tools::PaletteKind::Commands, w, cx)
             }))
+            .on_action(cx.listener(|this, _: &NewRepo, w, cx| this.new_repo_dialog(w, cx)))
             .on_action(cx.listener(|this, _: &SwitchRepo, w, cx| {
                 this.open_palette(tools::PaletteKind::Repos, w, cx)
             }))
@@ -1663,7 +1664,7 @@ impl Tab {
             .menu_tip(s::TB_OPEN_MENU)
             .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx)))
             .menu(move |menu, _, _| {
-                let (w1, w2) = (weak.clone(), weak.clone());
+                let (w1, w2, w3) = (weak.clone(), weak.clone(), weak.clone());
                 menu.item(
                     PopupMenuItem::new(s::OPEN_REPO)
                         .icon(crate::ui::icons::OPEN_REPO)
@@ -1676,6 +1677,13 @@ impl Tab {
                         .icon(crate::ui::icons::CLONE)
                         .on_click(move |_, w, cx| {
                             let _ = w2.update(cx, |t, cx| t.clone_dialog(w, cx));
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(s::NEW_REPO_MENU)
+                        .icon(crate::ui::icons::NEW_REPO)
+                        .on_click(move |_, w, cx| {
+                            let _ = w3.update(cx, |t, cx| t.new_repo_dialog(w, cx));
                         }),
                 )
             })
@@ -1721,6 +1729,11 @@ impl Tab {
                     .item(item(s::CLONE_MENU, crate::ui::icons::CLONE, |t, w, cx| {
                         t.clone_dialog(w, cx)
                     }))
+                    .item(item(
+                        s::NEW_REPO_MENU,
+                        crate::ui::icons::NEW_REPO,
+                        |t, w, cx| t.new_repo_dialog(w, cx),
+                    ))
                     .item(item(
                         log_label,
                         crate::ui::icons::COMMAND_LOG,

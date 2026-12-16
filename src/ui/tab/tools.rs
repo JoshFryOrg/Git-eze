@@ -270,11 +270,17 @@ impl Tab {
                     command =
                         command.item(CommandItem::new().label(format!("{name}  ·  {}", labels[i])));
                 }
+                // Always last: a new repository instead of an existing one.
+                command = command.item(CommandItem::new().label(s::NEW_REPO_MENU));
                 command =
                     command
                         .placeholder(s::SWITCH_PLACEHOLDER)
                         .on_confirm(move |ix, w, cx| {
                             let Some(path) = picked.get(ix.row).cloned() else {
+                                let _ = w3.update(cx, |t, cx| {
+                                    t.close_palette(w, cx);
+                                    t.new_repo_dialog(w, cx);
+                                });
                                 return;
                             };
                             let _ = w3.update(cx, |t, cx| {
