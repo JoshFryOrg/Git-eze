@@ -17,7 +17,7 @@ use crate::git::{CommandLog, GitError};
 pub use capabilities::Capabilities;
 pub use github::{Availability, Problem};
 pub use none::NoForge;
-pub use remote::{RemoteForge, detect};
+pub use remote::{RemoteForge, detect, format_host_overrides, parse_host_overrides};
 pub use types::*;
 
 /// Which backend a remote uses.
@@ -27,6 +27,7 @@ pub use types::*;
 #[serde(rename_all = "kebab-case")]
 pub enum ForgeKind {
     #[default]
+    #[serde(rename = "github")]
     GitHub,
     /// No provider: plain git over SSH or HTTPS, a local remote, or no remote ([`NoForge`]).
     Plain,
@@ -38,6 +39,18 @@ impl ForgeKind {
             ForgeKind::GitHub => Capabilities::ALL,
             ForgeKind::Plain => Capabilities::NONE,
         }
+    }
+
+    /// The name used in settings (`github`, `plain`).
+    pub fn key(self) -> &'static str {
+        match self {
+            ForgeKind::GitHub => "github",
+            ForgeKind::Plain => "plain",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<ForgeKind> {
+        Self::ALL.into_iter().find(|f| f.key() == k)
     }
 
     /// Every backend, for settings lists and contract tests.

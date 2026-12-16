@@ -66,6 +66,8 @@ pub struct RepoState {
     pub github_repo: Option<String>,
     /// The forge origin is on (plain git until read, and when there is no provider).
     pub forge: crate::forge::RemoteForge,
+    /// Every remote's forge, by remote name (a provider per remote).
+    pub remote_forges: Vec<(String, crate::forge::RemoteForge)>,
     /// The selected commit's full message, once loaded: (commit id, message).
     pub commit_message: Option<(String, String)>,
     /// The selected commit's changed files, once loaded: (commit id, files).
@@ -190,6 +192,7 @@ impl RepoState {
             error: None,
             github_repo: None,
             forge: crate::forge::RemoteForge::default_plain(),
+            remote_forges: Vec::new(),
             commit_message: None,
             commit_files: None,
             listed: 0,

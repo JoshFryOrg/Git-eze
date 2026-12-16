@@ -757,6 +757,15 @@ pub const BROWSE_FILES: &str = "Browse files at this commit";
 pub const BROWSE_AT: &str = "Files at";
 pub const NO_FILES: &str = "No files.";
 pub const SET_PROGRAMS: &str = "Programs";
+pub const SET_FORGE_HOSTS: &str = "Provider per host";
+pub const SETH_FORGE_HOSTS: &str =
+    "For a self-hosted server: host=github, or host=plain for git only. github.com needs no entry";
+pub const SET_FORGE_HOSTS_HINT: &str = "git.example.com=github";
+pub const SETK_FORGES: &str = "provider forge host server github gitlab self-hosted remote plain";
+pub const SET_REPO_FORGES: &str = "Provider per remote";
+pub const FORGE_GITHUB: &str = "GitHub";
+pub const FORGE_PLAIN: &str = "Plain git";
+pub const FORGE_NO_REMOTES: &str = "No remotes: plain git";
 pub const SET_GIT: &str = "git program";
 pub const SET_GH: &str = "gh program";
 pub const SET_GIT_HINT: &str = "The git found on this computer";

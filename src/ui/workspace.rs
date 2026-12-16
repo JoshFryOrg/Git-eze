@@ -365,7 +365,14 @@ impl Workspace {
                 let s = app_state::settings(cx);
                 if *s != this.settings {
                     let interval = s.fetch_interval_minutes != this.settings.fetch_interval_minutes;
-                    let refs = s.show_private_refs != this.settings.show_private_refs;
+                    // A changed provider override re-reads which forge each remote is on.
+                    let refs = s.show_private_refs != this.settings.show_private_refs
+                        || s.forge_hosts != this.settings.forge_hosts;
+                    if s.forge_hosts != this.settings.forge_hosts
+                        && let Some(st) = this.repo.as_mut()
+                    {
+                        st.github = Default::default();
+                    }
                     this.settings = s.clone();
                     if interval {
                         this.schedule_background_fetch(cx);
@@ -496,8 +503,7 @@ impl Workspace {
         let repo = state.repo.clone();
         let mut walk = state.walk.clone();
         walk.private_refs = self.settings.show_private_refs;
-        let forge_hosts: std::collections::BTreeMap<String, crate::forge::ForgeKind> =
-            Default::default();
+        let forge_hosts = self.settings.forge_hosts.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -515,7 +521,7 @@ impl Workspace {
                     let forge = repo.origin_forge(&forge_hosts);
                     let github =
                         (forge.kind == crate::forge::ForgeKind::GitHub).then(|| forge.repo.clone());
-                    let github = (github, forge);
+                    let github = (github, forge, repo.remote_forges(&forge_hosts));
                     let stashes = repo.stashes()?;
                     let started = std::time::Instant::now();
                     let page = repo.graph_page(&walk, 0, PAGE, &stashes)?;
@@ -554,7 +560,7 @@ impl Workspace {
                                 state.speedup = Speedup::Running;
                                 start_speedup = true;
                             }
-                            (state.github_repo, state.forge) = github;
+                            (state.github_repo, state.forge, state.remote_forges) = github;
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
                             state.set_refs(refs, stashes);

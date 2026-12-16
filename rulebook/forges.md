@@ -20,3 +20,6 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   works with it without an error or a "sign in" prompt (maintainer, D2 / F5, 2026-12-15).
 - **The provider is chosen per remote from its URL host** (`forge::detect`); a backend that needs `owner/name` and
   cannot read one falls back to plain git rather than guessing.
+- **Per-host overrides** live in `Settings::forge_hosts` (`[forge_hosts] "host" = "github" | "plain"`), edited as
+  text in Settings, Advanced, "Provider per host"; an override beats the known hosts. The Repository group shows
+  each remote's provider ("Provider per remote"). Changing an override re-reads every open repo's forges.

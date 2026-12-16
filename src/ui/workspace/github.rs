@@ -1766,6 +1766,29 @@ fn base_only(s: &str) -> String {
 }
 
 /// The ref menu's "Start a pull request…" item.
+/// The words for a forge kind.
+pub(super) fn forge_name(kind: forge_api::ForgeKind) -> &'static str {
+    match kind {
+        forge_api::ForgeKind::GitHub => s::FORGE_GITHUB,
+        forge_api::ForgeKind::Plain => s::FORGE_PLAIN,
+    }
+}
+
+/// "origin: GitHub (github.com) · backup: Plain git", for the repository's settings.
+pub(super) fn remote_forges_text(remotes: &[(String, forge_api::RemoteForge)]) -> String {
+    if remotes.is_empty() {
+        return s::FORGE_NO_REMOTES.into();
+    }
+    remotes
+        .iter()
+        .map(|(name, f)| match &f.host {
+            Some(h) => format!("{name}: {} ({h})", forge_name(f.kind)),
+            None => format!("{name}: {}", forge_name(f.kind)),
+        })
+        .collect::<Vec<_>>()
+        .join(" \u{b7} ")
+}
+
 pub(super) fn start_pr_item(
     weak: &WeakEntity<Workspace>,
     branch: &str,

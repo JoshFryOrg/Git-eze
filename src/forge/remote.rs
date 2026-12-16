@@ -83,6 +83,38 @@ pub fn detect(url: &str, overrides: &BTreeMap<String, ForgeKind>) -> RemoteForge
     }
 }
 
+/// Reads the Settings field "Provider per host": `host=backend` pairs separated by commas, spaces
+/// or new lines (`ghe.corp.example=github, git.corp.example=plain`). Returns the overrides and
+/// the parts that could not be read, so the UI can say which.
+pub fn parse_host_overrides(text: &str) -> (BTreeMap<String, ForgeKind>, Vec<String>) {
+    let mut out = BTreeMap::new();
+    let mut bad = Vec::new();
+    for part in text
+        .split([',', ' ', '\n', ';'])
+        .filter(|p| !p.trim().is_empty())
+    {
+        let part = part.trim();
+        match part.split_once('=') {
+            Some((h, k)) if !h.trim().is_empty() => match ForgeKind::from_key(k.trim()) {
+                Some(kind) => {
+                    out.insert(h.trim().to_ascii_lowercase(), kind);
+                }
+                None => bad.push(part.to_string()),
+            },
+            _ => bad.push(part.to_string()),
+        }
+    }
+    (out, bad)
+}
+
+/// The text form of the overrides, as [`parse_host_overrides`] reads it.
+pub fn format_host_overrides(o: &BTreeMap<String, ForgeKind>) -> String {
+    o.iter()
+        .map(|(h, k)| format!("{h}={}", k.key()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
 impl RemoteForge {
     /// No remote, or a local one.
     pub fn default_plain() -> Self {
@@ -148,6 +180,17 @@ mod tests {
             detect("https://github.com/o", &none()).kind,
             ForgeKind::Plain
         );
+    }
+
+    #[test]
+    fn host_overrides_read_and_write_as_text() {
+        let (o, bad) = parse_host_overrides("GHE.corp=github,  git.corp=plain\nnope oops=gitlabby");
+        assert_eq!(o.get("ghe.corp"), Some(&ForgeKind::GitHub));
+        assert_eq!(o.get("git.corp"), Some(&ForgeKind::Plain));
+        assert_eq!(bad, vec!["nope".to_string(), "oops=gitlabby".to_string()]);
+        assert_eq!(format_host_overrides(&o), "ghe.corp=github, git.corp=plain");
+        assert_eq!(parse_host_overrides(&format_host_overrides(&o)).0, o);
+        assert!(parse_host_overrides("").0.is_empty());
     }
 
     #[test]

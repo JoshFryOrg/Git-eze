@@ -65,6 +65,9 @@ pub struct Settings {
     pub show_unusual_chars: bool,
     /// AI assistance: the switch, profiles and the default (plan `ai-assist`).
     pub ai: crate::ai::AiSettings,
+    /// Which provider backend a self-hosted host uses (`[forge_hosts] "ghe.corp" = "github"`);
+    /// known hosts such as github.com need no entry (plan `forges`, F1).
+    pub forge_hosts: std::collections::BTreeMap<String, crate::forge::ForgeKind>,
 }
 
 /// A column of the commit graph.
@@ -215,6 +218,7 @@ impl Default for Settings {
             diff_split: false,
             show_unusual_chars: true,
             ai: Default::default(),
+            forge_hosts: Default::default(),
         }
     }
 }
@@ -542,6 +546,21 @@ fn repo_key(repo: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn provider_per_host_reads_and_writes_as_toml() {
+        use super::*;
+        let s: Settings =
+            toml::from_str("[forge_hosts]\n\"ghe.corp\" = \"github\"\n\"git.corp\" = \"plain\"\n")
+                .unwrap();
+        assert_eq!(
+            s.forge_hosts.get("ghe.corp"),
+            Some(&crate::forge::ForgeKind::GitHub)
+        );
+        let back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert_eq!(back.forge_hosts, s.forge_hosts);
+        assert!(Settings::default().forge_hosts.is_empty());
+    }
+
     #[test]
     fn an_outside_edit_survives_the_apps_next_save() {
         use super::*;

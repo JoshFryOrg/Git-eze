@@ -29,6 +29,7 @@ pub(super) struct SettingsPage {
     ui_font: Entity<InputState>,
     mono_font: Entity<InputState>,
     pr_base: Entity<InputState>,
+    forge_hosts: Entity<InputState>,
     search: Entity<InputState>,
     group: Group,
     programs_open: bool,
@@ -185,9 +186,15 @@ impl Workspace {
             window,
             cx,
         );
+        let forge_hosts = field(
+            crate::forge::format_host_overrides(&st.forge_hosts),
+            s::SET_FORGE_HOSTS_HINT,
+            window,
+            cx,
+        );
         let search = field(String::new(), s::SET_SEARCH, window, cx);
         // Text fields save when the user leaves them or presses Enter; no Save button.
-        let mut subs: Vec<Subscription> = [&git, &gh, &ui_font, &mono_font, &pr_base]
+        let mut subs: Vec<Subscription> = [&git, &gh, &ui_font, &mono_font, &pr_base, &forge_hosts]
             .into_iter()
             .map(|f| {
                 cx.subscribe_in(f, window, |this, _, ev: &InputEvent, _, cx| {
@@ -214,6 +221,7 @@ impl Workspace {
             ui_font,
             mono_font,
             pr_base,
+            forge_hosts,
             search,
             group,
             programs_open: st.git_path.is_some() || st.gh_path.is_some(),
@@ -281,12 +289,15 @@ impl Workspace {
             opt(text(&page.mono_font)),
             opt(text(&page.pr_base)),
         );
+        // Unreadable parts are dropped; the field then shows what was kept.
+        let (hosts, _bad) = crate::forge::parse_host_overrides(&text(&page.forge_hosts));
         let st = &self.settings;
         if st.git_path == git
             && st.gh_path == gh
             && st.ui_font == ui
             && st.mono_font == mono
             && st.default_pr_base == base
+            && st.forge_hosts == hosts
         {
             return;
         }
@@ -296,6 +307,7 @@ impl Workspace {
             s.ui_font = ui;
             s.mono_font = mono;
             s.default_pr_base = base;
+            s.forge_hosts = hosts;
         });
         cx.notify();
     }
@@ -528,6 +540,23 @@ impl Workspace {
                 )
             }
             Item::PrBase => row(s::SET_PR_BASE, None, input(&page.pr_base)),
+            Item::ForgeHosts => row(
+                s::SET_FORGE_HOSTS,
+                hint(s::SETH_FORGE_HOSTS),
+                input(&page.forge_hosts),
+            ),
+            Item::RepoForges => {
+                let text = self
+                    .repo
+                    .as_ref()
+                    .map(|st| super::github::remote_forges_text(&st.remote_forges))
+                    .unwrap_or_default();
+                row(
+                    s::SET_REPO_FORGES,
+                    Some(text.into()),
+                    div().into_any_element(),
+                )
+            }
             Item::Restore => row(
                 s::SET_RESTORE,
                 None,

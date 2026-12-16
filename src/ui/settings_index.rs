@@ -69,6 +69,8 @@ pub enum Item {
     TerminalsFollow,
     Josh,
     Programs,
+    ForgeHosts,
+    RepoForges,
 }
 
 /// An item's group and the words search looks through.
@@ -128,6 +130,13 @@ pub fn entries() -> Vec<Entry> {
         e(Signin, Repository, s::ACCT_GITHUB, "", s::SETK_SIGNIN),
         e(Lfs, Repository, s::RS_LFS, "", s::SETK_LFS),
         e(RepoAi, Repository, s::SET_REPO_AI, "", s::SETK_REPO_AI),
+        e(
+            RepoForges,
+            Repository,
+            s::SET_REPO_FORGES,
+            "",
+            s::SETK_FORGES,
+        ),
         e(RepoMore, Repository, s::SET_MORE, "", s::SETK_REPO_MORE),
         e(
             UpdateCheck,
@@ -156,6 +165,13 @@ pub fn entries() -> Vec<Entry> {
             s::SET_TERMINALS_FOLLOW,
             s::SETH_TERMINALS_FOLLOW,
             s::SETK_TERMINALS,
+        ),
+        e(
+            ForgeHosts,
+            Advanced,
+            s::SET_FORGE_HOSTS,
+            s::SETH_FORGE_HOSTS,
+            s::SETK_FORGES,
         ),
         e(Josh, Advanced, s::SET_JOSH, s::SETH_JOSH, s::SETK_JOSH),
         e(

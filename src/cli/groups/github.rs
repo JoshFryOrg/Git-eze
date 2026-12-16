@@ -26,13 +26,16 @@ fn state_word(s: CheckState) -> &'static str {
 /// on GitHub, gh is missing or nobody is signed in.
 fn open_gh(cx: &Context) -> Result<(Gh, String, crate::git::repo::Repo), CliError> {
     let (settings, repo) = cx.open()?;
-    let name = repo.github_repo().ok_or_else(|| {
-        CliError::new(
-            exit::PRECONDITION,
-            "not_github",
-            "origin is not a GitHub repository",
-        )
-    })?;
+    let forge = repo.origin_forge(&settings.forge_hosts);
+    let name = (forge.kind == crate::forge::ForgeKind::GitHub)
+        .then_some(forge.repo)
+        .ok_or_else(|| {
+            CliError::new(
+                exit::PRECONDITION,
+                "not_github",
+                "origin is not a GitHub repository",
+            )
+        })?;
     let program = settings.gh();
     let chosen = settings.repo(&repo.root).gh_account;
     let data = crate::app::settings::data_dir();
