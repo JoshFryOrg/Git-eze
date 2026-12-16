@@ -77,7 +77,7 @@ pub fn help(group: Option<&str>) -> Result<Outcome, CliError> {
 }
 
 /// The parser's arguments for one command: name, help, required, flag or positional.
-fn args_of(id: &str) -> Vec<Value> {
+pub(crate) fn args_of(id: &str) -> Vec<Value> {
     let root = Cli::command();
     let mut cmd = &root;
     for part in id.split('.') {

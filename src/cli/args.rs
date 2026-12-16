@@ -165,6 +165,21 @@ pub enum Cmd {
     Tab(TabCmd),
     /// The commands the running app's tabs have run this session.
     LogCommands,
+    /// The git-eze skill for Claude Code.
+    #[command(subcommand)]
+    Skill(SkillCmd),
+}
+
+#[derive(Subcommand, Debug)]
+pub enum SkillCmd {
+    /// Prints the skill and its reference for this program.
+    Print,
+    /// Where `skill install` puts it, and whether it is there.
+    Path,
+    /// Writes SKILL.md and reference.md into DIR.
+    Render { dir: PathBuf },
+    /// Writes the skill into ~/.claude/skills/git-eze (replacing one needs --yes).
+    Install,
 }
 
 #[derive(Subcommand, Debug)]
@@ -873,6 +888,12 @@ impl Cmd {
                 TabCmd::Move { .. } => "tab.move",
             },
             Cmd::LogCommands => "log-commands",
+            Cmd::Skill(c) => match c {
+                SkillCmd::Print => "skill.print",
+                SkillCmd::Path => "skill.path",
+                SkillCmd::Render { .. } => "skill.render",
+                SkillCmd::Install => "skill.install",
+            },
         }
     }
 }

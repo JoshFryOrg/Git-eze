@@ -1,0 +1,7 @@
+{
+  "name": "git-eze",
+  "version": "0.1.0",
+  "description": "Lets Claude manage Git-eze (settings, repositories, windows and tabs) and run its git and GitHub actions through git-eze-cli.",
+  "author": { "name": "Rix-Group" },
+  "license": "MIT"
+}

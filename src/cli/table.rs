@@ -532,6 +532,26 @@ pub const COMMANDS: &[Spec] = &[
         "Every git, gh and josh command the running app's tabs have run this session",
         "{commands: [{window, tab, command, exit, ms, background}]}",
     )),
+    spec(
+        "skill.print",
+        "The git-eze Claude Code skill and its command reference, for this program",
+        "{skill, reference}",
+    ),
+    spec(
+        "skill.path",
+        "Where skill install writes the skill, and whether it is there",
+        "{user_skill_dir, installed}",
+    ),
+    spec(
+        "skill.render",
+        "Writes the skill's SKILL.md and reference.md into a folder",
+        "{dir}",
+    ),
+    spec(
+        "skill.install",
+        "Writes the skill into ~/.claude/skills/git-eze (replacing one needs --yes)",
+        "{dir}",
+    ),
 ];
 
 /// The spec for `id`.

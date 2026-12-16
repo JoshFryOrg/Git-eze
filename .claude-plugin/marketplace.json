@@ -1,0 +1,12 @@
+{
+  "name": "git-eze",
+  "description": "Git-eze's own Claude Code plugin, installed from this repository (not published).",
+  "owner": { "name": "Rix-Group" },
+  "plugins": [
+    {
+      "name": "git-eze",
+      "source": "./plugin/git-eze",
+      "description": "Drive Git-eze through its command line, safely."
+    }
+  ]
+}

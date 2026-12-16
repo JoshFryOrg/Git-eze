@@ -51,3 +51,9 @@ in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git
   runs each request on its main thread from a polling task (`ui::remote`); its server threads only parse.
 - **One app per data folder** (single instance): `git-eze [<path>]` asks a running app to open the repository
   (or a new window) and exits (`main::hand_over`). A throwaway `GIT_EZE_DATA_DIR` is its own instance.
+- **The skill is generated** (`cli::skill`): `plugin/git-eze/skills/git-eze/{SKILL.md,reference.md}` come from
+  `src/cli/skill_template.md` and the table; regenerate them (`cargo run --bin git-eze-cli -- skill render
+  plugin/git-eze/skills/git-eze`) in the same commit as any table, argument or template change (a test fails
+  otherwise). `plugin.json`'s `version` equals `Cargo.toml`'s (a test); the marketplace entry carries none. The
+  repo-root `.claude-plugin/marketplace.json` is a private install source, never published (D2);
+  `claude plugin validate --strict .` and `plugin/git-eze` pass.

@@ -15,6 +15,7 @@ pub mod control;
 pub mod exit;
 pub mod groups;
 pub mod output;
+pub mod skill;
 pub mod table;
 
 use std::ffi::OsString;
@@ -143,6 +144,7 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Window(c) => control::window(c, cx),
         Cmd::Tab(c) => control::tab(c, cx),
         Cmd::LogCommands => control::log_commands(),
+        Cmd::Skill(c) => skill::run(c, cx),
     }
 }
 
