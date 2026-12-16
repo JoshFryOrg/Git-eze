@@ -33,7 +33,11 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   becomes one shared function.
 - **Keyboard**: every action reachable without a mouse. **Every command lives in one table,
   `ui::keymap::commands`**, which binds its keys and fills the command palette and the shortcut sheet; a test
-  refuses a key bound twice in one context. Reason: three lists drift apart (phase 13).
+  refuses a key bound twice in one context. Reason: three lists drift apart (phase 13). Each command also has a
+  stable kebab-case `id` (the list is `ui/keymap_ids.txt`; renaming one is deliberate) and, in `keymap::cli`, either
+  its command-line equivalent (`Cli::Command("stage --all")`, checked against `cli::table`) or `Cli::UiOnly` with a
+  reason; a test refuses one with neither (CLI plan phase 5). Reason: an agent is never told a command is missing
+  when it is only view navigation, nor the reverse.
 - **Settings and windows are shared**: a settings change goes through `app_state::update_settings` (saved
   write-then-rename, applied in every window); new settings fields are defaulted so an older file still loads.
   State that belongs to a repository stays on `RepoState`; a write refreshes every tab showing that repository

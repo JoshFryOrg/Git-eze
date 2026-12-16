@@ -480,6 +480,21 @@ pub const COMMANDS: &[Spec] = &[
         "The commands that update git and gh on this computer",
         "{commands: [{tool, command, runnable}]}",
     ),
+    spec(
+        "account.list",
+        "github.com accounts gh is signed in to, in the user's gh config and the app's folders",
+        "{accounts: [{login, own_config}]}",
+    ),
+    repo(spec(
+        "account.get",
+        "The account the repository uses",
+        "{login, own_config, chosen}",
+    )),
+    repo(spec(
+        "account.use",
+        "Makes the repository use one of the signed-in accounts",
+        "{login, changed}",
+    )),
     gui(spec(
         "window.list",
         "The running app's windows and their tabs",

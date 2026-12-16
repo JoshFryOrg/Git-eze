@@ -101,6 +101,9 @@ actions!(
 /// One action: what the palette and the sheet call it, its keys (none is fine: it is still in
 /// the palette) and the key context it is bound in.
 pub struct Command {
+    /// A stable kebab-case name (CLI plan phase 5): never changes when the label or keys do; the
+    /// `ids_are_stable` test holds the list.
+    pub id: &'static str,
     pub label: &'static str,
     pub keys: &'static [&'static str],
     pub context: Option<&'static str>,
@@ -108,8 +111,9 @@ pub struct Command {
 }
 
 macro_rules! cmd {
-    ($label:expr, $action:ident, [$($k:expr),*], $ctx:expr) => {
+    ($id:expr, $label:expr, $action:ident, [$($k:expr),*], $ctx:expr) => {
         Command {
+            id: $id,
             label: $label,
             keys: &[$($k),*],
             context: $ctx,
@@ -125,120 +129,266 @@ pub fn commands() -> Vec<Command> {
     const D: Option<&str> = Some("Diff");
     vec![
         cmd!(
+            "command-palette",
             s::CMD_PALETTE,
             CommandPalette,
             [concat!(MOD!(), "-shift-p"), concat!(MOD!(), "-p")],
             None
         ),
         cmd!(
+            "shortcut-sheet",
             s::CMD_SHORTCUTS,
             ShortcutSheet,
             ["f1", concat!(MOD!(), "-/")],
             None
         ),
-        cmd!(s::OPEN_REPO, OpenRepo, [concat!(MOD!(), "-o")], None),
         cmd!(
+            "open-repo",
+            s::OPEN_REPO,
+            OpenRepo,
+            [concat!(MOD!(), "-o")],
+            None
+        ),
+        cmd!(
+            "switch-repo",
             s::CMD_SWITCH_REPO,
             SwitchRepo,
             [concat!(MOD!(), "-shift-o")],
             None
         ),
-        cmd!(s::CMD_NEW_TAB, NewTab, [concat!(MOD!(), "-t")], None),
-        cmd!(s::CMD_CLOSE_TAB, CloseTab, [concat!(MOD!(), "-w")], None),
-        cmd!(s::CMD_NEXT_TAB, NextTab, ["ctrl-tab"], None),
-        cmd!(s::CMD_PREV_TAB, PrevTab, ["ctrl-shift-tab"], None),
         cmd!(
+            "new-tab",
+            s::CMD_NEW_TAB,
+            NewTab,
+            [concat!(MOD!(), "-t")],
+            None
+        ),
+        cmd!(
+            "close-tab",
+            s::CMD_CLOSE_TAB,
+            CloseTab,
+            [concat!(MOD!(), "-w")],
+            None
+        ),
+        cmd!("next-tab", s::CMD_NEXT_TAB, NextTab, ["ctrl-tab"], None),
+        cmd!(
+            "prev-tab",
+            s::CMD_PREV_TAB,
+            PrevTab,
+            ["ctrl-shift-tab"],
+            None
+        ),
+        cmd!(
+            "new-window",
             s::CMD_NEW_WINDOW,
             NewWindow,
             [concat!(MOD!(), "-shift-n")],
             None
         ),
-        cmd!(s::TAB_MOVE_NEW_WINDOW, MoveTabToNewWindow, [], None),
-        cmd!(s::REFRESH, Refresh, ["f5", concat!(MOD!(), "-r")], None),
-        cmd!(s::CMD_TOGGLE_LOG, ToggleLog, [concat!(MOD!(), "-`")], None),
-        cmd!(s::CMD_SETTINGS, OpenSettings, [concat!(MOD!(), "-,")], None),
         cmd!(
+            "move-tab-to-new-window",
+            s::TAB_MOVE_NEW_WINDOW,
+            MoveTabToNewWindow,
+            [],
+            None
+        ),
+        cmd!(
+            "refresh",
+            s::REFRESH,
+            Refresh,
+            ["f5", concat!(MOD!(), "-r")],
+            None
+        ),
+        cmd!(
+            "toggle-log",
+            s::CMD_TOGGLE_LOG,
+            ToggleLog,
+            [concat!(MOD!(), "-`")],
+            None
+        ),
+        cmd!(
+            "open-settings",
+            s::CMD_SETTINGS,
+            OpenSettings,
+            [concat!(MOD!(), "-,")],
+            None
+        ),
+        cmd!(
+            "settings-search",
             s::CMD_SETTINGS_SEARCH,
             SettingsSearch,
             [concat!(MOD!(), "-f")],
             Some("Settings")
         ),
         cmd!(
+            "settings-next-group",
             s::CMD_SETTINGS_NEXT,
             SettingsNextGroup,
             ["alt-down", "ctrl-pagedown"],
             Some("Settings")
         ),
         cmd!(
+            "settings-prev-group",
             s::CMD_SETTINGS_PREV,
             SettingsPrevGroup,
             ["alt-up", "ctrl-pageup"],
             Some("Settings")
         ),
-        cmd!(s::CMD_UPDATES, OpenUpdates, [], None),
-        cmd!(s::CMD_SHOW_WELCOME, ShowWelcome, [], None),
-        cmd!(s::CMD_SWITCH_ACCOUNT, SwitchAccount, [], None),
-        cmd!(s::CMD_SIGN_IN, SignIn, [], None),
-        cmd!(s::CMD_TOGGLE_THEME, ToggleTheme, [], None),
+        cmd!("open-updates", s::CMD_UPDATES, OpenUpdates, [], None),
+        cmd!("show-welcome", s::CMD_SHOW_WELCOME, ShowWelcome, [], None),
         cmd!(
+            "switch-account",
+            s::CMD_SWITCH_ACCOUNT,
+            SwitchAccount,
+            [],
+            None
+        ),
+        cmd!("sign-in", s::CMD_SIGN_IN, SignIn, [], None),
+        cmd!("toggle-theme", s::CMD_TOGGLE_THEME, ToggleTheme, [], None),
+        cmd!(
+            "zoom-in",
             s::CMD_ZOOM_IN,
             ZoomIn,
             [concat!(MOD!(), "-="), concat!(MOD!(), "-shift-=")],
             None
         ),
         cmd!(
+            "zoom-out",
             s::CMD_ZOOM_OUT,
             ZoomOut,
             [concat!(MOD!(), "--"), concat!(MOD!(), "-shift-_")],
             None
         ),
-        cmd!(s::CMD_ZOOM_RESET, ZoomReset, [concat!(MOD!(), "-0")], None),
         cmd!(
+            "zoom-reset",
+            s::CMD_ZOOM_RESET,
+            ZoomReset,
+            [concat!(MOD!(), "-0")],
+            None
+        ),
+        cmd!(
+            "focus-graph",
             s::CMD_FOCUS_GRAPH,
             FocusGraph,
             [concat!(MOD!(), "-1")],
             None
         ),
         cmd!(
+            "focus-files",
             s::CMD_FOCUS_FILES,
             FocusFiles,
             [concat!(MOD!(), "-2")],
             None
         ),
-        cmd!(s::CMD_FOCUS_DIFF, FocusDiff, [concat!(MOD!(), "-3")], None),
-        cmd!(s::CMD_BACK, GoBack, ["alt-left"], None),
-        cmd!(s::CMD_FORWARD, GoForward, ["alt-right"], None),
-        cmd!(s::CMD_NEXT_COMMIT, SelectNext, ["down", "j"], G),
-        cmd!(s::CMD_PREV_COMMIT, SelectPrev, ["up", "k"], G),
-        cmd!(s::CMD_NEXT_FILE, FileNext, ["down", "j"], F),
-        cmd!(s::CMD_PREV_FILE, FilePrev, ["up", "k"], F),
-        cmd!(s::CMD_OPEN_FILE, OpenFile, ["enter"], F),
-        cmd!(s::CMD_CLOSE_DIFF, CloseDiff, ["escape"], D),
-        cmd!(s::CMD_FIND_IN_DIFF, FindInDiff, [concat!(MOD!(), "-f")], D),
-        cmd!(s::CMD_NEXT_HUNK, NextHunk, ["f7"], D),
-        cmd!(s::CMD_PREV_HUNK, PrevHunk, ["shift-f7"], D),
         cmd!(
+            "focus-diff",
+            s::CMD_FOCUS_DIFF,
+            FocusDiff,
+            [concat!(MOD!(), "-3")],
+            None
+        ),
+        cmd!("go-back", s::CMD_BACK, GoBack, ["alt-left"], None),
+        cmd!("go-forward", s::CMD_FORWARD, GoForward, ["alt-right"], None),
+        cmd!(
+            "select-next",
+            s::CMD_NEXT_COMMIT,
+            SelectNext,
+            ["down", "j"],
+            G
+        ),
+        cmd!(
+            "select-prev",
+            s::CMD_PREV_COMMIT,
+            SelectPrev,
+            ["up", "k"],
+            G
+        ),
+        cmd!("file-next", s::CMD_NEXT_FILE, FileNext, ["down", "j"], F),
+        cmd!("file-prev", s::CMD_PREV_FILE, FilePrev, ["up", "k"], F),
+        cmd!("open-file", s::CMD_OPEN_FILE, OpenFile, ["enter"], F),
+        cmd!("close-diff", s::CMD_CLOSE_DIFF, CloseDiff, ["escape"], D),
+        cmd!(
+            "find-in-diff",
+            s::CMD_FIND_IN_DIFF,
+            FindInDiff,
+            [concat!(MOD!(), "-f")],
+            D
+        ),
+        cmd!("next-hunk", s::CMD_NEXT_HUNK, NextHunk, ["f7"], D),
+        cmd!("prev-hunk", s::CMD_PREV_HUNK, PrevHunk, ["shift-f7"], D),
+        cmd!(
+            "copy-diff-lines",
             s::CMD_COPY_DIFF_LINES,
             CopyDiffLines,
             [concat!(MOD!(), "-c")],
             D
         ),
-        cmd!(s::CMD_IGNORE_WHITESPACE, ToggleIgnoreWhitespace, [], None),
-        cmd!(s::DIFF_WHOLE_FILE, ToggleWholeFile, [], None),
-        cmd!(s::CMD_WORD_HIGHLIGHT, CycleWordHighlight, [], None),
-        cmd!(s::CMD_EDIT_FILE, EditFile, [concat!(MOD!(), "-e")], D),
         cmd!(
+            "toggle-ignore-whitespace",
+            s::CMD_IGNORE_WHITESPACE,
+            ToggleIgnoreWhitespace,
+            [],
+            None
+        ),
+        cmd!(
+            "toggle-whole-file",
+            s::DIFF_WHOLE_FILE,
+            ToggleWholeFile,
+            [],
+            None
+        ),
+        cmd!(
+            "cycle-word-highlight",
+            s::CMD_WORD_HIGHLIGHT,
+            CycleWordHighlight,
+            [],
+            None
+        ),
+        cmd!(
+            "edit-file",
+            s::CMD_EDIT_FILE,
+            EditFile,
+            [concat!(MOD!(), "-e")],
+            D
+        ),
+        cmd!(
+            "save-file",
             s::CMD_SAVE_FILE,
             SaveFile,
             [concat!(MOD!(), "-s")],
             Some("FileEditor")
         ),
-        cmd!(s::CMD_BACK_TO_DIFF, BackToDiff, [], Some("FileEditor")),
-        cmd!(s::CMD_OPEN_IN_EDITOR, OpenInEditor, [], None),
-        cmd!(s::CMD_SEARCH, OpenSearch, [concat!(MOD!(), "-f")], None),
-        cmd!(s::CMD_SEARCH_NEXT, SearchNext, ["f3"], None),
-        cmd!(s::CMD_SEARCH_PREV, SearchPrev, ["shift-f3"], None),
         cmd!(
+            "back-to-diff",
+            s::CMD_BACK_TO_DIFF,
+            BackToDiff,
+            [],
+            Some("FileEditor")
+        ),
+        cmd!(
+            "open-in-editor",
+            s::CMD_OPEN_IN_EDITOR,
+            OpenInEditor,
+            [],
+            None
+        ),
+        cmd!(
+            "open-search",
+            s::CMD_SEARCH,
+            OpenSearch,
+            [concat!(MOD!(), "-f")],
+            None
+        ),
+        cmd!("search-next", s::CMD_SEARCH_NEXT, SearchNext, ["f3"], None),
+        cmd!(
+            "search-prev",
+            s::CMD_SEARCH_PREV,
+            SearchPrev,
+            ["shift-f3"],
+            None
+        ),
+        cmd!(
+            "close-search",
             s::CMD_CLOSE_SEARCH,
             CloseSearch,
             ["escape"],
@@ -247,59 +397,215 @@ pub fn commands() -> Vec<Command> {
         // In the window's context, not everywhere: a binding with no context outranks every deeper
         // one, so it took Escape from an open menu.
         cmd!(
+            "stop-auto-scroll",
             s::CMD_STOP_AUTOSCROLL,
             StopAutoScroll,
             ["escape"],
             Some("Workspace")
         ),
         cmd!(
+            "commit-staged",
             s::CMD_COMMIT,
             CommitStaged,
             [concat!(MOD!(), "-enter")],
             None
         ),
         cmd!(
+            "stage-all-and-commit",
             s::CMD_STAGE_AND_COMMIT,
             StageAllAndCommit,
             [concat!(MOD!(), "-shift-enter")],
             None
         ),
-        cmd!(s::STAGE_ALL, StageAll, [concat!(MOD!(), "-shift-s")], None),
         cmd!(
+            "stage-all",
+            s::STAGE_ALL,
+            StageAll,
+            [concat!(MOD!(), "-shift-s")],
+            None
+        ),
+        cmd!(
+            "unstage-all",
             s::UNSTAGE_ALL,
             UnstageAll,
             [concat!(MOD!(), "-shift-u")],
             None
         ),
-        cmd!(s::UNDO, Undo, [concat!(MOD!(), "-z")], None),
+        cmd!("undo", s::UNDO, Undo, [concat!(MOD!(), "-z")], None),
         cmd!(
+            "redo",
             s::REDO,
             Redo,
             [concat!(MOD!(), "-shift-z"), concat!(MOD!(), "-y")],
             None
         ),
-        cmd!(s::CMD_FETCH, Fetch, [], None),
-        cmd!(s::CMD_PULL, Pull, [], None),
-        cmd!(s::CMD_PUSH, Push, [], None),
-        cmd!(s::CMD_NEW_BRANCH, NewBranch, [], None),
-        cmd!(s::STASH, Stash, [], None),
-        cmd!(s::POP, PopStash, [], None),
-        cmd!(s::WALK_FIRST_PARENT, ToggleFirstParent, [], None),
-        cmd!(s::WALK_MERGES_ONLY, ToggleMergesOnly, [], None),
+        cmd!("fetch", s::CMD_FETCH, Fetch, [], None),
+        cmd!("pull", s::CMD_PULL, Pull, [], None),
+        cmd!("push", s::CMD_PUSH, Push, [], None),
+        cmd!("new-branch", s::CMD_NEW_BRANCH, NewBranch, [], None),
+        cmd!("stash", s::STASH, Stash, [], None),
+        cmd!("pop-stash", s::POP, PopStash, [], None),
         cmd!(
+            "toggle-first-parent",
+            s::WALK_FIRST_PARENT,
+            ToggleFirstParent,
+            [],
+            None
+        ),
+        cmd!(
+            "toggle-merges-only",
+            s::WALK_MERGES_ONLY,
+            ToggleMergesOnly,
+            [],
+            None
+        ),
+        cmd!(
+            "toggle-sidebar",
             s::CMD_TOGGLE_SIDEBAR,
             ToggleSidebar,
             [concat!(MOD!(), "-b")],
             None
         ),
-        cmd!(s::CMD_COLLAPSE_SECTIONS, CollapseSections, [], None),
-        cmd!(s::CMD_EXPAND_SECTIONS, ExpandSections, [], None),
-        cmd!(s::CMD_COLLAPSE_FOLDERS, CollapseFolders, ["left"], F),
-        cmd!(s::CMD_EXPAND_FOLDERS, ExpandFolders, ["right"], F),
-        cmd!(s::CMD_PR_ASSIGNED, PrFilterAssigned, [], None),
-        cmd!(s::CMD_PR_REVIEW, PrFilterReviewRequested, [], None),
-        cmd!(s::CMD_PR_ALL, PrFilterAll, [], None),
+        cmd!(
+            "collapse-sections",
+            s::CMD_COLLAPSE_SECTIONS,
+            CollapseSections,
+            [],
+            None
+        ),
+        cmd!(
+            "expand-sections",
+            s::CMD_EXPAND_SECTIONS,
+            ExpandSections,
+            [],
+            None
+        ),
+        cmd!(
+            "collapse-folders",
+            s::CMD_COLLAPSE_FOLDERS,
+            CollapseFolders,
+            ["left"],
+            F
+        ),
+        cmd!(
+            "expand-folders",
+            s::CMD_EXPAND_FOLDERS,
+            ExpandFolders,
+            ["right"],
+            F
+        ),
+        cmd!(
+            "pr-filter-assigned",
+            s::CMD_PR_ASSIGNED,
+            PrFilterAssigned,
+            [],
+            None
+        ),
+        cmd!(
+            "pr-filter-review-requested",
+            s::CMD_PR_REVIEW,
+            PrFilterReviewRequested,
+            [],
+            None
+        ),
+        cmd!("pr-filter-all", s::CMD_PR_ALL, PrFilterAll, [], None),
     ]
+}
+
+/// What a command is on the command line (CLI plan phase 5): the `git-eze-cli` words that do the
+/// same, or why it has no equivalent (pure view navigation, never silently missing).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cli {
+    /// The command line that does it, e.g. `stage --all`.
+    Command(&'static str),
+    /// Only meaningful in a window; the reason.
+    UiOnly(&'static str),
+}
+
+/// The command-line side of the command `id`; `None` for an id with no entry (a test refuses).
+pub fn cli(id: &str) -> Option<Cli> {
+    Some(match id {
+        "command-palette" => {
+            Cli::UiOnly("the palette is how the app finds commands; `git-eze-cli help` lists them")
+        }
+        "shortcut-sheet" => Cli::Command("help"),
+        "open-repo" => Cli::Command("repo open"),
+        "switch-repo" => Cli::Command("tab open"),
+        "new-tab" => Cli::UiOnly(
+            "an empty tab shows the welcome screen; `tab open <path>` opens a repository",
+        ),
+        "close-tab" => Cli::Command("tab close"),
+        "next-tab" => Cli::Command("tab focus"),
+        "prev-tab" => Cli::Command("tab focus"),
+        "new-window" => Cli::Command("window new"),
+        "move-tab-to-new-window" => Cli::Command("tab move --new-window"),
+        "refresh" => Cli::UiOnly("the app re-reads after every outside change"),
+        "toggle-log" => Cli::Command("log-commands"),
+        "open-settings" => Cli::Command("settings list"),
+        "settings-search" => Cli::Command("settings get"),
+        "settings-next-group" => Cli::UiOnly("moving through the settings page"),
+        "settings-prev-group" => Cli::UiOnly("moving through the settings page"),
+        "open-updates" => Cli::Command("update check"),
+        "show-welcome" => Cli::UiOnly("the welcome screen"),
+        "switch-account" => Cli::Command("account use"),
+        "sign-in" => Cli::UiOnly(
+            "signing in pastes a token into gh or opens the browser; run `gh auth login`",
+        ),
+        "toggle-theme" => Cli::Command("theme toggle"),
+        "zoom-in" => Cli::Command("settings set ui_scale"),
+        "zoom-out" => Cli::Command("settings set ui_scale"),
+        "zoom-reset" => Cli::Command("settings reset ui_scale"),
+        "focus-graph" => Cli::UiOnly("keyboard focus"),
+        "focus-files" => Cli::UiOnly("keyboard focus"),
+        "focus-diff" => Cli::UiOnly("keyboard focus"),
+        "go-back" => Cli::UiOnly("the view history"),
+        "go-forward" => Cli::UiOnly("the view history"),
+        "select-next" => Cli::UiOnly("selection"),
+        "select-prev" => Cli::UiOnly("selection"),
+        "file-next" => Cli::UiOnly("selection"),
+        "file-prev" => Cli::UiOnly("selection"),
+        "open-file" => Cli::Command("diff"),
+        "close-diff" => Cli::UiOnly("what the window shows"),
+        "find-in-diff" => Cli::UiOnly("finding text in the view"),
+        "next-hunk" => Cli::UiOnly("scrolling the view"),
+        "prev-hunk" => Cli::UiOnly("scrolling the view"),
+        "copy-diff-lines" => Cli::UiOnly("the clipboard"),
+        "toggle-ignore-whitespace" => Cli::UiOnly("a view option"),
+        "toggle-whole-file" => Cli::UiOnly("a view option"),
+        "cycle-word-highlight" => Cli::UiOnly("a view option"),
+        "edit-file" => Cli::UiOnly("the in-app editor"),
+        "save-file" => Cli::UiOnly("the in-app editor"),
+        "back-to-diff" => Cli::UiOnly("the in-app editor"),
+        "open-in-editor" => Cli::UiOnly("starts the user's own editor"),
+        "open-search" => Cli::Command("search"),
+        "search-next" => Cli::UiOnly("moving through search results in the view"),
+        "search-prev" => Cli::UiOnly("moving through search results in the view"),
+        "close-search" => Cli::UiOnly("what the window shows"),
+        "stop-auto-scroll" => Cli::UiOnly("scrolling the view"),
+        "commit-staged" => Cli::Command("commit"),
+        "stage-all-and-commit" => Cli::Command("commit --all"),
+        "stage-all" => Cli::Command("stage --all"),
+        "unstage-all" => Cli::Command("unstage --all"),
+        "undo" => Cli::Command("undo"),
+        "redo" => Cli::Command("redo"),
+        "fetch" => Cli::Command("fetch"),
+        "pull" => Cli::Command("pull"),
+        "push" => Cli::Command("push"),
+        "new-branch" => Cli::Command("branch create"),
+        "stash" => Cli::Command("stash save"),
+        "pop-stash" => Cli::Command("stash pop"),
+        "toggle-first-parent" => Cli::UiOnly("a graph filter of the window"),
+        "toggle-merges-only" => Cli::UiOnly("a graph filter of the window"),
+        "toggle-sidebar" => Cli::UiOnly("the layout"),
+        "collapse-sections" => Cli::UiOnly("the layout"),
+        "expand-sections" => Cli::UiOnly("the layout"),
+        "collapse-folders" => Cli::UiOnly("the layout"),
+        "expand-folders" => Cli::UiOnly("the layout"),
+        "pr-filter-assigned" => Cli::Command("pr list --assigned"),
+        "pr-filter-review-requested" => Cli::Command("pr list --review-requested"),
+        "pr-filter-all" => Cli::Command("pr list --all"),
+        _ => return None,
+    })
 }
 
 /// Binds every command's keys.
@@ -407,6 +713,52 @@ mod tests {
             assert!(!c.label.is_empty());
             assert!(labels.insert(c.label), "{} listed twice", c.label);
         }
+    }
+
+    #[test]
+    fn every_command_has_a_stable_unique_id_and_a_command_line_side() {
+        use super::{Cli, cli};
+        let mut ids = std::collections::HashSet::new();
+        for c in commands() {
+            assert!(!c.id.is_empty(), "{} has no id", c.label);
+            assert!(
+                c.id.chars().all(|ch| ch.is_ascii_lowercase() || ch == '-'),
+                "{} is not kebab-case",
+                c.id
+            );
+            assert!(ids.insert(c.id), "{} is used twice", c.id);
+            match cli(c.id) {
+                None => panic!(
+                    "{} has neither a command line nor a UiOnly reason in keymap::cli",
+                    c.id
+                ),
+                Some(Cli::UiOnly(why)) => assert!(!why.is_empty()),
+                Some(Cli::Command(words)) => {
+                    let w: Vec<&str> = words.split_whitespace().collect();
+                    let two = w.get(1).map(|v| format!("{}.{v}", w[0]));
+                    let found = two
+                        .as_deref()
+                        .and_then(crate::cli::table::find)
+                        .or_else(|| crate::cli::table::find(w[0]));
+                    assert!(
+                        found.is_some(),
+                        "{} names `{words}`, not a CLI command",
+                        c.id
+                    );
+                }
+            }
+        }
+    }
+
+    /// The ids are a promise to scripts and agents: renaming one is a deliberate change here.
+    #[test]
+    fn ids_are_stable() {
+        let ids: Vec<&str> = commands().iter().map(|c| c.id).collect();
+        let want: Vec<&str> = include_str!("keymap_ids.txt").lines().collect();
+        assert_eq!(
+            ids, want,
+            "a keymap id changed: update src/ui/keymap_ids.txt on purpose"
+        );
     }
 
     #[test]

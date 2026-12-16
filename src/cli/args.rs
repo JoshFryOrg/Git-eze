@@ -154,6 +154,9 @@ pub enum Cmd {
     /// Updates to Git-eze, git, gh and josh, through gh.
     #[command(subcommand)]
     Update(UpdateCmd),
+    /// GitHub accounts gh is signed in to, and which one a repository uses.
+    #[command(subcommand)]
+    Account(AccountCmd),
     /// The running app's windows.
     #[command(subcommand)]
     Window(WindowCmd),
@@ -162,6 +165,16 @@ pub enum Cmd {
     Tab(TabCmd),
     /// The commands the running app's tabs have run this session.
     LogCommands,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum AccountCmd {
+    /// Every github.com account gh is signed in to (logins only, never a token).
+    List,
+    /// The account the repository uses.
+    Get,
+    /// Makes the repository use LOGIN (one of `account list`).
+    Use { login: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -841,6 +854,11 @@ impl Cmd {
                 UpdateCmd::Check => "update.check",
                 UpdateCmd::Install { .. } => "update.install",
                 UpdateCmd::Commands => "update.commands",
+            },
+            Cmd::Account(c) => match c {
+                AccountCmd::List => "account.list",
+                AccountCmd::Get => "account.get",
+                AccountCmd::Use { .. } => "account.use",
             },
             Cmd::Window(c) => match c {
                 WindowCmd::List => "window.list",

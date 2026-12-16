@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::app::github_state::{PrFilter, filter_prs};
-use crate::cli::args::{IssueCmd, PrCmd};
+use crate::cli::args::{AccountCmd, IssueCmd, PrCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
@@ -251,6 +251,73 @@ pub(crate) fn issue_with(cmd: &IssueCmd, gh: &Gh) -> Result<Outcome, CliError> {
             Ok(Outcome::new(
                 row(i),
                 format!("#{} {}\n{}", i.number, i.title, i.url),
+            ))
+        }
+    }
+}
+
+/// Accounts: the same list and saved choice the top bar's switcher uses (D15). Logins and gh
+/// config folders only; nothing reads a token.
+pub fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (file, mut settings) = cx.settings()?;
+    let program = settings.gh();
+    let data = crate::app::settings::data_dir();
+    let accounts = github::accounts::list(&program, &cx.log, data.as_deref());
+    let row = |a: &github::accounts::Account| json!({"login": a.login, "own_config": a.config_dir.is_none()});
+    match cmd {
+        AccountCmd::List => {
+            let human = accounts
+                .iter()
+                .map(|a| a.login.clone())
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Outcome::new(
+                json!({"accounts": accounts.iter().map(row).collect::<Vec<_>>()}),
+                human,
+            ))
+        }
+        AccountCmd::Get => {
+            let repo = cx.repo(&settings)?;
+            let chosen = settings.repo(&repo.root).gh_account;
+            let shown = github::accounts::shown_account(&accounts, chosen.as_ref());
+            let mut data = shown.as_ref().map(row).unwrap_or(json!({"login": null}));
+            data["chosen"] = json!(chosen.is_some());
+            let human = shown
+                .map(|a| a.login)
+                .unwrap_or_else(|| "(signed out)".into());
+            Ok(Outcome::new(data, human))
+        }
+        AccountCmd::Use { login } => {
+            let repo = cx.repo(&settings)?;
+            let a = accounts
+                .iter()
+                .find(|a| a.login.eq_ignore_ascii_case(login))
+                .ok_or_else(|| {
+                    CliError::new(
+                        exit::NOT_FOUND,
+                        "not_found",
+                        format!("gh is not signed in as {login}"),
+                    )
+                    .hint("`git-eze-cli account list` names the signed-in accounts")
+                })?;
+            let want = crate::app::settings::GhAccount {
+                login: a.login.clone(),
+                config_dir: a.config_dir.clone(),
+            };
+            let changed = settings.repo(&repo.root).gh_account.as_ref() != Some(&want);
+            if changed && !cx.dry_run {
+                settings.update_repo(&repo.root, |p| p.gh_account = Some(want));
+                settings.save_to(&file).map_err(|e| {
+                    CliError::new(
+                        exit::PRECONDITION,
+                        "save_failed",
+                        format!("could not save {}: {e}", file.display()),
+                    )
+                })?;
+            }
+            Ok(Outcome::new(
+                json!({"login": a.login, "changed": changed, "dry_run": cx.dry_run}),
+                format!("{} uses {}", repo.root.display(), a.login),
             ))
         }
     }

@@ -99,6 +99,7 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | pinned (UI: Pinned) | A repository kept at the top of the recent list (the empty window, the welcome) and the switcher (`Settings::pinned`). | Not "Pin to left" in the graph (D9). |
 | pinned branch (UI: Pin to left / Unpin) | A branch whose first-parent line always keeps the graph's leftmost lane (`RepoState::pinned_branch`, `graph::Layout::pinned`), saved per repository (`Settings::repos`, `RepoPrefs::pinned_branch`). | Not a pinned repository. |
 | pull request filter (UI: Assigned to you / Review requested from you / All) | Which open pull requests the left panel lists (`github_state::PrFilter`, `filter_prs`), saved per repository (`RepoPrefs::pr_filter`). A request to one of your teams counts only under All. | Not a walk filter on the graph. |
+| issue (CLI: `issue list`, `issue view`) | An open GitHub issue, read through the user's `gh` (`github::model::Issue`); shown on the GitHub panel. | Not a fault in a dependency (those are `issues/` files), and not a pull request. |
 | repository switcher (UI: Switch repository…) | The palette listing open, pinned and recent repositories (Ctrl+Shift+O, or a click on the repository name). | Not Open…, which picks a folder. |
 | command palette | Every command by name with its keys, fuzzy-matched (`ui::keymap::commands`, `app::palette`), Ctrl+Shift+P or Ctrl+P. | Not search, which finds commits. |
 | shortcut sheet (UI: Keyboard shortcuts) | Every bound key, from the same table, F1 or Ctrl+/. | Not the palette. |

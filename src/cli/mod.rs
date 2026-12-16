@@ -139,6 +139,7 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Blame(a) => groups::inspect::blame(a, cx),
         Cmd::Compare { a, b } => groups::inspect::compare(a, b, cx),
         Cmd::Update(c) => groups::folders::update(c, cx),
+        Cmd::Account(c) => groups::github::account(c, cx),
         Cmd::Window(c) => control::window(c, cx),
         Cmd::Tab(c) => control::tab(c, cx),
         Cmd::LogCommands => control::log_commands(),
@@ -236,6 +237,29 @@ mod tests {
             }
         }
         walk(&std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/cli"));
+    }
+
+    /// Every command group is a glossary word (a hyphen read as a space), so a new group forces
+    /// a glossary row.
+    #[test]
+    fn every_group_is_a_glossary_word() {
+        let glossary = include_str!("../../GLOSSARY.md").to_lowercase();
+        let words: Vec<String> = glossary
+            .lines()
+            .filter_map(|l| l.strip_prefix("| ").and_then(|r| r.split(" | ").next()))
+            .map(str::to_string)
+            .collect();
+        for s in table::COMMANDS {
+            let Some((group, _)) = s.id.split_once('.') else {
+                continue;
+            };
+            let word = group.replace('-', " ");
+            let found = words.iter().any(|w| {
+                w.split(|c: char| !c.is_alphanumeric() && c != ' ')
+                    .any(|part| part.trim() == word || part.split(' ').any(|p| p == word))
+            });
+            assert!(found, "the group `{group}` has no row in GLOSSARY.md");
+        }
     }
 
     #[test]
