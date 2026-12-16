@@ -1,0 +1,316 @@
+//! Linked worktrees: `git worktree list --porcelain -z`, and add / remove / lock / unlock / prune.
+//! Reads are `Mode::Background`; every change is `Mode::User` through the user's git.
+
+use std::path::{Path, PathBuf};
+
+use super::repo::Repo;
+use super::{GitError, Mode};
+
+pub const LIST_ARGS: [&str; 4] = ["worktree", "list", "--porcelain", "-z"];
+
+/// One worktree of the repository, the main one first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Worktree {
+    pub path: PathBuf,
+    /// The commit checked out (`None` in a bare repository's own entry).
+    pub head: Option<String>,
+    /// The branch checked out, without `refs/heads/` (`None` when detached or bare).
+    pub branch: Option<String>,
+    pub bare: bool,
+    pub detached: bool,
+    /// Locked, with the reason given (may be empty).
+    pub locked: Option<String>,
+    /// Git can prune it (its folder is gone), with git's reason.
+    pub prunable: Option<String>,
+}
+
+impl Worktree {
+    /// The folder's last name, shown in the left panel.
+    pub fn name(&self) -> String {
+        self.path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| self.path.display().to_string())
+    }
+}
+
+/// Parses `git worktree list --porcelain -z`: attribute lines end in NUL, a record in an extra NUL.
+pub fn parse(out: &[u8]) -> Result<Vec<Worktree>, GitError> {
+    let text = String::from_utf8_lossy(out);
+    let mut list = Vec::new();
+    let mut cur: Option<Worktree> = None;
+    for field in text.split('\0') {
+        if field.is_empty() {
+            if let Some(w) = cur.take() {
+                list.push(w);
+            }
+            continue;
+        }
+        let (key, value) = field.split_once(' ').unwrap_or((field, ""));
+        if key == "worktree" {
+            if let Some(w) = cur.take() {
+                list.push(w);
+            }
+            cur = Some(Worktree {
+                path: PathBuf::from(value),
+                ..Default::default()
+            });
+            continue;
+        }
+        let Some(w) = cur.as_mut() else {
+            return Err(GitError::Parse {
+                what: "worktree list",
+                detail: format!("{field:?} before any worktree"),
+            });
+        };
+        match key {
+            "HEAD" => w.head = Some(value.to_string()),
+            "branch" => w.branch = Some(value.strip_prefix("refs/heads/").unwrap_or(value).into()),
+            "bare" => w.bare = true,
+            "detached" => w.detached = true,
+            "locked" => w.locked = Some(value.to_string()),
+            "prunable" => w.prunable = Some(value.to_string()),
+            _ => {} // Newer git may add attributes; they are not needed here.
+        }
+    }
+    if let Some(w) = cur.take() {
+        list.push(w);
+    }
+    Ok(list)
+}
+
+/// The worktree other than `here` that has `branch` checked out, if any.
+pub fn held_elsewhere<'a>(list: &'a [Worktree], branch: &str, here: &Path) -> Option<&'a Worktree> {
+    list.iter()
+        .find(|w| w.branch.as_deref() == Some(branch) && !same_path(&w.path, here))
+}
+
+/// Compares two folder paths as git and the OS print them (slashes and, on Windows, case differ).
+/// A linked worktree (made by `git worktree add`), not a main checkout: its `.git` is a file
+/// pointing at the main repository's `worktrees/<name>`.
+pub fn is_linked(root: &Path) -> bool {
+    root.join(".git").is_file()
+}
+
+pub fn same_path(a: &Path, b: &Path) -> bool {
+    let norm = |p: &Path| {
+        let s = p.to_string_lossy().replace('\\', "/");
+        let s = s.trim_end_matches('/').to_string();
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    norm(a) == norm(b)
+}
+
+/// What a new worktree checks out.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Start {
+    /// An existing local branch not checked out anywhere.
+    Branch(String),
+    /// A new branch made at a revision.
+    NewBranch { name: String, at: String },
+}
+
+pub fn add_args(path: &Path, start: &Start) -> Vec<String> {
+    let mut a = vec!["worktree".to_string(), "add".to_string()];
+    match start {
+        Start::Branch(b) => {
+            a.extend([
+                "--end-of-options".into(),
+                path.to_string_lossy().into(),
+                b.clone(),
+            ]);
+        }
+        Start::NewBranch { name, at } => {
+            a.extend([
+                "-b".into(),
+                name.clone(),
+                "--end-of-options".into(),
+                path.to_string_lossy().into(),
+                at.clone(),
+            ]);
+        }
+    }
+    a
+}
+
+/// Whether git refused because the branch is checked out in another worktree (`LC_ALL=C`).
+pub fn is_held_error(e: &GitError) -> bool {
+    matches!(e, GitError::Failed { stderr, .. }
+        if stderr.contains("is already used by worktree") || stderr.contains("is already checked out at"))
+}
+
+/// Whether `worktree remove` refused because of changes (force needed).
+pub fn is_dirty_error(e: &GitError) -> bool {
+    matches!(e, GitError::Failed { stderr, .. }
+        if stderr.contains("contains modified or untracked files") || stderr.contains("use --force"))
+}
+
+impl Repo {
+    pub fn worktrees(&self) -> Result<Vec<Worktree>, GitError> {
+        parse(&self.git.run(LIST_ARGS, Mode::Background)?)
+    }
+
+    /// How many files differ in another worktree (`status` run there, `Mode::Background`).
+    pub fn worktree_changes(&self, path: &Path) -> Result<usize, GitError> {
+        let mut r = self.git.clone();
+        r.dir = path.to_path_buf();
+        Ok(
+            super::status::parse(&r.run(super::status::ARGS, Mode::Background)?)?
+                .files
+                .len(),
+        )
+    }
+
+    pub fn add_worktree(&self, path: &Path, start: &Start) -> Result<(), GitError> {
+        self.git.run(add_args(path, start), Mode::User).map(|_| ())
+    }
+
+    /// Removes a worktree's folder; the branch stays. `force` also drops its changes.
+    pub fn remove_worktree(&self, path: &Path, force: bool) -> Result<(), GitError> {
+        let mut a = vec!["worktree".into(), "remove".into()];
+        if force {
+            a.push("--force".to_string());
+        }
+        a.extend([
+            "--end-of-options".into(),
+            path.to_string_lossy().into_owned(),
+        ]);
+        self.git.run(a, Mode::User).map(|_| ())
+    }
+
+    pub fn lock_worktree(&self, path: &Path, reason: &str) -> Result<(), GitError> {
+        let mut a = vec!["worktree".to_string(), "lock".into()];
+        if !reason.is_empty() {
+            a.extend(["--reason".into(), reason.into()]);
+        }
+        a.extend([
+            "--end-of-options".into(),
+            path.to_string_lossy().into_owned(),
+        ]);
+        self.git.run(a, Mode::User).map(|_| ())
+    }
+
+    pub fn unlock_worktree(&self, path: &Path) -> Result<(), GitError> {
+        self.git
+            .run(
+                [
+                    "worktree".into(),
+                    "unlock".into(),
+                    "--end-of-options".into(),
+                    path.to_string_lossy().into_owned(),
+                ],
+                Mode::User,
+            )
+            .map(|_| ())
+    }
+
+    pub fn prune_worktrees(&self) -> Result<(), GitError> {
+        self.git.run(["worktree", "prune"], Mode::User).map(|_| ())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::repo::testutil::{git, init, user_repo};
+
+    const FIXTURE: &[u8] = b"worktree C:/r\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0branch refs/heads/main\0\0\
+worktree C:/det\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0detached\0locked on usb\0\0\
+worktree C:/gone\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0branch refs/heads/gb\0prunable gitdir file points to non-existent location\0\0\
+worktree C:/w t\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0branch refs/heads/feature/x\0locked\0\0";
+
+    #[test]
+    fn parses_porcelain_z() {
+        let l = parse(FIXTURE).unwrap();
+        assert_eq!(l.len(), 4);
+        assert_eq!(l[0].branch.as_deref(), Some("main"));
+        assert!(l[1].detached && l[1].branch.is_none());
+        assert_eq!(l[1].locked.as_deref(), Some("on usb"));
+        assert!(l[2].prunable.as_deref().unwrap().contains("non-existent"));
+        assert_eq!(l[3].path, PathBuf::from("C:/w t"));
+        assert_eq!(l[3].branch.as_deref(), Some("feature/x"));
+        assert_eq!(l[3].locked.as_deref(), Some(""), "locked with no reason");
+        assert_eq!(l[3].name(), "w t");
+        let bare = parse(b"worktree /srv/r.git\0bare\0\0").unwrap();
+        assert!(bare[0].bare && bare[0].head.is_none());
+        assert!(parse(b"HEAD abc\0\0").is_err());
+        assert!(held_elsewhere(&l, "gb", Path::new("C:/r")).is_some());
+        assert!(held_elsewhere(&l, "main", Path::new("C:\\r\\")).is_none());
+    }
+
+    #[test]
+    fn add_list_lock_remove_prune_in_a_temp_repo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("main repo");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        std::fs::write(dir.join("a"), "a\n").unwrap();
+        git(&dir, &["add", "a"]);
+        git(&dir, &["commit", "-q", "-m", "one"]);
+        git(&dir, &["branch", "side"]);
+        let repo = user_repo(&dir);
+        let wt = tmp.path().join("side tree");
+        repo.add_worktree(&wt, &Start::Branch("side".into()))
+            .unwrap();
+        let nb = tmp.path().join("new");
+        repo.add_worktree(
+            &nb,
+            &Start::NewBranch {
+                name: "feat/n".into(),
+                at: "HEAD".into(),
+            },
+        )
+        .unwrap();
+        let l = repo.worktrees().unwrap();
+        assert_eq!(l.len(), 3);
+        assert!(same_path(&l[0].path, &dir));
+        let held = held_elsewhere(&l, "side", &dir).unwrap();
+        assert!(same_path(&held.path, &wt));
+
+        // Checking out a branch held elsewhere is refused by git, and recognised.
+        let err = repo.checkout_branch("side").unwrap_err();
+        assert!(is_held_error(&err), "{err}");
+
+        // Per-worktree status.
+        std::fs::write(wt.join("b"), "b\n").unwrap();
+        assert_eq!(repo.worktree_changes(&wt).unwrap(), 1);
+        assert_eq!(repo.worktree_changes(&dir).unwrap(), 0);
+
+        repo.lock_worktree(&nb, "on a stick").unwrap();
+        let l = repo.worktrees().unwrap();
+        let n = l.iter().find(|w| same_path(&w.path, &nb)).unwrap();
+        assert_eq!(n.locked.as_deref(), Some("on a stick"));
+        repo.unlock_worktree(&nb).unwrap();
+
+        // Dirty: plain remove refuses, force works, and the branch stays.
+        let err = repo.remove_worktree(&wt, false).unwrap_err();
+        assert!(is_dirty_error(&err), "{err}");
+        repo.remove_worktree(&wt, true).unwrap();
+        assert!(!wt.exists());
+        assert!(git(&dir, &["branch", "--list", "side"]).contains("side"));
+
+        // A deleted folder becomes prunable, then prune clears it.
+        std::fs::remove_dir_all(&nb).unwrap();
+        let l = repo.worktrees().unwrap();
+        assert!(l.iter().any(|w| w.prunable.is_some()));
+        repo.prune_worktrees().unwrap();
+        assert_eq!(repo.worktrees().unwrap().len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod linked_tests {
+    use super::*;
+
+    #[test]
+    fn a_linked_worktree_has_a_git_file_and_a_main_checkout_a_git_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let main = dir.path().join("main");
+        std::fs::create_dir_all(main.join(".git")).unwrap();
+        let linked = dir.path().join("wt");
+        std::fs::create_dir_all(&linked).unwrap();
+        std::fs::write(linked.join(".git"), "gitdir: ../main/.git/worktrees/wt\n").unwrap();
+        assert!(!is_linked(&main));
+        assert!(is_linked(&linked));
+    }
+}

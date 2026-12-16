@@ -1,0 +1,563 @@
+//! Gitea and Forgejo through the user's own `tea` only (plan `forges`, F7): no token is read or
+//! stored by the app, every command goes through [`Runner`] (logged), reads run in
+//! `Mode::Background` with `--output json`, actions in `Mode::User`. tea picks the saved login
+//! for the remote's host (`--login`, from `tea login list`).
+//!
+//! User text is passed as arguments under the maintainer's tea-only exception. Drafts, checks
+//! and runs without machine output, re-runs, and token sign-in (`tea login
+//! add --token` takes the token as an argument): the user signs in with `tea login add` in a
+//! terminal.
+
+pub mod args;
+pub mod model;
+
+use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+
+use crate::forge::types::*;
+use crate::forge::{Availability, Forge, ForgeKind, Problem};
+use crate::git::{CommandLog, GitError, Mode, Runner};
+
+/// The host tea talks to when none is given.
+pub const DEFAULT_HOST: &str = "gitea.com";
+/// tea keeps its logins in `<XDG_CONFIG_HOME>/tea/config.yml`: one folder per app-managed account.
+pub const CONFIG_DIR_ENV: &str = "XDG_CONFIG_HOME";
+
+/// A runner for `tea`, pointed (when given) at an app-managed account folder.
+pub fn runner(
+    program: impl Into<PathBuf>,
+    dir: &Path,
+    log: CommandLog,
+    config_dir: Option<&Path>,
+) -> Runner {
+    let mut r = Runner::new(program, dir, log);
+    r.env.push(("NO_COLOR".into(), "1".into()));
+    if let Some(c) = config_dir {
+        r.env
+            .push((CONFIG_DIR_ENV.into(), c.as_os_str().to_owned()));
+    }
+    r
+}
+
+/// Sorts a failed `tea` command.
+pub fn problem(e: &GitError) -> Problem {
+    match e {
+        GitError::Spawn { .. } => Problem::Missing,
+        GitError::Failed { stderr, .. } => {
+            let low = stderr.to_ascii_lowercase();
+            if low.contains("429") || low.contains("rate limit") {
+                Problem::RateLimited
+            } else if low.contains("401")
+                || low.contains("unauthorized")
+                || low.contains("no gitea login")
+                || low.contains("tea login add")
+                || low.contains("token is required")
+            {
+                Problem::SignedOut
+            } else {
+                Problem::Other(stderr.clone())
+            }
+        }
+        other => Problem::Other(other.to_string()),
+    }
+}
+
+fn refused(what: &str) -> GitError {
+    GitError::Other(format!(
+        "{what}: tea cannot do this from here, use the website"
+    ))
+}
+
+/// The user's `tea`, pointed at one repository (`owner/name`) on one host.
+pub struct Tea {
+    pub runner: Runner,
+    pub repo: String,
+    pub host: String,
+    /// The saved tea login for `host`, read once (`None`: tea's default login).
+    login: OnceLock<Option<String>>,
+}
+
+impl Tea {
+    pub fn new(
+        program: impl Into<PathBuf>,
+        dir: &Path,
+        log: CommandLog,
+        host: Option<&str>,
+        repo: &str,
+        config_dir: Option<&Path>,
+    ) -> Self {
+        Self {
+            runner: runner(program, dir, log, config_dir),
+            repo: repo.to_string(),
+            host: host.unwrap_or(DEFAULT_HOST).to_string(),
+            login: OnceLock::new(),
+        }
+    }
+
+    fn login(&self) -> Option<&str> {
+        self.login
+            .get_or_init(|| {
+                let out = self.runner.run(args::login_list(), Mode::Background).ok()?;
+                let logins = model::parse_logins(&out).ok()?;
+                model::login_for(&logins, &self.host).map(|l| l.name)
+            })
+            .as_deref()
+    }
+
+    fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
+        self.runner.run(args, Mode::Background)
+    }
+
+    fn act(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
+        self.runner.run(args, Mode::User)
+    }
+}
+
+impl Forge for Tea {
+    fn kind(&self) -> ForgeKind {
+        ForgeKind::Gitea
+    }
+
+    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError> {
+        model::parse_pulls(&self.read(args::pulls_list(&self.repo, self.login(), "open"))?)
+    }
+
+    /// The pull request's row (tea has no machine-readable single view).
+    fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError> {
+        let rows = model::parse_pull_rows(&self.read(args::pulls_list(
+            &self.repo,
+            self.login(),
+            "all",
+        ))?)?;
+        rows.iter()
+            .find(|r| r.index.trim() == number.to_string())
+            .ok_or_else(|| GitError::Other(format!("no pull request #{number}")))?
+            .detail()
+    }
+
+    /// No commit statuses with machine output: none.
+    fn checks(&self, _number: u64) -> Result<Vec<Check>, GitError> {
+        Ok(Vec::new())
+    }
+
+    fn runs(&self, _branch: &str, _head: &str) -> Result<Vec<CheckRun>, GitError> {
+        Ok(Vec::new())
+    }
+
+    fn issues(&self) -> Result<Vec<Issue>, GitError> {
+        model::parse_issues(&self.read(args::issues_list(&self.repo, self.login()))?)
+    }
+
+    fn releases(&self) -> Result<Vec<Release>, GitError> {
+        model::parse_releases(&self.read(args::releases_list(&self.repo, self.login()))?)
+    }
+
+    /// tea shows no default branch as JSON: the caller names the base.
+    fn default_branch(&self) -> Result<String, GitError> {
+        Err(GitError::Other(
+            "tea cannot tell the default branch: name the base branch".into(),
+        ))
+    }
+
+    /// tea receives user text as argv under the maintainer's text-only exception.
+    fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError> {
+        let out = self.act(args::pulls_create(
+            &self.repo,
+            self.login(),
+            &new.head,
+            &new.base,
+            &new.title,
+            &new.body,
+        ))?;
+        Ok(model::parse_created_url(&out))
+    }
+
+    fn checkout(&self, number: u64) -> Result<(), GitError> {
+        self.act(args::pulls_checkout(&self.repo, self.login(), number))
+            .map(|_| ())
+    }
+
+    /// Merges in the chosen style. tea cannot delete the head branch while merging; it stays
+    /// (delete it from the branch list).
+    fn merge(&self, number: u64, method: MergeMethod, _delete: bool) -> Result<(), GitError> {
+        let style = match method {
+            MergeMethod::Merge => "merge",
+            MergeMethod::Squash => "squash",
+            MergeMethod::Rebase => "rebase",
+        };
+        self.act(args::pulls_merge(&self.repo, self.login(), number, style))
+            .map(|_| ())
+    }
+
+    fn set_draft(&self, _number: u64, _draft: bool) -> Result<(), GitError> {
+        Err(refused("drafts"))
+    }
+
+    fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
+        self.act(args::comment(&self.repo, self.login(), number, body))
+            .map(|_| ())
+    }
+
+    /// Reviews use tea's approve/reject commands, including the comment as one argument.
+    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
+        if matches!(kind, ReviewKind::RequestChanges) && body.trim().is_empty() {
+            return Err(GitError::Other(
+                "a reason is required when requesting changes".into(),
+            ));
+        }
+        self.act(args::review(
+            &self.repo,
+            self.login(),
+            number,
+            matches!(kind, ReviewKind::Approve),
+            body,
+        ))
+        .map(|_| ())
+    }
+
+    fn rerun_failed(&self, _run_id: u64) -> Result<(), GitError> {
+        Err(refused("re-running jobs"))
+    }
+
+    fn problem(&self, e: &GitError) -> Problem {
+        problem(e)
+    }
+}
+
+/// Whether Gitea features can work: tea must start and have a saved login for `host` (in
+/// `config_dir` when given). Reads only (`tea login list`).
+pub fn availability_in(
+    program: impl Into<PathBuf>,
+    dir: &Path,
+    log: CommandLog,
+    host: Option<&str>,
+    config_dir: Option<&Path>,
+) -> Availability {
+    let host = host.unwrap_or(DEFAULT_HOST);
+    let r = runner(program, dir, log, config_dir);
+    match r.run(args::login_list(), Mode::Background) {
+        Err(GitError::Spawn { .. }) => Availability::Missing,
+        Err(_) => Availability::SignedOut,
+        Ok(out) => match model::parse_logins(&out)
+            .ok()
+            .and_then(|l| model::login_for(&l, host))
+        {
+            Some(l) if !l.user.is_empty() => Availability::Ready { login: l.user },
+            Some(l) => Availability::Ready { login: l.name },
+            None => Availability::SignedOut,
+        },
+    }
+}
+
+/// Whether tea starts (`tea --version`).
+pub fn found(program: &Path, log: &CommandLog) -> bool {
+    runner(program, &std::env::temp_dir(), log.clone(), None)
+        .run(["--version"], Mode::Background)
+        .is_ok()
+}
+
+/// Every account tea has a login for, on each of `hosts`, across the user's own tea config and
+/// the app's folders. Logins only.
+pub fn list_accounts(
+    program: &Path,
+    log: &CommandLog,
+    data_dir: Option<&Path>,
+    hosts: &[String],
+) -> Vec<crate::forge::github::accounts::Account> {
+    let mut dirs: Vec<Option<PathBuf>> = vec![None];
+    if let Some(d) = data_dir {
+        dirs.extend(
+            crate::forge::accounts::managed_dirs(d, ForgeKind::Gitea)
+                .into_iter()
+                .map(Some),
+        );
+    }
+    let mut out = Vec::new();
+    for dir in &dirs {
+        let r = runner(program, &std::env::temp_dir(), log.clone(), dir.as_deref());
+        let Some(logins) = r
+            .run(args::login_list(), Mode::Background)
+            .ok()
+            .and_then(|o| model::parse_logins(&o).ok())
+        else {
+            continue;
+        };
+        for host in hosts {
+            if let Some(l) = model::login_for(&logins, host) {
+                out.push(crate::forge::github::accounts::Account {
+                    kind: ForgeKind::Gitea,
+                    login: if l.user.is_empty() { l.name } else { l.user },
+                    host: (host != DEFAULT_HOST).then(|| host.clone()),
+                    config_dir: dir.clone(),
+                });
+            }
+        }
+    }
+    out
+}
+
+/// The smallest Gitea access token scopes for `features`, as (scope, what it allows) pairs sorted
+/// by name; `read:user` is always asked, to read who is signed in. Scope names from Gitea's
+/// "Access token scope" documentation (checked 2026-12-16); Forgejo uses the same names.
+pub fn minimum_scopes(
+    features: &[crate::forge::accounts::Feature],
+) -> Vec<(&'static str, &'static str)> {
+    use crate::forge::accounts::Feature;
+    let mut out: Vec<&'static str> = vec!["read:user"];
+    for f in features {
+        let s = match f {
+            Feature::Browse | Feature::ViewPulls | Feature::Checks => "read:repository",
+            Feature::Push | Feature::WritePulls => "write:repository",
+            Feature::ReadIssues => "read:issue",
+            Feature::WriteIssues => "write:issue",
+            Feature::Updates => continue,
+        };
+        if !out.contains(&s) {
+            out.push(s);
+        }
+    }
+    if out.contains(&"write:repository") {
+        out.retain(|s| *s != "read:repository");
+    }
+    if out.contains(&"write:issue") {
+        out.retain(|s| *s != "read:issue");
+    }
+    out.sort_unstable();
+    out.into_iter()
+        .map(|s| {
+            (
+                s,
+                if s.starts_with("write:") {
+                    "Read and write"
+                } else {
+                    "Read-only"
+                },
+            )
+        })
+        .collect()
+}
+
+/// The Gitea and Forgejo hosts accounts are read for: gitea.com, codeberg.org and every host
+/// overridden to `gitea`.
+pub fn account_hosts(overrides: &std::collections::BTreeMap<String, ForgeKind>) -> Vec<String> {
+    let mut hosts = vec![DEFAULT_HOST.to_string(), "codeberg.org".to_string()];
+    for (h, k) in overrides {
+        if *k == ForgeKind::Gitea && !hosts.contains(h) {
+            hosts.push(h.clone());
+        }
+    }
+    hosts
+}
+
+#[cfg(test)]
+pub(crate) mod fake {
+    //! A stand-in `tea` for tests: a script that records its arguments and `XDG_CONFIG_HOME`, and
+    //! answers `tea <a> <b> ...` with `<a>-<b>.json` (`.err` fails with it on stderr). It never
+    //! reaches a server.
+
+    use std::path::{Path, PathBuf};
+
+    pub struct FakeTea {
+        pub dir: tempfile::TempDir,
+        pub program: PathBuf,
+    }
+
+    impl FakeTea {
+        pub fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            #[cfg(windows)]
+            let program = {
+                let p = dir.path().join("tea.cmd");
+                std::fs::write(
+                    &p,
+                    "@echo off\r\n\
+                     >>\"%~dp0args.txt\" echo %*\r\n\
+                     >>\"%~dp0cfg.txt\" echo c%XDG_CONFIG_HOME%\r\n\
+                     set \"k=%~1-%~2\"\r\n\
+                     if exist \"%~dp0%k%.err\" (\r\n\
+                       type \"%~dp0%k%.err\" 1>&2\r\n\
+                       exit /b 1\r\n\
+                     )\r\n\
+                     if exist \"%~dp0%k%.json\" type \"%~dp0%k%.json\"\r\n\
+                     exit /b 0\r\n",
+                )
+                .unwrap();
+                p
+            };
+            #[cfg(unix)]
+            let program = {
+                use std::os::unix::fs::PermissionsExt;
+                let p = dir.path().join("tea");
+                std::fs::write(
+                    &p,
+                    "#!/bin/sh\n\
+                     d=$(dirname \"$0\")\n\
+                     echo \"$*\" >> \"$d/args.txt\"\n\
+                     echo \"c$XDG_CONFIG_HOME\" >> \"$d/cfg.txt\"\n\
+                     k=\"$1-$2\"\n\
+                     if [ -f \"$d/$k.err\" ]; then cat \"$d/$k.err\" >&2; exit 1; fi\n\
+                     if [ -f \"$d/$k.json\" ]; then cat \"$d/$k.json\"; fi\n\
+                     exit 0\n",
+                )
+                .unwrap();
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+                p
+            };
+            Self { dir, program }
+        }
+
+        pub fn answer(&self, cmd: &str, json: &str) {
+            std::fs::write(self.dir.path().join(format!("{cmd}.json")), json).unwrap();
+        }
+
+        pub fn fail(&self, cmd: &str, stderr: &str) {
+            std::fs::write(self.dir.path().join(format!("{cmd}.err")), stderr).unwrap();
+        }
+
+        pub fn calls(&self) -> Vec<String> {
+            read_lines(&self.dir.path().join("args.txt"))
+        }
+
+        pub fn config_dirs(&self) -> Vec<String> {
+            read_lines(&self.dir.path().join("cfg.txt"))
+        }
+    }
+
+    fn read_lines(p: &Path) -> Vec<String> {
+        std::fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim().to_string())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::FakeTea;
+    use super::*;
+
+    fn tea(f: &FakeTea, log: &CommandLog) -> Tea {
+        Tea::new(
+            &f.program,
+            f.dir.path(),
+            log.clone(),
+            Some("codeberg.org"),
+            "o/r",
+            None,
+        )
+    }
+
+    #[test]
+    fn reads_go_through_the_fake_with_the_hosts_login() {
+        let log = CommandLog::default();
+        let f = FakeTea::new();
+        f.answer("login-list", include_str!("fixtures/login_list.json"));
+        f.answer("pulls-list", include_str!("fixtures/pulls_list.json"));
+        f.answer("issues-list", include_str!("fixtures/issues_list.json"));
+        f.answer("releases-list", include_str!("fixtures/releases_list.json"));
+        let t = tea(&f, &log);
+        assert_eq!(t.change_requests().unwrap().len(), 2);
+        assert_eq!(t.change_request(9).unwrap().state, state::MERGED);
+        assert!(t.change_request(99).is_err());
+        assert_eq!(t.issues().unwrap().len(), 1);
+        assert_eq!(t.releases().unwrap().len(), 2);
+        assert!(t.checks(1).unwrap().is_empty() && t.runs("main", "x").unwrap().is_empty());
+        let calls = f.calls();
+        assert_eq!(
+            calls.iter().filter(|c| c.starts_with("login list")).count(),
+            1
+        );
+        assert!(
+            calls
+                .iter()
+                .skip(1)
+                .all(|c| c.contains("--repo o/r --login codeberg.org"))
+        );
+        assert!(log.snapshot().iter().all(|e| e.background));
+    }
+
+    #[test]
+    fn actions_preserve_typed_text_and_keep_unsupported_actions_refused() {
+        let log = CommandLog::default();
+        let f = FakeTea::new();
+        let t = tea(&f, &log);
+        let new = NewChangeRequest {
+            head: "feat".into(),
+            base: "main".into(),
+            title: "Add it".into(),
+            ..Default::default()
+        };
+        assert_eq!(t.create_change_request(&new).unwrap(), "");
+        let with_body = NewChangeRequest {
+            body: "description words".into(),
+            ..new.clone()
+        };
+        t.create_change_request(&with_body).unwrap();
+        t.merge(4, MergeMethod::Rebase, true).unwrap();
+        t.review(4, ReviewKind::Approve, "").unwrap();
+        t.review(4, ReviewKind::Approve, "looks good").unwrap();
+        t.review(4, ReviewKind::RequestChanges, "please fix")
+            .unwrap();
+        assert!(t.review(4, ReviewKind::RequestChanges, "").is_err());
+        t.comment(4, "hi").unwrap();
+        assert!(t.set_draft(4, true).is_err());
+        assert!(t.default_branch().is_err());
+        t.checkout(4).unwrap();
+        let calls: Vec<_> = f
+            .calls()
+            .into_iter()
+            .filter(|c| !c.starts_with("login list"))
+            .collect();
+        assert!(calls[0].starts_with("pulls create --head feat --base main --title"));
+        assert!(calls[1].contains("--description") && calls[1].contains("description words"));
+        assert!(calls[2].starts_with("pulls merge 4 --style rebase"));
+        assert!(calls[3].starts_with("pulls approve --repo o/r -- 4"));
+        assert!(calls[4].contains("looks good"));
+        assert!(calls[5].starts_with("pulls reject") && calls[5].contains("please fix"));
+        assert!(calls[6].starts_with("comment --repo o/r -- 4 hi"));
+        assert!(calls[7].starts_with("pulls checkout 4"));
+    }
+
+    #[test]
+    fn availability_accounts_and_failures_in_teas_words() {
+        let log = CommandLog::default();
+        let f = FakeTea::new();
+        let dir = f.dir.path();
+        assert_eq!(
+            availability_in(dir.join("nope"), dir, log.clone(), None, None),
+            Availability::Missing
+        );
+        assert_eq!(
+            availability_in(&f.program, dir, log.clone(), Some("codeberg.org"), None),
+            Availability::SignedOut
+        );
+        f.answer("login-list", include_str!("fixtures/login_list.json"));
+        assert_eq!(
+            availability_in(&f.program, dir, log.clone(), Some("codeberg.org"), None),
+            Availability::Ready {
+                login: "me-reviewer".into()
+            }
+        );
+        let mut o = std::collections::BTreeMap::new();
+        o.insert("git.corp.example".to_string(), ForgeKind::Gitea);
+        let hosts = account_hosts(&o);
+        assert_eq!(hosts, ["gitea.com", "codeberg.org", "git.corp.example"]);
+        let acc = list_accounts(&f.program, &log, None, &hosts);
+        let logins: Vec<_> = acc.iter().map(|a| a.login.as_str()).collect();
+        assert_eq!(logins, ["me-reviewer", "me-at-work"]);
+        let t = tea(&f, &log);
+        f.fail("pulls-list", "Error: 401 Unauthorized");
+        assert_eq!(
+            problem(&t.change_requests().unwrap_err()),
+            Problem::SignedOut
+        );
+        let cfg = dir.join("acct");
+        let own = Tea::new(&f.program, dir, log.clone(), None, "o/r", Some(&cfg));
+        own.issues().unwrap();
+        assert_eq!(
+            f.config_dirs().last().unwrap(),
+            &format!("c{}", cfg.display())
+        );
+    }
+}

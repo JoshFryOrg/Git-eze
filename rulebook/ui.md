@@ -1,0 +1,195 @@
+# UI
+
+Written by agents and can be wrong: the maintainer is the authority. Patterns and traps: the
+`git-eze-ui-and-layout` skill.
+
+- **GPUI through `gpui-kit` only** (`gpui_kit::component` for widgets). Use a `gpui-kit` component before writing
+  one. Reason: one UI dependency, moved on purpose (see `rulebook/dependencies.md`).
+- **No blocking work on the UI thread**: every git or network call runs in `cx.background_spawn`; writes go
+  through `Tab::run_write`, confirmations through `Tab::confirm`. Reason: a slow repo or network must
+  never freeze the window.
+- **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
+  added later. Reason: the standard's i18n bar, adapted to a desktop app.
+- **Dark theme by default; Light, Midnight, Paper and follow-the-system available** (`ThemeChoice`), maintainer's
+  direction 2026-12-14, themes added 2026-12-15. The themes are `assets/themes/git-eze.json`, written by
+  `assets/themes/generate.py`, which refuses text under 4.5:1 and lane colours under 3:1; fonts and interface scale come from settings
+  through `ui::app_state::apply_appearance`. Colours come from the `Theme` (`cx.theme()`), never a literal colour in a view, so both
+  themes work.
+- **Familiar layout** (maintainer's direction, 2026-12-14): things sit where a long-time user of the reference
+  client reaches for them (left panel sections, centre graph with a work-in-progress row, right panel for the
+  selected commit or working tree, toolbar across the top, right-click menus), with the app's own name, colours,
+  icons and artwork. Nothing is copied.
+- **Simple and usable** (maintainer's direction, 2026-12-14): every action where a user expects it (right-click,
+  toolbar, shortcut); one confirm for anything destructive, naming the thing; errors in plain words (git's own
+  stderr in the error banner) with the next step offered; no settings needed for common work; progress with
+  Cancel for anything slow (`Tab::run_long`). Each phase's proof runs the action cold, without docs.
+- **Nothing overflows its column** (maintainer's request, 2026-12-14): graph columns, left panel rows, file
+  lists, detail pane, toolbar labels. Every text cell clips with an ellipsis (`ui::labels::clip`) and shows its
+  full value in a tooltip. Recipe in the `git-eze-ui-and-layout` skill.
+- **Ref labels** follow the familiar pattern: one label per commit (HEAD's branch, then local, remote, tags) with
+  "+N", expanded in place on hover; where a ref exists is shown by icons (laptop for local, the remote's picture or
+  initial, tag icon, a crossed cloud for a tag the remote lacks). Logic in `app::ref_labels`.
+- **Consistency**: the same job uses the same component, word and behaviour everywhere; a pattern used twice
+  becomes one shared function.
+- **Keyboard**: every action reachable without a mouse. **Every command lives in one table,
+  `ui::keymap::commands`**, which binds its keys and fills the command palette and the shortcut sheet; a test
+  refuses a key bound twice in one context. Reason: three lists drift apart (phase 13). Each command also has a
+  stable kebab-case `id` (the list is `ui/keymap_ids.txt`; renaming one is deliberate) and, in `keymap::cli`, either
+  its command-line equivalent (`Cli::Command("stage --all")`, checked against `cli::table`) or `Cli::UiOnly` with a
+  reason; a test refuses one with neither (CLI plan phase 5). Reason: an agent is never told a command is missing
+  when it is only view navigation, nor the reverse.
+- **Settings and windows are shared**: a settings change goes through `app_state::update_settings` (saved
+  write-then-rename, applied in every window); new settings fields are defaulted so an older file still loads.
+  State that belongs to a repository stays on `RepoState`; a write refreshes every tab showing that repository
+  (`Tab::refresh_soon`).
+- **Status colours come from `ui::status`** (modified yellow, added green, deleted red, renamed blue, conflicted
+  magenta, each with its own icon so colour is never the only sign). Reason: one place, the same everywhere.
+- **Layout sizes live in `ui::layout`** (minimum window, breakpoints, panel and column limits); a view never
+  hard-codes a breakpoint, and compares only unzoomed widths. Below `NARROW` the left panel folds to a rail; below
+  `COMPACT` toolbar labels become tooltips and the rest goes in a More menu.
+- **Zoom scales everything** (maintainer, 2026-12-15): every fixed length through `ui::zoom::px`, steps
+  `zoom::STEPS` (50-300%), keys in `ui::keymap`, Ctrl+wheel, and a toolbar pill while not at 100%. Reason: a
+  length outside the helper stays small at 200%.
+- **Sizes follow the font**: buttons use `ui::size` tokens, rows `row_height`, badges `circle_badge`; text clips
+  with `min_w_0` and an ellipsis, never a fixed width that a wider font overflows (2026-12-15).
+- **One icon per idea** in `ui::icons` (a worktree is a tree, maintainer, 2026-12-15).
+- **Clipped content shows a soft shade** on the edge it hides behind (`ui::edges`, theme `overlay`), only while
+  something is hidden (2026-12-15).
+- **Merge commits show the author's face** like every commit (maintainer, 2026-12-15).
+- **Graph columns are never dropped for room** (maintainer, 2026-12-15): the table scrolls sideways; every column
+  but the message is resizable, remembered per repository and fitted by a double-click on its splitter; as the graph
+  column narrows it goes through the four `GraphMode` stages (maintainer, 2026-12-15).
+- **Menus use the whole window height** (`ui::menus::full`) and **scrollbars always show** while content
+  overflows (`overflow_y_scrollbar`, theme `scrollbar_mode = Always`), maintainer, 2026-12-15.
+- **A row of buttons never overflows**: each `flex_1` button has `min_w_0` and a tooltip, or the row stacks below
+  `layout::BUTTON_ROW_MIN` (2026-12-15).
+- **Graph edges turn with rounded right angles** out of and into the dot, never diagonals (maintainer,
+  2026-12-15); geometry is pure in `ui::graph_view`.
+- **Diffs are our own view** (maintainer, D2, 2026-12-15): `ui::tab::diff_view`, never gpui-kit's
+  `Diff`. Tints fill the pane width, hunks are split by a divider in a theme colour, changed words get a stronger
+  tint. Reason: the kit's unified tints stopped at the longest line and its divider could not be seen.
+- **Invisible and unusual characters are shown** (N2k, maintainer, 2026-12-15): zero-width characters, the BOM,
+  odd spaces, direction controls, control characters but tab, the soft hyphen and look-alike letters in otherwise
+  ASCII lines are drawn as small boxes outlined in the theme's `warning`, with the name and code point in a
+  tooltip. One classifier (`app::unusual`), one renderer (`ui::unusual::line`), used by the diff (and so the file
+  view) and blame; `show_unusual_chars` under Appearance, on by default. The text is never changed, so copying and
+  staging use the real characters. Reason: trojan-source and pasted invisibles hide in plain sight.
+- **Editing a file in place** (N2l, maintainer, 2026-12-15): `ui::tab::editor`, gpui-kit's code editor
+  in place of the diff, opened from a file row's menu, the diff and blame headers' pencil, a blame line's menu or
+  Ctrl+E in the diff. Reads and writes go only through `app::file_edit` (refusals as one plain line, atomic
+  save, line endings and BOM kept, UTF-8 only, 2 MB limit). Unsaved changes ask Save / Discard / Cancel before
+  anything takes the editor's place, the tab switches, closes or moves, or the window closes
+  (`Tab::ask_leave`, `Shell::guarded`); an Unsaved badge shows meanwhile. **A save never overwrites an outside change
+  unasked** (2026-12-16): the editor keeps the `file_edit::Stamp` (length and content hash) of what it read or
+  last wrote; `save_checked` refuses when the file on disk moved, and the editor asks Overwrite / Reload (which
+  drops the edits only after a second confirm) / Cancel. A clean editor reloads by itself on the repository
+  watcher's refresh (`Tab::reload_editor`; a gitignored file is not watched, so it is checked at save
+  only). Word completion is the pure
+  `app::autocomplete`, no language server. Unusual characters are framed by the kit's range decorations; a
+  zero-width one has no width to frame and no tooltip there (the diff's boxes have both). Reason: a small fix
+  should not need another program, and nothing typed is lost without being asked.
+- **Next steps first in the palette** (N2e, 2026-12-16): with nothing typed, the command palette lists
+  `app::suggest::suggestions` first ("Suggested: ..."), each a keymap command; the same list is
+  `git-eze-cli suggest`. A paused operation hides everyday steps. Reason: the next step is the one the user
+  most often came for.
+- **Drag and drop in the graph** (N2b, maintainer, 2026-12-16): a refs cell carries its first local branch.
+  A drop involving the checked-out branch offers merge, rebase or cherry-pick as before. Dropping a onto b
+  when neither is checked out offers "Check out b and merge a", "Check out a and rebase onto b", or Cancel
+  (`app::drop::choices`). The preview compares those branches before switching; typed writes refuse dirty
+  work and in-progress operations, and git refuses a branch held in another worktree. Reason: the checkout
+  is explicit and confirmed, and edits are never carried to another branch silently.
+- **Single lines stage from the keyboard** (N2c, 2026-12-16): Shift+Up/Down moves the diff's line selection over
+  changed lines, `s` stages it (unstages in a staged diff), the diff's right-click menu has the same item, in the
+  unified and split layouts; `git-eze-cli stage PATH --lines A-B` builds the same patch (`Repo::stage_lines`).
+- **Commit message help** (N2g, 2026-12-16): the commit box's "Help" menu and the palette (Ctrl+Alt+T opens the
+  type list) set a conventional type on the summary (`app::commit_help::with_type`, keeping a scope, `!` and an
+  issue key), add the issue key the branch name carries (`feature/ABC-123-x` gives `ABC-123: `), and fill an
+  empty description from git's `commit.template`; nothing typed is replaced. AI help stays the AI button.
+  `git-eze-cli commit-help` answers the same.
+- **Saved views** (N2f, 2026-12-16): the graph bar's Views menu (and the palette's "Switch to a saved view")
+  applies a named set of filters remembered per repository (`RepoPrefs::views`); ref patterns with `*` are
+  expanded against the refs that exist when applied, "the last N days" counts from that day, and a pattern that
+  matches nothing shows nothing rather than everything (`app::views::SavedView::to_walk`). `git-eze-cli view`.
+- **"What happened here?"** (N2d, 2026-12-16): from a blame line's menu, the diff's menu or Alt+W in the diff,
+  one panel names the line's last change, the pull request that brought it in, and every commit that changed
+  the line (`git log -L`), with Show in graph and Open the pull request. The number comes from git alone (the
+  merge that brought the commit in, else a squash subject's `(#N)`, `git::why`); only the title and link are
+  asked of the `Forge`. `git-eze-cli why PATH LINE`.
+- **Accessibility**: focus visible, no meaning carried by colour alone, a confirmation for every destructive action.
+- **A UI change is run and looked at** in both themes where it touches colour; say what was not checked.
+
+## Simple by default (maintainer, 2026-12-15)
+
+The maintainer's direction after the token sign-in card: Git-eze must be simple to use and to configure. These
+eight rules bind every new screen and every change to an old one. Reasoning and examples: the
+`git-eze-ui-and-layout` skill, "Simple by default".
+
+1. **Do it, don't explain it.** If the app can take a step safely, it takes it, and one short line says what
+   happened ("Pushes from this repo now use @alice"). Reason: a button for a step that should simply happen is work
+   handed back to the user (maintainer, 2026-12-15).
+2. **One question at a time.** A setup is a short flow in a dialog: one decision per screen, a sensible answer
+   already chosen, Back and Next. Never a long form. Reason: a page of choices makes the user read everything to
+   find the one that matters (maintainer, 2026-12-15).
+3. **Good defaults, hidden choices.** Show the one path most people need; everything else goes behind "More
+   options", closed by default. Reason: the rare choices drown the common path (maintainer, 2026-12-15).
+4. **No machinery in the main view.** No folder paths, environment variables, config keys or CLI prompts on screen
+   unless the user opens "Details" (or the command log, which shows every command). Reason: the user wants the
+   result, not how it is wired (maintainer, 2026-12-15).
+5. **Ask at the moment of need.** Set-up happens when a feature first needs it: "Push" with no sign-in opens the
+   sign-in flow, then carries on and pushes. No settings tour first. Reason: set-up out of context is skipped or
+   forgotten, and the user loses the task they came for (maintainer, 2026-12-15).
+6. **Settings is for changing your mind**, not first-time setup: short, grouped, searchable, each setting one line
+   with its control on the right. Reason: a long Settings page that doubles as setup jumps and buries the
+   setting you came to change (maintainer, 2026-12-15).
+7. **Words a non-git-expert understands**: "Sign in to GitHub", not "Configure the credential helper". `GLOSSARY.md`
+   gets a "UI word" column where it differs from the code word. Reason: the app is for people who use git, not
+   people who know its internals (maintainer, 2026-12-15).
+8. **Measured**: every flow has a click count and a word count in its phase. A change that adds steps or words to
+   an existing flow needs a reason. Reason: screens grow a line at a time unless someone counts (maintainer,
+   2026-12-15).
+
+## Consistent by default (maintainer, 2026-12-15)
+
+The app must hang together: one look for one job, everywhere. The S0 audit (`simple-by-default.md`, "Audit (S0)")
+counts what is in use today and lists the migration.
+
+- **A small fixed set of buttons.** Variants: primary, secondary, ghost-icon and danger. Sizes: small and regular,
+  plus the toolbar size. Each is a shared component in `src/ui`; a call site picks a variant and a size and never
+  sizes a button itself (no `.xsmall()`, no `h(px(..))`, no one-off padding). Reason: the audit found gpui-kit's
+  `.small()`/`.xsmall()` sizes mixed with `ui::size` tokens in the same panels, so one row holds three heights
+  (maintainer, 2026-12-15).
+- **One icon set, one icon size per context** (toolbar, row, inline). The same action always has the same icon and
+  the same word everywhere; the map lives in `src/ui/icons.rs` and views name icons only through it. Reason: an icon
+  used for two things, or two icons for one thing, makes the user re-learn the screen (maintainer, 2026-12-15).
+- **A menu's items all have an icon or none do.** Right-click menus (ref, worktree, file, commit) have none; the
+  toolbar's Open and More menus give every item one. Reason: one icon among plain items reads as a highlight, and
+  the visual pass found exactly that on the branch and worktree menus (2026-12-15).
+- **One way to show each pattern**: lists and rows, section headers, empty, loading and error states, banners,
+  dialogs (header, body, footer), menus, badges and pills, and spacing and radius tokens. Each is one shared
+  function; a second way to draw one is folded into the first. Reason: four banner renderers and two header
+  casings already drift apart (maintainer, 2026-12-15).
+- **The set, as built (S4a, 2026-12-15).** Buttons: `ui::button::{primary, secondary, ghost, danger}`, plus
+  `choice` (one of a group, the chosen one primary), `split` (a button with a caret menu) and `toolbar` (the
+  soft toolbar pill, plain or split), each in `Size::{Small, Regular}` from the `ui::size` rem tokens. Icons:
+  the constants in `ui::icons`, drawn at `icons::{toolbar, row, inline}`. Patterns: `ui::pattern::{banner(Tone),
+  heading, empty, loading, error, dialog_footer, badge}`; a sidebar section is `Tab::section_header`; all
+  titles in sentence case. Bars that hold controls take `ui::size::{tab_bar, header_row, pane_header,
+  dense_row}`; other fixed heights are named constants in `ui::layout`. Hover tooltips we build go through
+  `ui::menus::tip`, hidden while a menu is open. `ui::scan` fails a view that uses gpui-kit button sizes or
+  variants, `Button::new`, `IconName::`/`Icon::new` outside `icons.rs`, a literal control height or its own
+  banner tint, and fails when the icon map gives one picture to two constants.
+- **Switch, segmented, radius and spacing (S4c, 2026-12-15).** An on/off setting is `ui::button::switch`; a group
+  of two or three exclusive options (Path / Tree, Unified / Split, Changed / All files) is
+  `ui::button::segmented` with `Segment`s. Corners are `ui::size::Radius::{radius_row, radius_box,
+  radius_overlay}` (a circle stays `rounded_full`); spacing uses the scale steps `_0` to `_4` only, no half steps
+  and no literal pixel padding (a computed indent is fine). `ui::scan` fails `Switch::new`, a kit `rounded_sm/md/lg`
+  and spacing off the scale in a view.
+- **Icon buttons (N2j, maintainer, 2026-12-15).** A dense pane header (the diff's) uses `ui::button::icon`:
+  a small ghost button showing one `ui::icons` picture, named by a tooltip from `strings.rs`, selected while a
+  toggle is on; a group of exclusive options there is `ui::button::icon_segmented` (one bordered box, the chosen
+  one selected). Reason: labelled buttons pushed the diff header into a sideways scroll on an ordinary pane.
+- **Workspaces (N3e)**: a workspace is a named set (`app::repo_sets`), and `Tab` is one repository's view
+  (`ui::tab::Tab`, maintainer, 2026-12-16; `GLOSSARY.md`). A set lives in the settings (`[workspaces]`), saved from the open
+  tabs of a window; opening it fills an empty tab with the first repository and adds the others as tabs of the same
+  window, leaving any already open where they are. The status overview and Fetch all read each repository in turn
+  off the UI thread; one that fails is named and the rest go on. Removing a set never touches the repositories.

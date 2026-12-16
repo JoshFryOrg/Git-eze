@@ -1,0 +1,207 @@
+//! Scan tests for "Consistent by default" (rulebook `ui.md`): views size buttons only through
+//! `ui::button`, name icons only through `ui::icons`, give no control a fixed height and tint no
+//! banner of their own; and the icon map gives each picture one meaning. Each check has a
+//! negative control, a bad snippet it must catch, so a broken scanner cannot pass silently.
+
+#[cfg(test)]
+mod tests {
+    use std::path::{Path, PathBuf};
+
+    /// Files that build the shared components themselves, with the reason.
+    const OWNERS: &[(&str, &str)] = &[
+        ("button.rs", "the button set wraps gpui-kit's Button"),
+        (
+            "toolbar.rs",
+            "the toolbar pill is drawn from plain elements and a kit caret",
+        ),
+        ("icons.rs", "the icon map"),
+        ("size.rs", "the size tokens"),
+        ("pattern.rs", "the shared patterns"),
+        ("scan.rs", "this test names what it looks for"),
+        ("cursor_scan.rs", "the cursor test names Button::new"),
+    ];
+
+    /// What a view must not write, and what to use instead.
+    const RULES: &[(&str, &str)] = &[
+        (".xsmall()", "a ui::button size or a ui::icons size"),
+        (".small()", "a ui::button size or a ui::icons size"),
+        (
+            "Button::new(",
+            "ui::button::{primary, secondary, ghost, danger, choice, split}",
+        ),
+        (".primary()", "ui::button::primary or choice"),
+        (".ghost()", "ui::button::ghost"),
+        (".danger()", "ui::button::danger"),
+        ("IconName::", "a ui::icons constant"),
+        ("Icon::new(", "ui::icons::{toolbar, row, inline}"),
+        (".opacity(0.15))", "ui::pattern::banner"),
+        ("Switch::new(", "ui::button::switch"),
+        (".rounded_sm()", "ui::size::Radius::radius_row"),
+        (".rounded_md()", "ui::size::Radius::radius_box"),
+        (".rounded_lg()", "ui::size::Radius::radius_overlay"),
+    ];
+
+    /// Spacing methods, and the steps off the scale (`ui::size`: `_0` to `_4`).
+    const SPACING: &[&str] = &[
+        "gap", "gap_x", "gap_y", "p", "px", "py", "pt", "pb", "pl", "pr", "m", "mx", "my", "mt",
+        "mb", "ml", "mr",
+    ];
+    const OFF_SCALE: &[&str] = &[
+        "0p5", "1p5", "2p5", "3p5", "5", "6", "7", "8", "9", "10", "11", "12", "16", "20", "24",
+    ];
+
+    /// Every rule broken in `text`, as `file:line: found (use ...)`.
+    fn violations(file: &str, text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for (i, line) in text.lines().enumerate() {
+            let code = line.split("//").next().unwrap_or("");
+            for (bad, instead) in RULES {
+                if code.contains(bad) {
+                    out.push(format!("{file}:{}: {bad} (use {instead})", i + 1));
+                }
+            }
+            // Spacing off the scale: `.gap_1p5()`, `.p_8()`, or literal pixels `.px(px(6.))`.
+            for m in SPACING {
+                for step in OFF_SCALE {
+                    if code.contains(&format!(".{m}_{step}()")) {
+                        out.push(format!(
+                            "{file}:{}: .{m}_{step}() (spacing uses the steps _0 to _4)",
+                            i + 1
+                        ));
+                    }
+                }
+                if let Some(at) = code.find(&format!(".{m}(px(")) {
+                    // Only a bare number (`px(6.))`); a computed indent (`px(4. + depth * 14.)`)
+                    // follows content and is fine.
+                    let rest = &code[at + m.len() + 5..];
+                    let num: String = rest
+                        .chars()
+                        .take_while(|c| c.is_ascii_digit() || *c == '.')
+                        .collect();
+                    if !num.is_empty() && rest[num.len()..].starts_with("))") {
+                        out.push(format!(
+                            "{file}:{}: literal spacing (spacing uses the steps _0 to _4)",
+                            i + 1
+                        ));
+                    }
+                }
+            }
+            // A fixed height on a control: `.h(px(26.))` or `.h(px(if ..))`. Computed heights
+            // (`px(row_h)`, `px(layout::LOG_HEIGHT)`) are fine.
+            if let Some(at) = code.find(".h(px(") {
+                let rest = code[at + 6..].trim_start();
+                if rest.starts_with(|c: char| c.is_ascii_digit()) || rest.starts_with("if ") {
+                    out.push(format!(
+                        "{file}:{}: fixed height (use a ui::size token or a layout constant)",
+                        i + 1
+                    ));
+                }
+            }
+        }
+        out
+    }
+
+    /// Pictures that the icon map gives to more than one constant.
+    fn duplicate_icons(map: &str) -> Vec<String> {
+        let mut seen: Vec<(String, String)> = Vec::new();
+        let mut out = Vec::new();
+        for line in map.lines() {
+            let line = line.trim();
+            let Some(rest) = line.strip_prefix("pub const ") else {
+                continue;
+            };
+            let Some((name, value)) = rest.split_once(": IconName = IconName::") else {
+                continue;
+            };
+            let pic = value.trim_end_matches(';').to_string();
+            if let Some((other, _)) = seen.iter().find(|(_, p)| *p == pic) {
+                out.push(format!("{pic}: {other} and {name}"));
+            }
+            seen.push((name.to_string(), pic));
+        }
+        out
+    }
+
+    fn files(dir: &Path, out: &mut Vec<PathBuf>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                files(&p, out);
+            } else if p.extension().is_some_and(|x| x == "rs") {
+                out.push(p);
+            }
+        }
+    }
+
+    #[test]
+    fn views_use_the_shared_buttons_icons_and_sizes() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let mut all = Vec::new();
+        files(&root, &mut all);
+        let mut found = Vec::new();
+        for f in all {
+            let name = f.file_name().unwrap().to_string_lossy().to_string();
+            if OWNERS.iter().any(|(n, _)| *n == name) {
+                continue;
+            }
+            let rel = f.strip_prefix(&root).unwrap().display().to_string();
+            found.extend(violations(&rel, &std::fs::read_to_string(&f).unwrap()));
+        }
+        assert!(
+            found.is_empty(),
+            "not through ui::button / ui::icons / ui::size:\n{}",
+            found.join("\n")
+        );
+    }
+
+    #[test]
+    fn the_scan_catches_each_rule() {
+        let bad = "Button::new(\"x\").ghost().xsmall()\n\
+                   Icon::new(IconName::Folder).small()\n\
+                   div().h(px(26.)).bg(theme.info.opacity(0.15))\n\
+                   div().h(px(if narrow { 40. } else { 54. }))\n\
+                   b.primary().danger()\n\
+                   Switch::new(\"s\").rounded_sm().rounded_md().rounded_lg()\n\
+                   div().gap_1p5().p_8()\n\
+                   div().py(px(2.))";
+        let v = violations("bad.rs", bad);
+        for (rule, _) in RULES {
+            assert!(v.iter().any(|l| l.contains(rule)), "missed {rule}: {v:?}");
+        }
+        assert_eq!(v.iter().filter(|l| l.contains("fixed height")).count(), 2);
+        assert!(v.iter().any(|l| l.contains(".gap_1p5()")));
+        assert!(v.iter().any(|l| l.contains(".p_8()")));
+        assert!(v.iter().any(|l| l.contains("literal spacing")));
+        let good = "crate::ui::button::ghost(\"x\", Size::Small)\n\
+                    div().h(px(row_h)).max_h(px(140.)).gap_2().px_4().pl(px(4. + depth * 12.))\n\
+                    div().rounded_full().radius_row()\n\
+                    // Button::new( in a comment";
+        assert!(violations("good.rs", good).is_empty());
+    }
+
+    #[test]
+    fn each_icon_has_one_meaning() {
+        let map =
+            std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/icons.rs"))
+                .unwrap();
+        let dups = duplicate_icons(&map);
+        assert!(
+            dups.is_empty(),
+            "one picture for two things:\n{}",
+            dups.join("\n")
+        );
+        // The map really is read: it names a few dozen pictures.
+        assert!(map.matches(": IconName = IconName::").count() > 30);
+    }
+
+    #[test]
+    fn the_icon_check_catches_a_duplicate() {
+        let map = "pub const OPEN_REPO: IconName = IconName::FolderOpen;\n\
+                   pub const TREE_OPEN: IconName = IconName::FolderOpen;\n\
+                   pub const MENU_CARET: IconName = DISCLOSURE_OPEN;";
+        assert_eq!(
+            duplicate_icons(map),
+            vec!["FolderOpen: OPEN_REPO and TREE_OPEN"]
+        );
+    }
+}

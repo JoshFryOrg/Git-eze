@@ -1,0 +1,415 @@
+//! Argument vectors for every `gh` command the app runs. Pure, so each is tested as a vector. Every
+//! command names the repository with `-R owner/repo`, so gh never asks which remote to use.
+
+use std::path::Path;
+
+pub const PR_LIST_FIELDS: &str = "number,title,author,assignees,state,isDraft,reviewDecision,reviewRequests,statusCheckRollup,headRefName,headRefOid,headRepositoryOwner,baseRefName,isCrossRepository,url,updatedAt";
+pub const PR_VIEW_FIELDS: &str = "number,title,body,author,state,isDraft,reviewDecision,reviewRequests,latestReviews,labels,commits,files,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,mergeable,url";
+pub const PR_CHECKS_FIELDS: &str = "name,workflow,bucket,state,link,description";
+pub const RUN_LIST_FIELDS: &str =
+    "databaseId,workflowName,displayTitle,status,conclusion,headBranch,headSha,url,attempt";
+pub const ISSUE_LIST_FIELDS: &str = "number,title,author,labels,url,updatedAt";
+pub const RELEASE_LIST_FIELDS: &str = "tagName,name,isDraft,isPrerelease,publishedAt";
+
+/// How many open pull requests and issues are listed.
+pub const LIST_LIMIT: &str = "100";
+
+fn v(parts: &[&str]) -> Vec<String> {
+    parts.iter().map(|s| s.to_string()).collect()
+}
+
+pub fn auth_status() -> Vec<String> {
+    v(&[
+        "auth",
+        "status",
+        "--hostname",
+        "github.com",
+        "--json",
+        "hosts",
+    ])
+}
+
+pub fn default_branch(repo: &str) -> Vec<String> {
+    v(&["repo", "view", repo, "--json", "defaultBranchRef"])
+}
+
+pub fn pr_list(repo: &str) -> Vec<String> {
+    v(&[
+        "pr",
+        "list",
+        "-R",
+        repo,
+        "--state",
+        "open",
+        "--limit",
+        LIST_LIMIT,
+        "--json",
+        PR_LIST_FIELDS,
+    ])
+}
+
+pub fn pr_view(repo: &str, number: u64) -> Vec<String> {
+    v(&[
+        "pr",
+        "view",
+        &number.to_string(),
+        "-R",
+        repo,
+        "--json",
+        PR_VIEW_FIELDS,
+    ])
+}
+
+pub fn pr_checks(repo: &str, number: u64) -> Vec<String> {
+    v(&[
+        "pr",
+        "checks",
+        &number.to_string(),
+        "-R",
+        repo,
+        "--json",
+        PR_CHECKS_FIELDS,
+    ])
+}
+
+pub fn run_list(repo: &str, branch: &str) -> Vec<String> {
+    v(&[
+        "run",
+        "list",
+        "-R",
+        repo,
+        "--branch",
+        branch,
+        "--limit",
+        "20",
+        "--json",
+        RUN_LIST_FIELDS,
+    ])
+}
+
+pub fn issue_list(repo: &str) -> Vec<String> {
+    v(&[
+        "issue",
+        "list",
+        "-R",
+        repo,
+        "--state",
+        "open",
+        "--limit",
+        LIST_LIMIT,
+        "--json",
+        ISSUE_LIST_FIELDS,
+    ])
+}
+
+pub fn release_list(repo: &str) -> Vec<String> {
+    v(&[
+        "release",
+        "list",
+        "-R",
+        repo,
+        "--limit",
+        LIST_LIMIT,
+        "--json",
+        RELEASE_LIST_FIELDS,
+    ])
+}
+
+pub use crate::forge::types::{MergeMethod, NewChangeRequest as NewPr, ReviewKind};
+
+pub fn pr_create(repo: &str, pr: &NewPr, body_file: &Path) -> Vec<String> {
+    let mut a = v(&[
+        "pr", "create", "-R", repo, "--head", &pr.head, "--base", &pr.base, "--title", &pr.title,
+    ]);
+    a.push("--body-file".into());
+    a.push(body_file.to_string_lossy().into_owned());
+    if pr.draft {
+        a.push("--draft".into());
+    }
+    for r in &pr.reviewers {
+        a.push("--reviewer".into());
+        a.push(r.clone());
+    }
+    for l in &pr.labels {
+        a.push("--label".into());
+        a.push(l.clone());
+    }
+    a
+}
+
+/// `gh pr checkout` runs in the repo, so it uses the local remotes (a fork's branch is fetched
+/// from the fork).
+pub fn pr_checkout(repo: &str, number: u64) -> Vec<String> {
+    v(&["pr", "checkout", &number.to_string(), "-R", repo])
+}
+
+pub fn pr_merge(repo: &str, number: u64, method: MergeMethod, delete_branch: bool) -> Vec<String> {
+    let mut a = v(&["pr", "merge", &number.to_string(), "-R", repo]);
+    a.push(
+        match method {
+            MergeMethod::Merge => "--merge",
+            MergeMethod::Squash => "--squash",
+            MergeMethod::Rebase => "--rebase",
+        }
+        .into(),
+    );
+    if delete_branch {
+        a.push("--delete-branch".into());
+    }
+    a
+}
+
+/// Marks a draft ready for review, or (`to_draft`) turns it back into a draft.
+pub fn pr_ready(repo: &str, number: u64, to_draft: bool) -> Vec<String> {
+    let mut a = v(&["pr", "ready", &number.to_string(), "-R", repo]);
+    if to_draft {
+        a.push("--undo".into());
+    }
+    a
+}
+
+pub fn pr_comment(repo: &str, number: u64, body_file: &Path) -> Vec<String> {
+    let mut a = v(&["pr", "comment", &number.to_string(), "-R", repo]);
+    a.push("--body-file".into());
+    a.push(body_file.to_string_lossy().into_owned());
+    a
+}
+
+/// Submits a review; a body is required to request changes and optional to approve.
+pub fn pr_review(
+    repo: &str,
+    number: u64,
+    kind: ReviewKind,
+    body_file: Option<&Path>,
+) -> Vec<String> {
+    let mut a = v(&["pr", "review", &number.to_string(), "-R", repo]);
+    a.push(
+        match kind {
+            ReviewKind::Approve => "--approve",
+            ReviewKind::RequestChanges => "--request-changes",
+        }
+        .into(),
+    );
+    if let Some(f) = body_file {
+        a.push("--body-file".into());
+        a.push(f.to_string_lossy().into_owned());
+    }
+    a
+}
+
+pub fn run_rerun_failed(repo: &str, run_id: u64) -> Vec<String> {
+    v(&["run", "rerun", &run_id.to_string(), "-R", repo, "--failed"])
+}
+
+/// `git fetch` of a pull request's head (works for forks too): only `FETCH_HEAD` is written, so
+/// its commits can be shown without creating a branch.
+pub fn git_fetch_pr_head(remote: &str, number: u64) -> Vec<String> {
+    vec![
+        "fetch".into(),
+        "--progress".into(),
+        "--no-tags".into(),
+        remote.into(),
+        format!("refs/pull/{number}/head"),
+    ]
+}
+
+/// The comments on lines of a pull request's diff (`gh api`, every page).
+pub fn review_comments(repo: &str, number: u64) -> Vec<String> {
+    v(&[
+        "api",
+        "--paginate",
+        &format!("repos/{repo}/pulls/{number}/comments"),
+    ])
+}
+
+/// Comments on line `c.line` (from `c.start_line` when a range) of the new version of `c.path`;
+/// the body is read by gh from `body_file`.
+pub fn add_review_comment(
+    repo: &str,
+    number: u64,
+    c: &crate::forge::NewReviewComment,
+    body_file: &Path,
+) -> Vec<String> {
+    let mut a = v(&[
+        "api",
+        "-X",
+        "POST",
+        &format!("repos/{repo}/pulls/{number}/comments"),
+        "-f",
+        &format!("commit_id={}", c.commit),
+        "-f",
+        &format!("path={}", c.path),
+        "-F",
+        &format!("line={}", c.line),
+        "-f",
+        "side=RIGHT",
+    ]);
+    if c.start_line != 0 && c.start_line < c.line {
+        a.extend(v(&[
+            "-F",
+            &format!("start_line={}", c.start_line),
+            "-f",
+            "start_side=RIGHT",
+        ]));
+    }
+    a.push("-F".into());
+    a.push(format!("body=@{}", body_file.to_string_lossy()));
+    a
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_name_the_repo_and_ask_for_json() {
+        for a in [
+            pr_list("o/r"),
+            pr_view("o/r", 5),
+            pr_checks("o/r", 5),
+            run_list("o/r", "main"),
+            issue_list("o/r"),
+        ] {
+            let r = a.iter().position(|x| x == "-R").expect("-R");
+            assert_eq!(a[r + 1], "o/r");
+            assert_eq!(a[a.len() - 2], "--json");
+        }
+        assert_eq!(
+            auth_status(),
+            [
+                "auth",
+                "status",
+                "--hostname",
+                "github.com",
+                "--json",
+                "hosts"
+            ]
+        );
+        assert!(!auth_status().iter().any(|a| a.contains("token")));
+        assert_eq!(
+            default_branch("o/r"),
+            ["repo", "view", "o/r", "--json", "defaultBranchRef"]
+        );
+        assert_eq!(
+            &run_list("o/r", "feat/x")[4..7],
+            ["--branch", "feat/x", "--limit"]
+        );
+    }
+
+    #[test]
+    fn create_carries_user_text_as_arguments_and_a_file() {
+        let pr = NewPr {
+            head: "feat/x".into(),
+            base: "main".into(),
+            title: "--draft; rm -rf / \"quoted\"".into(),
+            body: "ignored here".into(),
+            draft: true,
+            reviewers: vec!["alice".into(), "org/team".into()],
+            labels: vec!["bug fix".into()],
+        };
+        let a = pr_create("o/r", &pr, Path::new("/tmp/b o d y.md"));
+        assert_eq!(
+            a,
+            [
+                "pr",
+                "create",
+                "-R",
+                "o/r",
+                "--head",
+                "feat/x",
+                "--base",
+                "main",
+                "--title",
+                "--draft; rm -rf / \"quoted\"",
+                "--body-file",
+                "/tmp/b o d y.md",
+                "--draft",
+                "--reviewer",
+                "alice",
+                "--reviewer",
+                "org/team",
+                "--label",
+                "bug fix"
+            ]
+        );
+        let plain = pr_create(
+            "o/r",
+            &NewPr {
+                draft: false,
+                ..pr.clone()
+            },
+            Path::new("b"),
+        );
+        assert!(!plain.contains(&"--draft".to_string()));
+    }
+
+    #[test]
+    fn actions() {
+        assert_eq!(pr_checkout("o/r", 7), ["pr", "checkout", "7", "-R", "o/r"]);
+        assert_eq!(
+            pr_merge("o/r", 7, MergeMethod::Squash, true),
+            [
+                "pr",
+                "merge",
+                "7",
+                "-R",
+                "o/r",
+                "--squash",
+                "--delete-branch"
+            ]
+        );
+        assert_eq!(
+            pr_merge("o/r", 7, MergeMethod::Merge, false),
+            ["pr", "merge", "7", "-R", "o/r", "--merge"]
+        );
+        assert_eq!(
+            pr_merge("o/r", 7, MergeMethod::Rebase, false)[5],
+            "--rebase"
+        );
+        assert_eq!(pr_ready("o/r", 7, false), ["pr", "ready", "7", "-R", "o/r"]);
+        assert_eq!(
+            pr_ready("o/r", 7, true),
+            ["pr", "ready", "7", "-R", "o/r", "--undo"]
+        );
+        assert_eq!(
+            pr_comment("o/r", 7, Path::new("c.md")),
+            ["pr", "comment", "7", "-R", "o/r", "--body-file", "c.md"]
+        );
+        assert_eq!(
+            pr_review("o/r", 7, ReviewKind::Approve, None),
+            ["pr", "review", "7", "-R", "o/r", "--approve"]
+        );
+        assert_eq!(
+            pr_review(
+                "o/r",
+                7,
+                ReviewKind::RequestChanges,
+                Some(Path::new("r.md"))
+            ),
+            [
+                "pr",
+                "review",
+                "7",
+                "-R",
+                "o/r",
+                "--request-changes",
+                "--body-file",
+                "r.md"
+            ]
+        );
+        assert_eq!(
+            run_rerun_failed("o/r", 42),
+            ["run", "rerun", "42", "-R", "o/r", "--failed"]
+        );
+        assert_eq!(
+            git_fetch_pr_head("origin", 9),
+            [
+                "fetch",
+                "--progress",
+                "--no-tags",
+                "origin",
+                "refs/pull/9/head"
+            ]
+        );
+    }
+}

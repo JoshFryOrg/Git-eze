@@ -1,0 +1,331 @@
+//! Providers ("forges"): GitHub today, others to come. Views, the command line and AI features
+//! talk only to the [`Forge`] trait and its neutral [`types`]; each backend runs its provider's
+//! own CLI through [`Runner`](crate::git::Runner) (logged, argument vectors, machine output read
+//! by pure parsers) and declares its [`Capabilities`]. Full rules: `rulebook/forges.md`.
+
+pub mod accounts;
+pub mod azure;
+pub mod bitbucket;
+pub mod capabilities;
+#[cfg(test)]
+pub mod fake;
+pub mod gitea;
+pub mod github;
+pub mod gitlab;
+pub mod none;
+pub mod remote;
+pub mod signin;
+pub mod types;
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use crate::git::{CommandLog, GitError};
+
+pub use capabilities::Capabilities;
+pub use github::{Availability, Problem};
+pub use none::NoForge;
+pub use remote::{RemoteForge, detect, format_host_overrides, parse_host_overrides};
+pub use types::*;
+
+/// Which backend a remote uses.
+#[derive(
+    Clone, Copy, Debug, Default, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize,
+)]
+#[serde(rename_all = "kebab-case")]
+pub enum ForgeKind {
+    #[default]
+    #[serde(rename = "github")]
+    GitHub,
+    /// GitLab (gitlab.com or a self-hosted server), through `glab`.
+    #[serde(rename = "gitlab")]
+    GitLab,
+    /// Azure DevOps (the service or a self-hosted server), through `az` and its `azure-devops`
+    /// extension.
+    #[serde(rename = "azure-devops")]
+    AzureDevOps,
+    /// Gitea or Forgejo (gitea.com, codeberg.org or a self-hosted server), through `tea`.
+    #[serde(rename = "gitea")]
+    Gitea,
+    /// Bitbucket Cloud, using the repository's saved git credential.
+    #[serde(rename = "bitbucket")]
+    Bitbucket,
+    /// No provider: plain git over SSH or HTTPS, a local remote, or no remote ([`NoForge`]).
+    Plain,
+}
+
+impl ForgeKind {
+    pub fn capabilities(self) -> Capabilities {
+        match self {
+            ForgeKind::GitHub => Capabilities::ALL,
+            // No browser sign-in: glab's web flow needs its own terminal prompts.
+            // One account per host: glab's keyring token is per host (plan D5, B).
+            // Line comments are read and written through `gh api` only so far (N3a).
+            ForgeKind::GitLab => Capabilities {
+                request_changes: false,
+                inline_comments: false,
+                browser_signin: false,
+                many_accounts_per_host: false,
+                ..Capabilities::ALL
+            },
+            // No releases or re-runs (no `az` command with machine output for them); sign-in by
+            // a pasted personal access token only.
+            ForgeKind::AzureDevOps => Capabilities {
+                inline_comments: false,
+                releases: false,
+                check_reruns: false,
+                browser_signin: false,
+                ..Capabilities::ALL
+            },
+            // tea has no machine output for checks or runs, no drafts, and takes a token or any
+            // typed text only as an argument (`forge::gitea`).
+            ForgeKind::Gitea => Capabilities {
+                inline_comments: false,
+                drafts: false,
+                checks: false,
+                check_reruns: false,
+                token_signin: false,
+                browser_signin: false,
+                ..Capabilities::ALL
+            },
+            ForgeKind::Bitbucket => Capabilities {
+                change_requests: true,
+                drafts: true,
+                reviews: true,
+                request_changes: true,
+                git_credentials: true,
+                merge: true,
+                checks: true,
+                many_accounts_per_host: true,
+                ..Capabilities::NONE
+            },
+            ForgeKind::Plain => Capabilities::NONE,
+        }
+    }
+
+    /// The name used in settings (`github`, `plain`).
+    pub fn key(self) -> &'static str {
+        match self {
+            ForgeKind::GitHub => "github",
+            ForgeKind::GitLab => "gitlab",
+            ForgeKind::AzureDevOps => "azure-devops",
+            ForgeKind::Gitea => "gitea",
+            ForgeKind::Bitbucket => "bitbucket",
+            ForgeKind::Plain => "plain",
+        }
+    }
+
+    pub fn from_key(k: &str) -> Option<ForgeKind> {
+        Self::ALL.into_iter().find(|f| f.key() == k)
+    }
+
+    /// Every backend, for settings lists and contract tests.
+    pub const ALL: [ForgeKind; 6] = [
+        ForgeKind::GitHub,
+        ForgeKind::GitLab,
+        ForgeKind::AzureDevOps,
+        ForgeKind::Gitea,
+        ForgeKind::Bitbucket,
+        ForgeKind::Plain,
+    ];
+}
+
+/// One provider repository, as every view sees it. Reads run in `Mode::Background`, actions in
+/// `Mode::User`; text a user typed reaches the CLI as a file, never as an argument.
+pub trait Forge: Send + Sync {
+    fn kind(&self) -> ForgeKind;
+    fn capabilities(&self) -> Capabilities {
+        self.kind().capabilities()
+    }
+    /// The open change requests.
+    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError>;
+    fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError>;
+    /// A change request's checks; none is an empty list, not an error.
+    fn checks(&self, number: u64) -> Result<Vec<Check>, GitError>;
+    /// The newest CI run of each pipeline for commit `head` on `branch`.
+    fn runs(&self, branch: &str, head: &str) -> Result<Vec<CheckRun>, GitError>;
+    fn issues(&self) -> Result<Vec<Issue>, GitError>;
+    /// The newest releases; none (or no capability) is an empty list.
+    fn releases(&self) -> Result<Vec<Release>, GitError>;
+    /// Sorts one of this backend's failed commands into what the UI acts on, by its CLI's own
+    /// phrases.
+    fn problem(&self, e: &GitError) -> Problem {
+        generic_problem(e)
+    }
+    fn default_branch(&self) -> Result<String, GitError>;
+    /// Opens a change request; returns its URL.
+    fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError>;
+    fn checkout(&self, number: u64) -> Result<(), GitError>;
+    fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError>;
+    fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError>;
+    fn comment(&self, number: u64, body: &str) -> Result<(), GitError>;
+    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError>;
+    fn rerun_failed(&self, run_id: u64) -> Result<(), GitError>;
+    /// The comments on lines of a change request's diff (N3a); none, or no capability, is an
+    /// empty list.
+    fn review_comments(&self, _number: u64) -> Result<Vec<ReviewComment>, GitError> {
+        Ok(Vec::new())
+    }
+    /// Comments on a line (or a range of lines) of the diff; a suggested change is a comment
+    /// whose body holds a `suggestion` block ([`suggestion_body`]). Refused without
+    /// `inline_comments`.
+    fn add_review_comment(&self, _number: u64, _c: &NewReviewComment) -> Result<(), GitError> {
+        Err(GitError::Other(
+            "this provider does not take comments on lines from the app".into(),
+        ))
+    }
+}
+
+/// Everything needed to reach one provider repository from one local repo folder.
+#[derive(Clone)]
+pub struct Target {
+    pub kind: ForgeKind,
+    /// The provider's CLI (`gh`, ...), from settings.
+    pub program: PathBuf,
+    pub dir: PathBuf,
+    pub log: CommandLog,
+    /// The repository on the provider (`owner/name`, or a GitLab group path); empty for plain git.
+    pub repo: String,
+    /// The provider's host (a self-hosted server's); `None` is the provider's public host.
+    pub host: Option<String>,
+    /// The app-managed account folder (D15); `None` is the CLI's own config.
+    pub config_dir: Option<PathBuf>,
+}
+
+impl Target {
+    /// The backend for this target.
+    pub fn open(&self) -> Arc<dyn Forge> {
+        self.open_with(false)
+    }
+
+    /// The backend, recording its actions instead of running them when `dry_run` (the command
+    /// line's `--dry-run`); reads still run.
+    pub fn open_with(&self, dry_run: bool) -> Arc<dyn Forge> {
+        match self.kind {
+            ForgeKind::GitHub => {
+                let mut g = github::Gh::new(&self.program, &self.dir, self.log.clone(), &self.repo)
+                    .with_config_dir(self.config_dir.as_deref());
+                g.runner.dry_run = dry_run;
+                Arc::new(g)
+            }
+            ForgeKind::GitLab => {
+                let mut g = gitlab::Gl::new(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    self.host.as_deref(),
+                    &self.repo,
+                    self.config_dir.as_deref(),
+                );
+                g.runner.dry_run = dry_run;
+                Arc::new(g)
+            }
+            ForgeKind::AzureDevOps => {
+                let mut a = azure::Az::new(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    self.host.as_deref(),
+                    &self.repo,
+                    self.config_dir.as_deref(),
+                );
+                a.runner.dry_run = dry_run;
+                Arc::new(a)
+            }
+            ForgeKind::Gitea => {
+                let mut t = gitea::Tea::new(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    self.host.as_deref(),
+                    &self.repo,
+                    self.config_dir.as_deref(),
+                );
+                t.runner.dry_run = dry_run;
+                Arc::new(t)
+            }
+            ForgeKind::Bitbucket => {
+                let mut b = bitbucket::Bitbucket::new(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    &self.repo,
+                    self.host.as_deref(),
+                );
+                b.runner.dry_run = dry_run;
+                Arc::new(b)
+            }
+            ForgeKind::Plain => Arc::new(NoForge),
+        }
+    }
+
+    /// Whether the provider's CLI starts and is signed in. Reads only.
+    pub fn availability(&self) -> Availability {
+        match self.kind {
+            ForgeKind::GitHub => github::availability_in(
+                &self.program,
+                &self.dir,
+                self.log.clone(),
+                Some(&self.repo),
+                self.config_dir.as_deref(),
+            ),
+            ForgeKind::GitLab if self.repo.is_empty() => Availability::NoProvider,
+            ForgeKind::GitLab => gitlab::availability_in(
+                &self.program,
+                &self.dir,
+                self.log.clone(),
+                self.host.as_deref(),
+                self.config_dir.as_deref(),
+            ),
+            ForgeKind::AzureDevOps => match azure::org_url_of(self.host.as_deref(), &self.repo) {
+                Some(org) => azure::availability_in(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    &org,
+                    self.config_dir.as_deref(),
+                ),
+                None => Availability::NoProvider,
+            },
+            ForgeKind::Gitea if self.repo.is_empty() => Availability::NoProvider,
+            ForgeKind::Gitea => gitea::availability_in(
+                &self.program,
+                &self.dir,
+                self.log.clone(),
+                self.host.as_deref(),
+                self.config_dir.as_deref(),
+            ),
+            ForgeKind::Bitbucket => bitbucket::Bitbucket::new(
+                &self.program,
+                &self.dir,
+                self.log.clone(),
+                &self.repo,
+                self.host.as_deref(),
+            )
+            .availability(),
+            ForgeKind::Plain => Availability::NoProvider,
+        }
+    }
+}
+
+/// Sorts a failed command of `kind`'s CLI into what the UI acts on: each backend reads its own
+/// CLI's phrases.
+pub fn problem(kind: ForgeKind, e: &GitError) -> Problem {
+    match kind {
+        ForgeKind::GitHub => github::problem(e),
+        ForgeKind::GitLab => gitlab::problem(e),
+        ForgeKind::AzureDevOps => azure::problem(e),
+        ForgeKind::Gitea => gitea::problem(e),
+        ForgeKind::Bitbucket => bitbucket::problem(e),
+        ForgeKind::Plain => generic_problem(e),
+    }
+}
+
+/// What every backend can tell without knowing its CLI's words: it did not start, or it failed.
+pub fn generic_problem(e: &GitError) -> Problem {
+    match e {
+        GitError::Spawn { .. } => Problem::Missing,
+        GitError::Failed { stderr, .. } => Problem::Other(stderr.clone()),
+        other => Problem::Other(other.to_string()),
+    }
+}

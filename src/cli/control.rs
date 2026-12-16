@@ -1,0 +1,171 @@
+//! The command line's side of the control channel (`control::client`): window, tab and
+//! `repo open` commands, and `log-commands`. Each needs the running app (exit 7 without one).
+
+use std::path::Path;
+
+use serde_json::{Value, json};
+
+use super::args::{TabCmd, WindowCmd};
+use super::context::{Context, open_repo, plain_path};
+use super::exit;
+use super::output::{CliError, Outcome};
+use crate::control::{Request, client};
+
+/// Whether the app serving this data folder is running.
+pub fn app_running() -> bool {
+    crate::app::settings::data_dir().is_some_and(|d| client::running(&d))
+}
+
+/// Sends one request to the running app.
+pub fn send(request: Request) -> Result<Value, CliError> {
+    let data = crate::app::settings::data_dir().ok_or_else(|| {
+        CliError::new(
+            exit::GUI_NOT_RUNNING,
+            "gui_not_running",
+            "no data folder could be found",
+        )
+    })?;
+    client::send(&data, request).map_err(|e| match e {
+        client::Error::NotRunning => CliError::new(
+            exit::GUI_NOT_RUNNING,
+            "gui_not_running",
+            "Git-eze is not running",
+        )
+        .hint("start Git-eze (with the same GIT_EZE_DATA_DIR), then run this again"),
+        client::Error::Version { server } => CliError::new(
+            exit::PRECONDITION,
+            "version",
+            format!(
+                "the running app speaks control protocol {server}, this program {}",
+                crate::control::PROTOCOL
+            ),
+        )
+        .hint("restart Git-eze, or use the git-eze-cli installed beside it"),
+        client::Error::Refused(r) => {
+            let code = if r.code == "not_found" || r.code == "not_a_repo" {
+                exit::NOT_FOUND
+            } else {
+                exit::REFUSED
+            };
+            CliError::new(code, "refused_by_app", r.message)
+        }
+        client::Error::Io(e) => CliError::new(exit::REFUSED, "refused", e.to_string()),
+    })
+}
+
+/// A repository's top folder for the app (canonical, as the app keys its tabs).
+fn top(path: &Path, cx: &Context) -> Result<std::path::PathBuf, CliError> {
+    let (_, settings) = cx.settings()?;
+    let repo = open_repo(&settings.git(), path, &cx.log)?;
+    let root = std::fs::canonicalize(&repo.root).unwrap_or(repo.root);
+    Ok(plain_path(&root))
+}
+
+pub fn repo_open(path: &Path, cx: &Context) -> Result<Outcome, CliError> {
+    let path = top(path, cx)?;
+    let data = send(Request::TabOpen {
+        path: path.clone(),
+        window: None,
+    })?;
+    Ok(Outcome::new(data, format!("opened {}", path.display())))
+}
+
+fn tabs_human(v: &Value) -> String {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|t| {
+                    format!(
+                        "{} {}{} (window {})",
+                        t["id"],
+                        t["title"].as_str().unwrap_or(""),
+                        if t["active"] == true { " *" } else { "" },
+                        t["window"]
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default()
+}
+
+pub fn window(cmd: &WindowCmd, cx: &Context) -> Result<Outcome, CliError> {
+    match cmd {
+        WindowCmd::List => {
+            let data = send(Request::WindowList)?;
+            let human = data["windows"]
+                .as_array()
+                .map(|ws| {
+                    ws.iter()
+                        .map(|w| {
+                            format!(
+                                "window {}: {}\n{}",
+                                w["id"],
+                                w["title"].as_str().unwrap_or(""),
+                                tabs_human(&w["tabs"])
+                            )
+                        })
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .unwrap_or_default();
+            Ok(Outcome::new(data, human))
+        }
+        WindowCmd::New { path } => {
+            let path = path.as_deref().map(|p| top(p, cx)).transpose()?;
+            let data = send(Request::WindowNew { path })?;
+            Ok(Outcome::new(data, "window opened"))
+        }
+        WindowCmd::Focus { id } => Ok(Outcome::new(
+            send(Request::WindowFocus { id: *id })?,
+            format!("window {id} in front"),
+        )),
+    }
+}
+
+pub fn tab(cmd: &TabCmd, cx: &Context) -> Result<Outcome, CliError> {
+    match cmd {
+        TabCmd::List => {
+            let data = send(Request::TabList)?;
+            let human = tabs_human(&data["tabs"]);
+            Ok(Outcome::new(data, human))
+        }
+        TabCmd::Open { path, window } => {
+            let path = top(path, cx)?;
+            let data = send(Request::TabOpen {
+                path: path.clone(),
+                window: *window,
+            })?;
+            Ok(Outcome::new(data, format!("opened {}", path.display())))
+        }
+        TabCmd::Focus { id } => Ok(Outcome::new(
+            send(Request::TabFocus { id: *id })?,
+            format!("tab {id} in front"),
+        )),
+        TabCmd::Close { id } => Ok(Outcome::new(
+            send(Request::TabClose { id: *id })?,
+            format!("tab {id} closed"),
+        )),
+        TabCmd::Move { id, window, .. } => Ok(Outcome::new(
+            send(Request::TabMove {
+                id: *id,
+                window: *window,
+            })?,
+            format!("tab {id} moved"),
+        )),
+    }
+}
+
+pub fn log_commands() -> Result<Outcome, CliError> {
+    let data = send(Request::LogCommands)?;
+    let human = data["commands"]
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| format!("$ {}", c["command"].as_str().unwrap_or("")))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .unwrap_or_default();
+    Ok(Outcome::new(json!(data), human))
+}

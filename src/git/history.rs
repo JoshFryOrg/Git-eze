@@ -1,0 +1,632 @@
+//! History writes from the commit menu and the left panel: reset, revert, cherry-pick, reword the
+//! last commit, drop a commit, merge and rebase, export and apply patches, the in-progress
+//! operation (continue / abort), and comparing a commit with the working tree. Every write runs in
+//! `Mode::User`; revisions are followed by `--` where git allows it.
+
+use std::path::Path;
+
+use super::diff::{self, ChangedFile};
+use super::ops::MessageFile;
+use super::repo::Repo;
+use super::{GitError, Mode};
+
+/// How far `git reset` goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ResetMode {
+    /// Moves the branch only; the changes stay staged.
+    Soft,
+    /// Moves the branch and the staging area; the changes stay in the files.
+    Mixed,
+    /// Moves everything: uncommitted changes and the commits left behind are thrown away.
+    Hard,
+}
+
+impl ResetMode {
+    pub fn flag(self) -> &'static str {
+        match self {
+            ResetMode::Soft => "--soft",
+            ResetMode::Mixed => "--mixed",
+            ResetMode::Hard => "--hard",
+        }
+    }
+}
+
+/// A multi-step operation git has paused (conflicts, or waiting to be continued).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InProgress {
+    Merge,
+    CherryPick,
+    Revert,
+    Rebase,
+    /// `git am` (applying a patch series).
+    Am,
+}
+
+impl InProgress {
+    /// The git subcommand that continues or aborts it.
+    fn command(self) -> &'static str {
+        match self {
+            InProgress::Merge => "merge",
+            InProgress::CherryPick => "cherry-pick",
+            InProgress::Revert => "revert",
+            InProgress::Rebase => "rebase",
+            InProgress::Am => "am",
+        }
+    }
+}
+
+/// Which operation is in progress, from which of git's marker paths exist (`rebase-apply` with
+/// `applying` inside is `git am`). Pure, so the order is tested.
+pub fn in_progress_from(exists: impl Fn(&str) -> bool) -> Option<InProgress> {
+    if exists("rebase-merge") {
+        Some(InProgress::Rebase)
+    } else if exists("rebase-apply/applying") {
+        Some(InProgress::Am)
+    } else if exists("rebase-apply") {
+        Some(InProgress::Rebase)
+    } else if exists("CHERRY_PICK_HEAD") {
+        Some(InProgress::CherryPick)
+    } else if exists("REVERT_HEAD") {
+        Some(InProgress::Revert)
+    } else if exists("MERGE_HEAD") {
+        Some(InProgress::Merge)
+    } else {
+        None
+    }
+}
+
+/// A file name for a commit's patch: `0123abcd-fix-the-thing.patch`.
+pub fn patch_file_name(id: &str, subject: &str) -> String {
+    let mut slug = String::new();
+    for c in subject.chars() {
+        if c.is_ascii_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+        } else if !slug.ends_with('-') {
+            slug.push('-');
+        }
+        if slug.len() >= 40 {
+            break;
+        }
+    }
+    let slug = slug.trim_matches('-');
+    if slug.is_empty() {
+        format!("{}.patch", &id[..id.len().min(8)])
+    } else {
+        format!("{}-{slug}.patch", &id[..id.len().min(8)])
+    }
+}
+
+/// The GitHub page of a commit, from `owner/repo`.
+pub fn github_commit_url(repo: &str, id: &str) -> String {
+    format!("https://github.com/{repo}/commit/{id}")
+}
+
+/// The GitHub page of a branch, from `owner/repo`.
+pub fn github_branch_url(repo: &str, branch: &str) -> String {
+    format!("https://github.com/{repo}/tree/{}", encode_path(branch))
+}
+
+/// A permanent GitHub link to a file as it is in commit `id`, optionally to one line.
+pub fn github_file_url(repo: &str, id: &str, path: &str, line: Option<u32>) -> String {
+    let anchor = line.map(|l| format!("#L{l}")).unwrap_or_default();
+    format!(
+        "https://github.com/{repo}/blob/{id}/{}{anchor}",
+        encode_path(path)
+    )
+}
+
+/// Percent-encodes everything in a URL path but unreserved characters and `/` (UTF-8 bytes).
+pub fn encode_path(text: &str) -> String {
+    let mut enc = String::new();
+    for b in text.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                enc.push(b as char)
+            }
+            _ => enc.push_str(&format!("%{b:02X}")),
+        }
+    }
+    enc
+}
+
+/// A patch file in the mailbox form `git format-patch` writes (applied as commits with `git am`),
+/// rather than a plain diff (applied to the files with `git apply`).
+pub fn is_mailbox_patch(text: &str) -> bool {
+    text.starts_with("From ") && text.lines().take(20).any(|l| l.starts_with("Subject:"))
+}
+
+/// One file a patch touches, from `git apply --numstat -z`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatchFileStat {
+    pub path: String,
+    /// `None` for a binary file.
+    pub added: Option<u32>,
+    pub removed: Option<u32>,
+}
+
+/// Parses `git apply --numstat -z`: `added\tremoved\tpath\0`, or `added\tremoved\t\0old\0new\0`
+/// for a rename; binary files show `-` counts.
+pub fn parse_numstat(bytes: &[u8]) -> Result<Vec<PatchFileStat>, GitError> {
+    let text = String::from_utf8_lossy(bytes);
+    let mut fields = text.split('\0');
+    let mut out = Vec::new();
+    while let Some(head) = fields.next() {
+        let head = head.trim_start_matches('\n');
+        if head.is_empty() {
+            continue;
+        }
+        let mut parts = head.splitn(3, '\t');
+        let (Some(a), Some(r), Some(path)) = (parts.next(), parts.next(), parts.next()) else {
+            return Err(GitError::Parse {
+                what: "numstat",
+                detail: head.chars().take(200).collect(),
+            });
+        };
+        let path = if path.is_empty() {
+            let _old = fields.next();
+            fields.next().unwrap_or_default().to_string()
+        } else {
+            path.to_string()
+        };
+        out.push(PatchFileStat {
+            path,
+            added: a.parse().ok(),
+            removed: r.parse().ok(),
+        });
+    }
+    Ok(out)
+}
+
+/// What applying a patch file would do, shown before it is applied.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatchPreview {
+    pub files: Vec<PatchFileStat>,
+    /// Commits from a mailbox patch (`git am`), not just file changes.
+    pub as_commits: bool,
+    /// `None` when it applies cleanly; otherwise git's reason.
+    pub problem: Option<String>,
+}
+
+impl Repo {
+    fn user_run(&self, args: &[&str]) -> Result<(), GitError> {
+        self.git.run(args.iter().copied(), Mode::User).map(|_| ())
+    }
+
+    /// The same runner with `GIT_EDITOR` set to a no-op, for commands that would open an editor on
+    /// the message git already prepared (continue, revert).
+    fn no_editor(&self) -> super::Runner {
+        let mut r = self.git.clone();
+        r.env.push(("GIT_EDITOR".into(), "true".into()));
+        r
+    }
+
+    /// Moves the checked-out branch (or a detached HEAD) to `target`.
+    pub fn reset(&self, target: &str, mode: ResetMode) -> Result<(), GitError> {
+        self.backup_head("reset")?;
+        self.user_run(&["reset", "-q", mode.flag(), target, "--"])
+    }
+
+    /// Commits that undo `id`. A merge is reverted against its first parent (the branch it was
+    /// merged into). Conflicts leave a revert in progress.
+    pub fn revert(&self, id: &str, is_merge: bool) -> Result<(), GitError> {
+        let mut args = vec!["revert", "--no-edit"];
+        if is_merge {
+            args.extend(["-m", "1"]);
+        }
+        args.push(id);
+        self.no_editor().run(args, Mode::User).map(|_| ())
+    }
+
+    /// Copies commits onto the current branch, oldest first. Conflicts leave a cherry-pick in
+    /// progress.
+    pub fn cherry_pick(&self, ids: &[String], is_merge: bool) -> Result<(), GitError> {
+        let mut args: Vec<String> = vec!["cherry-pick".into()];
+        if is_merge {
+            args.extend(["-m".into(), "1".into()]);
+        }
+        args.extend(ids.iter().cloned());
+        self.no_editor().run(args, Mode::User).map(|_| ())
+    }
+
+    /// Rewrites the last commit's message only: whatever is staged stays staged (`--only`).
+    pub fn reword_head(&self, message: &str) -> Result<(), GitError> {
+        let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
+        let path = file.path.to_string_lossy().into_owned();
+        self.user_run(&["commit", "--amend", "--only", "-F", &path])
+    }
+
+    /// Why `id` cannot be dropped with a plain rebase, if it cannot: it must be on the current
+    /// branch, not the first commit, not a merge, with no merges after it.
+    pub fn drop_blocker(&self, id: &str) -> Result<Option<&'static str>, GitError> {
+        let on_branch = match self.git.run(
+            ["merge-base", "--is-ancestor", id, "HEAD"],
+            Mode::Background,
+        ) {
+            Ok(_) => true,
+            Err(GitError::Failed { code: Some(1), .. }) => false,
+            Err(e) => return Err(e),
+        };
+        if !on_branch {
+            return Ok(Some("not-on-branch"));
+        }
+        let parents = self.git.run(
+            ["rev-list", "--parents", "-n", "1", id, "--"],
+            Mode::Background,
+        )?;
+        match String::from_utf8_lossy(&parents).split_whitespace().count() {
+            1 => return Ok(Some("root")),
+            2 => {}
+            _ => return Ok(Some("merge")),
+        }
+        let range = format!("{id}..HEAD");
+        let merges = self.git.run(
+            ["rev-list", "--merges", "--count", &range, "--"],
+            Mode::Background,
+        )?;
+        if String::from_utf8_lossy(&merges).trim() != "0" {
+            return Ok(Some("merges-after"));
+        }
+        Ok(None)
+    }
+
+    /// Removes one commit from the current branch by replaying the commits after it onto its
+    /// parent (`git rebase --onto id^ id`). Uncommitted changes are set aside and put back
+    /// (`--autostash`). Conflicts leave a rebase in progress.
+    pub fn drop_commit(&self, id: &str) -> Result<(), GitError> {
+        self.backup_head("drop")?;
+        let parent = format!("{id}^");
+        self.no_editor()
+            .run(["rebase", "--autostash", "--onto", &parent, id], Mode::User)
+            .map(|_| ())
+    }
+
+    /// Merges `branch` into the current branch (a merge commit only when needed).
+    pub fn merge(&self, branch: &str) -> Result<(), GitError> {
+        self.no_editor()
+            .run(["merge", "--no-edit", branch], Mode::User)
+            .map(|_| ())
+    }
+
+    /// Replays the current branch's own commits on top of `onto`.
+    pub fn rebase_onto(&self, onto: &str) -> Result<(), GitError> {
+        self.backup_head("rebase")?;
+        self.no_editor()
+            .run(["rebase", "--autostash", onto], Mode::User)
+            .map(|_| ())
+    }
+
+    /// The operation git has paused, if any (found through `git rev-parse --git-path`).
+    pub fn in_progress(&self) -> Result<Option<InProgress>, GitError> {
+        let mut found = std::collections::HashMap::new();
+        for name in [
+            "rebase-merge",
+            "rebase-apply/applying",
+            "rebase-apply",
+            "CHERRY_PICK_HEAD",
+            "REVERT_HEAD",
+            "MERGE_HEAD",
+        ] {
+            found.insert(name, self.git_path(name)?.exists());
+        }
+        Ok(in_progress_from(|n| found.get(n).copied().unwrap_or(false)))
+    }
+
+    /// Continues the paused operation with the message git prepared. A merge is concluded with
+    /// `git commit`.
+    pub fn continue_op(&self, op: InProgress) -> Result<(), GitError> {
+        let args: Vec<&str> = match op {
+            InProgress::Merge => vec!["commit", "--no-edit"],
+            other => vec![other.command(), "--continue"],
+        };
+        self.no_editor().run(args, Mode::User).map(|_| ())
+    }
+
+    /// Abandons the paused operation, putting the branch back where it was.
+    pub fn abort_op(&self, op: InProgress) -> Result<(), GitError> {
+        self.user_run(&[op.command(), "--abort"])
+    }
+
+    /// Skips the commit a cherry-pick, revert, rebase or `am` stopped on.
+    pub fn skip_op(&self, op: InProgress) -> Result<(), GitError> {
+        self.no_editor()
+            .run([op.command(), "--skip"], Mode::User)
+            .map(|_| ())
+    }
+
+    /// Writes `id` as a mailbox patch to `file` (`git format-patch --stdout`).
+    pub fn create_patch(&self, id: &str, file: &Path) -> Result<(), GitError> {
+        let out = self.git.run(
+            ["format-patch", "-1", "--stdout", "--binary", id],
+            Mode::User,
+        )?;
+        std::fs::write(file, out).map_err(|e| GitError::Other(e.to_string()))
+    }
+
+    /// Reads a patch file and checks it against the working tree, changing nothing.
+    pub fn preview_patch(&self, file: &Path) -> Result<PatchPreview, GitError> {
+        let text = std::fs::read(file).map_err(|e| GitError::Other(e.to_string()))?;
+        let as_commits = is_mailbox_patch(&String::from_utf8_lossy(&text));
+        let path = file.to_string_lossy().into_owned();
+        let files = parse_numstat(&self.git.run(
+            ["apply", "--numstat", "-z", "--", path.as_str()],
+            Mode::Background,
+        )?)?;
+        let problem = match self
+            .git
+            .run(["apply", "--check", "--", path.as_str()], Mode::Background)
+        {
+            Ok(_) => None,
+            Err(GitError::Failed { stderr, .. }) => Some(stderr),
+            Err(e) => return Err(e),
+        };
+        Ok(PatchPreview {
+            files,
+            as_commits,
+            problem,
+        })
+    }
+
+    /// Applies a patch file: a mailbox patch as commits (`git am --3way`), a plain diff to the
+    /// files (`git apply --3way`, which stages what it applies and leaves conflict markers).
+    pub fn apply_patch_file(&self, file: &Path, as_commits: bool) -> Result<(), GitError> {
+        let path = file.to_string_lossy().into_owned();
+        if as_commits {
+            self.no_editor()
+                .run(["am", "--3way", "--", path.as_str()], Mode::User)
+                .map(|_| ())
+        } else {
+            self.user_run(&["apply", "--3way", "--", &path])
+        }
+    }
+
+    /// Files that differ between commit `id` and the working tree (tracked files).
+    pub fn compare_files(&self, id: &str) -> Result<Vec<ChangedFile>, GitError> {
+        diff::parse_name_status(&self.git.run(
+            [
+                "-c",
+                "core.quotepath=false",
+                "diff",
+                "-z",
+                "-M",
+                "--name-status",
+                id,
+                "--",
+            ],
+            Mode::Background,
+        )?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::git::repo::testutil::{git, init, user_repo};
+
+    fn commit(dir: &Path, file: &str, text: &str, msg: &str) -> String {
+        std::fs::write(dir.join(file), text).unwrap();
+        git(dir, &["add", "--", file]);
+        git(dir, &["commit", "-q", "-m", msg]);
+        git(dir, &["rev-parse", "HEAD"]).trim().to_string()
+    }
+
+    fn subjects(dir: &Path) -> Vec<String> {
+        git(dir, &["log", "--format=%s"])
+            .lines()
+            .map(str::to_string)
+            .collect()
+    }
+
+    #[test]
+    fn pure_helpers() {
+        assert_eq!(
+            patch_file_name("0123456789abcdef", "Fix: the thing (again)!"),
+            "01234567-fix-the-thing-again.patch"
+        );
+        assert_eq!(patch_file_name("0123456789", "!!!"), "01234567.patch");
+        assert_eq!(
+            in_progress_from(|n| n == "CHERRY_PICK_HEAD" || n == "MERGE_HEAD"),
+            Some(InProgress::CherryPick)
+        );
+        assert_eq!(
+            in_progress_from(|n| n.starts_with("rebase-apply")),
+            Some(InProgress::Am)
+        );
+        assert_eq!(
+            in_progress_from(|n| n == "rebase-apply"),
+            Some(InProgress::Rebase)
+        );
+        assert_eq!(in_progress_from(|_| false), None);
+        assert_eq!(
+            github_branch_url("o/r", "feat/a b#1"),
+            "https://github.com/o/r/tree/feat/a%20b%231"
+        );
+        assert_eq!(
+            github_commit_url("o/r", "abc"),
+            "https://github.com/o/r/commit/abc"
+        );
+        assert!(is_mailbox_patch(
+            "From 0123 Mon Sep 17 00:00:00 2001\nFrom: T <t@e>\nSubject: [PATCH] x\n"
+        ));
+        assert!(!is_mailbox_patch("diff --git a/x b/x\n"));
+        // Captured from `git apply --numstat -z` (git 2.56): a change, a binary file, a rename.
+        let stats = parse_numstat(
+            b"1\t0\ta\x003\t2\tdir/b c.txt\x00-\t-\tlogo.png\x000\t0\t\x00old\x00new\x00",
+        )
+        .unwrap();
+        assert_eq!(stats.len(), 4);
+        assert_eq!(stats[1].path, "dir/b c.txt");
+        assert_eq!(stats[2].added, None);
+        assert_eq!(stats[3].path, "new");
+        assert!(parse_numstat(b"garbage\x00").is_err());
+    }
+
+    #[test]
+    fn resets_in_every_mode() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        let first = commit(&dir, "f", "1\n", "one");
+        commit(&dir, "f", "2\n", "two");
+        let third = commit(&dir, "f", "3\n", "three");
+
+        repo.reset(&first, ResetMode::Soft).unwrap();
+        assert_eq!(git(&dir, &["diff", "--cached", "--name-only"]).trim(), "f");
+        repo.reset(&third, ResetMode::Soft).unwrap();
+        repo.reset(&first, ResetMode::Mixed).unwrap();
+        assert_eq!(git(&dir, &["diff", "--cached", "--name-only"]).trim(), "");
+        assert_eq!(git(&dir, &["diff", "--name-only"]).trim(), "f");
+        repo.reset(&first, ResetMode::Hard).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "1\n");
+        assert_eq!(subjects(&dir), ["one"]);
+    }
+
+    #[test]
+    fn reverts_cherry_picks_and_reports_conflicts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        commit(&dir, "f", "base\n", "base");
+        let add_g = commit(&dir, "g", "g\n", "add g");
+        repo.revert(&add_g, false).unwrap();
+        assert!(!dir.join("g").exists());
+        assert_eq!(subjects(&dir)[0], "Revert \"add g\"");
+
+        // Cherry-pick two commits from a side branch, oldest first.
+        git(&dir, &["switch", "-q", "-c", "side"]);
+        let s1 = commit(&dir, "s1", "1\n", "side one");
+        let s2 = commit(&dir, "s2", "2\n", "side two");
+        git(&dir, &["switch", "-q", "main"]);
+        repo.cherry_pick(&[s1, s2], false).unwrap();
+        assert_eq!(subjects(&dir)[..2], ["side two", "side one"]);
+
+        // A conflicting cherry-pick leaves the operation in progress, then aborts cleanly.
+        git(&dir, &["switch", "-q", "side"]);
+        let clash = commit(&dir, "f", "side\n", "side edits f");
+        git(&dir, &["switch", "-q", "main"]);
+        commit(&dir, "f", "main\n", "main edits f");
+        let before = git(&dir, &["rev-parse", "HEAD"]);
+        let err = repo
+            .cherry_pick(std::slice::from_ref(&clash), false)
+            .unwrap_err();
+        assert!(matches!(err, GitError::Failed { .. }), "{err}");
+        assert_eq!(repo.in_progress().unwrap(), Some(InProgress::CherryPick));
+        repo.abort_op(InProgress::CherryPick).unwrap();
+        assert_eq!(repo.in_progress().unwrap(), None);
+        assert_eq!(git(&dir, &["rev-parse", "HEAD"]), before);
+
+        // A conflicting revert: resolved, then continued with git's prepared message.
+        let err = repo.revert(&clash_free_revert_target(&dir), false);
+        assert!(err.is_err());
+        assert_eq!(repo.in_progress().unwrap(), Some(InProgress::Revert));
+        std::fs::write(dir.join("f"), "resolved\n").unwrap();
+        git(&dir, &["add", "f"]);
+        repo.continue_op(InProgress::Revert).unwrap();
+        assert_eq!(repo.in_progress().unwrap(), None);
+        assert!(subjects(&dir)[0].starts_with("Revert"));
+    }
+
+    /// The "base" commit's change to f, which the later edits of f conflict with when reverted.
+    fn clash_free_revert_target(dir: &Path) -> String {
+        git(dir, &["log", "--format=%H", "--grep=^base$"])
+            .trim()
+            .to_string()
+    }
+
+    #[test]
+    fn reverts_a_merge_against_its_mainline() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        commit(&dir, "f", "1\n", "one");
+        git(&dir, &["switch", "-q", "-c", "side"]);
+        commit(&dir, "s", "s\n", "side");
+        git(&dir, &["switch", "-q", "main"]);
+        commit(&dir, "m", "m\n", "main");
+        repo.merge("side").unwrap();
+        let merge = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
+        repo.revert(&merge, true).unwrap();
+        assert!(!dir.join("s").exists() && dir.join("m").exists());
+    }
+
+    #[test]
+    fn rewords_head_and_drops_a_commit() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        let root = commit(&dir, "a", "a\n", "root");
+        let mid = commit(&dir, "b", "b\n", "middle");
+        commit(&dir, "c", "c\n", "top");
+        std::fs::write(dir.join("a"), "staged\n").unwrap();
+        git(&dir, &["add", "a"]);
+        repo.reword_head("top, reworded\n\nwith a body").unwrap();
+        assert_eq!(subjects(&dir)[0], "top, reworded");
+        assert_eq!(
+            git(&dir, &["diff", "--cached", "--name-only"]).trim(),
+            "a",
+            "staged work is not swept into the reworded commit"
+        );
+
+        assert_eq!(repo.drop_blocker(&root).unwrap(), Some("root"));
+        assert_eq!(repo.drop_blocker(&mid).unwrap(), None);
+        repo.drop_commit(&mid).unwrap();
+        assert_eq!(subjects(&dir), ["top, reworded", "root"]);
+        assert!(!dir.join("b").exists());
+        // Git's autostash puts the work back in the files (unstaged).
+        assert_eq!(
+            git(&dir, &["diff", "HEAD", "--name-only"]).trim(),
+            "a",
+            "uncommitted work is put back after the drop"
+        );
+    }
+
+    #[test]
+    fn patch_round_trip_and_compare() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        let base = commit(&dir, "f", "1\n", "one");
+        let two = commit(&dir, "f", "1\n2\n", "two");
+        let file = tmp.path().join("two.patch");
+        repo.create_patch(&two, &file).unwrap();
+        repo.reset(&base, ResetMode::Hard).unwrap();
+
+        let preview = repo.preview_patch(&file).unwrap();
+        assert!(preview.as_commits);
+        assert_eq!(preview.problem, None);
+        assert_eq!(preview.files[0].path, "f");
+        assert_eq!(preview.files[0].added, Some(1));
+        repo.apply_patch_file(&file, true).unwrap();
+        assert_eq!(subjects(&dir), ["two", "one"]);
+
+        // A plain diff applies to the files; one that no longer fits says why first.
+        let plain = tmp.path().join("plain.diff");
+        std::fs::write(&plain, git(&dir, &["diff", &base, "HEAD"])).unwrap();
+        let preview = repo.preview_patch(&plain).unwrap();
+        assert!(!preview.as_commits);
+        assert!(preview.problem.is_some(), "already applied");
+        repo.reset(&base, ResetMode::Hard).unwrap();
+        repo.apply_patch_file(&plain, false).unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "1\n2\n");
+
+        let files = repo.compare_files(&base).unwrap();
+        assert_eq!(files.len(), 1);
+        assert_eq!(files[0].path, "f");
+        let patch = repo
+            .patch(&crate::git::diff::PatchSource::Compare {
+                id: base,
+                file: files[0].clone(),
+            })
+            .unwrap();
+        assert!(patch.contains("+2"), "{patch}");
+    }
+}

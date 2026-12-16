@@ -1,0 +1,4 @@
+Environment	Name	Value	Component_
+s72	l255	L0	s72
+Environment	Environment
+CliPathEntry	=-PATH	[~];[INSTALLDIR]	CliPath

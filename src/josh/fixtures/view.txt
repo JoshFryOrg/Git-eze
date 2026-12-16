@@ -1,0 +1,5 @@
+git-eze-josh-view 1
+source	C:/repos/mono repo
+branch	feat/x
+folder	frontend
+folder	my dir

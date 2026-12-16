@@ -1,0 +1,4 @@
+[
+  {"id": 42, "fields": {"System.Id": 42, "System.Title": "Login fails on Safari", "System.WorkItemType": "Bug", "System.Tags": "auth; web", "System.CreatedBy": {"displayName": "Carol", "uniqueName": "carol@contoso.com"}, "System.ChangedDate": "2026-12-03T08:00:00Z"}},
+  {"id": 40, "fields": {"System.Id": 40, "System.Title": "Remember me", "System.WorkItemType": "User Story", "System.CreatedBy": "Dan <dan@contoso.com>", "System.ChangedDate": "2026-12-01T08:00:00Z"}}
+]

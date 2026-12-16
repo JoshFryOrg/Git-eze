@@ -1,0 +1,5 @@
+{"type":"system","subtype":"init","session_id":"s","model":"claude-sonnet","tools":[],"mcp_servers":[]}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Add the "}},"session_id":"s"}
+{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"parser"}},"session_id":"s"}
+{"type":"assistant","message":{"content":[{"type":"text","text":"Add the parser"}]},"session_id":"s","parent_tool_use_id":null}
+{"type":"result","subtype":"success","is_error":false,"duration_ms":1830,"num_turns":1,"result":"","session_id":"s","total_cost_usd":0.0123,"structured_output":{"subject":"Add the status parser","body":"Reads porcelain v2."}}

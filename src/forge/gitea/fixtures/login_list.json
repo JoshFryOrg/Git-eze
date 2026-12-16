@@ -1,0 +1,4 @@
+[
+  {"name": "codeberg.org", "url": "https://codeberg.org", "ssh_host": "codeberg.org", "user": "me-reviewer", "default": "true"},
+  {"name": "work", "url": "https://git.corp.example", "ssh_host": "git.corp.example", "user": "me-at-work", "default": "false"}
+]

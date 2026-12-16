@@ -1,0 +1,459 @@
+//! Lane layout for the commit graph: a pure function from commits in topological order (child before
+//! parent) to rows of lines. It keeps its lane state between calls so pages continue seamlessly.
+//!
+//! Each row is drawn in two halves. `top` lines run from a lane at the row's top edge to a lane at its
+//! middle; `bottom` lines run from the middle to the bottom edge. The commit's dot sits at
+//! (`column`, middle).
+//!
+//! A pinned branch ("Pin to left", D9) keeps lane 0: from its tip, every commit on its first-parent
+//! chain is drawn in lane 0, and no other line takes that lane while the chain lasts.
+//!
+//! Colours are part of the layout: a lane gets a colour (an index into the theme's lane palette,
+//! [`COLORS`] of them) when a new line starts in it, keeps it while the line lasts, across pages,
+//! and a new line takes the next colour not already on screen. The pinned chain is always colour 0.
+
+/// How many lane colours the palette has.
+pub const COLORS: u8 = 10;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Row {
+    pub column: usize,
+    /// (lane at top edge, lane at middle).
+    pub top: Vec<(usize, usize)>,
+    /// (lane at middle, lane at bottom edge).
+    pub bottom: Vec<(usize, usize)>,
+    /// Lanes in use across this row, for sizing the graph column.
+    pub width: usize,
+    /// The commit's colour (its lane's), an index below [`COLORS`].
+    pub color: u8,
+    /// The colour of each line in `top`, in the same order.
+    pub top_colors: Vec<u8>,
+    /// The colour of each line in `bottom`, in the same order.
+    pub bottom_colors: Vec<u8>,
+}
+
+#[derive(Default)]
+pub struct Layout {
+    /// Which commit each lane is waiting for; `None` is a free lane.
+    lanes: Vec<Option<String>>,
+    /// The next commit on the pinned branch's first-parent chain (its tip until the tip is laid
+    /// out); `None` without a pin or once the chain has reached its root. Lane 0 is reserved
+    /// while it is set.
+    pin: Option<String>,
+    /// Each lane's colour, alongside `lanes` (meaningful while the lane is waiting).
+    colors: Vec<u8>,
+    /// Where the search for the next new line's colour starts.
+    next_color: u8,
+}
+
+impl Layout {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// A layout that keeps lane 0 for the first-parent chain starting at commit `tip`.
+    pub fn pinned(tip: Option<String>) -> Self {
+        Self {
+            pin: tip,
+            ..Self::default()
+        }
+    }
+
+    /// The first lane other lines may take: 1 while lane 0 is kept for the pinned chain.
+    fn first_free(&self) -> usize {
+        usize::from(self.pin.is_some())
+    }
+
+    /// Lays out the next commits. `commits` yields (id, parent ids).
+    pub fn push<'a, I>(&mut self, commits: I) -> Vec<Row>
+    where
+        I: IntoIterator<Item = (&'a str, &'a [String])>,
+    {
+        commits
+            .into_iter()
+            .map(|(id, parents)| self.row(id, parents))
+            .collect()
+    }
+
+    fn row(&mut self, id: &str, parents: &[String]) -> Row {
+        let mut top = Vec::new();
+        let waiting: Vec<usize> = self
+            .lanes
+            .iter()
+            .enumerate()
+            .filter(|(_, l)| l.as_deref() == Some(id))
+            .map(|(i, _)| i)
+            .collect();
+
+        let on_pin = self.pin.as_deref() == Some(id);
+        let column = match waiting.first() {
+            _ if on_pin => 0,
+            Some(&c) => c,
+            None => self.free_lane(),
+        };
+        let color = if on_pin {
+            0
+        } else if waiting.contains(&column) {
+            self.colors[column]
+        } else {
+            self.new_color()
+        };
+        if on_pin {
+            self.pin = parents.first().cloned();
+            if self.lanes.is_empty() {
+                self.lanes.push(None);
+                self.colors.push(0);
+            }
+        }
+        // Lanes passing straight through, and lanes converging on this commit.
+        let mut top_colors = Vec::new();
+        for (i, lane) in self.lanes.iter().enumerate() {
+            match lane {
+                Some(want) if want == id => top.push((i, column)),
+                Some(_) => top.push((i, i)),
+                None => continue,
+            }
+            top_colors.push(self.colors[i]);
+        }
+        for &i in &waiting {
+            self.lanes[i] = None;
+        }
+
+        // Parents: the first continues this column; others join a lane already waiting for them or
+        // take a new one.
+        // Lanes that pass through this row from above keep going, unless moved below.
+        let before = self.colors.clone();
+        let mut through: Vec<Option<usize>> = self
+            .lanes
+            .iter()
+            .enumerate()
+            .map(|(i, l)| l.as_ref().map(|_| i))
+            .collect();
+        let mut edges: Vec<usize> = Vec::new();
+        for (n, parent) in parents.iter().enumerate() {
+            let existing = self
+                .lanes
+                .iter()
+                .position(|l| l.as_deref() == Some(parent.as_str()));
+            let lane = match (n, existing) {
+                // The first parent is already awaited further right: pull that lane in to this
+                // column so the line that started first keeps the lower lane.
+                (0, Some(l)) if l > column => {
+                    self.lanes[l] = None;
+                    self.set(column, parent, color);
+                    through[l] = Some(column);
+                    column
+                }
+                (_, Some(l)) => l,
+                (0, None) => {
+                    self.set(column, parent, color);
+                    column
+                }
+                (_, None) => {
+                    let l = self.free_lane();
+                    let c = self.new_color();
+                    self.set(l, parent, c);
+                    l
+                }
+            };
+            if !edges.contains(&lane) {
+                edges.push(lane);
+            }
+        }
+        // A line into a parent's lane wears that lane's colour; one moving across keeps its own.
+        let mut bottom: Vec<(usize, usize)> = edges.iter().map(|&l| (column, l)).collect();
+        let mut bottom_colors: Vec<u8> = edges.iter().map(|&l| self.colors[l]).collect();
+        for (i, to) in through.iter().enumerate() {
+            if let Some(to) = to
+                && !bottom.contains(&(i, *to))
+            {
+                bottom.push((i, *to));
+                bottom_colors.push(if i == *to { self.colors[i] } else { before[i] });
+            }
+        }
+
+        while matches!(self.lanes.last(), Some(None)) {
+            self.lanes.pop();
+            self.colors.pop();
+        }
+        let width = top
+            .iter()
+            .chain(bottom.iter())
+            .flat_map(|&(a, b)| [a, b])
+            .chain([column])
+            .max()
+            .map_or(1, |m| m + 1);
+        Row {
+            column,
+            top,
+            bottom,
+            width,
+            color,
+            top_colors,
+            bottom_colors,
+        }
+    }
+
+    /// The colour for a line starting now: the next one in turn that no waiting lane wears (any
+    /// one in turn when all are worn). Colour 0 stays with the pinned chain while it lasts.
+    fn new_color(&mut self) -> u8 {
+        let worn: Vec<u8> = self
+            .lanes
+            .iter()
+            .zip(&self.colors)
+            .filter(|(l, _)| l.is_some())
+            .map(|(_, c)| *c)
+            .collect();
+        let reserved = |c: u8| c == 0 && self.pin.is_some();
+        let pick = (0..COLORS)
+            .map(|k| (self.next_color + k) % COLORS)
+            .find(|c| !worn.contains(c) && !reserved(*c))
+            .unwrap_or(self.next_color % COLORS);
+        self.next_color = (pick + 1) % COLORS;
+        pick
+    }
+
+    fn free_lane(&mut self) -> usize {
+        let start = self.first_free();
+        if self.lanes.len() < start {
+            self.lanes.resize(start, None);
+            self.colors.resize(start, 0);
+        }
+        match self.lanes.iter().skip(start).position(Option::is_none) {
+            Some(i) => i + start,
+            None => {
+                self.lanes.push(None);
+                self.colors.push(0);
+                self.lanes.len() - 1
+            }
+        }
+    }
+
+    fn set(&mut self, lane: usize, id: &str, color: u8) {
+        if lane >= self.lanes.len() {
+            self.lanes.resize(lane + 1, None);
+            self.colors.resize(lane + 1, 0);
+        }
+        self.lanes[lane] = Some(id.to_string());
+        self.colors[lane] = color;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn lay(commits: &[(&str, &[&str])]) -> Vec<Row> {
+        let owned: Vec<(String, Vec<String>)> = commits
+            .iter()
+            .map(|(id, ps)| (id.to_string(), ps.iter().map(|p| p.to_string()).collect()))
+            .collect();
+        Layout::new().push(owned.iter().map(|(id, ps)| (id.as_str(), ps.as_slice())))
+    }
+
+    #[test]
+    fn linear_history_stays_in_one_lane() {
+        let rows = lay(&[("c", &["b"]), ("b", &["a"]), ("a", &[])]);
+        assert!(rows.iter().all(|r| r.column == 0 && r.width == 1));
+        assert_eq!(rows[0].top, vec![]);
+        assert_eq!(rows[0].bottom, vec![(0, 0)]);
+        assert_eq!(rows[1].top, vec![(0, 0)]);
+        assert_eq!(rows[2].bottom, vec![], "root ends its lane");
+    }
+
+    #[test]
+    fn merge_opens_a_lane_and_it_closes_at_the_fork() {
+        // m merges s into main; s and b both come from a.
+        let rows = lay(&[("m", &["b", "s"]), ("s", &["a"]), ("b", &["a"]), ("a", &[])]);
+        assert_eq!(rows[0].bottom, vec![(0, 0), (0, 1)]);
+        assert_eq!(rows[1].column, 1);
+        assert_eq!(rows[1].top, vec![(0, 0), (1, 1)]);
+        assert_eq!(rows[1].bottom, vec![(1, 1), (0, 0)]);
+        // b's parent a is already awaited in lane 1: that lane is pulled into lane 0.
+        assert_eq!(rows[2].column, 0);
+        assert_eq!(rows[2].bottom, vec![(0, 0), (1, 0)]);
+        assert_eq!(rows[3].column, 0);
+        assert_eq!(rows[3].top, vec![(0, 0)]);
+        assert_eq!(rows[3].width, 1);
+    }
+
+    #[test]
+    fn two_branch_tips_get_separate_lanes() {
+        let rows = lay(&[("x", &["a"]), ("y", &["a"]), ("a", &[])]);
+        assert_eq!(rows[0].column, 0);
+        assert_eq!(rows[1].column, 1);
+        // y joins lane 0, which keeps running down past y.
+        assert_eq!(rows[1].top, vec![(0, 0)]);
+        assert_eq!(rows[1].bottom, vec![(1, 0), (0, 0)]);
+        assert_eq!(rows[2].top, vec![(0, 0)]);
+    }
+
+    #[test]
+    fn octopus_merge_fans_out() {
+        let rows = lay(&[("o", &["a", "b", "c"]), ("a", &[]), ("b", &[]), ("c", &[])]);
+        assert_eq!(rows[0].bottom, vec![(0, 0), (0, 1), (0, 2)]);
+        assert_eq!(rows[0].width, 3);
+        assert_eq!(rows[3].column, 2);
+    }
+
+    #[test]
+    fn a_line_keeps_its_colour_and_new_lines_take_unworn_ones() {
+        // m merges s into main; s and b both come from a.
+        let rows = lay(&[("m", &["b", "s"]), ("s", &["a"]), ("b", &["a"]), ("a", &[])]);
+        let main = rows[0].color;
+        let side = rows[1].color;
+        assert_ne!(main, side, "the merged branch gets its own colour");
+        assert_eq!(rows[0].bottom_colors, vec![main, side]);
+        assert_eq!(rows[2].color, main, "main keeps its colour down its lane");
+        assert_eq!(rows[3].color, main);
+        // Every line's colour list matches its line list.
+        for r in &rows {
+            assert_eq!(r.top.len(), r.top_colors.len());
+            assert_eq!(r.bottom.len(), r.bottom_colors.len());
+        }
+    }
+
+    #[test]
+    fn a_freed_lane_reused_by_a_new_line_gets_a_new_colour() {
+        let rows = lay(&[("x", &["a"]), ("y", &[]), ("z", &["a"]), ("a", &[])]);
+        assert_eq!(rows[1].column, 1);
+        assert_eq!(rows[2].column, 1, "y's lane is reused by z");
+        assert_ne!(
+            rows[1].color, rows[2].color,
+            "z is a new line: a new colour"
+        );
+        assert_ne!(
+            rows[2].color, rows[0].color,
+            "not the colour on screen beside it"
+        );
+    }
+
+    #[test]
+    fn colours_stay_the_same_across_page_boundaries() {
+        let all: Vec<(String, Vec<String>)> = (0..40)
+            .map(|i| {
+                let parents = match i % 7 {
+                    0 if i + 3 < 40 => vec![format!("c{}", i + 1), format!("c{}", i + 3)],
+                    _ if i + 1 < 40 => vec![format!("c{}", i + 1)],
+                    _ => vec![],
+                };
+                (format!("c{i}"), parents)
+            })
+            .collect();
+        let whole = Layout::new().push(all.iter().map(|(i, p)| (i.as_str(), p.as_slice())));
+        for page in [1, 3, 7, 13] {
+            let mut l = Layout::new();
+            let paged: Vec<Row> = all
+                .chunks(page)
+                .flat_map(|c| l.push(c.iter().map(|(i, p)| (i.as_str(), p.as_slice()))))
+                .collect();
+            assert_eq!(paged, whole, "page size {page}");
+        }
+    }
+
+    #[test]
+    fn freed_lanes_are_reused_and_orphan_roots_work() {
+        let rows = lay(&[("x", &["a"]), ("y", &[]), ("z", &["a"]), ("a", &[])]);
+        assert_eq!(rows[1].column, 1, "orphan root y gets a lane");
+        assert_eq!(rows[2].column, 1, "y's freed lane is reused by z");
+    }
+
+    #[test]
+    fn paging_continues_the_same_lanes() {
+        let all: Vec<(String, Vec<String>)> = vec![
+            ("m".into(), vec!["b".into(), "s".into()]),
+            ("s".into(), vec!["a".into()]),
+            ("b".into(), vec!["a".into()]),
+            ("a".into(), vec![]),
+        ];
+        let one = {
+            let mut l = Layout::new();
+            l.push(all.iter().map(|(i, p)| (i.as_str(), p.as_slice())))
+        };
+        let mut l = Layout::new();
+        let mut paged = l.push(all[..2].iter().map(|(i, p)| (i.as_str(), p.as_slice())));
+        paged.extend(l.push(all[2..].iter().map(|(i, p)| (i.as_str(), p.as_slice()))));
+        assert_eq!(one, paged);
+    }
+
+    fn lay_pinned(commits: &[(&str, &[&str])], tip: &str, page: usize) -> Vec<Row> {
+        let owned: Vec<(String, Vec<String>)> = commits
+            .iter()
+            .map(|(id, ps)| (id.to_string(), ps.iter().map(|p| p.to_string()).collect()))
+            .collect();
+        let mut l = Layout::pinned(Some(tip.into()));
+        owned
+            .chunks(page)
+            .flat_map(|c| l.push(c.iter().map(|(i, p)| (i.as_str(), p.as_slice()))))
+            .collect()
+    }
+
+    /// A history where `f` (feature) is newer than main's commits and merges main in: without a
+    /// pin, f takes lane 0 and main's line is pushed right.
+    const FORKED: &[(&str, &[&str])] = &[
+        ("f3", &["f2"]),
+        ("m3", &["m2"]),
+        ("f2", &["f1", "m2"]),
+        ("m2", &["m1"]),
+        ("f1", &["m1"]),
+        ("m1", &["r"]),
+        ("r", &[]),
+    ];
+
+    #[test]
+    fn without_a_pin_the_newest_tip_takes_lane_0() {
+        let rows = lay(FORKED);
+        assert_eq!(rows[0].column, 0);
+        assert_eq!(rows[1].column, 1, "m3 is pushed right");
+        assert_eq!(
+            Layout::pinned(None).push([("a", &[][..])]),
+            lay(&[("a", &[])])
+        );
+    }
+
+    #[test]
+    fn the_pinned_first_parent_chain_keeps_lane_0_across_pages() {
+        let chain = ["m3", "m2", "m1", "r"];
+        for page in 1..=FORKED.len() {
+            let rows = lay_pinned(FORKED, "m3", page);
+            assert_eq!(rows, lay_pinned(FORKED, "m3", FORKED.len()), "page {page}");
+            for (i, (id, _)) in FORKED.iter().enumerate() {
+                if chain.contains(id) {
+                    assert_eq!(rows[i].column, 0, "{id} on page size {page}");
+                } else {
+                    assert!(rows[i].column > 0, "{id} stays off lane 0");
+                }
+            }
+        }
+        // f3 is laid out before main's tip, in lane 1, and lane 0 is still empty there.
+        let rows = lay_pinned(FORKED, "m3", 3);
+        assert_eq!(rows[0].column, 1);
+        assert_eq!(rows[0].top, vec![]);
+    }
+
+    #[test]
+    fn a_merge_on_the_pinned_chain_sends_its_second_parent_right() {
+        // m merges s into main; pinning main keeps b (main's first parent) in lane 0.
+        let all: &[(&str, &[&str])] =
+            &[("m", &["b", "s"]), ("s", &["a"]), ("b", &["a"]), ("a", &[])];
+        let rows = lay_pinned(all, "m", 2);
+        assert_eq!(
+            rows.iter().map(|r| r.column).collect::<Vec<_>>(),
+            [0, 1, 0, 0]
+        );
+        assert_eq!(rows, lay(all), "here the pin changes nothing");
+    }
+
+    #[test]
+    fn lane_0_is_free_again_after_the_pinned_chain_ends() {
+        let all: &[(&str, &[&str])] = &[("p", &[]), ("x", &["y"]), ("y", &[])];
+        let rows = lay_pinned(all, "p", 1);
+        assert_eq!(rows.iter().map(|r| r.column).collect::<Vec<_>>(), [0, 0, 0]);
+    }
+
+    #[test]
+    fn a_pin_missing_from_the_graph_only_shifts_lines_right() {
+        let rows = lay_pinned(&[("b", &["a"]), ("a", &[])], "gone", 1);
+        assert!(rows.iter().all(|r| r.column == 1));
+    }
+}

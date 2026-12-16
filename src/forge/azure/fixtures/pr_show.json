@@ -1,0 +1,18 @@
+{
+  "pullRequestId": 12,
+  "title": "Sign in with the new form",
+  "description": "Adds sign-in.\n\nFixes AB#42",
+  "status": "active",
+  "isDraft": false,
+  "createdBy": {"displayName": "Alice", "uniqueName": "alice@contoso.com"},
+  "creationDate": "2026-12-01T10:00:00Z",
+  "reviewers": [
+    {"displayName": "Carol", "uniqueName": "carol@contoso.com", "vote": 10, "isRequired": true}
+  ],
+  "labels": [{"name": "auth"}],
+  "sourceRefName": "refs/heads/feature/login",
+  "targetRefName": "refs/heads/main",
+  "lastMergeSourceCommit": {"commitId": "aaaa000000000000000000000000000000000000"},
+  "lastMergeTargetCommit": {"commitId": "bbbb000000000000000000000000000000000000"},
+  "mergeStatus": "succeeded"
+}

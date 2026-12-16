@@ -1,0 +1,374 @@
+//! The rows the diff view draws, built from one file's parsed patch ([`FilePatch`]): a divider
+//! row before each hunk and a row per line, as one column (unified) or as old and new side by side
+//! (split). Removed and added lines in a hunk are paired, and a pair that is alike enough gets its
+//! changed words marked ([`word_diff`]). Pure, so it is built off the UI thread and tested here.
+
+use std::ops::Range;
+
+use crate::app::word_diff::{self, Unit};
+use crate::git::patch::{FilePatch, LineKind};
+
+/// Spaces a tab is shown as.
+const TAB: &str = "    ";
+
+/// One line of the patch as drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Cell {
+    pub kind: LineKind,
+    /// The line number on the side this cell stands for (old for a removal, new otherwise).
+    pub no: usize,
+    /// The other number of a context line (its old number), for the unified gutter.
+    pub old_no: Option<usize>,
+    /// The text shown: tabs as spaces, no trailing `\r`.
+    pub text: String,
+    /// Changed words in `text`, as byte ranges.
+    pub words: Vec<Range<usize>>,
+    /// The hunk and the line's index in it, to find its original text.
+    pub at: (usize, usize),
+}
+
+/// A row of the unified view.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Row {
+    /// The divider before hunk `n`.
+    Hunk(usize),
+    Line(Cell),
+}
+
+/// A row of the split view: old on the left, new on the right.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SplitRow {
+    Hunk(usize),
+    Pair(Option<Cell>, Option<Cell>),
+}
+
+/// Everything the diff view needs to draw one file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiffRows {
+    pub unified: Vec<Row>,
+    pub split: Vec<SplitRow>,
+    /// Characters in the longest shown line, to size the rows for sideways scrolling.
+    pub longest: usize,
+    /// The largest line number, to size the gutters.
+    pub max_no: usize,
+}
+
+impl DiffRows {
+    /// The rows for `patch`, word changes found at `unit` (`None`: whole lines only).
+    pub fn build(patch: &FilePatch, unit: Option<Unit>) -> Self {
+        let mut out = Self::default();
+        for (h, hunk) in patch.hunks.iter().enumerate() {
+            out.unified.push(Row::Hunk(h));
+            out.split.push(SplitRow::Hunk(h));
+            let mut cells: Vec<Cell> = hunk
+                .lines
+                .iter()
+                .enumerate()
+                .map(|(i, l)| {
+                    let no = match l.kind {
+                        LineKind::Removed => l.old_no.unwrap_or(0),
+                        _ => l.new_no.unwrap_or(0),
+                    };
+                    Cell {
+                        kind: l.kind,
+                        no,
+                        old_no: l.old_no,
+                        text: shown(&l.text),
+                        words: Vec::new(),
+                        at: (h, i),
+                    }
+                })
+                .collect();
+            for c in &cells {
+                out.longest = out.longest.max(c.text.chars().count());
+                out.max_no = out.max_no.max(c.no).max(c.old_no.unwrap_or(0));
+            }
+            // Runs of removals followed by runs of additions, paired line by line.
+            let mut i = 0;
+            while i < cells.len() {
+                if cells[i].kind == LineKind::Context {
+                    let c = cells[i].clone();
+                    out.unified.push(Row::Line(c.clone()));
+                    out.split.push(SplitRow::Pair(Some(c.clone()), Some(c)));
+                    i += 1;
+                    continue;
+                }
+                let del_start = i;
+                while i < cells.len() && cells[i].kind == LineKind::Removed {
+                    i += 1;
+                }
+                let add_start = i;
+                while i < cells.len() && cells[i].kind == LineKind::Added {
+                    i += 1;
+                }
+                let (dels, adds) = (add_start - del_start, i - add_start);
+                if let Some(unit) = unit {
+                    for k in 0..dels.min(adds) {
+                        let (d, a) = (del_start + k, add_start + k);
+                        if let Some((wd, wa)) =
+                            word_diff::changed(&cells[d].text, &cells[a].text, unit)
+                        {
+                            cells[d].words = wd;
+                            cells[a].words = wa;
+                        }
+                    }
+                }
+                for c in &cells[del_start..i] {
+                    out.unified.push(Row::Line(c.clone()));
+                }
+                for k in 0..dels.max(adds) {
+                    let left = (k < dels).then(|| cells[del_start + k].clone());
+                    let right = (k < adds).then(|| cells[add_start + k].clone());
+                    out.split.push(SplitRow::Pair(left, right));
+                }
+            }
+        }
+        out
+    }
+
+    /// The row index of each hunk's divider in the unified or split list.
+    pub fn hunk_rows(&self, split: bool) -> Vec<usize> {
+        if split {
+            self.split
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| matches!(r, SplitRow::Hunk(_)).then_some(i))
+                .collect()
+        } else {
+            self.unified
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| matches!(r, Row::Hunk(_)).then_some(i))
+                .collect()
+        }
+    }
+
+    /// The row showing the line at `at` (hunk, index), in the unified or split list.
+    pub fn row_of(&self, at: (usize, usize), split: bool) -> Option<usize> {
+        if split {
+            self.split.iter().position(|r| match r {
+                SplitRow::Pair(l, r) => {
+                    l.as_ref().is_some_and(|c| c.at == at) || r.as_ref().is_some_and(|c| c.at == at)
+                }
+                SplitRow::Hunk(_) => false,
+            })
+        } else {
+            self.unified
+                .iter()
+                .position(|r| matches!(r, Row::Line(c) if c.at == at))
+        }
+    }
+
+    /// Every shown line once, in order, for finding text in the diff.
+    pub fn lines(&self) -> impl Iterator<Item = &Cell> {
+        self.unified.iter().filter_map(|r| match r {
+            Row::Line(c) => Some(c),
+            Row::Hunk(_) => None,
+        })
+    }
+
+    /// The next (`forward`) or previous hunk divider from row `from`, wrapping.
+    pub fn step_hunk(&self, from: usize, forward: bool, split: bool) -> Option<usize> {
+        let rows = self.hunk_rows(split);
+        if rows.is_empty() {
+            return None;
+        }
+        Some(if forward {
+            rows.iter().copied().find(|&r| r > from).unwrap_or(rows[0])
+        } else {
+            rows.iter()
+                .rev()
+                .copied()
+                .find(|&r| r < from)
+                .unwrap_or(*rows.last().expect("not empty"))
+        })
+    }
+}
+
+/// A patch line as shown: tabs as spaces, a CRLF file's `\r` dropped.
+fn shown(text: &str) -> String {
+    text.strip_suffix('\r').unwrap_or(text).replace('\t', TAB)
+}
+
+/// The text of the lines between two positions (inclusive, in patch order) for copying: each
+/// line's original text, without its `+`, `-` or space prefix.
+pub fn copy_text(patch: &FilePatch, lines: &[(usize, usize)]) -> String {
+    let mut out = String::new();
+    for &(h, i) in lines {
+        if let Some(l) = patch.hunks.get(h).and_then(|h| h.lines.get(i)) {
+            out.push_str(l.text.strip_suffix('\r').unwrap_or(&l.text));
+            out.push('\n');
+        }
+    }
+    out
+}
+
+/// How a stretch of a shown line is painted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Paint {
+    /// A changed word.
+    Word,
+    /// A Find match.
+    Found,
+    /// The current Find match.
+    Current,
+}
+
+/// Sorted, non-overlapping stretches of a `len`-byte line to paint: Find matches over changed
+/// words. `found` holds a match's range and whether it is the current one.
+pub fn paint_runs(
+    len: usize,
+    words: &[Range<usize>],
+    found: &[(Range<usize>, bool)],
+) -> Vec<(Range<usize>, Paint)> {
+    let mut level = vec![None::<Paint>; len];
+    for r in words {
+        for l in &mut level[r.start.min(len)..r.end.min(len)] {
+            *l = Some(Paint::Word);
+        }
+    }
+    for (r, current) in found {
+        let p = if *current {
+            Paint::Current
+        } else {
+            Paint::Found
+        };
+        for l in &mut level[r.start.min(len)..r.end.min(len)] {
+            *l = Some(p);
+        }
+    }
+    let mut out: Vec<(Range<usize>, Paint)> = Vec::new();
+    for (i, l) in level.into_iter().enumerate() {
+        let Some(p) = l else { continue };
+        match out.last_mut() {
+            Some((r, q)) if r.end == i && *q == p => r.end = i + 1,
+            _ => out.push((i..i + 1, p)),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PATCH: &str = "diff --git a/f b/f\n--- a/f\n+++ b/f\n\
+        @@ -1,4 +1,4 @@ fn top\n ctx\n-let a = price;\n-gone\n+let a = cost;\n tail\n\
+        @@ -10,2 +10,3 @@\n x\n+\tnew line\r\n+more\n";
+
+    fn rows() -> DiffRows {
+        DiffRows::build(&FilePatch::parse(PATCH).unwrap(), Some(Unit::Words))
+    }
+
+    #[test]
+    fn unified_rows_are_dividers_then_lines_in_patch_order() {
+        let r = rows();
+        let kinds: Vec<String> = r
+            .unified
+            .iter()
+            .map(|row| match row {
+                Row::Hunk(h) => format!("@{h}"),
+                Row::Line(c) => format!("{:?}{}", c.kind, c.no),
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            [
+                "@0",
+                "Context1",
+                "Removed2",
+                "Removed3",
+                "Added2",
+                "Context3",
+                "@1",
+                "Context10",
+                "Added11",
+                "Added12"
+            ]
+        );
+        assert_eq!(r.hunk_rows(false), [0, 6]);
+    }
+
+    #[test]
+    fn split_pairs_removals_with_additions() {
+        let r = rows();
+        let SplitRow::Pair(Some(l), Some(rt)) = &r.split[2] else {
+            panic!("{:?}", r.split[2]);
+        };
+        assert_eq!(
+            (l.text.as_str(), rt.text.as_str()),
+            ("let a = price;", "let a = cost;")
+        );
+        // The second removal has no partner.
+        assert!(matches!(&r.split[3], SplitRow::Pair(Some(c), None) if c.text == "gone"));
+        // Additions after a context line stand alone on the right.
+        assert!(matches!(&r.split[7], SplitRow::Pair(None, Some(c)) if c.no == 11));
+    }
+
+    #[test]
+    fn paired_lines_get_their_changed_words() {
+        let r = rows();
+        let SplitRow::Pair(Some(l), Some(rt)) = &r.split[2] else {
+            panic!();
+        };
+        assert_eq!(&l.text[l.words[0].clone()], "price");
+        assert_eq!(&rt.text[rt.words[0].clone()], "cost");
+        // Without a unit, no word marks.
+        let plain = DiffRows::build(&FilePatch::parse(PATCH).unwrap(), None);
+        assert!(plain.lines().all(|c| c.words.is_empty()));
+    }
+
+    #[test]
+    fn tabs_and_carriage_returns_are_shown_plainly() {
+        let r = rows();
+        let c = r.lines().find(|c| c.no == 11).unwrap();
+        assert_eq!(c.text, "    new line");
+        assert_eq!(r.longest, "let a = price;".len());
+        assert_eq!(r.max_no, 12);
+    }
+
+    #[test]
+    fn rows_are_found_by_line_and_hunks_step_round() {
+        let r = rows();
+        assert_eq!(r.row_of((1, 1), false), Some(8));
+        assert_eq!(r.row_of((0, 3), true), Some(2));
+        assert_eq!(r.step_hunk(0, true, false), Some(6));
+        assert_eq!(r.step_hunk(6, true, false), Some(0));
+        assert_eq!(r.step_hunk(3, false, false), Some(0));
+        assert_eq!(r.step_hunk(0, false, false), Some(6));
+    }
+
+    #[test]
+    fn copies_the_original_text_of_lines() {
+        let p = FilePatch::parse(PATCH).unwrap();
+        assert_eq!(
+            copy_text(&p, &[(0, 1), (1, 1)]),
+            "let a = price;\n\tnew line\n"
+        );
+    }
+
+    #[test]
+    fn find_matches_paint_over_changed_words() {
+        let runs = paint_runs(10, &[0..6, 6..6], &[(4..8, true)]);
+        assert_eq!(runs, [(0..4, Paint::Word), (4..8, Paint::Current)]);
+        assert_eq!(paint_runs(3, &[1..9, 9..9], &[]), [(1..3, Paint::Word)]);
+        assert!(paint_runs(0, &[], &[]).is_empty());
+    }
+
+    #[test]
+    fn a_thousand_line_file_builds_quickly() {
+        let mut text = String::from("--- a/f\n+++ b/f\n@@ -1,1000 +1,1000 @@\n");
+        for i in 0..1000 {
+            text.push_str(&format!("-let value_{i} = compute({i}, alpha);\n"));
+        }
+        for i in 0..1000 {
+            text.push_str(&format!("+let value_{i} = compute({i}, beta);\n"));
+        }
+        let p = FilePatch::parse(&text).unwrap();
+        let started = std::time::Instant::now();
+        let r = DiffRows::build(&p, Some(Unit::Words));
+        assert_eq!(r.unified.len(), 2001);
+        assert_eq!(r.split.len(), 1001);
+        assert!(started.elapsed().as_secs() < 5);
+    }
+}

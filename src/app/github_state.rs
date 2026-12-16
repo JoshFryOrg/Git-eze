@@ -1,0 +1,300 @@
+//! What the app last read from GitHub for one repository, and when it may read again. Pure: the
+//! reads themselves are started by the workspace (`ui::tab::github`).
+
+use std::time::{Duration, Instant};
+
+use crate::forge::{
+    Availability, ChangeRequest as PullRequest, CheckRun as Run, CheckState, Issue,
+};
+
+/// How often the open pull requests, issues and checks are read while the window is focused.
+pub const INTERVAL: Duration = Duration::from_secs(90);
+/// The longest wait after GitHub said its rate limit was reached.
+pub const MAX_BACKOFF: Duration = Duration::from_secs(30 * 60);
+
+/// Which pull requests the left panel lists (D8), remembered per repository
+/// (`Settings::repos`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum PrFilter {
+    /// The signed-in account is one of the assignees.
+    Assigned,
+    /// The signed-in account is asked to review by name (a request to one of its teams is not
+    /// matched: gh does not say who is in a team).
+    ReviewRequested,
+    #[default]
+    All,
+}
+
+/// The pull requests `filter` keeps for the signed-in `login` (empty when signed out, which
+/// matches nothing but All).
+pub fn filter_prs<'a>(
+    prs: &'a [PullRequest],
+    login: &str,
+    filter: PrFilter,
+) -> Vec<&'a PullRequest> {
+    prs.iter()
+        .filter(|p| match filter {
+            PrFilter::All => true,
+            PrFilter::Assigned => p.assigned_to(login),
+            PrFilter::ReviewRequested => p.wants_review_from(login),
+        })
+        .collect()
+}
+
+#[derive(Debug, Default)]
+pub struct GithubState {
+    /// `None` until checked.
+    pub availability: Option<Availability>,
+    pub prs: Vec<PullRequest>,
+    pub issues: Vec<Issue>,
+    /// The repository's default branch: where a new pull request goes by default.
+    pub default_branch: Option<String>,
+    /// The newest run of each workflow for the checked-out commit.
+    pub head_runs: Vec<Run>,
+    /// When the lists were last read successfully.
+    pub updated: Option<Instant>,
+    pub loading: bool,
+    /// The last read's error in gh's words (the lists keep their older contents).
+    pub error: Option<String>,
+    /// GitHub's rate limit was reached: no reads before this.
+    pub paused_until: Option<Instant>,
+    /// Notifications found by comparing reads (N3b), newest first.
+    pub notices: Vec<crate::app::notify::Notice>,
+    backoff: Duration,
+}
+
+impl GithubState {
+    pub fn login(&self) -> Option<&str> {
+        match &self.availability {
+            Some(Availability::Ready { login }) => Some(login),
+            _ => None,
+        }
+    }
+
+    /// A read may start now: none running, not paused by the rate limit, and either asked for
+    /// (`forced`) or the last one is older than [`INTERVAL`].
+    pub fn may_read(&self, now: Instant, forced: bool) -> bool {
+        if self.loading || self.paused_until.is_some_and(|t| now < t) {
+            return false;
+        }
+        forced
+            || self
+                .updated
+                .is_none_or(|u| now.duration_since(u) >= INTERVAL)
+    }
+
+    /// A read for notifications may start with no window focused: none running, not paused,
+    /// and the last read older than `notify::POLL` (D3).
+    pub fn may_poll(&self, now: Instant) -> bool {
+        !self.loading
+            && self.paused_until.is_none_or(|t| now >= t)
+            && self
+                .updated
+                .is_none_or(|u| now.duration_since(u) >= crate::app::notify::POLL)
+    }
+
+    /// The window just gained focus: read again unless the last read is very recent.
+    pub fn may_read_on_focus(&self, now: Instant) -> bool {
+        !self.loading
+            && self.paused_until.is_none_or(|t| now >= t)
+            && self
+                .updated
+                .is_none_or(|u| now.duration_since(u) >= crate::app::notify::ON_FOCUS)
+    }
+
+    pub fn read_ok(&mut self, now: Instant) {
+        self.updated = Some(now);
+        self.error = None;
+        self.paused_until = None;
+        self.backoff = Duration::ZERO;
+    }
+
+    /// The rate limit was reached: wait twice as long as last time (from one interval, up to
+    /// [`MAX_BACKOFF`]); what was shown stays, with its age.
+    pub fn rate_limited(&mut self, now: Instant) {
+        self.backoff = (self.backoff * 2).clamp(INTERVAL, MAX_BACKOFF);
+        self.paused_until = Some(now + self.backoff);
+    }
+
+    /// The open pull request whose head is `branch` here (not from a fork).
+    pub fn pr_for_branch(&self, branch: &str) -> Option<&PullRequest> {
+        self.prs.iter().find(|p| p.local_branch() == Some(branch))
+    }
+
+    /// The checks of commit `id` (N3a, shown on its graph row): an open change request's head,
+    /// else the checked-out commit's runs; `None` when neither is known.
+    pub fn checks_of(&self, id: &str) -> CheckState {
+        if let Some(p) = self.prs.iter().find(|p| p.head_sha == id) {
+            return p.checks();
+        }
+        crate::forge::rollup(
+            self.head_runs
+                .iter()
+                .filter(|r| r.head_sha == id)
+                .map(|r| r.check_state()),
+        )
+    }
+
+    pub fn filtered(&self, filter: PrFilter) -> Vec<&PullRequest> {
+        filter_prs(&self.prs, self.login().unwrap_or(""), filter)
+    }
+}
+
+/// How old the shown data is, rounded for display (the words are in `ui::strings`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Age {
+    JustNow,
+    Minutes(u64),
+    Hours(u64),
+}
+
+pub fn age(age: Duration) -> Age {
+    match age.as_secs() / 60 {
+        0 => Age::JustNow,
+        m @ 1..=59 => Age::Minutes(m),
+        m => Age::Hours(m / 60),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::forge::github::model::{neutral, parse_pr_list};
+
+    fn state() -> GithubState {
+        GithubState {
+            availability: Some(Availability::Ready {
+                login: "me-reviewer".into(),
+            }),
+            prs: neutral(
+                parse_pr_list(include_bytes!("../forge/github/fixtures/pr_list.json")).unwrap(),
+            ),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn filters_by_the_signed_in_account() {
+        let s = state();
+        let nums = |f| s.filtered(f).iter().map(|p| p.number).collect::<Vec<_>>();
+        assert_eq!(nums(PrFilter::All).len(), 4);
+        // Assignees match without regard to case; authorship alone does not count (15299).
+        assert_eq!(nums(PrFilter::Assigned), [15330, 15301]);
+        assert_eq!(nums(PrFilter::ReviewRequested), [15330]);
+        let signed_out = GithubState {
+            availability: Some(Availability::SignedOut),
+            ..state()
+        };
+        assert!(signed_out.filtered(PrFilter::Assigned).is_empty());
+        assert!(signed_out.filtered(PrFilter::ReviewRequested).is_empty());
+        assert_eq!(signed_out.filtered(PrFilter::All).len(), 4);
+    }
+
+    #[test]
+    fn team_review_requests_are_only_in_all() {
+        let prs = neutral(
+            parse_pr_list(include_bytes!("../forge/github/fixtures/pr_list.json")).unwrap(),
+        );
+        // 15341 asks the team cli/cli (name "cli") to review: never matched by name, even for a
+        // login equal to the team's name, and an empty login matches no team request.
+        for login in ["cli", ""] {
+            assert!(
+                filter_prs(&prs, login, PrFilter::ReviewRequested)
+                    .iter()
+                    .all(|p| p.number != 15341)
+            );
+        }
+        assert!(
+            filter_prs(&prs, "cli", PrFilter::All)
+                .iter()
+                .any(|p| p.number == 15341)
+        );
+    }
+
+    #[test]
+    fn the_filter_is_saved_in_kebab_case() {
+        #[derive(serde::Serialize, serde::Deserialize)]
+        struct W {
+            f: PrFilter,
+        }
+        let text = toml::to_string(&W {
+            f: PrFilter::ReviewRequested,
+        })
+        .unwrap();
+        assert_eq!(text.trim(), r#"f = "review-requested""#);
+        assert_eq!(
+            toml::from_str::<W>(r#"f = "assigned""#).unwrap().f,
+            PrFilter::Assigned
+        );
+    }
+
+    #[test]
+    fn branch_badges_skip_forks() {
+        let s = state();
+        assert_eq!(s.pr_for_branch("mine/pending").unwrap().number, 15299);
+        assert!(
+            s.pr_for_branch("trunk").is_none(),
+            "the fork's trunk is not ours"
+        );
+        assert!(s.pr_for_branch("nope").is_none());
+    }
+
+    #[test]
+    fn reads_wait_for_the_interval_and_back_off_on_the_rate_limit() {
+        let t0 = Instant::now();
+        let mut s = GithubState::default();
+        assert!(s.may_read(t0, false), "never read yet");
+        s.read_ok(t0);
+        assert!(!s.may_read(t0 + Duration::from_secs(10), false));
+        assert!(s.may_read(t0 + Duration::from_secs(10), true), "asked for");
+        assert!(s.may_read(t0 + INTERVAL, false));
+        s.rate_limited(t0);
+        assert!(
+            !s.may_read(t0 + INTERVAL / 2, true),
+            "paused even when asked"
+        );
+        assert!(s.may_read(t0 + INTERVAL, true));
+        s.rate_limited(t0);
+        assert_eq!(s.paused_until, Some(t0 + INTERVAL * 2), "doubles");
+        for _ in 0..10 {
+            s.rate_limited(t0);
+        }
+        assert_eq!(s.paused_until, Some(t0 + MAX_BACKOFF));
+        s.read_ok(t0);
+        s.rate_limited(t0);
+        assert_eq!(s.paused_until, Some(t0 + INTERVAL), "reset by a good read");
+        s.loading = true;
+        assert!(!s.may_read(t0 + MAX_BACKOFF, true));
+    }
+
+    #[test]
+    fn ages() {
+        assert_eq!(age(Duration::from_secs(30)), Age::JustNow);
+        assert_eq!(age(Duration::from_secs(300)), Age::Minutes(5));
+        assert_eq!(age(Duration::from_secs(7300)), Age::Hours(2));
+    }
+
+    #[test]
+    fn a_commits_checks_come_from_its_change_request_then_the_head_runs() {
+        let mut g = GithubState::default();
+        g.prs.push(PullRequest {
+            head_sha: "aaa".into(),
+            checks_state: CheckState::Fail,
+            ..Default::default()
+        });
+        g.head_runs.push(Run {
+            head_sha: "bbb".into(),
+            state: CheckState::Pass,
+            ..Default::default()
+        });
+        g.head_runs.push(Run {
+            head_sha: "bbb".into(),
+            state: CheckState::Pending,
+            ..Default::default()
+        });
+        assert_eq!(g.checks_of("aaa"), CheckState::Fail);
+        assert_eq!(g.checks_of("bbb"), CheckState::Pending);
+        assert_eq!(g.checks_of("ccc"), CheckState::None);
+    }
+}
