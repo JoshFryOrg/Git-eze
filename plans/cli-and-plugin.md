@@ -376,8 +376,16 @@ Progress (2026-12-16), commits on `phase/22a-cli`:
   Verified: gates on Windows MSVC; `tests/cli.rs` (conflict take/resolve/unresolve, interactive rebase with a drop
   and a reword, search/blame/compare, LFS either installed or exit 6). Not verified: `update install` for real
   (it downloads a release; only its refusals are tested), `pr create` against GitHub (fake only).
-- Phases 4 (live GUI link: control channel, window / tab, single instance), 5 (keymap ids), 6 (plugin and skill),
-  7 (docs): not started. `rulebook/cli.md` already holds the phase 1 to 3 rules.
+- Phase 4: done (`6e99346`). `src/control/` (protocol, client, endpoint: Windows named pipe with a current-user-only
+  DACL, `PIPE_REJECT_REMOTE_CLIENTS`, first instance claimed; Unix socket, 0700 dir, 0600, peer uid), token in
+  `control.json`, `ui::remote` runs requests on the main thread; `window`, `tab`, `repo open`, `log-commands`;
+  single instance (`git-eze <path>` hands over). D6 and D7 below (recommended options built). Verified: protocol
+  tests (bad token, version, unknown command), the pipe DACL test, a headless server driven by the built CLI, the
+  debug app with throwaway folders (window list, theme set, repo open, tab move, hand-over; settings.toml showed
+  `theme = "light"`). The Unix endpoint was type-checked and clippy-clean for x86_64-linux in a scratch crate,
+  not run. Not verified: screenshots (the desktop could not be captured again: `CopyFromScreen` "handle is
+  invalid"). `log-commands --follow` was not built (a snapshot only).
+- Phases 5 (keymap ids), 6 (plugin and skill), 7 (docs): in progress.
 
 Each phase is its own branch and PR into `develop`. Gate for all: fmt, clippy (`-D warnings`), tests green.
 
@@ -447,6 +455,40 @@ Each phase is its own branch and PR into `develop`. Gate for all: fmt, clippy (`
   runner has Claude Code (phase 6)."
 
 ## Maintainer decisions
+
+### D6. How should the command line reach the running app on each operating system?
+
+status: open (the recommended option is what was built, 2026-12-16)
+
+**Evidence:** The plan left the choice to phase 4 (Crates). `windows-sys` 0.61.2, `libc` 0.2.191 and `getrandom`
+0.3.4 are already in `Cargo.lock` through gpui (none yanked, all MIT OR Apache-2.0, crates.io API 2026-12-16);
+`interprocess` is not, and its licence field changed between releases.
+
+- **A. Our own small endpoint over crates already in the tree (recommended).** Example: `src/control/endpoint.rs`,
+  about 350 lines, with a test that reads the pipe's DACL back. Drawback: the Unix half is ours to keep correct and
+  was only type-checked here (CI's Linux job compiles it).
+- **B. The `interprocess` crate.** Example: one listener type for both. Drawback: a new dependency tree to vet and
+  follow, and the DACL and peer-uid checks still need our own code.
+
+**Recommendation:** A, because it adds no new code from outside and the security checks are ours either way.
+
+**Answer:**
+
+### D7. What should a second start of the app with no folder do when one is already running?
+
+status: open (the recommended option is what was built, 2026-12-16)
+
+**Evidence:** Single instance (D3) says `git-eze <path>` sends `repo.open`; it does not say what a bare start (Start
+menu, desktop shortcut) does. Built in `src/main.rs` `hand_over`.
+
+- **A. The running app opens a new window (recommended).** Example: clicking the shortcut again gives a second
+  window of the same app, sharing settings. Drawback: someone who only wanted to bring it forward gets a window.
+- **B. The running app comes to the front, no new window.** Example: the shortcut acts like switching to it.
+  Drawback: no way to get a second window from the shortcut.
+
+**Recommendation:** A, because it matches "New window" in the app's own menu and loses nothing.
+
+**Answer:**
 
 ### D5. Should the Windows installer put `git-eze-cli` on the PATH?
 
