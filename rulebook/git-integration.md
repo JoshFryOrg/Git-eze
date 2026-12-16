@@ -158,7 +158,8 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 
 - **Guided bisect** (N2h, 2026-12-16): every step is the user's `git bisect` (`start`, `good`/`bad`/`skip`,
   `run`, `reset`); the state is read back from git's own `refs/bisect/*` and `git rev-list --bisect-vars`
-  (`git::bisect`), never kept by the app. A test command is split into words (`ops::command_words`) and handed to
+  (`git::bisect`; the commits still possible, `Bisect::range`, from `git rev-list <bad> --not <good>...`, shaded
+  in the graph), never kept by the app. A test command is split into words (`ops::command_words`) and handed to
   `git bisect run` as an argument vector, never a shell. Stopping asks first. Reason: the bisect survives a
   restart and the user's terminal sees the same bisect.
 - **Large repositories (N3c) change config only through the user's git, after a confirmation** (`git::large`):

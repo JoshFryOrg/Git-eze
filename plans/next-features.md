@@ -138,9 +138,9 @@ Every feature here keeps the non-negotiables:
   ran with throwaway `GIT_EZE_*_DIR` folders and stayed up. **Owed:** every screenshot (palette suggestions, the
   drop dialog, line staging by key, the stack menu, the Help menu, the Views menu, the why panel, the bisect
   banner): screen capture fails here (CopyFromScreen "The handle is invalid", 2026-12-16), so nothing was
-  driven or looked at. Not built: AI in N2g (the AI button already does it), the remaining range of a bisect
-  shaded in the graph (only the tested commit and the marked ends are tinted), a drop between two branches
-  neither of which is checked out.
+  driven or looked at. Not built: AI in N2g (the AI button already does it), a drop between two branches
+  neither of which is checked out. Built later on `next/0.1.2`: the bisect's remaining range shaded faintly in
+  the graph (`Bisect::range`, `git rev-list <bad> --not <good>...`); not seen on screen.
 
 ## Track N3: teams and large repos
 
