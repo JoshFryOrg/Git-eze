@@ -228,6 +228,8 @@ pub struct Issue {
     pub labels: Vec<String>,
     pub url: String,
     pub updated_at: String,
+    /// The parent issue's number, where the provider has sub-issues (GitHub) and one is set.
+    pub parent: Option<u64>,
 }
 
 /// One published (or draft) release.

@@ -137,9 +137,19 @@ impl crate::forge::Forge for Gh {
     }
 
     fn issues(&self) -> Result<Vec<crate::forge::Issue>, GitError> {
-        Ok(model::neutral(model::parse_issues(
+        let mut issues: Vec<crate::forge::Issue> = model::neutral(model::parse_issues(
             &self.read(args::issue_list(&self.repo))?,
-        )?))
+        )?);
+        // Sub-issues are extra: when the query fails (an old GitHub Enterprise) the list is flat.
+        if let Ok(pairs) = self
+            .read(args::issue_parents(&self.repo))
+            .and_then(|b| model::parse_issue_parents(&b))
+        {
+            for i in &mut issues {
+                i.parent = pairs.iter().find(|(c, _)| *c == i.number).map(|(_, p)| *p);
+            }
+        }
+        Ok(issues)
     }
 
     fn releases(&self) -> Result<Vec<crate::forge::Release>, GitError> {
@@ -431,7 +441,7 @@ mod tests {
         assert!(g.checks(15330).unwrap().is_empty());
         let calls = f.calls();
         assert!(calls[0].starts_with("pr list -R o/r --state open"));
-        assert!(calls.iter().all(|c| c.contains("o/r")));
+        assert!(calls.iter().all(|c| c.contains("o/r") || c.contains("owner=o")));
         assert!(log.snapshot().iter().all(|e| e.background));
     }
 

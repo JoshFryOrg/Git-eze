@@ -165,6 +165,7 @@ pub fn parse_issues(bytes: &[u8]) -> Result<Vec<t::Issue>, GitError> {
                 labels: names(&r.labels),
                 url: r.url,
                 updated_at: r.updated,
+                parent: None,
             })
         })
         .collect()

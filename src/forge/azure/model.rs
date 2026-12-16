@@ -455,6 +455,7 @@ pub fn parse_work_items(bytes: &[u8], r: &AzRepo) -> Result<Vec<t::Issue>, GitEr
                 labels,
                 url: r.work_item_url(w.id),
                 updated_at: w.text("System.ChangedDate"),
+                parent: None,
             }
         })
         .collect())

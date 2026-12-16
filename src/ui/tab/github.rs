@@ -1354,7 +1354,8 @@ impl Tab {
         } else {
             &[]
         };
-        for (i, issue) in issues.iter().enumerate() {
+        for (i, depth) in crate::app::github_state::issue_tree(issues) {
+            let issue = &issues[i];
             let url = issue.url.clone();
             let (u1, u2, n) = (url.clone(), url.clone(), issue.number);
             out.push(
@@ -1364,6 +1365,7 @@ impl Tab {
                     .items_center()
                     .gap_1()
                     .px_2()
+                    .pl(px(8. + 12. * depth as f32))
                     .radius_row()
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.list_hover))

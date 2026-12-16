@@ -87,6 +87,25 @@ pub fn run_list(repo: &str, branch: &str) -> Vec<String> {
     ])
 }
 
+/// The GraphQL query for open issues' parents (sub-issues); `gh issue list --json` has no
+/// parent field.
+const ISSUE_PARENTS_QUERY: &str = "query($owner:String!,$name:String!){repository(owner:$owner,name:$name){issues(first:100,states:OPEN,orderBy:{field:UPDATED_AT,direction:DESC}){nodes{number parent{number}}}}}";
+
+/// `gh api graphql` for each open issue's parent; `repo` is `owner/name`.
+pub fn issue_parents(repo: &str) -> Vec<String> {
+    let (owner, name) = repo.split_once('/').unwrap_or((repo, ""));
+    v(&[
+        "api",
+        "graphql",
+        "-f",
+        &format!("query={ISSUE_PARENTS_QUERY}"),
+        "-F",
+        &format!("owner={owner}"),
+        "-F",
+        &format!("name={name}"),
+    ])
+}
+
 pub fn issue_list(repo: &str) -> Vec<String> {
     v(&[
         "issue",

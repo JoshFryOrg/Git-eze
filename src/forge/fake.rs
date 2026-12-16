@@ -215,7 +215,13 @@ mod tests {
         let f = t.open();
         contract(f.as_ref());
         assert_eq!(f.change_requests().unwrap().len(), 4);
-        assert!(!t.log.is_empty() && fake.calls().iter().all(|c| c.contains("o/r")));
+        assert!(
+            !t.log.is_empty()
+                && fake
+                    .calls()
+                    .iter()
+                    .all(|c| c.contains("o/r") || c.contains("owner=o"))
+        );
     }
 
     #[test]
