@@ -40,8 +40,7 @@ Every feature here keeps the non-negotiables:
   the app and the command line. Gates green (528 + 21 tests). The app ran with throwaway `GIT_EZE_*_DIR` folders
   and stayed up; the command line's timeline, preview and backup were checked on a scratch repo. **Owed:**
   screenshots of the Timeline panel, a preview confirmation and Settings' Backups row (screen capture fails in
-  these sessions: CopyFromScreen "handle is invalid", 2026-12-16). Not built: a backup before merge (undo covers
-  it), and a per-commit replay for the rebase conflict preview (one whole-branch merge says "may conflict").
+  these sessions: CopyFromScreen "handle is invalid", 2026-12-16). Built later on `next/0.1.2`: a backup of HEAD before a merge (`Repo::merge`, action `merge`). Not built: a per-commit replay for the rebase conflict preview (one whole-branch merge says "may conflict").
 
 ## Track N2: everyday ease
 
