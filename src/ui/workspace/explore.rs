@@ -1721,9 +1721,21 @@ impl Workspace {
         let theme = cx.theme().clone();
         let found = links::find(text);
         let github = self.repo.as_ref().and_then(|s| s.github_repo.clone());
+        // `AB#n` opens the work item when origin is on Azure DevOps.
+        let boards = self
+            .repo
+            .as_ref()
+            .filter(|s| s.forge.kind == crate::forge::ForgeKind::AzureDevOps)
+            .and_then(|s| {
+                crate::forge::azure::args::AzRepo::new(s.forge.host.as_deref(), &s.forge.repo)
+            });
         let found: Vec<_> = found
             .into_iter()
-            .filter(|(_, l)| !matches!(l, Link::Issue(_)) || github.is_some())
+            .filter(|(_, l)| match l {
+                Link::Issue(_) => github.is_some(),
+                Link::WorkItem(_) => boards.is_some(),
+                _ => true,
+            })
             .collect();
         let highlight = HighlightStyle {
             color: Some(theme.link),
@@ -1750,6 +1762,11 @@ impl Workspace {
                         Link::Issue(n) => {
                             if let Some(g) = &github {
                                 cx.open_url(&links::issue_url(g, *n))
+                            }
+                        }
+                        Link::WorkItem(n) => {
+                            if let Some(b) = &boards {
+                                cx.open_url(&b.work_item_url(*n))
                             }
                         }
                         Link::Commit(c) => {

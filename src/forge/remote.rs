@@ -51,6 +51,8 @@ pub fn known_host(host: &str) -> ForgeKind {
     match host {
         "github.com" | "www.github.com" => ForgeKind::GitHub,
         "gitlab.com" | "www.gitlab.com" => ForgeKind::GitLab,
+        "dev.azure.com" | "ssh.dev.azure.com" | "vs-ssh.visualstudio.com" => ForgeKind::AzureDevOps,
+        h if h.ends_with(".visualstudio.com") => ForgeKind::AzureDevOps,
         _ => ForgeKind::Plain,
     }
 }
@@ -65,12 +67,18 @@ pub fn detect(url: &str, overrides: &BTreeMap<String, ForgeKind>) -> RemoteForge
         .get(&host)
         .copied()
         .unwrap_or_else(|| known_host(&host));
+    // Azure DevOps paths come in several shapes; keep `org/project/repo`.
+    let path = match kind {
+        ForgeKind::AzureDevOps => super::azure::args::repo_path(&host, &path).unwrap_or_default(),
+        _ => path,
+    };
     let parts = path.split('/').filter(|p| !p.is_empty()).count();
     let ok = match kind {
         ForgeKind::Plain => true,
         ForgeKind::GitHub => parts == 2,
         // GitLab allows nested groups: `group/sub/project`.
         ForgeKind::GitLab => parts >= 2,
+        ForgeKind::AzureDevOps => parts == 3,
     };
     if !ok || kind == ForgeKind::Plain {
         return RemoteForge {
@@ -199,6 +207,33 @@ mod tests {
         assert_eq!(f.kind, ForgeKind::GitLab);
         assert_eq!(f.host.as_deref(), Some("gitlab.example.org"));
         assert_eq!(f.repo, "team/p");
+    }
+
+    #[test]
+    fn azure_devops_urls_in_every_form() {
+        let none = BTreeMap::new();
+        for u in [
+            "https://dev.azure.com/contoso/Web/_git/app",
+            "https://contoso@dev.azure.com/contoso/Web/_git/app",
+            "git@ssh.dev.azure.com:v3/contoso/Web/app",
+            "https://contoso.visualstudio.com/Web/_git/app",
+            "https://contoso.visualstudio.com/DefaultCollection/Web/_git/app",
+        ] {
+            let f = detect(u, &none);
+            assert_eq!(f.kind, ForgeKind::AzureDevOps, "{u}");
+            assert_eq!(f.repo, "contoso/Web/app", "{u}");
+        }
+        assert_eq!(
+            detect("https://dev.azure.com/contoso/Web", &none).kind,
+            ForgeKind::Plain
+        );
+        // A self-hosted Azure DevOps Server through an override.
+        let (o, _) = parse_host_overrides("tfs.corp=azure-devops");
+        let f = detect("https://tfs.corp/Coll/Web/_git/app", &o);
+        assert_eq!(
+            (f.kind, f.repo.as_str()),
+            (ForgeKind::AzureDevOps, "Coll/Web/app")
+        );
     }
 
     #[test]

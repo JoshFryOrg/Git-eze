@@ -541,6 +541,7 @@ impl Workspace {
                 .await;
             let _ = this.update(cx, |this, cx| {
                 let mut start_speedup = false;
+                let mut read_accounts = false;
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
                     match result {
@@ -561,6 +562,7 @@ impl Workspace {
                                 start_speedup = true;
                             }
                             (state.github_repo, state.forge, state.remote_forges) = github;
+                            read_accounts = app_state::accounts_unasked(&state.forge, cx);
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
                             state.set_refs(refs, stashes);
@@ -585,6 +587,9 @@ impl Workspace {
                 this.request_owner_pictures(cx);
                 if start_speedup {
                     this.speed_up_history(cx);
+                }
+                if read_accounts {
+                    app_state::read_gh_accounts(cx);
                 }
                 // The first read of GitHub for this repo; later ones come from the focused
                 // window's timer, a fetch or the section's refresh button.

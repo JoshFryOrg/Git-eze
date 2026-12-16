@@ -173,7 +173,9 @@ impl Workspace {
         let folder = self.signin_folder();
         // The provider origin uses, when it has a token sign-in; else GitHub, as before.
         let (kind, host) = match self.repo.as_ref().map(|s| &s.forge) {
-            Some(f) if f.kind.capabilities().token_signin => (f.kind, f.host.clone()),
+            Some(f) if f.kind.capabilities().token_signin => {
+                (f.kind, crate::forge::signin::signin_host(f))
+            }
             _ => (crate::forge::ForgeKind::GitHub, None),
         };
         let way = if kind.capabilities().browser_signin {

@@ -27,6 +27,7 @@ pub(super) struct SettingsPage {
     git: Entity<InputState>,
     gh: Entity<InputState>,
     glab: Entity<InputState>,
+    az: Entity<InputState>,
     ui_font: Entity<InputState>,
     mono_font: Entity<InputState>,
     pr_base: Entity<InputState>,
@@ -170,6 +171,7 @@ impl Workspace {
         let git = field(path(&st.git_path), s::SET_GIT_HINT, window, cx);
         let gh = field(path(&st.gh_path), s::SET_GH_HINT, window, cx);
         let glab = field(path(&st.glab_path), s::SET_GLAB_HINT, window, cx);
+        let az = field(path(&st.az_path), s::SET_AZ_HINT, window, cx);
         let ui_font = field(
             st.ui_font.clone().unwrap_or_default(),
             s::SET_FONT_HINT,
@@ -200,6 +202,7 @@ impl Workspace {
             &git,
             &gh,
             &glab,
+            &az,
             &ui_font,
             &mono_font,
             &pr_base,
@@ -229,6 +232,7 @@ impl Workspace {
             git,
             gh,
             glab,
+            az,
             ui_font,
             mono_font,
             pr_base,
@@ -294,6 +298,7 @@ impl Workspace {
         let text = |i: &Entity<InputState>| i.read(cx).value().trim().to_string();
         let opt = |t: String| (!t.is_empty()).then_some(t);
         let glab = opt(text(&page.glab)).map(PathBuf::from);
+        let az = opt(text(&page.az)).map(PathBuf::from);
         let (git, gh, ui, mono, base) = (
             opt(text(&page.git)).map(PathBuf::from),
             opt(text(&page.gh)).map(PathBuf::from),
@@ -307,6 +312,7 @@ impl Workspace {
         if st.git_path == git
             && st.gh_path == gh
             && st.glab_path == glab
+            && st.az_path == az
             && st.ui_font == ui
             && st.mono_font == mono
             && st.default_pr_base == base
@@ -318,6 +324,7 @@ impl Workspace {
             s.git_path = git;
             s.gh_path = gh;
             s.glab_path = glab;
+            s.az_path = az;
             s.ui_font = ui;
             s.mono_font = mono;
             s.default_pr_base = base;
@@ -771,7 +778,8 @@ impl Workspace {
                     col = col
                         .child(sub(s::SET_GIT, &page.git))
                         .child(sub(s::SET_GH, &page.gh))
-                        .child(sub(s::SET_GLAB, &page.glab));
+                        .child(sub(s::SET_GLAB, &page.glab))
+                        .child(sub(s::SET_AZ, &page.az));
                 }
                 col
             }

@@ -57,6 +57,22 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 - Accounts: `gitlab::list_accounts` asks each folder x each host (`account_hosts`: gitlab.com plus overrides to
   `gitlab`); the switcher filters with `forge::accounts::for_host`.
 
+## Azure DevOps (`forge/azure`), through `az`
+
+- `forge::detect` keeps `org/project/repo` (`azure::args::repo_path` reads `org/project/_git/repo`,
+  `v3/org/project/repo` over SSH, and `<org>.visualstudio.com/[DefaultCollection/]project/_git/repo`);
+  `args::AzRepo` gives the organisation URL (`org_url`) and the web pages (pull request, build, work item).
+- Votes: 10/5 approve, -5 wait for author, -10 reject; `model::decision` turns them into the neutral word.
+- `az devops invoke --area git --resource pullRequests|pullRequestThreads|pullRequestCommits` carries the JSON
+  bodies (`model::create_body`, `comment_body`); sign-in is `az devops login --organization <url>` with the PAT on
+  standard input; who is signed in comes from `--area Location --resource connectionData`.
+- `FakeAz` answers `az a b c` with `a-b-c.json` and `az devops invoke ... --resource r` with `invoke-r.json`
+  (so `boards-query---wiql`, `repos-show---repository`).
+- Accounts are read per organisation of the open repositories (`forge::accounts::account_key`): the app reads
+  them again when a repository on a new host or organisation opens (`app_state::accounts_unasked`).
+- az's PAT storage (keyring per organisation, or `AZURE_DEVOPS_EXT_PAT`) may be shared across `AZURE_CONFIG_DIR`
+  folders like glab's was: unverified, an open risk in the plan.
+
 ## Traps
 
 - `ForgeKind` serialises with explicit names (`github`, `plain`); `rename_all = "kebab-case"` alone would write

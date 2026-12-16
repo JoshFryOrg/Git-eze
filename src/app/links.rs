@@ -11,6 +11,8 @@ pub enum Link {
     Commit(String),
     /// `#123`: an issue or pull request on the repo's GitHub, when it has one.
     Issue(u64),
+    /// `AB#123`: an Azure Boards work item, when the repo is on Azure DevOps.
+    WorkItem(u64),
 }
 
 /// The links in `text`, with their byte ranges, in order.
@@ -40,6 +42,18 @@ pub fn find(text: &str) -> Vec<(Range<usize>, Link)> {
             }
             if end > i + rest.find("://").unwrap_or(0) + 3 {
                 out.push((i..end, Link::Url(text[i..end].to_string())));
+                i = end;
+                continue;
+            }
+        }
+        if boundary && rest.starts_with("AB#") {
+            let digits = rest[3..].bytes().take_while(u8::is_ascii_digit).count();
+            let end = i + 3 + digits;
+            if digits > 0
+                && (end == bytes.len() || !is_word(bytes[end]))
+                && let Ok(n) = text[i + 3..end].parse()
+            {
+                out.push((i..end, Link::WorkItem(n)));
                 i = end;
                 continue;
             }
@@ -137,5 +151,14 @@ mod tests {
             "https://github.com/o/r/blob/c/%C3%A4.txt"
         );
         assert_eq!(issue_url("o/r", 5), "https://github.com/o/r/issues/5");
+    }
+
+    #[test]
+    fn ab_links_are_work_items() {
+        assert_eq!(
+            links("Fixes AB#42, see #7"),
+            vec![Link::WorkItem(42), Link::Issue(7)]
+        );
+        assert!(links("xAB#4 AB#").is_empty());
     }
 }

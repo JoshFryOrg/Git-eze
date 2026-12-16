@@ -222,6 +222,38 @@ mod tests {
     }
 
     #[test]
+    fn azure_devops_through_its_fake_cli_keeps_the_contract() {
+        use crate::forge::azure::fake::FakeAz;
+        let fake = FakeAz::new();
+        fake.answer("repos-pr-list", include_str!("azure/fixtures/pr_list.json"));
+        fake.answer(
+            "boards-query---wiql",
+            include_str!("azure/fixtures/work_items.json"),
+        );
+        let t = Target {
+            kind: ForgeKind::AzureDevOps,
+            program: fake.program.clone(),
+            dir: fake.dir.path().to_path_buf(),
+            log: CommandLog::default(),
+            repo: "contoso/Web/app".into(),
+            host: Some("dev.azure.com".into()),
+            config_dir: None,
+        };
+        let f = t.open();
+        let c = f.capabilities();
+        assert!(c.token_signin && !c.browser_signin && !c.releases && !c.check_reruns);
+        contract(f.as_ref());
+        assert_eq!(f.change_requests().unwrap().len(), 2);
+        assert_eq!(f.issues().unwrap().len(), 2);
+        assert!(
+            fake.calls()
+                .iter()
+                .all(|c| c.contains("https://dev.azure.com/contoso")
+                    || c.starts_with("repos pr checkout"))
+        );
+    }
+
+    #[test]
     fn plain_git_keeps_the_contract() {
         let t = tempfile::tempdir().unwrap();
         let target = Target {
@@ -264,7 +296,11 @@ mod tests {
                 program: t.path().join("none"),
                 dir: t.path().to_path_buf(),
                 log: CommandLog::default(),
-                repo: "o/r".into(),
+                repo: if kind == ForgeKind::AzureDevOps {
+                    "org/project/r".into()
+                } else {
+                    "o/r".into()
+                },
                 host: None,
                 config_dir: None,
             };

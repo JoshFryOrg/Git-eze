@@ -25,6 +25,7 @@ pub fn config_env(kind: ForgeKind) -> Option<&'static str> {
     match kind {
         ForgeKind::GitHub => Some(super::github::accounts::CONFIG_DIR_ENV),
         ForgeKind::GitLab => Some(super::gitlab::CONFIG_DIR_ENV),
+        ForgeKind::AzureDevOps => Some(super::azure::CONFIG_DIR_ENV),
         ForgeKind::Plain => None,
     }
 }
@@ -41,6 +42,7 @@ pub fn minimum_permissions(
             .map(|(p, a)| (p.name(), a.name()))
             .collect(),
         ForgeKind::GitLab => super::gitlab::permissions::minimum(features),
+        ForgeKind::AzureDevOps => super::azure::permissions::minimum(features),
         ForgeKind::Plain => Vec::new(),
     }
 }
@@ -66,13 +68,59 @@ pub fn list_others(
     settings: &crate::app::settings::Settings,
     log: &crate::git::CommandLog,
     data_dir: Option<&Path>,
+    remotes: &[super::RemoteForge],
 ) -> Vec<super::github::accounts::Account> {
-    super::gitlab::list_accounts(
+    let mut hosts = super::gitlab::account_hosts(&settings.forge_hosts);
+    for h in account_keys(remotes, ForgeKind::GitLab) {
+        if !hosts.contains(&h) {
+            hosts.push(h);
+        }
+    }
+    let mut out = super::gitlab::list_accounts(
         &settings.forge_program(ForgeKind::GitLab),
         log,
         data_dir,
-        &super::gitlab::account_hosts(&settings.forge_hosts),
-    )
+        &hosts,
+    );
+    let orgs = account_keys(remotes, ForgeKind::AzureDevOps);
+    if !orgs.is_empty() {
+        out.extend(super::azure::list_accounts(
+            &settings.forge_program(ForgeKind::AzureDevOps),
+            log,
+            data_dir,
+            &orgs,
+        ));
+    }
+    out
+}
+
+/// What accounts of a remote are read and matched by: its host for GitLab, its organisation's
+/// URL for Azure DevOps; `None` for GitHub (listed apart) and plain git.
+pub fn account_key(r: &super::RemoteForge) -> Option<String> {
+    match r.kind {
+        ForgeKind::GitLab => Some(
+            r.host
+                .clone()
+                .unwrap_or_else(|| super::gitlab::DEFAULT_HOST.into()),
+        ),
+        ForgeKind::AzureDevOps => super::azure::org_url_of(r.host.as_deref(), &r.repo),
+        ForgeKind::GitHub | ForgeKind::Plain => None,
+    }
+}
+
+/// The distinct [`account_key`]s of `kind` among `remotes`.
+pub fn account_keys(remotes: &[super::RemoteForge], kind: ForgeKind) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for k in remotes
+        .iter()
+        .filter(|r| r.kind == kind)
+        .filter_map(account_key)
+    {
+        if !out.contains(&k) {
+            out.push(k);
+        }
+    }
+    out
 }
 
 /// The provider's public host, which accounts list as `host: None`.
@@ -80,6 +128,8 @@ pub fn public_host(kind: ForgeKind) -> &'static str {
     match kind {
         ForgeKind::GitHub => "github.com",
         ForgeKind::GitLab => super::gitlab::DEFAULT_HOST,
+        // Azure DevOps accounts are per organisation: `host` is always the organisation's URL.
+        ForgeKind::AzureDevOps => "",
         ForgeKind::Plain => "",
     }
 }

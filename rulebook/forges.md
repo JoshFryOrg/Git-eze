@@ -47,5 +47,11 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
 - **The account switcher and "needs sign-in" list the repository's own provider and host**
   (`Workspace::repo_accounts`: GitHub's `gh_accounts`, else `forge_accounts` through `forge::accounts::for_host`).
   A saved account folder is handed only to the CLI it was made for (`forge::accounts::chosen_dir`).
+- **Azure DevOps runs through `az`** (`forge::azure::Az`, needs its `azure-devops` extension): reads with
+  `--output json` and `--detect false`; text a user typed is a JSON body sent by `az devops invoke --in-file`
+  (`az repos pr create --description` takes the text as an argument, so it is not used). Checks are the pull
+  request's policy evaluations; issues are open work items (`az boards query`, a fixed WIQL); "request changes" is
+  the `wait-for-author` vote; a rebase merge, releases and re-runs are refused or off (no `az` machine command).
+  Remotes keep `org/project/repo`; accounts and tokens are per organisation URL.
 - **The command line's `pr` and `issue` run through `forge::Target`** like the app, so every backend with change
   requests works there.

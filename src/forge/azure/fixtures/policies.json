@@ -1,0 +1,17 @@
+[
+  {
+    "configuration": {"type": {"displayName": "Build"}, "isBlocking": true, "settings": {"displayName": "CI build", "buildDefinitionId": 5}},
+    "status": "rejected",
+    "context": {"buildId": 901}
+  },
+  {
+    "configuration": {"type": {"displayName": "Minimum number of reviewers"}, "isBlocking": true, "settings": {"minimumApproverCount": 1}},
+    "status": "approved",
+    "context": null
+  },
+  {
+    "configuration": {"type": {"displayName": "Status"}, "isBlocking": false, "settings": {}},
+    "status": "queued",
+    "context": {}
+  }
+]

@@ -16,6 +16,8 @@ pub struct Settings {
     pub gh_path: Option<PathBuf>,
     /// Path to `glab` (GitLab); `None` means `glab` on `PATH`.
     pub glab_path: Option<PathBuf>,
+    /// Path to `az` (Azure DevOps, with its `azure-devops` extension); `None` means `az` on `PATH`.
+    pub az_path: Option<PathBuf>,
     /// Turn off author pictures (fetched from GitHub or Gravatar; Gravatar is sent a hash of the
     /// author's email).
     pub no_avatars: bool,
@@ -200,6 +202,7 @@ impl Default for Settings {
             git_path: None,
             gh_path: None,
             glab_path: None,
+            az_path: None,
             no_avatars: false,
             theme: ThemeChoice::default(),
             recent: Vec::new(),
@@ -421,13 +424,19 @@ impl Settings {
                 .glab_path
                 .clone()
                 .unwrap_or_else(|| PathBuf::from("glab")),
+            crate::forge::ForgeKind::AzureDevOps => {
+                self.az_path.clone().unwrap_or_else(|| PathBuf::from("az"))
+            }
             crate::forge::ForgeKind::Plain => self.git(),
         }
     }
 
     /// Any program path set by hand (Settings, Advanced, Programs, behind Details).
     pub fn custom_programs(&self) -> bool {
-        self.git_path.is_some() || self.gh_path.is_some() || self.glab_path.is_some()
+        self.git_path.is_some()
+            || self.gh_path.is_some()
+            || self.glab_path.is_some()
+            || self.az_path.is_some()
     }
 
     pub fn gh(&self) -> PathBuf {

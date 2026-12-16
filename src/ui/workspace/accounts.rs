@@ -12,6 +12,11 @@ use crate::forge::github::accounts::{self, Account};
 impl Workspace {
     // ---- The account switcher in the top bar (phase 13e) ------------------------------------
 
+    /// Origin's provider, for reading the accounts of every open repository's host.
+    pub(crate) fn origin_remote(&self) -> Option<crate::forge::RemoteForge> {
+        self.repo.as_ref().map(|s| s.forge.clone())
+    }
+
     /// The accounts of the provider this tab's repository is on (GitHub's, GitLab's for its
     /// host, ...); `None` while still being read. Plain git has none.
     pub(super) fn repo_accounts(&self, cx: &App) -> Option<Vec<Account>> {
@@ -20,14 +25,25 @@ impl Workspace {
         match st.forge.kind {
             crate::forge::ForgeKind::GitHub => state.gh_accounts.clone(),
             crate::forge::ForgeKind::Plain => Some(Vec::new()),
-            kind => state.forge_accounts.as_deref().map(|l| {
-                crate::forge::accounts::for_host(
-                    l,
-                    kind,
-                    st.forge.host.as_deref(),
-                    crate::forge::accounts::public_host(kind),
-                )
-            }),
+            kind => {
+                // Unknown until this host (or organisation) has been asked.
+                let key = crate::forge::accounts::account_key(&st.forge)?;
+                if !state.forge_accounts_asked.contains(&key) {
+                    return None;
+                }
+                let host = match kind {
+                    crate::forge::ForgeKind::AzureDevOps => Some(key.as_str()),
+                    _ => st.forge.host.as_deref(),
+                };
+                state.forge_accounts.as_deref().map(|l| {
+                    crate::forge::accounts::for_host(
+                        l,
+                        kind,
+                        host,
+                        crate::forge::accounts::public_host(kind),
+                    )
+                })
+            }
         }
     }
 

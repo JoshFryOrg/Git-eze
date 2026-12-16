@@ -765,6 +765,7 @@ pub const SETK_FORGES: &str = "provider forge host server github gitlab self-hos
 pub const SET_REPO_FORGES: &str = "Provider per remote";
 pub const FORGE_GITHUB: &str = "GitHub";
 pub const FORGE_GITLAB: &str = "GitLab";
+pub const FORGE_AZURE: &str = "Azure DevOps";
 pub const FORGE_PLAIN: &str = "Plain git";
 pub const FORGE_NO_REMOTES: &str = "No remotes: plain git";
 pub const SET_GIT: &str = "git program";
@@ -773,6 +774,8 @@ pub const SET_GIT_HINT: &str = "The git found on this computer";
 pub const SET_GH_HINT: &str = "The gh found on this computer";
 pub const SET_GLAB: &str = "glab program";
 pub const SET_GLAB_HINT: &str = "The glab found on this computer";
+pub const SET_AZ: &str = "az program";
+pub const SET_AZ_HINT: &str = "The az found on this computer";
 pub const SET_THEME: &str = "Theme";
 pub const THEME_DARK: &str = "Dark";
 pub const THEME_LIGHT: &str = "Light";
@@ -822,7 +825,7 @@ pub const SETH_AUTO_CG: &str = "Builds a history index when loading is slow";
 pub const SETH_PRIVATE_REFS: &str = "They can fill the graph with unrelated commits";
 pub const SETH_TERMINALS_FOLLOW: &str = "Changing tabs switches your terminals' GitHub account too";
 pub const SETH_JOSH: &str = "Opens one folder's history as a separate repo";
-pub const SETH_PROGRAMS: &str = "Uses git, gh and glab from this computer";
+pub const SETH_PROGRAMS: &str = "Uses git and the providers' programs from this computer";
 pub const SETH_PROGRAMS_CUSTOM: &str = "Uses programs you chose";
 pub const SETK_PULL: &str = "merge rebase fast-forward upstream";
 pub const SETK_FETCH: &str = "remote interval minutes automatic refresh";
@@ -843,7 +846,7 @@ pub const SETK_AUTO_CG: &str = "commit-graph performance speed slow large";
 pub const SETK_PRIVATE_REFS: &str = "refs hidden graph tools";
 pub const SETK_TERMINALS: &str = "terminal gh account switch shell";
 pub const SETK_JOSH: &str = "josh folder subfolder filter split monorepo";
-pub const SETK_PROGRAMS: &str = "git gh glab gitlab program path executable";
+pub const SETK_PROGRAMS: &str = "git gh glab gitlab az azure program path executable";
 
 // ---- Folder views with josh (phase 12b) ------------------------------------------------------
 

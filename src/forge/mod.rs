@@ -4,6 +4,7 @@
 //! by pure parsers) and declares its [`Capabilities`]. Full rules: `rulebook/forges.md`.
 
 pub mod accounts;
+pub mod azure;
 pub mod capabilities;
 #[cfg(test)]
 pub mod fake;
@@ -37,6 +38,10 @@ pub enum ForgeKind {
     /// GitLab (gitlab.com or a self-hosted server), through `glab`.
     #[serde(rename = "gitlab")]
     GitLab,
+    /// Azure DevOps (the service or a self-hosted server), through `az` and its `azure-devops`
+    /// extension.
+    #[serde(rename = "azure-devops")]
+    AzureDevOps,
     /// No provider: plain git over SSH or HTTPS, a local remote, or no remote ([`NoForge`]).
     Plain,
 }
@@ -50,6 +55,14 @@ impl ForgeKind {
                 browser_signin: false,
                 ..Capabilities::ALL
             },
+            // No releases or re-runs (no `az` command with machine output for them); sign-in by
+            // a pasted personal access token only.
+            ForgeKind::AzureDevOps => Capabilities {
+                releases: false,
+                check_reruns: false,
+                browser_signin: false,
+                ..Capabilities::ALL
+            },
             ForgeKind::Plain => Capabilities::NONE,
         }
     }
@@ -59,6 +72,7 @@ impl ForgeKind {
         match self {
             ForgeKind::GitHub => "github",
             ForgeKind::GitLab => "gitlab",
+            ForgeKind::AzureDevOps => "azure-devops",
             ForgeKind::Plain => "plain",
         }
     }
@@ -68,7 +82,12 @@ impl ForgeKind {
     }
 
     /// Every backend, for settings lists and contract tests.
-    pub const ALL: [ForgeKind; 3] = [ForgeKind::GitHub, ForgeKind::GitLab, ForgeKind::Plain];
+    pub const ALL: [ForgeKind; 4] = [
+        ForgeKind::GitHub,
+        ForgeKind::GitLab,
+        ForgeKind::AzureDevOps,
+        ForgeKind::Plain,
+    ];
 }
 
 /// One provider repository, as every view sees it. Reads run in `Mode::Background`, actions in
@@ -148,6 +167,18 @@ impl Target {
                 g.runner.dry_run = dry_run;
                 Arc::new(g)
             }
+            ForgeKind::AzureDevOps => {
+                let mut a = azure::Az::new(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    self.host.as_deref(),
+                    &self.repo,
+                    self.config_dir.as_deref(),
+                );
+                a.runner.dry_run = dry_run;
+                Arc::new(a)
+            }
             ForgeKind::Plain => Arc::new(NoForge),
         }
     }
@@ -170,6 +201,16 @@ impl Target {
                 self.host.as_deref(),
                 self.config_dir.as_deref(),
             ),
+            ForgeKind::AzureDevOps => match azure::org_url_of(self.host.as_deref(), &self.repo) {
+                Some(org) => azure::availability_in(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    &org,
+                    self.config_dir.as_deref(),
+                ),
+                None => Availability::NoProvider,
+            },
             ForgeKind::Plain => Availability::NoProvider,
         }
     }
@@ -181,6 +222,7 @@ pub fn problem(kind: ForgeKind, e: &GitError) -> Problem {
     match kind {
         ForgeKind::GitHub => github::problem(e),
         ForgeKind::GitLab => gitlab::problem(e),
+        ForgeKind::AzureDevOps => azure::problem(e),
         ForgeKind::Plain => generic_problem(e),
     }
 }

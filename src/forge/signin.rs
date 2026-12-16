@@ -19,10 +19,22 @@ pub fn token_page_url(kind: ForgeKind, host: Option<&str>) -> Option<String> {
         ForgeKind::GitLab => Some(super::gitlab::token_page_url(
             host.unwrap_or(super::gitlab::DEFAULT_HOST),
         )),
+        ForgeKind::AzureDevOps => Some(super::azure::token_page_url(
+            host.unwrap_or("https://dev.azure.com"),
+        )),
         ForgeKind::Plain => {
             let _ = host;
             None
         }
+    }
+}
+
+/// The "host" the sign-in dialog passes for a remote: its host, or for Azure DevOps (whose
+/// accounts are per organisation) the organisation's URL.
+pub fn signin_host(r: &super::RemoteForge) -> Option<String> {
+    match r.kind {
+        ForgeKind::AzureDevOps => super::azure::org_url_of(r.host.as_deref(), &r.repo),
+        _ => r.host.clone(),
     }
 }
 
@@ -31,6 +43,7 @@ pub fn cli_name(kind: ForgeKind) -> &'static str {
     match kind {
         ForgeKind::GitHub => "gh",
         ForgeKind::GitLab => "glab",
+        ForgeKind::AzureDevOps => "az",
         ForgeKind::Plain => "git",
     }
 }
@@ -40,6 +53,7 @@ pub fn cli_found(kind: ForgeKind, program: &Path, log: &CommandLog) -> bool {
     match kind {
         ForgeKind::GitHub => super::github::token_login::gh_version(program, log).is_some(),
         ForgeKind::GitLab => super::gitlab::found(program, log),
+        ForgeKind::AzureDevOps => super::azure::found(program, log),
         ForgeKind::Plain => false,
     }
 }
@@ -56,6 +70,13 @@ pub fn paste_login(
     match kind {
         ForgeKind::GitHub => super::github::token_login::paste_login(program, log, folder, token),
         ForgeKind::GitLab => super::gitlab::paste_login(program, log, folder, host, token),
+        ForgeKind::AzureDevOps => match host {
+            Some(org) => super::azure::paste_login(program, log, folder, org, token),
+            None => {
+                drop(token);
+                Err(GitError::Other("no Azure DevOps organisation".into()))
+            }
+        },
         ForgeKind::Plain => {
             let _ = (program, log, folder, host);
             drop(token);
@@ -78,6 +99,7 @@ pub fn signed_in_login(
             .first()
             .map(|s| s.login.clone()),
         ForgeKind::GitLab => super::gitlab::signed_in_login(program, log, Some(folder), host),
+        ForgeKind::AzureDevOps => super::azure::signed_in_login(program, log, Some(folder), host?),
         ForgeKind::Plain => {
             let _ = (program, log, folder, host);
             None

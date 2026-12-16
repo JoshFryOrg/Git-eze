@@ -40,6 +40,8 @@ pub struct AppState {
     pub gh_accounts_reading: bool,
     /// Every signed-in account of the other providers (GitLab, ...), read with `gh_accounts`.
     pub forge_accounts: Option<Vec<crate::forge::github::accounts::Account>>,
+    /// The hosts and organisations (`forge::accounts::account_key`) `forge_accounts` was read for.
+    pub forge_accounts_asked: Vec<String>,
     /// This start is the first launch: no repository given, no session to restore and the
     /// welcome never finished. The first empty tab takes it and shows the welcome (phase 18c).
     pub first_launch: bool,
@@ -72,6 +74,7 @@ pub fn init(cx: &mut App) {
         gh_accounts: None,
         gh_accounts_reading: false,
         forge_accounts: None,
+        forge_accounts_asked: Vec::new(),
         first_launch: false,
     });
     read_gh_accounts(cx);
@@ -138,13 +141,28 @@ pub fn read_gh_accounts(cx: &mut App) {
     }
     state.gh_accounts_reading = true;
     let (settings, log) = (state.settings.clone(), state.update_log.clone());
+    let views: Vec<WeakEntity<Workspace>> = {
+        let hub = &cx.global::<AppState>().hub;
+        hub.paths().flat_map(|p| hub.views(p)).collect()
+    };
+    let remotes: Vec<crate::forge::RemoteForge> = views
+        .iter()
+        .filter_map(|v| v.upgrade())
+        .filter_map(|e| e.read(cx).origin_remote())
+        .collect();
+    let mut asked = crate::forge::accounts::account_keys(&remotes, crate::forge::ForgeKind::GitLab);
+    asked.extend(crate::forge::gitlab::account_hosts(&settings.forge_hosts));
+    asked.extend(crate::forge::accounts::account_keys(
+        &remotes,
+        crate::forge::ForgeKind::AzureDevOps,
+    ));
     cx.spawn(async move |cx| {
         let (list, others) = cx
             .background_spawn(async move {
                 let data = crate::app::settings::data_dir();
                 (
                     crate::forge::github::accounts::list(&settings.gh(), &log, data.as_deref()),
-                    crate::forge::accounts::list_others(&settings, &log, data.as_deref()),
+                    crate::forge::accounts::list_others(&settings, &log, data.as_deref(), &remotes),
                 )
             })
             .await;
@@ -152,11 +170,22 @@ pub fn read_gh_accounts(cx: &mut App) {
             let state = cx.global_mut::<AppState>();
             state.gh_accounts = Some(list);
             state.forge_accounts = Some(others);
+            state.forge_accounts_asked = asked;
             state.gh_accounts_reading = false;
             cx.refresh_windows();
         });
     })
     .detach();
+}
+
+/// Whether the accounts for `remote`'s provider host (or organisation) have not been read yet:
+/// a repository opened on a new one reads the accounts again.
+pub fn accounts_unasked(remote: &crate::forge::RemoteForge, cx: &App) -> bool {
+    let state = cx.global::<AppState>();
+    match crate::forge::accounts::account_key(remote) {
+        Some(k) => !state.gh_accounts_reading && !state.forge_accounts_asked.contains(&k),
+        None => false,
+    }
 }
 
 pub fn settings(cx: &App) -> &Settings {
