@@ -27,7 +27,9 @@ why the pipeline looks the way it does, and the traps found building it (phases 
   build incremental on one Docker host only. A hosted runner starts empty, so there the Docker gate rebuilt GPUI
   five times over (two x86_64 builds, two aarch64, one Windows) and took 25 minutes (run 49829424749,
   2026-12-16). So a pull request runs only the Linux gate, natively, with `Swatinem/rust-cache` (job `check`),
-  and the Docker cross-lint job runs after a merge into `develop` or `main`. Docker still holds the cross
+  and the Docker cross-lint and native Windows and macOS jobs run in `deploy.yml` before a release. A manual
+  run on a branch with no PR (`gh workflow run`) went against the maintainer's rule and was cancelled
+  (2026-12-16): only a PR or a tag starts CI. Docker still holds the cross
   toolchains, which need multiarch apt sources the hosted image does not set up.
 - Release assets leave the build with `docker build --output type=local,dest=dist` from a final `FROM scratch`
   stage (`packaging/Dockerfile`, stage `dist`): no bind mount, which the runner could not give a container either.
@@ -86,4 +88,4 @@ A failure that shows only in a cross step is usually a missing `:arm64` package 
 
 `package.sh`'s `TARGETS` line and asset names must match what `updates::release` looks for; the test
 `release::tests::package_script_targets_match_the_updater` reads that line, so keep it one line. A tag must equal
-`Cargo.toml`'s version (`release.yml` checks it).
+`Cargo.toml`'s version (`deploy.yml` checks it).

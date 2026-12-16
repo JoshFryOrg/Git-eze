@@ -1,0 +1,50 @@
+name: pr-checks
+
+# A pull request runs the Linux gate, directly on the runner with a cargo cache, so it is quick. Nothing else
+# starts CI here: pushing a branch runs nothing, and the other platforms run in deploy.yml before a release
+# (maintainer's request, 2026-12-16).
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental files are never reused on a fresh runner; leaving them out keeps the cache small.
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  # The job is named `check`, the name branch protection requires.
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: System packages (the list in ci/Dockerfile)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev pkg-config
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      # The registry and target/ from the last run of this branch, else develop's: only what changed rebuilds.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Git identity for the tests' throwaway repositories
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global init.defaultBranch main
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo nextest run
+      # nextest does not run doc tests.
+      - run: cargo test --doc
