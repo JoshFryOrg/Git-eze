@@ -11,6 +11,8 @@
 use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::Disableable as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::component::WindowExt as _;
 use gpui_kit::*;
 
@@ -35,6 +37,7 @@ pub struct Ask {
 
 type Body = Rc<dyn Fn(&mut Window, &mut App) -> AnyElement>;
 type Then = Rc<dyn Fn(&mut Window, &mut App)>;
+type Check = Rc<dyn Fn(&App) -> Option<SharedString>>;
 
 /// Opens a dialog: `body` is drawn every frame (so it may read state), `on_ok` runs on the main
 /// button or Enter after the dialog closes; Cancel, Escape and a click outside close it.
@@ -47,11 +50,28 @@ pub fn ask(
     focus: Option<FocusHandle>,
     on_ok: impl Fn(&mut Window, &mut App) + 'static,
 ) {
+    ask_checked(window, cx, what, body, focus, |_| None, on_ok);
+}
+
+/// [`ask`] whose main button can be refused: while `blocked` returns a reason, the button is
+/// disabled with the reason as its tooltip and under the body, and Enter does nothing.
+pub fn ask_checked(
+    window: &mut Window,
+    cx: &mut App,
+    what: Ask,
+    body: impl Fn(&mut Window, &mut App) -> AnyElement + 'static,
+    focus: Option<FocusHandle>,
+    blocked: impl Fn(&App) -> Option<SharedString> + 'static,
+    on_ok: impl Fn(&mut Window, &mut App) + 'static,
+) {
     let body: Body = Rc::new(body);
     let on_ok: Then = Rc::new(on_ok);
+    let blocked: Check = Rc::new(blocked);
     let Ask { title, ok, main } = what;
     window.open_dialog(cx, move |dialog, window, cx| {
         let (ok_click, ok_enter) = (on_ok.clone(), on_ok.clone());
+        let why = blocked(cx);
+        let enter_blocked = blocked.clone();
         let main_button = match main {
             Main::Primary => button::primary("ask-ok", Size::Regular),
             Main::Danger => button::danger("ask-ok", Size::Regular),
@@ -62,18 +82,37 @@ pub fn ask(
                     .label(s::CANCEL)
                     .on_click(|_, w, cx| w.close_dialog(cx)),
             )
-            .child(main_button.label(ok.clone()).on_click(move |_, w, cx| {
-                // Closed first: `on_ok` may open the next dialog (a second confirmation).
-                w.close_dialog(cx);
-                ok_click(w, cx);
-            }));
+            .child(
+                main_button
+                    .label(ok.clone())
+                    .disabled(why.is_some())
+                    .when_some(why.clone(), |b, why| b.tooltip(why))
+                    .on_click(move |_, w, cx| {
+                        // Closed first: `on_ok` may open the next dialog (a second confirmation).
+                        w.close_dialog(cx);
+                        ok_click(w, cx);
+                    }),
+            );
         dialog
             .title(title.clone())
             .overlay(true)
             .overlay_closable(true)
             .keyboard(true)
             .child(body(window, cx))
+            .when_some(why, |d, why| {
+                d.child(
+                    div()
+                        .id("ask-why")
+                        .mt_2()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(why),
+                )
+            })
             .on_ok(move |_, w, cx| {
+                if enter_blocked(cx).is_some() {
+                    return false;
+                }
                 // After the dialog has closed: on_ok may open the next dialog.
                 let ok_enter = ok_enter.clone();
                 w.defer(cx, move |w, cx| ok_enter(w, cx));

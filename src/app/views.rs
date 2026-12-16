@@ -113,6 +113,11 @@ impl SavedView {
 }
 
 /// Today in days since 1970-01-01 (UTC).
+/// A view needs a name with something other than spaces in it.
+pub fn valid_name(name: &str) -> bool {
+    !name.trim().is_empty()
+}
+
 pub fn today() -> i64 {
     crate::app::time::now().div_euclid(86_400)
 }
@@ -120,6 +125,13 @@ pub fn today() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_view_needs_a_name_beyond_spaces() {
+        assert!(valid_name("mine"));
+        assert!(!valid_name(""));
+        assert!(!valid_name("  	 "));
+    }
 
     #[test]
     fn globs_match_ref_names() {

@@ -632,15 +632,15 @@ impl Tab {
 
     /// Saves the filters in force as a named view (asking for its name).
     pub(super) fn save_view(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.prompt(
+        self.prompt_checked(
             window,
             cx,
-            s::VIEW_SAVE_TITLE,
+            (s::VIEW_SAVE_TITLE, s::SAVE),
             vec![(s::VIEW_NAME_FIELD, String::new())],
-            s::SAVE,
+            |v| (!crate::app::views::valid_name(&v[0])).then_some(s::VIEW_NAME_NEEDED),
             |this, v, _, cx| {
                 let name = v[0].trim().to_string();
-                if name.is_empty() {
+                if !crate::app::views::valid_name(&name) {
                     return;
                 }
                 let Some(root) = this.repo.as_ref().map(|s| s.repo.root.clone()) else {

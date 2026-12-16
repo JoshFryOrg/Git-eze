@@ -169,6 +169,20 @@ impl Tab {
         ok: &'static str,
         on_ok: impl Fn(&mut Self, Vec<String>, &mut Window, &mut Context<Self>) + 'static,
     ) {
+        self.prompt_checked(window, cx, (title, ok), fields, |_| None, on_ok);
+    }
+
+    /// [`Self::prompt`] whose OK button is disabled, saying why, while `check` (given the
+    /// trimmed values) returns a reason.
+    pub(super) fn prompt_checked(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        (title, ok): (&'static str, &'static str),
+        fields: Vec<(&'static str, String)>,
+        check: impl Fn(&[String]) -> Option<&'static str> + 'static,
+        on_ok: impl Fn(&mut Self, Vec<String>, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let inputs: Vec<(&'static str, Entity<InputState>)> = fields
             .into_iter()
             .map(|(label, init)| {
@@ -183,7 +197,8 @@ impl Tab {
         let first = inputs.first().map(|(_, i)| i.read(cx).focus_handle(cx));
         let weak = cx.entity().downgrade();
         let values = inputs.clone();
-        crate::ui::modal::ask(
+        let checked = inputs.clone();
+        crate::ui::modal::ask_checked(
             window,
             cx,
             crate::ui::modal::Ask {
@@ -208,6 +223,13 @@ impl Tab {
                     .into_any_element()
             },
             first,
+            move |cx| {
+                let vals: Vec<String> = checked
+                    .iter()
+                    .map(|(_, i)| i.read(cx).value().trim().to_string())
+                    .collect();
+                check(&vals).map(SharedString::from)
+            },
             move |window, cx| {
                 let vals: Vec<String> = values
                     .iter()

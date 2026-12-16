@@ -1570,6 +1570,7 @@ pub const VIEWS_TIP: &str = "Saved sets of filters for this repository";
 pub const VIEW_SAVE: &str = "Save these filters as a view…";
 pub const VIEW_SAVE_TITLE: &str = "Save as a view";
 pub const VIEW_NAME_FIELD: &str = "Name, like \"my branches\"";
+pub const VIEW_NAME_NEEDED: &str = "Type a name to save the view.";
 pub const CMD_SWITCH_VIEW: &str = "Switch to a saved view";
 pub const CMD_SAVE_VIEW: &str = "Save the filters as a view";
 pub const VIEW_PLACEHOLDER: &str = "Choose a saved view…";

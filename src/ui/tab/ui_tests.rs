@@ -388,3 +388,26 @@ fn a_rail_icon_opens_the_panel_with_only_its_section(cx: &mut TestAppContext) {
         }
     });
 }
+
+/// Saving a view with no name is refused: Save does nothing and the dialog stays open.
+#[gpui_kit::test]
+fn a_view_with_an_empty_name_is_not_saved(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| tab.update(cx, |t, cx| t.save_view(window, cx)));
+    h.settle(cx);
+    assert!(dialog_open(&h, cx));
+    assert_eq!(label(&h, cx, "ask-ok"), s::SAVE);
+    h.with(cx, |window, cx| window.click("ask-ok", cx));
+    h.settle(cx);
+    assert!(dialog_open(&h, cx), "an empty name keeps the dialog open");
+    let saved = cx.update(|cx| {
+        crate::ui::app_state::settings(cx)
+            .repos
+            .values()
+            .any(|p| !p.views.is_empty())
+    });
+    assert!(!saved, "nothing was saved");
+}
