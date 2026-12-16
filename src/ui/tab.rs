@@ -52,7 +52,7 @@ use super::app_state;
 use super::autoscroll::{self, AutoScroll};
 use super::graph_view::{self, graph_cell};
 use super::keymap::*;
-use super::labels::{RemotePics, clip, label_chip};
+use super::labels::{RemotePics, clip, label_chip_plain};
 use super::layout;
 use super::status;
 use super::strings as s;
@@ -2624,7 +2624,7 @@ impl Tab {
         let room = if badge.is_some() { 96. } else { 36. };
         if let Some(first) = labels.first() {
             cell = cell
-                .child(label_chip(
+                .child(label_chip_plain(
                     ("ref-first", ix),
                     first,
                     &theme,
@@ -2664,12 +2664,10 @@ impl Tab {
         // cover over the cell keeps the pointer "inside" while it moves down into the panel, and
         // acts as the cell itself: click selects, double-click checks out the first label.
         let row_h = row_height(&theme);
-        let listed: Vec<&Label> = if labels.len() > 1 {
-            labels[1..].iter().collect()
-        } else {
-            labels.iter().collect()
-        };
-        let chip_max = px((width - 16.).max(160.));
+        // Every label, the first included: the cell clips its name, the panel shows it whole.
+        let listed: Vec<&Label> = labels.iter().collect();
+        // Full names in the panel: it floats over the next columns, so it is not held to the cell.
+        let chip_max = px(480.);
         let items = listed.into_iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
             div()
@@ -2682,7 +2680,7 @@ impl Tab {
                 .cursor_pointer()
                 .hover(|d| d.bg(theme.list_hover))
                 .child(
-                    label_chip(
+                    label_chip_plain(
                         SharedString::from(format!("ref-chip-{ix}-{i}")),
                         l,
                         &theme,
