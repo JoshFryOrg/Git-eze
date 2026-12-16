@@ -644,6 +644,10 @@ impl Tab {
             crate::app::views::today(),
             self.settings.show_private_refs,
         );
+        if let Some(c) = &v.columns {
+            let prefs = c.apply(self.layout_prefs(cx));
+            self.save_layout(prefs, cx);
+        }
         self.set_walk(w, cx);
     }
 
@@ -663,7 +667,10 @@ impl Tab {
                 let Some(root) = this.repo.as_ref().map(|s| s.repo.root.clone()) else {
                     return;
                 };
-                let view = crate::app::views::SavedView::from_walk(&name, &this.walk());
+                let mut view = crate::app::views::SavedView::from_walk(&name, &this.walk());
+                view.columns = Some(crate::app::views::ViewColumns::from_layout(
+                    &this.layout_prefs(cx),
+                ));
                 crate::ui::app_state::update_settings(cx, |set| {
                     set.update_repo(&root, |p| {
                         p.views.retain(|o| o.name != view.name);

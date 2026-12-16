@@ -1800,7 +1800,11 @@ impl Tab {
     }
 
     /// Saves `prefs`: the panels for every window, the column widths for this repository too.
-    fn save_layout(&mut self, prefs: crate::app::settings::LayoutPrefs, cx: &mut Context<Self>) {
+    pub(super) fn save_layout(
+        &mut self,
+        prefs: crate::app::settings::LayoutPrefs,
+        cx: &mut Context<Self>,
+    ) {
         let root = self.root();
         app_state::update_settings(cx, |s| {
             if let Some(root) = &root {

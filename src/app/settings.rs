@@ -95,6 +95,19 @@ pub enum GraphColumn {
 }
 
 impl GraphColumn {
+    /// Every column once: those in `order` first, in that order, then the rest as in [`ALL`].
+    ///
+    /// [`ALL`]: GraphColumn::ALL
+    pub fn ordered(order: &[GraphColumn]) -> Vec<GraphColumn> {
+        let mut out: Vec<GraphColumn> = Vec::new();
+        for c in order.iter().chain(GraphColumn::ALL.iter()) {
+            if !out.contains(c) {
+                out.push(*c);
+            }
+        }
+        out
+    }
+
     /// Every column, left to right.
     pub const ALL: [GraphColumn; 6] = [
         GraphColumn::Refs,
@@ -114,6 +127,9 @@ pub struct LayoutPrefs {
     pub detail_width: f32,
     /// Columns the user hid (the message column is always shown).
     pub hidden_columns: Vec<GraphColumn>,
+    /// The columns' order left to right; empty (or partial) falls back to `GraphColumn::ALL`'s
+    /// order (`GraphColumn::ordered`). Set by applying a saved view.
+    pub column_order: Vec<GraphColumn>,
     pub refs_width: f32,
     pub author_width: f32,
     pub date_width: f32,
@@ -130,6 +146,7 @@ impl Default for LayoutPrefs {
             sidebar_width: 240.,
             detail_width: 320.,
             hidden_columns: Vec::new(),
+            column_order: Vec::new(),
             refs_width: 170.,
             author_width: 110.,
             date_width: 100.,

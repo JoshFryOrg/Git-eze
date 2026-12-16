@@ -448,7 +448,9 @@ fn a_search_dims_other_rows_and_arrows_step_between_matches(cx: &mut TestAppCont
     }
     let h = open_repo(cx, &dir, ThemeChoice::Dark);
     let tab = h.tab(cx, 0);
-    h.with(cx, |window, cx| tab.update(cx, |t, cx| t.open_search(window, cx)));
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.open_search(window, cx))
+    });
     h.settle(cx);
     h.with(cx, |window, cx| {
         let input = tab.read(cx).search.as_ref().unwrap().input.clone();
@@ -468,7 +470,11 @@ fn a_search_dims_other_rows_and_arrows_step_between_matches(cx: &mut TestAppCont
         let t = tab.read(cx);
         let st = t.repo.as_ref().unwrap();
         let other = st.commits.iter().find(|c| c.subject == "other").unwrap();
-        assert_eq!(t.search_hit(&other.id), (false, false), "not a match: dimmed");
+        assert_eq!(
+            t.search_hit(&other.id),
+            (false, false),
+            "not a match: dimmed"
+        );
     });
     h.with(cx, |window, cx| window.press("down", cx));
     h.settle(cx);
@@ -479,4 +485,45 @@ fn a_search_dims_other_rows_and_arrows_step_between_matches(cx: &mut TestAppCont
     h.with(cx, |window, cx| window.press("escape", cx));
     h.settle(cx);
     cx.update(|cx| assert!(tab.read(cx).search.is_none(), "Escape clears the search"));
+}
+
+/// Applying a saved view restores its graph columns: hidden ones, order and widths.
+#[gpui_kit::test]
+fn applying_a_view_restores_its_columns(cx: &mut TestAppContext) {
+    use crate::app::settings::GraphColumn;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let view = crate::app::views::SavedView {
+        name: "narrow".into(),
+        columns: Some(crate::app::views::ViewColumns {
+            widths: crate::app::settings::ColumnWidths {
+                refs: 90.,
+                author: 150.,
+                date: 80.,
+                graph: 0.,
+                sha: 60.,
+            },
+            hidden: vec![GraphColumn::Sha],
+            order: vec![GraphColumn::Message, GraphColumn::Graph],
+        }),
+        ..Default::default()
+    };
+    let root = dir.clone();
+    cx.update(|cx| {
+        crate::ui::app_state::update_settings(cx, |s| {
+            s.update_repo(&root, |p| p.views.push(view))
+        })
+    });
+    h.with(cx, |_, cx| tab.update(cx, |t, cx| t.apply_view("narrow", cx)));
+    h.settle(cx);
+    cx.update(|cx| {
+        let t = tab.read(cx);
+        let l = t.layout_prefs(cx);
+        assert_eq!(l.hidden_columns, [GraphColumn::Sha]);
+        assert_eq!(l.author_width, 150.);
+        assert_eq!(t.graph_cols[0], GraphColumn::Message, "the view's order is drawn");
+        assert!(!t.graph_cols.contains(&GraphColumn::Sha));
+    });
 }

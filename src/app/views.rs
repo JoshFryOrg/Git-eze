@@ -4,12 +4,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::app::settings::{ColumnWidths, GraphColumn, LayoutPrefs};
 use crate::git::log::Walk;
 
 /// One saved view. `only` and `hide` hold full ref names or patterns with `*`
 /// (`refs/heads/release/*`); `since_days` is relative ("the last 7 days") so a view stays
 /// useful tomorrow.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SavedView {
     pub name: String,
@@ -21,6 +22,37 @@ pub struct SavedView {
     pub until: Option<String>,
     pub first_parent: bool,
     pub merges_only: bool,
+    /// The graph columns as they were when saved; `None` in views saved before columns were
+    /// kept (and from the command line), which leave the columns as they are.
+    pub columns: Option<ViewColumns>,
+}
+
+/// A view's graph columns: widths, which are hidden, and their order left to right.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ViewColumns {
+    pub widths: ColumnWidths,
+    pub hidden: Vec<GraphColumn>,
+    pub order: Vec<GraphColumn>,
+}
+
+impl ViewColumns {
+    /// The columns in `layout`.
+    pub fn from_layout(layout: &LayoutPrefs) -> Self {
+        ViewColumns {
+            widths: layout.columns(),
+            hidden: layout.hidden_columns.clone(),
+            order: GraphColumn::ordered(&layout.column_order),
+        }
+    }
+
+    /// `layout` with these columns in place of its own (panel widths kept).
+    pub fn apply(&self, layout: LayoutPrefs) -> LayoutPrefs {
+        let mut l = layout.with_columns(self.widths);
+        l.hidden_columns = self.hidden.clone();
+        l.column_order = self.order.clone();
+        l
+    }
 }
 
 /// `*` matches any run of characters (slashes included). Pure.
@@ -85,6 +117,7 @@ impl SavedView {
             until: w.until.clone(),
             first_parent: w.first_parent,
             merges_only: w.merges_only,
+            columns: None,
         }
     }
 
@@ -112,12 +145,12 @@ impl SavedView {
     }
 }
 
-/// Today in days since 1970-01-01 (UTC).
 /// A view needs a name with something other than spaces in it.
 pub fn valid_name(name: &str) -> bool {
     !name.trim().is_empty()
 }
 
+/// Today in days since 1970-01-01 (UTC).
 pub fn today() -> i64 {
     crate::app::time::now().div_euclid(86_400)
 }
@@ -125,6 +158,30 @@ pub fn today() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn columns_are_kept_and_restored_and_old_views_still_load() {
+        let mut l = LayoutPrefs {
+            hidden_columns: vec![GraphColumn::Sha],
+            author_width: 200.,
+            column_order: vec![GraphColumn::Message, GraphColumn::Graph],
+            ..Default::default()
+        };
+        let c = ViewColumns::from_layout(&l);
+        assert_eq!(
+            c.order[..3],
+            [GraphColumn::Message, GraphColumn::Graph, GraphColumn::Refs]
+        );
+        l = LayoutPrefs::default();
+        let back = c.apply(l);
+        assert_eq!(back.author_width, 200.);
+        assert_eq!(back.hidden_columns, [GraphColumn::Sha]);
+        assert_eq!(back.column_order, c.order);
+        let old: SavedView =
+            toml::from_str("name = \"mine\"\nonly = [\"refs/heads/main\"]").unwrap();
+        assert_eq!(old.columns, None);
+        assert_eq!(old.only, ["refs/heads/main"]);
+    }
 
     #[test]
     fn a_view_needs_a_name_beyond_spaces() {
