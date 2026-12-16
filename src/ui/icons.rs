@@ -166,3 +166,14 @@ pub const STAGE: IconName = IconName::Plus;
 pub const UNSTAGE: IconName = IconName::Minus;
 /// Discard changes in the working tree.
 pub const DISCARD: IconName = IconName::RotateCcw;
+
+// ---- Editing a file in place (N2l) --------------------------------------------------------
+
+/// Edit a file.
+pub const EDIT: IconName = IconName::Pencil;
+/// Save the edited file.
+pub const SAVE: IconName = IconName::Save;
+/// Open in another program (the external editor).
+pub const OPEN_EXTERNAL: IconName = IconName::SquareArrowOutUpRight;
+/// Back to the view the editor covers.
+pub const BACK: IconName = IconName::ArrowLeft;

@@ -78,6 +78,16 @@ pub(super) enum Explore {
     },
 }
 
+impl Workspace {
+    /// The file a file history or blame is about, for Edit and Open in external editor.
+    pub(super) fn explore_path(&self) -> Option<String> {
+        match self.explore.as_ref()? {
+            Explore::History { path, .. } | Explore::Blame { path, .. } => Some(path.clone()),
+            _ => None,
+        }
+    }
+}
+
 pub(super) fn field_label(f: Field) -> &'static str {
     match f {
         Field::Message => s::SEARCH_MESSAGE,
@@ -1085,13 +1095,31 @@ impl Workspace {
             } => {
                 let (rev, path, ws) = (rev.clone(), path.clone(), *ignore_ws);
                 let at = rev.as_deref().map_or(s::WORKING_COPY.to_string(), short);
-                let toggle =
-                    crate::ui::button::choice("blame-ws", ws, crate::ui::button::Size::Regular)
-                        .label(s::IGNORE_WHITESPACE)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_blame(rev.clone(), path.clone(), !ws, cx)
-                        }))
-                        .into_any_element();
+                let edit_path = path.clone();
+                let toggle = div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(crate::ui::toolbar::pointer(
+                        crate::ui::button::icon(
+                            "blame-edit",
+                            crate::ui::icons::EDIT,
+                            s::EDIT_FILE_TIP,
+                            false,
+                        )
+                        .on_click(cx.listener(move |this, _, w, cx| {
+                            this.edit_file(edit_path.clone(), w, cx)
+                        })),
+                        true,
+                    ))
+                    .child(
+                        crate::ui::button::choice("blame-ws", ws, crate::ui::button::Size::Regular)
+                            .label(s::IGNORE_WHITESPACE)
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.open_blame(rev.clone(), path.clone(), !ws, cx)
+                            })),
+                    )
+                    .into_any_element();
                 (
                     format!(
                         "{} {} {} {at}",
@@ -1543,13 +1571,22 @@ impl Workspace {
                                                 });
                                             },
                                         ))
-                                        .item(PopupMenuItem::new(s::FILE_HISTORY).on_click(
+                                        .item(PopupMenuItem::new(s::FILE_HISTORY).on_click({
+                                            let p = p.clone();
                                             move |_, _, cx| {
                                                 let _ = w2.update(cx, |t, cx| {
                                                     t.open_file_history(p.clone(), cx)
                                                 });
-                                            },
-                                        ))
+                                            }
+                                        }))
+                                        .item(PopupMenuItem::new(s::EDIT_FILE).on_click({
+                                            let w3 = weak.clone();
+                                            move |_, w, cx| {
+                                                let _ = w3.update(cx, |t, cx| {
+                                                    t.edit_file(p.clone(), w, cx)
+                                                });
+                                            }
+                                        }))
                                         .item(PopupMenuItem::new(s::COPY_SHA).on_click(
                                             move |_, _, cx| {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(

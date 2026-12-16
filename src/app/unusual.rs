@@ -137,6 +137,22 @@ pub fn find(line: &str) -> Vec<Found> {
         .collect()
 }
 
+/// Every unusual character in a whole text, as byte ranges into it (the editor's boxes, N2l).
+/// Lines are judged one at a time, as [`find`] does.
+pub fn find_all(text: &str) -> Vec<Range<usize>> {
+    let mut out = Vec::new();
+    let mut start = 0;
+    for line in text.split('\n') {
+        out.extend(
+            find(line)
+                .into_iter()
+                .map(|f| start + f.range.start..start + f.range.end),
+        );
+        start += line.len() + 1;
+    }
+    out
+}
+
 /// `U+200B` for a character.
 pub fn code_point(c: char) -> String {
     format!("U+{:04X}", c as u32)
@@ -267,5 +283,15 @@ mod tests {
         );
         assert_eq!(pieces(3, &[]), vec![(0..3, None)]);
         assert!(pieces(0, &[]).is_empty());
+    }
+
+    #[test]
+    fn find_all_gives_ranges_in_the_whole_text() {
+        let text = "plain\na\u{200B}b\nx\u{00A0}y";
+        let found = find_all(text);
+        assert_eq!(found.len(), 2);
+        assert_eq!(&text[found[0].clone()], "\u{200B}");
+        assert_eq!(&text[found[1].clone()], "\u{00A0}");
+        assert!(find_all("all ascii\nlines").is_empty());
     }
 }

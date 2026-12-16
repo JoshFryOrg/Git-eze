@@ -51,6 +51,19 @@ fn strs(a: &[&str]) -> Vec<String> {
 }
 
 impl Repo {
+    /// The editor the user set for git (`core.editor`), if any: "Open in external editor" uses
+    /// it before the OS default program.
+    pub fn core_editor(&self) -> Result<Option<String>, GitError> {
+        let out = self.git.run_accepting(
+            ["config", "--get", "core.editor"],
+            Mode::Background,
+            None,
+            &[0, 1],
+        )?;
+        let editor = String::from_utf8_lossy(&out).trim().to_string();
+        Ok((!editor.is_empty()).then_some(editor))
+    }
+
     fn write(&self, args: Vec<String>) -> Result<(), GitError> {
         self.git.run(args, Mode::User).map(|_| ())
     }
@@ -252,6 +265,65 @@ impl Drop for MessageFile {
     }
 }
 
+/// The user's editor (`core.editor`) as an argument vector with `file` last, or `None` when it
+/// is empty. The setting is a shell command line; it is split here on spaces, with single and
+/// double quotes grouping words and (except on Windows, where it separates folders) a backslash
+/// escaping the next character outside single quotes, and run directly, never through a shell (not git, so not through `Runner`).
+pub fn editor_argv(command: &str, file: &Path) -> Option<Vec<String>> {
+    let mut argv = Vec::new();
+    let mut word = String::new();
+    let mut in_word = false;
+    let mut quote: Option<char> = None;
+    let mut chars = command.chars();
+    while let Some(c) = chars.next() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some('\''), c) => word.push(c),
+            (_, '\\') if !cfg!(windows) => {
+                if let Some(n) = chars.next() {
+                    word.push(n);
+                }
+                in_word = true;
+            }
+            (Some(_), c) => word.push(c),
+            (None, '\'' | '"') => {
+                quote = Some(c);
+                in_word = true;
+            }
+            (None, c) if c.is_whitespace() => {
+                if in_word {
+                    argv.push(std::mem::take(&mut word));
+                    in_word = false;
+                }
+            }
+            (None, c) => {
+                word.push(c);
+                in_word = true;
+            }
+        }
+    }
+    if in_word {
+        argv.push(word);
+    }
+    if argv.is_empty() {
+        return None;
+    }
+    argv.push(file.to_string_lossy().into_owned());
+    Some(argv)
+}
+
+/// Opens `file` in `editor` (`core.editor`, see [`editor_argv`]) without waiting for it, or with
+/// the OS default program when no editor is set.
+pub fn open_in_editor(editor: Option<&str>, file: &Path) -> std::io::Result<()> {
+    match editor.and_then(|e| editor_argv(e, file)) {
+        Some(argv) => std::process::Command::new(&argv[0])
+            .args(&argv[1..])
+            .spawn()
+            .map(|_| ()),
+        None => open_with_os(file),
+    }
+}
+
 /// Opens a file with the OS default program (not git, so not through `Runner`).
 pub fn open_with_os(path: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
@@ -306,6 +378,24 @@ mod tests {
     use crate::git::diff::PatchSource;
     use crate::git::patch::{Direction, FilePatch};
     use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn editor_command_lines_become_argument_vectors() {
+        let f = Path::new("a b.txt");
+        let v = |c: &str| editor_argv(c, f);
+        assert_eq!(v("code --wait").unwrap(), ["code", "--wait", "a b.txt"]);
+        assert_eq!(
+            v("'C:/Program Files/Ed/ed.exe' -n").unwrap(),
+            ["C:/Program Files/Ed/ed.exe", "-n", "a b.txt"]
+        );
+        assert_eq!(
+            v("\"my editor\"  --x=\"1 2\"").unwrap(),
+            ["my editor", "--x=1 2", "a b.txt"]
+        );
+        assert_eq!(v("vim ''").unwrap(), ["vim", "", "a b.txt"]);
+        assert!(v("").is_none());
+        assert!(v("   ").is_none());
+    }
 
     fn status_of<'a>(st: &'a crate::git::status::Status, path: &str) -> &'a FileEntry {
         st.files.iter().find(|f| f.path == path).expect(path)

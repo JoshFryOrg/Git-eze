@@ -20,6 +20,7 @@ mod branches;
 mod clone;
 mod conflicts;
 mod diff_view;
+mod editor;
 mod explore;
 mod folders;
 mod github;
@@ -81,6 +82,8 @@ pub fn bind_keys(cx: &mut App) {
     rebase::bind_rebase_keys(cx);
     tools::bind_tool_keys(cx);
     super::keymap::bind(cx);
+    // After the window-wide keys, so the editor's own undo, redo and find outrank them.
+    editor::bind_editor_keys(cx);
 }
 
 /// What a workspace tells the window holding it.
@@ -237,6 +240,14 @@ pub struct Workspace {
     diff_find: Option<tools::DiffFind>,
     /// The open diff shows the whole file rather than the changes with a little context.
     whole_file: bool,
+    /// A working-tree file being edited, shown in place of the diff (N2l).
+    editor: Option<editor::FileEditor>,
+    /// What waits on the editor's Save / Discard / Cancel prompt, and whether it closes the editor.
+    editor_leave: Option<(bool, editor::Leave)>,
+    /// The file the editor last showed, for Back to the diff.
+    last_edited: Option<String>,
+    /// The window this tab last drew in, to ask about unsaved edits from where no window is at hand.
+    window_handle: Option<AnyWindowHandle>,
     _subs: Vec<Subscription>,
 }
 
@@ -328,6 +339,10 @@ impl Workspace {
             files_focus: cx.focus_handle(),
             diff_focus: cx.focus_handle(),
             sheet_focus: cx.focus_handle(),
+            editor: None,
+            editor_leave: None,
+            last_edited: None,
+            window_handle: None,
             sheet_query: None,
             diff_find: None,
             whole_file: false,
@@ -872,6 +887,14 @@ impl Workspace {
 
     /// Shows one file's diff in place of the graph.
     fn open_diff(&mut self, source: PatchSource, cx: &mut Context<Self>) {
+        // Another file's diff takes the editor's place: unsaved edits are asked about first.
+        if self.editor.is_some() && self.diff_open.as_ref() != Some(&source) {
+            if self.editor_dirty() {
+                self.ask_leave_later(Box::new(move |this, _, cx| this.open_diff(source, cx)), cx);
+                return;
+            }
+            self.editor = None;
+        }
         let Some(state) = self.repo.as_ref() else {
             return;
         };
@@ -1098,6 +1121,7 @@ impl Workspace {
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
+        self.window_handle = Some(window.window_handle());
         let width = crate::ui::zoom::unzoom(window.viewport_size().width);
         self.compact = width < layout::COMPACT;
         self.narrow = width < layout::NARROW;
@@ -1150,6 +1174,8 @@ impl Render for Workspace {
                 window_focus(w, &this.graph_focus, cx);
             }))
             .on_action(cx.listener(|this, _: &FindInDiff, w, cx| this.open_diff_find(w, cx)))
+            .on_action(cx.listener(Self::on_edit_file))
+            .on_action(cx.listener(Self::on_open_in_editor))
             .on_action(cx.listener(|this, _: &NextHunk, _, cx| this.step_hunk(true, cx)))
             .on_action(cx.listener(|this, _: &PrevHunk, _, cx| this.step_hunk(false, cx)))
             .on_action(cx.listener(|this, _: &CopyDiffLines, _, cx| this.copy_diff_lines(cx)))
@@ -1750,7 +1776,9 @@ impl Workspace {
                             cx,
                         ))
                     })
-                    .child(if self.rebase.is_some() {
+                    .child(if self.editor.is_some() {
+                        self.render_editor(cx)
+                    } else if self.rebase.is_some() {
                         self.render_rebase(cx)
                     } else if self.conflict.is_some() {
                         self.render_conflict(cx)
@@ -2607,6 +2635,21 @@ impl Workspace {
                                         ),
                                         true,
                                     ))
+                                    .when(!matches!(source, PatchSource::Blob { .. }), |d| {
+                                        let path = source.path().to_string();
+                                        d.child(crate::ui::toolbar::pointer(
+                                            crate::ui::button::icon(
+                                                "diff-edit",
+                                                icons::EDIT,
+                                                s::EDIT_FILE_TIP,
+                                                false,
+                                            )
+                                            .on_click(cx.listener(move |this, _, w, cx| {
+                                                this.edit_file(path.clone(), w, cx)
+                                            })),
+                                            true,
+                                        ))
+                                    })
                                     .child(crate::ui::toolbar::pointer(
                                         crate::ui::button::icon(
                                             "diff-find",

@@ -848,6 +848,20 @@ impl Workspace {
             menu = menu.item(PopupMenuItem::new(s::COPY_PATH).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
             }));
+            // The working-tree copy: from a commit's list too, while the file is still there.
+            if !gone || kind != ListKind::Commit {
+                let (pe, po) = (path.clone(), path.clone());
+                let (we, wo) = (weak.clone(), weak.clone());
+                menu = menu
+                    .item(PopupMenuItem::new(s::EDIT_FILE).on_click(move |_, w, cx| {
+                        let _ = we.update(cx, |this, cx| this.edit_file(pe.clone(), w, cx));
+                    }))
+                    .item(
+                        PopupMenuItem::new(s::OPEN_IN_EDITOR).on_click(move |_, _, cx| {
+                            let _ = wo.update(cx, |this, cx| this.open_in_editor(po.clone(), cx));
+                        }),
+                    );
+            }
             let f = full.clone();
             menu = menu.item(PopupMenuItem::new(s::OPEN_FILE).on_click(move |_, _, _| {
                 if let Err(e) = ops::open_with_os(&f) {

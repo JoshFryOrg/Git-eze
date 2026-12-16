@@ -1177,3 +1177,48 @@ pub fn unusual_name(kind: crate::app::unusual::Kind, ch: char) -> String {
         None => format!("{name} ({code})"),
     }
 }
+
+// ---- Editing a file in place (N2l) -------------------------------------------------------------
+
+pub const EDIT_FILE: &str = "Edit file";
+pub const EDIT_FILE_TIP: &str = "Edit this file";
+pub const OPEN_IN_EDITOR: &str = "Open in external editor";
+pub const EDIT_SAVE_TIP: &str = "Save (Ctrl+S)";
+pub const EDIT_BACK_TIP: &str = "Back to the diff";
+pub const EDIT_UNSAVED: &str = "Unsaved";
+pub const EDIT_SAVING: &str = "Saving…";
+pub const CMD_EDIT_FILE: &str = "Edit the open file";
+pub const CMD_SAVE_FILE: &str = "Save the edited file";
+pub const CMD_BACK_TO_DIFF: &str = "Back to the diff";
+pub const CMD_OPEN_IN_EDITOR: &str = "Open the file in an external editor";
+pub const EDIT_LEAVE_TITLE: &str = "Save your changes?";
+pub const EDIT_DISCARD: &str = "Discard";
+pub const EDIT_OUTSIDE: &str = "Only files inside the working folder can be edited.";
+pub const EDIT_GIT_DIR: &str = "Git's own files can't be edited here.";
+pub const EDIT_MISSING: &str =
+    "This file isn't in the working folder, so there is nothing to edit.";
+pub const EDIT_TOO_LARGE: &str = "This file is too large to edit here (over 2 MB).";
+pub const EDIT_BINARY: &str = "This is a binary file, so it can't be edited here.";
+pub const EDIT_NOT_UTF8: &str = "This file isn't UTF-8 text, so it can't be edited here.";
+pub const EDIT_READ_FAILED: &str = "Couldn't read the file";
+pub const EDIT_SAVE_FAILED: &str = "Couldn't save the file";
+pub const EDIT_OPEN_FAILED: &str = "Couldn't open the file in another program";
+
+/// The leave prompt's line: which file has changes not saved.
+pub fn edit_leave_body(path: &str) -> String {
+    format!("{path} has changes that aren't saved.")
+}
+
+/// The one plain line for a file the editor will not open.
+pub fn edit_refusal(r: &crate::app::file_edit::Refusal) -> String {
+    use crate::app::file_edit::Refusal::*;
+    match r {
+        Outside => EDIT_OUTSIDE.into(),
+        GitDir => EDIT_GIT_DIR.into(),
+        Missing => EDIT_MISSING.into(),
+        TooLarge => EDIT_TOO_LARGE.into(),
+        Binary => EDIT_BINARY.into(),
+        NotUtf8 => EDIT_NOT_UTF8.into(),
+        Io(e) => format!("{EDIT_READ_FAILED}: {e}"),
+    }
+}

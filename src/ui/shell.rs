@@ -74,7 +74,27 @@ impl Shell {
                 cx.defer(app_state::apply_appearance);
             }));
         let handle = window.window_handle();
-        window.on_window_should_close(cx, move |_, cx| {
+        let shell = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| {
+            // A tab with unsaved edits asks first; the window closes once it is answered.
+            let dirty = shell.upgrade().and_then(|sh| {
+                let ix = sh
+                    .read(cx)
+                    .tabs
+                    .iter()
+                    .position(|t| t.read(cx).editor_dirty())?;
+                Some((sh, ix))
+            });
+            if let Some((sh, ix)) = dirty {
+                sh.update(cx, |this, cx| {
+                    this.activate_now(ix, window, cx);
+                    this.guarded(ix, true, window, cx, move |_, w, cx| {
+                        app_state::window_closing(handle, cx);
+                        w.remove_window();
+                    });
+                });
+                return false;
+            }
             app_state::window_closing(handle, cx);
             true
         });
@@ -135,7 +155,48 @@ impl Shell {
         self.tabs.iter().position(|t| t.entity_id() == id)
     }
 
+    /// Runs `then` once the tab at `ix` has nothing unsaved in its editor: at once, or after
+    /// its Save / Discard / Cancel prompt (N2l). `close` says the tab's editor goes too.
+    fn guarded(
+        &mut self,
+        ix: usize,
+        close: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let Some(tab) = self.tabs.get(ix).cloned() else {
+            return;
+        };
+        if !tab.read(cx).editor_dirty() {
+            then(self, window, cx);
+            return;
+        }
+        let weak = cx.entity().downgrade();
+        tab.update(cx, |w, cx| {
+            w.ask_leave(
+                close,
+                Box::new(move |_, window, cx| {
+                    let _ = weak.update(cx, |this, cx| then(this, window, cx));
+                }),
+                window,
+                cx,
+            )
+        });
+    }
+
+    /// Switches to the tab at `ix`, asking first when the tab being left has unsaved edits.
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix == self.active || ix >= self.tabs.len() {
+            return;
+        }
+        let from = self.active;
+        self.guarded(from, false, window, cx, move |this, w, cx| {
+            this.activate_now(ix, w, cx)
+        });
+    }
+
+    fn activate_now(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix < self.tabs.len() {
             self.active = ix;
             self.focus_active(window, cx);
@@ -167,12 +228,25 @@ impl Shell {
                 .root()
                 .is_some_and(|r| crate::app::hub::key(&r) == key)
         }) {
-            self.close(ix, window, cx);
+            self.close_now(ix, window, cx);
         }
     }
 
-    /// Closes a tab; the last tab of a window becomes a welcome tab.
+    /// Closes a tab, asking first when its editor has unsaved edits.
     pub fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // The tab is found again by identity: the list may change while the prompt is open.
+        let Some(id) = self.tabs.get(ix).map(|t| t.entity_id()) else {
+            return;
+        };
+        self.guarded(ix, true, window, cx, move |this, w, cx| {
+            if let Some(ix) = this.index_of(id) {
+                this.close_now(ix, w, cx)
+            }
+        });
+    }
+
+    /// Closes a tab; the last tab of a window becomes a welcome tab.
+    fn close_now(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.len() {
             return;
         }
@@ -216,15 +290,20 @@ impl Shell {
             return;
         }
         let path = self.tabs[ix].read(cx).root();
-        self.close(ix, window, cx);
-        cx.defer(move |cx| {
-            app_state::open_window(
-                WindowSession {
-                    tabs: path.into_iter().collect(),
-                    ..Default::default()
-                },
-                cx,
-            )
+        let id = self.tabs[ix].entity_id();
+        self.guarded(ix, true, window, cx, move |this, window, cx| {
+            if let Some(ix) = this.index_of(id) {
+                this.close_now(ix, window, cx);
+            }
+            cx.defer(move |cx| {
+                app_state::open_window(
+                    WindowSession {
+                        tabs: path.into_iter().collect(),
+                        ..Default::default()
+                    },
+                    cx,
+                )
+            });
         });
     }
 
@@ -239,8 +318,13 @@ impl Shell {
             return;
         }
         let path = self.tabs[ix].read(cx).root();
-        self.close(ix, window, cx);
-        cx.defer(move |cx| app_state::add_tab_to(target, path, cx));
+        let id = self.tabs[ix].entity_id();
+        self.guarded(ix, true, window, cx, move |this, window, cx| {
+            if let Some(ix) = this.index_of(id) {
+                this.close_now(ix, window, cx);
+            }
+            cx.defer(move |cx| app_state::add_tab_to(target, path, cx));
+        });
     }
 
     /// The window title: the active tab's repository name.
@@ -392,6 +476,20 @@ impl Shell {
     }
 
     fn close_others(&mut self, keep: usize, window: &mut Window, cx: &mut Context<Self>) {
+        // Another tab with unsaved edits asks first, one at a time.
+        let Some(kept) = self.tabs.get(keep).map(|t| t.entity_id()) else {
+            return;
+        };
+        if let Some(ix) =
+            (0..self.tabs.len()).find(|&i| i != keep && self.tabs[i].read(cx).editor_dirty())
+        {
+            self.guarded(ix, true, window, cx, move |this, w, cx| {
+                if let Some(keep) = this.index_of(kept) {
+                    this.close_others(keep, w, cx)
+                }
+            });
+            return;
+        }
         if keep < self.tabs.len() {
             let t = self.tabs[keep].clone();
             self.tabs = vec![t];
