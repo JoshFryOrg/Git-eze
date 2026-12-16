@@ -19,51 +19,51 @@ https://github.com/longbridge/gpui-component and update this file.
 ## Windows, tabs and what they share
 
 Each window's root view is `ui::shell::Shell` (opened by `app_state::open_window`), holding its tabs: one
-`Workspace` per tab. `ui::app_state::AppState` (a GPUI global) holds what every window shares: the settings
+`Tab` per tab. `ui::app_state::AppState` (a GPUI global) holds what every window shares: the settings
 (`app_state::settings`, changed only through `update_settings`, which saves and re-applies theme, fonts and
 scale), the open windows, and `app::hub::Hub` with one file watcher per repository. A write in one tab calls
-`Workspace::refresh_soon`, which refreshes this tab and, deferred, every other tab of that repository
-(`app_state::repo_changed` calls their `refresh_soon_local`). Never update another `Workspace` from inside
-one: defer it (`cx.defer`), or the entity is borrowed twice. A `Workspace` tells its `Shell` about itself with
-`WorkspaceEvent` (`Changed`: title and session; `Duplicate`: the repository is open elsewhere and got the
+`Tab::refresh_soon`, which refreshes this tab and, deferred, every other tab of that repository
+(`app_state::repo_changed` calls their `refresh_soon_local`). Never update another `Tab` from inside
+one: defer it (`cx.defer`), or the entity is borrowed twice. A `Tab` tells its `Shell` about itself with
+`TabEvent` (`Changed`: title and session; `Duplicate`: the repository is open elsewhere and got the
 focus). The session (`app::session`) is written by `app_state::save_session` on every tab or bounds change.
 GPUI drags do not cross windows, so tabs move with "Move tab to new window" / "Move tab to window: X".
 
 Commands: `ui::keymap::commands` is the one table (label, keys, key context, action) that binds keys and fills
 the palette (gpui-kit `command::Command`, ranked by `app::palette`, `filterable(false)`) and the shortcut
-sheet. Add a command there and handle its action in `Workspace::render` (or `Shell::render` for tab and window
+sheet. Add a command there and handle its action in `Tab::render` (or `Shell::render` for tab and window
 commands). The graph, file list and diff each track their own focus handle with key contexts `Graph`, `Files`,
 `Diff`. The palette, sheet, settings page, Find bar, image diffs, browse and `open_repo_in` live in
-`ui::workspace::tools`.
+`ui::tab::tools`.
 
-## Workspace structure
+## Tab structure
 
-`ui::workspace::Workspace` is one tab's view. It owns the open repo (`RepoState` from `src/app/repo_view.rs`),
+`ui::tab::Tab` is one tab's view. It owns the open repo (`RepoState` from `src/app/repo_view.rs`),
 the command log, the diff entity, the commit box and transient UI state. Rendering is split by region:
-`render_toolbar`, `render_welcome` (the empty window: Open / Clone / recents; the first-launch welcome flow is `ui::workspace::welcome`, an overlay that takes the tab's focus while open), `render_repo`, `render_sidebar`, `render_graph` / `render_graph_row`,
-`render_diff`, `render_detail`, `render_log`. Staging lives in the child module `ui::workspace::staging`
+`render_toolbar`, `render_welcome` (the empty window: Open / Clone / recents; the first-launch welcome flow is `ui::tab::welcome`, an overlay that takes the tab's focus while open), `render_repo`, `render_sidebar`, `render_graph` / `render_graph_row`,
+`render_diff`, `render_detail`, `render_log`. Staging lives in the child module `ui::tab::staging`
 (`render_working_tree`, `render_hunk_bar`, `render_commit_box`, `run_write`, `confirm`, `refresh_soon`,
-`on_diff_event`), sharing the struct. Branches, tags and remotes live in `ui::workspace::branches`
+`on_diff_event`), sharing the struct. Branches, tags and remotes live in `ui::tab::branches`
 (`render_sidebar`, `render_remote_buttons`, `render_banners`, `run_long`, `prompt`, the branch/remote/tag row
-menus, background fetch, clone). History operations live in `ui::workspace::history` (the commit menu's write
+menus, background fetch, clone). History operations live in `ui::tab::history` (the commit menu's write
 items via `commit_history_items`, merge and rebase from a branch menu, apply a patch, compare with the working
 directory, the in-progress banner with Continue / Skip / Abort, Undo / Redo in the toolbar with what they do in
 the tooltip, Stash / Pop and the STASHES and HOOKS sections, and the failed-hook banner with Retry and "Skip hooks
-and retry"). Interactive rebase lives in `ui::workspace::rebase`: `RebaseEditor` (on `Workspace`, per window)
+and retry"). Interactive rebase lives in `ui::tab::rebase`: `RebaseEditor` (on `Tab`, per window)
 replaces the graph while open (`render_rebase`), with rows newest first, an action dropdown, drag (`on_drag` /
 `on_drop` with `DraggedRow`), keys in the `"Rebase"` key context (Up/Down, Alt+Up/Down, P R E S F D,
 Ctrl+Enter, Escape) and a message box for a reword or a squash group; the commit menu's rebase items come from
-`commit_rebase_items`. Conflicts live in `ui::workspace::conflicts`: `ConflictEditor` (on `Workspace`, per window) replaces the graph
+`commit_rebase_items`. Conflicts live in `ui::tab::conflicts`: `ConflictEditor` (on `Tab`, per window) replaces the graph
 (`render_conflict`) with one choice card per conflict ("Keep current (main)" / "Take incoming (feature)" / "Keep
 both", names from `short_names`), and behind Details the current and incoming `EditorState` panes and the editable result
 with conflict rows coloured by a `LineDecorationProvider`; then the save footer; other kinds get a card (`render_special`).
 Resolving goes through `resolve_path`, which records the path on `RepoState::resolved` and opens the next
-conflicted file. GitHub lives in `ui::workspace::github`: the PULL REQUESTS and ISSUES sections (`render_github_sections`,
-filter `Workspace::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`), the pull request view
-(`PrView` on `Workspace`, per window, `render_pr`, shown after the diff in `render_repo`'s order), the toolbar
+conflicted file. GitHub lives in `ui::tab::github`: the PULL REQUESTS and ISSUES sections (`render_github_sections`,
+filter `Tab::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`), the pull request view
+(`PrView` on `Tab`, per window, `render_pr`, shown after the diff in `render_repo`'s order), the toolbar
 Checks button (`render_checks_button`), dialogs for merge, comments, reviews and "Start a pull request…"
 (`text_dialog`, `pr_dialog`), and `gh_action` for every `gh` write; reads run from `refresh_github` and the
-focused-window timer `start_github_timer`. Exploring lives in `ui::workspace::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Workspace`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame, Compare}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::workspace::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `explain_held_branch` (called first by `checkout_local`), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Workspace::marked`, `mark`) for cherry-pick and
+focused-window timer `start_github_timer`. Exploring lives in `ui::tab::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Tab`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame, Compare}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::tab::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `explain_held_branch` (called first by `checkout_local`), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Tab::marked`, `mark`) for cherry-pick and
 squash of several. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 
@@ -72,38 +72,38 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
 
 ## Patterns in use
 
-- **Long lists: `uniform_list`** with a `UniformListScrollHandle` (`Workspace::graph_scroll`), `.track_scroll(...)`,
+- **Long lists: `uniform_list`** with a `UniformListScrollHandle` (`Tab::graph_scroll`), `.track_scroll(...)`,
   and `.vertical_scrollbar(&handle)` from `gpui_kit::component::scroll::ScrollableElement`. The row closure
   (`cx.processor`) only builds the visible range: it also triggers `load_more` near the end and
   `request_avatars` for the visible rows, so paging and pictures follow the scroll.
 - **Background work**: `cx.spawn_in(window, async move |this, cx| { cx.background_spawn(...).await; this.update_in(...) })`.
-  Writes use `Workspace::run_write(window, cx, f, on_ok)`: sets `busy`, runs `f(&Repo)` off the thread, records
+  Writes use `Tab::run_write(window, cx, f, on_ok)`: sets `busy`, runs `f(&Repo)` off the thread, records
   `op_error`, calls `refresh_soon` (which queues behind a running refresh) and reopens a working-tree diff.
-- **Long commands**: `Workspace::run_long(label, ...)` shows the progress banner (git's last `--progress` line,
+- **Long commands**: `Tab::run_long(label, ...)` shows the progress banner (git's last `--progress` line,
   Cancel) and runs through `run_write`; one at a time. `run_write_with` hands a success value to its callback
   (used for the unmerged-delete second confirm). Errors go to `op_error`, shown in the banner above the panes.
 - **Custom failure handling**: `run_write_full` / `run_long_full` take an `on_err`; commit and push use it to show
   the failed-hook banner (`report_hook_failure`, with a `RetryFn`) instead of the plain error. Success messages
   that need saying (a patch saved) go in `op_notice`.
-- **Text prompts**: `Workspace::prompt(title, fields, ok, on_ok)` opens an alert dialog with one input per field
+- **Text prompts**: `Tab::prompt(title, fields, ok, on_ok)` opens an alert dialog with one input per field
   and gives `on_ok` the trimmed values.
-- **Confirmations**: `Workspace::confirm` opens `window.open_alert_dialog` with a danger OK button; every destructive
+- **Confirmations**: `Tab::confirm` opens `window.open_alert_dialog` with a danger OK button; every destructive
   action uses it. `confirm_as` with `ButtonVariant::Primary` is a preview before a safe action (apply a patch).
-- **Step-by-step dialogs** (the sign-in dialog, `ui::workspace::signin_dialog`, the model for any setup flow):
+- **Step-by-step dialogs** (the sign-in dialog, `ui::tab::signin_dialog`, the model for any setup flow):
   state on the workspace (`signin_flow`), the screen machine pure (`github::signin_flow::Screen`), and
   `window.open_dialog` whose builder re-runs every frame and calls back into the workspace
   (`render_sign_in(dialog, ..)`), so `cx.listener` works and a `cx.notify()` redraws it. `on_ok` (Enter) runs
   Next and returns `false` to stay open; `on_cancel` (Escape) cleans up. A masked `Input` also gets Enter through
   its `PressEnter` event. Async steps use `cx.spawn_in(window, ..)` so carrying on (the push that opened it)
   has a window. Folder paths and gh's details go behind a closed "Details" button.
-  "Publish this repository" (`ui::workspace::publish`, Push with no remote) is the same shape with two screens;
+  "Publish this repository" (`ui::tab::publish`, Push with no remote) is the same shape with two screens;
   a step that needs sign-in closes it, opens sign-in with `After::Publish`, and sign-in reopens it.
 - **git errors in words**: `branches::error_text` runs git's stderr through `git::problem::classify` and
   `plain_error`; add a pattern there (with a fixture) rather than rewording an error at a call site.
 - **Submenus**: `PopupMenu::submenu(label, window, cx, builder)` (reset's soft / mixed / hard).
 - **Context menus**: `.context_menu(...)` from `gpui_kit::component::menu::ContextMenuExt` with `PopupMenuItem`s, on
   commit rows, file rows and branch/remote/tag rows. An item that calls a workspace method holds a
-  `WeakEntity<Workspace>` (`commit_action`). Toolbar dropdowns use `DropdownButton` with `.dropdown_menu`;
+  `WeakEntity<Tab>` (`commit_action`). Toolbar dropdowns use `DropdownButton` with `.dropdown_menu`;
   `PopupMenuItem::checked` marks the remembered choice.
 - **Double-click**: `on_click` with `ClickEvent::click_count() == 2` (branch rows).
 - **Actions and keys**: `actions!(...)` and the `MOD!()` macro (cmd on macOS, ctrl elsewhere) in `ui::keymap`,
@@ -114,7 +114,7 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
 - **Theme**: `cx.theme()` colours only (`muted_foreground`, `border`, `danger`, `warning`, `success`, `chart_1..5`
   for lanes in `ui::graph_view::lane_color`). `main.rs` maps `ThemeChoice` to `ThemeMode` through `Theme::change`.
 - **Words**: `use super::strings as s;` and `s::NAME`; never a literal in a view.
-- **Diffs**: our own view, `ui::workspace::diff_view` (D2, 2026-12-15), not gpui-kit's `Diff`. The patch is
+- **Diffs**: our own view, `ui::tab::diff_view` (D2, 2026-12-15), not gpui-kit's `Diff`. The patch is
   parsed once by `git::patch::FilePatch` and laid out off the UI thread by `app::diff_rows::DiffRows::build`
   (unified rows, split pairs, word marks from `app::word_diff`). One `uniform_list` with
   `ListHorizontalSizingBehavior::Unconstrained` draws every row at `ui::size::diff_row` (the small button's
@@ -156,8 +156,8 @@ needs `overflow_hidden()` on the row so the last column is cut at the pane edge 
 `app::ref_labels::labels_for` (pure, tested) turns a commit's refs into ordered `Label`s, merging a local
 branch with its upstream on the same commit. `ui::labels::label_chip` draws one with `place_icons`
 (`IconName::Laptop`, `Tag`, `CloudOff` from the full catalog, so `main.rs` serves `gpui_kit::assets::AllAssets`;
-the default bundle lacks them) and `remote_face` (the owner's picture from `Workspace::remote_pics`, else a drawn
-initial). `Workspace::render_refs_cell` shows the first label and "+N"; entering sets `hovered_refs`, and a
+the default bundle lacks them) and `remote_face` (the owner's picture from `Tab::remote_pics`, else a drawn
+initial). `Tab::render_refs_cell` shows the first label and "+N"; entering sets `hovered_refs`, and a
 `deferred(...)` overlay the row's own height and background (no border) extends the cell to the right with every
 label; only the overlay's hover-out collapses it (the cell is occluded by the overlay, so its own hover-out would
 flicker). A label on a branch tip is tinted with its lane colour (`label_chip(.., tint)`). Items: click selects, double-click
@@ -190,7 +190,7 @@ whichever edge hides columns.
 - **Buttons** take `ui::size::regular` or `small` (rem padding and a minimum height, no fixed height) and rows of
   them `size::gap`; gpui-kit's own sizes are fixed heights that clip a taller font. A token goes before
   `.dropdown_menu(..)` (the wrapper is not `Styled`).
-- **Rows** take their height from `workspace::row_height(theme)`; round badges are `labels::circle_badge` (line
+- **Rows** take their height from `tab::row_height(theme)`; round badges are `labels::circle_badge` (line
   height equal to the circle, so the letter centres in any font); one icon per idea lives in `ui::icons`
   (`WORKTREE` is a pine tree).
 - **A list header with a button** wraps (`flex_wrap`, `gap_x_2`) so the button drops below the title when narrow. A splitter is a `SplitDrag`
@@ -247,7 +247,7 @@ phase 10 pushed the same way. How to apply them when building a view:
   clickable `div`s set `.cursor_pointer()` themselves.
 - **Menus**: wrap every `context_menu` / `dropdown_menu` builder in `ui::menus::full`, which lifts gpui-kit's
   half-window cap to the window height and turns on scrolling.
-- **Settings (phase S3)** lives in `ui::workspace::settings`: groups and items, and the search over label, hint
+- **Settings (phase S3)** lives in `ui::tab::settings`: groups and items, and the search over label, hint
   and keywords, are pure in `ui::settings_index` (add a setting there, with keywords, then draw it in
   `render_setting`). Rows use `setting_row`; controls are `switch` (gpui-kit's fixed-size switch, size picked from
   the zoom), `select` (a small button with a menu) or a small button. Text fields save on Enter or blur. Key
@@ -270,7 +270,7 @@ phase 10 pushed the same way. How to apply them when building a view:
   `WM_MOUSEHWHEEL` takes screen coordinates. In PowerShell, `$h` and `$H` are the same variable.
 - **A binding with no key context outranks every deeper one** (GPUI gives it the full stack depth), so a
   context-less Escape took Escape from an open menu. Give a key that should yield to menus and inputs a context
-  (`Some("Workspace")`); `keymap::bind` adds a `NoAction` in `"PopupMenu"` for every context-less key so F1 and
+  (`Some("Tab")`); `keymap::bind` adds a `NoAction` in `"PopupMenu"` for every context-less key so F1 and
   the rest do nothing while a menu has the keyboard. Window coordinates: posted mouse messages are CLIENT
   coordinates, a PrintWindow shot includes the title bar (about 45px at 150%).
 - **`overflow_y_scrollbar()` fills its maximum height**: its wrapper sizes to the box, so a `max_h` area with a
@@ -286,7 +286,7 @@ phase 10 pushed the same way. How to apply them when building a view:
 - **Unusual characters split a line into pieces**: `ui::unusual::line` turns a line with any into a flex row of
   `StyledText` pieces and boxes, rebasing the word / Find highlights onto each piece (a box takes a highlight's
   background). A line with none stays one `StyledText`. A new text view calls it rather than drawing its own.
-- **Line selection is ours**: `Workspace::line_selection` holds (anchor, head) as (hunk, line index); a press
+- **Line selection is ours**: `Tab::line_selection` holds (anchor, head) as (hunk, line index); a press
   on a row selects, Shift extends, a drag extends while the left button is held. `selected_lines` lists the range
   in patch order; staging keeps only change lines, Ctrl+C / the menu copies them all.
 - **Ctrl+Enter inside the message inputs** is consumed by the input and arrives as

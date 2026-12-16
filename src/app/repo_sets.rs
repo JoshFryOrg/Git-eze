@@ -1,4 +1,4 @@
-//! Workspaces (N3e; code word "repo set", because `Workspace` is the tab's view): a named set of
+//! Workspaces (N3e): a named set of
 //! repositories opened together, fetched together, and shown in one status overview (branch,
 //! ahead and behind, changed files). Kept in the settings (`[workspaces]`); the reads run each
 //! repository's own git in `Mode::Background`.

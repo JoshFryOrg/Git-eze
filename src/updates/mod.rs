@@ -1,6 +1,6 @@
 //! Updates (phase 13c): Git-eze itself, `git`, `gh` and `josh`. Every network call goes through
 //! the user's `gh` (`gh release view/download`), every spawn through [`Runner`] (logged), and
-//! nothing is installed until the user confirms in the UI (`ui::workspace::updates`).
+//! nothing is installed until the user confirms in the UI (`ui::tab::updates`).
 //!
 //! - **Git-eze** comes from the private repository's releases ([`release::APP_REPOS`]: the new
 //!   name, then the name before the rename),

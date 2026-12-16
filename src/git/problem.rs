@@ -1,5 +1,5 @@
 //! Recognises the git failures a user meets most often from git's stderr, so the UI can say each
-//! in one plain sentence (`ui::workspace::branches::error_text`) and keep git's own text in the
+//! in one plain sentence (`ui::tab::branches::error_text`) and keep git's own text in the
 //! command log. Pure; anything not recognised returns `None` and git's text is shown as before.
 
 /// A git failure the app can explain in plain words.

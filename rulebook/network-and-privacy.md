@@ -7,7 +7,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   in git's helpers and gh's store (maintainer's decision, 2026-12-15, replacing "nothing reads a credential" of
   2026-12-14; `decisions/accounts.md` D1). Reason: pasting into the app is the same as the user pasting it into
   gh; keeping nothing means no stored secret to leak.
-- **Sign in to GitHub** (phase 18b replaced phase 15b's Accounts card with a dialog, `ui::workspace::signin_dialog`,
+- **Sign in to GitHub** (phase 18b replaced phase 15b's Accounts card with a dialog, `ui::tab::signin_dialog`,
   pure parts `github::signin_flow`, `github::token_login`): "Paste a token" (default) or "Sign in with the browser".
   The browser way runs `gh auth login --web` with the account's `GH_CONFIG_DIR` and no terminal: gh, run without
   one, prints the one-time code and the device page and waits (`token_login::browser_login`,
@@ -27,7 +27,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   table is `github::permissions::needs` (Metadata always; Checks is not available to
   fine-grained tokens, so Actions and Commit statuses read stand in). A write refused for want of a permission
   (git's 403, gh's "Resource not accessible by personal access token") is shown in plain words by
-  `ui::workspace::signin_dialog::refusal_text`; read features are never hidden.
+  `ui::tab::signin_dialog::refusal_text`; read features are never hidden.
 - **An account folder with no sign-in gives git nothing** (fixed 2026-12-15). gh's `ActiveToken` falls back to
   the unkeyed `gh:github.com` entry in the system credential store (`TokenFromKeyring(host)`, empty user,
   gh 2.103.3 `internal/config/config.go`), which holds whichever account last signed in anywhere, so a fresh
@@ -52,7 +52,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   (`RepoPrefs::push_signin_offered`), and never blocks or repeats the completed push (maintainer, 2026-12-16).
   Links (a pull request, a check's logs) open in the OS browser (`cx.open_url`): the app makes
   no request of its own. Reads back off when GitHub's rate limit is reached and run on a timer only while the
-  window is focused. Code: `src/forge/`, `ui::workspace::github`.
+  window is focused. Code: `src/forge/`, `ui::tab::github`.
 - **Accounts per repository** (maintainer's request, 2026-12-15; D15): an extra GitHub account lives in a gh config
   folder of its own under the app's data folder (`forge-accounts/github/<n>`; `gh-accounts/<n>` before forges F2, moved at the app's start), passed to gh as `GH_CONFIG_DIR` through
   `Runner` for the repositories that chose it (`RepoPrefs::gh_account`). The user signs it in with
@@ -62,7 +62,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   helper, `credential.<scheme://host>.username` and `credential.useHttpPath` written with `git config --local`;
   the commit identity likewise (`user.name`, `user.email`, local). No password is read or stored, and nothing
   outside that repository's local config changes. With one account and one login nothing shows. Code:
-  `src/forge/accounts.rs`, `src/git/credentials.rs`, `ui::workspace::accounts`.
+  `src/forge/accounts.rs`, `src/git/credentials.rs`, `ui::tab::accounts`.
 - **The account switcher and terminal follow** (maintainer's request, 2026-12-15, phase 13e): the top bar shows
   the tab's account and switches it for that repository; nothing outside the app changes. Only when the user
   turns on "Terminals follow the app's GitHub account" (`terminals_follow_account`, **off by default**: the
@@ -81,7 +81,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   (D14, 2026-12-15); elsewhere the `tar.gz` is unpacked and swapped in. `git` and `gh`
   update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
   as the exact command first. Checks run at most once a day and are off with the "Check for updates daily" switch in Settings > Advanced (`no_update_check`).
-  Archives are unpacked by the system `tar` through `Runner`. Code: `src/updates/`, `ui::workspace::updates`.
+  Archives are unpacked by the system `tar` through `Runner`. Code: `src/updates/`, `ui::tab::updates`.
 - **Anything else that needs the network goes through `git` or `gh`.** A new network call of the app's own is the
   maintainer's decision, asked first.
 - **Tests make no network calls**: avatar tests cover the pure URL and hash functions only; GitHub tests parse

@@ -6,7 +6,7 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **GPUI through `gpui-kit` only** (`gpui_kit::component` for widgets). Use a `gpui-kit` component before writing
   one. Reason: one UI dependency, moved on purpose (see `rulebook/dependencies.md`).
 - **No blocking work on the UI thread**: every git or network call runs in `cx.background_spawn`; writes go
-  through `Workspace::run_write`, confirmations through `Workspace::confirm`. Reason: a slow repo or network must
+  through `Tab::run_write`, confirmations through `Tab::confirm`. Reason: a slow repo or network must
   never freeze the window.
 - **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
   added later. Reason: the standard's i18n bar, adapted to a desktop app.
@@ -22,7 +22,7 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **Simple and usable** (maintainer's direction, 2026-12-14): every action where a user expects it (right-click,
   toolbar, shortcut); one confirm for anything destructive, naming the thing; errors in plain words (git's own
   stderr in the error banner) with the next step offered; no settings needed for common work; progress with
-  Cancel for anything slow (`Workspace::run_long`). Each phase's proof runs the action cold, without docs.
+  Cancel for anything slow (`Tab::run_long`). Each phase's proof runs the action cold, without docs.
 - **Nothing overflows its column** (maintainer's request, 2026-12-14): graph columns, left panel rows, file
   lists, detail pane, toolbar labels. Every text cell clips with an ellipsis (`ui::labels::clip`) and shows its
   full value in a tooltip. Recipe in the `git-eze-ui-and-layout` skill.
@@ -41,7 +41,7 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **Settings and windows are shared**: a settings change goes through `app_state::update_settings` (saved
   write-then-rename, applied in every window); new settings fields are defaulted so an older file still loads.
   State that belongs to a repository stays on `RepoState`; a write refreshes every tab showing that repository
-  (`Workspace::refresh_soon`).
+  (`Tab::refresh_soon`).
 - **Status colours come from `ui::status`** (modified yellow, added green, deleted red, renamed blue, conflicted
   magenta, each with its own icon so colour is never the only sign). Reason: one place, the same everywhere.
 - **Layout sizes live in `ui::layout`** (minimum window, breakpoints, panel and column limits); a view never
@@ -65,7 +65,7 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `layout::BUTTON_ROW_MIN` (2026-12-15).
 - **Graph edges turn with rounded right angles** out of and into the dot, never diagonals (maintainer,
   2026-12-15); geometry is pure in `ui::graph_view`.
-- **Diffs are our own view** (maintainer, D2, 2026-12-15): `ui::workspace::diff_view`, never gpui-kit's
+- **Diffs are our own view** (maintainer, D2, 2026-12-15): `ui::tab::diff_view`, never gpui-kit's
   `Diff`. Tints fill the pane width, hunks are split by a divider in a theme colour, changed words get a stronger
   tint. Reason: the kit's unified tints stopped at the longest line and its divider could not be seen.
 - **Invisible and unusual characters are shown** (N2k, maintainer, 2026-12-15): zero-width characters, the BOM,
@@ -74,16 +74,16 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   tooltip. One classifier (`app::unusual`), one renderer (`ui::unusual::line`), used by the diff (and so the file
   view) and blame; `show_unusual_chars` under Appearance, on by default. The text is never changed, so copying and
   staging use the real characters. Reason: trojan-source and pasted invisibles hide in plain sight.
-- **Editing a file in place** (N2l, maintainer, 2026-12-15): `ui::workspace::editor`, gpui-kit's code editor
+- **Editing a file in place** (N2l, maintainer, 2026-12-15): `ui::tab::editor`, gpui-kit's code editor
   in place of the diff, opened from a file row's menu, the diff and blame headers' pencil, a blame line's menu or
   Ctrl+E in the diff. Reads and writes go only through `app::file_edit` (refusals as one plain line, atomic
   save, line endings and BOM kept, UTF-8 only, 2 MB limit). Unsaved changes ask Save / Discard / Cancel before
   anything takes the editor's place, the tab switches, closes or moves, or the window closes
-  (`Workspace::ask_leave`, `Shell::guarded`); an Unsaved badge shows meanwhile. **A save never overwrites an outside change
+  (`Tab::ask_leave`, `Shell::guarded`); an Unsaved badge shows meanwhile. **A save never overwrites an outside change
   unasked** (2026-12-16): the editor keeps the `file_edit::Stamp` (length and content hash) of what it read or
   last wrote; `save_checked` refuses when the file on disk moved, and the editor asks Overwrite / Reload (which
   drops the edits only after a second confirm) / Cancel. A clean editor reloads by itself on the repository
-  watcher's refresh (`Workspace::reload_editor`; a gitignored file is not watched, so it is checked at save
+  watcher's refresh (`Tab::reload_editor`; a gitignored file is not watched, so it is checked at save
   only). Word completion is the pure
   `app::autocomplete`, no language server. Unusual characters are framed by the kit's range decorations; a
   zero-width one has no width to frame and no tooltip there (the diff's boxes have both). Reason: a small fix
@@ -172,7 +172,7 @@ counts what is in use today and lists the migration.
   `choice` (one of a group, the chosen one primary), `split` (a button with a caret menu) and `toolbar` (the
   soft toolbar pill, plain or split), each in `Size::{Small, Regular}` from the `ui::size` rem tokens. Icons:
   the constants in `ui::icons`, drawn at `icons::{toolbar, row, inline}`. Patterns: `ui::pattern::{banner(Tone),
-  heading, empty, loading, error, dialog_footer, badge}`; a sidebar section is `Workspace::section_header`; all
+  heading, empty, loading, error, dialog_footer, badge}`; a sidebar section is `Tab::section_header`; all
   titles in sentence case. Bars that hold controls take `ui::size::{tab_bar, header_row, pane_header,
   dense_row}`; other fixed heights are named constants in `ui::layout`. Hover tooltips we build go through
   `ui::menus::tip`, hidden while a menu is open. `ui::scan` fails a view that uses gpui-kit button sizes or
@@ -188,8 +188,8 @@ counts what is in use today and lists the migration.
   a small ghost button showing one `ui::icons` picture, named by a tooltip from `strings.rs`, selected while a
   toggle is on; a group of exclusive options there is `ui::button::icon_segmented` (one bordered box, the chosen
   one selected). Reason: labelled buttons pushed the diff header into a sideways scroll on an ordinary pane.
-- **Workspaces (N3e)**: the UI word is "workspace", the code word "repo set" (`app::repo_sets`), because
-  `Workspace` is the tab's view (`GLOSSARY.md`). A set lives in the settings (`[workspaces]`), saved from the open
+- **Workspaces (N3e)**: a workspace is a named set (`app::repo_sets`), and `Tab` is one repository's view
+  (`ui::tab::Tab`, maintainer, 2026-12-16; `GLOSSARY.md`). A set lives in the settings (`[workspaces]`), saved from the open
   tabs of a window; opening it fills an empty tab with the first repository and adds the others as tabs of the same
   window, leaving any already open where they are. The status overview and Fetch all read each repository in turn
   off the UI thread; one that fails is named and the rest go on. Removing a set never touches the repositories.

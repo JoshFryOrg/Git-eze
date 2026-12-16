@@ -11,7 +11,7 @@ use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 
 use super::shell::Shell;
-use super::workspace::Workspace;
+use super::tab::Tab;
 use crate::app::hub::{self, Hub};
 use crate::app::session::{self, Session, WindowSession};
 use crate::app::settings::{Settings, ThemeChoice};
@@ -23,7 +23,7 @@ pub struct AppState {
     settings_base: Settings,
     /// Watches the settings folder for outside edits.
     _settings_watch: Option<(notify::RecommendedWatcher, Task<()>)>,
-    hub: Hub<WeakEntity<Workspace>>,
+    hub: Hub<WeakEntity<Tab>>,
     watchers: HashMap<String, (notify::RecommendedWatcher, Task<()>)>,
     /// Every open window's root view, in the order the windows were opened.
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
@@ -144,7 +144,7 @@ pub fn read_gh_accounts(cx: &mut App) {
     }
     state.gh_accounts_reading = true;
     let (settings, log) = (state.settings.clone(), state.update_log.clone());
-    let views: Vec<WeakEntity<Workspace>> = {
+    let views: Vec<WeakEntity<Tab>> = {
         let hub = &cx.global::<AppState>().hub;
         hub.paths().flat_map(|p| hub.views(p)).collect()
     };
@@ -348,7 +348,7 @@ pub fn apply_appearance(cx: &mut App) {
 // ---- Repositories shared across windows --------------------------------------------------------
 
 /// Registers `view` as showing the repository at `root`; the first view starts its watcher.
-pub fn acquire_repo(root: &Path, view: WeakEntity<Workspace>, cx: &mut App) {
+pub fn acquire_repo(root: &Path, view: WeakEntity<Tab>, cx: &mut App) {
     let first = cx.global_mut::<AppState>().hub.acquire(root, view);
     if first && let Some(w) = start_watch(root.to_path_buf(), cx) {
         cx.global_mut::<AppState>()
@@ -366,7 +366,7 @@ pub fn release_repo(root: &Path, view: EntityId, cx: &mut App) {
 }
 
 /// Another view already showing the repository at `root`, if any.
-pub fn open_view(root: &Path, except: EntityId, cx: &App) -> Option<WeakEntity<Workspace>> {
+pub fn open_view(root: &Path, except: EntityId, cx: &App) -> Option<WeakEntity<Tab>> {
     cx.global::<AppState>()
         .hub
         .views(root)
@@ -551,7 +551,7 @@ pub fn close_repo_tabs(root: &Path, cx: &mut App) {
 }
 
 /// Brings forward the window and tab showing `view`. False when it is not in any window.
-pub fn focus_view(view: &WeakEntity<Workspace>, cx: &mut App) -> bool {
+pub fn focus_view(view: &WeakEntity<Tab>, cx: &mut App) -> bool {
     let shells = cx.global::<AppState>().shells.clone();
     for (handle, shell) in shells {
         let Some(shell) = shell.upgrade() else {

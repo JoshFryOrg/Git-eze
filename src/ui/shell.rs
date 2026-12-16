@@ -1,5 +1,5 @@
 //! A window's root view: its repository tabs over the active tab's workspace. Each tab is a
-//! `Workspace`; the repository state behind it is shared with every other window showing the
+//! `Tab`; the repository state behind it is shared with every other window showing the
 //! same repository (`app_state`).
 
 use crate::ui::size::Radius as _;
@@ -14,7 +14,7 @@ use super::app_state;
 use super::keymap::{CloseTab, MoveTabToNewWindow, NewTab, NewWindow, NextTab, PrevTab};
 use super::labels::clip;
 use super::strings as s;
-use super::workspace::{Workspace, WorkspaceEvent};
+use super::tab::{Tab, TabEvent};
 use crate::app::session::WindowSession;
 use crate::ui::zoom::px;
 
@@ -41,7 +41,7 @@ impl Render for DraggedTab {
 }
 
 pub struct Shell {
-    tabs: Vec<Entity<Workspace>>,
+    tabs: Vec<Entity<Tab>>,
     active: usize,
     bounds: Option<crate::app::session::Bounds>,
     maximized: bool,
@@ -119,14 +119,14 @@ impl Shell {
     }
 
     fn push_tab(&mut self, path: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
-        let ws = cx.new(|cx| Workspace::new(path, window, cx));
-        let sub = cx.subscribe_in(&ws, window, |this, ws, ev: &WorkspaceEvent, window, cx| {
+        let ws = cx.new(|cx| Tab::new(path, window, cx));
+        let sub = cx.subscribe_in(&ws, window, |this, ws, ev: &TabEvent, window, cx| {
             match ev {
-                WorkspaceEvent::Changed => {
+                TabEvent::Changed => {
                     cx.defer(app_state::save_session);
                     cx.notify();
                 }
-                WorkspaceEvent::Duplicate => {
+                TabEvent::Duplicate => {
                     // The repository was already open elsewhere and got the focus: an empty tab
                     // that asked for it goes away.
                     if this.tabs.len() > 1
@@ -561,7 +561,7 @@ impl Render for Shell {
                             }
                             let dy = f32::from(e.delta.pixel_delta(gpui_kit::px(20.)).y);
                             if dy != 0. {
-                                crate::ui::workspace::zoom_step(cx, dy > 0.);
+                                crate::ui::tab::zoom_step(cx, dy > 0.);
                                 cx.stop_propagation();
                             }
                         })

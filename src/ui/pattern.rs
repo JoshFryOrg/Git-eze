@@ -5,7 +5,7 @@
 //!
 //! A round badge (a remote's initial, an author's initials) is `ui::labels::circle_badge`.
 //!
-//! Section headers: a collapsible left panel section is `Workspace::section_header` (chevron,
+//! Section headers: a collapsible left panel section is `Tab::section_header` (chevron,
 //! icon, title, count); a heading inside a page or dialog is [`heading`]. Both are written in
 //! sentence case ("Pull requests (2)"), never capitals.
 

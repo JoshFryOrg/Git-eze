@@ -51,7 +51,7 @@ fn main() {
         .with_assets(gpui_kit::assets::AllAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
-            ui::workspace::bind_keys(cx);
+            ui::tab::bind_keys(cx);
             ui::app_state::init(cx);
             ui::remote::start(cx);
             ui::app_state::open_initial(initial, cx);

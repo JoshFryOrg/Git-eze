@@ -440,7 +440,7 @@ pub fn commands() -> Vec<Command> {
             s::CMD_STOP_AUTOSCROLL,
             StopAutoScroll,
             ["escape"],
-            Some("Workspace")
+            Some("Tab")
         ),
         cmd!(
             "commit-staged",

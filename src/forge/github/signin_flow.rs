@@ -1,7 +1,7 @@
 //! The "Sign in to GitHub" dialog's pure parts (phase 18b, the simplicity plan's S1): which
 //! screen comes next, the permissions a repository needs worked out from what it uses, the
 //! one-line summary of them, the one-time code in gh's browser sign-in, and the one problem (with
-//! its single fix) the status check found. The UI is `ui/workspace/signin_dialog.rs`.
+//! its single fix) the status check found. The UI is `ui/tab/signin_dialog.rs`.
 
 use super::permissions::{self, Access, Feature, Permission};
 use super::token_login::Finding;

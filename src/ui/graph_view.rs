@@ -9,7 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::layout::GraphMode;
-use super::workspace::row_height;
+use super::tab::row_height;
 use crate::graph::Row;
 use crate::ui::zoom::px;
 

@@ -52,7 +52,7 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   Azure DevOps (`az devops login`, its own store) are never passed a file-storage flag; tea takes no token from the
   app.
 - **The account switcher and "needs sign-in" list the repository's own provider and host**
-  (`Workspace::repo_accounts`: GitHub's `gh_accounts`, else `forge_accounts` through `forge::accounts::for_host`).
+  (`Tab::repo_accounts`: GitHub's `gh_accounts`, else `forge_accounts` through `forge::accounts::for_host`).
   A saved account folder is handed only to the CLI it was made for (`forge::accounts::chosen_dir`).
 - **Azure DevOps runs through `az`** (`forge::azure::Az`, needs its `azure-devops` extension): reads with
   `--output json` and `--detect false`; text a user typed is a JSON body sent by `az devops invoke --in-file`

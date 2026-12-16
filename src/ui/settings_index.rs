@@ -1,6 +1,6 @@
 //! What the Settings page holds: its groups, the one-line settings in each, and the search that
 //! filters them by label, hint and keywords across every group (phase S3). Pure, so the filter
-//! is tested without a window; `ui::workspace::tools` draws each item.
+//! is tested without a window; `ui::tab::tools` draws each item.
 
 use super::strings as s;
 

@@ -100,7 +100,7 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   last checked out, or `git stash store`; each is confirmed, and runs with `GIT_REFLOG_ACTION=git-eze put back`.
   Reason: putting one thing back must never lose another.
 - **A risky action shows its preview in its confirmation** (N1b, 2026-12-16): reset, merge, rebase and force-push
-  go through `Workspace::confirm_with_preview`, which runs `Repo::preview` off the UI thread: commits left on no
+  go through `Tab::confirm_with_preview`, which runs `Repo::preview` off the UI thread: commits left on no
   branch, remote branch or tag (`log HEAD ^target --not --branches --remotes --tags`, the moving branch excluded),
   commits brought in or replayed, files that conflict from `git merge-tree --write-tree --name-only -z` (objects
   only, never the working tree or index; a rebase's is one whole-branch merge, so "may conflict"), and for a

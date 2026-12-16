@@ -15,7 +15,7 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 - `forge::Forge` is the one interface views, the CLI and AI use. `forge::Target` holds what reaching one provider
   repository needs (kind, CLI path, folder, log, `owner/name`, account folder) and `open()`s the backend.
 - `forge::ForgeKind` lists backends; `capabilities()` says what each does. The UI asks capabilities, never the kind
-  (exception: a word to show, `ui::workspace::github::forge_name`).
+  (exception: a word to show, `ui::tab::github::forge_name`).
 - `forge::detect(url, overrides)` picks the backend from a remote URL; `Settings::forge_hosts` overrides per host.
   `RepoState::forge` is origin's, `RepoState::remote_forges` every remote's.
 - Plain git (`ForgeKind::Plain`, `NoForge`) runs nothing and declares nothing. The refresh skips it entirely.

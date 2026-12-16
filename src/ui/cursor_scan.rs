@@ -57,7 +57,7 @@ mod tests {
                     "toggle(",
                     "commit_line(",
                     "regular_button(",
-                    // Settings' small-button helper (`ui::workspace::settings`).
+                    // Settings' small-button helper (`ui::tab::settings`).
                     "small(\"set-",
                     "RadioGroup::",
                 ];

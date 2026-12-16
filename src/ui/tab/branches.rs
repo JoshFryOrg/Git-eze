@@ -1,0 +1,1608 @@
+//! Branches, tags and remotes: the left panel with its menus, the toolbar's Fetch / Pull / Push /
+//! Branch / Clone, text prompts, the progress banner for long commands and the background fetch.
+//! Every write goes through `run_write` (or `run_long` for network commands), so the graph, refs
+//! and status are read again after it.
+
+use gpui_kit::component::Disableable as _;
+use gpui_kit::component::WindowExt as _;
+use gpui_kit::component::button::ButtonVariant;
+use gpui_kit::component::input::{Input, InputState};
+use gpui_kit::component::menu::PopupMenu;
+
+use super::*;
+use crate::git::branch_ops::{self, PullMode};
+use crate::git::refs::{Ref, split_remote};
+use crate::git::runner::Progress;
+use crate::git::{GitError, Mode};
+use crate::ui::zoom::px;
+
+/// The text shown for a failed git command: git's own stderr when there is one.
+pub(super) fn error_text(e: &GitError) -> String {
+    match e {
+        GitError::Failed { stderr, .. } if !stderr.is_empty() => {
+            super::signin_dialog::refusal_text(stderr)
+                .or_else(|| plain_error(stderr).map(str::to_string))
+                .unwrap_or_else(|| stderr.clone())
+        }
+        GitError::Cancelled => s::CANCELLED.to_string(),
+        GitError::Other(m) => plain_error(m).map_or_else(|| m.clone(), str::to_string),
+        other => other.to_string(),
+    }
+}
+
+/// git's failure in one plain sentence, when [`problem::classify`] recognises it; git's own text
+/// stays in the command log.
+pub(super) fn plain_error(stderr: &str) -> Option<&'static str> {
+    use crate::git::problem::{self, Problem};
+    Some(match problem::classify(stderr)? {
+        Problem::NoRemote => s::ERR_NO_REMOTE,
+        Problem::Behind => s::ERR_BEHIND,
+        Problem::StaleLease => s::ERR_STALE_LEASE,
+        Problem::SignIn => s::ERR_SIGN_IN,
+        Problem::SshKey => s::ERR_SSH_KEY,
+        Problem::NotFound => s::ERR_NOT_FOUND,
+        Problem::Offline => s::ERR_OFFLINE,
+        Problem::RemoteExists => s::ERR_REMOTE_EXISTS,
+        Problem::NoCommits => s::ERR_NO_COMMITS,
+        Problem::LocalChanges => s::ERR_LOCAL_CHANGES,
+        Problem::Locked => s::ERR_LOCKED,
+    })
+}
+
+type Menu = PopupMenu;
+
+fn offer_signin_after_push(github: bool, signed_out: bool, offered: bool) -> bool {
+    github && signed_out && !offered
+}
+
+impl Tab {
+    /// Pins `full_ref` to the graph's leftmost lane, or unpins it when it already is (D9); saved
+    /// for this repository, and every tab showing it lays its graph out again.
+    pub(super) fn toggle_pin_branch(&mut self, full_ref: String, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_mut() else {
+            return;
+        };
+        let pin = (state.pinned_branch.as_deref() != Some(full_ref.as_str())).then_some(full_ref);
+        state.pinned_branch = pin.clone();
+        state.relayout();
+        let root = state.repo.root.clone();
+        crate::ui::app_state::update_settings(cx, |st| {
+            st.update_repo(&root, |p| p.pinned_branch = pin)
+        });
+        self.refresh_soon(cx);
+        cx.notify();
+    }
+
+    /// Runs a network command (fetch, pull, push, clone-like) with the progress banner and a
+    /// Cancel button, then refreshes.
+    pub(super) fn run_long(
+        &mut self,
+        label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo, &Progress) -> Result<(), GitError> + Send + 'static,
+    ) {
+        self.run_long_then(label, window, cx, f, |_, _, _| {});
+    }
+
+    /// As `run_long`, with `on_ok` after a success.
+    pub(super) fn run_long_then(
+        &mut self,
+        label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo, &Progress) -> Result<(), GitError> + Send + 'static,
+        on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if self.progress.is_some() {
+            return; // One long command at a time.
+        }
+        let p = self.start_progress(label, cx);
+        self.run_write(
+            window,
+            cx,
+            move |r| f(r, &p).map_err(|e| error_text(&e)),
+            on_ok,
+        );
+    }
+
+    /// As `run_long_then`, with `on_err` deciding how a failure is shown.
+    pub(super) fn run_long_full(
+        &mut self,
+        label: &'static str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        f: impl FnOnce(&Repo, &Progress) -> Result<(), String> + Send + 'static,
+        on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+        on_err: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        if self.progress.is_some() {
+            return; // One long command at a time.
+        }
+        let p = self.start_progress(label, cx);
+        self.run_write_full(
+            window,
+            cx,
+            move |r| f(r, &p),
+            move |this, (), w, cx| on_ok(this, w, cx),
+            on_err,
+        );
+    }
+
+    /// Shows the progress banner and repaints it while the command runs.
+    pub(super) fn start_progress(
+        &mut self,
+        label: &'static str,
+        cx: &mut Context<Self>,
+    ) -> Progress {
+        let p = Progress::default();
+        self.progress = Some((label, p.clone()));
+        self._progress_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_millis(150))
+                    .await;
+                let alive = this.update(cx, |this, cx| {
+                    cx.notify();
+                    this.progress.is_some()
+                });
+                if !matches!(alive, Ok(true)) {
+                    break;
+                }
+            }
+        }));
+        cx.notify();
+        p
+    }
+
+    /// A dialog with one text input per field: (label, initial value). `on_ok` gets the values.
+    pub(super) fn prompt(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        title: &'static str,
+        fields: Vec<(&'static str, String)>,
+        ok: &'static str,
+        on_ok: impl Fn(&mut Self, Vec<String>, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        let inputs: Vec<(&'static str, Entity<InputState>)> = fields
+            .into_iter()
+            .map(|(label, init)| {
+                let input = cx.new(|cx| {
+                    InputState::new(window, cx)
+                        .placeholder(label)
+                        .default_value(init)
+                });
+                (label, input)
+            })
+            .collect();
+        let first = inputs.first().map(|(_, i)| i.clone());
+        let weak = cx.entity().downgrade();
+        let on_ok = std::rc::Rc::new(on_ok);
+        window.open_alert_dialog(cx, move |alert, _, _| {
+            let (weak, on_ok, values) = (weak.clone(), on_ok.clone(), inputs.clone());
+            alert
+                .title(title)
+                .children(inputs.iter().map(|(label, input)| {
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .w_full()
+                        .child(div().text_xs().child(*label))
+                        .child(Input::new(input))
+                }))
+                .confirm()
+                .ok_text(ok)
+                .ok_variant(ButtonVariant::Primary)
+                .cancel_text(s::CANCEL)
+                .on_ok(move |_, window, cx| {
+                    let vals: Vec<String> = values
+                        .iter()
+                        .map(|(_, i)| i.read(cx).value().trim().to_string())
+                        .collect();
+                    let _ = weak.update(cx, |this, cx| on_ok(this, vals, window, cx));
+                    true
+                })
+        });
+        if let Some(first) = first {
+            first.update(cx, |i, cx| i.focus(window, cx));
+        }
+    }
+
+    // ---- Actions -------------------------------------------------------------------------
+
+    pub(super) fn create_branch_at(
+        &mut self,
+        at: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.ai_available(cx) {
+            self.create_branch_with_ai(at, window, cx);
+            return;
+        }
+        self.prompt(
+            window,
+            cx,
+            s::CREATE_BRANCH_TITLE,
+            vec![(s::BRANCH_NAME, String::new())],
+            s::CREATE_BRANCH,
+            move |this, v, window, cx| {
+                let (name, at) = (v[0].clone(), at.clone());
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| {
+                        r.create_branch(&name, &at, true)
+                            .map_err(|e| error_text(&e))
+                    },
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    /// The create-branch dialog with "Suggest names" (D8: only when AI is available): what
+    /// is typed in the name box is sent as the description, and Claude's valid names show as
+    /// buttons that fill the box. Creating stays the dialog's own button.
+    fn create_branch_with_ai(&mut self, at: String, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ai::tasks::branch_name;
+        let name_in = cx.new(|cx| InputState::new(window, cx).placeholder(s::BRANCH_NAME));
+        let names: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+        let assist = {
+            let (input, names) = (name_in.clone(), names.clone());
+            super::ai_assist::Assist::new(move |ws, me, window, cx| {
+                let description = input.read(cx).value().trim().to_string();
+                if description.is_empty() {
+                    ws.op_error = Some(s::AI_BRANCH_NEED_TEXT.into());
+                    cx.notify();
+                    return;
+                }
+                let names = names.clone();
+                ws.assist_run(
+                    me,
+                    window,
+                    cx,
+                    move |repo| {
+                        let prefixes = branch_name::prefixes(&branch_name::local_branches(repo));
+                        let req = branch_name::request(&description, &prefixes);
+                        Ok((
+                            req,
+                            super::ai_assist::Sends::Only(s::AI_BRANCH_SENDS),
+                            repo.clone(),
+                        ))
+                    },
+                    |v, repo| branch_name::parse(v).map(|n| branch_name::valid(&repo, n)),
+                    move |ws, list, cost, window, cx| {
+                        if list.is_empty() {
+                            ws.op_error = Some(s::AI_BRANCH_NONE.into());
+                        }
+                        *names.borrow_mut() = list;
+                        ws.ai_cost_notice(cost, cx);
+                        window.refresh();
+                    },
+                );
+            })
+        };
+        self.field_dialog(
+            window,
+            cx,
+            (s::CREATE_BRANCH_TITLE, s::BRANCH_NAME, s::CREATE_BRANCH),
+            name_in,
+            super::ai_assist::AiField {
+                id: "branch-ai",
+                label: s::AI_BRANCH_SUGGEST,
+                tip: s::AI_BRANCH_TIP,
+                assist,
+                choices: Some(names),
+            },
+            move |this, name, window, cx| {
+                let at = at.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| {
+                        r.create_branch(&name, &at, true)
+                            .map_err(|e| error_text(&e))
+                    },
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    pub(super) fn create_tag_at(
+        &mut self,
+        at: String,
+        annotated: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let mut fields = vec![(s::TAG_NAME, String::new())];
+        if annotated {
+            fields.push((s::TAG_MESSAGE, String::new()));
+        }
+        self.prompt(
+            window,
+            cx,
+            if annotated {
+                s::CREATE_ANNOTATED_TAG_TITLE
+            } else {
+                s::CREATE_TAG_TITLE
+            },
+            fields,
+            s::CREATE_TAG,
+            move |this, v, window, cx| {
+                let name = v[0].clone();
+                let message = v.get(1).cloned().filter(|m| !m.is_empty());
+                let at = at.clone();
+                if annotated && message.is_none() {
+                    this.op_error = Some(s::NEED_TAG_MESSAGE.into());
+                    cx.notify();
+                    return;
+                }
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| {
+                        r.create_tag(&name, &at, message.as_deref())
+                            .map_err(|e| error_text(&e))
+                    },
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    pub(super) fn checkout_local(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.explain_held_branch(&name, window, cx) {
+            return;
+        }
+        self.run_write(
+            window,
+            cx,
+            move |r| {
+                r.checkout_branch(&name).map_err(|e| {
+                    // The worktree list was older than git's answer: still say it in plain words.
+                    if crate::git::worktree::is_held_error(&e) {
+                        format!("{} {}", s::WT_HELD_TITLE, error_text(&e))
+                    } else {
+                        error_text(&e)
+                    }
+                })
+            },
+            |_, _, _| {},
+        );
+    }
+
+    fn checkout_remote(
+        &mut self,
+        remote_branch: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let remotes = self.remotes();
+        let Some(local) = branch_ops::local_name_for(&remote_branch, &remotes) else {
+            return;
+        };
+        self.run_write(
+            window,
+            cx,
+            move |r| {
+                r.checkout_remote(&remote_branch, &local)
+                    .map_err(|e| error_text(&e))
+            },
+            |_, _, _| {},
+        );
+    }
+
+    pub(super) fn checkout_commit(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.confirm(
+            window,
+            cx,
+            s::DETACH_TITLE,
+            format!("{} {}", s::DETACH_DESC, &id[..id.len().min(8)]),
+            s::CHECKOUT,
+            move |this, window, cx| {
+                let id = id.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.checkout_detached(&id).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    fn rename_branch(&mut self, old: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.prompt(
+            window,
+            cx,
+            s::RENAME_BRANCH_TITLE,
+            vec![(s::BRANCH_NAME, old.clone())],
+            s::RENAME,
+            move |this, v, window, cx| {
+                let (old, new) = (old.clone(), v[0].clone());
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.rename_branch(&old, &new).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    /// Asks, deletes with `-d`, and when git says the branch is not merged asks again before `-D`.
+    fn delete_branch(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm(
+            window,
+            cx,
+            s::DELETE_BRANCH_TITLE,
+            format!("{} {name}", s::DELETE_BRANCH_DESC),
+            s::DELETE,
+            move |this, window, cx| {
+                let n = name.clone();
+                this.run_write_with(
+                    window,
+                    cx,
+                    move |r| match r.delete_branch(&n, false) {
+                        Ok(()) => Ok(false),
+                        Err(e) if branch_ops::is_unmerged_error(&e) => Ok(true),
+                        Err(e) => Err(error_text(&e)),
+                    },
+                    {
+                        let name = name.clone();
+                        move |this, unmerged, window, cx| {
+                            if unmerged {
+                                this.force_delete_branch(name, window, cx);
+                            }
+                        }
+                    },
+                );
+            },
+        );
+    }
+
+    fn force_delete_branch(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm(
+            window,
+            cx,
+            s::FORCE_DELETE_TITLE,
+            format!("{name}: {}", s::FORCE_DELETE_DESC),
+            s::FORCE_DELETE,
+            move |this, window, cx| {
+                let name = name.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.delete_branch(&name, true).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    fn delete_remote_branch(
+        &mut self,
+        remote_branch: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let remotes = self.remotes();
+        let Some((remote, branch)) =
+            split_remote(&remote_branch, &remotes).map(|(r, b)| (r.to_string(), b.to_string()))
+        else {
+            return;
+        };
+        self.confirm(
+            window,
+            cx,
+            s::DELETE_REMOTE_BRANCH_TITLE,
+            format!("{} {remote_branch}", s::DELETE_REMOTE_BRANCH_DESC),
+            s::DELETE,
+            move |this, window, cx| {
+                let (remote, branch) = (remote.clone(), branch.clone());
+                this.run_long(s::DELETING_REMOTE_BRANCH, window, cx, move |r, p| {
+                    r.delete_remote_branch(&remote, &branch, p)
+                });
+            },
+        );
+    }
+
+    fn set_upstream(&mut self, branch: String, window: &mut Window, cx: &mut Context<Self>) {
+        let remotes = self.remotes();
+        let guess = remotes
+            .iter()
+            .find(|r| *r == "origin")
+            .or(remotes.first())
+            .map(|r| format!("{r}/{branch}"))
+            .unwrap_or_default();
+        self.prompt(
+            window,
+            cx,
+            s::SET_UPSTREAM_TITLE,
+            vec![(s::UPSTREAM_NAME, guess)],
+            s::SET_UPSTREAM,
+            move |this, v, window, cx| {
+                let (branch, up) = (branch.clone(), v[0].clone());
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.set_upstream(&branch, &up).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    fn delete_tag(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm(
+            window,
+            cx,
+            s::DELETE_TAG_TITLE,
+            format!("{} {name}", s::DELETE_TAG_DESC),
+            s::DELETE,
+            move |this, window, cx| {
+                let name = name.clone();
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| r.delete_tag(&name).map_err(|e| error_text(&e)),
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    fn push_tag(&mut self, name: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_long_then(
+            s::PUSHING,
+            window,
+            cx,
+            move |r, p| {
+                let remote = r.default_remote()?;
+                r.push_tag(&remote, &name, p)
+            },
+            |this, _, cx| this.refresh_remote_tags(cx),
+        );
+    }
+
+    pub(super) fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_long_then(
+            s::FETCHING,
+            window,
+            cx,
+            |r, p| r.fetch_all(Mode::User, p),
+            |this, _, cx| {
+                this.refresh_remote_tags(cx);
+                this.refresh_github(true, cx);
+            },
+        );
+    }
+
+    pub(super) fn pull(&mut self, mode: PullMode, window: &mut Window, cx: &mut Context<Self>) {
+        if self.settings.pull_mode != mode {
+            self.settings.pull_mode = mode;
+            super::app_state::update_settings(cx, |s| s.pull_mode = mode);
+        }
+        self.run_long_then(
+            s::PULLING,
+            window,
+            cx,
+            move |r, p| {
+                r.pull(mode, p).map_err(|e| {
+                    if branch_ops::is_diverged_error(&e) {
+                        GitError::Other(s::PULL_DIVERGED.into())
+                    } else {
+                        e
+                    }
+                })?;
+                // LFS files of the new commits, with their own progress (a no-op when the
+                // checkout's filter already fetched them).
+                if r.uses_lfs() && r.lfs_version().is_some() {
+                    r.lfs_pull(p)?;
+                }
+                Ok(())
+            },
+            |this, _, cx| this.refresh_remote_tags(cx),
+        );
+    }
+
+    /// Let git use its own saved login first. Optional provider sign-in follows a successful
+    /// push, and is never a condition for git to push.
+    pub(super) fn push(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // No remote yet: publish it (create on GitHub or add an address), then push.
+        if self.repo.as_ref().is_some_and(|s| s.remotes.is_empty()) {
+            self.open_publish(false, window, cx);
+            return;
+        }
+        self.push_with(force, false, window, cx);
+    }
+
+    /// Ask once for this repository, after git has already completed the user's push.
+    pub(super) fn offer_push_signin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(st) = self.repo.as_ref() else { return };
+        let prefs = app_state::settings(cx).repo(&st.repo.root);
+        if !offer_signin_after_push(
+            st.forge.kind == crate::forge::ForgeKind::GitHub,
+            self.needs_sign_in(cx),
+            prefs.push_signin_offered,
+        ) {
+            return;
+        }
+        let root = st.repo.root.clone();
+        app_state::update_settings(cx, |settings| {
+            settings.update_repo(&root, |prefs| prefs.push_signin_offered = true)
+        });
+        self.settings = app_state::settings(cx).clone();
+        let weak = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let weak = weak.clone();
+            dialog.title(s::PUSH_SIGNIN_OFFER).footer(
+                crate::ui::pattern::dialog_footer()
+                    .child(
+                        crate::ui::button::secondary(
+                            "push-signin-later",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::WT_NOT_NOW)
+                        .on_click(|_, w, cx| w.close_dialog(cx)),
+                    )
+                    .child(
+                        crate::ui::button::primary(
+                            "push-signin-yes",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::TOK_SIGN_IN)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            let _ = weak.update(cx, |this, cx| this.open_sign_in(None, w, cx));
+                        }),
+                    ),
+            )
+        });
+    }
+
+    /// Push; `skip_hooks` (only from a failed pre-push hook's banner, confirmed) adds
+    /// `--no-verify`. A failure with a pre-push hook installed gets the hook banner with Retry.
+    pub(super) fn push_with(
+        &mut self,
+        force: bool,
+        skip_hooks: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let has_upstream = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.status.as_ref())
+            .is_some_and(|s| s.branch.upstream.is_some());
+        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let pushed_root = this.root();
+            this.run_long_full(
+                s::PUSHING,
+                window,
+                cx,
+                move |r, p| {
+                    r.push_branch_with(has_upstream, force, skip_hooks, p)
+                        .map_err(|e| error_text(&e))
+                },
+                move |this, w, cx| {
+                    if this.root() == pushed_root {
+                        this.offer_push_signin(w, cx);
+                    }
+                },
+                move |this, e, _, cx| {
+                    if crate::git::lfs::is_locked_push_error(&e) {
+                        // git-lfs's pre-push hook refused: skipping hooks would skip the upload.
+                        this.op_error = Some(format!("{}\n\n{e}", s::LFS_PUSH_LOCKED));
+                        cx.notify();
+                        return;
+                    }
+                    this.report_hook_failure(
+                        crate::git::hooks::HookedOp::Push,
+                        e,
+                        std::rc::Rc::new(move |this, skip, w, cx| {
+                            this.push_with(force, skip, w, cx)
+                        }),
+                        cx,
+                    )
+                },
+            );
+        };
+        if force {
+            // The preview names the remote commits replaced and warns when the remote moved.
+            self.confirm_with_preview(
+                window,
+                cx,
+                crate::git::preview::Risky::ForcePush,
+                (s::FORCE_PUSH_TITLE, s::FORCE_PUSH),
+                s::FORCE_PUSH_DESC.to_string(),
+                go,
+            );
+        } else {
+            go(self, window, cx);
+        }
+    }
+
+    pub(super) fn start_clone(
+        &mut self,
+        url: String,
+        dest: PathBuf,
+        opts: crate::git::large::CloneOptions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.progress.is_some() {
+            return;
+        }
+        let p = self.start_progress(s::CLONING, cx);
+        let (git, log) = (self.settings.git(), self.log.clone());
+        self.busy = true;
+        self.op_error = None;
+        self.open_error = None;
+        cx.spawn_in(window, async move |this, cx| {
+            let target = dest.clone();
+            let result = cx
+                .background_spawn(async move {
+                    branch_ops::clone_with(&git, &url, &target, opts, &log, &p)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.progress = None;
+                match result {
+                    Ok(()) => this.open(dest, cx),
+                    Err(e) => {
+                        let text = error_text(&e);
+                        this.open_error = Some(text.clone());
+                        this.op_error = Some(text);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Restarts the background fetch timer for the open repo (off when the interval is 0).
+    pub(super) fn schedule_background_fetch(&mut self, cx: &mut Context<Self>) {
+        let minutes = self.settings.fetch_interval_minutes;
+        if minutes == 0 {
+            self._fetch_task = None;
+            return;
+        }
+        self._fetch_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(u64::from(minutes) * 60))
+                    .await;
+                let repo = this.update(cx, |this, _| {
+                    // Skip a round while the user's own command is running.
+                    if this.busy || this.progress.is_some() {
+                        None
+                    } else {
+                        this.repo.as_ref().map(|s| s.repo.clone())
+                    }
+                });
+                let Ok(repo) = repo else { break };
+                let Some(repo) = repo else { continue };
+                let result = cx
+                    .background_spawn(async move {
+                        repo.fetch_all(Mode::Background, &Progress::default())
+                    })
+                    .await;
+                if let Err(e) = &result {
+                    tracing::info!("background fetch failed: {e}");
+                }
+                let ok = result.is_ok();
+                if this
+                    .update(cx, |this, cx| {
+                        this.refresh_soon(cx);
+                        if ok {
+                            this.refresh_remote_tags(cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+
+    fn remotes(&self) -> Vec<String> {
+        self.repo
+            .as_ref()
+            .map(|s| s.remotes.clone())
+            .unwrap_or_default()
+    }
+
+    // ---- Rendering -----------------------------------------------------------------------
+
+    /// Fetch, Pull (with its mode menu), Push (force-with-lease only from its menu), Branch.
+    pub(super) fn render_remote_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let busy = self.busy || self.progress.is_some();
+        let mode = self.settings.pull_mode;
+        let bare = self.repo.as_ref().is_some_and(|s| s.repo.bare);
+        let weak = cx.entity().downgrade();
+        let weak2 = weak.clone();
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                self.tool("fetch", crate::ui::icons::FETCH, s::FETCH)
+                    .disabled(busy)
+                    .on_click(cx.listener(|this, _, w, cx| this.fetch(w, cx))),
+            )
+            .child(
+                self.tool("pull-main", crate::ui::icons::PULL, s::PULL)
+                    .tooltip(s::PULL_TIP)
+                    .menu_tip(s::PULL_OPTIONS)
+                    .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx)))
+                    .disabled(busy || bare)
+                    .menu(crate::ui::menus::full(move |menu: Menu, _, _| {
+                        let mut menu = menu;
+                        for (m, label) in [
+                            (PullMode::FfIfPossible, s::PULL_FF),
+                            (PullMode::FfOnly, s::PULL_FF_ONLY),
+                            (PullMode::Rebase, s::PULL_REBASE),
+                        ] {
+                            let weak = weak.clone();
+                            menu =
+                                menu.item(PopupMenuItem::new(label).checked(m == mode).on_click(
+                                    move |_, window, cx| {
+                                        let _ =
+                                            weak.update(cx, |this, cx| this.pull(m, window, cx));
+                                    },
+                                ));
+                        }
+                        menu
+                    })),
+            )
+            .child(
+                self.tool("push-main", crate::ui::icons::PUSH, s::PUSH)
+                    .menu_tip(s::PUSH_OPTIONS)
+                    .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
+                    .disabled(busy)
+                    .menu(crate::ui::menus::full(move |menu: Menu, _, _| {
+                        let (a, b) = (weak2.clone(), weak2.clone());
+                        menu.item(PopupMenuItem::new(s::PUSH).on_click(move |_, window, cx| {
+                            let _ = a.update(cx, |this, cx| this.push(false, window, cx));
+                        }))
+                        .item(
+                            PopupMenuItem::new(s::FORCE_PUSH_MENU).on_click(
+                                move |_, window, cx| {
+                                    let _ = b.update(cx, |this, cx| this.push(true, window, cx));
+                                },
+                            ),
+                        )
+                    })),
+            )
+            .child(crate::ui::toolbar::separator(cx))
+            .child(
+                self.tool("branch", crate::ui::icons::NEW_BRANCH, s::BRANCH)
+                    .disabled(busy)
+                    .on_click(
+                        cx.listener(|this, _, w, cx| this.create_branch_at("HEAD".into(), w, cx)),
+                    ),
+            )
+    }
+
+    /// The running command's name, git's last progress line and Cancel; or the last error.
+    pub(super) fn render_banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        div()
+            .flex_none()
+            .when_some(self.progress.as_ref(), |d, (label, p)| {
+                let p = p.clone();
+                d.child(
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(*label))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_color(theme.muted_foreground)
+                                .child(p.line()),
+                        )
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary(
+                                "cancel-op",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::CANCEL)
+                            .on_click(move |_, _, _| p.cancel()),
+                            true,
+                        )),
+                )
+            })
+            .when_some(self.op_error.clone(), |d, e| {
+                d.child(
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
+                        .items_start()
+                        .child(
+                            div()
+                                .id("op-error")
+                                .flex_1()
+                                .min_w_0()
+                                .max_h(px(110.))
+                                .overflow_y_scrollbar()
+                                .child(e),
+                        )
+                        .when(self.ai_available(cx), |d| {
+                            d.child(crate::ui::toolbar::pointer(
+                                crate::ui::button::ghost(
+                                    "explain-error",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::AI_EXPLAIN)
+                                .tooltip(s::AI_EXPLAIN_TIP)
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
+                                ),
+                                !self.busy,
+                            ))
+                        })
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary(
+                                "dismiss-error",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::DISMISS)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.op_error = None;
+                                cx.notify();
+                            })),
+                            true,
+                        )),
+                )
+            })
+    }
+
+    /// Whether the left panel section `key` is open (sections start open; closing one is
+    /// remembered for the repository).
+    pub(super) fn section_open(&self, key: &str) -> bool {
+        !self.collapsed.contains(key)
+    }
+
+    /// Opens or closes a left panel section and remembers it for this repository.
+    pub(super) fn toggle_section(&mut self, key: &'static str, cx: &mut Context<Self>) {
+        if !self.collapsed.remove(key) {
+            self.collapsed.insert(key.to_string());
+        }
+        let list: Vec<String> = self.collapsed.iter().cloned().collect();
+        if let Some(root) = self.repo.as_ref().map(|s| s.repo.root.clone()) {
+            crate::ui::app_state::update_settings(cx, |st| {
+                st.update_repo(&root, |p| {
+                    p.collapsed = list;
+                    p.collapsed.sort();
+                })
+            });
+        }
+        cx.notify();
+    }
+
+    /// Opens or closes every left panel section at once (keyboard: the command palette).
+    pub(super) fn set_all_sections(&mut self, open: bool, cx: &mut Context<Self>) {
+        for key in SECTIONS {
+            if self.section_open(key) != open {
+                self.toggle_section(key, cx);
+            }
+        }
+    }
+
+    /// A left panel section's header: chevron, icon, title with its count; a click opens or
+    /// closes the section. Callers may add buttons on the right.
+    pub(super) fn section_header(
+        &self,
+        key: &'static str,
+        icon: IconName,
+        title: String,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
+        let theme = cx.theme().clone();
+        let open = self.section_open(key);
+        div()
+            .id(SharedString::from(format!("section-{key}")))
+            .flex()
+            .items_center()
+            .gap_2()
+            .mt_2()
+            .px_1()
+            .map(crate::ui::size::header_row)
+            .radius_row()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.list_hover))
+            .text_color(theme.muted_foreground)
+            .child(
+                crate::ui::icons::inline(if open {
+                    crate::ui::icons::DISCLOSURE_OPEN
+                } else {
+                    crate::ui::icons::DISCLOSURE_CLOSED
+                })
+                .text_color(theme.muted_foreground),
+            )
+            .child(crate::ui::icons::row(icon).text_color(theme.muted_foreground))
+            .child(
+                crate::ui::labels::clip(SharedString::from(format!("section-t-{key}")), title)
+                    .flex_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD),
+            )
+            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
+    }
+
+    /// The left panel: local branches with ahead/behind, each remote with its branches, tags.
+    pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        if self.panels.folded {
+            return self.render_rail(cx);
+        }
+        let state = self.repo.as_ref().expect("repo open");
+        let branches: Vec<Ref> = state.refs_of(RefKind::Branch).cloned().collect();
+        let remote_refs: Vec<Ref> = state.refs_of(RefKind::Remote).cloned().collect();
+        let tags: Vec<Ref> = state.refs_of(RefKind::Tag).cloned().collect();
+        let pics = self.remote_pics();
+        let mut panel = div()
+            .id("sidebar")
+            .w(px(self.panels.sidebar))
+            .flex_none()
+            .h_full()
+            .overflow_y_scrollbar()
+            .px_2()
+            .border_r_1()
+            .border_color(theme.sidebar_border)
+            .bg(theme.sidebar)
+            .child(
+                div()
+                    .flex()
+                    .justify_end()
+                    .pt_1()
+                    .child(crate::ui::toolbar::pointer(
+                        crate::ui::button::ghost("fold-sidebar", crate::ui::button::Size::Small)
+                            .icon(crate::ui::icons::FOLD_PANEL)
+                            .tooltip(s::CMD_TOGGLE_SIDEBAR)
+                            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                        true,
+                    )),
+            )
+            .child(self.section_header(
+                "local",
+                crate::ui::icons::LOCAL,
+                format!("{} ({})", s::LOCAL, branches.len()),
+                cx,
+            ));
+        if self.section_open("local") {
+            for (i, r) in branches.into_iter().enumerate() {
+                panel = panel.child(self.branch_row(i, r, cx));
+            }
+        }
+        panel = panel.child(self.section_header(
+            "remote",
+            crate::ui::icons::REMOTE,
+            format!("{} ({})", s::REMOTE, state.remotes.len()),
+            cx,
+        ));
+        let remotes: &[String] = if self.section_open("remote") {
+            &state.remotes
+        } else {
+            &[]
+        };
+        for remote in remotes {
+            panel = panel.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .pt_1()
+                    .text_color(theme.muted_foreground)
+                    .child(crate::ui::labels::remote_face(
+                        remote,
+                        &pics,
+                        px(14.),
+                        &theme,
+                    ))
+                    .child(crate::ui::labels::clip(
+                        SharedString::from(format!("remote-head-{remote}")),
+                        remote.clone(),
+                    )),
+            );
+            for (i, r) in remote_refs.iter().enumerate().filter(|(_, r)| {
+                split_remote(&r.name, &state.remotes).is_some_and(|(rm, _)| rm == remote)
+            }) {
+                panel = panel.child(self.remote_row(i, r.clone(), remote.len(), cx));
+            }
+        }
+        panel = panel.child(self.section_header(
+            "tags",
+            crate::ui::icons::TAG,
+            format!("{} ({})", s::TAGS, tags.len()),
+            cx,
+        ));
+        if self.section_open("tags") {
+            for (i, r) in tags.into_iter().enumerate() {
+                panel = panel.child(self.tag_row(i, r, cx));
+            }
+        }
+        panel
+            .children(self.render_stash_and_hooks(cx))
+            .children(self.render_worktree_sections(cx))
+            .children(self.render_github_sections(cx))
+            .into_any_element()
+    }
+
+    /// The folded left panel: one icon per section with its count in the tooltip; any of them
+    /// unfolds the panel.
+    fn render_rail(&self, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let count = |k| state.refs_of(k).count();
+        let items = [
+            (
+                "rail-local",
+                crate::ui::icons::LOCAL,
+                s::LOCAL,
+                count(RefKind::Branch),
+            ),
+            (
+                "rail-remote",
+                crate::ui::icons::REMOTE,
+                s::REMOTE,
+                state.remotes.len(),
+            ),
+            (
+                "rail-tags",
+                crate::ui::icons::TAG,
+                s::TAGS,
+                count(RefKind::Tag),
+            ),
+            (
+                "rail-stashes",
+                crate::ui::icons::STASH,
+                s::STASHES,
+                state.stashes.len(),
+            ),
+            (
+                "rail-prs",
+                crate::ui::icons::PULL_REQUEST,
+                s::PULL_REQUESTS,
+                state.github.prs.len(),
+            ),
+        ];
+        div()
+            .id("sidebar")
+            .w(px(self.panels.sidebar))
+            .flex_none()
+            .h_full()
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap_1()
+            .pt_1()
+            .border_r_1()
+            .border_color(theme.sidebar_border)
+            .bg(theme.sidebar)
+            .child(crate::ui::toolbar::pointer(
+                crate::ui::button::ghost("unfold-sidebar", crate::ui::button::Size::Small)
+                    .icon(crate::ui::icons::FOLD_PANEL)
+                    .tooltip(s::CMD_TOGGLE_SIDEBAR)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                true,
+            ))
+            .children(items.into_iter().map(|(id, icon, label, n)| {
+                crate::ui::button::ghost(id, crate::ui::button::Size::Small)
+                    .icon(icon)
+                    .tooltip(format!("{label} ({n})"))
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
+            }))
+            .into_any_element()
+    }
+
+    fn row_base(&self, id: (&'static str, usize), cx: &mut Context<Self>) -> Stateful<Div> {
+        let theme = cx.theme();
+        div()
+            .id(id)
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .radius_row()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.list_hover))
+    }
+
+    fn branch_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let track = if r.gone {
+            s::GONE.to_string()
+        } else {
+            let mut t = String::new();
+            if r.ahead > 0 {
+                t.push_str(&format!("↑{}", r.ahead));
+            }
+            if r.behind > 0 {
+                t.push_str(&format!(" ↓{}", r.behind));
+            }
+            t.trim().to_string()
+        };
+        let unpushed = crate::app::ref_labels::is_unpushed(&r);
+        let elsewhere = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.held_elsewhere(&r.name))
+            .map(|w| format!("{} {}", s::WT_ELSEWHERE, w.path.display()));
+        let is_head = r.is_head;
+        let text = if is_head {
+            format!("● {}", r.name)
+        } else {
+            r.name.clone()
+        };
+        let menu = ref_menu(cx.entity().downgrade(), r.clone());
+        let activate = r.clone();
+        self.row_base(("branch", ix), cx)
+            .when(is_head, |d| d.font_weight(FontWeight::BOLD))
+            .child(crate::ui::labels::clip(("branch-name", ix), text).flex_1())
+            .when(unpushed, |d| {
+                d.child(
+                    div()
+                        .id(("unpushed", ix))
+                        .flex_none()
+                        .child(
+                            crate::ui::icons::inline(crate::ui::icons::UNPUSHED)
+                                .text_color(theme.muted_foreground),
+                        )
+                        .tooltip(crate::ui::menus::tip(s::NOT_PUSHED)),
+                )
+            })
+            .when_some(elsewhere, |d, tip| {
+                d.child(
+                    div()
+                        .id(("elsewhere", ix))
+                        .flex_none()
+                        .child(
+                            crate::ui::icons::inline(crate::ui::icons::WORKTREE)
+                                .text_color(theme.muted_foreground),
+                        )
+                        .tooltip(crate::ui::menus::tip(tip.clone())),
+                )
+            })
+            .when(!track.is_empty(), |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(track),
+                )
+            })
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                if e.click_count() == 2 {
+                    this.activate_ref(activate.clone(), w, cx);
+                }
+            }))
+            .context_menu(crate::ui::menus::full(menu))
+    }
+
+    fn remote_row(
+        &self,
+        ix: usize,
+        r: Ref,
+        remote_len: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let short = r.name.get(remote_len + 1..).unwrap_or(&r.name).to_string();
+        let menu = ref_menu(cx.entity().downgrade(), r.clone());
+        let activate = r.clone();
+        self.row_base(("remote", ix), cx)
+            .pl_4()
+            .child(crate::ui::labels::clip(("remote-name", ix), short).flex_1())
+            .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                if e.click_count() == 2 {
+                    this.activate_ref(activate.clone(), w, cx);
+                }
+            }))
+            .context_menu(crate::ui::menus::full(menu))
+    }
+
+    fn tag_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let local_only = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.remote_tags.as_ref())
+            .is_some_and(|t| !t.contains(&r.name));
+        let menu = ref_menu(cx.entity().downgrade(), r.clone());
+        self.row_base(("tag", ix), cx)
+            .child(crate::ui::labels::clip(("tag-name", ix), r.name.clone()).flex_1())
+            .when(local_only, |d| {
+                d.child(
+                    div()
+                        .id(("local-only", ix))
+                        .flex_none()
+                        .child(
+                            crate::ui::icons::inline(crate::ui::icons::LOCAL_ONLY)
+                                .text_color(theme.muted_foreground),
+                        )
+                        .tooltip(crate::ui::menus::tip(s::LOCAL_ONLY)),
+                )
+            })
+            .context_menu(crate::ui::menus::full(menu))
+    }
+
+    /// Double-click on a ref: check out a branch (a remote one as a tracking branch); tags do
+    /// nothing, since checking one out detaches HEAD and that asks through the menu.
+    pub(super) fn activate_ref(&mut self, r: Ref, window: &mut Window, cx: &mut Context<Self>) {
+        match r.kind {
+            RefKind::Branch if !r.is_head => self.checkout_local(r.name, window, cx),
+            RefKind::Remote => self.checkout_remote(r.name, window, cx),
+            _ => {}
+        }
+    }
+
+    /// Reads which tags the default remote has (`git ls-remote --tags`, `Mode::Background`), after
+    /// a fetch, pull or tag push; never on a timer of its own.
+    pub(super) fn refresh_remote_tags(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let Some(remote) = state.default_remote() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        let root = repo.root.clone();
+        cx.spawn(async move |this, cx| {
+            let tags = cx
+                .background_spawn(async move { repo.remote_tags(&remote) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut()
+                    && state.repo.root == root
+                {
+                    match tags {
+                        Ok(t) => state.remote_tags = Some(t),
+                        Err(e) => tracing::info!("could not list remote tags: {e}"),
+                    }
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+/// The right-click menu for one ref, shared by the left panel and the graph's labels.
+pub(super) fn ref_menu(
+    weak: WeakEntity<Tab>,
+    r: Ref,
+) -> impl Fn(Menu, &mut Window, &mut Context<Menu>) -> Menu + 'static {
+    move |menu: Menu, _, cx| {
+        let github = weak
+            .upgrade()
+            .and_then(|w| w.read(cx).repo.as_ref().and_then(|s| s.github_repo.clone()));
+        // Start a change request only where the forge has them (never for plain git).
+        let can_cr = weak
+            .upgrade()
+            .is_some_and(|w| w.read(cx).forge_capabilities().change_requests);
+        let soloing = weak.upgrade().is_some_and(|w| {
+            w.read(cx)
+                .repo
+                .as_ref()
+                .is_some_and(|s| !s.walk.only.is_empty())
+        });
+
+        let item = |label: &'static str,
+                    arg: String,
+                    f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
+            let weak = weak.clone();
+            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                let _ = weak.update(cx, |this, cx| f(this, arg.clone(), window, cx));
+            })
+        };
+        let copy = |label: &'static str, text: String| {
+            PopupMenuItem::new(label).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+            })
+        };
+        let pin_item = crate::app::repo_view::full_branch_ref(&r).map(|full| {
+            let pinned = weak.upgrade().is_some_and(|w| {
+                w.read(cx)
+                    .repo
+                    .as_ref()
+                    .is_some_and(|s| s.pinned_branch.as_deref() == Some(full.as_str()))
+            });
+            let weak = weak.clone();
+            PopupMenuItem::new(if pinned { s::UNPIN } else { s::PIN_TO_LEFT }).on_click(
+                move |_, _, cx| {
+                    let _ = weak.update(cx, |this, cx| this.toggle_pin_branch(full.clone(), cx));
+                },
+            )
+        });
+        let menu = match pin_item {
+            Some(i) => menu.item(i).separator(),
+            None => menu,
+        };
+        let n = r.name.clone();
+        let in_stack = weak
+            .upgrade()
+            .is_some_and(|w| w.read(cx).stack_of(&r.name).is_some());
+        // A branch checked out in another worktree: open that worktree (here, a tab, a window).
+        let held = weak.upgrade().and_then(|w| {
+            w.read(cx)
+                .repo
+                .as_ref()
+                .and_then(|s| s.held_elsewhere(&r.name))
+                .map(|w| w.path.clone())
+        });
+        let menu = match (r.kind == RefKind::Branch, held) {
+            (true, Some(path)) => {
+                use super::tools::Target;
+                let open = |label: &'static str, target: Target| {
+                    let (weak, path) = (weak.clone(), path.clone());
+                    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                        let _ = weak.update(cx, |this, cx| {
+                            this.open_worktree(path.clone(), target, window, cx)
+                        });
+                    })
+                };
+                menu.item(open(s::WT_OPEN_ITS, Target::Here))
+                    .item(open(s::WT_OPEN_ITS_TAB, Target::NewTab))
+                    .item(open(s::WT_OPEN_ITS_WINDOW, Target::NewWindow))
+                    .separator()
+            }
+            _ => menu,
+        };
+        let built = match r.kind {
+            RefKind::Branch => menu
+                .item(item(s::CHECKOUT, n.clone(), Tab::checkout_local).disabled(r.is_head))
+                .item(item(
+                    s::CREATE_BRANCH_HERE,
+                    n.clone(),
+                    Tab::create_branch_at,
+                ))
+                .item(item(s::CREATE_TAG_HERE, n.clone(), |t, n, w, c| {
+                    t.create_tag_at(n, false, w, c)
+                }))
+                .item(item(
+                    s::CREATE_ANNOTATED_TAG_HERE,
+                    n.clone(),
+                    |t, n, w, c| t.create_tag_at(n, true, w, c),
+                ))
+                .item(item(s::WT_CREATE, n.clone(), |t, n, w, c| {
+                    t.create_worktree(n.clone(), Some(n), w, c)
+                }))
+                .separator()
+                .item(item(s::SET_UPSTREAM_MENU, n.clone(), Tab::set_upstream))
+                .item(item(s::RENAME_MENU, n.clone(), Tab::rename_branch))
+                .item(
+                    item(s::DELETE_BRANCH_MENU, n.clone(), Tab::delete_branch).disabled(r.is_head),
+                )
+                .separator()
+                .item(item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch).disabled(r.is_head))
+                .item(item(s::REBASE_CURRENT_ONTO, n.clone(), Tab::rebase_onto).disabled(r.is_head))
+                .item(
+                    item(
+                        s::REBASE_ONTO_INTERACTIVE,
+                        n.clone(),
+                        Tab::rebase_onto_interactive,
+                    )
+                    .disabled(r.is_head),
+                )
+                .separator()
+                .item(super::github::start_pr_item(&weak, &n, can_cr))
+                .separator()
+                .map(|m| super::stacks::stack_items(m, &weak, &n, in_stack, can_cr))
+                .separator()
+                .item(copy(s::COPY_BRANCH_NAME, n.clone()))
+                .item(match &github {
+                    Some(g) => copy(
+                        s::COPY_BRANCH_LINK,
+                        crate::git::history::github_branch_url(g, &n),
+                    ),
+                    None => PopupMenuItem::new(s::COPY_BRANCH_LINK).disabled(true),
+                }),
+            RefKind::Remote => menu
+                .item(item(s::CHECKOUT_TRACKING, n.clone(), Tab::checkout_remote))
+                .item(item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch))
+                .item(item(s::REBASE_CURRENT_ONTO, n.clone(), Tab::rebase_onto))
+                .item(item(
+                    s::REBASE_ONTO_INTERACTIVE,
+                    n.clone(),
+                    Tab::rebase_onto_interactive,
+                ))
+                .item(item(
+                    s::CREATE_BRANCH_HERE,
+                    n.clone(),
+                    Tab::create_branch_at,
+                ))
+                .separator()
+                .item(super::github::start_pr_item(&weak, &n, can_cr))
+                .item(item(
+                    s::DELETE_REMOTE_BRANCH_MENU,
+                    n.clone(),
+                    Tab::delete_remote_branch,
+                ))
+                .separator()
+                .item(copy(s::COPY_BRANCH_NAME, n)),
+            RefKind::Tag => menu
+                .item(item(
+                    s::CHECKOUT_DETACHED,
+                    r.target.clone(),
+                    Tab::checkout_commit,
+                ))
+                .item(item(
+                    s::CREATE_BRANCH_HERE,
+                    r.target.clone(),
+                    Tab::create_branch_at,
+                ))
+                .separator()
+                .item(item(s::PUSH_TAG, n.clone(), Tab::push_tag))
+                .item(item(s::DELETE_TAG_MENU, n.clone(), Tab::delete_tag))
+                .separator()
+                .item(copy(s::COPY_TAG_NAME, n)),
+            RefKind::Stash => menu
+                .item(item(s::STASH_APPLY, n.clone(), Tab::stash_apply))
+                .item(item(s::STASH_POP, n.clone(), Tab::stash_pop))
+                .item(item(s::STASH_VIEW, n.clone(), Tab::view_stash))
+                .separator()
+                .item(item(s::STASH_DROP, n.clone(), Tab::stash_drop))
+                .separator()
+                .item(copy(s::COPY_STASH_NAME, n)),
+        };
+        super::explore::ref_explore_items(built, &weak, &r, soloing)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{GitError, error_text, offer_signin_after_push, plain_error, s};
+
+    #[test]
+    fn optional_signin_is_only_offered_once_for_a_signed_out_github_repo() {
+        assert!(offer_signin_after_push(true, true, false));
+        assert!(!offer_signin_after_push(true, true, true));
+        assert!(!offer_signin_after_push(true, false, false));
+        assert!(!offer_signin_after_push(false, true, false));
+    }
+
+    #[test]
+    fn git_failures_read_as_plain_sentences() {
+        let failed = |stderr: &str| GitError::Failed {
+            command: "git push".into(),
+            code: Some(1),
+            stderr: stderr.into(),
+        };
+        assert_eq!(
+            error_text(&failed(" ! [rejected]        main -> main (fetch first)")),
+            s::ERR_BEHIND
+        );
+        assert_eq!(
+            error_text(&GitError::Other("this repository has no remote".into())),
+            s::ERR_NO_REMOTE
+        );
+        assert_eq!(error_text(&failed("hook said no")), "hook said no");
+        assert_eq!(error_text(&GitError::Cancelled), s::CANCELLED);
+        assert_eq!(
+            plain_error("fatal: Could not resolve host: x"),
+            Some(s::ERR_OFFLINE)
+        );
+        assert_eq!(plain_error("something else"), None);
+    }
+}

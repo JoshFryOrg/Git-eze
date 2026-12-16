@@ -128,7 +128,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 - **Markers are exactly `conflict-marker-size` long** (default 7, `check-attr`); git lengthens them when the file
   already contains marker-like lines, and a longer or shorter run is text.
 - **During a rebase, ours is the branch being rebased onto** and theirs is the user's commit: name the panes for
-  the operation (`ui::workspace::conflicts::side_names`), never "ours = mine".
+  the operation (`ui::tab::conflicts::side_names`), never "ours = mine".
 - **`git checkout -m -- <path>`** puts a resolved path back in conflict from the resolve-undo record; its markers
   are labelled `ours` / `theirs`, not the branch names.
 - **`git mergetool` waits for the tool**: only offered when `merge.tool` is set, run with `--no-prompt` in
@@ -198,8 +198,8 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 3. Add the typed method on `Repo` (read, `Mode::Background`) or in `git::ops` (write, `Mode::User`), args as a
    vector, paths after `--`.
 4. Test it against a `testutil` temp repo.
-5. Call it from the UI through `cx.background_spawn` (reads), `Workspace::run_write` (writes) or
-   `Workspace::run_long` (network: progress banner and Cancel).
+5. Call it from the UI through `cx.background_spawn` (reads), `Tab::run_write` (writes) or
+   `Tab::run_long` (network: progress banner and Cancel).
 
 ## Deliberately not done
 

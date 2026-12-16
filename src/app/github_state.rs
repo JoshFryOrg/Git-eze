@@ -1,5 +1,5 @@
 //! What the app last read from GitHub for one repository, and when it may read again. Pure: the
-//! reads themselves are started by the workspace (`ui::workspace::github`).
+//! reads themselves are started by the workspace (`ui::tab::github`).
 
 use std::time::{Duration, Instant};
 

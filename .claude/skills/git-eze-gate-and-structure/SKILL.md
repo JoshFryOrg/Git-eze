@@ -57,8 +57,8 @@ One package at the root; modules under `src/` (map in `AGENTS.md`). Where a new 
   module in `src/git/` with fixture tests. Never parse in a view.
 - Pure logic (layout, formatting, tree building) lives outside `src/ui/` (`src/graph/`, `src/app/`) so it is unit
   tested without a window.
-- A view: `src/ui/`; a part of the workspace that grows large becomes a child module under `src/ui/workspace/`
-  sharing the `Workspace` struct (as `staging.rs` does).
+- A view: `src/ui/`; a part of the workspace that grows large becomes a child module under `src/ui/tab/`
+  sharing the `Tab` struct (as `staging.rs` does).
 - A user-visible word: `src/ui/strings.rs`.
 - A command-line command: a row in `cli::table::COMMANDS`, a variant in `cli::args` (same `group.verb` id; a
   test compares the two trees), a function in `cli::groups::<group>` that calls the typed `Repo` method the app
