@@ -567,8 +567,10 @@ pub const REGEX_TIP: &str = "Regular expression";
 pub const SEARCHING: &str = "Searching…";
 pub const NO_MATCHES: &str = "No matches";
 pub const MATCHES_OF: &str = "of";
-pub const NEXT_MATCH: &str = "Next match (F3)";
-pub const PREV_MATCH: &str = "Previous match (Shift+F3)";
+pub const CMD_SEARCH_BOX_NEXT: &str = "Next search match, from the search box";
+pub const CMD_SEARCH_BOX_PREV: &str = "Previous search match, from the search box";
+pub const NEXT_MATCH: &str = "Next match (Down, Enter or F3)";
+pub const PREV_MATCH: &str = "Previous match (Up, Shift+Enter or Shift+F3)";
 pub const CLOSE_SEARCH: &str = "Close search (Escape)";
 pub const NOT_IN_GRAPH: &str =
     "That commit is not in the graph as it is filtered now. Show everything to find it.";

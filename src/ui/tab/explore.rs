@@ -341,6 +341,8 @@ impl Tab {
                 // The graph area under the bar focuses the graph on a press; stop the press here so
                 // a click into the box (or its buttons) keeps the focus the box just took.
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_action(cx.listener(|this, _: &SearchBoxNext, _, cx| this.search_step(1, cx)))
+                .on_action(cx.listener(|this, _: &SearchBoxPrev, _, cx| this.search_step(-1, cx)))
                 .flex()
                 .items_center()
                 .gap_1()
@@ -458,6 +460,13 @@ impl Tab {
                 ))
                 .into_any_element(),
         )
+    }
+
+    /// A search ran and found something: rows that do not match are dimmed.
+    pub(super) fn search_has_matches(&self) -> bool {
+        self.search
+            .as_ref()
+            .is_some_and(|b| b.ran.is_some() && !b.results.is_empty())
     }
 
     /// Whether a graph row is a search match, and the match shown now.

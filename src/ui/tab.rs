@@ -2385,6 +2385,8 @@ impl Tab {
         } else {
             (false, false)
         };
+        // While a search has matches, every other row (the work-in-progress row too) is dimmed.
+        let dimmed = !selected && self.search_has_matches() && !hit;
         let bisect_tint = if ix > 0 {
             self.bisect_tint(&state.commits[ix - 1].id, cx)
         } else {
@@ -2431,6 +2433,7 @@ impl Tab {
             .when(!selected && !marked && !hit, |d| {
                 d.hover(|s| s.bg(theme.list_hover))
             })
+            .when(dimmed, |d| d.opacity(SEARCH_DIM))
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 let selection = if ix == 0 {
                     Selection::WorkingTree
@@ -3580,6 +3583,9 @@ impl Render for SplitDrag {
         div()
     }
 }
+
+/// How strongly a graph row that does not match the search shows (1 is full).
+const SEARCH_DIM: f32 = 0.4;
 
 /// Every left panel section's key, for "Collapse all" / "Expand all".
 const SECTIONS: [&str; 9] = [

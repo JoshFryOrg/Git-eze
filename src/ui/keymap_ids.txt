@@ -49,6 +49,8 @@ open-in-editor
 open-search
 search-next
 search-prev
+search-box-next
+search-box-prev
 close-search
 stop-auto-scroll
 commit-staged

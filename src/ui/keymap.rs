@@ -28,6 +28,8 @@ actions!(
         ToggleTimeline,
         SelectNext,
         SelectPrev,
+        SearchBoxNext,
+        SearchBoxPrev,
         StopAutoScroll,
         CommitStaged,
         StageAllAndCommit,
@@ -428,6 +430,21 @@ pub fn commands() -> Vec<Command> {
             ["shift-f3"],
             None
         ),
+        // In the box itself ("SearchBar > Input"), so they outrank the box's own Up and Down.
+        cmd!(
+            "search-box-next",
+            s::CMD_SEARCH_BOX_NEXT,
+            SearchBoxNext,
+            ["down"],
+            Some("SearchBar > Input")
+        ),
+        cmd!(
+            "search-box-prev",
+            s::CMD_SEARCH_BOX_PREV,
+            SearchBoxPrev,
+            ["up", "shift-enter"],
+            Some("SearchBar > Input")
+        ),
         cmd!(
             "close-search",
             s::CMD_CLOSE_SEARCH,
@@ -757,6 +774,9 @@ pub fn cli(id: &str) -> Option<Cli> {
         "search-next" => Cli::UiOnly("moving through search results in the view"),
         "search-prev" => Cli::UiOnly("moving through search results in the view"),
         "close-search" => Cli::UiOnly("what the window shows"),
+        "search-box-next" | "search-box-prev" => {
+            Cli::UiOnly("moving through search results in the view")
+        }
         "stop-auto-scroll" => Cli::UiOnly("scrolling the view"),
         "commit-staged" => Cli::Command("commit"),
         "stage-all-and-commit" => Cli::Command("commit --all"),

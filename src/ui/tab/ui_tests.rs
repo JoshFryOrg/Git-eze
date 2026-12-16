@@ -437,3 +437,46 @@ fn clicking_the_search_box_focuses_it(cx: &mut TestAppContext) {
     });
     assert!(focused, "the search box has the keyboard");
 }
+
+/// Searching dims the rows that do not match; Down and Up in the box step between matches.
+#[gpui_kit::test]
+fn a_search_dims_other_rows_and_arrows_step_between_matches(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    for m in ["fix one", "other", "fix two"] {
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", m]);
+    }
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| tab.update(cx, |t, cx| t.open_search(window, cx)));
+    h.settle(cx);
+    h.with(cx, |window, cx| {
+        let input = tab.read(cx).search.as_ref().unwrap().input.clone();
+        input.update(cx, |i, cx| i.set_value("fix", window, cx));
+        tab.update(cx, |t, cx| t.start_search(cx));
+    });
+    h.settle(cx);
+    let ids = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let t = tab.read(cx);
+            let b = t.search.as_ref().unwrap();
+            (b.results.len(), b.current, t.search_has_matches())
+        })
+    };
+    assert_eq!(ids(cx), (2, Some(0), true), "two matches, the first shown");
+    cx.update(|cx| {
+        let t = tab.read(cx);
+        let st = t.repo.as_ref().unwrap();
+        let other = st.commits.iter().find(|c| c.subject == "other").unwrap();
+        assert_eq!(t.search_hit(&other.id), (false, false), "not a match: dimmed");
+    });
+    h.with(cx, |window, cx| window.press("down", cx));
+    h.settle(cx);
+    assert_eq!(ids(cx).1, Some(1), "Down: the next match");
+    h.with(cx, |window, cx| window.press("up", cx));
+    h.settle(cx);
+    assert_eq!(ids(cx).1, Some(0), "Up: the previous match");
+    h.with(cx, |window, cx| window.press("escape", cx));
+    h.settle(cx);
+    cx.update(|cx| assert!(tab.read(cx).search.is_none(), "Escape clears the search"));
+}
