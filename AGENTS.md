@@ -125,9 +125,9 @@ checkout's root while you work; shared or heavy work under `## Important info` b
 lines.
 
 **Running and checking** (full text in `rulebook/project-and-stack.md`)
-- **The gates**: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. CI runs them on
-  x86_64 Linux on GitHub's `ubuntu-latest` (`ci/Dockerfile`), plus clippy for aarch64 Linux (and an arm64 link) and for
-  Windows through the GNU target; Windows MSVC is checked locally; macOS is not compiled anywhere yet (plan's
+- **The gates**: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. A pull request's CI runs
+  them on x86_64 Linux only (GitHub's `ubuntu-latest`, cargo cache); after a merge into `develop` or `main`,
+  `ci/Dockerfile` also runs clippy for aarch64 Linux (and an arm64 link) and Windows (GNU); Windows MSVC is checked locally; macOS is not compiled anywhere yet (plan's
   "Platform support").
 - **App runs use throwaway data**: set `GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` under the scratchpad; a
   leak into the real data is removed at once and the maintainer told (`rulebook/project-and-stack.md`).

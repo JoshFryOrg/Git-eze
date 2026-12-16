@@ -1,9 +1,12 @@
 name: ci
 
-# Only pull requests (and a manual run): pushing work-in-progress branches starts nothing (maintainer's request,
-# 2026-12-14).
+# A pull request runs the Linux gate only, directly on the runner with a cargo cache, so it is quick
+# (maintainer's request, 2026-12-16). The cross-lints for aarch64 Linux and Windows run after a merge into
+# develop or main, and by hand. Pushing work-in-progress branches starts nothing (maintainer's request, 2026-12-14).
 on:
   pull_request:
+  push:
+    branches: [develop, main]
   workflow_dispatch:
 
 permissions:
@@ -13,12 +16,48 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_TERM_COLOR: always
+  # Incremental files are never reused on a fresh runner; leaving them out keeps the cache small.
+  CARGO_INCREMENTAL: "0"
+
 jobs:
+  # The job is named `check`, the name branch protection requires.
   check:
-    # GitHub's hosted Ubuntu runner (maintainer's request, 2026-12-16). The gate runs inside `docker build`
-    # (ci/Dockerfile), so the same image runs here and locally. It also cross-lints aarch64 Linux and Windows (GNU); MSVC is checked locally, macOS nowhere yet.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - name: Gate (fmt, clippy, test) on Linux, cross-lint aarch64 Linux and Windows
-        run: docker build --progress=plain -f ci/Dockerfile .
+      - name: System packages (the list in ci/Dockerfile)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev pkg-config
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
+      # The registry and target/ from the last run of this branch, else develop's: only what changed rebuilds.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Git identity for the tests' throwaway repositories
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global init.defaultBranch main
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo nextest run
+      # nextest does not run doc tests.
+      - run: cargo test --doc
+
+  cross:
+    # The same Docker image as a local `docker build -f ci/Dockerfile .`: the Linux gate again, then clippy for
+    # aarch64 Linux (and an arm64 link) and for Windows (GNU). MSVC is checked locally, macOS nowhere yet.
+    name: Cross-lint aarch64 Linux and Windows
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build --progress=plain -f ci/Dockerfile .
