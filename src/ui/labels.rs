@@ -83,6 +83,26 @@ pub fn clip_with_tip(
         .tooltip(crate::ui::menus::tip(tip.clone()))
 }
 
+/// As [`clip`] with no tooltip: for text that is known to fit, where a tooltip repeating it
+/// is noise.
+pub fn clip_plain(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful<Div> {
+    let text: SharedString = text.into();
+    div()
+        .id(id)
+        .min_w_0()
+        .overflow_hidden()
+        .text_ellipsis()
+        .whitespace_nowrap()
+        .child(text)
+}
+
+/// Whether `text` at `font_px` surely fits in `avail_px`, from a generous average letter
+/// width (0.65 em); used where the real width cannot be measured at build time. Errs towards
+/// "may not fit", so a clipped text never loses its tooltip.
+pub fn surely_fits(text: &str, font_px: f32, avail_px: f32) -> bool {
+    text.chars().count() as f32 * font_px * 0.65 <= avail_px
+}
+
 fn color(label: &Label, theme: &Theme) -> Hsla {
     match label.kind {
         LabelKind::Tag => theme.warning,
@@ -224,4 +244,19 @@ fn chip(
         .when(!counts.is_empty(), |d| {
             d.child(div().flex_none().child(counts))
         })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::surely_fits;
+
+    #[test]
+    fn short_titles_fit_and_long_ones_may_not() {
+        assert!(surely_fits("LOCAL (3)", 12., 120.));
+        assert!(!surely_fits(
+            "PULL REQUESTS waiting for your review (12)",
+            12.,
+            120.
+        ));
+    }
 }

@@ -19,6 +19,10 @@ use crate::ui::button::Size;
 use crate::ui::zoom::px;
 
 /// The text shown for a failed git command: git's own stderr when there is one.
+/// Unzoomed width a left panel section header spends besides its title: padding, chevron,
+/// icon, gaps and one small button.
+const SECTION_HEADER_CHROME: f32 = 120.;
+
 pub(super) fn error_text(e: &GitError) -> String {
     match e {
         GitError::Failed { stderr, .. } if !stderr.is_empty() => {
@@ -1359,12 +1363,21 @@ impl Tab {
                 .text_color(theme.muted_foreground),
             )
             .child(crate::ui::icons::row(icon).text_color(theme.muted_foreground))
-            .child(
-                crate::ui::labels::clip(SharedString::from(format!("section-t-{key}")), title)
-                    .flex_1()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
+            .child({
+                // A tooltip only when the title may be cut off: the panel less its padding,
+                // chevron, icon and gaps, and room for a header button.
+                let avail = self.panels.sidebar - SECTION_HEADER_CHROME;
+                let id = SharedString::from(format!("section-t-{key}"));
+                let fits = crate::ui::labels::surely_fits(&title, 12., avail);
+                if fits {
+                    crate::ui::labels::clip_plain(id, title)
+                } else {
+                    crate::ui::labels::clip(id, title)
+                }
+                .flex_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
     }
 
