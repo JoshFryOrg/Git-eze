@@ -35,6 +35,8 @@ pub const JOSH_REPO: &str = "josh-project/josh";
 pub const GH_REPO: &str = "cli/cli";
 pub const GIT_FOR_WINDOWS_REPO: &str = "git-for-windows/git";
 /// Where josh says how to install it where it publishes no binary.
+/// Where Claude Code's own install instructions are (shown when it is missing).
+pub const CLAUDE_INSTALL_DOCS: &str = "https://docs.claude.com/en/docs/claude-code/setup";
 pub const JOSH_INSTALL_DOCS: &str = "https://josh-project.github.io/josh/";
 
 pub const RELEASE_FIELDS: &str = "tagName,assets";

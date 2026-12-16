@@ -32,10 +32,12 @@ pub enum Tool {
     Git,
     Gh,
     Josh,
+    /// Claude Code, the AI program AI assistance runs (`claude update` updates it).
+    Claude,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 4] = [Tool::App, Tool::Git, Tool::Gh, Tool::Josh];
+    pub const ALL: [Tool; 5] = [Tool::App, Tool::Git, Tool::Gh, Tool::Josh, Tool::Claude];
 }
 
 /// How one program stands.
@@ -220,6 +222,8 @@ pub fn source_repo(tool: Tool, p: Platform) -> Option<&'static str> {
         Tool::Gh => Some(release::GH_REPO),
         Tool::Josh => Some(release::JOSH_REPO),
         Tool::Git => (p.os == Os::Windows).then_some(release::GIT_FOR_WINDOWS_REPO),
+        // Claude Code checks for its own updates (`claude update`).
+        Tool::Claude => None,
     }
 }
 
@@ -228,6 +232,7 @@ pub fn check(
     git: &Path,
     gh: &Path,
     josh: Option<&Path>,
+    claude: Option<&Path>,
     log: &CommandLog,
     config_dir: Option<&Path>,
 ) -> Report {
@@ -242,6 +247,9 @@ pub fn check(
                 Tool::Git => installed_version(git, log, version::parse_git),
                 Tool::Gh => installed_version(gh, log, version::parse_gh),
                 Tool::Josh => josh.and_then(|j| installed_version(j, log, version::parse_josh)),
+                Tool::Claude => {
+                    claude.and_then(|c| installed_version(c, log, version::parse_claude))
+                }
             };
             let (latest, latest_note) = match (source_repo(tool, p), &gh_st) {
                 (None, _) => (None, None),
@@ -524,7 +532,8 @@ fn cmd(program: &str, args: &[&str], runnable: bool) -> UpdateCommand {
     }
 }
 
-/// How git or gh is updated on `os` (None for the app and josh, which the app installs).
+/// How git, gh or Claude Code is updated on `os` (None for the app and josh, which the app
+/// installs).
 pub fn update_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
     Some(match (tool, os) {
         (Tool::Git, Os::Windows) => cmd("git", &["update-git-for-windows", "-y"], true),
@@ -544,6 +553,7 @@ pub fn update_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
         (Tool::Gh, Os::Mac) => cmd("brew", &["upgrade", "gh"], true),
         (Tool::Git, Os::Linux) => cmd("sudo", &["apt", "install", "--only-upgrade", "git"], false),
         (Tool::Gh, Os::Linux) => cmd("sudo", &["apt", "install", "--only-upgrade", "gh"], false),
+        (Tool::Claude, _) => cmd("claude", &["update"], true),
         _ => return None,
     })
 }
@@ -591,6 +601,9 @@ pub fn run_update_command(
     }
     let program = if c.program == "git" {
         git.to_path_buf()
+    } else if c.program == "claude" {
+        // `claude.cmd` on some Windows installs: the same lookup AI assistance uses.
+        crate::ai::locate::claude(None).unwrap_or_else(|| PathBuf::from("claude"))
     } else {
         PathBuf::from(&c.program)
     };

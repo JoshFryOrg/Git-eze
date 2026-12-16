@@ -946,9 +946,8 @@ pub const UPD_RUN: &str = "Run";
 pub const UPD_GH_MISSING: &str =
     "Updates need the GitHub CLI. Install it from cli.github.com, then press Check now.";
 pub const UPD_GH_SIGNED_OUT: &str = "Sign in to GitHub to look for updates.";
-pub const UPD_SHOW_ALL: &str = "Show all";
-pub const UPD_SHOW_FEWER: &str = "Show fewer";
-pub const UPD_ALL_CURRENT: &str = "Everything is up to date.";
+pub const UPD_CLAUDE: &str = "Claude Code";
+pub const UPD_HOW_TO_INSTALL: &str = "How to install";
 pub const UPD_SIGN_IN: &str = "Sign in";
 pub const UPD_NO_RELEASE: &str = "No release has been published yet.";
 pub const UPD_SELF_TITLE: &str = "Update Git-eze?";
