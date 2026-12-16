@@ -105,6 +105,77 @@ mod tests {
         ("scrollbar.thumb.background", "background"),
     ];
 
+    /// Every colour token the app's own code reads off the theme (`theme.<field>` in `src/ui`
+    /// and `src/app`), by its key in the theme file. gpui-kit's components read the rest.
+    const READ: &[&str] = &[
+        "background",
+        "foreground",
+        "border",
+        "link",
+        "ring",
+        "overlay",
+        "drag.border",
+        "muted.background",
+        "muted.foreground",
+        "popover.background",
+        "primary.background",
+        "primary.foreground",
+        "secondary.background",
+        "secondary.hover.background",
+        "secondary.active.background",
+        "sidebar.background",
+        "sidebar.border",
+        "title_bar.background",
+        "list.active.background",
+        "list.hover.background",
+        "danger.background",
+        "success.background",
+        "warning.background",
+        "info.background",
+        "base.red",
+        "base.green",
+        "base.blue",
+        "base.yellow",
+        "base.magenta",
+    ];
+
+    /// The four themes are all there, gpui-kit's theme schema reads the file, and each theme
+    /// defines every token the app reads and every token any other theme defines, as a colour.
+    #[test]
+    fn all_four_themes_define_every_token_the_app_reads() {
+        let set: gpui_kit::component::ThemeSet =
+            serde_json::from_str(crate::ui::app_state::THEMES).expect("gpui-kit reads the themes");
+        let names: Vec<String> = set.themes.iter().map(|t| t.name.to_string()).collect();
+        for want in ["Git-eze Dark", "Git-eze Light", "Midnight", "Paper"] {
+            assert!(names.iter().any(|n| n == want), "{want} missing: {names:?}");
+        }
+        let json: serde_json::Value =
+            serde_json::from_str(crate::ui::app_state::THEMES).expect("themes parse");
+        let themes = json["themes"].as_array().expect("themes");
+        let all: std::collections::BTreeSet<&str> = themes
+            .iter()
+            .flat_map(|t| t["colors"].as_object().expect("colors").keys())
+            .map(String::as_str)
+            .chain(READ.iter().copied())
+            .collect();
+        let mut gaps = Vec::new();
+        for t in themes {
+            let name = t["name"].as_str().unwrap_or("?");
+            for key in &all {
+                match t["colors"][*key].as_str() {
+                    Some(v) if parse_hex(v).is_some() => {}
+                    Some(v) => gaps.push(format!("{name}: {key} = {v:?} is not a colour")),
+                    None => gaps.push(format!("{name}: {key} missing")),
+                }
+            }
+            let lanes = t["lanes"].as_array().map_or(0, Vec::len);
+            if lanes == 0 {
+                gaps.push(format!("{name}: no graph lanes"));
+            }
+        }
+        assert!(gaps.is_empty(), "theme gaps:\n{}", gaps.join("\n"));
+    }
+
     #[test]
     fn every_theme_meets_wcag_aa() {
         let json: serde_json::Value =
