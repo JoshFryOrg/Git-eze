@@ -11,8 +11,15 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   for reads (never prompting), `Mode::User` for actions, user text as a file. Same rules as `rulebook/git-integration.md`.
 - **Machine output only.** A CLI command with no JSON (or other machine) output is not used; the feature is marked
   unsupported in that backend's capabilities instead.
-- **Neutral types** live in `forge::types` and use the glossary's words (change request, check run). A backend's
-  parser fills them; a field it lacks stays empty.
+- **Neutral types** live in `forge::types` as their own structs and use the glossary's words (change request, check
+  run, release). Each backend parses its CLI's JSON into its own structs and converts them with `From`; a field it
+  lacks stays empty. Fixed-set words (states, review decisions) use the constants in `forge::types::{state, review}`
+  whatever the provider called them. Views never see a backend's own struct.
+- **Errors are sorted per backend**: `Forge::problem` / `forge::problem(kind, e)` read that CLI's own phrases for
+  "signed out" and "rate limited"; `forge::generic_problem` is the fallback.
+- **Sign-in is per provider, behind capabilities**: `token_signin` and `browser_signin` say which ways the dialog
+  offers; `forge::signin` gives the token page (the self-hosted host's own), the CLI check and the paste. The token
+  goes to the provider's CLI on standard input and is wiped.
 - **Tests never reach a real provider**: fixtures and fake CLIs only (`forge::github::fake::FakeGh`).
 - **App updates stay on GitHub** (`src/updates/` keeps using `gh` directly), whichever provider a repo uses.
 - **Plain git is a first-class backend** (`ForgeKind::Plain`, `NoForge`): no remote, a folder or `file://`
@@ -25,7 +32,7 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   each remote's provider ("Provider per remote"). Changing an override re-reads every open repo's forges.
 - **Accounts per provider**: a backend's extra accounts live in `<data>/forge-accounts/<backend>/<n>`, passed by that
   CLI's config variable (`forge::accounts::config_env`). The old `gh-accounts/<n>` folders are moved once at the
-  app's start (`forge::accounts::migrate_and_save`), and saved choices are rewritten to follow; the command line
-  does not migrate (a choice still pointing at an old folder keeps working). Each account carries its `ForgeKind`,
+  app's start and at every command line run except a dry run (both through `forge::accounts::migrate_at_start`),
+  and saved choices are rewritten to follow. Each account carries its `ForgeKind`,
   and the switcher shows it. The minimum token permissions are one pure table per backend
   (`forge::accounts::minimum_permissions`).

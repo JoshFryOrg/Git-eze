@@ -123,14 +123,16 @@ pub fn age(age: Duration) -> Age {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::forge::github::model::parse_pr_list;
+    use crate::forge::github::model::{neutral, parse_pr_list};
 
     fn state() -> GithubState {
         GithubState {
             availability: Some(Availability::Ready {
                 login: "me-reviewer".into(),
             }),
-            prs: parse_pr_list(include_bytes!("../forge/github/fixtures/pr_list.json")).unwrap(),
+            prs: neutral(
+                parse_pr_list(include_bytes!("../forge/github/fixtures/pr_list.json")).unwrap(),
+            ),
             ..Default::default()
         }
     }
@@ -154,7 +156,9 @@ mod tests {
 
     #[test]
     fn team_review_requests_are_only_in_all() {
-        let prs = parse_pr_list(include_bytes!("../forge/github/fixtures/pr_list.json")).unwrap();
+        let prs = neutral(
+            parse_pr_list(include_bytes!("../forge/github/fixtures/pr_list.json")).unwrap(),
+        );
         // 15341 asks the team cli/cli (name "cli") to review: never matched by name, even for a
         // login equal to the team's name, and an empty login matches no team request.
         for login in ["cli", ""] {

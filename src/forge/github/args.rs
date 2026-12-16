@@ -9,6 +9,7 @@ pub const PR_CHECKS_FIELDS: &str = "name,workflow,bucket,state,link,description"
 pub const RUN_LIST_FIELDS: &str =
     "databaseId,workflowName,displayTitle,status,conclusion,headBranch,headSha,url,attempt";
 pub const ISSUE_LIST_FIELDS: &str = "number,title,author,labels,url,updatedAt";
+pub const RELEASE_LIST_FIELDS: &str = "tagName,name,isDraft,isPrerelease,publishedAt";
 
 /// How many open pull requests and issues are listed.
 pub const LIST_LIMIT: &str = "100";
@@ -101,18 +102,20 @@ pub fn issue_list(repo: &str) -> Vec<String> {
     ])
 }
 
-/// What "Start a pull request" sends. The body is written to a file (`--body-file`) so any text
-/// survives; the title is one argument.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct NewPr {
-    pub head: String,
-    pub base: String,
-    pub title: String,
-    pub body: String,
-    pub draft: bool,
-    pub reviewers: Vec<String>,
-    pub labels: Vec<String>,
+pub fn release_list(repo: &str) -> Vec<String> {
+    v(&[
+        "release",
+        "list",
+        "-R",
+        repo,
+        "--limit",
+        LIST_LIMIT,
+        "--json",
+        RELEASE_LIST_FIELDS,
+    ])
 }
+
+pub use crate::forge::types::{MergeMethod, NewChangeRequest as NewPr, ReviewKind};
 
 pub fn pr_create(repo: &str, pr: &NewPr, body_file: &Path) -> Vec<String> {
     let mut a = v(&[
@@ -138,13 +141,6 @@ pub fn pr_create(repo: &str, pr: &NewPr, body_file: &Path) -> Vec<String> {
 /// from the fork).
 pub fn pr_checkout(repo: &str, number: u64) -> Vec<String> {
     v(&["pr", "checkout", &number.to_string(), "-R", repo])
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MergeMethod {
-    Merge,
-    Squash,
-    Rebase,
 }
 
 pub fn pr_merge(repo: &str, number: u64, method: MergeMethod, delete_branch: bool) -> Vec<String> {
@@ -177,12 +173,6 @@ pub fn pr_comment(repo: &str, number: u64, body_file: &Path) -> Vec<String> {
     a.push("--body-file".into());
     a.push(body_file.to_string_lossy().into_owned());
     a
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ReviewKind {
-    Approve,
-    RequestChanges,
 }
 
 /// Submits a review; a body is required to request changes and optional to approve.

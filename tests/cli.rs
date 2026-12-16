@@ -134,6 +134,22 @@ fn settings_set_round_trips_through_the_file_the_app_reads() {
 }
 
 #[test]
+fn the_command_line_moves_old_account_folders_like_the_app() {
+    let env = Env::new();
+    let old = env.root.join("data/gh-accounts/1");
+    std::fs::create_dir_all(&old).unwrap();
+    std::fs::write(old.join("hosts.yml"), "x").unwrap();
+    // A dry run changes nothing.
+    env.json(&["--dry-run", "settings", "get", "ui_scale"]);
+    assert!(old.exists());
+    let (code, v) = env.json(&["settings", "get", "ui_scale"]);
+    assert_eq!(code, 0, "{v}");
+    assert!(!old.exists());
+    let moved = env.root.join("data/forge-accounts/github/1/hosts.yml");
+    assert_eq!(std::fs::read_to_string(moved).unwrap(), "x");
+}
+
+#[test]
 fn bad_keys_and_values_are_usage_errors() {
     let env = Env::new();
     let (code, v) = env.json(&["settings", "get", "no_such_key"]);

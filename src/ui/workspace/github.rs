@@ -111,8 +111,8 @@ fn problem_text(p: Problem) -> String {
     }
 }
 
-fn gh_error(e: GitError) -> String {
-    problem_text(forge_api::problem(&e))
+fn gh_error(kind: forge_api::ForgeKind, e: GitError) -> String {
+    problem_text(forge_api::problem(kind, &e))
 }
 
 impl Workspace {
@@ -273,7 +273,7 @@ impl Workspace {
                         }
                         g.read_ok(Instant::now());
                     }
-                    Some(Err(e)) => match forge_api::problem(&e) {
+                    Some(Err(e)) => match forge_api::problem(state.forge.kind, &e) {
                         Problem::RateLimited => {
                             g.rate_limited(Instant::now());
                             g.error = Some(s::GH_RATE_LIMITED.into());
@@ -375,16 +375,16 @@ impl Workspace {
         let Some(repo) = self.repo.as_ref().map(|s| s.repo.clone()) else {
             return;
         };
+        let kind = gh.kind();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
                     let detail = gh.change_request(number)?;
                     let checks = gh.checks(number).unwrap_or_default();
-                    let local = repo.has_commit(&detail.head_ref_oid)
-                        && repo.has_commit(&detail.base_ref_oid);
+                    let local =
+                        repo.has_commit(&detail.head_sha) && repo.has_commit(&detail.base_sha);
                     let files = if local {
-                        repo.range_files(&detail.base_ref_oid, &detail.head_ref_oid)
-                            .ok()
+                        repo.range_files(&detail.base_sha, &detail.head_sha).ok()
                     } else {
                         None
                     };
@@ -403,7 +403,7 @@ impl Workspace {
                         view.checks = checks;
                         view.error = None;
                     }
-                    Err(e) => view.error = Some(gh_error(e)),
+                    Err(e) => view.error = Some(gh_error(kind, e)),
                 }
                 this.request_login_pictures(cx);
                 cx.notify();
@@ -440,7 +440,7 @@ impl Workspace {
         self.run_write(
             window,
             cx,
-            move |_| f(gh.as_ref()).map_err(gh_error),
+            move |_| f(gh.as_ref()).map_err(|e| gh_error(gh.kind(), e)),
             move |this, _, cx| {
                 this.op_notice = Some(done);
                 this.reload_pr(cx);
@@ -634,8 +634,8 @@ impl Workspace {
     }
 
     fn rerun_failed(&mut self, run: Run, window: &mut Window, cx: &mut Context<Self>) {
-        let done = format!("{} {}", s::RERUN_STARTED, run.workflow_name);
-        self.gh_action(window, cx, done, move |gh| gh.rerun_failed(run.database_id));
+        let done = format!("{} {}", s::RERUN_STARTED, run.pipeline);
+        self.gh_action(window, cx, done, move |gh| gh.rerun_failed(run.id));
     }
 
     // ---- Start a pull request ---------------------------------------------------------------
@@ -924,7 +924,9 @@ impl Workspace {
                     repo.publish_branch(remote, &pr.head, progress)
                         .map_err(|e| super::branches::error_text(&e))?;
                 }
-                let link = gh.create_change_request(&pr).map_err(gh_error)?;
+                let link = gh
+                    .create_change_request(&pr)
+                    .map_err(|e| gh_error(gh.kind(), e))?;
                 if let Ok(mut o) = out.lock() {
                     *o = link;
                 }
@@ -1011,13 +1013,8 @@ impl Workspace {
                         let url = r.url.clone();
                         let g = check_glyph(r.check_state());
                         menu = menu.item(
-                            PopupMenuItem::new(format!(
-                                "{} {} {}",
-                                s::VIEW_LOGS,
-                                r.workflow_name,
-                                g
-                            ))
-                            .on_click(move |_, _, cx| cx.open_url(&url)),
+                            PopupMenuItem::new(format!("{} {} {}", s::VIEW_LOGS, r.pipeline, g))
+                                .on_click(move |_, _, cx| cx.open_url(&url)),
                         );
                     }
                     let failed: Vec<Run> = runs
@@ -1031,7 +1028,7 @@ impl Workspace {
                     for r in failed {
                         let weak = weak.clone();
                         menu = menu.item(
-                            PopupMenuItem::new(format!("{} {}", s::RERUN_FAILED, r.workflow_name))
+                            PopupMenuItem::new(format!("{} {}", s::RERUN_FAILED, r.pipeline))
                                 .disabled(busy)
                                 .on_click(move |_, window, cx| {
                                     let _ = weak.update(cx, |this, cx| {
@@ -1415,10 +1412,10 @@ impl Workspace {
             s::PR_BY,
             d.author.login,
             s::PR_INTO,
-            d.base_ref_name,
-            d.head_ref_name
+            d.base_branch,
+            d.head_branch
         );
-        if d.is_cross_repository {
+        if d.from_fork {
             meta.push_str(&format!(" ({})", s::PR_FROM_FORK));
         }
         if let Some(r) = review_words(&d.review_decision) {
@@ -1542,14 +1539,14 @@ impl Workspace {
         pane = pane.child(body);
         // Reviewers and labels.
         pane = pane.child(heading(s::REVIEWERS));
-        if d.latest_reviews.is_empty() && d.review_requests.is_empty() {
+        if d.reviews.is_empty() && d.review_requests.is_empty() {
             pane = pane.child(
                 div()
                     .text_color(theme.muted_foreground)
                     .child(s::NO_REVIEWERS),
             );
         }
-        for (i, r) in d.latest_reviews.iter().enumerate() {
+        for (i, r) in d.reviews.iter().enumerate() {
             let words = match r.state.as_str() {
                 "APPROVED" => s::REVIEW_APPROVED.to_string(),
                 "CHANGES_REQUESTED" => s::REVIEW_CHANGES.to_string(),
@@ -1580,7 +1577,7 @@ impl Workspace {
             );
         }
         if !d.labels.is_empty() {
-            let names: Vec<&str> = d.labels.iter().map(|l| l.name.as_str()).collect();
+            let names: Vec<&str> = d.labels.iter().map(|l| l.as_str()).collect();
             pane = pane
                 .child(heading(s::LABELS))
                 .child(clip("pr-labels", names.join(", ")));
@@ -1597,10 +1594,10 @@ impl Workspace {
         for (i, c) in view.checks.iter().enumerate() {
             let (glyph, colour, words) = check_look(c.check_state(), &theme);
             let link = c.link.clone();
-            let name = if c.workflow.is_empty() {
+            let name = if c.pipeline.is_empty() {
                 c.name.clone()
             } else {
-                format!("{} / {}", c.workflow, c.name)
+                format!("{} / {}", c.pipeline, c.name)
             };
             pane = pane.child(
                 div()
@@ -1642,7 +1639,7 @@ impl Workspace {
                     }
                 })
                 .unwrap_or_default();
-            let oid = c.oid.clone();
+            let oid = c.id.clone();
             pane = pane.child(
                 div()
                     .id(("pr-commit-row", i))
@@ -1660,9 +1657,9 @@ impl Workspace {
                             .font_family(theme.mono_font_family.clone())
                             .text_xs()
                             .text_color(theme.muted_foreground)
-                            .child(c.oid.chars().take(8).collect::<String>()),
+                            .child(c.id.chars().take(8).collect::<String>()),
                     )
-                    .child(clip(("pr-commit", i), c.message_headline.clone()).flex_1())
+                    .child(clip(("pr-commit", i), c.subject.clone()).flex_1())
                     .child(
                         clip(("pr-commit-by", i), who)
                             .flex_shrink(1.)
@@ -1703,8 +1700,8 @@ impl Workspace {
             Some(files) => {
                 for (i, f) in files.iter().enumerate() {
                     let src = PatchSource::Range {
-                        base: d.base_ref_oid.clone(),
-                        head: d.head_ref_oid.clone(),
+                        base: d.base_sha.clone(),
+                        head: d.head_sha.clone(),
                         file: f.clone(),
                     };
                     let stat = stats

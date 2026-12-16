@@ -10,6 +10,7 @@ pub mod fake;
 pub mod github;
 pub mod none;
 pub mod remote;
+pub mod signin;
 pub mod types;
 
 use std::path::PathBuf;
@@ -75,6 +76,13 @@ pub trait Forge: Send + Sync {
     /// The newest CI run of each pipeline for commit `head` on `branch`.
     fn runs(&self, branch: &str, head: &str) -> Result<Vec<CheckRun>, GitError>;
     fn issues(&self) -> Result<Vec<Issue>, GitError>;
+    /// The newest releases; none (or no capability) is an empty list.
+    fn releases(&self) -> Result<Vec<Release>, GitError>;
+    /// Sorts one of this backend's failed commands into what the UI acts on, by its CLI's own
+    /// phrases.
+    fn problem(&self, e: &GitError) -> Problem {
+        generic_problem(e)
+    }
     fn default_branch(&self) -> Result<String, GitError>;
     /// Opens a change request; returns its URL.
     fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError>;
@@ -127,7 +135,20 @@ impl Target {
     }
 }
 
-/// Sorts a failed provider command into what the UI acts on.
-pub fn problem(e: &GitError) -> Problem {
-    github::problem(e)
+/// Sorts a failed command of `kind`'s CLI into what the UI acts on: each backend reads its own
+/// CLI's phrases.
+pub fn problem(kind: ForgeKind, e: &GitError) -> Problem {
+    match kind {
+        ForgeKind::GitHub => github::problem(e),
+        ForgeKind::Plain => generic_problem(e),
+    }
+}
+
+/// What every backend can tell without knowing its CLI's words: it did not start, or it failed.
+pub fn generic_problem(e: &GitError) -> Problem {
+    match e {
+        GitError::Spawn { .. } => Problem::Missing,
+        GitError::Failed { stderr, .. } => Problem::Other(stderr.clone()),
+        other => Problem::Other(other.to_string()),
+    }
 }

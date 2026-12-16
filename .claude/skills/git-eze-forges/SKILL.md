@@ -19,8 +19,9 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 - `forge::detect(url, overrides)` picks the backend from a remote URL; `Settings::forge_hosts` overrides per host.
   `RepoState::forge` is origin's, `RepoState::remote_forges` every remote's.
 - Plain git (`ForgeKind::Plain`, `NoForge`) runs nothing and declares nothing. The refresh skips it entirely.
-- Neutral types (`forge::types`) are today re-exports of GitHub's parsed structs under neutral names. Expect them to
-  become own structs when the second real backend (GitLab) lands: the plan says the trait is not stable until then.
+- Neutral types (`forge::types`) are own structs; each backend's `model.rs` keeps its CLI-shaped serde structs and
+  `From` impls into them (`github::model::neutral` converts a list). GitHub's `statusCheckRollup` becomes one
+  `checks_state` on the list.
 
 ## Adding a backend (e.g. GitLab through `glab`)
 
@@ -40,8 +41,9 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 
 - `ForgeKind` serialises with explicit names (`github`, `plain`); `rename_all = "kebab-case"` alone would write
   `git-hub`.
-- `forge::problem` still reads gh's phrases; a new backend's sign-in and rate-limit phrases go there (or become a
-  trait method) when it lands.
-- The sign-in dialog and token flow are still GitHub's own (`forge::github::{signin_flow, token_login}`); only the
-  account folders, the account's kind and the permission table are per backend so far.
+- `forge::problem(kind, e)` dispatches per backend; add the new backend's arm (its CLI's "signed out" and
+  "rate limit" phrases) and implement `Forge::problem`.
+- The sign-in dialog asks `forge::signin` (token page, CLI found, paste, signed-in login) and the capabilities;
+  GitHub's extra steps (git credential helper, `gh auth status` findings) stay GitHub's. A new backend adds an arm
+  in each `forge::signin` function.
 - App updates use `gh` directly (`src/updates/`), on purpose: they are the app's own releases.

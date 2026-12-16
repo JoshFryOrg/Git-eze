@@ -65,6 +65,10 @@ pub(super) struct SignInFlow {
     pub note: Option<String>,
     pub details: bool,
     pub then: Option<After>,
+    /// The provider signed in to (origin's when it has accounts, else GitHub).
+    pub kind: crate::forge::ForgeKind,
+    /// Its host, for a self-hosted server's token page.
+    pub host: Option<String>,
 }
 
 /// The checklist label of each feature.
@@ -169,7 +173,20 @@ impl Workspace {
         .detach();
         let has_github = self.repo.as_ref().is_some_and(|s| s.github_repo.is_some());
         let folder = self.signin_folder();
+        // The provider origin uses, when it has a token sign-in; else GitHub, as before.
+        let (kind, host) = match self.repo.as_ref().map(|s| &s.forge) {
+            Some(f) if f.kind.capabilities().token_signin => (f.kind, f.host.clone()),
+            _ => (crate::forge::ForgeKind::GitHub, None),
+        };
+        let way = if kind.capabilities().browser_signin {
+            Way::default()
+        } else {
+            Way::Token
+        };
         self.signin_flow = Some(SignInFlow {
+            kind,
+            host,
+            way,
             features: flow::suggested_features(has_github || self.repo.is_none()),
             input: Some(input),
             folder,
@@ -218,10 +235,14 @@ impl Workspace {
         if let Some(f) = self.flow() {
             f.gh_found = None;
         }
-        let (gh, log) = (self.settings.gh(), self.log.clone());
+        let kind = self
+            .signin_flow
+            .as_ref()
+            .map_or_else(Default::default, |f| f.kind);
+        let (gh, log) = (self.settings.forge_program(kind), self.log.clone());
         cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move { tl::gh_version(&gh, &log).is_some() })
+                .background_spawn(async move { crate::forge::signin::cli_found(kind, &gh, &log) })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(f) = this.flow() {
@@ -324,7 +345,8 @@ impl Workspace {
             cx.notify();
             return;
         }
-        let (gh, log) = (self.settings.gh(), self.log.clone());
+        let (kind, host) = (f.kind, f.host.clone());
+        let (gh, log) = (self.settings.forge_program(kind), self.log.clone());
         if let Some(g) = self.flow() {
             g.busy = true;
             g.error = None;
@@ -333,7 +355,16 @@ impl Workspace {
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
             let r = cx
-                .background_spawn(async move { tl::paste_login(&gh, &log, &folder, token) })
+                .background_spawn(async move {
+                    crate::forge::signin::paste_login(
+                        kind,
+                        &gh,
+                        &log,
+                        &folder,
+                        host.as_deref(),
+                        token,
+                    )
+                })
                 .await;
             let _ = this.update_in(cx, |this, w, cx| this.signin_signed_in(r, w, cx));
         })
@@ -433,6 +464,10 @@ impl Workspace {
         let Some(folder) = f.folder.clone() else {
             return;
         };
+        if f.kind != crate::forge::ForgeKind::GitHub {
+            self.signin_finish_other(f.kind, f.host.clone(), folder, w, cx);
+            return;
+        }
         let (gh, log) = (self.settings.gh(), self.log.clone());
         let git = self.repo.as_ref().map(|s| s.repo.git.clone());
         cx.spawn_in(w, async move |this, cx| {
@@ -519,6 +554,61 @@ impl Workspace {
                 }
             }
         }
+    }
+
+    /// After a sign-in to a provider other than GitHub: read who it is through the provider's
+    /// CLI in the new folder, choose that account for this repository, and carry on.
+    fn signin_finish_other(
+        &mut self,
+        kind: crate::forge::ForgeKind,
+        host: Option<String>,
+        folder: PathBuf,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (program, log) = (self.settings.forge_program(kind), self.log.clone());
+        cx.spawn_in(w, async move |this, cx| {
+            let dir = folder.clone();
+            let login = cx
+                .background_spawn(async move {
+                    crate::forge::signin::signed_in_login(
+                        kind,
+                        &program,
+                        &log,
+                        &dir,
+                        host.as_deref(),
+                    )
+                })
+                .await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                let then = this.signin_flow.as_ref().and_then(|f| f.then.clone());
+                if let (Some(st), Some(l)) = (this.repo.as_ref(), login.as_ref()) {
+                    let root = st.repo.root.clone();
+                    let pick = GhAccount {
+                        login: l.clone(),
+                        config_dir: Some(folder),
+                    };
+                    app_state::update_settings(cx, |st| {
+                        st.update_repo(&root, |p| p.gh_account = Some(pick))
+                    });
+                    this.settings = app_state::settings(cx).clone();
+                    this.refresh_github(true, cx);
+                }
+                let ok = login.is_some();
+                if let Some(g) = this.flow() {
+                    g.busy = false;
+                    g.login = login;
+                    g.problem = (!ok).then_some(Problem::NotSignedIn);
+                    g.screen = Screen::Done;
+                    g.then = None;
+                }
+                cx.notify();
+                if ok && let Some(After::PullRequest { branch }) = then {
+                    this.start_pull_request(branch, w, cx);
+                }
+            });
+        })
+        .detach();
     }
 
     /// The single Fix for the problem shown.
@@ -663,18 +753,24 @@ impl Workspace {
                     Way::Token => 0,
                     Way::Browser => 1,
                 };
-                body = body.child(
-                    RadioGroup::vertical("si-way")
-                        .child(Radio::new("si-way-token").label(s::SI_WAY_TOKEN))
-                        .child(Radio::new("si-way-browser").label(s::SI_WAY_BROWSER))
-                        .selected_index(Some(ix))
-                        .on_click(cx.listener(|this, ix: &usize, _, cx| {
-                            if let Some(g) = this.flow() {
-                                g.way = if *ix == 1 { Way::Browser } else { Way::Token };
-                            }
-                            cx.notify();
-                        })),
-                );
+                let browser = f.kind.capabilities().browser_signin;
+                let mut group = RadioGroup::vertical("si-way")
+                    .child(Radio::new("si-way-token").label(s::SI_WAY_TOKEN));
+                if browser {
+                    group = group.child(Radio::new("si-way-browser").label(s::SI_WAY_BROWSER));
+                }
+                body = body.child(group.selected_index(Some(ix)).on_click(cx.listener(
+                    |this, ix: &usize, _, cx| {
+                        if let Some(g) = this.flow() {
+                            g.way = if *ix == 1 && g.kind.capabilities().browser_signin {
+                                Way::Browser
+                            } else {
+                                Way::Token
+                            };
+                        }
+                        cx.notify();
+                    },
+                )));
                 if f.gh_found.is_none() {
                     body = body.child(muted(s::SI_CHECKING.into()));
                 }
@@ -683,6 +779,9 @@ impl Workspace {
                     .child(next(s::SI_NEXT, f.gh_found == Some(true), cx));
             }
             Screen::Token => {
+                let page = crate::forge::signin::token_page_url(f.kind, f.host.as_deref())
+                    .unwrap_or_default();
+                let (copy_page, open_page) = (page.clone(), page);
                 body = body
                     .child(div().child(s::SI_TOKEN_LINE))
                     .child(
@@ -690,9 +789,9 @@ impl Workspace {
                             .child(
                                 regular_button("si-copy-link", s::TOK_COPY_LINK)
                                     .icon(icons::COPY)
-                                    .on_click(cx.listener(|this, _, _, cx| {
+                                    .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
-                                            tl::TOKEN_PAGE_URL.into(),
+                                            copy_page.clone(),
                                         ));
                                         if let Some(g) = this.flow() {
                                             g.note = Some(s::TOK_LINK_COPIED.into());
@@ -701,9 +800,9 @@ impl Workspace {
                                     })),
                             )
                             .child(
-                                regular_button("si-open-page", s::SI_OPEN_GITHUB)
+                                regular_button("si-open-page", s::SI_OPEN_TOKEN_PAGE)
                                     .icon(icons::OPEN_LINK)
-                                    .on_click(|_, _, cx| cx.open_url(tl::TOKEN_PAGE_URL)),
+                                    .on_click(move |_, _, cx| cx.open_url(&open_page)),
                             ),
                     )
                     .child(

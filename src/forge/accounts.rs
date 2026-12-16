@@ -112,6 +112,14 @@ pub fn migrate_and_save(data_dir: &Path) {
     }
 }
 
+/// What the app and the command line both run before their first provider call: the old account
+/// folders under the app's data folder are moved and the saved choices follow ([`migrate_and_save`]).
+pub fn migrate_at_start() {
+    if let Some(data) = crate::app::settings::data_dir() {
+        migrate_and_save(&data);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

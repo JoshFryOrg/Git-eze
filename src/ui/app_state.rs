@@ -47,9 +47,7 @@ impl Global for AppState {}
 
 pub fn init(cx: &mut App) {
     // Account folders made before accounts per provider move to `forge-accounts/github` first.
-    if let Some(data) = crate::app::settings::data_dir() {
-        crate::forge::accounts::migrate_and_save(&data);
-    }
+    crate::forge::accounts::migrate_at_start();
     let settings = Settings::load();
     let t = Theme::global(cx);
     let base_font = (

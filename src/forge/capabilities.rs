@@ -19,6 +19,11 @@ pub struct Capabilities {
     pub issues: bool,
     /// The provider has its own accounts that the app can sign in to (through its CLI).
     pub accounts: bool,
+    pub releases: bool,
+    /// The app can sign in by pasting a token, handed to the CLI on standard input.
+    pub token_signin: bool,
+    /// The CLI has a browser sign-in flow the app can start.
+    pub browser_signin: bool,
 }
 
 impl Capabilities {
@@ -31,6 +36,9 @@ impl Capabilities {
         check_reruns: false,
         issues: false,
         accounts: false,
+        releases: false,
+        token_signin: false,
+        browser_signin: false,
     };
     pub const ALL: Capabilities = Capabilities {
         change_requests: true,
@@ -41,6 +49,9 @@ impl Capabilities {
         check_reruns: true,
         issues: true,
         accounts: true,
+        releases: true,
+        token_signin: true,
+        browser_signin: true,
     };
 
     /// Any provider feature at all: false means the UI shows git features only.

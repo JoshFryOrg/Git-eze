@@ -55,6 +55,11 @@ pub fn main(args: Vec<OsString>) -> i32 {
         interactive_auth: cli.interactive_auth,
         quiet_progress: cli.json,
     };
+    // The same start-up step as the app: old account folders move under `forge-accounts/github`
+    // (never on a dry run, which changes nothing).
+    if !cx.dry_run {
+        crate::forge::accounts::migrate_at_start();
+    }
     let id = cli.cmd.id();
     let result = dispatch(&cli.cmd, &cx);
     let ran: Vec<Ran> = cx

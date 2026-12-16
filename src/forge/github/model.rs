@@ -20,23 +20,8 @@ fn parse<T: for<'de> Deserialize<'de>>(what: &'static str, bytes: &[u8]) -> Resu
     })
 }
 
-/// A check's outcome, as one value the UI can show with an icon and a word.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-pub enum CheckState {
-    /// No checks at all.
-    #[default]
-    None,
-    /// Only skipped or neutral checks.
-    Neutral,
-    Pass,
-    Pending,
-    Fail,
-}
-
-/// The state of a set of checks: any failure wins, then anything still running, then a pass.
-pub fn rollup(states: impl IntoIterator<Item = CheckState>) -> CheckState {
-    states.into_iter().max().unwrap_or(CheckState::None)
-}
+use crate::forge::types as t;
+pub use crate::forge::types::{CheckState, rollup};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 pub struct Login {
@@ -365,6 +350,190 @@ pub fn parse_default_branch(bytes: &[u8]) -> Result<String, GitError> {
     Ok(v.default_branch_ref.name)
 }
 
+// Conversions into the neutral types (`forge::types`).
+
+impl From<Login> for t::ForgeUser {
+    fn from(l: Login) -> Self {
+        t::ForgeUser { login: l.login }
+    }
+}
+
+impl From<ReviewRequest> for t::Reviewer {
+    fn from(r: ReviewRequest) -> Self {
+        if r.login.is_empty() {
+            t::Reviewer {
+                login: String::new(),
+                team: r.name,
+            }
+        } else {
+            t::Reviewer {
+                login: r.login,
+                team: String::new(),
+            }
+        }
+    }
+}
+
+fn users(v: Vec<Login>) -> Vec<t::ForgeUser> {
+    v.into_iter().map(Into::into).collect()
+}
+
+fn reviewers(v: Vec<ReviewRequest>) -> Vec<t::Reviewer> {
+    v.into_iter().map(Into::into).collect()
+}
+
+impl From<PullRequest> for t::ChangeRequest {
+    fn from(p: PullRequest) -> Self {
+        t::ChangeRequest {
+            checks_state: p.checks(),
+            number: p.number,
+            title: p.title,
+            author: p.author.into(),
+            assignees: users(p.assignees),
+            state: p.state,
+            is_draft: p.is_draft,
+            review_decision: p.review_decision,
+            review_requests: reviewers(p.review_requests),
+            head_branch: p.head_ref_name,
+            head_sha: p.head_ref_oid,
+            base_branch: p.base_ref_name,
+            from_fork: p.is_cross_repository,
+            url: p.url,
+            updated_at: p.updated_at,
+        }
+    }
+}
+
+impl From<PrDetail> for t::ChangeRequestDetail {
+    fn from(d: PrDetail) -> Self {
+        t::ChangeRequestDetail {
+            number: d.number,
+            title: d.title,
+            body: d.body,
+            author: d.author.into(),
+            state: d.state,
+            is_draft: d.is_draft,
+            review_decision: d.review_decision,
+            review_requests: reviewers(d.review_requests),
+            reviews: d
+                .latest_reviews
+                .into_iter()
+                .map(|r| t::Review {
+                    author: r.author.into(),
+                    state: r.state,
+                })
+                .collect(),
+            labels: d.labels.into_iter().map(|l| l.name).collect(),
+            commits: d
+                .commits
+                .into_iter()
+                .map(|c| t::ChangeCommit {
+                    id: c.oid,
+                    subject: c.message_headline,
+                    authors: c
+                        .authors
+                        .into_iter()
+                        .map(|a| t::CommitAuthor {
+                            login: a.login,
+                            name: a.name,
+                            email: a.email,
+                        })
+                        .collect(),
+                    date: c.authored_date,
+                })
+                .collect(),
+            files: d
+                .files
+                .into_iter()
+                .map(|f| t::ChangeFile {
+                    path: f.path,
+                    additions: f.additions,
+                    deletions: f.deletions,
+                })
+                .collect(),
+            head_branch: d.head_ref_name,
+            head_sha: d.head_ref_oid,
+            base_branch: d.base_ref_name,
+            base_sha: d.base_ref_oid,
+            from_fork: d.is_cross_repository,
+            mergeable: d.mergeable,
+            url: d.url,
+        }
+    }
+}
+
+impl From<Check> for t::Check {
+    fn from(c: Check) -> Self {
+        t::Check {
+            state: c.check_state(),
+            name: c.name,
+            pipeline: c.workflow,
+            link: c.link,
+            description: c.description,
+        }
+    }
+}
+
+impl From<Run> for t::CheckRun {
+    fn from(r: Run) -> Self {
+        t::CheckRun {
+            state: r.check_state(),
+            id: r.database_id,
+            pipeline: r.workflow_name,
+            title: r.display_title,
+            branch: r.head_branch,
+            head_sha: r.head_sha,
+            url: r.url,
+            attempt: r.attempt,
+        }
+    }
+}
+
+impl From<Issue> for t::Issue {
+    fn from(i: Issue) -> Self {
+        t::Issue {
+            number: i.number,
+            title: i.title,
+            author: i.author.into(),
+            labels: i.labels.into_iter().map(|l| l.name).collect(),
+            url: i.url,
+            updated_at: i.updated_at,
+        }
+    }
+}
+
+/// One release from `gh release list --json` (fields in `args::RELEASE_LIST_FIELDS`); gh gives
+/// no URL there, so the caller builds it from the repository.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct GhRelease {
+    pub tag_name: String,
+    pub name: String,
+    pub is_draft: bool,
+    pub is_prerelease: bool,
+    pub published_at: String,
+}
+
+pub fn parse_releases(bytes: &[u8], repo: &str) -> Result<Vec<t::Release>, GitError> {
+    let list: Vec<GhRelease> = parse("gh release list", bytes)?;
+    Ok(list
+        .into_iter()
+        .map(|r| t::Release {
+            url: format!("https://github.com/{repo}/releases/tag/{}", r.tag_name),
+            tag: r.tag_name,
+            name: r.name,
+            published_at: r.published_at,
+            draft: r.is_draft,
+            prerelease: r.is_prerelease,
+        })
+        .collect())
+}
+
+/// Every item converted.
+pub fn neutral<A, B: From<A>>(v: Vec<A>) -> Vec<B> {
+    v.into_iter().map(Into::into).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -407,6 +576,23 @@ mod tests {
         );
 
         assert_eq!(prs[3].checks(), CheckState::Pending);
+    }
+
+    #[test]
+    fn converts_into_the_neutral_types() {
+        let prs: Vec<t::ChangeRequest> = neutral(parse_pr_list(PR_LIST.as_bytes()).unwrap());
+        assert_eq!(prs[2].local_branch(), None);
+        assert_eq!(prs[2].checks(), CheckState::Fail);
+        assert_eq!(prs[0].review_requests[0].who(), "cli");
+        let d: t::ChangeRequestDetail = parse_pr_view(PR_VIEW.as_bytes()).unwrap().into();
+        assert!(!d.head_sha.is_empty() && !d.commits.is_empty());
+        let r = parse_releases(
+            br#"[{"tagName":"v1.2.0","name":"One two","isDraft":false,"isPrerelease":true,"publishedAt":"2026-12-01T00:00:00Z"}]"#,
+            "o/r",
+        )
+        .unwrap();
+        assert_eq!(r[0].url, "https://github.com/o/r/releases/tag/v1.2.0");
+        assert!(r[0].prerelease);
     }
 
     #[test]

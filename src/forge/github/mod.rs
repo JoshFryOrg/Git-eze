@@ -19,7 +19,7 @@ use crate::git::ops::MessageFile;
 use crate::git::{CommandLog, GitError, Mode, Runner};
 
 pub use args::{MergeMethod, NewPr, ReviewKind};
-pub use model::{CheckState, Issue, PrDetail, PullRequest, Run};
+pub use model::{CheckState, PrDetail, PullRequest, Run};
 
 /// Whether GitHub features can work here, and if not, the next step for the user.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -108,34 +108,46 @@ impl crate::forge::Forge for Gh {
         crate::forge::ForgeKind::GitHub
     }
 
-    fn change_requests(&self) -> Result<Vec<model::PullRequest>, GitError> {
-        model::parse_pr_list(&self.read(args::pr_list(&self.repo))?)
+    fn change_requests(&self) -> Result<Vec<crate::forge::ChangeRequest>, GitError> {
+        Ok(model::neutral(model::parse_pr_list(
+            &self.read(args::pr_list(&self.repo))?,
+        )?))
     }
 
-    fn change_request(&self, number: u64) -> Result<model::PrDetail, GitError> {
-        model::parse_pr_view(&self.read(args::pr_view(&self.repo, number))?)
+    fn change_request(&self, number: u64) -> Result<crate::forge::ChangeRequestDetail, GitError> {
+        Ok(model::parse_pr_view(&self.read(args::pr_view(&self.repo, number))?)?.into())
     }
 
     /// The pull request's checks. gh exits 8 while checks are pending and 1 when one failed (or
     /// when there are none), so those exits are read as JSON too; no output means no checks.
-    fn checks(&self, number: u64) -> Result<Vec<model::Check>, GitError> {
+    fn checks(&self, number: u64) -> Result<Vec<crate::forge::Check>, GitError> {
         let out = self.runner.run_accepting(
             args::pr_checks(&self.repo, number),
             Mode::Background,
             None,
             &[0, 1, 8],
         )?;
-        model::parse_checks(&out)
+        Ok(model::neutral(model::parse_checks(&out)?))
     }
 
     /// The newest run of each workflow for `head` on `branch`.
-    fn runs(&self, branch: &str, head: &str) -> Result<Vec<model::Run>, GitError> {
+    fn runs(&self, branch: &str, head: &str) -> Result<Vec<crate::forge::CheckRun>, GitError> {
         let runs = model::parse_runs(&self.read(args::run_list(&self.repo, branch))?)?;
-        Ok(model::runs_for_head(&runs, head))
+        Ok(model::neutral(model::runs_for_head(&runs, head)))
     }
 
-    fn issues(&self) -> Result<Vec<model::Issue>, GitError> {
-        model::parse_issues(&self.read(args::issue_list(&self.repo))?)
+    fn issues(&self) -> Result<Vec<crate::forge::Issue>, GitError> {
+        Ok(model::neutral(model::parse_issues(
+            &self.read(args::issue_list(&self.repo))?,
+        )?))
+    }
+
+    fn releases(&self) -> Result<Vec<crate::forge::Release>, GitError> {
+        model::parse_releases(&self.read(args::release_list(&self.repo))?, &self.repo)
+    }
+
+    fn problem(&self, e: &GitError) -> Problem {
+        problem(e)
     }
 
     fn default_branch(&self) -> Result<String, GitError> {

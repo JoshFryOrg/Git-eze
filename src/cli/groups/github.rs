@@ -89,8 +89,8 @@ pub fn pr(cmd: &PrCmd, cx: &Context) -> Result<Outcome, CliError> {
 
 fn pr_row(p: &PullRequest) -> Value {
     json!({"number": p.number, "title": p.title, "author": p.author.login, "draft": p.is_draft,
-        "review": p.review_decision, "checks": state_word(p.checks()), "head": p.head_ref_name,
-        "base": p.base_ref_name, "url": p.url, "updated_at": p.updated_at})
+        "review": p.review_decision, "checks": state_word(p.checks()), "head": p.head_branch,
+        "base": p.base_branch, "url": p.url, "updated_at": p.updated_at})
 }
 
 fn gh_err(e: crate::git::GitError) -> CliError {
@@ -135,16 +135,16 @@ pub(crate) fn pr_with(
             let d = gh.change_request(*number).map_err(gh_err)?;
             let human = format!(
                 "#{} {}\n{} -> {} ({})\n{}\n\n{}",
-                d.number, d.title, d.head_ref_name, d.base_ref_name, d.state, d.url, d.body
+                d.number, d.title, d.head_branch, d.base_branch, d.state, d.url, d.body
             );
             Ok(Outcome::new(
                 json!({"number": d.number, "title": d.title, "body": d.body,
                     "author": d.author.login, "state": d.state, "draft": d.is_draft,
-                    "review": d.review_decision, "head": d.head_ref_name, "base": d.base_ref_name,
+                    "review": d.review_decision, "head": d.head_branch, "base": d.base_branch,
                     "mergeable": d.mergeable, "url": d.url,
-                    "labels": d.labels.iter().map(|l| l.name.clone()).collect::<Vec<_>>(),
-                    "reviews": d.latest_reviews.iter().map(|r| json!({"author": r.author.login, "state": r.state})).collect::<Vec<_>>(),
-                    "commits": d.commits.iter().map(|c| json!({"id": c.oid, "subject": c.message_headline})).collect::<Vec<_>>(),
+                    "labels": d.labels.clone(),
+                    "reviews": d.reviews.iter().map(|r| json!({"author": r.author.login, "state": r.state})).collect::<Vec<_>>(),
+                    "commits": d.commits.iter().map(|c| json!({"id": c.id, "subject": c.subject})).collect::<Vec<_>>(),
                     "files": d.files.iter().map(|f| json!({"path": f.path, "additions": f.additions, "deletions": f.deletions})).collect::<Vec<_>>()}),
                 human,
             ))
@@ -211,7 +211,7 @@ pub(crate) fn pr_with(
                 .join("\n");
             Ok(Outcome::new(
                 json!({"number": number, "state": state_word(state),
-                    "checks": checks.iter().map(|c| json!({"name": c.name, "workflow": c.workflow,
+                    "checks": checks.iter().map(|c| json!({"name": c.name, "workflow": c.pipeline,
                         "state": state_word(c.check_state()), "link": c.link})).collect::<Vec<_>>()}),
                 human,
             ))
@@ -228,7 +228,7 @@ pub(crate) fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome, CliE
     let issues = gh.issues().map_err(gh_err)?;
     let row = |i: &crate::forge::Issue| {
         json!({"number": i.number, "title": i.title, "author": i.author.login,
-            "labels": i.labels.iter().map(|l| l.name.clone()).collect::<Vec<_>>(),
+            "labels": i.labels.clone(),
             "url": i.url, "updated_at": i.updated_at})
     };
     match cmd {

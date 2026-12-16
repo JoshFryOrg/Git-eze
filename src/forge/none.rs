@@ -29,6 +29,9 @@ impl Forge for NoForge {
     fn issues(&self) -> Result<Vec<Issue>, GitError> {
         Ok(Vec::new())
     }
+    fn releases(&self) -> Result<Vec<Release>, GitError> {
+        Ok(Vec::new())
+    }
     fn default_branch(&self) -> Result<String, GitError> {
         Err(unsupported())
     }

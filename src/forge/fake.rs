@@ -79,6 +79,10 @@ impl Forge for FakeForge {
             Vec::new()
         })
     }
+    fn releases(&self) -> Result<Vec<Release>, GitError> {
+        self.note("releases".into());
+        Ok(Vec::new())
+    }
     fn default_branch(&self) -> Result<String, GitError> {
         self.note("default_branch".into());
         Ok(self.default_branch.clone())
