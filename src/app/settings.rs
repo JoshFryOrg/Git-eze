@@ -406,6 +406,14 @@ impl Settings {
             .unwrap_or_else(|| PathBuf::from("git"))
     }
 
+    /// The CLI for a forge backend (`gh` for GitHub); plain git runs nothing.
+    pub fn forge_program(&self, kind: crate::forge::ForgeKind) -> PathBuf {
+        match kind {
+            crate::forge::ForgeKind::GitHub => self.gh(),
+            crate::forge::ForgeKind::Plain => self.git(),
+        }
+    }
+
     pub fn gh(&self) -> PathBuf {
         self.gh_path.clone().unwrap_or_else(|| PathBuf::from("gh"))
     }

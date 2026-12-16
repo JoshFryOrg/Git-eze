@@ -28,8 +28,8 @@ pub enum Availability {
     Missing,
     /// `gh` runs but no github.com account is signed in (or its sign-in stopped working).
     SignedOut,
-    /// origin is not a GitHub repository.
-    NotGitHub,
+    /// origin has no provider (plain git, a local remote or none), or not this one.
+    NoProvider,
     /// Ready, signed in as this login.
     Ready { login: String },
 }
@@ -222,7 +222,7 @@ pub fn availability_in(
     config_dir: Option<&Path>,
 ) -> Availability {
     if github_repo.is_none() {
-        return Availability::NotGitHub;
+        return Availability::NoProvider;
     }
     let r = accounts::runner_in(program, dir, log, config_dir);
     match r.run(args::auth_status(), Mode::Background) {
@@ -355,7 +355,7 @@ mod tests {
         let dir = f.dir.path();
         assert_eq!(
             availability(&f.program, dir, log.clone(), None),
-            Availability::NotGitHub
+            Availability::NoProvider
         );
         assert_eq!(
             availability(dir.join("no-such-gh"), dir, log.clone(), Some("o/r")),

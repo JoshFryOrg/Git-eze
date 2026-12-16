@@ -193,11 +193,38 @@ impl Repo {
 
     /// `owner/repo` when `origin` points at GitHub.
     pub fn github_repo(&self) -> Option<String> {
-        let out = self
+        let f = self.origin_forge(&Default::default());
+        (f.kind == crate::forge::ForgeKind::GitHub).then_some(f.repo)
+    }
+
+    /// The forge `origin` is on (plain git when there is no origin), with the per-host
+    /// overrides from settings.
+    pub fn origin_forge(
+        &self,
+        overrides: &std::collections::BTreeMap<String, crate::forge::ForgeKind>,
+    ) -> crate::forge::RemoteForge {
+        match self
             .git
             .run(["remote", "get-url", "origin"], Mode::Background)
-            .ok()?;
-        crate::avatar::github_repo_from_url(&String::from_utf8_lossy(&out))
+        {
+            Ok(out) => crate::forge::detect(&String::from_utf8_lossy(&out), overrides),
+            Err(_) => crate::forge::RemoteForge::default_plain(),
+        }
+    }
+
+    /// Every remote's forge, by remote name: a repo can use a different provider per remote.
+    pub fn remote_forges(
+        &self,
+        overrides: &std::collections::BTreeMap<String, crate::forge::ForgeKind>,
+    ) -> Vec<(String, crate::forge::RemoteForge)> {
+        self.remote_urls()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, url)| {
+                let f = crate::forge::detect(&url, overrides);
+                (name, f)
+            })
+            .collect()
     }
 
     /// The files a commit changed, against its first parent.

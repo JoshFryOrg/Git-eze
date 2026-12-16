@@ -64,6 +64,8 @@ pub struct RepoState {
     pub error: Option<String>,
     /// `owner/repo` when origin is on GitHub (for author pictures and, later, pull requests).
     pub github_repo: Option<String>,
+    /// The forge origin is on (plain git until read, and when there is no provider).
+    pub forge: crate::forge::RemoteForge,
     /// The selected commit's full message, once loaded: (commit id, message).
     pub commit_message: Option<(String, String)>,
     /// The selected commit's changed files, once loaded: (commit id, files).
@@ -187,6 +189,7 @@ impl RepoState {
             selection: Selection::WorkingTree,
             error: None,
             github_repo: None,
+            forge: crate::forge::RemoteForge::default_plain(),
             commit_message: None,
             commit_files: None,
             listed: 0,

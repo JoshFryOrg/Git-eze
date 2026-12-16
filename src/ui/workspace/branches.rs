@@ -1361,6 +1361,10 @@ pub(super) fn ref_menu(
         let github = weak
             .upgrade()
             .and_then(|w| w.read(cx).repo.as_ref().and_then(|s| s.github_repo.clone()));
+        // Start a change request only where the forge has them (never for plain git).
+        let can_cr = weak
+            .upgrade()
+            .is_some_and(|w| w.read(cx).forge_capabilities().change_requests);
         let soloing = weak.upgrade().is_some_and(|w| {
             w.read(cx)
                 .repo
@@ -1475,7 +1479,7 @@ pub(super) fn ref_menu(
                     .disabled(r.is_head),
                 )
                 .separator()
-                .item(super::github::start_pr_item(&weak, &n, github.is_some()))
+                .item(super::github::start_pr_item(&weak, &n, can_cr))
                 .separator()
                 .item(copy(s::COPY_BRANCH_NAME, n.clone()))
                 .item(match &github {
@@ -1512,7 +1516,7 @@ pub(super) fn ref_menu(
                     Workspace::create_branch_at,
                 ))
                 .separator()
-                .item(super::github::start_pr_item(&weak, &n, github.is_some()))
+                .item(super::github::start_pr_item(&weak, &n, can_cr))
                 .item(item(
                     s::DELETE_REMOTE_BRANCH_MENU,
                     n.clone(),

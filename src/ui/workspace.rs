@@ -496,6 +496,8 @@ impl Workspace {
         let repo = state.repo.clone();
         let mut walk = state.walk.clone();
         walk.private_refs = self.settings.show_private_refs;
+        let forge_hosts: std::collections::BTreeMap<String, crate::forge::ForgeKind> =
+            Default::default();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
@@ -510,7 +512,10 @@ impl Workspace {
                             Some((name, avatar::github_owner_from_url(&url)?))
                         })
                         .collect();
-                    let github = repo.github_repo();
+                    let forge = repo.origin_forge(&forge_hosts);
+                    let github =
+                        (forge.kind == crate::forge::ForgeKind::GitHub).then(|| forge.repo.clone());
+                    let github = (github, forge);
                     let stashes = repo.stashes()?;
                     let started = std::time::Instant::now();
                     let page = repo.graph_page(&walk, 0, PAGE, &stashes)?;
@@ -549,7 +554,7 @@ impl Workspace {
                                 state.speedup = Speedup::Running;
                                 start_speedup = true;
                             }
-                            state.github_repo = github;
+                            (state.github_repo, state.forge) = github;
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
                             state.set_refs(refs, stashes);

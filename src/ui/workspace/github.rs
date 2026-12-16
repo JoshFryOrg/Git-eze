@@ -127,21 +127,37 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The provider repository the open repo's origin is on, when it has one.
+    /// The forge origin is on, for any open repo: plain git (`NoForge`) when it has no provider.
     pub(super) fn forge_target(&self, cx: &App) -> Option<forge_api::Target> {
         let st = self.repo.as_ref()?;
+        let kind = st.forge.kind;
         Some(forge_api::Target {
-            kind: forge_api::ForgeKind::GitHub,
-            program: self.settings.gh(),
+            kind,
+            program: self.settings.forge_program(kind),
             dir: st.repo.root.clone(),
             log: self.log.clone(),
-            repo: st.github_repo.clone()?,
-            config_dir: self.gh_config_dir(cx),
+            repo: st.forge.repo.clone(),
+            config_dir: match kind {
+                forge_api::ForgeKind::GitHub => self.gh_config_dir(cx),
+                forge_api::ForgeKind::Plain => None,
+            },
         })
     }
 
-    /// The provider backend for the open repo, when origin has one.
+    /// What the open repo's forge can do (nothing for plain git or no repo).
+    pub(super) fn forge_capabilities(&self) -> forge_api::Capabilities {
+        self.repo
+            .as_ref()
+            .map_or(forge_api::Capabilities::NONE, |s| {
+                s.forge.kind.capabilities()
+            })
+    }
+
+    /// The forge backend for the open repo, when origin has a provider with change requests.
     pub(super) fn gh(&self, cx: &App) -> Option<Arc<dyn Forge>> {
+        if !self.forge_capabilities().change_requests {
+            return None;
+        }
         Some(self.forge_target(cx)?.open())
     }
 
@@ -184,8 +200,9 @@ impl Workspace {
         let Some(state) = self.repo.as_mut() else {
             return;
         };
-        let Some(target) = target else {
-            state.github.availability = Some(Availability::NotGitHub);
+        let Some(target) = target.filter(|t| t.kind.capabilities().any()) else {
+            // Plain git: nothing to read, and the provider sections stay hidden.
+            state.github.availability = Some(Availability::NoProvider);
             return;
         };
         let now = Instant::now();
@@ -634,7 +651,7 @@ impl Workspace {
         let Some(state) = self.repo.as_ref() else {
             return;
         };
-        if state.github_repo.is_none() {
+        if !state.forge.kind.capabilities().change_requests {
             self.op_error = Some(s::GH_NOT_GITHUB.into());
             cx.notify();
             return;

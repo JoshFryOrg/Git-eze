@@ -5,6 +5,8 @@
 
 pub mod capabilities;
 pub mod github;
+pub mod none;
+pub mod remote;
 pub mod types;
 
 use std::path::PathBuf;
@@ -14,6 +16,8 @@ use crate::git::{CommandLog, GitError};
 
 pub use capabilities::Capabilities;
 pub use github::{Availability, Problem};
+pub use none::NoForge;
+pub use remote::{RemoteForge, detect};
 pub use types::*;
 
 /// Which backend a remote uses.
@@ -24,14 +28,20 @@ pub use types::*;
 pub enum ForgeKind {
     #[default]
     GitHub,
+    /// No provider: plain git over SSH or HTTPS, a local remote, or no remote ([`NoForge`]).
+    Plain,
 }
 
 impl ForgeKind {
     pub fn capabilities(self) -> Capabilities {
         match self {
             ForgeKind::GitHub => Capabilities::ALL,
+            ForgeKind::Plain => Capabilities::NONE,
         }
     }
+
+    /// Every backend, for settings lists and contract tests.
+    pub const ALL: [ForgeKind; 2] = [ForgeKind::GitHub, ForgeKind::Plain];
 }
 
 /// One provider repository, as every view sees it. Reads run in `Mode::Background`, actions in
@@ -68,7 +78,7 @@ pub struct Target {
     pub program: PathBuf,
     pub dir: PathBuf,
     pub log: CommandLog,
-    /// The repository on the provider (`owner/name`).
+    /// The repository on the provider (`owner/name`); empty for plain git.
     pub repo: String,
     /// The app-managed account folder (D15); `None` is the CLI's own config.
     pub config_dir: Option<PathBuf>,
@@ -82,6 +92,7 @@ impl Target {
                 github::Gh::new(&self.program, &self.dir, self.log.clone(), &self.repo)
                     .with_config_dir(self.config_dir.as_deref()),
             ),
+            ForgeKind::Plain => Arc::new(NoForge),
         }
     }
 
@@ -95,6 +106,7 @@ impl Target {
                 Some(&self.repo),
                 self.config_dir.as_deref(),
             ),
+            ForgeKind::Plain => Availability::NoProvider,
         }
     }
 }

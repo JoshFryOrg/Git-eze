@@ -1,0 +1,165 @@
+//! Which forge a remote is on, from its URL alone (pure). A remote with no known provider (a bare
+//! SSH or HTTPS git server, a `file://` URL, a folder path) is plain git: [`ForgeKind::Plain`].
+
+use std::collections::BTreeMap;
+
+use super::ForgeKind;
+
+/// One remote's forge and the repository's path there (`owner/name`, or a deeper group path).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RemoteForge {
+    pub kind: ForgeKind,
+    /// The host (`github.com`); `None` for a local remote or no remote.
+    pub host: Option<String>,
+    /// The path on the host without `.git`; empty for plain git.
+    pub repo: String,
+}
+
+/// The host and path of a network URL (`https://`, `http://`, `ssh://`, `git://`, or scp-like
+/// `user@host:path`); `None` for `file://` and folder paths.
+pub fn host_and_path(url: &str) -> Option<(String, String)> {
+    let url = url.trim();
+    let (host, path) = if let Some((scheme, rest)) = url.split_once("://") {
+        if !matches!(
+            scheme,
+            "https" | "http" | "ssh" | "git" | "git+ssh" | "ssh+git"
+        ) {
+            return None;
+        }
+        let (auth_host, path) = rest.split_once('/')?;
+        (auth_host.to_string(), path.to_string())
+    } else {
+        // scp-like `[user@]host:path`, but not a Windows drive (`C:\x`, `C:/x`) or a path.
+        let (h, p) = url.split_once(':')?;
+        if h.len() <= 1 || h.contains('/') || h.contains('\\') || p.starts_with("//") {
+            return None;
+        }
+        (h.to_string(), p.to_string())
+    };
+    let host = host.rsplit('@').next()?; // drop `user@` / `user:pass@`
+    let host = host.split(':').next()?.to_ascii_lowercase(); // drop `:port`
+    let path = path
+        .trim_matches('/')
+        .trim_end_matches(".git")
+        .trim_matches('/')
+        .to_string();
+    (!host.is_empty()).then_some((host, path))
+}
+
+/// The backend a host uses by itself, before any override.
+pub fn known_host(host: &str) -> ForgeKind {
+    match host {
+        "github.com" | "www.github.com" => ForgeKind::GitHub,
+        _ => ForgeKind::Plain,
+    }
+}
+
+/// The forge for `url`: a per-host override from settings wins, then the known hosts, else plain
+/// git. A backend that needs `owner/name` and gets fewer parts falls back to plain git.
+pub fn detect(url: &str, overrides: &BTreeMap<String, ForgeKind>) -> RemoteForge {
+    let Some((host, path)) = host_and_path(url) else {
+        return RemoteForge::default_plain();
+    };
+    let kind = overrides
+        .get(&host)
+        .copied()
+        .unwrap_or_else(|| known_host(&host));
+    let parts = path.split('/').filter(|p| !p.is_empty()).count();
+    let ok = match kind {
+        ForgeKind::Plain => true,
+        ForgeKind::GitHub => parts == 2,
+    };
+    if !ok || kind == ForgeKind::Plain {
+        return RemoteForge {
+            kind: ForgeKind::Plain,
+            host: Some(host),
+            repo: String::new(),
+        };
+    }
+    RemoteForge {
+        kind,
+        host: Some(host),
+        repo: path,
+    }
+}
+
+impl RemoteForge {
+    /// No remote, or a local one.
+    pub fn default_plain() -> Self {
+        Self {
+            kind: ForgeKind::Plain,
+            host: None,
+            repo: String::new(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn none() -> BTreeMap<String, ForgeKind> {
+        BTreeMap::new()
+    }
+
+    #[test]
+    fn github_urls_in_every_form() {
+        for u in [
+            "https://github.com/o/r.git",
+            "https://github.com/o/r",
+            "http://github.com/o/r/",
+            "git@github.com:o/r.git",
+            "ssh://git@github.com/o/r.git",
+            "ssh://git@github.com:22/o/r",
+            "https://user:x@github.com/o/r.git",
+        ] {
+            let f = detect(u, &none());
+            assert_eq!(f.kind, ForgeKind::GitHub, "{u}");
+            assert_eq!(f.repo, "o/r", "{u}");
+            assert_eq!(f.host.as_deref(), Some("github.com"));
+        }
+    }
+
+    #[test]
+    fn plain_git_servers_and_local_remotes_have_no_provider() {
+        for u in [
+            "ssh://git@git.example.org/srv/repo.git",
+            "git@git.example.org:repo.git",
+            "https://git.example.org/a/b.git",
+            "git://example.org/r.git",
+        ] {
+            let f = detect(u, &none());
+            assert_eq!(f.kind, ForgeKind::Plain, "{u}");
+            assert!(f.host.is_some() && f.repo.is_empty(), "{u}");
+        }
+        for u in [
+            "file:///srv/git/r.git",
+            "/srv/git/r.git",
+            "../r.git",
+            "C:\\repos\\r.git",
+            "C:/repos/r.git",
+            "\\\\server\\share\\r.git",
+            "",
+        ] {
+            assert_eq!(detect(u, &none()), RemoteForge::default_plain(), "{u:?}");
+        }
+        // github.com with too few parts is not a repository there.
+        assert_eq!(
+            detect("https://github.com/o", &none()).kind,
+            ForgeKind::Plain
+        );
+    }
+
+    #[test]
+    fn a_host_override_wins() {
+        let mut o = BTreeMap::new();
+        o.insert("ghe.corp.example".to_string(), ForgeKind::GitHub);
+        o.insert("github.com".to_string(), ForgeKind::Plain);
+        let f = detect("git@ghe.corp.example:team/app.git", &o);
+        assert_eq!((f.kind, f.repo.as_str()), (ForgeKind::GitHub, "team/app"));
+        assert_eq!(detect("https://github.com/o/r", &o).kind, ForgeKind::Plain);
+        // Hosts are matched without case or port.
+        let f = detect("https://GHE.corp.example:8443/team/app", &o);
+        assert_eq!(f.kind, ForgeKind::GitHub);
+    }
+}

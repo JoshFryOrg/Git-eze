@@ -15,3 +15,8 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   parser fills them; a field it lacks stays empty.
 - **Tests never reach a real provider**: fixtures and fake CLIs only (`forge::github::fake::FakeGh`).
 - **App updates stay on GitHub** (`src/updates/` keeps using `gh` directly), whichever provider a repo uses.
+- **Plain git is a first-class backend** (`ForgeKind::Plain`, `NoForge`): no remote, a folder or `file://`
+  remote, or a git server with no provider. It runs no provider command, declares no capabilities, and every view
+  works with it without an error or a "sign in" prompt (maintainer, D2 / F5, 2026-12-15).
+- **The provider is chosen per remote from its URL host** (`forge::detect`); a backend that needs `owner/name` and
+  cannot read one falls back to plain git rather than guessing.
