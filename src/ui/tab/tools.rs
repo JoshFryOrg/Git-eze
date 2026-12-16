@@ -225,10 +225,9 @@ impl Tab {
             });
         match p.kind {
             PaletteKind::Commands => {
-                // D8: the AI commands only when AI is available here.
                 let commands: Vec<_> = keymap::commands()
                     .into_iter()
-                    .filter(|c| ai || !c.id.starts_with("ai-"))
+                    .filter(|c| in_palette(c.id, ai))
                     .collect();
                 // N2e: with nothing typed yet, the next steps for this repository come first.
                 if p.query.is_empty() {
@@ -955,9 +954,23 @@ pub(super) fn cycle_theme(cx: &mut App) {
     app_state::update_settings(cx, |s| s.theme = s.theme.next());
 }
 
+/// Whether the palette lists the command `id`: never itself (it is already open), and the AI
+/// commands only when AI is available here (D8).
+fn in_palette(id: &str, ai: bool) -> bool {
+    id != "command-palette" && (ai || !id.starts_with("ai-"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::{ImageSide, image_sides, load_image_side};
+
+    #[test]
+    fn the_palette_does_not_list_itself() {
+        assert!(!super::in_palette("command-palette", true));
+        assert!(super::in_palette("refresh", false));
+        assert!(!super::in_palette("ai-review", false));
+        assert!(super::in_palette("ai-review", true));
+    }
     use crate::git::diff::{ChangedFile, PatchSource};
     use crate::git::repo::testutil;
 
