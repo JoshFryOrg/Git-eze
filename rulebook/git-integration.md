@@ -26,6 +26,13 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Background reads use `Mode::Background`** (`GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`). Only user
   actions use `Mode::User`. Reason: a plain `git status` refreshes the index and takes `index.lock`, colliding with
   the user's own terminal and retriggering the file watcher in a loop (plan review, 2026-12-14).
+- **A dry run is the `Runner`'s, not each caller's** (`Runner::dry_run`, CLI phase 2, 2026-12-16): every
+  `Mode::User` command is logged with `dry_run` set and not started, and answers with empty output; reads still
+  run. So `--dry-run` shows the exact argument vectors a write would use without a second copy of each write's
+  arguments. Reason: hand-built previews drift from the real call.
+- **Redo outside the app comes from the reflog** (`reflog::redo_plan`): when HEAD's latest entry is an undo, the
+  plan that undo carried out says what to go forward to (a checkout's undo has a bare `git-eze undo` subject, so
+  only the plan before it can tell). The app keeps its own in-memory redo stack.
 - **Git-eze never edits git's pointers or staging area itself** (refs, HEAD, index, config); those change only
   through the user's `git`. The `josh` program may add objects to the user's object store and keep its own
   private refs under `refs/josh/`, which never show as branches and which the app can clear (maintainer's decision,

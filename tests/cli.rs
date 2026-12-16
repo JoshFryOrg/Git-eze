@@ -15,7 +15,12 @@ struct Env {
 impl Env {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
+        // Canonical (macOS's /tmp is a link), without Windows' `\\?\` prefix, which git refuses.
         let root = dir.path().canonicalize().unwrap();
+        let root = match root.to_str().and_then(|r| r.strip_prefix(r"\\?\")) {
+            Some(plain) => std::path::PathBuf::from(plain),
+            None => root,
+        };
         Env { _dir: dir, root }
     }
 
@@ -31,7 +36,35 @@ impl Env {
             .env("GIT_CONFIG_NOSYSTEM", "1")
             .env("GIT_CONFIG_GLOBAL", self.root.join("no-global"))
             .env("GIT_CEILING_DIRECTORIES", &self.root);
+        ident(&mut c);
         c
+    }
+
+    /// Runs the test's own git in `dir` (setting a repository up, checking on it).
+    fn git(&self, dir: &Path, args: &[&str]) -> String {
+        let mut c = Command::new("git");
+        c.args(args)
+            .current_dir(dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", self.root.join("no-global"))
+            .env("GIT_CEILING_DIRECTORIES", &self.root);
+        ident(&mut c);
+        let out = c.output().unwrap();
+        assert!(
+            out.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap()
+    }
+
+    /// A repository with one commit (`a.txt`).
+    fn repo_with_commit(&self, name: &str) -> std::path::PathBuf {
+        let path = self.repo(name);
+        std::fs::write(path.join("a.txt"), "one\n").unwrap();
+        self.git(&path, &["add", "-A"]);
+        self.git(&path, &["commit", "-q", "-m", "first"]);
+        path
     }
 
     fn run(&self, args: &[&str]) -> Output {
@@ -40,8 +73,9 @@ impl Env {
 
     /// Runs with `--json` and returns (exit code, envelope).
     fn json(&self, args: &[&str]) -> (i32, Value) {
-        let mut all = args.to_vec();
-        all.push("--json");
+        // First, so a `--` in `args` cannot swallow it.
+        let mut all = vec!["--json"];
+        all.extend_from_slice(args);
         let out = self.run(&all);
         let text = String::from_utf8(out.stdout).unwrap();
         let v: Value = serde_json::from_str(&text)
@@ -65,6 +99,13 @@ impl Env {
         assert!(st.success());
         path
     }
+}
+
+fn ident(c: &mut Command) {
+    c.env("GIT_AUTHOR_NAME", "Test")
+        .env("GIT_AUTHOR_EMAIL", "test@example.com")
+        .env("GIT_COMMITTER_NAME", "Test")
+        .env("GIT_COMMITTER_EMAIL", "test@example.com");
 }
 
 fn s(p: &Path) -> &str {
@@ -244,4 +285,192 @@ fn the_app_program_passes_commands_to_the_command_line() {
     assert!(out.status.success());
     let v: Value = serde_json::from_slice(&out.stdout).unwrap();
     assert_eq!(v["command"], "theme.get");
+}
+
+#[test]
+fn stage_commit_log_and_diff() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    std::fs::write(r.join("a.txt"), "two\n").unwrap();
+    std::fs::write(r.join("b.txt"), "new\n").unwrap();
+    let (_, v) = env.json(&["status", "--repo", repo]);
+    assert_eq!(v["data"]["branch"]["head"], "main");
+    assert_eq!(v["data"]["files"].as_array().unwrap().len(), 2);
+    let (_, v) = env.json(&["diff", "--repo", repo, "--", "a.txt"]);
+    assert!(
+        v["data"]["files"][0]["patch"]
+            .as_str()
+            .unwrap()
+            .contains("+two")
+    );
+    let (code, v) = env.json(&["commit", "-m", "x", "--repo", repo]);
+    assert_eq!(code, 5, "{v}");
+    assert_eq!(v["error"]["code"], "nothing_staged");
+    let (_, v) = env.json(&["stage", "a.txt", "--repo", repo]);
+    assert_eq!(v["data"]["changed"], true);
+    let (_, v) = env.json(&["stage", "a.txt", "--repo", repo]);
+    assert_eq!(v["data"]["changed"], false);
+    let (code, _) = env.json(&["stage", "nope.txt", "--repo", repo]);
+    assert_eq!(code, 4);
+    let (_, v) = env.json(&["diff", "--staged", "--repo", repo]);
+    assert_eq!(v["data"]["files"].as_array().unwrap().len(), 1);
+    // A dry-run commit changes nothing and lists the command it would run.
+    let (code, v) = env.json(&["commit", "-m", "second", "--dry-run", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    let cmds = v["commands"].as_array().unwrap();
+    assert!(
+        cmds.iter()
+            .any(|c| c["dry_run"] == true && c["command"].as_str().unwrap().contains("commit -F"))
+    );
+    assert_eq!(env.git(&r, &["rev-list", "--count", "HEAD"]).trim(), "1");
+    let (code, v) = env.json(&["commit", "-m", "second", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["subject"], "second");
+    let (_, v) = env.json(&["log", "--repo", repo]);
+    assert_eq!(v["data"]["commits"][0]["subject"], "second");
+    assert_eq!(v["data"]["commits"].as_array().unwrap().len(), 2);
+    let (code, _) = env.json(&["log", "--repo", repo, "--", "--all"]);
+    assert_eq!(code, 2);
+    // Amend needs --yes.
+    let (code, _) = env.json(&["commit", "--amend", "-m", "again", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (_, v) = env.json(&["unstage", "--all", "--repo", repo]);
+    assert_eq!(v["data"]["changed"], false);
+}
+
+#[test]
+fn discard_needs_yes_and_a_dry_run_touches_nothing() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    std::fs::write(r.join("a.txt"), "changed\n").unwrap();
+    let (code, v) = env.json(&["discard", "a.txt", "--repo", repo]);
+    assert_eq!(code, 3);
+    assert_eq!(v["data"]["paths"][0], "a.txt");
+    let (code, v) = env.json(&["discard", "a.txt", "--dry-run", "--repo", repo]);
+    assert_eq!(code, 0);
+    assert!(
+        v["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|c| c["dry_run"] == true)
+    );
+    assert_eq!(
+        std::fs::read_to_string(r.join("a.txt")).unwrap(),
+        "changed\n"
+    );
+    let (code, _) = env.json(&["discard", "a.txt", "--yes", "--repo", repo]);
+    assert_eq!(code, 0);
+    assert_eq!(std::fs::read_to_string(r.join("a.txt")).unwrap(), "one\n");
+    let (code, _) = env.json(&["discard", "a.txt", "--yes", "--repo", repo]);
+    assert_eq!(code, 4);
+}
+
+#[test]
+fn branches_tags_and_checkout() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    let (_, v) = env.json(&["branch", "create", "side", "--repo", repo]);
+    assert_eq!(v["data"]["changed"], true);
+    let (_, v) = env.json(&["branch", "create", "side", "--repo", repo]);
+    assert_eq!(v["data"]["changed"], false);
+    let (code, _) = env.json(&["branch", "create", "-bad", "--repo", repo]);
+    assert_eq!(code, 2);
+    let (_, v) = env.json(&["checkout", "side", "--repo", repo]);
+    assert_eq!(v["data"]["branch"], "side");
+    let (_, v) = env.json(&["checkout", "side", "--repo", repo]);
+    assert_eq!(v["data"]["changed"], false);
+    // A commit only on side: deleting it unmerged needs --yes and --force.
+    std::fs::write(r.join("s.txt"), "s\n").unwrap();
+    env.json(&["commit", "--all", "-m", "on side", "--repo", repo]);
+    env.json(&["checkout", "main", "--repo", repo]);
+    let (code, _) = env.json(&["branch", "delete", "side", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, v) = env.json(&["branch", "delete", "side", "--yes", "--repo", repo]);
+    assert_eq!(code, 5, "{v}");
+    assert_eq!(v["error"]["code"], "unmerged");
+    let (code, _) = env.json(&[
+        "branch", "delete", "side", "--yes", "--force", "--repo", repo,
+    ]);
+    assert_eq!(code, 0);
+    let (code, _) = env.json(&["checkout", "nope", "--repo", repo]);
+    assert_eq!(code, 4);
+    let (_, v) = env.json(&["tag", "create", "v1", "-m", "release", "--repo", repo]);
+    assert_eq!(v["data"]["annotated"], true);
+    let (_, v) = env.json(&["tag", "list", "--repo", repo]);
+    assert_eq!(v["data"]["tags"][0]["name"], "v1");
+    let (code, _) = env.json(&["tag", "delete", "v1", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, _) = env.json(&["tag", "delete", "v1", "--yes", "--repo", repo]);
+    assert_eq!(code, 0);
+    let (_, v) = env.json(&["checkout", "HEAD", "--detach", "--repo", repo]);
+    assert_eq!(v["data"]["detached"], true);
+}
+
+#[test]
+fn stashes_undo_redo_and_a_bare_remote() {
+    let env = Env::new();
+    let r = env.repo_with_commit("w");
+    let repo = s(&r);
+    // Stash.
+    std::fs::write(r.join("a.txt"), "wip\n").unwrap();
+    let (_, v) = env.json(&["stash", "save", "-m", "wip", "--repo", repo]);
+    assert_eq!(v["data"]["changed"], true);
+    let (_, v) = env.json(&["stash", "save", "--repo", repo]);
+    assert_eq!(v["data"]["changed"], false);
+    let (_, v) = env.json(&["stash", "list", "--repo", repo]);
+    assert_eq!(v["data"]["stashes"].as_array().unwrap().len(), 1);
+    let (code, _) = env.json(&["stash", "drop", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, _) = env.json(&["stash", "pop", "0", "--repo", repo]);
+    assert_eq!(code, 0);
+    assert_eq!(std::fs::read_to_string(r.join("a.txt")).unwrap(), "wip\n");
+    // Undo a commit, then redo it.
+    let (code, v) = env.json(&["commit", "--all", "-m", "two", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    let two = env.git(&r, &["rev-parse", "HEAD"]);
+    let (code, v) = env.json(&["undo", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_ne!(env.git(&r, &["rev-parse", "HEAD"]), two);
+    let (code, v) = env.json(&["redo", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(env.git(&r, &["rev-parse", "HEAD"]), two);
+    let (code, _) = env.json(&["redo", "--repo", repo]);
+    assert_eq!(code, 5);
+    // A local bare remote: add, push (sets the upstream), then undo refuses past the push.
+    let bare = env.root.join("remote.git");
+    env.git(&env.root, &["init", "-q", "--bare", s(&bare)]);
+    let (_, v) = env.json(&["remote", "add", "origin", s(&bare), "--repo", repo]);
+    assert_eq!(v["data"]["changed"], true);
+    let (_, v) = env.json(&["remote", "add", "origin", s(&bare), "--repo", repo]);
+    assert_eq!(v["data"]["changed"], false);
+    let (code, v) = env.json(&["push", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["set_upstream"], true);
+    assert_eq!(env.git(&bare, &["rev-parse", "main"]), two);
+    let (code, v) = env.json(&["undo", "--repo", repo]);
+    assert_eq!(code, 5, "{v}");
+    assert_eq!(v["error"]["code"], "pushed");
+    let (code, _) = env.json(&["fetch", "--repo", repo]);
+    assert_eq!(code, 0);
+    let (code, v) = env.json(&["pull", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    let (code, _) = env.json(&["push", "--force-with-lease", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, _) = env.json(&[
+        "remote",
+        "set-url",
+        "origin",
+        "https://example.invalid/x.git",
+        "--repo",
+        repo,
+    ]);
+    assert_eq!(code, 0);
+    let (code, _) = env.json(&["remote", "remove", "origin", "--repo", repo]);
+    assert_eq!(code, 3);
+    let (code, _) = env.json(&["remote", "remove", "origin", "--yes", "--repo", repo]);
+    assert_eq!(code, 0);
 }

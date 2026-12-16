@@ -138,7 +138,7 @@ pub fn schema(only: Option<&str>) -> Result<Outcome, CliError> {
     let data = json!({
         "schema": SCHEMA,
         "envelope": {
-            "ok": "{schema, command, ok: true, data, commands: [{command, exit, ms}]}",
+            "ok": "{schema, command, ok: true, data, commands: [{command, exit, ms, dry_run}]}",
             "error": "{schema, command, ok: false, error: {code, message, stderr?, hint?}, data?, commands}",
             "compat": "fields may be added; a rename or removal bumps the schema version",
         },

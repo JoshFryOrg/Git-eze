@@ -18,6 +18,10 @@ pub struct Context {
     pub echo: bool,
     pub yes: bool,
     pub dry_run: bool,
+    /// `--interactive-auth`: let git prompt for a password in the terminal.
+    pub interactive_auth: bool,
+    /// `--json`: progress lines are not echoed to stderr.
+    pub quiet_progress: bool,
 }
 
 impl Context {
@@ -50,7 +54,39 @@ impl Context {
     /// The repository, opened through `git` as the app opens it (so its folder is the same key
     /// the app's settings use).
     pub fn repo(&self, settings: &Settings) -> Result<Repo, CliError> {
-        open_repo(&settings.git(), &self.repo_folder(), &self.log)
+        let mut repo = open_repo(&settings.git(), &self.repo_folder(), &self.log)?;
+        // A write never waits on a password prompt unless asked (a credential helper still
+        // answers), and a dry run records writes instead of running them.
+        if !self.interactive_auth {
+            repo.git
+                .env
+                .push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
+            repo.git.env.push(("GH_PROMPT_DISABLED".into(), "1".into()));
+        }
+        repo.git.dry_run = self.dry_run;
+        Ok(repo)
+    }
+
+    /// The repository from the saved settings' git.
+    pub fn open(&self) -> Result<(Settings, Repo), CliError> {
+        let (_, settings) = self.settings()?;
+        let repo = self.repo(&settings)?;
+        Ok((settings, repo))
+    }
+
+    /// A destructive command goes on only with `--yes` (or as a dry run, which runs nothing);
+    /// otherwise it stops with exit 3, saying what would be lost (`what`, `data`).
+    pub fn confirm(
+        &self,
+        what: impl Into<String>,
+        data: serde_json::Value,
+    ) -> Result<(), CliError> {
+        if self.yes || self.dry_run {
+            return Ok(());
+        }
+        Err(CliError::new(exit::NEEDS_CONFIRM, "needs_confirm", what)
+            .hint("add --yes to go ahead, or --dry-run to see the git commands")
+            .with_data(data))
     }
 }
 

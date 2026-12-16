@@ -28,6 +28,10 @@ pub struct Cli {
     /// Say what would happen, and change nothing.
     #[arg(long, global = true)]
     pub dry_run: bool,
+    /// Let git ask for a password in this terminal (off by default, so an agent never hangs on a
+    /// prompt; a credential helper still works).
+    #[arg(long, global = true)]
+    pub interactive_auth: bool,
     #[command(subcommand)]
     pub cmd: Cmd,
 }
@@ -56,6 +60,243 @@ pub enum Cmd {
     /// Recent and pinned repositories.
     #[command(subcommand)]
     Repo(RepoCmd),
+    /// The branch and the changed files.
+    Status,
+    /// Commits, newest first.
+    Log(LogArgs),
+    /// A file's or every file's changes as a patch.
+    Diff(DiffArgs),
+    /// Stages files (or --all).
+    Stage(PathsArgs),
+    /// Unstages files (or --all).
+    Unstage(PathsArgs),
+    /// Throws away files' changes (needs --yes). An untracked file is deleted.
+    Discard(DiscardArgs),
+    /// Commits what is staged.
+    Commit(CommitArgs),
+    /// Branches.
+    #[command(subcommand)]
+    Branch(BranchCmd),
+    /// Switches to a branch (a remote branch makes a local one tracking it), or a commit with
+    /// --detach.
+    Checkout(CheckoutArgs),
+    /// Tags.
+    #[command(subcommand)]
+    Tag(TagCmd),
+    /// Remotes.
+    #[command(subcommand)]
+    Remote(RemoteCmd),
+    /// Stashes.
+    #[command(subcommand)]
+    Stash(StashCmd),
+    /// Takes back the last action on HEAD (commit, amend, merge, reset, checkout...), never past
+    /// a push.
+    Undo,
+    /// Does again what the last undo took back.
+    Redo,
+    /// Fetches every remote and prunes deleted remote branches.
+    Fetch,
+    /// Pulls the current branch's upstream.
+    Pull(PullArgs),
+    /// Pushes the current branch (setting an upstream on the default remote when it has none).
+    Push(PushArgs),
+}
+
+#[derive(Args, Debug)]
+pub struct LogArgs {
+    /// At most this many commits.
+    #[arg(long, default_value_t = 50)]
+    pub limit: usize,
+    /// Skip this many first.
+    #[arg(long, default_value_t = 0)]
+    pub skip: usize,
+    /// Every branch, remote branch and tag, as the graph shows (else HEAD, or REV).
+    #[arg(long)]
+    pub all: bool,
+    /// Start from this revision instead of HEAD.
+    pub rev: Option<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct DiffArgs {
+    /// Staged changes (HEAD against the index) instead of unstaged ones.
+    #[arg(long)]
+    pub staged: bool,
+    /// Only these files.
+    #[arg(last = true)]
+    pub paths: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct PathsArgs {
+    /// Every changed file.
+    #[arg(long)]
+    pub all: bool,
+    pub paths: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct DiscardArgs {
+    /// Also throw away what is staged (back to HEAD), not only the unstaged changes.
+    #[arg(long)]
+    pub staged: bool,
+    #[arg(required = true)]
+    pub paths: Vec<String>,
+}
+
+#[derive(Args, Debug)]
+pub struct CommitArgs {
+    /// The message.
+    #[arg(short, long, conflicts_with = "file")]
+    pub message: Option<String>,
+    /// Read the message from this file.
+    #[arg(short = 'F', long)]
+    pub file: Option<std::path::PathBuf>,
+    /// Stage every change first.
+    #[arg(long)]
+    pub all: bool,
+    /// Replace the last commit (needs --yes: it rewrites a commit).
+    #[arg(long)]
+    pub amend: bool,
+    /// Skip the pre-commit and commit-msg hooks (needs --yes).
+    #[arg(long)]
+    pub no_verify: bool,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum BranchCmd {
+    /// Local and remote branches.
+    List {
+        /// Only local branches.
+        #[arg(long)]
+        local: bool,
+    },
+    /// Creates a branch at HEAD (or AT).
+    Create {
+        name: String,
+        /// A commit, branch or tag (default HEAD).
+        #[arg(long)]
+        at: Option<String>,
+        /// Switch to it.
+        #[arg(long)]
+        checkout: bool,
+    },
+    Rename {
+        old: String,
+        new: String,
+    },
+    /// Deletes a local branch (needs --yes; an unmerged one also --force).
+    Delete {
+        name: String,
+        /// Delete it even when it is not merged.
+        #[arg(long)]
+        force: bool,
+    },
+    /// Sets the branch's upstream (origin/main).
+    Upstream {
+        upstream: String,
+        /// The branch (default the current one).
+        #[arg(long)]
+        branch: Option<String>,
+    },
+}
+
+#[derive(Args, Debug)]
+pub struct CheckoutArgs {
+    /// A local branch, a remote branch (origin/x), or with --detach any commit.
+    pub target: String,
+    /// Check out a commit with a detached HEAD.
+    #[arg(long)]
+    pub detach: bool,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum TagCmd {
+    List,
+    /// A lightweight tag at HEAD (or AT); annotated with -m.
+    Create {
+        name: String,
+        #[arg(long)]
+        at: Option<String>,
+        #[arg(short, long)]
+        message: Option<String>,
+    },
+    /// Deletes a local tag (needs --yes).
+    Delete {
+        name: String,
+    },
+    /// Pushes a tag to a remote (default the default remote).
+    Push {
+        name: String,
+        #[arg(long)]
+        remote: Option<String>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum RemoteCmd {
+    List,
+    Add {
+        name: String,
+        url: String,
+    },
+    SetUrl {
+        name: String,
+        url: String,
+    },
+    /// Removes a remote and its remote branches (needs --yes).
+    Remove {
+        name: String,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum StashCmd {
+    List,
+    /// Stashes the uncommitted changes.
+    Save {
+        #[arg(short, long)]
+        message: Option<String>,
+        /// Include untracked files.
+        #[arg(long)]
+        untracked: bool,
+    },
+    /// Re-applies a stash and keeps it (default the newest).
+    Apply {
+        stash: Option<String>,
+    },
+    /// Re-applies a stash and removes it.
+    Pop {
+        stash: Option<String>,
+    },
+    /// Deletes a stash (needs --yes).
+    Drop {
+        stash: Option<String>,
+    },
+}
+
+#[derive(Args, Debug)]
+pub struct PullArgs {
+    /// How to integrate (default the setting pull_mode).
+    #[arg(long, value_enum)]
+    pub mode: Option<PullModeArg>,
+}
+
+#[derive(ValueEnum, Clone, Copy, Debug)]
+pub enum PullModeArg {
+    FfIfPossible,
+    FfOnly,
+    Rebase,
+}
+
+#[derive(Args, Debug)]
+pub struct PushArgs {
+    /// Overwrite the remote branch if it has not moved since the last fetch (needs --yes).
+    #[arg(long)]
+    pub force_with_lease: bool,
+    /// Skip the pre-push hook (needs --yes).
+    #[arg(long)]
+    pub no_verify: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -142,6 +383,45 @@ impl Cmd {
                 RepoCmd::Forget { .. } => "repo.forget",
                 RepoCmd::Info => "repo.info",
             },
+            Cmd::Status => "status",
+            Cmd::Log(_) => "log",
+            Cmd::Diff(_) => "diff",
+            Cmd::Stage(_) => "stage",
+            Cmd::Unstage(_) => "unstage",
+            Cmd::Discard(_) => "discard",
+            Cmd::Commit(_) => "commit",
+            Cmd::Branch(c) => match c {
+                BranchCmd::List { .. } => "branch.list",
+                BranchCmd::Create { .. } => "branch.create",
+                BranchCmd::Rename { .. } => "branch.rename",
+                BranchCmd::Delete { .. } => "branch.delete",
+                BranchCmd::Upstream { .. } => "branch.upstream",
+            },
+            Cmd::Checkout(_) => "checkout",
+            Cmd::Tag(c) => match c {
+                TagCmd::List => "tag.list",
+                TagCmd::Create { .. } => "tag.create",
+                TagCmd::Delete { .. } => "tag.delete",
+                TagCmd::Push { .. } => "tag.push",
+            },
+            Cmd::Remote(c) => match c {
+                RemoteCmd::List => "remote.list",
+                RemoteCmd::Add { .. } => "remote.add",
+                RemoteCmd::SetUrl { .. } => "remote.set-url",
+                RemoteCmd::Remove { .. } => "remote.remove",
+            },
+            Cmd::Stash(c) => match c {
+                StashCmd::List => "stash.list",
+                StashCmd::Save { .. } => "stash.save",
+                StashCmd::Apply { .. } => "stash.apply",
+                StashCmd::Pop { .. } => "stash.pop",
+                StashCmd::Drop { .. } => "stash.drop",
+            },
+            Cmd::Undo => "undo",
+            Cmd::Redo => "redo",
+            Cmd::Fetch => "fetch",
+            Cmd::Pull(_) => "pull",
+            Cmd::Push(_) => "push",
         }
     }
 }

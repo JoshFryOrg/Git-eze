@@ -114,6 +114,8 @@ pub struct Ran {
     pub command: String,
     pub exit: Option<i32>,
     pub ms: u128,
+    /// Recorded by `--dry-run`, not run.
+    pub dry_run: bool,
 }
 
 #[derive(Serialize)]

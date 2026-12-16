@@ -197,6 +197,27 @@ impl Repo {
         ])
     }
 
+    /// Points remote `name` at `url` (`git remote set-url -- <name> <url>`).
+    pub fn set_remote_url(&self, name: &str, url: &str) -> Result<(), GitError> {
+        self.user(vec![
+            "remote".into(),
+            "set-url".into(),
+            "--".into(),
+            name.into(),
+            url.into(),
+        ])
+    }
+
+    /// Removes remote `name` and its remote branches (`git remote remove -- <name>`).
+    pub fn remove_remote(&self, name: &str) -> Result<(), GitError> {
+        self.user(vec![
+            "remote".into(),
+            "remove".into(),
+            "--".into(),
+            name.into(),
+        ])
+    }
+
     /// Sets `branch` to track `upstream` (`origin/main`).
     pub fn set_upstream(&self, branch: &str, upstream: &str) -> Result<(), GitError> {
         self.user(vec![

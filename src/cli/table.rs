@@ -113,6 +113,149 @@ pub const COMMANDS: &[Spec] = &[
         "A repository's folder, branch, object format and remembered choices",
         "{path, bare, branch, object_format, pinned, recent, prefs}",
     )),
+    repo(spec(
+        "status",
+        "The branch, its upstream and the changed files",
+        "{branch: {head, oid, upstream, ahead, behind}, files: [{path, orig_path, state, index, worktree}]}",
+    )),
+    repo(spec(
+        "log",
+        "Commits, newest first (HEAD, a revision, or --all)",
+        "{commits: [{id, parents, author_name, author_email, author_time, subject}]}",
+    )),
+    repo(spec(
+        "diff",
+        "Unstaged (or --staged) changes as a patch",
+        "{staged, files: [{path, patch}]}",
+    )),
+    repo(spec("stage", "Stages files, or --all", "{paths, changed}")),
+    repo(spec(
+        "unstage",
+        "Unstages files, or --all",
+        "{paths, changed}",
+    )),
+    repo(destructive(spec(
+        "discard",
+        "Throws away files' changes (untracked files are deleted)",
+        "{paths, lost: [{path, state}]}",
+    ))),
+    repo(spec(
+        "commit",
+        "Commits what is staged (--amend and --no-verify need --yes)",
+        "{id, subject, amend}",
+    )),
+    repo(spec(
+        "branch.list",
+        "Local and remote branches",
+        "{branches: [{name, kind, target, current, upstream, ahead, behind, gone}]}",
+    )),
+    repo(spec(
+        "branch.create",
+        "Creates a branch",
+        "{name, at, changed}",
+    )),
+    repo(spec(
+        "branch.rename",
+        "Renames a local branch",
+        "{old, new}",
+    )),
+    repo(destructive(spec(
+        "branch.delete",
+        "Deletes a local branch (unmerged also needs --force)",
+        "{name, target, merged}",
+    ))),
+    repo(spec(
+        "branch.upstream",
+        "Sets a branch's upstream",
+        "{branch, upstream}",
+    )),
+    repo(spec(
+        "checkout",
+        "Switches to a branch, a remote branch, or a commit with --detach",
+        "{target, branch, detached}",
+    )),
+    repo(spec("tag.list", "Tags", "{tags: [{name, target}]}")),
+    repo(spec(
+        "tag.create",
+        "Creates a tag (annotated with -m)",
+        "{name, at, annotated}",
+    )),
+    repo(destructive(spec(
+        "tag.delete",
+        "Deletes a local tag",
+        "{name, target}",
+    ))),
+    repo(spec(
+        "tag.push",
+        "Pushes a tag to a remote",
+        "{name, remote}",
+    )),
+    repo(spec(
+        "remote.list",
+        "Remotes and their URLs",
+        "{remotes: [{name, url}]}",
+    )),
+    repo(spec("remote.add", "Adds a remote", "{name, url}")),
+    repo(spec(
+        "remote.set-url",
+        "Changes a remote's URL",
+        "{name, url, changed}",
+    )),
+    repo(destructive(spec(
+        "remote.remove",
+        "Removes a remote and its remote branches",
+        "{name, url}",
+    ))),
+    repo(spec(
+        "stash.list",
+        "Stashes",
+        "{stashes: [{selector, id, base, message, time}]}",
+    )),
+    repo(spec(
+        "stash.save",
+        "Stashes the uncommitted changes",
+        "{changed}",
+    )),
+    repo(spec(
+        "stash.apply",
+        "Re-applies a stash and keeps it",
+        "{stash}",
+    )),
+    repo(spec(
+        "stash.pop",
+        "Re-applies a stash and removes it",
+        "{stash}",
+    )),
+    repo(destructive(spec(
+        "stash.drop",
+        "Deletes a stash",
+        "{stash, message}",
+    ))),
+    repo(spec(
+        "undo",
+        "Takes back the last action on HEAD, never past a push",
+        "{undoes, action, target}",
+    )),
+    repo(spec(
+        "redo",
+        "Does again what the last undo took back",
+        "{target}",
+    )),
+    repo(spec(
+        "fetch",
+        "Fetches every remote and prunes deleted remote branches",
+        "{}",
+    )),
+    repo(spec(
+        "pull",
+        "Pulls the current branch's upstream",
+        "{mode}",
+    )),
+    repo(spec(
+        "push",
+        "Pushes the current branch (--force-with-lease and --no-verify need --yes)",
+        "{branch, set_upstream, force}",
+    )),
 ];
 
 /// The spec for `id`.

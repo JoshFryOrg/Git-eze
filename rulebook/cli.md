@@ -21,7 +21,14 @@ in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git
   5 precondition, 6 tool missing, 7 app not running, 8 stopped on conflicts. A code never changes meaning.
 - **Destructive commands need `--yes`**; without it they exit 3 and say what would be lost (in `error` and
   `data`). Every write takes `--dry-run`, which changes nothing. Repeats are idempotent (`"changed": false`).
-- **Never a prompt.** A missing choice is a usage error naming the flag.
+- **Never a prompt.** A missing choice is a usage error naming the flag. Writes run with `GIT_TERMINAL_PROMPT=0`
+  and `GH_PROMPT_DISABLED=1` unless `--interactive-auth` (a credential helper still answers), so an agent never
+  hangs on a password prompt.
+- **`--dry-run` is the `Runner`'s** (`Runner::dry_run`): writes are recorded in `commands` with `"dry_run": true`
+  and not run; reads still run. In plain output a dry run prints each recorded command to stderr.
+- **The app's own checks are the command line's too**: staging a file with conflict markers stops (exit 5) unless
+  `--yes`; undo refuses past a push (exit 5, `pushed`); an unmerged branch delete needs `--yes --force`; amend,
+  `--no-verify` and `--force-with-lease` need `--yes`. A refusal that left conflicts is exit 8.
 - **Settings are written only through `Settings::save_to`** (write then rename). The app watches the file and
   merges an outside change in (`settings::merge`, three-way, leaf by leaf, the file winning where it changed), and
   merges before its own save, so neither side clobbers the other.

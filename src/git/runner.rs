@@ -19,6 +19,8 @@ pub struct LogEntry {
     pub duration: Duration,
     /// Started by the app on its own (refresh, graph), rather than by a user action.
     pub background: bool,
+    /// Not run: a dry run recorded it instead ([`Runner::dry_run`]).
+    pub dry_run: bool,
 }
 
 /// Shared, append-only list of every command the app ran.
@@ -69,6 +71,10 @@ pub struct Runner {
     pub log: CommandLog,
     /// Extra environment for every call (tests use it to fence git inside a temp dir).
     pub env: Vec<(OsString, OsString)>,
+    /// A dry run (the command line's `--dry-run`): every `Mode::User` command is logged with
+    /// `dry_run` set and not started, and answers with empty output. Reads still run, so the
+    /// exact argument vectors a write would use are what the log shows.
+    pub dry_run: bool,
 }
 
 impl Runner {
@@ -78,6 +84,7 @@ impl Runner {
             dir: dir.into(),
             log,
             env: Vec::new(),
+            dry_run: false,
         }
     }
 
@@ -118,6 +125,9 @@ impl Runner {
         S: Into<OsString>,
     {
         let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        if self.skip(&args, mode) {
+            return Ok(Vec::new());
+        }
         let mut cmd = self.command(&args, mode);
         cmd.stdin(if input.is_some() {
             Stdio::piped()
@@ -150,6 +160,7 @@ impl Runner {
                     stderr: e.to_string(),
                     duration,
                     background: mode == Mode::Background,
+                    dry_run: false,
                 });
                 return Err(GitError::Spawn {
                     program: self.program.clone(),
@@ -166,6 +177,7 @@ impl Runner {
             stderr: stderr.clone(),
             duration,
             background: mode == Mode::Background,
+            dry_run: false,
         });
         if output.status.code().is_some_and(|c| ok.contains(&c)) {
             Ok(output.stdout)
@@ -193,6 +205,9 @@ impl Runner {
     {
         use std::io::Read;
         let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        if self.skip(&args, mode) {
+            return Ok(Vec::new());
+        }
         let mut cmd = self.command(&args, mode);
         cmd.stdin(Stdio::null());
         let display = display_command(&self.program, &args);
@@ -204,6 +219,7 @@ impl Runner {
                 stderr: e.to_string(),
                 duration: started.elapsed(),
                 background: mode == Mode::Background,
+                dry_run: false,
             });
             GitError::Spawn {
                 program: self.program.clone(),
@@ -262,6 +278,7 @@ impl Runner {
             stderr: stderr.clone(),
             duration: started.elapsed(),
             background: mode == Mode::Background,
+            dry_run: false,
         });
         if cancelled {
             return Err(GitError::Cancelled);
@@ -275,6 +292,22 @@ impl Runner {
                 stderr,
             })
         }
+    }
+
+    /// In a dry run, records a user command instead of running it.
+    fn skip(&self, args: &[OsString], mode: Mode) -> bool {
+        if !self.dry_run || mode != Mode::User {
+            return false;
+        }
+        self.log.push(LogEntry {
+            display: display_command(&self.program, args),
+            exit_code: None,
+            stderr: String::new(),
+            duration: Duration::ZERO,
+            background: false,
+            dry_run: true,
+        });
+        true
     }
 
     fn command(&self, args: &[OsString], mode: Mode) -> Command {
@@ -378,6 +411,25 @@ fn shell_quote(s: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_dry_run_records_user_commands_and_still_runs_reads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let mut r = super::Runner::new("git", tmp.path(), super::CommandLog::default());
+        r.dry_run = true;
+        // A user command is recorded, not run (an init would make a .git folder).
+        assert!(r.run(["init", "-q"], super::Mode::User).unwrap().is_empty());
+        assert!(!tmp.path().join(".git").exists());
+        // A read still runs.
+        assert!(
+            !r.run(["--version"], super::Mode::Background)
+                .unwrap()
+                .is_empty()
+        );
+        let log = r.log.snapshot();
+        assert!(log[0].dry_run && log[0].exit_code.is_none());
+        assert!(!log[1].dry_run && log[1].exit_code == Some(0));
+    }
+
     use super::*;
 
     #[test]

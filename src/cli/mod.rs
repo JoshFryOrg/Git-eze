@@ -50,6 +50,8 @@ pub fn main(args: Vec<OsString>) -> i32 {
         echo: cli.log,
         yes: cli.yes,
         dry_run: cli.dry_run,
+        interactive_auth: cli.interactive_auth,
+        quiet_progress: cli.json,
     };
     let id = cli.cmd.id();
     let result = dispatch(&cli.cmd, &cx);
@@ -61,11 +63,17 @@ pub fn main(args: Vec<OsString>) -> i32 {
             command: e.display,
             exit: e.exit_code,
             ms: e.duration.as_millis(),
+            dry_run: e.dry_run,
         })
         .collect();
-    if cx.echo && !cli.json {
+    // A dry run always shows what it would have run.
+    if (cx.echo || cx.dry_run) && !cli.json {
         for r in &ran {
-            eprintln!("$ {}", r.command);
+            eprintln!(
+                "{} {}",
+                if r.dry_run { "(dry run)" } else { "$" },
+                r.command
+            );
         }
     }
     let code = match &result {
@@ -92,6 +100,23 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Settings(c) => groups::settings::run(c, cx),
         Cmd::Theme(c) => groups::settings::theme(c, cx),
         Cmd::Repo(c) => groups::repo::run(c, cx),
+        Cmd::Status => groups::work::status(cx),
+        Cmd::Log(a) => groups::work::log(a, cx),
+        Cmd::Diff(a) => groups::work::diff(a, cx),
+        Cmd::Stage(a) => groups::work::stage(a, true, cx),
+        Cmd::Unstage(a) => groups::work::stage(a, false, cx),
+        Cmd::Discard(a) => groups::work::discard(a, cx),
+        Cmd::Commit(a) => groups::work::commit(a, cx),
+        Cmd::Branch(c) => groups::branch::branch(c, cx),
+        Cmd::Checkout(a) => groups::branch::checkout(a, cx),
+        Cmd::Tag(c) => groups::branch::tag(c, cx),
+        Cmd::Remote(c) => groups::branch::remote(c, cx),
+        Cmd::Stash(c) => groups::sync::stash(c, cx),
+        Cmd::Undo => groups::sync::undo(cx),
+        Cmd::Redo => groups::sync::redo(cx),
+        Cmd::Fetch => groups::sync::fetch(cx),
+        Cmd::Pull(a) => groups::sync::pull(a, cx),
+        Cmd::Push(a) => groups::sync::push(a, cx),
     }
 }
 

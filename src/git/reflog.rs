@@ -152,6 +152,34 @@ pub fn plan(entries: &[Entry]) -> Result<Plan, NoUndo> {
 
 /// A rebase writes one entry per step; its `(finish)` entry and everything back to its `(start)`
 /// are one action. Returns the index of the operation's oldest entry.
+/// What redoes the last undo, read from the reflog alone (the command line keeps no redo stack
+/// between runs, unlike the app): when HEAD's latest entry is an undo, work out what that undo
+/// took back (the [`plan`] of the entries before it) and go forward again. A checkout undone
+/// switches back to where it went; anything else is put back as [`Action::Restore`] (files kept
+/// when they already match, else `--keep`, which refuses to overwrite work).
+pub fn redo_plan(entries: &[Entry]) -> Option<Action> {
+    let last = entries.first()?;
+    if !(last.subject.starts_with(UNDO_ACTION) || last.subject.starts_with(OLD_UNDO_ACTION)) {
+        return None;
+    }
+    let before = entries.get(1)?;
+    // git writes a bare `GIT_REFLOG_ACTION` for a checkout, so the undo's own subject cannot
+    // say it was one: the plan it carried out can.
+    if let Ok(undone) = plan(&entries[1..])
+        && matches!(undone.action, Action::Checkout(_))
+        && let Some(to) = checkout_to(&undone.undoes)
+    {
+        return Some(Action::Checkout(to));
+    }
+    Some(Action::Restore(before.id.clone()))
+}
+
+fn checkout_to(subject: &str) -> Option<String> {
+    let rest = subject.split_once("moving from ")?.1;
+    let (_, to) = rest.rsplit_once(" to ")?;
+    (!to.is_empty()).then(|| to.to_string())
+}
+
 fn skip_operation(entries: &[Entry], i: usize) -> usize {
     let s = &entries[i].subject;
     let Some(kind) = s.split(" (").next().filter(|_| s.contains(" (finish)")) else {
@@ -332,6 +360,37 @@ mod tests {
 
     fn head(dir: &Path) -> String {
         git(dir, &["rev-parse", "HEAD"]).trim().to_string()
+    }
+
+    #[test]
+    fn redo_comes_from_the_reflog_after_an_undo() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        assert_eq!(redo_plan(&repo.reflog().unwrap()), None);
+        for n in ["1", "2"] {
+            std::fs::write(dir.join("f"), n).unwrap();
+            repo.stage_all().unwrap();
+            repo.commit(n, CommitOptions::default()).unwrap();
+        }
+        let two = head(&dir);
+        assert_eq!(redo_plan(&repo.reflog().unwrap()), None);
+        let p = plan(&repo.reflog().unwrap()).unwrap();
+        repo.run_undo(&p.action, UNDO_ACTION).unwrap();
+        let redo = redo_plan(&repo.reflog().unwrap()).unwrap();
+        assert_eq!(redo, Action::Restore(two.clone()));
+        repo.run_undo(&redo, REDO_ACTION).unwrap();
+        assert_eq!(head(&dir), two);
+        // A checkout undone is redone by switching back.
+        git(&dir, &["switch", "-q", "-c", "side"]);
+        let p = plan(&repo.reflog().unwrap()).unwrap();
+        repo.run_undo(&p.action, UNDO_ACTION).unwrap();
+        assert_eq!(
+            redo_plan(&repo.reflog().unwrap()),
+            Some(Action::Checkout("side".into()))
+        );
     }
 
     #[test]
