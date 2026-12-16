@@ -230,6 +230,61 @@ phase 10 pushed the same way. How to apply them when building a view:
 - **Words**: say what the user gets ("Sign in to GitHub"), not the mechanism ("credential helper"). A new UI word
   that differs from the code word gets the glossary's UI word column.
 
+## The maintainer's corrections (keep them fixed)
+
+Each of these was reported by the maintainer after an agent shipped it wrong. Check a change against them
+before calling it done, and add the next one here in the same change that fixes it.
+
+- **Both halves of a split button are one height.** `button::split` takes `button::split_part`, never
+  `secondary`: our sizes (`ui::size`) set `min_h` and padding while the kit sizes the caret half itself, so a
+  `secondary` main half stood taller than its caret (the Checks button, twice: 2026-12-15 and 2026-12-16).
+  The toolbar's own split actions use `ToolbarButton`'s caret part, which already matches.
+- **A pop-up behaves like a dialog**: it dims the rest of the window, closes on a click outside and on
+  Escape, and puts the keyboard in its first field when it opens, so Enter works without a click (the
+  repository picker, 2026-12-16). Applies to every palette, switcher and dialog.
+- **Every panel has a visible way in.** A panel reachable only by a shortcut is missing its button; the
+  tooltip names the shortcut. Walk the user journey (open, switch, branch, commit, push, resolve) before
+  adding a feature.
+- **Right-click menus group related actions into submenus and give every item an icon** (`ui::icons`); a
+  long flat list with a "More" catch-all is not acceptable (2026-12-16).
+- **Don't hide a short list behind "Show all"**: a list of a handful of rows shows every row, with its
+  state ("Up to date") beside it (the Updates page, 2026-12-16).
+- **Two controls that look alike must differ in a way the user cares about.** Near-identical icons for a
+  fine distinction (changed words vs changed letters) belong in Settings, not the pane header.
+- **A context menu must stay open after a right-click**: if it closes at once, look first for a tooltip or
+  hover state re-rendering under the pointer (reported 2026-12-16).
+- **Contrast**: text, icons, borders and selection meet WCAG AA in every theme; a dim colour is for
+  secondary text, never for the only label of an action.
+- **The app must look polished, not minimal or basic** (2026-12-15): icons, themes, contrast and spacing
+  are part of done. Making the toolbar softer must never strip a control's look of being a button.
+- **Hovering a branch cell shows its other labels stacked BELOW the cell, with no gaps** (2026-12-15: "go
+  below, not next to"). The overlay described under the graph section extends to the right; check it against
+  this before changing it, and ask if the maintainer has since accepted the sideways form.
+- **Every column is resizable, the graph and the message included, and its handle is visible** (2026-12-15).
+- **A loading view never shows an empty or "no changes" state**: show `pattern::loading` until the read
+  returns (a file read "no changes" before its diff arrived, 2026-12-15).
+- **The changed-file tree starts collapsed**, folders fold and open, a collapsed folder shows its file
+  count, and an "all files" view lists every file (2026-12-15).
+- **The graph never draws a stub**: no line leaves a dot towards nothing (2026-12-15). One colour per branch,
+  kept along its whole lane.
+- **Background refreshes are quiet**: no refresh for ignored files, and nothing that hammers the PC while
+  the command log looks busy (2026-12-15, `app::watch_filter`).
+- **A worktree opens here, in a new tab or in a new window**; worktrees and branches can be deleted locally,
+  on the remote, or both, each with a confirmation (2026-12-15, 2026-12-16).
+- **Double-clicking a remote branch** (`origin/main`): no local branch creates one tracking it; a local one
+  that is behind fast-forwards; one that is ahead or has diverged asks before a reset, with a backup ref
+  (2026-12-16).
+- **A user can start a repository** (New repository: folder, first branch, optional first commit) as well as
+  open or clone one (2026-12-16).
+- **The Updates page lists Claude Code** beside git, gh and josh, since the app offers its CLI (2026-12-16).
+- **The installer shows progress, a finished screen and a failure screen with its log path**; it never
+  just closes (2026-12-16, `packaging/windows/tables`).
+- **The app icon**: a tree with a real rust texture on a rust background, the tree in a lighter rust, its
+  branches and trunk drawn as a git graph (2026-12-15).
+- **Words**: the public line
+  is "Git made easy" and the film nod stays private; the README assumes the user is in the repo folder and
+  shows passing a repository (2026-12-15).
+
 ## Traps
 
 - **`use super::*` in a test module under a file that has `use gpui_kit::*` imports GPUI's own `test`

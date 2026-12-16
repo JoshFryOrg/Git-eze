@@ -1126,7 +1126,7 @@ impl Tab {
         Some(
             crate::ui::button::split("checks", crate::ui::button::Size::Regular)
                 .button(
-                    crate::ui::button::secondary("checks-main", crate::ui::button::Size::Regular)
+                    crate::ui::button::split_part("checks-main")
                         .label(format!("{glyph} {}", s::CHECKS_BUTTON))
                         .text_color(colour)
                         .tooltip(words)
