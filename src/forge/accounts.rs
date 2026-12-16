@@ -24,6 +24,7 @@ pub fn accounts_dir(data_dir: &Path, kind: ForgeKind) -> PathBuf {
 pub fn config_env(kind: ForgeKind) -> Option<&'static str> {
     match kind {
         ForgeKind::GitHub => Some(super::github::accounts::CONFIG_DIR_ENV),
+        ForgeKind::GitLab => Some(super::gitlab::CONFIG_DIR_ENV),
         ForgeKind::Plain => None,
     }
 }
@@ -39,6 +40,7 @@ pub fn minimum_permissions(
             .into_iter()
             .map(|(p, a)| (p.name(), a.name()))
             .collect(),
+        ForgeKind::GitLab => super::gitlab::permissions::minimum(features),
         ForgeKind::Plain => Vec::new(),
     }
 }
@@ -184,5 +186,15 @@ mod tests {
         assert!(minimum_permissions(ForgeKind::Plain, &[Feature::Push]).is_empty());
         assert_eq!(config_env(ForgeKind::GitHub), Some("GH_CONFIG_DIR"));
         assert_eq!(config_env(ForgeKind::Plain), None);
+        assert_eq!(config_env(ForgeKind::GitLab), Some("GLAB_CONFIG_DIR"));
+        let gl = minimum_permissions(ForgeKind::GitLab, &[Feature::Push, Feature::ViewPulls]);
+        assert_eq!(
+            gl,
+            [
+                ("read_api", "Read-only"),
+                ("read_user", "Read-only"),
+                ("write_repository", "Read and write")
+            ]
+        );
     }
 }

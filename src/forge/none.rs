@@ -73,6 +73,7 @@ mod tests {
             dir: tmp.path().to_path_buf(),
             log: log.clone(),
             repo: String::new(),
+            host: None,
             config_dir: None,
         };
         assert_eq!(t.availability(), Availability::NoProvider);

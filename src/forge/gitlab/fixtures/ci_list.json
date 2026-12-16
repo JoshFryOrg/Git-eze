@@ -1,0 +1,2 @@
+[{"id": 5000, "iid": 12, "status": "failed", "source": "push", "ref": "feature/parser", "sha": "1111111111111111111111111111111111111111", "web_url": "https://gitlab.com/g/p/-/pipelines/5000", "updated_at": "2026-12-15T10:00:00.000Z"},
+ {"id": 4999, "iid": 11, "status": "success", "source": "push", "ref": "feature/parser", "sha": "1111111111111111111111111111111111111111", "web_url": "https://gitlab.com/g/p/-/pipelines/4999", "updated_at": "2026-12-15T09:00:00.000Z"}]

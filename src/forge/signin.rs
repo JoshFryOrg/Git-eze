@@ -16,6 +16,9 @@ use super::Capabilities;
 pub fn token_page_url(kind: ForgeKind, host: Option<&str>) -> Option<String> {
     match kind {
         ForgeKind::GitHub => Some(super::github::token_login::TOKEN_PAGE_URL.to_string()),
+        ForgeKind::GitLab => Some(super::gitlab::token_page_url(
+            host.unwrap_or(super::gitlab::DEFAULT_HOST),
+        )),
         ForgeKind::Plain => {
             let _ = host;
             None
@@ -27,6 +30,7 @@ pub fn token_page_url(kind: ForgeKind, host: Option<&str>) -> Option<String> {
 pub fn cli_name(kind: ForgeKind) -> &'static str {
     match kind {
         ForgeKind::GitHub => "gh",
+        ForgeKind::GitLab => "glab",
         ForgeKind::Plain => "git",
     }
 }
@@ -35,6 +39,7 @@ pub fn cli_name(kind: ForgeKind) -> &'static str {
 pub fn cli_found(kind: ForgeKind, program: &Path, log: &CommandLog) -> bool {
     match kind {
         ForgeKind::GitHub => super::github::token_login::gh_version(program, log).is_some(),
+        ForgeKind::GitLab => super::gitlab::found(program, log),
         ForgeKind::Plain => false,
     }
 }
@@ -50,6 +55,7 @@ pub fn paste_login(
 ) -> Result<(), GitError> {
     match kind {
         ForgeKind::GitHub => super::github::token_login::paste_login(program, log, folder, token),
+        ForgeKind::GitLab => super::gitlab::paste_login(program, log, folder, host, token),
         ForgeKind::Plain => {
             let _ = (program, log, folder, host);
             drop(token);
@@ -71,6 +77,7 @@ pub fn signed_in_login(
             .ok()?
             .first()
             .map(|s| s.login.clone()),
+        ForgeKind::GitLab => super::gitlab::signed_in_login(program, log, Some(folder), host),
         ForgeKind::Plain => {
             let _ = (program, log, folder, host);
             None

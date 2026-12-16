@@ -50,6 +50,7 @@ pub fn host_and_path(url: &str) -> Option<(String, String)> {
 pub fn known_host(host: &str) -> ForgeKind {
     match host {
         "github.com" | "www.github.com" => ForgeKind::GitHub,
+        "gitlab.com" | "www.gitlab.com" => ForgeKind::GitLab,
         _ => ForgeKind::Plain,
     }
 }
@@ -68,6 +69,8 @@ pub fn detect(url: &str, overrides: &BTreeMap<String, ForgeKind>) -> RemoteForge
     let ok = match kind {
         ForgeKind::Plain => true,
         ForgeKind::GitHub => parts == 2,
+        // GitLab allows nested groups: `group/sub/project`.
+        ForgeKind::GitLab => parts >= 2,
     };
     if !ok || kind == ForgeKind::Plain {
         return RemoteForge {
@@ -180,6 +183,22 @@ mod tests {
             detect("https://github.com/o", &none()).kind,
             ForgeKind::Plain
         );
+    }
+
+    #[test]
+    fn gitlab_with_nested_groups_and_self_hosted_through_an_override() {
+        let none = BTreeMap::new();
+        let f = detect("git@gitlab.com:g/sub/p.git", &none);
+        assert_eq!((f.kind, f.repo.as_str()), (ForgeKind::GitLab, "g/sub/p"));
+        assert_eq!(detect("https://gitlab.com/p", &none).kind, ForgeKind::Plain);
+        let own = "https://gitlab.example.org/team/p.git";
+        assert_eq!(detect(own, &none).kind, ForgeKind::Plain, "unknown host");
+        let (o, bad) = parse_host_overrides("gitlab.example.org=gitlab");
+        assert!(bad.is_empty());
+        let f = detect(own, &o);
+        assert_eq!(f.kind, ForgeKind::GitLab);
+        assert_eq!(f.host.as_deref(), Some("gitlab.example.org"));
+        assert_eq!(f.repo, "team/p");
     }
 
     #[test]

@@ -143,7 +143,8 @@ impl Workspace {
         let Some(st) = self.repo.as_ref() else {
             return false;
         };
-        st.github_repo.is_some()
+        st.forge.kind.capabilities().token_signin
+            && !st.forge.repo.is_empty()
             && self.settings.repo(&st.repo.root).gh_account.is_none()
             && cx
                 .global::<app_state::AppState>()

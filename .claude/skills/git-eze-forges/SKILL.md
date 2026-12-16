@@ -37,6 +37,20 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
    `github_through_its_fake_cli_keeps_the_contract`). The `every_backend_opens...` test covers `ALL`.
 5. Glossary rows for the provider's own words; `rulebook/forges.md` if a rule changes.
 
+## GitLab (`forge/gitlab`), the second backend
+
+- glab's JSON is GitLab's REST objects: `iid` is the number, `opened` is open, `draft` (or old
+  `work_in_progress`), a fork is `source_project_id != target_project_id`. The list has no approvals and
+  usually no `head_pipeline`, so the list's checks are often `None`; the detail joins `mr view`, the approvals
+  API and the commits API.
+- `issue list` once used `-F` for something else (`--output-format`); always write the long `--output json`.
+- Checks are the head pipeline's jobs; runs are the newest pipeline for the head commit. A re-run retries the
+  pipeline's failed jobs (`pipelines/:id/retry`).
+- `FakeGlab` answers `glab a b` with `a-b.json` and a `glab api --hostname h path` GET with
+  `api-<last path segment>.json`. On Windows, Rust quotes an argument holding `%`, so compare calls loosely.
+- glab may keep tokens in the system keyring, keyed by host; separate account folders may not separate tokens
+  for one host (an open risk in the plan).
+
 ## Traps
 
 - `ForgeKind` serialises with explicit names (`github`, `plain`); `rename_all = "kebab-case"` alone would write

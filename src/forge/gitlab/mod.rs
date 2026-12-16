@@ -1,0 +1,549 @@
+//! GitLab through the user's own `glab` only (plan `forges`, F3): no token is read or stored,
+//! every command goes through [`Runner`] (logged), reads run in `Mode::Background`, actions in
+//! `Mode::User`, and glab is told never to prompt. Reads use `--output json` or `glab api`
+//! (`args`), parsed by the pure functions in [`model`] into the neutral types. A self-hosted
+//! server is reached by its host (`GITLAB_HOST`, `--hostname`), chosen through the per-host
+//! overrides (`gitlab.example.org=gitlab`).
+
+pub mod args;
+pub mod model;
+pub mod permissions;
+
+use std::path::{Path, PathBuf};
+
+use crate::forge::types::*;
+use crate::forge::{Availability, Forge, ForgeKind, Problem};
+use crate::git::ops::MessageFile;
+use crate::git::{CommandLog, GitError, Mode, Runner};
+
+/// The host glab talks to when none is given.
+pub const DEFAULT_HOST: &str = "gitlab.com";
+/// glab's config-folder variable: one folder per app-managed account.
+pub const CONFIG_DIR_ENV: &str = "GLAB_CONFIG_DIR";
+/// The page where a personal access token is made, with the scopes the app needs ticked.
+pub fn token_page_url(host: &str) -> String {
+    format!(
+        "https://{host}/-/user_settings/personal_access_tokens?name=Git-eze&scopes={}",
+        permissions::DEFAULT_SCOPES.join(",")
+    )
+}
+
+/// A runner for `glab` that never prompts or checks for updates, pointed at `host` and, when
+/// given, at an app-managed account folder.
+pub fn runner(
+    program: impl Into<PathBuf>,
+    dir: &Path,
+    log: CommandLog,
+    host: &str,
+    config_dir: Option<&Path>,
+) -> Runner {
+    let mut r = Runner::new(program, dir, log);
+    for (k, v) in [
+        ("GLAB_NO_PROMPT", "1"),
+        ("GLAB_CHECK_UPDATE", "false"),
+        ("NO_COLOR", "1"),
+        ("GITLAB_HOST", host),
+    ] {
+        r.env.push((k.into(), v.into()));
+    }
+    if let Some(c) = config_dir {
+        r.env
+            .push((CONFIG_DIR_ENV.into(), c.as_os_str().to_owned()));
+    }
+    r
+}
+
+/// Sorts a failed `glab` command (its messages are English; the runner sets `LC_ALL=C`).
+pub fn problem(e: &GitError) -> Problem {
+    match e {
+        GitError::Spawn { .. } => Problem::Missing,
+        GitError::Failed { stderr, .. } => {
+            let low = stderr.to_ascii_lowercase();
+            if low.contains("429")
+                || low.contains("rate limit")
+                || low.contains("too many requests")
+            {
+                Problem::RateLimited
+            } else if low.contains("401")
+                || low.contains("unauthorized")
+                || low.contains("glab auth login")
+                || low.contains("not authenticated")
+                || low.contains("no token")
+            {
+                Problem::SignedOut
+            } else {
+                Problem::Other(stderr.clone())
+            }
+        }
+        other => Problem::Other(other.to_string()),
+    }
+}
+
+/// The user's `glab`, pointed at one project (`group/sub/name`) on one host.
+#[derive(Clone)]
+pub struct Gl {
+    pub runner: Runner,
+    pub repo: String,
+    pub host: String,
+}
+
+impl Gl {
+    pub fn new(
+        program: impl Into<PathBuf>,
+        dir: &Path,
+        log: CommandLog,
+        host: Option<&str>,
+        repo: &str,
+        config_dir: Option<&Path>,
+    ) -> Self {
+        let host = host.unwrap_or(DEFAULT_HOST).to_string();
+        Self {
+            runner: runner(program, dir, log, &host, config_dir),
+            repo: repo.to_string(),
+            host,
+        }
+    }
+
+    fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
+        self.runner.run(args, Mode::Background)
+    }
+
+    fn act(&self, args: Vec<String>) -> Result<(), GitError> {
+        self.runner.run(args, Mode::User).map(|_| ())
+    }
+
+    fn file(text: &str) -> Result<MessageFile, GitError> {
+        MessageFile::new(text).map_err(|e| GitError::Other(e.to_string()))
+    }
+}
+
+impl Forge for Gl {
+    fn kind(&self) -> ForgeKind {
+        ForgeKind::GitLab
+    }
+
+    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError> {
+        model::parse_mr_list(&self.read(args::mr_list(&self.repo))?)
+    }
+
+    fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError> {
+        let m = model::parse_mr_view(&self.read(args::mr_view(&self.repo, number))?)?;
+        let a = model::parse_approvals(
+            &self.read(args::mr_approvals(&self.host, &self.repo, number))?,
+        )?;
+        let c =
+            model::parse_commits(&self.read(args::mr_commits(&self.host, &self.repo, number))?)?;
+        Ok(model::detail(m, &a, c))
+    }
+
+    /// The jobs of the merge request's head pipeline; no pipeline (or no answer) is no checks.
+    fn checks(&self, number: u64) -> Result<Vec<Check>, GitError> {
+        let out = self.read(args::mr_view(&self.repo, number))?;
+        if out.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Vec::new());
+        }
+        let Some(p) = model::parse_mr_view(&out)?.head_pipeline else {
+            return Ok(Vec::new());
+        };
+        model::parse_jobs(&self.read(args::pipeline_jobs(&self.host, &self.repo, p.id))?)
+    }
+
+    fn runs(&self, branch: &str, head: &str) -> Result<Vec<CheckRun>, GitError> {
+        model::parse_pipelines(&self.read(args::ci_list(&self.repo, branch, head))?, head)
+    }
+
+    fn issues(&self) -> Result<Vec<Issue>, GitError> {
+        model::parse_issues(&self.read(args::issue_list(&self.repo))?)
+    }
+
+    fn releases(&self) -> Result<Vec<Release>, GitError> {
+        model::parse_releases(&self.read(args::release_list(&self.repo))?)
+    }
+
+    fn default_branch(&self) -> Result<String, GitError> {
+        model::parse_default_branch(&self.read(args::project_view(&self.host, &self.repo))?)
+    }
+
+    /// Opens a merge request; returns its `web_url` from the API's answer.
+    fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError> {
+        let body = Self::file(&new.body)?;
+        let out = self.runner.run(
+            args::mr_create(&self.host, &self.repo, new, &body.path),
+            Mode::User,
+        )?;
+        #[derive(serde::Deserialize)]
+        struct Made {
+            web_url: String,
+        }
+        Ok(serde_json::from_slice::<Made>(&out)
+            .map(|m| m.web_url)
+            .unwrap_or_default())
+    }
+
+    fn checkout(&self, number: u64) -> Result<(), GitError> {
+        self.act(args::mr_checkout(&self.repo, number))
+    }
+
+    fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError> {
+        self.act(args::mr_merge(&self.repo, number, method, delete))
+    }
+
+    fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError> {
+        self.act(args::mr_draft(&self.repo, number, draft))
+    }
+
+    fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
+        let f = Self::file(body)?;
+        self.act(args::mr_note(&self.host, &self.repo, number, &f.path))
+    }
+
+    /// Approves (with the text as a comment, when given). GitLab has no "request changes" that
+    /// glab can send, so that is refused with the reason; a comment is the way to ask.
+    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
+        match kind {
+            ReviewKind::Approve => {
+                self.act(args::mr_approve(&self.repo, number))?;
+                if !body.trim().is_empty() {
+                    self.comment(number, body)?;
+                }
+                Ok(())
+            }
+            ReviewKind::RequestChanges => Err(GitError::Other(
+                "GitLab cannot request changes from here: leave a comment instead".into(),
+            )),
+        }
+    }
+
+    fn rerun_failed(&self, run_id: u64) -> Result<(), GitError> {
+        self.act(args::pipeline_retry(&self.host, &self.repo, run_id))
+    }
+
+    fn problem(&self, e: &GitError) -> Problem {
+        problem(e)
+    }
+}
+
+/// Whether GitLab features can work: glab must start and be signed in to `host` (in
+/// `config_dir` when given). Reads only (`glab api user`).
+pub fn availability_in(
+    program: impl Into<PathBuf>,
+    dir: &Path,
+    log: CommandLog,
+    host: Option<&str>,
+    config_dir: Option<&Path>,
+) -> Availability {
+    let host = host.unwrap_or(DEFAULT_HOST);
+    let r = runner(program, dir, log, host, config_dir);
+    match r.run(args::user(host), Mode::Background) {
+        Err(GitError::Spawn { .. }) => Availability::Missing,
+        Err(_) => Availability::SignedOut,
+        Ok(out) => match model::parse_user(&out) {
+            Ok(login) => Availability::Ready { login },
+            Err(_) => Availability::SignedOut,
+        },
+    }
+}
+
+/// Whether glab starts (`glab --version`).
+pub fn found(program: &Path, log: &CommandLog) -> bool {
+    let r = runner(
+        program,
+        &std::env::temp_dir(),
+        log.clone(),
+        DEFAULT_HOST,
+        None,
+    );
+    r.run(["--version"], Mode::Background).is_ok()
+}
+
+/// Signs glab in, in `config_dir`, with a pasted token handed over on standard input and wiped.
+pub fn paste_login(
+    program: &Path,
+    log: &CommandLog,
+    config_dir: &Path,
+    host: Option<&str>,
+    token: String,
+) -> Result<(), GitError> {
+    let mut line = token.trim().to_string();
+    drop(token);
+    if line.is_empty() {
+        return Err(GitError::Other("empty token".into()));
+    }
+    line.push('\n');
+    std::fs::create_dir_all(config_dir).map_err(|e| GitError::Other(e.to_string()))?;
+    let host = host.unwrap_or(DEFAULT_HOST);
+    let r = runner(
+        program,
+        &std::env::temp_dir(),
+        log.clone(),
+        host,
+        Some(config_dir),
+    );
+    let out = r.run_with_input(args::paste_login(host), Mode::User, Some(line.as_bytes()));
+    // Overwrite the copy before it is freed.
+    let mut bytes = line.into_bytes();
+    bytes.iter_mut().for_each(|b| *b = 0);
+    std::hint::black_box(&bytes);
+    out.map(|_| ())
+}
+
+/// Who `glab` is signed in as on `host`, in `config_dir`.
+pub fn signed_in_login(
+    program: &Path,
+    log: &CommandLog,
+    config_dir: Option<&Path>,
+    host: Option<&str>,
+) -> Option<String> {
+    match availability_in(
+        program,
+        &std::env::temp_dir(),
+        log.clone(),
+        host,
+        config_dir,
+    ) {
+        Availability::Ready { login } => Some(login),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod fake {
+    //! A stand-in `glab` for tests: a script that records its arguments, `GLAB_CONFIG_DIR` and
+    //! `GITLAB_HOST`, and answers `glab <a> <b> ...` with `<a>-<b>.json`, or a `glab api
+    //! --hostname <h> <path>` GET with `api-<last path segment>.json` (`.err` fails with it on
+    //! stderr). It never reaches GitLab.
+
+    use std::path::{Path, PathBuf};
+
+    pub struct FakeGlab {
+        pub dir: tempfile::TempDir,
+        pub program: PathBuf,
+    }
+
+    impl FakeGlab {
+        pub fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            #[cfg(windows)]
+            let program = {
+                let p = dir.path().join("glab.cmd");
+                std::fs::write(
+                    &p,
+                    "@echo off\r\n\
+                     >>\"%~dp0args.txt\" echo %*\r\n\
+                     >>\"%~dp0cfg.txt\" echo c%GLAB_CONFIG_DIR%\r\n\
+                     >>\"%~dp0host.txt\" echo h%GITLAB_HOST%\r\n\
+                     if not \"%1\"==\"api\" goto cmd\r\n\
+                     if not \"%2\"==\"--hostname\" goto cmd\r\n\
+                     set \"p=%~4\"\r\n\
+                     set \"p=%p:/=\\%\"\r\n\
+                     for %%a in (\"%p%\") do set \"k=api-%%~nxa\"\r\n\
+                     goto answer\r\n\
+                     :cmd\r\n\
+                     set \"k=%1-%2\"\r\n\
+                     :answer\r\n\
+                     if exist \"%~dp0%k%.err\" (\r\n\
+                       type \"%~dp0%k%.err\" 1>&2\r\n\
+                       exit /b 1\r\n\
+                     )\r\n\
+                     if exist \"%~dp0%k%.json\" type \"%~dp0%k%.json\"\r\n\
+                     exit /b 0\r\n",
+                )
+                .unwrap();
+                p
+            };
+            #[cfg(unix)]
+            let program = {
+                use std::os::unix::fs::PermissionsExt;
+                let p = dir.path().join("glab");
+                std::fs::write(
+                    &p,
+                    "#!/bin/sh\n\
+                     d=$(dirname \"$0\")\n\
+                     echo \"$*\" >> \"$d/args.txt\"\n\
+                     echo \"c$GLAB_CONFIG_DIR\" >> \"$d/cfg.txt\"\n\
+                     echo \"h$GITLAB_HOST\" >> \"$d/host.txt\"\n\
+                     if [ \"$1\" = api ] && [ \"$2\" = --hostname ]; then p=\"$4\"; k=\"api-${p##*/}\"; else k=\"$1-$2\"; fi\n\
+                     if [ -f \"$d/$k.err\" ]; then cat \"$d/$k.err\" >&2; exit 1; fi\n\
+                     if [ -f \"$d/$k.json\" ]; then cat \"$d/$k.json\"; fi\n\
+                     exit 0\n",
+                )
+                .unwrap();
+                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+                p
+            };
+            Self { dir, program }
+        }
+
+        pub fn answer(&self, cmd: &str, json: &str) {
+            std::fs::write(self.dir.path().join(format!("{cmd}.json")), json).unwrap();
+        }
+
+        pub fn fail(&self, cmd: &str, stderr: &str) {
+            std::fs::write(self.dir.path().join(format!("{cmd}.err")), stderr).unwrap();
+        }
+
+        pub fn calls(&self) -> Vec<String> {
+            read_lines(&self.dir.path().join("args.txt"))
+        }
+
+        pub fn config_dirs(&self) -> Vec<String> {
+            read_lines(&self.dir.path().join("cfg.txt"))
+        }
+
+        pub fn hosts(&self) -> Vec<String> {
+            read_lines(&self.dir.path().join("host.txt"))
+        }
+    }
+
+    fn read_lines(p: &Path) -> Vec<String> {
+        std::fs::read_to_string(p)
+            .unwrap_or_default()
+            .lines()
+            .map(|l| l.trim().to_string())
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fake::FakeGlab;
+    use super::*;
+
+    fn gl(f: &FakeGlab, log: &CommandLog, host: Option<&str>) -> Gl {
+        Gl::new(&f.program, f.dir.path(), log.clone(), host, "g/p", None)
+    }
+
+    #[test]
+    fn reads_go_through_the_fake_and_are_parsed() {
+        let log = CommandLog::default();
+        let f = FakeGlab::new();
+        let g = gl(&f, &log, None);
+        f.answer("mr-list", include_str!("fixtures/mr_list.json"));
+        f.answer("mr-view", include_str!("fixtures/mr_view.json"));
+        f.answer("api-approvals", include_str!("fixtures/approvals.json"));
+        f.answer("api-commits", include_str!("fixtures/commits.json"));
+        f.answer("api-jobs", include_str!("fixtures/jobs.json"));
+        f.answer("ci-list", include_str!("fixtures/ci_list.json"));
+        f.answer("issue-list", include_str!("fixtures/issue_list.json"));
+        f.answer("release-list", include_str!("fixtures/release_list.json"));
+        assert_eq!(g.change_requests().unwrap().len(), 2);
+        let d = g.change_request(42).unwrap();
+        assert_eq!(d.review_decision, review::REVIEW_REQUIRED);
+        assert_eq!(d.commits.len(), 1);
+        assert_eq!(g.checks(42).unwrap().len(), 3);
+        let head = "1111111111111111111111111111111111111111";
+        assert_eq!(g.runs("feature/parser", head).unwrap().len(), 1);
+        assert_eq!(g.issues().unwrap().len(), 1);
+        assert_eq!(g.releases().unwrap().len(), 2);
+        assert!(f.calls()[0].starts_with("mr list -R g/p"));
+        assert!(log.snapshot().iter().all(|e| e.background));
+        assert!(f.hosts().iter().all(|h| h == "hgitlab.com"));
+    }
+
+    #[test]
+    fn a_self_hosted_server_and_an_account_folder_reach_every_call() {
+        let log = CommandLog::default();
+        let f = FakeGlab::new();
+        let cfg = f.dir.path().join("acct");
+        let g = Gl::new(
+            &f.program,
+            f.dir.path(),
+            log.clone(),
+            Some("gitlab.example.org"),
+            "g/sub/p",
+            Some(&cfg),
+        );
+        g.issues().unwrap();
+        g.default_branch().unwrap_err(); // no answer: not JSON
+        assert!(f.hosts().iter().all(|h| h == "hgitlab.example.org"));
+        let want = format!("c{}", cfg.display());
+        assert!(f.config_dirs().iter().all(|c| *c == want));
+        assert!(f.calls()[1].contains("--hostname gitlab.example.org"));
+    }
+
+    #[test]
+    fn actions_run_as_user_actions_with_files_for_text() {
+        let log = CommandLog::default();
+        let f = FakeGlab::new();
+        let g = gl(&f, &log, None);
+        let url = g
+            .create_change_request(&NewChangeRequest {
+                head: "feat".into(),
+                base: "main".into(),
+                title: "Add it".into(),
+                body: "line 1\nline 2".into(),
+                ..Default::default()
+            })
+            .unwrap();
+        assert_eq!(url, "", "no answer, no URL");
+        g.merge(4, MergeMethod::Rebase, false).unwrap();
+        g.set_draft(4, true).unwrap();
+        g.comment(4, "hi").unwrap();
+        g.review(4, ReviewKind::Approve, "").unwrap();
+        assert!(g.review(4, ReviewKind::RequestChanges, "no").is_err());
+        g.checkout(4).unwrap();
+        g.rerun_failed(5000).unwrap();
+        let calls = f.calls();
+        assert!(
+            calls[0].contains("projects/g%2Fp/merge_requests")
+                && calls[0].contains("description=@")
+        );
+        assert!(!calls.iter().any(|c| c.contains("line 1")));
+        assert_eq!(calls[1], "mr merge 4 -R g/p --yes --rebase");
+        assert_eq!(calls[2], "mr update 4 -R g/p --draft");
+        assert!(calls[3].contains("/notes") && calls[3].contains("body=@"));
+        assert_eq!(calls[4], "mr approve 4 -R g/p");
+        assert_eq!(calls[5], "mr checkout 4 -R g/p");
+        assert!(
+            calls[6]
+                .trim_end_matches('"')
+                .ends_with("projects/g%2Fp/pipelines/5000/retry"),
+            "{calls:?}"
+        );
+        assert!(log.snapshot().iter().all(|e| !e.background));
+    }
+
+    #[test]
+    fn availability_and_failures_are_sorted_in_glabs_words() {
+        let log = CommandLog::default();
+        let f = FakeGlab::new();
+        let dir = f.dir.path();
+        assert_eq!(
+            availability_in(dir.join("nope"), dir, log.clone(), None, None),
+            Availability::Missing
+        );
+        assert_eq!(
+            availability_in(&f.program, dir, log.clone(), None, None),
+            Availability::SignedOut
+        );
+        f.answer("api-user", include_str!("fixtures/user.json"));
+        assert_eq!(
+            availability_in(&f.program, dir, log.clone(), None, None),
+            Availability::Ready {
+                login: "me-reviewer".into()
+            }
+        );
+        let g = gl(&f, &log, None);
+        f.fail("mr-list", "ERROR: 401 Unauthorized");
+        assert_eq!(
+            problem(&g.change_requests().unwrap_err()),
+            Problem::SignedOut
+        );
+        f.fail("issue-list", "ERROR: 429 Too Many Requests");
+        assert_eq!(problem(&g.issues().unwrap_err()), Problem::RateLimited);
+        f.fail("mr-merge", "ERROR: merge request is not mergeable");
+        assert!(matches!(
+            g.problem(&g.merge(1, MergeMethod::Merge, false).unwrap_err()),
+            Problem::Other(_)
+        ));
+    }
+
+    #[test]
+    fn the_token_page_names_the_host_and_scopes() {
+        let u = token_page_url("gitlab.example.org");
+        assert!(
+            u.starts_with("https://gitlab.example.org/-/user_settings/personal_access_tokens?")
+        );
+        assert!(u.contains("scopes=api,read_user,write_repository"));
+    }
+}

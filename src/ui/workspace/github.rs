@@ -137,8 +137,15 @@ impl Workspace {
             dir: st.repo.root.clone(),
             log: self.log.clone(),
             repo: st.forge.repo.clone(),
+            host: st.forge.host.clone(),
             config_dir: match kind {
                 forge_api::ForgeKind::GitHub => self.gh_config_dir(cx),
+                // The account chosen for this repository, when it was made for this provider.
+                forge_api::ForgeKind::GitLab => self
+                    .settings
+                    .repo(&st.repo.root)
+                    .gh_account
+                    .and_then(|a| a.config_dir),
                 forge_api::ForgeKind::Plain => None,
             },
         })
@@ -1767,6 +1774,7 @@ fn base_only(s: &str) -> String {
 pub(super) fn forge_name(kind: forge_api::ForgeKind) -> &'static str {
     match kind {
         forge_api::ForgeKind::GitHub => s::FORGE_GITHUB,
+        forge_api::ForgeKind::GitLab => s::FORGE_GITLAB,
         forge_api::ForgeKind::Plain => s::FORGE_PLAIN,
     }
 }

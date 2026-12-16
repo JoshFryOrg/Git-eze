@@ -764,6 +764,7 @@ pub const SET_FORGE_HOSTS_HINT: &str = "git.example.com=github";
 pub const SETK_FORGES: &str = "provider forge host server github gitlab self-hosted remote plain";
 pub const SET_REPO_FORGES: &str = "Provider per remote";
 pub const FORGE_GITHUB: &str = "GitHub";
+pub const FORGE_GITLAB: &str = "GitLab";
 pub const FORGE_PLAIN: &str = "Plain git";
 pub const FORGE_NO_REMOTES: &str = "No remotes: plain git";
 pub const SET_GIT: &str = "git program";

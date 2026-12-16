@@ -14,6 +14,8 @@ pub struct Settings {
     pub git_path: Option<PathBuf>,
     /// Path to `gh`; `None` means `gh` on `PATH`.
     pub gh_path: Option<PathBuf>,
+    /// Path to `glab` (GitLab); `None` means `glab` on `PATH`.
+    pub glab_path: Option<PathBuf>,
     /// Turn off author pictures (fetched from GitHub or Gravatar; Gravatar is sent a hash of the
     /// author's email).
     pub no_avatars: bool,
@@ -197,6 +199,7 @@ impl Default for Settings {
         Self {
             git_path: None,
             gh_path: None,
+            glab_path: None,
             no_avatars: false,
             theme: ThemeChoice::default(),
             recent: Vec::new(),
@@ -414,6 +417,10 @@ impl Settings {
     pub fn forge_program(&self, kind: crate::forge::ForgeKind) -> PathBuf {
         match kind {
             crate::forge::ForgeKind::GitHub => self.gh(),
+            crate::forge::ForgeKind::GitLab => self
+                .glab_path
+                .clone()
+                .unwrap_or_else(|| PathBuf::from("glab")),
             crate::forge::ForgeKind::Plain => self.git(),
         }
     }

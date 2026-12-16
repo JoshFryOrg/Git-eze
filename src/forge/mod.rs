@@ -8,6 +8,7 @@ pub mod capabilities;
 #[cfg(test)]
 pub mod fake;
 pub mod github;
+pub mod gitlab;
 pub mod none;
 pub mod remote;
 pub mod signin;
@@ -33,6 +34,9 @@ pub enum ForgeKind {
     #[default]
     #[serde(rename = "github")]
     GitHub,
+    /// GitLab (gitlab.com or a self-hosted server), through `glab`.
+    #[serde(rename = "gitlab")]
+    GitLab,
     /// No provider: plain git over SSH or HTTPS, a local remote, or no remote ([`NoForge`]).
     Plain,
 }
@@ -41,6 +45,11 @@ impl ForgeKind {
     pub fn capabilities(self) -> Capabilities {
         match self {
             ForgeKind::GitHub => Capabilities::ALL,
+            // No browser sign-in: glab's web flow needs its own terminal prompts.
+            ForgeKind::GitLab => Capabilities {
+                browser_signin: false,
+                ..Capabilities::ALL
+            },
             ForgeKind::Plain => Capabilities::NONE,
         }
     }
@@ -49,6 +58,7 @@ impl ForgeKind {
     pub fn key(self) -> &'static str {
         match self {
             ForgeKind::GitHub => "github",
+            ForgeKind::GitLab => "gitlab",
             ForgeKind::Plain => "plain",
         }
     }
@@ -58,7 +68,7 @@ impl ForgeKind {
     }
 
     /// Every backend, for settings lists and contract tests.
-    pub const ALL: [ForgeKind; 2] = [ForgeKind::GitHub, ForgeKind::Plain];
+    pub const ALL: [ForgeKind; 3] = [ForgeKind::GitHub, ForgeKind::GitLab, ForgeKind::Plain];
 }
 
 /// One provider repository, as every view sees it. Reads run in `Mode::Background`, actions in
@@ -102,8 +112,10 @@ pub struct Target {
     pub program: PathBuf,
     pub dir: PathBuf,
     pub log: CommandLog,
-    /// The repository on the provider (`owner/name`); empty for plain git.
+    /// The repository on the provider (`owner/name`, or a GitLab group path); empty for plain git.
     pub repo: String,
+    /// The provider's host (a self-hosted server's); `None` is the provider's public host.
+    pub host: Option<String>,
     /// The app-managed account folder (D15); `None` is the CLI's own config.
     pub config_dir: Option<PathBuf>,
 }
@@ -116,6 +128,14 @@ impl Target {
                 github::Gh::new(&self.program, &self.dir, self.log.clone(), &self.repo)
                     .with_config_dir(self.config_dir.as_deref()),
             ),
+            ForgeKind::GitLab => Arc::new(gitlab::Gl::new(
+                &self.program,
+                &self.dir,
+                self.log.clone(),
+                self.host.as_deref(),
+                &self.repo,
+                self.config_dir.as_deref(),
+            )),
             ForgeKind::Plain => Arc::new(NoForge),
         }
     }
@@ -130,6 +150,14 @@ impl Target {
                 Some(&self.repo),
                 self.config_dir.as_deref(),
             ),
+            ForgeKind::GitLab if self.repo.is_empty() => Availability::NoProvider,
+            ForgeKind::GitLab => gitlab::availability_in(
+                &self.program,
+                &self.dir,
+                self.log.clone(),
+                self.host.as_deref(),
+                self.config_dir.as_deref(),
+            ),
             ForgeKind::Plain => Availability::NoProvider,
         }
     }
@@ -140,6 +168,7 @@ impl Target {
 pub fn problem(kind: ForgeKind, e: &GitError) -> Problem {
     match kind {
         ForgeKind::GitHub => github::problem(e),
+        ForgeKind::GitLab => gitlab::problem(e),
         ForgeKind::Plain => generic_problem(e),
     }
 }

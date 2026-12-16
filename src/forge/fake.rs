@@ -181,12 +181,44 @@ mod tests {
             dir: fake.dir.path().to_path_buf(),
             log: CommandLog::default(),
             repo: "o/r".into(),
+            host: None,
             config_dir: None,
         };
         let f = t.open();
         contract(f.as_ref());
         assert_eq!(f.change_requests().unwrap().len(), 4);
         assert!(!t.log.is_empty() && fake.calls().iter().all(|c| c.contains("o/r")));
+    }
+
+    #[test]
+    fn gitlab_through_its_fake_cli_keeps_the_contract() {
+        use crate::forge::gitlab::fake::FakeGlab;
+        let fake = FakeGlab::new();
+        fake.answer("mr-list", include_str!("gitlab/fixtures/mr_list.json"));
+        fake.answer(
+            "issue-list",
+            include_str!("gitlab/fixtures/issue_list.json"),
+        );
+        let t = Target {
+            kind: ForgeKind::GitLab,
+            program: fake.program.clone(),
+            dir: fake.dir.path().to_path_buf(),
+            log: CommandLog::default(),
+            repo: "g/sub/p".into(),
+            host: Some("gitlab.example.org".into()),
+            config_dir: None,
+        };
+        let f = t.open();
+        assert!(!f.capabilities().browser_signin && f.capabilities().token_signin);
+        contract(f.as_ref());
+        assert_eq!(f.change_requests().unwrap().len(), 2);
+        assert!(!t.log.is_empty());
+        assert!(
+            fake.calls()
+                .iter()
+                .all(|c| c.contains("g/sub/p") || c.contains("g%2Fsub%2Fp"))
+        );
+        assert!(fake.hosts().iter().all(|h| h == "hgitlab.example.org"));
     }
 
     #[test]
@@ -198,6 +230,7 @@ mod tests {
             dir: t.path().to_path_buf(),
             log: CommandLog::default(),
             repo: String::new(),
+            host: None,
             config_dir: None,
         };
         contract(target.open().as_ref());
@@ -232,6 +265,7 @@ mod tests {
                 dir: t.path().to_path_buf(),
                 log: CommandLog::default(),
                 repo: "o/r".into(),
+                host: None,
                 config_dir: None,
             };
             assert_eq!(target.open().kind(), kind);
