@@ -23,11 +23,25 @@ Every feature here keeps the non-negotiables:
 - **N1b. Preview before risky actions.** Before a rebase, reset, merge or force-push, show which commits move or are
   lost and which files will conflict, using `git merge-tree --write-tree` (no worktree changes), plus the reachability
   of the commits being dropped.
-- **N1c. Safety refs.** Before every destructive action, write `refs/rustygit/backup/<time>-<action>` with the
+- **N1c. Safety refs.** Before every destructive action, write `refs/git-eze/backup/<time>-<action>` with the
   user's git (`git update-ref`, a user action). They are kept for 30 days (D2), listed in the undo timeline, hidden
   from the branch list, and can be cleared in Settings. This touches refs, so it needs the maintainer's decision (D1).
 - **N1d. Force-push with lease by default** (`--force-with-lease --force-if-includes`), with a plain warning when
   the remote moved since the last fetch.
+- **Landed (2026-12-16, `phase/25a-safety`, N1a to N1d, after Step 0's GitLab keyring default):**
+  N1a `9346eb4`: the Timeline panel (toolbar, palette "toggle-timeline") from HEAD's reflog with times, dropped
+  stashes (`git fsck --unreachable`), backups and the tab's own commands, "Put it back" as `reset --keep`,
+  `git branch` or `git stash store`, confirmed; `git-eze-cli timeline list|put-back`. N1b `b8b1d30`:
+  `git::preview` (lost, moved, conflicts through `git merge-tree --write-tree`, remote moved) in the confirmation
+  of reset, merge, rebase and force-push; `git-eze-cli preview`. N1c `117433d`: backup refs
+  `refs/git-eze/backup/<time>-<action>/<what>` (D4) inside each destructive write, hidden from branches and the
+  graph, in the timeline, pruned after 30 days at a repository's first open per run, "Clear backups" in Settings,
+  Advanced, and `timeline clear-backups`. N1d `d687c48`: `--force-if-includes` added, the remote-moved warning in
+  the app and the command line. Gates green (528 + 21 tests). The app ran with throwaway `GIT_EZE_*_DIR` folders
+  and stayed up; the command line's timeline, preview and backup were checked on a scratch repo. **Owed:**
+  screenshots of the Timeline panel, a preview confirmation and Settings' Backups row (screen capture fails in
+  these sessions: CopyFromScreen "handle is invalid", 2026-12-16). Not built: a backup before merge (undo covers
+  it), and a per-commit replay for the rebase conflict preview (one whole-branch merge says "may conflict").
 
 ## Track N2: everyday ease
 
@@ -173,3 +187,22 @@ hour for GitHub with a token).
 **Recommendation:** A, because it is fast enough to be useful and well inside the limits.
 
 **Answer:** A, every 5 minutes and on focus (maintainer, 2026-12-15).
+
+### D4. Should a backup ref's name also say what it saved?
+
+status: open
+
+**Evidence:** N1c's plan names a backup `refs/git-eze/backup/<time>-<action>`. Putting one back needs to know
+whether it held a branch (which one), a stash or a remote branch's last fetched tip; git keeps no reflog for refs
+outside `refs/heads` by default (`core.logAllRefUpdates`), so the name is the only place to keep it
+(`src/git/backup.rs`).
+
+- **A. Add the saved thing as a last part (recommended, built).** Example:
+  `refs/git-eze/backup/1765880000-delete-branch/feature/login`; "Put it back" makes `feature/login` again.
+  Drawback: the name is longer than the plan's.
+- **B. Keep the plan's name and always put back as a new branch.** Example: every backup returns as
+  `backup-1765880000`. Drawback: the user has to rename it, and a dropped stash comes back as a branch.
+
+**Recommendation:** A, because "Put it back" can then return each thing as what it was.
+
+**Answer:**
