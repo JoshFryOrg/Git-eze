@@ -799,17 +799,34 @@ pub fn init_repo(git: &Path, dir: &Path, branch: &str, log: &CommandLog) -> Resu
     }
     // Never a repository inside another one (a home folder that is itself a repository, say):
     // `git init` there would quietly nest, and the outer one would see it as untracked files.
-    // A folder still to be made is checked from its nearest existing parent.
+    // A folder still to be made is checked from its nearest existing parent. A folder the
+    // enclosing repository ignores is allowed (maintainer's decision, 2026-12-16): the outer
+    // one never sees it, so nothing nests visibly. `git check-ignore` works for a path that
+    // does not exist yet.
     let probe = dir.ancestors().find(|a| a.is_dir());
     if let Some(probe) = probe
         && let Ok(out) = Runner::new(git, probe, log.clone())
             .run(["rev-parse", "--show-toplevel"], Mode::Background)
     {
         let top = String::from_utf8_lossy(&out).trim().to_string();
-        return Err(GitError::Other(format!(
-            "{} is already inside the repository at {top}. Choose a folder outside it.",
-            dir.display()
-        )));
+        let target = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+        let ignored = Runner::new(git, Path::new(&top), log.clone())
+            .run(
+                vec![
+                    "check-ignore".to_string(),
+                    "-q".to_string(),
+                    "--".to_string(),
+                    target.to_string_lossy().into_owned(),
+                ],
+                Mode::Background,
+            )
+            .is_ok();
+        if !ignored {
+            return Err(GitError::Other(format!(
+                "{} is already inside the repository at {top}. Choose a folder outside it.",
+                dir.display()
+            )));
+        }
     }
     std::fs::create_dir_all(dir).map_err(|e| GitError::Other(e.to_string()))?;
     Runner::new(git, dir, log.clone())
@@ -898,14 +915,22 @@ mod tests {
             init_repo(g, &dir, "-x", &log).is_err(),
             "no option for a name"
         );
-        // A temp folder that is itself inside a repository (a home folder kept in git) must be
-        // refused, folder missing or not; the rest needs a temp folder outside any repository.
+        // A temp folder inside a repository (a home folder kept in git) that does not ignore it
+        // must be refused, folder missing or not; the rest needs a temp folder outside any
+        // repository, or one the enclosing repository ignores.
         let outer = std::process::Command::new("git")
             .args(["rev-parse", "--show-toplevel"])
             .current_dir(tmp.path())
             .output()
             .unwrap();
-        if outer.status.success() {
+        let outer_ignores = std::process::Command::new("git")
+            .args(["check-ignore", "-q", "--"])
+            .arg(&dir)
+            .current_dir(tmp.path())
+            .status()
+            .unwrap()
+            .success();
+        if outer.status.success() && !outer_ignores {
             assert!(init_repo(g, &dir, "trunk", &log).is_err());
             assert!(!dir.exists());
             return;
@@ -936,6 +961,18 @@ mod tests {
             "a folder still to be made inside a repository is refused too"
         );
         assert!(!missing.exists());
+        // A folder the enclosing repository ignores is allowed, existing or not.
+        std::fs::write(dir.join(".gitignore"), "vendor/\nscratch/\n").unwrap();
+        let ignored = dir.join("vendor");
+        std::fs::create_dir_all(&ignored).unwrap();
+        init_repo(g, &ignored, "main", &log).unwrap();
+        assert!(ignored.join(".git").exists());
+        let ignored_missing = dir.join("scratch").join("tool");
+        init_repo(g, &ignored_missing, "main", &log).unwrap();
+        assert!(ignored_missing.join(".git").exists());
+        let not_ignored = dir.join("src");
+        assert!(init_repo(g, &not_ignored, "main", &log).is_err());
+        assert!(!not_ignored.exists());
     }
 
     #[test]
