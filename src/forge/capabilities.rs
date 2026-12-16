@@ -10,6 +10,8 @@ pub struct Capabilities {
     pub drafts: bool,
     /// Approve / request changes.
     pub reviews: bool,
+    /// The provider can submit a review asking the author to make changes.
+    pub request_changes: bool,
     /// Comments on lines of the diff, and suggested changes (N3a).
     pub inline_comments: bool,
     /// Merge, squash and rebase from the app.
@@ -36,6 +38,7 @@ impl Capabilities {
         change_requests: false,
         drafts: false,
         reviews: false,
+        request_changes: false,
         inline_comments: false,
         merge: false,
         checks: false,
@@ -51,6 +54,7 @@ impl Capabilities {
         change_requests: true,
         drafts: true,
         reviews: true,
+        request_changes: true,
         inline_comments: true,
         merge: true,
         checks: true,
@@ -66,5 +70,18 @@ impl Capabilities {
     /// Any provider feature at all: false means the UI shows git features only.
     pub fn any(&self) -> bool {
         *self != Self::NONE
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::forge::ForgeKind;
+
+    #[test]
+    fn gitlab_allows_approval_but_hides_request_changes() {
+        let caps = ForgeKind::GitLab.capabilities();
+        assert!(caps.reviews);
+        assert!(!caps.request_changes);
+        assert!(ForgeKind::GitHub.capabilities().request_changes);
     }
 }

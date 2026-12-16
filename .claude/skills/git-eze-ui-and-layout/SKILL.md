@@ -304,6 +304,15 @@ phase 10 pushed the same way. How to apply them when building a view:
 
 ## What the gate cannot see
 
+- A successful git push may offer optional GitHub sign-in once per repository
+  (`RepoPrefs::push_signin_offered`, `offer_push_signin`). Persist the offer before opening the dialog so
+  another tab cannot repeat it. Commit-and-push uses the same offer; a failed push never shows it.
+- Graph drops between two other local branches use `Risky::MergeInto` / `RebaseBranch` to preview the
+  actual branches without checking out first, then `Repo::checkout_and_merge` / `checkout_and_rebase`.
+  Never preview HEAD for this case: HEAD belongs to neither branch.
+- Approval and asking for changes are separate capabilities (`reviews`, `request_changes`); GitLab's
+  approval remains visible while asking for changes is hidden.
+
 How it looks. Run the app on a throwaway repo and screenshot both themes where colour is touched; say what was not
 checked (real keyboard chords, light theme by eye).
 

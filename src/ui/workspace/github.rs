@@ -1626,11 +1626,11 @@ impl Workspace {
                     d.child(act("pr-approve", s::APPROVE, |t, n, w, cx| {
                         t.review_pr(n, ReviewKind::Approve, w, cx)
                     }))
-                    .child(act(
-                        "pr-changes",
-                        s::REQUEST_CHANGES,
-                        |t, n, w, cx| t.review_pr(n, ReviewKind::RequestChanges, w, cx),
-                    ))
+                })
+                .when(caps.reviews && caps.request_changes, |d| {
+                    d.child(act("pr-changes", s::REQUEST_CHANGES, |t, n, w, cx| {
+                        t.review_pr(n, ReviewKind::RequestChanges, w, cx)
+                    }))
                 }),
         );
         if let Some(e) = &view.error {

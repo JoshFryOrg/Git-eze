@@ -51,6 +51,10 @@ pub(super) fn plain_error(stderr: &str) -> Option<&'static str> {
 
 type Menu = PopupMenu;
 
+fn offer_signin_after_push(github: bool, signed_out: bool, offered: bool) -> bool {
+    github && signed_out && !offered
+}
+
 impl Workspace {
     /// Pins `full_ref` to the graph's leftmost lane, or unpins it when it already is (D9); saved
     /// for this repository, and every tab showing it lays its graph out again.
@@ -617,36 +621,59 @@ impl Workspace {
         );
     }
 
-    /// Push. To GitHub with no account and no git credential helper, the sign-in dialog opens
-    /// first and the push carries on once signed in (the simplicity plan's "ask at the moment of
-    /// need").
+    /// Let git use its own saved login first. Optional provider sign-in follows a successful
+    /// push, and is never a condition for git to push.
     pub(super) fn push(&mut self, force: bool, window: &mut Window, cx: &mut Context<Self>) {
         // No remote yet: publish it (create on GitHub or add an address), then push.
         if self.repo.as_ref().is_some_and(|s| s.remotes.is_empty()) {
             self.open_publish(false, window, cx);
             return;
         }
-        if !self.needs_sign_in(cx) {
-            self.push_with(force, false, window, cx);
+        self.push_with(force, false, window, cx);
+    }
+
+    /// Ask once for this repository, after git has already completed the user's push.
+    pub(super) fn offer_push_signin(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(st) = self.repo.as_ref() else { return };
+        let prefs = app_state::settings(cx).repo(&st.repo.root);
+        if !offer_signin_after_push(
+            st.forge.kind == crate::forge::ForgeKind::GitHub,
+            self.needs_sign_in(cx),
+            prefs.push_signin_offered,
+        ) {
             return;
         }
-        let (git, log) = (self.settings.git(), self.log.clone());
-        cx.spawn_in(window, async move |this, cx| {
-            let helper = cx
-                .background_spawn(async move {
-                    let g = crate::forge::github::signin::read_git_signin(&git, &log);
-                    !(g.helpers.is_empty() && g.github_helpers.is_empty())
-                })
-                .await;
-            let _ = this.update_in(cx, |this, w, cx| {
-                if helper {
-                    this.push_with(force, false, w, cx);
-                } else {
-                    this.open_sign_in(Some(super::signin_dialog::After::Push { force }), w, cx);
-                }
-            });
-        })
-        .detach();
+        let root = st.repo.root.clone();
+        app_state::update_settings(cx, |settings| {
+            settings.update_repo(&root, |prefs| prefs.push_signin_offered = true)
+        });
+        self.settings = app_state::settings(cx).clone();
+        let weak = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let weak = weak.clone();
+            dialog.title(s::PUSH_SIGNIN_OFFER).footer(
+                crate::ui::pattern::dialog_footer()
+                    .child(
+                        crate::ui::button::secondary(
+                            "push-signin-later",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::WT_NOT_NOW)
+                        .on_click(|_, w, cx| w.close_dialog(cx)),
+                    )
+                    .child(
+                        crate::ui::button::primary(
+                            "push-signin-yes",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::TOK_SIGN_IN)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            let _ = weak.update(cx, |this, cx| this.open_sign_in(None, w, cx));
+                        }),
+                    ),
+            )
+        });
     }
 
     /// Push; `skip_hooks` (only from a failed pre-push hook's banner, confirmed) adds
@@ -664,6 +691,7 @@ impl Workspace {
             .and_then(|s| s.status.as_ref())
             .is_some_and(|s| s.branch.upstream.is_some());
         let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let pushed_root = this.root();
             this.run_long_full(
                 s::PUSHING,
                 window,
@@ -672,7 +700,11 @@ impl Workspace {
                     r.push_branch_with(has_upstream, force, skip_hooks, p)
                         .map_err(|e| error_text(&e))
                 },
-                |_, _, _| {},
+                move |this, w, cx| {
+                    if this.root() == pushed_root {
+                        this.offer_push_signin(w, cx);
+                    }
+                },
                 move |this, e, _, cx| {
                     if crate::git::lfs::is_locked_push_error(&e) {
                         // git-lfs's pre-push hook refused: skipping hooks would skip the upload.
@@ -1564,7 +1596,15 @@ pub(super) fn ref_menu(
 
 #[cfg(test)]
 mod tests {
-    use super::{GitError, error_text, plain_error, s};
+    use super::{GitError, error_text, offer_signin_after_push, plain_error, s};
+
+    #[test]
+    fn optional_signin_is_only_offered_once_for_a_signed_out_github_repo() {
+        assert!(offer_signin_after_push(true, true, false));
+        assert!(!offer_signin_after_push(true, true, true));
+        assert!(!offer_signin_after_push(true, false, false));
+        assert!(!offer_signin_after_push(false, true, false));
+    }
 
     #[test]
     fn git_failures_read_as_plain_sentences() {

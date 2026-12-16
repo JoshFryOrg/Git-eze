@@ -92,10 +92,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `app::suggest::suggestions` first ("Suggested: ..."), each a keymap command; the same list is
   `git-eze-cli suggest`. A paused operation hides everyday steps. Reason: the next step is the one the user
   most often came for.
-- **Drag and drop in the graph** (N2b, 2026-12-16): a refs cell carries its first local branch; a drop on a row
-  offers only what changes the checked-out branch (`app::drop::choices`): merge, rebase, or cherry-pick the
-  dragged tip, each through the same preview and confirmation as the menus. Reason: a drop must never check
-  out or move a branch the user is not on.
+- **Drag and drop in the graph** (N2b, maintainer, 2026-12-16): a refs cell carries its first local branch.
+  A drop involving the checked-out branch offers merge, rebase or cherry-pick as before. Dropping a onto b
+  when neither is checked out offers "Check out b and merge a", "Check out a and rebase onto b", or Cancel
+  (`app::drop::choices`). The preview compares those branches before switching; typed writes refuse dirty
+  work and in-progress operations, and git refuses a branch held in another worktree. Reason: the checkout
+  is explicit and confirmed, and edits are never carried to another branch silently.
 - **Single lines stage from the keyboard** (N2c, 2026-12-16): Shift+Up/Down moves the diff's line selection over
   changed lines, `s` stages it (unstages in a staged diff), the diff's right-click menu has the same item, in the
   unified and split layouts; `git-eze-cli stage PATH --lines A-B` builds the same patch (`Repo::stage_lines`).

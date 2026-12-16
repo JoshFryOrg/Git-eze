@@ -1,8 +1,7 @@
 //! Drag and drop in the graph (N2b): a branch label dropped onto another branch or a commit, and
 //! what the drop may do. Pure, so the menu, its tests and its wording agree.
 //!
-//! Every choice works on the checked-out branch, so it goes through the same write, preview
-//! (N1b) and confirmation as the branch menu's: nothing is checked out behind the user's back.
+//! Choices name any checkout explicitly and use the same preview and confirmation as menus.
 
 /// Where a label was dropped: a commit, and the branch label it was dropped on (if any).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -22,6 +21,10 @@ impl Target {
 /// One thing a drop can do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DropAction {
+    /// Check out `branch`, then merge `from` into it.
+    CheckoutMerge { branch: String, from: String },
+    /// Check out `branch`, then replay it onto `onto`.
+    CheckoutRebase { branch: String, onto: String },
     /// Merge `from` into the checked-out branch.
     Merge { from: String },
     /// Replay the checked-out branch onto `onto`.
@@ -70,8 +73,18 @@ pub fn choices(
             },
         ]
     } else {
-        // Two other branches: only the checked-out branch ever changes.
-        Vec::new()
+        target.branch.as_ref().map_or_else(Vec::new, |branch| {
+            vec![
+                DropAction::CheckoutMerge {
+                    branch: branch.clone(),
+                    from: dragged.to_string(),
+                },
+                DropAction::CheckoutRebase {
+                    branch: dragged.to_string(),
+                    onto: branch.clone(),
+                },
+            ]
+        })
     }
 }
 
@@ -138,7 +151,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_for_itself_two_other_branches_or_a_detached_head() {
+    fn nothing_for_itself_or_a_detached_head() {
         assert!(
             choices(
                 "main",
@@ -150,7 +163,19 @@ mod tests {
             .is_empty()
         );
         assert!(choices("main", "m1", &on(None, "m1"), Some("main"), Some("m1")).is_empty());
-        assert!(choices("a", "a1", &on(Some("b"), "b1"), Some("main"), Some("m1")).is_empty());
+        assert_eq!(
+            choices("a", "a1", &on(Some("b"), "b1"), Some("main"), Some("m1")),
+            vec![
+                DropAction::CheckoutMerge {
+                    branch: "b".into(),
+                    from: "a".into()
+                },
+                DropAction::CheckoutRebase {
+                    branch: "a".into(),
+                    onto: "b".into()
+                },
+            ]
+        );
         assert!(choices("a", "a1", &on(Some("main"), "m1"), None, Some("m1")).is_empty());
     }
 }

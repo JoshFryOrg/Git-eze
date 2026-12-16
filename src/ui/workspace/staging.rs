@@ -710,7 +710,9 @@ impl Workspace {
             skip_hooks: skip_hooks.unwrap_or(self.commit_box.skip_hooks),
         };
         let has_upstream = st.branch.upstream.is_some();
+        let committed_root = self.root();
         let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let committed_root = committed_root.clone();
             let message = message.clone();
             // Which step failed, so a failing hook is named for the right operation.
             let failed_at = std::sync::Arc::new(std::sync::Mutex::new(None));
@@ -754,7 +756,12 @@ impl Workspace {
                     }
                     Ok(())
                 },
-                clear,
+                move |this, w, cx| {
+                    clear(this, w, cx);
+                    if push && this.root() == committed_root {
+                        this.offer_push_signin(w, cx);
+                    }
+                },
                 move |this, e, window, cx| {
                     let op = failed_at.lock().ok().and_then(|f| *f);
                     match op {

@@ -31,7 +31,7 @@ pub(super) fn preview_text(action: &Risky, p: &Preview, abbrev: usize) -> String
     }
     if !p.moved.is_empty() {
         let head = match action {
-            Risky::Merge(_) => s::PV_COMING_IN,
+            Risky::Merge(_) | Risky::MergeInto { .. } => s::PV_COMING_IN,
             Risky::CherryPick(_) => s::PV_COPIED,
             _ => s::PV_REPLAYED,
         };
@@ -46,7 +46,7 @@ pub(super) fn preview_text(action: &Risky, p: &Preview, abbrev: usize) -> String
     }
     if !p.conflicts.is_empty() {
         let head = match action {
-            Risky::Rebase(_) => s::PV_MAY_CONFLICT,
+            Risky::Rebase(_) | Risky::RebaseBranch { .. } => s::PV_MAY_CONFLICT,
             _ => s::PV_CONFLICT,
         };
         let files: Vec<&str> = p.conflicts.iter().take(NAMED).map(String::as_str).collect();

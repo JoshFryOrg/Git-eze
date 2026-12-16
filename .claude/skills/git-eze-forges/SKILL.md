@@ -86,6 +86,15 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 - The login is the saved tea login whose URL host is the remote's (`model::login_for`), read once per backend
   and passed as `--login`; accounts are tea configs under `XDG_CONFIG_HOME` folders.
 - `FakeTea` answers `tea a b` with `a-b.json`.
+- Descriptions, comments and review text are argv under the maintainer's explicit tea-only exception
+  (2026-12-16), never credentials. PR create uses `--description`; comments use `comment`, reviews use
+  `pulls approve` / `pulls reject`, with options before `--` and positional number/text afterwards. The
+  upstream command source confirms these legacy aliases still work:
+  https://gitea.com/gitea/tea/src/branch/main/cmd/pulls/approve.go,
+  https://gitea.com/gitea/tea/src/branch/main/cmd/pulls/reject.go and
+  https://gitea.com/gitea/tea/src/branch/main/cmd/comment.go (checked 2026-12-16). New tea also supports
+  more stdin/file paths; the previous blanket statement that it cannot accept them was stale. The approved
+  argv path remains compatible with the existing backend. Test multiline/leading-dash text as one argument.
 
 ## Traps
 

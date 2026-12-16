@@ -94,6 +94,8 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   never copied or translated. Other clients are a reference for features and workflow, never for look or branding.
 - **Commands are argument vectors**, never shell strings. User text goes in as an argument or a file
   (`git commit -F`); paths come after `--`.
+  For tea only, PR descriptions, comments and review text may be arguments (maintainer, 2026-12-16);
+  they remain visible in the command log and to process inspection. Tokens are never covered by this exception.
 - **Parse machine formats only** (`-z`, `--porcelain=v2`, `--format` with separators, `gh --json`). Each parser is
   a pure function with fixture tests in its own module.
 - **Background reads use `Mode::Background`** (`GIT_OPTIONAL_LOCKS=0`, no prompts) so the app never takes

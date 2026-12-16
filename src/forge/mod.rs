@@ -58,6 +58,7 @@ impl ForgeKind {
             // One account per host: glab's keyring token is per host (plan D5, B).
             // Line comments are read and written through `gh api` only so far (N3a).
             ForgeKind::GitLab => Capabilities {
+                request_changes: false,
                 inline_comments: false,
                 browser_signin: false,
                 many_accounts_per_host: false,

@@ -20,8 +20,12 @@ pub enum Risky {
     Reset(String),
     /// Merge this revision into the current branch.
     Merge(String),
+    /// Merge into another local branch, after explicitly checking it out.
+    MergeInto { branch: String, from: String },
     /// Replay the current branch's own commits onto this revision.
     Rebase(String),
+    /// Replay another local branch, after explicitly checking it out.
+    RebaseBranch { branch: String, onto: String },
     /// Copy this commit onto the current branch.
     CherryPick(String),
     /// Push the current branch over its upstream.
@@ -155,6 +159,16 @@ impl Repo {
             Risky::Merge(rev) => Ok(Preview {
                 moved: self.commits(&[format!("HEAD..{rev}")])?,
                 conflicts: self.merge_conflicts("HEAD", rev)?,
+                ..Default::default()
+            }),
+            Risky::MergeInto { branch, from } => Ok(Preview {
+                moved: self.commits(&[format!("{branch}..{from}")])?,
+                conflicts: self.merge_conflicts(branch, from)?,
+                ..Default::default()
+            }),
+            Risky::RebaseBranch { branch, onto } => Ok(Preview {
+                moved: self.commits(&[format!("{onto}..{branch}")])?,
+                conflicts: self.merge_conflicts(onto, branch)?,
                 ..Default::default()
             }),
             Risky::Rebase(onto) => Ok(Preview {

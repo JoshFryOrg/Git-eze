@@ -29,9 +29,6 @@ use crate::ui::zoom::px;
 /// What to carry on with once signed in (the moment of need that opened the dialog).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum After {
-    Push {
-        force: bool,
-    },
     PullRequest {
         branch: String,
     },
@@ -544,7 +541,6 @@ impl Workspace {
             && let Some(then) = then
         {
             match then {
-                After::Push { force } => self.push(force, w, cx),
                 After::PullRequest { branch } => self.start_pull_request(branch, w, cx),
                 After::GitHub => {}
                 After::Publish => {

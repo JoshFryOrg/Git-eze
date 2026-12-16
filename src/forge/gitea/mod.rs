@@ -3,10 +3,8 @@
 //! `Mode::Background` with `--output json`, actions in `Mode::User`. tea picks the saved login
 //! for the remote's host (`--login`, from `tea login list`).
 //!
-//! What tea cannot do with machine output or without free text as an argument is off in the
-//! capabilities or refused with the reason: drafts, checks and runs (no JSON for commit
-//! statuses or Actions runs), re-runs, "request changes" and comments (tea takes the text only
-//! as an argument), a description on a new pull request (likewise), and token sign-in (`tea login
+//! User text is passed as arguments under the maintainer's tea-only exception. Drafts, checks
+//! and runs without machine output, re-runs, and token sign-in (`tea login
 //! add --token` takes the token as an argument): the user signs in with `tea login add` in a
 //! terminal.
 
@@ -161,18 +159,15 @@ impl Forge for Tea {
         ))
     }
 
-    /// Opens a pull request with its title. A description is refused (tea would take it as an
-    /// argument): nothing typed is dropped silently.
+    /// tea receives user text as argv under the maintainer's text-only exception.
     fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError> {
-        if !new.body.trim().is_empty() {
-            return Err(refused("a description"));
-        }
         let out = self.act(args::pulls_create(
             &self.repo,
             self.login(),
             &new.head,
             &new.base,
             &new.title,
+            &new.body,
         ))?;
         Ok(model::parse_created_url(&out))
     }
@@ -198,19 +193,26 @@ impl Forge for Tea {
         Err(refused("drafts"))
     }
 
-    fn comment(&self, _number: u64, _body: &str) -> Result<(), GitError> {
-        Err(refused("comments"))
+    fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
+        self.act(args::comment(&self.repo, self.login(), number, body))
+            .map(|_| ())
     }
 
-    /// Approves without text; text, or "request changes" (which needs a reason), is refused.
+    /// Reviews use tea's approve/reject commands, including the comment as one argument.
     fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
-        match kind {
-            ReviewKind::Approve if body.trim().is_empty() => self
-                .act(args::pulls_approve(&self.repo, self.login(), number))
-                .map(|_| ()),
-            ReviewKind::Approve => Err(refused("a review comment")),
-            ReviewKind::RequestChanges => Err(refused("requesting changes")),
+        if matches!(kind, ReviewKind::RequestChanges) && body.trim().is_empty() {
+            return Err(GitError::Other(
+                "a reason is required when requesting changes".into(),
+            ));
         }
+        self.act(args::review(
+            &self.repo,
+            self.login(),
+            number,
+            matches!(kind, ReviewKind::Approve),
+            body,
+        ))
+        .map(|_| ())
     }
 
     fn rerun_failed(&self, _run_id: u64) -> Result<(), GitError> {
@@ -476,7 +478,7 @@ mod tests {
     }
 
     #[test]
-    fn actions_that_need_typed_text_are_refused() {
+    fn actions_preserve_typed_text_and_keep_unsupported_actions_refused() {
         let log = CommandLog::default();
         let f = FakeTea::new();
         let t = tea(&f, &log);
@@ -488,15 +490,17 @@ mod tests {
         };
         assert_eq!(t.create_change_request(&new).unwrap(), "");
         let with_body = NewChangeRequest {
-            body: "secret words".into(),
+            body: "description words".into(),
             ..new.clone()
         };
-        assert!(t.create_change_request(&with_body).is_err());
+        t.create_change_request(&with_body).unwrap();
         t.merge(4, MergeMethod::Rebase, true).unwrap();
         t.review(4, ReviewKind::Approve, "").unwrap();
-        assert!(t.review(4, ReviewKind::Approve, "looks good").is_err());
-        assert!(t.review(4, ReviewKind::RequestChanges, "no").is_err());
-        assert!(t.comment(4, "hi").is_err());
+        t.review(4, ReviewKind::Approve, "looks good").unwrap();
+        t.review(4, ReviewKind::RequestChanges, "please fix")
+            .unwrap();
+        assert!(t.review(4, ReviewKind::RequestChanges, "").is_err());
+        t.comment(4, "hi").unwrap();
         assert!(t.set_draft(4, true).is_err());
         assert!(t.default_branch().is_err());
         t.checkout(4).unwrap();
@@ -506,14 +510,13 @@ mod tests {
             .filter(|c| !c.starts_with("login list"))
             .collect();
         assert!(calls[0].starts_with("pulls create --head feat --base main --title"));
-        assert!(
-            !calls
-                .iter()
-                .any(|c| c.contains("secret") || c.contains("looks good"))
-        );
-        assert!(calls[1].starts_with("pulls merge 4 --style rebase"));
-        assert!(calls[2].starts_with("pulls approve 4"));
-        assert!(calls[3].starts_with("pulls checkout 4"));
+        assert!(calls[1].contains("--description") && calls[1].contains("description words"));
+        assert!(calls[2].starts_with("pulls merge 4 --style rebase"));
+        assert!(calls[3].starts_with("pulls approve --repo o/r -- 4"));
+        assert!(calls[4].contains("looks good"));
+        assert!(calls[5].starts_with("pulls reject") && calls[5].contains("please fix"));
+        assert!(calls[6].starts_with("comment --repo o/r -- 4 hi"));
+        assert!(calls[7].starts_with("pulls checkout 4"));
     }
 
     #[test]

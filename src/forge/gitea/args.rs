@@ -1,7 +1,7 @@
 //! Argument vectors for `tea` (Gitea's CLI, which also serves Forgejo), pure and tested. Reads use
 //! tea's `--output json` (`pulls list`, `issues list`, `releases list`, `login list`); actions use
-//! commands that take no free text. tea has no way to read a description or a comment from a
-//! file, so those are refused by the backend rather than passed as arguments.
+//! argument vectors. The maintainer permits descriptions, comments and review text in argv
+//! for tea (2026-12-16); credentials are never passed there.
 //!
 //! Checked against tea's CLI documentation and source (2026-12-16): `--output` accepts simple,
 //! table, csv, tsv, yaml, json; list commands take `--fields`, `--state`, `--limit`, `--repo`,
@@ -72,16 +72,26 @@ pub fn login_list() -> Vec<String> {
     json(v(&["login", "list"]))
 }
 
-/// Opens a pull request with a title only (tea takes a description only as an argument).
+/// Opens a pull request, including the user's description.
 pub fn pulls_create(
     repo: &str,
     login: Option<&str>,
     head: &str,
     base: &str,
     title: &str,
+    body: &str,
 ) -> Vec<String> {
     let a = v(&[
-        "pulls", "create", "--head", head, "--base", base, "--title", title,
+        "pulls",
+        "create",
+        "--head",
+        head,
+        "--base",
+        base,
+        "--title",
+        title,
+        "--description",
+        body,
     ]);
     json(target(a, repo, login))
 }
@@ -101,6 +111,29 @@ pub fn pulls_merge(repo: &str, login: Option<&str>, index: u64, style: &str) -> 
 /// Approves with no comment.
 pub fn pulls_approve(repo: &str, login: Option<&str>, index: u64) -> Vec<String> {
     target(v(&["pulls", "approve", &index.to_string()]), repo, login)
+}
+
+/// Put options before the positional text and terminate them so a leading '-' stays text.
+pub fn comment(repo: &str, login: Option<&str>, index: u64, body: &str) -> Vec<String> {
+    let mut a = target(v(&["comment"]), repo, login);
+    a.extend(v(&["--", &index.to_string(), body]));
+    a
+}
+
+pub fn review(
+    repo: &str,
+    login: Option<&str>,
+    index: u64,
+    approve: bool,
+    body: &str,
+) -> Vec<String> {
+    let verb = if approve { "approve" } else { "reject" };
+    let mut a = target(v(&["pulls", verb]), repo, login);
+    a.extend(v(&["--", &index.to_string()]));
+    if !body.is_empty() {
+        a.push(body.to_string());
+    }
+    a
 }
 
 #[cfg(test)]
@@ -136,8 +169,26 @@ mod tests {
             pulls_approve("o/r", Some("cb"), 4),
             v(&["pulls", "approve", "4", "--repo", "o/r", "--login", "cb"])
         );
-        let c = pulls_create("o/r", None, "feat", "main", "Add it");
+        let c = pulls_create(
+            "o/r",
+            None,
+            "feat",
+            "main",
+            "Add it",
+            "A description\nwith two lines",
+        );
         assert!(c.windows(2).any(|w| w == ["--title", "Add it"]));
-        assert!(!c.iter().any(|x| x == "--description"));
+        assert!(
+            c.windows(2)
+                .any(|w| w == ["--description", "A description\nwith two lines"])
+        );
+        assert_eq!(
+            comment("o/r", None, 2, "--body; $x"),
+            v(&["comment", "--repo", "o/r", "--", "2", "--body; $x"])
+        );
+        assert_eq!(
+            review("o/r", None, 2, false, "please fix"),
+            v(&["pulls", "reject", "--repo", "o/r", "--", "2", "please fix"])
+        );
     }
 }

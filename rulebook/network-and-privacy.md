@@ -45,9 +45,12 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **GitHub work runs only through `gh`** (phase 10): every call through `Runner` (logged), `-R owner/repo`,
   `--json` output, `GH_PROMPT_DISABLED=1` so gh never prompts; reads `Mode::Background`, actions `Mode::User`.
   Sign-in state comes from `gh auth status --json hosts` (the login only; never `--show-token`). When gh is
-  missing or signed out the panel says so with a "Sign in to GitHub" button that opens the dialog; a push to
-  GitHub with no account and no git credential helper, or starting a pull request with no account, opens it
-  too and carries on once signed in. Links (a pull request, a check's logs) open in the OS browser (`cx.open_url`): the app makes
+  missing or signed out the panel says so with a "Sign in to GitHub" button that opens the dialog. Starting
+  a pull request with no account opens it and carries on once signed in. A push runs through git first;
+  after a successful push, a GitHub repository with no chosen or available gh account gets a one-time
+  "Sign in to GitHub for this repo?" offer with Sign in / Not now. The offer is remembered per repository
+  (`RepoPrefs::push_signin_offered`), and never blocks or repeats the completed push (maintainer, 2026-12-16).
+  Links (a pull request, a check's logs) open in the OS browser (`cx.open_url`): the app makes
   no request of its own. Reads back off when GitHub's rate limit is reached and run on a timer only while the
   window is focused. Code: `src/forge/`, `ui::workspace::github`.
 - **Accounts per repository** (maintainer's request, 2026-12-15; D15): an extra GitHub account lives in a gh config

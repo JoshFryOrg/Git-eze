@@ -35,6 +35,8 @@ impl Render for DraggedRef {
 /// The button text for one choice. Pure.
 pub(super) fn choice_label(a: &DropAction, current: &str) -> String {
     match a {
+        DropAction::CheckoutMerge { branch, from } => s::drop_checkout_merge(from, branch),
+        DropAction::CheckoutRebase { branch, onto } => s::drop_checkout_rebase(branch, onto),
         DropAction::Merge { from } => s::drop_merge(from, current),
         DropAction::Rebase { onto } => s::drop_rebase(current, onto),
         DropAction::CherryPick { branch, .. } => s::drop_cherry_pick(branch, current),
@@ -74,7 +76,6 @@ impl Workspace {
             refs.iter()
                 .find(|r| r.is_head)
                 .or_else(|| refs.iter().find(|r| r.kind == RefKind::Branch))
-                .or_else(|| refs.iter().find(|r| r.kind == RefKind::Remote))
                 .map(|r| r.name.clone())
         });
         let target = drop::Target {
@@ -131,6 +132,44 @@ impl Workspace {
 
     fn run_drop(&mut self, a: DropAction, window: &mut Window, cx: &mut Context<Self>) {
         match a {
+            DropAction::CheckoutMerge { branch, from } => {
+                let base = s::drop_checkout_merge(&from, &branch);
+                self.confirm_with_preview(
+                    window,
+                    cx,
+                    crate::git::preview::Risky::MergeInto {
+                        branch: branch.clone(),
+                        from: from.clone(),
+                    },
+                    (s::MERGE_TITLE, s::MERGE_OK),
+                    base,
+                    move |this, w, cx| {
+                        let (branch, from) = (branch.clone(), from.clone());
+                        this.run_long(s::MERGING, w, cx, move |r, _| {
+                            r.checkout_and_merge(&branch, &from)
+                        });
+                    },
+                );
+            }
+            DropAction::CheckoutRebase { branch, onto } => {
+                let base = s::drop_checkout_rebase(&branch, &onto);
+                self.confirm_with_preview(
+                    window,
+                    cx,
+                    crate::git::preview::Risky::RebaseBranch {
+                        branch: branch.clone(),
+                        onto: onto.clone(),
+                    },
+                    (s::REBASE_ASK_TITLE, s::REBASE_OK),
+                    base,
+                    move |this, w, cx| {
+                        let (branch, onto) = (branch.clone(), onto.clone());
+                        this.run_long(s::REBASING, w, cx, move |r, _| {
+                            r.checkout_and_rebase(&branch, &onto)
+                        });
+                    },
+                );
+            }
             DropAction::Merge { from } => self.merge_branch(from, window, cx),
             DropAction::Rebase { onto } => self.rebase_onto(onto, window, cx),
             DropAction::CherryPick { commit, branch } => {

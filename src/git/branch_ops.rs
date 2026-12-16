@@ -121,6 +121,36 @@ impl Repo {
         self.user(vec!["switch".into(), name.into()])
     }
 
+    /// Explicitly switch before integrating two other branches. Refuse dirty work rather than
+    /// carrying edits to a different branch. git itself refuses a branch held in another worktree.
+    fn checkout_for_integration(&self, branch: &str, other: &str) -> Result<(), GitError> {
+        self.check_branch_name(branch)?;
+        self.check_branch_name(other)?;
+        if !self.branch_exists(branch) || !self.branch_exists(other) {
+            return Err(GitError::Other("both branches must exist locally".into()));
+        }
+        let status = self.status()?;
+        if !status.files.is_empty()
+            || !status.dirty_submodules.is_empty()
+            || self.in_progress()?.is_some()
+        {
+            return Err(GitError::Other(
+                "finish the current work before switching branches".into(),
+            ));
+        }
+        self.checkout_branch(branch)
+    }
+
+    pub fn checkout_and_merge(&self, branch: &str, from: &str) -> Result<(), GitError> {
+        self.checkout_for_integration(branch, from)?;
+        self.merge(from)
+    }
+
+    pub fn checkout_and_rebase(&self, branch: &str, onto: &str) -> Result<(), GitError> {
+        self.checkout_for_integration(branch, onto)?;
+        self.rebase_onto(onto)
+    }
+
     /// Checks out a remote branch: switches to the local branch of the same name if there is
     /// one, otherwise creates it tracking the remote branch.
     pub fn checkout_remote(&self, remote_branch: &str, local: &str) -> Result<(), GitError> {
@@ -509,6 +539,45 @@ mod tests {
             crate::git::problem::classify(&again.to_string()),
             Some(crate::git::problem::Problem::RemoteExists)
         );
+    }
+
+    #[test]
+    fn integration_switches_the_named_branch_and_preserves_dirty_work() {
+        let tmp = tempfile::tempdir().unwrap();
+        init(tmp.path());
+        commit(tmp.path(), "base", "base");
+        let repo = user_repo(tmp.path());
+        repo.create_branch("a", "HEAD", true).unwrap();
+        commit(tmp.path(), "a", "a");
+        repo.create_branch("b", "main", false).unwrap();
+        repo.checkout_branch("main").unwrap();
+        let before = git(tmp.path(), &["rev-parse", "main"]);
+        let preview = repo
+            .preview(&crate::git::preview::Risky::MergeInto {
+                branch: "b".into(),
+                from: "a".into(),
+            })
+            .unwrap();
+        assert_eq!(preview.moved.len(), 1);
+        assert_eq!(repo.status().unwrap().branch.head.as_deref(), Some("main"));
+        std::fs::write(tmp.path().join("untracked"), "keep me").unwrap();
+        assert!(repo.checkout_and_merge("b", "a").is_err());
+        assert_eq!(repo.status().unwrap().branch.head.as_deref(), Some("main"));
+        // Adopt the untracked file as user work before retrying.
+        git(tmp.path(), &["add", "untracked"]);
+        git(tmp.path(), &["commit", "-qm", "keep work"]);
+        repo.checkout_and_merge("b", "a").unwrap();
+        assert_eq!(repo.status().unwrap().branch.head.as_deref(), Some("b"));
+        assert_eq!(
+            git(tmp.path(), &["rev-parse", "b"]),
+            git(tmp.path(), &["rev-parse", "a"])
+        );
+        assert_ne!(git(tmp.path(), &["rev-parse", "main"]), before);
+        let main = git(tmp.path(), &["rev-parse", "main"]);
+        repo.checkout_and_rebase("a", "main").unwrap();
+        assert_eq!(repo.status().unwrap().branch.head.as_deref(), Some("a"));
+        assert_eq!(git(tmp.path(), &["rev-parse", "main"]), main);
+        assert!(repo.checkout_and_merge("missing", "a").is_err());
     }
 
     #[test]

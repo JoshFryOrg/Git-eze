@@ -1427,16 +1427,24 @@ pub const AI_DISCARD_MESSAGE: &str = "Discard the AI suggestion";
 // ---- Drag and drop in the graph (N2b) --------------------------------------------------------
 
 pub const DND_TITLE: &str = "What should happen?";
+pub const PUSH_SIGNIN_OFFER: &str = "Sign in to GitHub for this repo?";
 pub const DND_BODY: &str = "Each choice shows what it would do before it runs.";
 pub const DND_NEEDS_BRANCH: &str =
     "Check out a branch first: a drop changes the checked-out branch.";
-pub const DND_NOTHING: &str =
-    "Nothing to do there: drop onto the checked-out branch, or drag the checked-out branch.";
+pub const DND_NOTHING: &str = "Nothing to do there: drop onto a different branch.";
 pub const CHERRY_PICK_TITLE: &str = "Cherry-pick?";
 pub const CHERRY_PICK_OK: &str = "Cherry-pick";
 
 pub fn drop_merge(from: &str, into: &str) -> String {
     format!("Merge {from} into {into}")
+}
+
+pub fn drop_checkout_merge(from: &str, into: &str) -> String {
+    format!("Check out {into} and merge {from}")
+}
+
+pub fn drop_checkout_rebase(branch: &str, onto: &str) -> String {
+    format!("Check out {branch} and rebase onto {onto}")
 }
 
 pub fn drop_rebase(branch: &str, onto: &str) -> String {

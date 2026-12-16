@@ -8,7 +8,9 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
 - **The UI asks `Capabilities`, never `ForgeKind`**, to decide what to show. Missing means hidden, or greyed with
   the reason. Reason: the UI must not grow a `match` per provider.
 - **Each backend runs its provider's official CLI through `Runner`**: argument vectors, logged, `Mode::Background`
-  for reads (never prompting), `Mode::User` for actions, user text as a file. Same rules as `rulebook/git-integration.md`.
+  for reads (never prompting), `Mode::User` for actions, user text as a file. The maintainer's tea-only
+  exception (2026-12-16) allows PR descriptions, comments and review text as arguments, visible in the
+  command log and to local process inspection. Tokens are excluded. Same rules as `rulebook/git-integration.md`.
 - **Machine output only.** A CLI command with no JSON (or other machine) output is not used; the feature is marked
   unsupported in that backend's capabilities instead.
 - **Neutral types** live in `forge::types` as their own structs and use the glossary's words (change request, check
@@ -29,7 +31,8 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   cannot read one falls back to plain git rather than guessing.
 - **GitLab runs through `glab`** (`forge::gitlab::Gl`): reads with `--output json` or `glab api` (REST JSON); free
   text through `glab api -F field=@file`; the host by `GITLAB_HOST` and `--hostname`, so a self-hosted server works
-  once its host is overridden to `gitlab`. GitLab cannot "request changes" through glab: refused with the reason.
+  once its host is overridden to `gitlab`. GitLab cannot "request changes" through glab: the UI hides that
+  button through `request_changes: false`, while retaining approval (`reviews: true`).
 - **Per-host overrides** live in `Settings::forge_hosts` (`[forge_hosts] "host" = "github" | "gitlab" | "plain"`), edited as
   text in Settings, Advanced, "Provider per host"; an override beats the known hosts. The Repository group shows
   each remote's provider ("Provider per remote"). Changing an override re-reads every open repo's forges.
@@ -58,13 +61,13 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   the `wait-for-author` vote; a rebase merge, releases and re-runs are refused or off (no `az` machine command).
   Remotes keep `org/project/repo`; accounts and tokens are per organisation URL.
 - **Gitea and Forgejo run through `tea`** (`forge::gitea::Tea`, one backend for both): reads are tea's
-  `--output json` tables (every value a string); tea takes descriptions, comments, review text and tokens only as
-  arguments, so those are refused with the reason (a pull request opens with its title only, approval without
-  text), and token sign-in is off: the user runs `tea login add` in a terminal. Checks, runs, drafts and re-runs
+  `--output json` tables (every value a string). The maintainer permits descriptions, comments and review
+  text as individual arguments (2026-12-16); positional text follows `--`, never a shell. Token sign-in
+  remains off: the user runs `tea login add` in a terminal. Checks, runs, drafts and re-runs
   have no tea machine output: off in the capabilities.
 - **The command line's `pr` and `issue` run through `forge::Target`** like the app, so every backend with change
   requests works there.
-- **Review in the app (N3a) follows `Capabilities`**: approve and request changes show only with `reviews`;
+- **Review in the app (N3a) follows `Capabilities`**: approve shows with `reviews`; asking for changes also needs `request_changes`;
   comments on lines and suggested changes only with `inline_comments` (GitHub through `gh api`
   `repos/{repo}/pulls/{n}/comments`; the others off until their CLIs are wired). A suggested change is a comment
   whose body holds a `suggestion` block (`forge::suggestion_body`, the form every provider turns into an apply

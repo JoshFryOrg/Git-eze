@@ -151,6 +151,8 @@ pub struct RepoPrefs {
     pub pinned_branch: Option<String>,
     /// The GitHub account gh uses for this repository (D15); `None` is gh's own active account.
     pub gh_account: Option<GhAccount>,
+    /// The optional GitHub sign-in offer after a successful git push was shown.
+    pub push_signin_offered: bool,
     /// Left panel sections the user closed (`local`, `remote`, `tags`, ...).
     pub collapsed: Vec<String>,
     /// The graph table's column widths in this repository, once the user resized one.
