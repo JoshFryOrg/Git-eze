@@ -1042,12 +1042,9 @@ impl Tab {
                 div().flex_none().w(px(96.)).child(
                     crate::ui::button::split(("rebase-action", ix), crate::ui::button::Size::Small)
                         .button(
-                            crate::ui::button::secondary(
-                                ("rebase-action-b", ix),
-                                crate::ui::button::Size::Small,
-                            )
-                            .label(label)
-                            .tooltip(tip),
+                            crate::ui::button::split_part(("rebase-action-b", ix))
+                                .label(label)
+                                .tooltip(tip),
                         )
                         .dropdown_menu(crate::ui::menus::full(action_menu)),
                 ),

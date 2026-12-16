@@ -142,9 +142,10 @@ lines.
 - **Never run a whole-tree writer** (`cargo fmt`) while another writer is active; `rustfmt` your own files instead.
 - **Commit at every coherent step, on the current branch**: conventional messages with a body saying what and why,
   and a `Co-Authored-By:` trailer naming your model.
-- **Push only your own branches**, never `develop` or `main`; no force push. **Pull requests target `develop`**;
+- **Push only your own branches**, never `develop`, `uat` or `main`; no force push. **Pull requests target `develop`**;
   `main` only receives releases from `develop` (maintainer's decision, 2026-12-14). Fill every section of
-  `.github/PULL_REQUEST_TEMPLATE.md`. Merging is the maintainer's.
+  `.github/PULL_REQUEST_TEMPLATE.md`. Merging is the maintainer's, and **only after every check has passed**
+  (`gh pr checks`); never `gh pr merge --auto`, which merges at once when auto-merge is off.
 - Never commit `target/`, `PROJECT.md`, `.claude/settings.local.json`, secrets or user data.
 
 **Naming**
