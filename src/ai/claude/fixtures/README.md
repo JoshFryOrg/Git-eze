@@ -20,8 +20,22 @@ contained only the internal `StructuredOutput` response tool despite `--tools ""
 ignores those argument deltas; callers must accept successful output even when there were no prose events.
 
 The other streams and API-key auth are synthetic coverage of documented success/error/retry shapes, not claims
-of captured provider behavior. Signed-out auth retains its earlier recording. `stream-ok.jsonl` stays synthetic
-to exercise text deltas and the commit-message task shape. Tests replay fixtures and never call a provider.
+of captured provider behavior. Signed-out auth retains its earlier recording. Tests replay fixtures and never
+call a provider.
+
+**Derived from the recording (2026-12-16).** `stream-ok`, `stream-retry`, `stream-budget`, `stream-is-error` and
+`stream-no-structured` were rewritten so every event they share with `stream-subscription.jsonl` has its exact
+shape: the same field names, in the same order, with the same types (the `system/init` event, the `stream_event`
+envelope with `parent_tool_use_id`, `uuid` and `api_message_id`, the `assistant` message with its `usage`, and
+the `result` event's fields from `duration_api_ms` to `uuid`, a subset of the recorded result kept in its order),
+with the scrubbed ids. Only the values each case needs differ: `stream-ok` keeps `text_delta` prose (the
+commit-message path) and its `subject`/`body` answer; `stream-retry` keeps the documented `system/api_retry`
+event (no retry happened in the recording, so that event's fields are from the headless docs, with the recorded
+`session_id`/`uuid` placement); `stream-budget` is `error_max_budget_usd` (its `terminal_reason` value is a guess);
+`stream-is-error` is a signed-out run reported as a `success` result with `is_error: true`, as the docs say;
+`stream-no-structured` has prose and no `structured_output`. Why derived and not recorded: the agent that wrote
+them may not spend the maintainer's subscription, and these cases (a rate limit, a budget stop, a signed-out
+run) cannot be produced on demand. A real recording of each is still owed (plan `ai-assist`, D10).
 
 Flags checked against installed `claude --help` and the official
 [headless docs](https://code.claude.com/docs/en/headless) and
