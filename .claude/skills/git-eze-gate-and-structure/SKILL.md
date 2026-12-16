@@ -28,9 +28,10 @@ cargo test
 - `cargo fmt` (no `--check`) rewrites the whole crate. Run it only as the sole writer; otherwise `rustfmt <file>`.
 - `[profile.dev.package."*"] opt-level = 2` in `Cargo.toml` keeps GPUI usable in debug builds; the first build is
   slow (minutes), later ones are incremental.
-- CI (`.github/workflows/ci.yml`, on pull requests) runs the same three inside `docker build -f ci/Dockerfile .`
-  on the org's x64 Linux runner, then clippy for `aarch64-unknown-linux-gnu` (plus an arm64 link) and
-  `x86_64-pc-windows-gnu`. Linux needs the GPUI packages the Dockerfile installs (xkbcommon, wayland, vulkan, xcb,
+- CI on a pull request (`.github/workflows/pr-checks.yml`) runs the same three on Linux, natively with a cargo
+  cache; a version tag (`deploy.yml`) first runs Windows (MSVC) and macOS gates and, inside
+  `docker build -f ci/Dockerfile .`, clippy for `aarch64-unknown-linux-gnu` (plus an arm64 link) and
+  `x86_64-pc-windows-gnu`, then builds the release. Linux needs the GPUI packages the Dockerfile installs (xkbcommon, wayland, vulkan, xcb,
   fontconfig, freetype), and the arm64 build their `:arm64` twins; a cross-only failure is usually a missing
   `:arm64` package or a `cfg(windows)` path. MSVC is checked locally; macOS nowhere yet (plan's "Platform support").
   Why it is a `docker build` and how to prove a CI change before pushing: `git-eze-ci-and-release`.

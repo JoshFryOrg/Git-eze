@@ -9,7 +9,8 @@ The maintainer picks every version (maintainer's answer, 2026-12-15). The first 
 2. Merge `develop` into `main` (a pull request, as every release).
 3. On `main`, tag and push: `git tag v0.1.0 && git push origin v0.1.0`. Only the maintainer pushes tags.
 
-The tag starts `.github/workflows/release.yml` on GitHub's hosted `ubuntu-latest` runner. It refuses a tag that is not
+The tag starts `.github/workflows/deploy.yml`. It first runs the Windows (MSVC) and macOS gates and the
+aarch64 and Windows (GNU) cross-lints; only when they pass does the release job on `ubuntu-latest` run. It refuses a tag that is not
 `v` + the `Cargo.toml` version, builds in Docker (`packaging/Dockerfile`, which runs `packaging/package.sh`) and
 publishes a GitHub release with:
 

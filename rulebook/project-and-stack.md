@@ -33,13 +33,15 @@ Written by agents and can be wrong: the maintainer is the authority.
 ## The gates
 
 - `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. All three green before a commit
-  that claims something works; CI (`.github/workflows/ci.yml`, GitHub's hosted x64 Linux runner)
+  that claims something works; CI (`.github/workflows/pr-checks.yml`, GitHub's hosted x64 Linux runner)
   runs all three on x86_64 Linux for every pull request, directly on the runner with `Swatinem/rust-cache`, and
   nothing else, so a PR's check is quick (maintainer, 2026-12-16: the Docker gate took 25 minutes cold on a
-  hosted runner, whose cache mounts never survive). After a merge into `develop` or `main` (and by hand) a second
-  job runs `ci/Dockerfile`: the Linux gate again, then clippy `--all-targets -D warnings` for
+  hosted runner, whose cache mounts never survive). Only two workflows exist, and only they start CI (maintainer, 2026-12-16):
+  `pr-checks.yml` on a pull request, and `deploy.yml` on a version tag (or the maintainer re-running a tag).
+  An agent never starts a run by hand (`gh workflow run`, a re-run, `workflow_dispatch`) on a branch with no
+  PR. Before a release, `deploy.yml` runs `ci/Dockerfile`: the Linux gate again, then clippy `--all-targets -D warnings` for
   `aarch64-unknown-linux-gnu` (plus a linked `cargo build`) and for `x86_64-pc-windows-gnu`, and native jobs on
-  `windows-latest` (MSVC) and `macos-latest` run clippy and nextest (maintainer, 2026-12-16, for going public:
+  `windows-latest` (MSVC) and `macos-latest` run clippy and nextest; the release is built only when they pass (maintainer, 2026-12-16, for going public:
   hosted Windows and macOS runners are free for a public repository). A change that
   touches platform code runs `docker build -f ci/Dockerfile .` locally before its PR. The MSVC and Apple targets cannot be checked from Linux
   without Microsoft's or Apple's SDKs, which is why they run on their own runners. Reason: one gate everywhere means a green CI is the same claim as a green
