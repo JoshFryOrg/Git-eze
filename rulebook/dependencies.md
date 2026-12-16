@@ -20,6 +20,11 @@ Written by agents and can be wrong: the maintainer is the authority.
   2026-12-15).
 - **`clap`** (MIT OR Apache-2.0, vetted 2026-12-16 at 4.6.10) parses the command line, with default features off
   (`std`, `derive`, `help`, `usage`, `error-context`). Its tree is walked for `schema`.
+- **gpui-kit's `test-support` is a dev-dependency feature only** (maintainer's request, vetted 2026-12-16 at gpui
+  0.3.0 / gpui-kit 1.0.0): it gives tests `TestAppContext`, headless windows and `gpui_kit::test`, so UI tests
+  render the real screens. It never reaches a release build (`[dev-dependencies]` only). It added 46 test-only
+  crates to `Cargo.lock` (proptest, criterion, postage, env_logger and their trees), all MIT and/or Apache-2.0,
+  none yanked.
 - **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Hand pins Dependabot cannot move** (maintainer's answer D16, 2026-12-15): `VKD3D_COMMIT` in
