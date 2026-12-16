@@ -183,12 +183,28 @@ impl Repo {
     }
 
     pub fn rename_branch(&self, old: &str, new: &str) -> Result<(), GitError> {
+        self.check_branch_name(old)?;
         self.check_branch_name(new)?;
-        self.user(vec!["branch".into(), "-m".into(), old.into(), new.into()])
+        let links = self.stack_parents()?;
+        self.user(vec!["branch".into(), "-m".into(), old.into(), new.into()])?;
+        // git moves the renamed branch's own section; references from children are values.
+        for (head, parent) in links {
+            if parent == old {
+                let head = if head == old { new } else { &head };
+                self.set_local(&format!("branch.{head}.stackParent"), Some(new))?;
+            }
+        }
+        Ok(())
     }
 
     /// `git branch -d`, or `-D` when `force` (after the user confirmed an unmerged delete).
     pub fn delete_branch(&self, name: &str, force: bool) -> Result<(), GitError> {
+        self.check_branch_name(name)?;
+        if self.stack_parents()?.values().any(|parent| parent == name) {
+            return Err(GitError::Other(format!(
+                "{name} is a stack parent; forget its stack before deleting it"
+            )));
+        }
         let flag = if force { "-D" } else { "-d" };
         self.backup("delete-branch", &format!("refs/heads/{name}"), name)?;
         self.user(vec!["branch".into(), flag.into(), name.into()])

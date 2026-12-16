@@ -540,10 +540,12 @@ impl Tab {
         let repo = state.repo.clone();
         let mut walk = state.walk.clone();
         walk.private_refs = self.settings.show_private_refs;
+        let legacy_stacks = self.settings.repo(&repo.root).stacks;
         let forge_hosts = self.settings.forge_hosts.clone();
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
+                    let stacks = repo.migrate_stacks(&legacy_stacks);
                     let status = repo.status()?;
                     let refs = repo.refs()?;
                     let remotes = repo.remotes()?;
@@ -567,7 +569,7 @@ impl Tab {
                     let extras = worktrees::read_extras(&repo, &status);
                     Ok::<_, GitError>((
                         (status, extras),
-                        (refs, stashes),
+                        (refs, stashes, stacks, legacy_stacks),
                         (remotes, owners),
                         page,
                         slow,
@@ -584,7 +586,7 @@ impl Tab {
                     match result {
                         Ok((
                             (status, extras),
-                            (refs, stashes),
+                            (refs, stashes, stacks, legacy_stacks),
                             (remotes, owners),
                             (commits, listed),
                             slow,
@@ -603,6 +605,25 @@ impl Tab {
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
                             state.set_refs(refs, stashes);
+                            match stacks {
+                                Ok(stacks) => {
+                                    state.stacks = stacks;
+                                    if !legacy_stacks.is_empty() {
+                                        let root = state.repo.root.clone();
+                                        app_state::update_settings(cx, |settings| {
+                                            settings.update_repo(&root, |p| {
+                                                if p.stacks == legacy_stacks {
+                                                    p.stacks.clear();
+                                                }
+                                            });
+                                        });
+                                    }
+                                }
+                                Err(e) => {
+                                    state.stacks.clear();
+                                    this.op_error = Some(e.to_string());
+                                }
+                            }
                             state.remotes = remotes;
                             state.remote_owners = owners;
                             history.apply(state);

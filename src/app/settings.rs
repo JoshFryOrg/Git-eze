@@ -161,7 +161,7 @@ pub struct RepoPrefs {
     pub diff_whitespace: crate::git::diff::Whitespace,
     /// AI for this repository: off, or a profile other than the default.
     pub ai: crate::ai::RepoAi,
-    /// Stacked branches marked here (N2a), each named by its top branch.
+    /// Legacy stack metadata, retained until repository-local git config migration succeeds.
     pub stacks: Vec<crate::git::stack::Stack>,
     /// Saved graph views (N2f), by name.
     pub views: Vec<crate::app::views::SavedView>,

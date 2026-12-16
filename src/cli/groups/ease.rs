@@ -45,7 +45,12 @@ fn default_base(repo: &crate::git::repo::Repo) -> Option<String> {
 pub fn stack(cmd: &StackCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (file, mut settings) = cx.settings()?;
     let repo = cx.repo(&settings)?;
-    let stacks = settings.repo(&repo.root).stacks;
+    let legacy = settings.repo(&repo.root).stacks;
+    let stacks = repo.migrate_stacks(&legacy).map_err(CliError::git)?;
+    if !legacy.is_empty() && !cx.dry_run {
+        settings.update_repo(&repo.root, |p| p.stacks.clear());
+        crate::cli::groups::repo::save(cx, &file, &settings)?;
+    }
     let find = |b: &str| {
         stacks
             .iter()
@@ -88,17 +93,12 @@ pub fn stack(cmd: &StackCmd, cx: &Context) -> Result<Outcome, CliError> {
                 })?;
             let data = json!({"stack": stack_json(&st), "dry_run": cx.dry_run});
             let human = format!("stack: {} → {}", st.base, st.branches.join(" → "));
-            settings.update_repo(&repo.root, |p| {
-                p.stacks.retain(|o| !st.branches.iter().any(|b| o.holds(b)));
-                p.stacks.push(st);
-            });
-            crate::cli::groups::repo::save(cx, &file, &settings)?;
+            repo.mark_stack(&st).map_err(CliError::git)?;
             Ok(Outcome::new(data, human))
         }
         StackCmd::Forget { branch } => {
-            find(branch)?;
-            settings.update_repo(&repo.root, |p| p.stacks.retain(|o| !o.holds(branch)));
-            crate::cli::groups::repo::save(cx, &file, &settings)?;
+            let st = find(branch)?;
+            repo.forget_stack_chain(&st).map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"forgotten": branch, "dry_run": cx.dry_run}),
                 format!("forgot the stack holding {branch}"),

@@ -888,6 +888,16 @@ fn stacks_mark_rebase_and_forget() {
         v["data"]["stack"]["branches"],
         serde_json::json!(["a", "b"])
     );
+    assert_eq!(
+        env.git(&r, &["config", "--local", "branch.a.stackParent"])
+            .trim(),
+        "main"
+    );
+    assert_eq!(
+        env.git(&r, &["config", "--local", "branch.b.stackParent"])
+            .trim(),
+        "a"
+    );
     let (_, v) = env.json(&["stack", "list", "--repo", repo]);
     assert_eq!(v["data"]["stacks"][0]["base"], "main");
     let (code, _) = env.json(&["stack", "rebase", "a", "--repo", repo]);
@@ -900,6 +910,64 @@ fn stacks_mark_rebase_and_forget() {
     assert_eq!(code, 0);
     let (code, _) = env.json(&["stack", "rebase", "a", "--yes", "--repo", repo]);
     assert_eq!(code, 4);
+}
+
+#[test]
+fn stacks_import_settings_only_after_success_and_keep_them_in_a_dry_run() {
+    use git_eze::app::settings::Settings;
+    use git_eze::git::{CommandLog, repo::Repo, stack::Stack};
+
+    let env = Env::new();
+    let r = env.repo_with_commit("legacy");
+    env.git(&r, &["branch", "a"]);
+    env.git(&r, &["branch", "b"]);
+    let root = Repo::open(Path::new("git"), &r, &CommandLog::default())
+        .unwrap()
+        .root;
+    let file = env.root.join("config/settings.toml");
+    let mut settings = Settings::default();
+    settings.update_repo(&root, |p| {
+        p.stacks.push(Stack {
+            base: "main".into(),
+            branches: vec!["a".into(), "b".into()],
+        })
+    });
+    settings.save_to(&file).unwrap();
+    let saved = std::fs::read(&file).unwrap();
+
+    let (code, out) = env.json(&["stack", "list", "--dry-run", "--repo", s(&r)]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        out["data"]["stacks"][0]["branches"],
+        serde_json::json!(["a", "b"])
+    );
+    assert_eq!(std::fs::read(&file).unwrap(), saved);
+    assert!(
+        !env.git(&r, &["config", "--local", "--list"])
+            .contains("stackparent")
+    );
+
+    env.git(&r, &["config", "--local", "branch.b.stackParent", "main"]);
+    let (code, _) = env.json(&["stack", "list", "--repo", s(&r)]);
+    assert_ne!(code, 0);
+    assert_eq!(std::fs::read(&file).unwrap(), saved);
+    env.git(
+        &r,
+        &["config", "--local", "--unset-all", "branch.b.stackParent"],
+    );
+
+    let (code, out) = env.json(&["stack", "list", "--repo", s(&r)]);
+    assert_eq!(code, 0, "{out}");
+    assert_eq!(
+        out["data"]["stacks"][0]["branches"],
+        serde_json::json!(["a", "b"])
+    );
+    assert!(Settings::load_from(&file).repo(&root).stacks.is_empty());
+    assert_eq!(
+        env.git(&r, &["config", "--local", "branch.b.stackParent"])
+            .trim(),
+        "a"
+    );
 }
 
 #[test]

@@ -7,7 +7,7 @@ description: >-
   where code goes and the gate use git-eze-gate-and-structure.
 ---
 
-last-verified: 2026-12-15
+last-verified: 2026-12-16
 
 # Git-eze: the git integration
 
@@ -214,3 +214,29 @@ before logging/errors, with terminal/askpass/GCM interaction disabled. A normal 
 helper stderr and can leak diagnostics containing a password. Keep the exact HTTPS origin path when applying
 `credential.useHttpPath`: `team/repo` and `team/repo.git` can select different helper records. Account choice
 remains git's repo-local username; no app token or credential cache is introduced.
+## Stack parent metadata (feature 8)
+
+`git::stack` owns `Repo::{stacks, mark_stack, forget_stack, migrate_stacks}`. Each layer stores
+`branch.<name>.stackParent` in local config. Read with `config --local --null --get-regexp`:
+records are key + newline + value + NUL, and git lowercases the variable name while preserving
+subsection case. Keep branch names with slashes and dots intact. Reject duplicate values, cycles,
+missing local refs and a fork above a layer before using the chain. Several independent stacks
+may share a base. Validate all legacy links before any write; accept identical links on retry,
+refuse a differing link, and keep settings until all writes succeed. Dry runs keep settings too.
+
+The UI caches stacks in `RepoState`; refresh imports legacy settings and reads config inside
+`background_spawn`. Never read git while rendering a branch menu. Both front ends use the same
+typed writes. Git renames/deletes the branch's own config section, but it does not rewrite values
+in other branches: `rename_branch` repairs child links. A parent delete is refused until the
+stack is forgotten, avoiding dangling links. External edits that leave stale metadata are reported.
+
+Verified against [git-config](https://git-scm.com/docs/git-config) (`--local`, `--null`,
+`--get-regexp`) and [git-branch](https://git-scm.com/docs/git-branch) (rename/delete config),
+2026-12-16. Temp-repo tests cover migration conflicts, dry runs and rename/delete behavior.
+
+Stack detection uses full `refs/heads/` revisions and `%(refname:strip=2)`, not `:short`:
+a tag with the same name can make `:short` print `heads/<name>`. Check ancestry between
+layers, allowing the base to have advanced. `merge-base --is-ancestor` exit 1 means
+not an ancestor; other errors must be surfaced
+([for-each-ref](https://git-scm.com/docs/git-for-each-ref),
+[merge-base](https://git-scm.com/docs/git-merge-base), checked 2026-12-16).

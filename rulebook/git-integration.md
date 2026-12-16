@@ -141,8 +141,15 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   `GIT_CEILING_DIRECTORIES` through `Runner::env`. Reason: the maintainer's home folder is itself a git repo, and
   their real config (signing, hooks) must not leak into tests.
 
-- **Stacked branches** (N2a, 2026-12-16): a stack is remembered in the app's settings (`RepoPrefs::stacks`),
-  never in git's config. Rebasing it backs up every branch (N1c), checks out the top and runs
+- **Stacked branches** (N2a, maintainer's feature 8 decision, 2026-12-16): each local branch's
+  parent is stored in repository-local `branch.<name>.stackParent`, read and written only through
+  the user's git and `Runner` (writes `Mode::User`). UI and CLI use the typed `Repo` stack methods.
+  Legacy `RepoPrefs::stacks` is imported off the UI thread and cleared only after a successful import;
+  conflicts, missing branches and write failures keep the settings copy and show the error.
+  Chains reject cycles, duplicate parents and forks above a stack layer. Renames update child parent
+  values after git moves the branch's own config section. Deleting a parent is refused until its stack
+  is forgotten; deleting a top lets git remove that branch's config. Rebasing backs up every branch
+  (N1c), checks out the top and runs
   `git rebase --update-refs <base>`, so the lower branches move with it; a push sends every branch in one
   `git push --force-with-lease --force-if-includes --set-upstream`; change requests go one per layer through
   `Forge`, each based on the layer below, skipping a layer that has one open (`git::stack`). Reason: one action

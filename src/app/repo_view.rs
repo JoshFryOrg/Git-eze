@@ -42,6 +42,8 @@ pub struct RepoState {
     pub repo: Repo,
     pub status: Option<Status>,
     pub refs: Vec<Ref>,
+    /// Stack metadata read off the UI thread from repository-local git config.
+    pub stacks: Vec<crate::git::stack::Stack>,
     pub refs_by_target: Arc<HashMap<String, Vec<Ref>>>,
     /// Configured remote names (`git remote`), to group remote branches in the left panel.
     pub remotes: Vec<String>,
@@ -180,6 +182,7 @@ impl RepoState {
             repo,
             status: None,
             refs: Vec::new(),
+            stacks: Vec::new(),
             refs_by_target: Arc::default(),
             remotes: Vec::new(),
             remote_tags: None,

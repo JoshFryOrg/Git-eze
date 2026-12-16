@@ -8,12 +8,12 @@ use crate::git::stack::{self, Stack};
 impl Tab {
     /// The stack holding `branch`, if one is marked here.
     pub(super) fn stack_of(&self, branch: &str) -> Option<Stack> {
-        let root = &self.repo.as_ref()?.repo.root;
-        self.settings
-            .repo(root)
+        self.repo
+            .as_ref()?
             .stacks
-            .into_iter()
+            .iter()
             .find(|s| s.holds(branch))
+            .cloned()
     }
 
     /// The branch a new stack grows from: the provider's default branch, else `main` or
@@ -41,43 +41,38 @@ impl Tab {
             cx.notify();
             return;
         };
-        let Some(state) = self.repo.as_ref() else {
-            return;
-        };
-        let repo = state.repo.clone();
-        let root = repo.root.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let found = cx
-                .background_spawn(async move { repo.detect_stack(&base, &top) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                match found {
-                    Ok(Some(st)) => {
-                        this.op_notice = Some(s::stack_marked(&st.branches));
-                        crate::ui::app_state::update_settings(cx, |set| {
-                            set.update_repo(&root, |p| {
-                                p.stacks.retain(|o| !st.branches.iter().any(|b| o.holds(b)));
-                                p.stacks.push(st);
-                            })
-                        });
-                    }
-                    Ok(None) => this.op_notice = Some(s::STACK_NOT_A_CHAIN.to_string()),
-                    Err(e) => this.op_error = Some(e.to_string()),
+        self.run_write_with(
+            window,
+            cx,
+            move |repo| {
+                let found = repo.detect_stack(&base, &top).map_err(|e| e.to_string())?;
+                if let Some(st) = &found {
+                    repo.mark_stack(st).map_err(|e| e.to_string())?;
                 }
+                Ok(found)
+            },
+            |this, found, _, cx| {
+                this.op_notice = Some(match found {
+                    Some(st) => s::stack_marked(&st.branches),
+                    None => s::STACK_NOT_A_CHAIN.to_string(),
+                });
                 cx.notify();
-            });
-        })
-        .detach();
+            },
+        );
     }
 
-    pub(super) fn forget_stack(&mut self, branch: String, _: &mut Window, cx: &mut Context<Self>) {
-        let Some(root) = self.repo.as_ref().map(|s| s.repo.root.clone()) else {
-            return;
-        };
-        crate::ui::app_state::update_settings(cx, |set| {
-            set.update_repo(&root, |p| p.stacks.retain(|o| !o.holds(&branch)))
-        });
-        cx.notify();
+    pub(super) fn forget_stack(
+        &mut self,
+        branch: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_write(
+            window,
+            cx,
+            move |repo| repo.forget_stack(&branch).map_err(|e| e.to_string()),
+            |_, _, _| {},
+        );
     }
 
     /// Rebases the whole stack onto its base after a confirmation naming every branch; each is
