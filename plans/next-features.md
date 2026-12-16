@@ -88,6 +88,21 @@ Every feature here keeps the non-negotiables:
     with Tab or Enter. No language server.
   - Large and binary files are refused with a plain note. Line endings and encoding are kept as they are.
   - Only working-tree files can be edited, never git's own files. "Open in external editor" is also offered.
+  - **Landed (2026-12-16, `phase/21b-edit`, stacked on `phase/21a-diff-polish`):** gpui-kit's code editor (line
+    numbers, syntax colours from the extension) in place of the diff, from a file row's menu (staging and a
+    commit's list), the diff and blame headers' pencil, a blame line's menu and Ctrl+E in the diff; Back to the
+    diff. `app::file_edit` is the only writer: refusals (outside the work tree, `.git`, missing, over 2 MB,
+    binary, non-UTF-8) as one line; atomic save; CRLF/LF and BOM kept (a mixed file gets its more common ending).
+    `app::autocomplete` (pure, tested): up to 8 words from this and other open editors after two characters,
+    exact-case prefix then frequency; Tab or Enter accepts, Escape dismisses. Ctrl+S saves; an Unsaved badge;
+    Save / Discard / Cancel before another file, a tab switch, close or move, or the window closing. N2k in the
+    editor: unusual characters framed by the kit's range decorations (a zero-width one has nothing to frame and
+    no tooltip). "Open in external editor": `core.editor` as an argument vector, else the OS default.
+    Verified: the gates (fmt, clippy, 360 tests), the release build launched on a throwaway repo. Owed: every
+    screenshot (the editor, completion open, the leave prompt): the screen was locked and PrintWindow returned
+    black, so nothing was driven or looked at, including Tab-accept, Escape going back and the rebound Ctrl+Z.
+    Not done: reloading a clean editor when the file changes on disk; a save does not check whether the file
+    changed on disk since it was opened.
 
 ## Track N3: teams and large repos
 
