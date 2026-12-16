@@ -1545,3 +1545,38 @@ pub fn why_change(n: u64, title: &str) -> String {
         format!("Brought in by pull request #{n}: {title}")
     }
 }
+
+// ---- Guided bisect (N2h) ----------------------------------------------------------------------
+
+pub const BISECT_MARK_BAD: &str = "Bisect: this commit has the problem";
+pub const BISECT_MARK_GOOD: &str = "Bisect: this commit is fine";
+pub const BISECT_PICK_GOOD: &str =
+    "Now right-click a commit without the problem: \"Bisect: this commit is fine\".";
+pub const BISECT_PICK_BAD: &str =
+    "Now right-click a commit with the problem: \"Bisect: this commit has the problem\".";
+pub const CMD_BISECT_GOOD: &str = "Bisect: the commit being tested is fine";
+pub const CMD_BISECT_BAD: &str = "Bisect: the commit being tested has the problem";
+pub const CMD_BISECT_SKIP: &str = "Bisect: skip the commit being tested";
+pub const CMD_BISECT_RUN: &str = "Bisect: let a test command decide";
+pub const CMD_BISECT_STOP: &str = "Bisect: stop and go back";
+pub const BISECT_GOOD: &str = "Fine";
+pub const BISECT_BAD: &str = "Has the problem";
+pub const BISECT_SKIP: &str = "Skip";
+pub const BISECT_RUN: &str = "Run a test…";
+pub const BISECT_STOP: &str = "Stop";
+pub const BISECT_STOP_TITLE: &str = "Stop the bisect?";
+pub const BISECT_STOP_BODY: &str =
+    "The marks so far are dropped and the branch you started on is checked out again.";
+pub const BISECT_RUN_TITLE: &str = "Let a test command decide";
+pub const BISECT_RUN_FIELD: &str =
+    "Command: exit 0 when fine, 125 to skip, anything else for the problem";
+pub const BISECT_RUNNING: &str = "Bisecting…";
+pub const BISECT_BAD_COMMAND: &str = "Type the command to run.";
+
+pub fn bisect_status(remaining: usize, steps: usize, testing: &str) -> String {
+    format!("Bisecting: {remaining} commits left, about {steps} more steps. Testing {testing}.")
+}
+
+pub fn bisect_found(commit: &str) -> String {
+    format!("Found the first commit with the problem: {commit}.")
+}

@@ -114,6 +114,11 @@ actions!(
         SwitchView,
         SaveView,
         WhatHappened,
+        BisectGood,
+        BisectBad,
+        BisectSkip,
+        BisectRun,
+        BisectStop,
     ]
 );
 
@@ -630,6 +635,11 @@ pub fn commands() -> Vec<Command> {
         ),
         cmd!("switch-view", s::CMD_SWITCH_VIEW, SwitchView, [], None),
         cmd!("save-view", s::CMD_SAVE_VIEW, SaveView, [], None),
+        cmd!("bisect-good", s::CMD_BISECT_GOOD, BisectGood, [], None),
+        cmd!("bisect-bad", s::CMD_BISECT_BAD, BisectBad, [], None),
+        cmd!("bisect-skip", s::CMD_BISECT_SKIP, BisectSkip, [], None),
+        cmd!("bisect-run", s::CMD_BISECT_RUN, BisectRun, [], None),
+        cmd!("bisect-stop", s::CMD_BISECT_STOP, BisectStop, [], None),
         cmd!(
             "what-happened",
             s::CMD_WHAT_HAPPENED,
@@ -748,6 +758,11 @@ pub fn cli(id: &str) -> Option<Cli> {
         "switch-view" => Cli::Command("view show"),
         "save-view" => Cli::Command("view save"),
         "what-happened" => Cli::Command("why"),
+        "bisect-good" => Cli::Command("bisect good"),
+        "bisect-bad" => Cli::Command("bisect bad"),
+        "bisect-skip" => Cli::Command("bisect skip"),
+        "bisect-run" => Cli::Command("bisect run"),
+        "bisect-stop" => Cli::Command("bisect reset"),
         "pick-commit-type" | "insert-issue-key" | "use-commit-template" => {
             Cli::Command("commit-help")
         }

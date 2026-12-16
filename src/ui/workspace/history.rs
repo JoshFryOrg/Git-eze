@@ -34,6 +34,7 @@ pub(super) struct HookFailure {
 /// The history-related state read on each refresh (`Mode::Background`).
 pub(super) struct HistoryRead {
     in_progress: Option<InProgress>,
+    bisect: Option<crate::git::bisect::Bisect>,
     undo: Result<Plan, NoUndo>,
     undo_pushed: bool,
     hooks: Hooks,
@@ -48,6 +49,7 @@ pub(super) fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
     };
     Ok(HistoryRead {
         in_progress: repo.in_progress()?,
+        bisect: repo.bisect_state().ok().flatten(),
         undo,
         undo_pushed,
         hooks: repo.hooks().unwrap_or_default(),
@@ -58,6 +60,7 @@ pub(super) fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
 impl HistoryRead {
     pub(super) fn apply(self, state: &mut RepoState) {
         state.in_progress = self.in_progress;
+        state.bisect = self.bisect;
         state.undo = self.undo;
         state.undo_pushed = self.undo_pushed;
         state.hooks = self.hooks;
@@ -1320,6 +1323,13 @@ pub(super) fn commit_history_items(
             action(s::EDIT_MESSAGE_MENU, Workspace::reword_older)
         })
         .item(action(s::DROP_MENU, Workspace::drop_commit))
+        .separator()
+        .item(action(s::BISECT_MARK_BAD, |t, id, w, cx| {
+            t.bisect_pick(id, crate::git::bisect::Mark::Bad, w, cx)
+        }))
+        .item(action(s::BISECT_MARK_GOOD, |t, id, w, cx| {
+            t.bisect_pick(id, crate::git::bisect::Mark::Good, w, cx)
+        }))
 }
 
 /// The commit menu's rarer history items, under "More": compare with the working directory,

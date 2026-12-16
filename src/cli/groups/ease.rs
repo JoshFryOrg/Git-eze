@@ -4,7 +4,7 @@
 
 use serde_json::{Value, json};
 
-use crate::cli::args::{StackCmd, ViewCmd};
+use crate::cli::args::{BisectCmd, StackCmd, ViewCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
@@ -392,6 +392,89 @@ pub fn why(path: &str, line: u32, cx: &Context) -> Result<Outcome, CliError> {
         }),
         human.join("\n"),
     ))
+}
+
+pub fn bisect(cmd: &BisectCmd, cx: &Context) -> Result<Outcome, CliError> {
+    use crate::git::bisect::Mark;
+    let (_, repo) = cx.open()?;
+    let not_running = || {
+        CliError::new(
+            exit::PRECONDITION,
+            "not_bisecting",
+            "no bisect is running (start one with `bisect start BAD GOOD`)",
+        )
+    };
+    let mark = |m: Mark, rev: &Option<String>| -> Result<(), CliError> {
+        if !repo.bisecting() {
+            return Err(not_running());
+        }
+        if let Some(r) = rev {
+            crate::cli::groups::history::commit_of(&repo, r)?;
+        }
+        repo.bisect_mark(m, rev.as_deref()).map_err(CliError::git)?;
+        Ok(())
+    };
+    match cmd {
+        BisectCmd::Start { bad, good } => {
+            if repo.bisecting() {
+                return Err(CliError::new(
+                    exit::PRECONDITION,
+                    "bisecting",
+                    "a bisect is already running (see `bisect status`, `bisect reset`)",
+                ));
+            }
+            crate::cli::groups::history::commit_of(&repo, bad)?;
+            crate::cli::groups::history::commit_of(&repo, good)?;
+            repo.bisect_start(bad, good).map_err(CliError::git)?;
+        }
+        BisectCmd::Good { rev } => mark(Mark::Good, rev)?,
+        BisectCmd::Bad { rev } => mark(Mark::Bad, rev)?,
+        BisectCmd::Skip { rev } => mark(Mark::Skip, rev)?,
+        BisectCmd::Status => {}
+        BisectCmd::Run { command } => {
+            if !repo.bisecting() {
+                return Err(not_running());
+            }
+            repo.bisect_run(command).map_err(CliError::git)?;
+        }
+        BisectCmd::Reset => {
+            if !repo.bisecting() {
+                return Ok(Outcome::new(
+                    json!({"bisecting": false, "changed": false}),
+                    "no bisect is running",
+                ));
+            }
+            repo.bisect_reset().map_err(CliError::git)?;
+        }
+    }
+    let st = repo.bisect_state().map_err(CliError::git)?;
+    let short = |id: &str| crate::git::oid::short(id, repo.abbrev).to_string();
+    let human = match &st {
+        None => "no bisect is running".to_string(),
+        Some(b) => match (&b.found, &b.current) {
+            (Some(f), _) => format!("{} is the first commit with the problem", short(f)),
+            (None, Some(c)) => format!(
+                "{} commits left, about {} steps; testing {}",
+                b.remaining,
+                b.steps,
+                short(c)
+            ),
+            (None, None) => "mark one good and one bad commit".to_string(),
+        },
+    };
+    let data = match &st {
+        None => json!({"bisecting": false}),
+        Some(b) => json!({
+            "bisecting": true,
+            "remaining": b.remaining,
+            "steps": b.steps,
+            "current": b.current,
+            "bad": b.bad,
+            "good": b.good,
+            "found": b.found,
+        }),
+    };
+    Ok(Outcome::new(data, human))
 }
 
 #[cfg(test)]

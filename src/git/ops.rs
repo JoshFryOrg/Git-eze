@@ -332,6 +332,14 @@ impl Drop for MessageFile {
 /// double quotes grouping words and (except on Windows, where it separates folders) a backslash
 /// escaping the next character outside single quotes, and run directly, never through a shell (not git, so not through `Runner`).
 pub fn editor_argv(command: &str, file: &Path) -> Option<Vec<String>> {
+    let mut argv = command_words(command)?;
+    argv.push(file.to_string_lossy().into_owned());
+    Some(argv)
+}
+
+/// A command line split into words as [`editor_argv`] does (quotes group, never a shell), or
+/// `None` when it is empty (also the bisect test command, N2h).
+pub fn command_words(command: &str) -> Option<Vec<String>> {
     let mut argv = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
@@ -370,7 +378,6 @@ pub fn editor_argv(command: &str, file: &Path) -> Option<Vec<String>> {
     if argv.is_empty() {
         return None;
     }
-    argv.push(file.to_string_lossy().into_owned());
     Some(argv)
 }
 

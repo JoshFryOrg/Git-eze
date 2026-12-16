@@ -78,6 +78,8 @@ pub struct RepoState {
     pub stashes: Vec<Stash>,
     /// The operation git has paused (conflicts, or waiting to continue).
     pub in_progress: Option<InProgress>,
+    /// The bisect in progress, if any (N2h).
+    pub bisect: Option<crate::git::bisect::Bisect>,
     /// What Undo would do now, read from HEAD's reflog.
     pub undo: Result<Plan, NoUndo>,
     /// Undo would take away a commit that is already pushed: the app never does that.
@@ -198,6 +200,7 @@ impl RepoState {
             listed: 0,
             stashes: Vec::new(),
             in_progress: None,
+            bisect: None,
             undo: Err(NoUndo::Nothing),
             undo_pushed: false,
             redo: Vec::new(),

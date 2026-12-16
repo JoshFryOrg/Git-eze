@@ -89,4 +89,9 @@ insert-issue-key
 use-commit-template
 switch-view
 save-view
+bisect-good
+bisect-bad
+bisect-skip
+bisect-run
+bisect-stop
 what-happened

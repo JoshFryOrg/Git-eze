@@ -453,6 +453,59 @@ The next steps worth taking here: pull, push, resolve, continue, a branch for a 
 
 Data: `{suggestions: [{id, command, cli}]}`
 
+### `bisect start`
+
+Starts a bisect between BAD (has the problem) and GOOD. (works on a repository)
+
+Data: `{bisecting, remaining, steps, current, bad, good: [id], found}`
+
+- `<bad>` (required)
+- `<good>` (required)
+
+### `bisect good`
+
+Marks the commit being tested (or REV) fine. (works on a repository)
+
+Data: `{bisecting, remaining, steps, current, bad, good: [id], found}`
+
+- `<rev>`
+
+### `bisect bad`
+
+Marks the commit being tested (or REV) as having the problem. (works on a repository)
+
+Data: `{bisecting, remaining, steps, current, bad, good: [id], found}`
+
+- `<rev>`
+
+### `bisect skip`
+
+Skips the commit being tested (or REV). (works on a repository)
+
+Data: `{bisecting, remaining, steps, current, bad, good: [id], found}`
+
+- `<rev>`
+
+### `bisect status`
+
+Where the bisect stands: commits and steps left, the commit being tested, the one found. (works on a repository)
+
+Data: `{bisecting, remaining, steps, current, bad, good: [id], found}`
+
+### `bisect run`
+
+Lets a test command after -- decide every step (exit 0 fine, 125 skip). (works on a repository)
+
+Data: `{bisecting, remaining, steps, current, bad, good: [id], found}`
+
+- `<command>` (required)
+
+### `bisect reset`
+
+Ends the bisect and goes back to where it started. (works on a repository)
+
+Data: `{bisecting, remaining, steps, current, bad, good: [id], found}`
+
 ### `view list`
 
 The saved graph views of this repository. (works on a repository)

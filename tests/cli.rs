@@ -976,3 +976,31 @@ fn why_names_a_lines_commits_and_its_pull_request() {
     assert_eq!(v["data"]["history"].as_array().unwrap().len(), 2);
     assert_eq!(v["data"]["change_request"]["number"], 5);
 }
+
+#[test]
+fn a_guided_bisect_from_the_command_line() {
+    let env = Env::new();
+    let r = env.repo("w");
+    let repo = s(&r);
+    let mut ids = Vec::new();
+    for i in 0..8 {
+        let text = if i >= 5 { "bad" } else { "good" };
+        std::fs::write(r.join("f"), format!("{text}\n{i}\n")).unwrap();
+        env.git(&r, &["add", "f"]);
+        env.git(&r, &["commit", "-q", "-m", &format!("c{i}")]);
+        ids.push(env.git(&r, &["rev-parse", "HEAD"]).trim().to_string());
+    }
+    let (code, _) = env.json(&["bisect", "good", "--repo", repo]);
+    assert_eq!(code, 5);
+    let (code, v) = env.json(&["bisect", "start", &ids[7], &ids[0], "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert!(v["data"]["remaining"].as_u64().unwrap() > 1);
+    let (code, v) = env.json(&[
+        "bisect", "run", "--repo", repo, "--", "git", "grep", "--quiet", "good", "--", "f",
+    ]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["found"], ids[5].as_str());
+    let (code, v) = env.json(&["bisect", "reset", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["bisecting"], false);
+}

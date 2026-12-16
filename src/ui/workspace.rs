@@ -18,6 +18,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMen
 mod accounts;
 mod ai;
 mod ai_assist;
+mod bisect;
 mod branches;
 mod clone;
 mod conflicts;
@@ -197,6 +198,8 @@ pub struct Workspace {
     _fetch_task: Option<Task<()>>,
     /// A short success message (a patch saved), shown until dismissed or the next write.
     op_notice: Option<String>,
+    /// The first commit picked to start a bisect, and what it was marked (N2h).
+    bisect_first: Option<(String, crate::git::bisect::Mark)>,
     /// The first window after the old RustyGit folders were copied says so once.
     migrated_notice: bool,
     /// A commit or push stopped by a hook, with Retry.
@@ -332,6 +335,7 @@ impl Workspace {
             _progress_task: None,
             _fetch_task: None,
             op_notice: None,
+            bisect_first: None,
             migrated_notice: crate::app::settings::take_migrated(),
             hook_failure: None,
             rebase: None,
@@ -1352,6 +1356,17 @@ impl Render for Workspace {
             .on_action(
                 cx.listener(|this, _: &WhatHappened, w, cx| this.what_happened_in_diff(w, cx)),
             )
+            .on_action(cx.listener(|this, _: &BisectGood, w, cx| {
+                this.bisect_step(crate::git::bisect::Mark::Good, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &BisectBad, w, cx| {
+                this.bisect_step(crate::git::bisect::Mark::Bad, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &BisectSkip, w, cx| {
+                this.bisect_step(crate::git::bisect::Mark::Skip, w, cx)
+            }))
+            .on_action(cx.listener(|this, _: &BisectRun, w, cx| this.bisect_run(w, cx)))
+            .on_action(cx.listener(|this, _: &BisectStop, w, cx| this.bisect_stop(w, cx)))
             .on_action(cx.listener(|this, _: &AbortOperation, w, cx| {
                 if this.can_act() {
                     this.abort_current(w, cx)
@@ -1877,6 +1892,7 @@ impl Workspace {
             .child(self.render_banners(cx))
             .children(self.render_view_banner(cx))
             .child(self.render_history_banners(cx))
+            .children(self.render_bisect_banner(cx))
             .children(self.render_lfs_banner(cx))
             .child(
                 div()
@@ -2269,6 +2285,11 @@ impl Workspace {
         } else {
             (false, false)
         };
+        let bisect_tint = if ix > 0 {
+            self.bisect_tint(&state.commits[ix - 1].id, cx)
+        } else {
+            None
+        };
         let base = div()
             .id(("row", ix))
             // N2b: a branch label dropped here offers merge, rebase or cherry-pick.
@@ -2305,6 +2326,8 @@ impl Workspace {
                         .bg(theme.warning),
                 )
             })
+            // N2h: the commit being tested and the marked ends while bisecting.
+            .when_some(bisect_tint.filter(|_| !selected), |d, c| d.bg(c))
             .when(!selected && !marked && !hit, |d| {
                 d.hover(|s| s.bg(theme.list_hover))
             })

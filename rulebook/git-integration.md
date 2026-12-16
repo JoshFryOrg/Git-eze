@@ -147,3 +147,9 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   `git push --force-with-lease --force-if-includes --set-upstream`; change requests go one per layer through
   `Forge`, each based on the layer below, skipping a layer that has one open (`git::stack`). Reason: one action
   for what would otherwise be a rebase, a push and a pull request per branch, in the right order.
+
+- **Guided bisect** (N2h, 2026-12-16): every step is the user's `git bisect` (`start`, `good`/`bad`/`skip`,
+  `run`, `reset`); the state is read back from git's own `refs/bisect/*` and `git rev-list --bisect-vars`
+  (`git::bisect`), never kept by the app. A test command is split into words (`ops::command_words`) and handed to
+  `git bisect run` as an argument vector, never a shell. Stopping asks first. Reason: the bisect survives a
+  restart and the user's terminal sees the same bisect.

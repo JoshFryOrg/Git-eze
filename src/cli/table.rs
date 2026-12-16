@@ -306,6 +306,41 @@ pub const COMMANDS: &[Spec] = &[
         "{suggestions: [{id, command, cli}]}",
     )),
     repo(spec(
+        "bisect.start",
+        "Starts a bisect between BAD (has the problem) and GOOD",
+        "{bisecting, remaining, steps, current, bad, good: [id], found}",
+    )),
+    repo(spec(
+        "bisect.good",
+        "Marks the commit being tested (or REV) fine",
+        "{bisecting, remaining, steps, current, bad, good: [id], found}",
+    )),
+    repo(spec(
+        "bisect.bad",
+        "Marks the commit being tested (or REV) as having the problem",
+        "{bisecting, remaining, steps, current, bad, good: [id], found}",
+    )),
+    repo(spec(
+        "bisect.skip",
+        "Skips the commit being tested (or REV)",
+        "{bisecting, remaining, steps, current, bad, good: [id], found}",
+    )),
+    repo(spec(
+        "bisect.status",
+        "Where the bisect stands: commits and steps left, the commit being tested, the one found",
+        "{bisecting, remaining, steps, current, bad, good: [id], found}",
+    )),
+    repo(spec(
+        "bisect.run",
+        "Lets a test command after -- decide every step (exit 0 fine, 125 skip)",
+        "{bisecting, remaining, steps, current, bad, good: [id], found}",
+    )),
+    repo(spec(
+        "bisect.reset",
+        "Ends the bisect and goes back to where it started",
+        "{bisecting, remaining, steps, current, bad, good: [id], found}",
+    )),
+    repo(spec(
         "view.list",
         "The saved graph views of this repository",
         "{views: [SavedView]}",

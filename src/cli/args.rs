@@ -161,6 +161,9 @@ pub enum Cmd {
     /// Saved views: named sets of graph filters for this repository.
     #[command(subcommand)]
     View(ViewCmd),
+    /// A guided bisect: find the first commit with a problem.
+    #[command(subcommand)]
+    Bisect(BisectCmd),
     /// Folder views: a folder as its own repository, through josh.
     #[command(subcommand)]
     FolderView(FolderViewCmd),
@@ -736,6 +739,27 @@ pub enum PreviewCmd {
 }
 
 #[derive(Subcommand, Debug)]
+pub enum BisectCmd {
+    /// Starts between BAD (has the problem) and GOOD (does not).
+    Start { bad: String, good: String },
+    /// The commit being tested (or REV) is fine.
+    Good { rev: Option<String> },
+    /// The commit being tested (or REV) has the problem.
+    Bad { rev: Option<String> },
+    /// Skips the commit being tested (or REV).
+    Skip { rev: Option<String> },
+    /// Where the bisect stands: commits and steps left, the one being tested, the one found.
+    Status,
+    /// Lets a test command decide every step (exit 0 fine, 125 skip, else the problem).
+    Run {
+        #[arg(last = true, required = true)]
+        command: Vec<String>,
+    },
+    /// Ends the bisect and goes back to where it started.
+    Reset,
+}
+
+#[derive(Subcommand, Debug)]
 pub enum ViewCmd {
     /// The saved views of this repository.
     List,
@@ -1015,6 +1039,15 @@ impl Cmd {
                 PreviewCmd::Rebase { .. } => "preview.rebase",
                 PreviewCmd::CherryPick { .. } => "preview.cherry-pick",
                 PreviewCmd::ForcePush => "preview.force-push",
+            },
+            Cmd::Bisect(c) => match c {
+                BisectCmd::Start { .. } => "bisect.start",
+                BisectCmd::Good { .. } => "bisect.good",
+                BisectCmd::Bad { .. } => "bisect.bad",
+                BisectCmd::Skip { .. } => "bisect.skip",
+                BisectCmd::Status => "bisect.status",
+                BisectCmd::Run { .. } => "bisect.run",
+                BisectCmd::Reset => "bisect.reset",
             },
             Cmd::View(c) => match c {
                 ViewCmd::List => "view.list",
