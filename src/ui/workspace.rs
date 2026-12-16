@@ -437,6 +437,20 @@ impl Workspace {
                     app_state::release_repo(&old, self.id, cx);
                 }
                 app_state::acquire_repo(&root, cx.entity().downgrade(), cx);
+                // Backups past their 30 days go at the first open of each repository per run.
+                if cx
+                    .global_mut::<app_state::AppState>()
+                    .backups_pruned
+                    .insert(root.clone())
+                {
+                    let r = repo.clone();
+                    cx.background_spawn(async move {
+                        if let Err(e) = r.prune_backups() {
+                            tracing::warn!("pruning backups: {e}");
+                        }
+                    })
+                    .detach();
+                }
                 self.open_error = None;
                 self.pr_view = None;
                 self.explore = None;

@@ -160,6 +160,7 @@ impl Repo {
     /// `git branch -d`, or `-D` when `force` (after the user confirmed an unmerged delete).
     pub fn delete_branch(&self, name: &str, force: bool) -> Result<(), GitError> {
         let flag = if force { "-D" } else { "-d" };
+        self.backup("delete-branch", &format!("refs/heads/{name}"), name)?;
         self.user(vec!["branch".into(), flag.into(), name.into()])
     }
 
@@ -347,6 +348,19 @@ impl Repo {
             args.push("--no-verify".into());
         }
         if force {
+            // What the remote branch held at the last fetch: the commits a force-push replaces.
+            if let Ok(up) = self.git.run(
+                [
+                    "rev-parse",
+                    "--abbrev-ref",
+                    "--symbolic-full-name",
+                    "@{upstream}",
+                ],
+                Mode::Background,
+            ) {
+                let up = String::from_utf8_lossy(&up).trim().to_string();
+                self.backup("force-push", "@{upstream}", &format!("remotes/{up}"))?;
+            }
             args.push("--force-with-lease".into());
         }
         if !has_upstream {

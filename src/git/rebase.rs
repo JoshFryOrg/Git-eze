@@ -466,6 +466,7 @@ impl Repo {
             )
             .into(),
         ));
+        self.backup_head("rebase")?;
         let mut args = vec!["rebase", "-i"];
         if autostash {
             args.push("--autostash");

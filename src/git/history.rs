@@ -202,6 +202,7 @@ impl Repo {
 
     /// Moves the checked-out branch (or a detached HEAD) to `target`.
     pub fn reset(&self, target: &str, mode: ResetMode) -> Result<(), GitError> {
+        self.backup_head("reset")?;
         self.user_run(&["reset", "-q", mode.flag(), target, "--"])
     }
 
@@ -272,6 +273,7 @@ impl Repo {
     /// parent (`git rebase --onto id^ id`). Uncommitted changes are set aside and put back
     /// (`--autostash`). Conflicts leave a rebase in progress.
     pub fn drop_commit(&self, id: &str) -> Result<(), GitError> {
+        self.backup_head("drop")?;
         let parent = format!("{id}^");
         self.no_editor()
             .run(["rebase", "--autostash", "--onto", &parent, id], Mode::User)
@@ -287,6 +289,7 @@ impl Repo {
 
     /// Replays the current branch's own commits on top of `onto`.
     pub fn rebase_onto(&self, onto: &str) -> Result<(), GitError> {
+        self.backup_head("rebase")?;
         self.no_editor()
             .run(["rebase", "--autostash", onto], Mode::User)
             .map(|_| ())

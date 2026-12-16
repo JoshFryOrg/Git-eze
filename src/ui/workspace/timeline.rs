@@ -68,6 +68,30 @@ impl Workspace {
         );
     }
 
+    /// Settings, Advanced, "Clear backups", confirmed: every backup ref of this repository.
+    pub(super) fn confirm_clear_backups(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.confirm(
+            window,
+            cx,
+            s::BACKUPS_CLEAR_TITLE,
+            s::BACKUPS_CLEAR_BODY.into(),
+            s::BACKUPS_CLEAR,
+            |this, w, cx| {
+                this.run_write_with(
+                    w,
+                    cx,
+                    |r| r.clear_backups().map_err(|e| error_text(&e)),
+                    |this, n, _, cx| {
+                        this.op_notice = Some(format!("{n} {}", s::BACKUPS_CLEARED));
+                        if this.show_timeline {
+                            this.load_timeline(cx);
+                        }
+                    },
+                )
+            },
+        );
+    }
+
     pub(super) fn render_timeline(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let now = crate::app::time::now();
@@ -137,6 +161,7 @@ impl Workspace {
         let source = match m.source {
             Source::Reflog => s::TL_SRC_REFLOG,
             Source::DroppedStash => s::TL_SRC_STASH,
+            Source::Backup => s::TL_SRC_BACKUP,
             Source::App => s::TL_SRC_APP,
         };
         let busy = self.busy;

@@ -1,6 +1,6 @@
 //! The undo timeline: what happened in a repository, newest first, each moment with a way to put
-//! it back. Read from HEAD's reflog (with times), unreachable stash commits (`git fsck`), and the
-//! app's own command log. Building the list is pure (tested on captured input); putting a moment
+//! it back. Read from HEAD's reflog (with times), unreachable stash commits (`git fsck`), backup
+//! refs (`git::backup`), and the app's own command log. Building the list is pure (tested on captured input); putting a moment
 //! back runs the user's git like any other write.
 
 use std::collections::HashSet;
@@ -52,6 +52,8 @@ pub enum Source {
     Reflog,
     /// A stash that was dropped and is not yet collected by git.
     DroppedStash,
+    /// A backup ref written before a destructive action (`git::backup`).
+    Backup,
     /// A command the app ran for the user (this session only).
     App,
 }
@@ -277,9 +279,23 @@ impl Repo {
     /// The whole timeline, newest first: the reflog, dropped stashes, the backups and the app's
     /// own commands from `log`.
     pub fn timeline(&self, log: &[LogEntry]) -> Result<Vec<Moment>, GitError> {
-        let reflog = from_reflog(&self.timed_reflog()?, &self.local_branch_names()?);
+        let branches = self.local_branch_names()?;
+        let reflog = from_reflog(&self.timed_reflog()?, &branches);
         let stashes = self.dropped_stash_moments()?;
-        Ok(merge(vec![reflog, stashes, from_log(log)]))
+        let current = self
+            .git
+            .run(
+                ["symbolic-ref", "--quiet", "--short", "HEAD"],
+                Mode::Background,
+            )
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o).trim().to_string());
+        let backups = self
+            .backups()?
+            .iter()
+            .map(|b| super::backup::moment(b, current.as_deref(), &branches))
+            .collect();
+        Ok(merge(vec![reflog, stashes, backups, from_log(log)]))
     }
 
     /// Puts a moment back with the user's git.
@@ -290,7 +306,10 @@ impl Repo {
             .push(("GIT_REFLOG_ACTION".into(), PUT_BACK_ACTION.into()));
         let run = |args: Vec<&str>| runner.run(args, Mode::User).map(|_| ());
         match p {
-            PutBack::Reset(id) => run(vec!["reset", "-q", "--keep", id, "--"]),
+            PutBack::Reset(id) => {
+                self.backup_head("put-back")?;
+                run(vec!["reset", "-q", "--keep", id, "--"])
+            }
             PutBack::Branch { name, id } => {
                 self.check_branch_name(name)?;
                 run(vec!["branch", "--", name, id])
@@ -463,7 +482,8 @@ mod tests {
         // A stash dropped, found again by fsck and stored back.
         std::fs::write(dir.join("f"), "dirty").unwrap();
         repo.stash_push("keep me", false).unwrap();
-        repo.stash_drop("stash@{0}").unwrap();
+        // Dropped outside the app: no backup, so git fsck finds it.
+        git(&dir, &["stash", "drop", "-q"]);
         assert!(repo.stashes().unwrap().is_empty());
         let tl = repo.timeline(&[]).unwrap();
         let s = tl
@@ -472,6 +492,18 @@ mod tests {
             .expect("the dropped stash is listed");
         assert!(s.what.contains("keep me"));
         repo.put_back(s.put_back.as_ref().unwrap()).unwrap();
+        assert_eq!(repo.stashes().unwrap().len(), 1);
+
+        // Dropped in the app: its backup keeps it, and puts it back.
+        repo.stash_drop("stash@{0}").unwrap();
+        assert!(repo.stashes().unwrap().is_empty());
+        let tl = repo.timeline(&[]).unwrap();
+        let b = tl
+            .iter()
+            .find(|m| m.source == Source::Backup && m.what.contains("drop stash"))
+            .expect("the backup is listed");
+        assert!(matches!(b.put_back, Some(PutBack::Stash { .. })));
+        repo.put_back(b.put_back.as_ref().unwrap()).unwrap();
         assert_eq!(repo.stashes().unwrap().len(), 1);
     }
 }

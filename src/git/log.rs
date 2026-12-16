@@ -76,6 +76,8 @@ impl Walk {
                 args.push(format!("--exclude={h}"));
             }
             args.push("--exclude=refs/stash".into());
+            // The app's own backups (`git::backup`) are listed in the timeline, never drawn.
+            args.push(format!("--exclude={}*", super::backup::PREFIX));
             args.push("--all".into());
             args.extend(extra.iter().cloned());
             return args;
@@ -309,6 +311,7 @@ mod tests {
             [
                 "--exclude=refs/heads/x",
                 "--exclude=refs/stash",
+                "--exclude=refs/git-eze/backup/*",
                 "--all",
                 "s"
             ]

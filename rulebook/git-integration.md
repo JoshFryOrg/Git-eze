@@ -38,7 +38,8 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Git-eze never edits git's pointers or staging area itself** (refs, HEAD, index, config); those change only
   through the user's `git`. The `josh` program may add objects to the user's object store and keep its own
   private refs under `refs/josh/`, which never show as branches and which the app can clear (maintainer's decision,
-  2026-12-14). In-progress state (merge, rebase, cherry-pick) is found with `git rev-parse --git-path`
+  2026-12-14). The app's own backup refs are the one exception it writes itself, always through the user's
+  `git update-ref` (next rule). In-progress state (merge, rebase, cherry-pick) is found with `git rev-parse --git-path`
   (`Repo::git_path`), never a `.git/` path. Reason: objects are content-addressed and append-only, so adding them
   cannot damage existing data, and unreferenced ones are removed by git's own gc; a separate copy would double disk
   use and make the first open slow on the large repos josh is most useful for; editing refs or the index by hand
@@ -105,6 +106,15 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   only, never the working tree or index; a rebase's is one whole-branch merge, so "may conflict"), and for a
   force-push the remote commits replaced plus `remote_moved`. The button is danger when anything is lost, conflicts
   or the remote moved, primary otherwise. Reason: the user sees what goes before it goes.
+- **Backup refs before every destructive action** (N1c; maintainer's D1 and D2, 2026-12-15): `git::backup` writes
+  `refs/git-eze/backup/<unix time>-<action>/<what>` with `git update-ref` (a user action) inside the typed write
+  itself, so the app and the command line both get it: `reset`, `rebase` (plain and interactive), `drop`,
+  `delete-branch`, `drop-stash` (`<what>` is `stash`), `force-push` (`remotes/<upstream>`, the last fetched tip)
+  and a timeline `put-back`. They sit outside `refs/heads` and `refs/tags`, so they are never pushed and never
+  listed as branches (`refs.rs` reads only those); the private-refs graph walk excludes them. Each is a timeline
+  moment; the first open of a repository in a run removes those older than 30 days (`prune_backups`,
+  background); Settings, Advanced, Backups, "Clear backups" (confirmed) and `git-eze-cli timeline
+  clear-backups --yes` remove them all. Reason: nothing the user does may depend on gc timing.
 - **Hooks run because the user's git runs them**; the app lists them read-only (`Repo::hooks`, which follows
   `core.hooksPath`), streams commit and push output (`Repo::commit_streamed`, `push_branch_with`) so hook output
   is seen live, and skips them (`--no-verify`) only from a failed hook's banner, confirmed.

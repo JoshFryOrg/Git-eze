@@ -413,6 +413,12 @@ Data: `{moment, dry_run}`
 
 - `<n>` (required)
 
+### `timeline clear-backups`
+
+Removes every backup the app saved before destructive actions here. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{cleared, dry_run}`
+
 ### `redo`
 
 Does again what the last undo took back. (works on a repository)

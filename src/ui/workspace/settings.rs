@@ -724,6 +724,21 @@ impl Workspace {
                     s.auto_commit_graph = !s.auto_commit_graph
                 }),
             ),
+            Item::Backups => {
+                let can = self.repo.is_some() && !self.busy;
+                let control = pointer(
+                    crate::ui::button::danger("set-backups-clear", crate::ui::button::Size::Small)
+                        .label(s::BACKUPS_CLEAR)
+                        .disabled(!can)
+                        .on_click(cx.listener(|this, _, w, cx| this.confirm_clear_backups(w, cx))),
+                    can,
+                );
+                row(
+                    s::SET_BACKUPS,
+                    hint(s::SETH_BACKUPS),
+                    control.into_any_element(),
+                )
+            }
             Item::PrivateRefs => row(
                 s::SET_PRIVATE_REFS,
                 hint(s::SETH_PRIVATE_REFS),

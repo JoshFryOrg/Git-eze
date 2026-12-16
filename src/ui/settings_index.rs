@@ -71,6 +71,7 @@ pub enum Item {
     Programs,
     ForgeHosts,
     RepoForges,
+    Backups,
 }
 
 /// An item's group and the words search looks through.
@@ -174,6 +175,13 @@ pub fn entries() -> Vec<Entry> {
             s::SETK_FORGES,
         ),
         e(Josh, Advanced, s::SET_JOSH, s::SETH_JOSH, s::SETK_JOSH),
+        e(
+            Backups,
+            Advanced,
+            s::SET_BACKUPS,
+            s::SETH_BACKUPS,
+            s::SETK_BACKUPS,
+        ),
         e(
             Programs,
             Advanced,

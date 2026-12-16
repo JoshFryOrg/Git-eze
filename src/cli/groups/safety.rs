@@ -30,9 +30,20 @@ fn moment_json(n: usize, m: &Moment) -> Value {
 
 pub fn timeline(cmd: &TimelineCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (_, repo) = cx.open()?;
+    if let TimelineCmd::ClearBackups = cmd {
+        let n = repo.backups().map_err(CliError::git)?.len();
+        let data = json!({"cleared": n, "dry_run": cx.dry_run});
+        if n == 0 {
+            return Ok(Outcome::new(data, "there are no backups"));
+        }
+        cx.confirm(format!("this removes {n} backup(s)"), data.clone())?;
+        repo.clear_backups().map_err(CliError::git)?;
+        return Ok(Outcome::new(data, format!("cleared {n} backup(s)")));
+    }
     // The command line has no app log of its own: the reflog, stashes and backups only.
     let list = repo.timeline(&[]).map_err(CliError::git)?;
     match cmd {
+        TimelineCmd::ClearBackups => unreachable!("answered above"),
         TimelineCmd::List => {
             let human = list
                 .iter()

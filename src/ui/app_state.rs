@@ -45,6 +45,8 @@ pub struct AppState {
     /// This start is the first launch: no repository given, no session to restore and the
     /// welcome never finished. The first empty tab takes it and shows the welcome (phase 18c).
     pub first_launch: bool,
+    /// Repositories whose backups older than 30 days were removed this run (`git::backup`).
+    pub backups_pruned: std::collections::HashSet<PathBuf>,
 }
 
 impl Global for AppState {}
@@ -76,6 +78,7 @@ pub fn init(cx: &mut App) {
         forge_accounts: None,
         forge_accounts_asked: Vec::new(),
         first_launch: false,
+        backups_pruned: Default::default(),
     });
     read_gh_accounts(cx);
     apply_appearance(cx);

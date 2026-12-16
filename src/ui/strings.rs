@@ -950,12 +950,20 @@ pub const TL_EMPTY: &str = "Nothing has happened in this repository yet.";
 pub const TL_PUT_BACK: &str = "Put it back";
 pub const TL_PUT_BACK_TIP: &str = "Return to how things were before this, after you confirm";
 pub const TL_PUT_BACK_TITLE: &str = "Put this back?";
-pub const TL_DESC_RESET: &str = "The current branch moves back to this commit. Uncommitted changes are kept; git stops rather than overwrite them.";
+pub const TL_DESC_RESET: &str = "The current branch moves back to this commit. Uncommitted changes are kept; git stops rather than overwrite them. A backup of where it is now is kept for 30 days.";
 pub const TL_DESC_BRANCH: &str = "The branch is made again:";
 pub const TL_DESC_STASH: &str = "The stash goes back on the stash list.";
 pub const TL_SRC_REFLOG: &str = "git";
 pub const TL_SRC_STASH: &str = "stash";
 pub const TL_SRC_APP: &str = "app";
+pub const TL_SRC_BACKUP: &str = "backup";
+pub const SET_BACKUPS: &str = "Backups";
+pub const SETH_BACKUPS: &str = "Before a reset, rebase, branch delete, stash drop or force-push, the app saves where things were, hidden from the branch list, for 30 days. They are listed in the timeline.";
+pub const SETK_BACKUPS: &str = "backup refs safety undo timeline clear";
+pub const BACKUPS_CLEAR: &str = "Clear backups";
+pub const BACKUPS_CLEAR_TITLE: &str = "Clear this repository's backups?";
+pub const BACKUPS_CLEAR_BODY: &str = "Every backup the app saved in this repository is removed. What they kept can then only be found in git's reflog, until git expires it.";
+pub const BACKUPS_CLEARED: &str = "backup(s) cleared";
 
 // The preview before a risky action (N1b).
 pub const PV_SAFE: &str = "Nothing is lost, and no file conflicts.";

@@ -276,6 +276,11 @@ pub const COMMANDS: &[Spec] = &[
         "Puts moment N back (moving the current branch needs --yes)",
         "{moment, dry_run}",
     ))),
+    repo(destructive(spec(
+        "timeline.clear-backups",
+        "Removes every backup the app saved before destructive actions here",
+        "{cleared, dry_run}",
+    ))),
     repo(spec(
         "redo",
         "Does again what the last undo took back",

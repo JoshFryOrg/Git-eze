@@ -716,6 +716,8 @@ pub enum TimelineCmd {
     List,
     /// Puts moment N (from `timeline list`) back; moving the branch needs --yes.
     PutBack { n: usize },
+    /// Removes every backup the app saved in this repository (needs --yes).
+    ClearBackups,
 }
 
 #[derive(Subcommand, Debug)]
@@ -930,6 +932,7 @@ impl Cmd {
             Cmd::Timeline(c) => match c {
                 TimelineCmd::List => "timeline.list",
                 TimelineCmd::PutBack { .. } => "timeline.put-back",
+                TimelineCmd::ClearBackups => "timeline.clear-backups",
             },
             Cmd::Lfs(c) => match c {
                 LfsCmd::Status => "lfs.status",

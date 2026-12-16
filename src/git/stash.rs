@@ -80,6 +80,7 @@ impl Repo {
     }
 
     pub fn stash_drop(&self, selector: &str) -> Result<(), GitError> {
+        self.backup("drop-stash", selector, "stash")?;
         self.git
             .run(["stash", "drop", "-q", selector], Mode::User)
             .map(|_| ())
