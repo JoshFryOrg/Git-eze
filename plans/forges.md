@@ -1,6 +1,7 @@
 # Providers beyond GitHub (forges)
 
-status: planned (2026-12-15), nothing built. Open decisions are below; work that does not depend on them can start.
+status: in progress (2026-12-16). F0, F5, F1, F2 and F4 built on branch `phase/24a-forge` (pushed); F3 (GitLab)
+and F6 to F8 not started. D3 still open.
 branch: `plan/forges-and-next` holds this plan. Building it means one branch per phase, `phase/16<letter>-forge-<name>`.
 Order (D1, answered): the CLI plan and the AI plan are built first; then F0 moves their GitHub calls behind
 `Forge`. Every provider is wanted (D2): GitLab, Azure DevOps, Gitea/Forgejo and Bitbucket, plus plain git and local git.
@@ -66,6 +67,23 @@ shows pull requests, checks, issues or accounts. Putting one interface in betwee
 - **F6: Azure DevOps (`az repos`, plus `az pipelines` for checks)**, with `AB#` work-item links.
 - **F7: Gitea/Forgejo (`tea`).**
 - **F8: Bitbucket**, as D3 decides.
+
+## Progress
+
+- **F0 done** (`fcdf02f`): `src/github` moved to `src/forge/github` unchanged; `Forge` trait, `ForgeKind`, `Target`,
+  `Capabilities`, neutral type names (re-exports of GitHub's structs for now). Views, CLI pr/issue and the GitHub
+  state call `Forge`. `rulebook/forges.md`, glossary rows.
+- **F5 done** (`5082c0c`): `ForgeKind::Plain` / `NoForge`; `forge::detect` reads every URL form; plain git runs
+  no provider command and hides the change request UI through capabilities.
+- **F1 done** (`bb3c1e0`): `Settings::forge_hosts`, Settings > Advanced "Provider per host", Settings > Repository
+  "Provider per remote"; the CLI honours overrides.
+- **F2 done** (`5b87d66`): `<data>/forge-accounts/<backend>/<n>`, start-up migration of `gh-accounts/<n>` with saved
+  choices rewritten; accounts carry their kind (shown in the switcher); per-backend permission table. The sign-in
+  dialog itself is still GitHub's; the CLI does not migrate.
+- **F4 done** (`35470ee`): `forge::fake::{FakeForge, contract}` across GitHub (FakeGh), NoForge and FakeForge;
+  skill `git-eze-forges`.
+- **Owed**: screenshots of the plain-git repo and the two new settings rows (PrintWindow returned a black window in
+  this session); F3 GitLab (check `glab` JSON output first), which is also when the neutral types become own structs.
 
 ## Risks
 
