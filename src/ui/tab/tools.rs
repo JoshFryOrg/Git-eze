@@ -443,24 +443,36 @@ impl Tab {
             .collect();
         let shown = sheet_matches(&query, &all);
         let empty = shown.is_empty();
-        let rows = shown
-            .into_iter()
-            .map(|i| &all[i])
-            .enumerate()
-            .map(|(i, c)| {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (area, group) in keymap::by_area(&all, &shown) {
+            rows.push(
                 div()
-                    .flex()
-                    .gap_3()
-                    .py_1()
-                    .child(clip(("sheet-label", i), c.label.to_string()).flex_1())
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(theme.muted_foreground)
-                            .child(keymap::shown_keys(c)),
-                    )
-            })
-            .collect::<Vec<_>>();
+                    .pt_3()
+                    .pb_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.muted_foreground)
+                    .child(area.label())
+                    .into_any_element(),
+            );
+            for i in group {
+                let c = &all[i];
+                rows.push(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .py_1()
+                        .child(clip(("sheet-label", i), c.label.to_string()).flex_1())
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(theme.muted_foreground)
+                                .child(keymap::shown_keys(c)),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
         let close = cx.entity().downgrade();
         Some(
             deferred(crate::ui::modal::backdrop(

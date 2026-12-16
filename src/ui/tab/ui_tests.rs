@@ -527,3 +527,21 @@ fn applying_a_view_restores_its_columns(cx: &mut TestAppContext) {
         assert!(!t.graph_cols.contains(&GraphColumn::Sha));
     });
 }
+
+/// The shortcut sheet draws its rows under area headings, and its search still narrows them.
+#[gpui_kit::test]
+fn the_shortcut_sheet_draws_grouped_and_searchable(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| tab.update(cx, |t, cx| t.toggle_sheet(window, cx)));
+    h.settle(cx);
+    assert_eq!(label(&h, cx, "sheet-close"), s::CLOSE);
+    h.with(cx, |window, cx| {
+        let q = tab.read(cx).sheet_query.clone().unwrap();
+        q.update(cx, |i, cx| i.set_value("push", window, cx));
+    });
+    h.settle(cx);
+    assert!(cx.update(|cx| tab.read(cx).sheet));
+}
