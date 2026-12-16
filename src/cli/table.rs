@@ -720,6 +720,11 @@ pub const COMMANDS: &[Spec] = &[
         "{path, rev, lines: [{line, id, author, author_time, summary, text}]}",
     )),
     repo(spec(
+        "show",
+        "What one file's change in a commit is: kind, size, image or video size, archive entries",
+        "{rev, path, old: Preview|null, new: Preview|null, entries: [{path, change, old_size, new_size}]|null}",
+    )),
+    repo(spec(
         "compare",
         "Two revisions: the files that differ and the commits only on each side",
         "{a, b, files: [{status, path, old_path}], only_a, only_b, count_a, count_b}",

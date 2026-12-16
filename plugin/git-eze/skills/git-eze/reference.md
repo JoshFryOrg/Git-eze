@@ -1155,6 +1155,16 @@ Data: `{path, rev, lines: [{line, id, author, author_time, summary, text}]}`
 - `--rev`: Blame this revision's version (default the working file)
 - `--ignore-whitespace` one of true, false
 
+### `show`
+
+What one file's change in a commit is: kind, size, image or video size, archive entries. (works on a repository)
+
+Data: `{rev, path, old: Preview|null, new: Preview|null, entries: [{path, change, old_size, new_size}]|null}`
+
+- `<rev>` (required): The commit whose change to show (against its first parent)
+- `<path>` (required): The file, after `--` if it could look like an option
+- `--whole` one of true, false: Read the whole file past the 10 MB preview cap (archives need it for their list)
+
 ### `compare`
 
 Two revisions: the files that differ and the commits only on each side. (works on a repository)

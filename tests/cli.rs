@@ -730,6 +730,38 @@ fn search_blame_and_compare() {
 }
 
 #[test]
+fn show_summarises_a_binary_change() {
+    let env = Env::new();
+    let r = env.repo_with_commit("p");
+    let repo = s(&r);
+    let png = |w: u32, h: u32| {
+        let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        b.extend_from_slice(&w.to_be_bytes());
+        b.extend_from_slice(&h.to_be_bytes());
+        b.extend_from_slice(&[8, 6, 0, 0, 0, 0]);
+        b
+    };
+    std::fs::write(r.join("logo.png"), png(16, 8)).unwrap();
+    env.git(&r, &["add", "logo.png"]);
+    env.git(&r, &["commit", "-q", "-m", "logo"]);
+    std::fs::write(r.join("logo.png"), png(32, 16)).unwrap();
+    env.git(&r, &["commit", "-q", "-am", "bigger logo"]);
+    let (code, v) = env.json(&["show", "--repo", repo, "HEAD", "--", "logo.png"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["old"]["kind"], "png");
+    assert_eq!(v["data"]["old"]["image"]["width"], 16);
+    assert_eq!(v["data"]["new"]["image"]["height"], 16);
+    assert!(v["data"]["entries"].is_null());
+    let (code, v) = env.json(&["show", "HEAD~1", "logo.png", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert!(v["data"]["old"].is_null(), "added in that commit");
+    let (code, _) = env.json(&["show", "HEAD", "nope.png", "--repo", repo]);
+    assert_eq!(code, 4);
+    let (code, _) = env.json(&["show", "nope", "logo.png", "--repo", repo]);
+    assert_eq!(code, 4);
+}
+
+#[test]
 fn submodules_lfs_and_github_without_a_github_remote() {
     let env = Env::new();
     let r = env.repo_with_commit("l");

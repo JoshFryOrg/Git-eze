@@ -191,6 +191,9 @@ pub enum Cmd {
     Search(SearchArgs),
     /// Which commit last changed each line of a file.
     Blame(BlameArgs),
+    /// What one file's change in a commit is (a preview's summary): kind, size, and what its
+    /// header or file list says.
+    Show(ShowArgs),
     /// Two revisions side by side: the files that differ and the commits only on each side.
     Compare { a: String, b: String },
     /// Updates to Git-eze, git, gh and josh, through gh.
@@ -638,6 +641,17 @@ pub struct BlameArgs {
     pub rev: Option<String>,
     #[arg(long)]
     pub ignore_whitespace: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ShowArgs {
+    /// The commit whose change to show (against its first parent).
+    pub rev: String,
+    /// The file, after `--` if it could look like an option.
+    pub path: String,
+    /// Read the whole file past the 10 MB preview cap (archives need it for their list).
+    #[arg(long)]
+    pub whole: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1293,6 +1307,7 @@ impl Cmd {
             },
             Cmd::Search(_) => "search",
             Cmd::Blame(_) => "blame",
+            Cmd::Show(_) => "show",
             Cmd::Compare { .. } => "compare",
             Cmd::Update(c) => match c {
                 UpdateCmd::Check => "update.check",

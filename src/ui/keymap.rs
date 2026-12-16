@@ -223,6 +223,7 @@ pub fn area_of(id: &str) -> Area {
         | "copy-diff-lines"
         | "toggle-ignore-whitespace"
         | "toggle-whole-file"
+        | "toggle-rendered"
         | "cycle-word-highlight"
         | "stage-selected-lines"
         | "select-line-down"
@@ -883,6 +884,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "copy-diff-lines" => Cli::UiOnly("the clipboard"),
         "toggle-ignore-whitespace" => Cli::UiOnly("a view option"),
         "toggle-whole-file" => Cli::UiOnly("a view option"),
+        "toggle-rendered" => Cli::UiOnly("a view option"),
         "cycle-word-highlight" => Cli::UiOnly("a view option"),
         "edit-file" => Cli::UiOnly("the in-app editor"),
         "save-file" => Cli::UiOnly("the in-app editor"),
