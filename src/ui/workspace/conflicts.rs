@@ -30,9 +30,9 @@ type ResolveFn = Arc<dyn Fn(&Repo, &str) -> Result<(), GitError> + Send + Sync>;
 pub(super) struct ConflictEditor {
     pub(super) path: String,
     /// `None` while loading.
-    conflict: Option<Conflict>,
+    pub(super) conflict: Option<Conflict>,
     /// The result's bytes: the working file as read, with the user's choices and edits applied.
-    master: Vec<u8>,
+    pub(super) master: Vec<u8>,
     /// The result is UTF-8 text the user can type in.
     editable: bool,
     ours_name: String,
@@ -48,6 +48,8 @@ pub(super) struct ConflictEditor {
     result: Entity<EditorState>,
     rows: LineDecorationCollection,
     error: Option<String>,
+    /// AI suggestions, keyed by the conflict's raw text (indexes move as conflicts are chosen).
+    pub(super) ai: Vec<(Vec<u8>, crate::ai::tasks::conflict_hunks::Suggestion)>,
     _sub: Subscription,
 }
 
@@ -215,6 +217,7 @@ impl Workspace {
             result,
             rows,
             error: None,
+            ai: Vec::new(),
             _sub: sub,
         });
         cx.spawn_in(window, async move |this, cx| {
@@ -269,13 +272,13 @@ impl Workspace {
         }
     }
 
-    fn doc(&self) -> Option<Doc> {
+    pub(super) fn doc(&self) -> Option<Doc> {
         let ed = self.conflict.as_ref()?;
         Some(Doc::parse(&ed.master, ed.conflict.as_ref()?.marker_size))
     }
 
     /// Puts the result's bytes into the three panes and colours the conflicts.
-    fn show_master(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show_master(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(doc) = self.doc() else {
             return;
         };
@@ -324,7 +327,12 @@ impl Workspace {
     }
 
     /// Scrolls every pane to conflict `ix`.
-    fn go_to_conflict(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn go_to_conflict(
+        &mut self,
+        ix: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(doc) = self.doc() else {
             return;
         };
@@ -388,7 +396,7 @@ impl Workspace {
 
     /// Runs a resolving write for the open file, remembers it as resolved here (so it can be put
     /// back in conflict before Continue), then opens the next file in conflict, if any.
-    fn resolve_with(
+    pub(super) fn resolve_with(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -671,6 +679,54 @@ impl Workspace {
                                 preview(&h.theirs, 8),
                             )),
                     )
+                    .children(
+                        ed.ai
+                            .iter()
+                            .find(|(raw, _)| raw == &h.raw)
+                            .map(|(raw, sug)| {
+                                let raw = raw.clone();
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .gap_1()
+                                    .child(side(
+                                        ("card-ai", ix),
+                                        if sug.low {
+                                            format!(
+                                                "{} ({})",
+                                                s::AI_SUGGESTED,
+                                                s::AI_LOW_CONFIDENCE
+                                            )
+                                        } else {
+                                            s::AI_SUGGESTED.to_string()
+                                        },
+                                        preview(sug.text.as_bytes(), 8),
+                                    ))
+                                    .when(!sug.explanation.is_empty(), |d| {
+                                        d.child(
+                                            div()
+                                                .text_xs()
+                                                .text_color(if sug.low {
+                                                    theme.warning
+                                                } else {
+                                                    theme.muted_foreground
+                                                })
+                                                .child(sug.explanation.clone()),
+                                        )
+                                    })
+                                    .child(
+                                        div().flex().child(crate::ui::toolbar::pointer(
+                                            button::secondary(("card-ai-accept", ix), Size::Small)
+                                                .label(s::AI_ACCEPT)
+                                                .disabled(busy)
+                                                .on_click(cx.listener(move |t, _, w, cx| {
+                                                    t.ai_accept_hunk(&raw, w, cx)
+                                                })),
+                                            !busy,
+                                        )),
+                                    )
+                            }),
+                    )
                     .child(
                         div()
                             .flex()
@@ -705,6 +761,28 @@ impl Workspace {
                     .text_color(if n == 0 { theme.success } else { theme.warning })
                     .child(left),
             )
+            .when(n > 0 && self.ai_available(cx), |d| {
+                let has = doc
+                    .hunks()
+                    .any(|h| ed.ai.iter().any(|(raw, _)| raw == &h.raw));
+                d.child(crate::ui::toolbar::pointer(
+                    button::ghost("conflict-ai", Size::Small)
+                        .label(s::AI_SUGGEST)
+                        .tooltip(s::AI_SUGGEST_TIP)
+                        .disabled(busy)
+                        .on_click(cx.listener(|t, _, w, cx| t.ai_suggest_conflict(w, cx))),
+                    !busy,
+                ))
+                .when(has, |d| {
+                    d.child(crate::ui::toolbar::pointer(
+                        button::secondary("conflict-ai-all", Size::Small)
+                            .label(s::AI_RESOLVE_ALL)
+                            .disabled(busy)
+                            .on_click(cx.listener(|t, _, w, cx| t.ai_resolve_all(w, cx))),
+                        !busy,
+                    ))
+                })
+            })
             .child(
                 button::ghost("conflict-details", Size::Small)
                     .label(s::SI_DETAILS)

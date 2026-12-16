@@ -9,7 +9,7 @@ use gpui_kit::component::button::ButtonVariant;
 
 use super::*;
 use crate::ai::context::{Prepared, SkipReason};
-use crate::ai::tasks::commit_message;
+use crate::ai::tasks::{commit_message, conflict_hunks};
 use crate::ai::{self, AiError, ErrorKind, Provider};
 
 /// A parsed message and its reported cost.
@@ -39,13 +39,7 @@ pub(super) fn preview_text(p: &Prepared, first: bool) -> String {
             .skipped
             .iter()
             .map(|k| {
-                let why = match &k.reason {
-                    SkipReason::Secret(_) => s::AI_REASON_SECRET,
-                    SkipReason::Ignored => s::AI_REASON_IGNORED,
-                    SkipReason::Binary => s::AI_REASON_BINARY,
-                    SkipReason::LfsPointer => s::AI_REASON_LFS,
-                    SkipReason::TooLarge => s::AI_REASON_TOO_LARGE,
-                };
+                let why = reason_word(&k.reason);
                 format!("{} ({why})", k.path)
             })
             .collect();
@@ -313,6 +307,165 @@ impl Workspace {
                 cx.notify();
             },
         );
+    }
+}
+
+impl Workspace {
+    /// "Suggest with AI" in the conflict view: the open file's conflicts (privacy-filtered;
+    /// binary and secret-looking files are refused) go to Claude after the first-time notice;
+    /// the suggestions show on each card. Nothing is written.
+    pub(super) fn ai_suggest_conflict(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(ed) = self.conflict.as_ref() else {
+            return;
+        };
+        let (Some(c), path) = (ed.conflict.clone(), ed.path.clone()) else {
+            return;
+        };
+        let mut c = c;
+        // The result as it is now (earlier choices kept), not the file as first read.
+        c.worktree = Some(ed.master.clone());
+        let settings = crate::ui::app_state::settings(cx).clone();
+        let log = self.log.clone();
+        let first = !settings.ai.notice_seen;
+        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let (settings, log, c, path) = (settings.clone(), log.clone(), c.clone(), path.clone());
+            let answer: Arc<Mutex<Option<ConflictAnswer>>> = Arc::default();
+            let slot = answer.clone();
+            this.run_long_full(
+                s::AI_SUGGESTING,
+                window,
+                cx,
+                move |repo, progress| {
+                    let input = conflict_hunks::gather(&path, &c).map_err(|k| {
+                        format!("{} ({})", s::AI_NOTHING_TO_SEND, reason_word(&k.reason))
+                    })?;
+                    let ready = ai::ready(&settings, Some(&repo.root), &log)
+                        .map_err(|e| error_words(&e))?;
+                    let out = ready
+                        .cli
+                        .run(&conflict_hunks::request(&input), &mut |_| {}, progress)
+                        .map_err(|e| error_words(&e))?;
+                    let sug = conflict_hunks::parse(&out.json, input.doc.conflicts())
+                        .map_err(|e| error_words(&e))?;
+                    let keyed = sug
+                        .into_iter()
+                        .filter_map(|sg| {
+                            input.doc.hunks().nth(sg.index).map(|h| (h.raw.clone(), sg))
+                        })
+                        .collect();
+                    *slot.lock().map_err(|e| e.to_string())? = Some(keyed);
+                    Ok(())
+                },
+                move |this, _, cx| {
+                    if let (Some(ed), Some(list)) = (
+                        this.conflict.as_mut(),
+                        answer.lock().ok().and_then(|mut a| a.take()),
+                    ) {
+                        ed.ai = list;
+                    }
+                    cx.notify();
+                },
+                |this, e, _, cx| {
+                    this.op_error = Some(e);
+                    cx.notify();
+                },
+            );
+        };
+        if first {
+            self.confirm_as(
+                window,
+                cx,
+                ButtonVariant::Primary,
+                (s::AI_PREVIEW_TITLE, s::AI_SEND),
+                s::AI_CONFLICT_NOTICE.to_string(),
+                move |this, window, cx| {
+                    crate::ui::app_state::update_settings(cx, |st| st.ai.notice_seen = true);
+                    go(this, window, cx)
+                },
+            );
+        } else {
+            go(self, window, cx);
+        }
+    }
+
+    /// Accepts one suggestion into the result (not yet saved: Save resolved writes it).
+    pub(super) fn ai_accept_hunk(
+        &mut self,
+        raw: &[u8],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(doc) = self.doc() else {
+            return;
+        };
+        let Some(ed) = self.conflict.as_mut() else {
+            return;
+        };
+        let Some(ix) = doc.hunks().position(|h| h.raw == raw) else {
+            return;
+        };
+        let Some((_, sug)) = ed.ai.iter().find(|(r, _)| r == raw) else {
+            return;
+        };
+        let mut one = sug.clone();
+        one.index = ix;
+        ed.master = conflict_hunks::apply(&doc, &[one], &[ix]);
+        self.show_master(window, cx);
+        self.go_to_conflict(ix, window, cx);
+    }
+
+    /// "Resolve all with AI" (D2): every conflict with a suggestion filled in, one confirm
+    /// showing the combined file, then saved (and marked resolved when no conflict is left).
+    pub(super) fn ai_resolve_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc() else {
+            return;
+        };
+        let Some(ed) = self.conflict.as_ref() else {
+            return;
+        };
+        let mut chosen = Vec::new();
+        for (ix, h) in doc.hunks().enumerate() {
+            if let Some((_, sg)) = ed.ai.iter().find(|(r, _)| r == &h.raw) {
+                let mut sg = sg.clone();
+                sg.index = ix;
+                chosen.push(sg);
+            }
+        }
+        let accepted: Vec<usize> = chosen.iter().map(|s| s.index).collect();
+        let bytes = conflict_hunks::apply(&doc, &chosen, &accepted);
+        let done = chosen.len() == doc.conflicts();
+        let text = super::conflicts::preview(&bytes, 40);
+        self.confirm_as(
+            window,
+            cx,
+            ButtonVariant::Primary,
+            (s::AI_RESOLVE_ALL_TITLE, s::AI_RESOLVE_ALL_OK),
+            text,
+            move |this, window, cx| {
+                let bytes = bytes.clone();
+                if done {
+                    this.resolve_with(window, cx, move |r, p| r.save_resolution(p, &bytes, true));
+                } else if let Some(ed) = this.conflict.as_mut() {
+                    // Some conflicts had no suggestion: fill the rest in the result, unsaved.
+                    ed.master = bytes;
+                    this.show_master(window, cx);
+                }
+            },
+        );
+    }
+}
+
+/// Suggestions keyed by their conflict's raw text.
+type ConflictAnswer = Vec<(Vec<u8>, conflict_hunks::Suggestion)>;
+
+/// A skip reason in plain words.
+fn reason_word(r: &SkipReason) -> &'static str {
+    match r {
+        SkipReason::Secret(_) => s::AI_REASON_SECRET,
+        SkipReason::Ignored => s::AI_REASON_IGNORED,
+        SkipReason::Binary => s::AI_REASON_BINARY,
+        SkipReason::LfsPointer => s::AI_REASON_LFS,
+        SkipReason::TooLarge => s::AI_REASON_TOO_LARGE,
     }
 }
 

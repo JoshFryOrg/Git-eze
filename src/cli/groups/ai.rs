@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::ai::context::Limits;
-use crate::ai::tasks::commit_message;
+use crate::ai::tasks::{commit_message, conflict_hunks};
 use crate::ai::{self, AiError, ErrorKind, Provider};
 use crate::cli::args::AiCmd;
 use crate::cli::context::Context;
@@ -38,7 +38,96 @@ pub fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
             let ready = ai::ready(&settings, Some(&repo.root), &cx.log).map_err(ai_error)?;
             commit_message_with(&ready, &input, cx)
         }
+        AiCmd::Conflict { path, save } => {
+            let (settings, repo) = cx.open()?;
+            let c = repo.conflict(path).map_err(|e| {
+                CliError::new(exit::NOT_FOUND, "not_in_conflict", e.to_string())
+                    .hint("`git-eze-cli conflict list` names the files in conflict")
+            })?;
+            let input = conflict_hunks::gather(path, &c).map_err(|k| {
+                CliError::new(
+                    exit::PRECONDITION,
+                    "not_sent",
+                    format!("{path} cannot be sent"),
+                )
+                .with_data(json!({"skipped": [k]}))
+            })?;
+            let ready = ai::ready(&settings, Some(&repo.root), &cx.log).map_err(ai_error)?;
+            conflict_with(&ready, &repo, &input, *save, cx)
+        }
     }
+}
+
+pub(crate) fn conflict_with(
+    ready: &ai::Ready,
+    repo: &crate::git::repo::Repo,
+    input: &conflict_hunks::Input,
+    save: bool,
+    cx: &Context,
+) -> Result<Outcome, CliError> {
+    let data = json!({
+        "profile": ready.cli.profile.name,
+        "files": input.prepared.files,
+        "bytes": input.prepared.bytes(),
+        "conflicts": input.doc.conflicts(),
+    });
+    if cx.dry_run {
+        let mut d = data;
+        d["dry_run"] = json!(true);
+        return Ok(Outcome::new(d, "dry run: nothing was sent"));
+    }
+    cx.confirm(
+        format!(
+            "this sends the {} conflict(s) of {} and the lines around them to {}",
+            input.doc.conflicts(),
+            input.path,
+            ready.cli.profile.name
+        ),
+        data,
+    )?;
+    let out = ready
+        .cli
+        .run(
+            &conflict_hunks::request(input),
+            &mut |_| {},
+            &crate::git::runner::Progress::default(),
+        )
+        .map_err(ai_error)?;
+    let sug = conflict_hunks::parse(&out.json, input.doc.conflicts()).map_err(ai_error)?;
+    let all: Vec<usize> = sug.iter().map(|s| s.index).collect();
+    let bytes = conflict_hunks::apply(&input.doc, &sug, &all);
+    let left = input.doc.conflicts() - sug.len();
+    if save {
+        repo.save_resolution(&input.path, &bytes, false)
+            .map_err(CliError::git)?;
+    }
+    let human = sug
+        .iter()
+        .map(|s| {
+            format!(
+                "conflict {}{}:\n{}",
+                s.index + 1,
+                if s.low { " (unsure)" } else { "" },
+                s.text
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut d = json!({
+        "path": input.path,
+        "suggestions": sug.iter().map(|s| json!({
+            "index": s.index,
+            "resolution": s.text,
+            "low_confidence": s.low,
+            "explanation": s.explanation,
+        })).collect::<Vec<_>>(),
+        "saved": save,
+        "conflicts_left": left,
+    });
+    if ready.sign_in.bills_by_key() {
+        d["cost_usd"] = json!(out.cost_usd);
+    }
+    Ok(Outcome::new(d, human))
 }
 
 /// What would be sent, as `data`.
@@ -310,5 +399,47 @@ mod tests {
             "signed_out"
         );
         assert_eq!(ai_error(AiError::new(ErrorKind::Off, "x")).code, "ai_off");
+    }
+
+    #[test]
+    fn conflict_previews_then_saves_suggestions_unmarked() {
+        let t = tempfile::tempdir().unwrap();
+        let d = conflict_hunks::conflicted_repo(&t);
+        let repo = user_repo(&d);
+        let c = repo.conflict("f.txt").unwrap();
+        let input = conflict_hunks::gather("f.txt", &c).unwrap();
+        let fake = FakeClaude::new();
+        let answer = json!({"type": "result", "subtype": "success", "is_error": false, "duration_ms": 1,
+        "structured_output": {"hunks": [
+            {"index": 0, "resolution": "ONE-both", "confidence": "high", "explanation": ""}
+        ]}});
+        fake.reply(&format!("{answer}\n"));
+        let ready = ai::Ready {
+            cli: ai::claude::ClaudeCli {
+                program: fake.program.clone(),
+                profile: ai::Profile::default(),
+                app_dir: fake.dir.path().join("work"),
+                repo_dir: None,
+                cap_cost: false,
+                log: repo.git.log.clone(),
+            },
+            sign_in: ai::SignIn {
+                logged_in: true,
+                ..ai::SignIn::default()
+            },
+            missing_profile: None,
+        };
+        let Err(e) = conflict_with(&ready, &repo, &input, true, &cx(false, false)) else {
+            panic!("sent without --yes")
+        };
+        assert_eq!(e.exit, exit::NEEDS_CONFIRM);
+        assert_eq!(fake.args(), "");
+        let o = conflict_with(&ready, &repo, &input, true, &cx(true, false)).unwrap();
+        assert_eq!(o.data["conflicts_left"], 1);
+        let on_disk = std::fs::read_to_string(d.join("f.txt")).unwrap();
+        assert!(on_disk.contains("ONE-both"));
+        assert!(on_disk.contains("<<<<<<<"));
+        // Still unmerged: --save never marks it resolved.
+        assert!(repo.unmerged().unwrap().iter().any(|u| u.path == "f.txt"));
     }
 }

@@ -368,6 +368,19 @@ impl Doc {
         }
     }
 
+    /// Resolves conflict `ix` (counting conflicts only) with text of the user's choosing (an
+    /// accepted AI suggestion); other bytes are untouched.
+    pub fn resolve_with(&mut self, ix: usize, bytes: Vec<u8>) {
+        if let Some(seg) = self
+            .segments
+            .iter_mut()
+            .filter(|s| matches!(s, Segment::Conflict(_)))
+            .nth(ix)
+        {
+            *seg = Segment::Text(bytes);
+        }
+    }
+
     /// The 0-based line where each conflict starts in `view` (where it would be in a file with
     /// every conflict taken from that side).
     pub fn starts(&self, view: View) -> Vec<usize> {

@@ -803,6 +803,15 @@ Data: `{subject, body, message, cost_usd?} or, without --yes, {files, skipped, b
 
 - `--draft`: Text to refine instead of starting over
 
+### `ai conflict`
+
+Suggests a resolution for each conflict in a file; sends only with --yes; --save writes them in (not marked resolved). (works on a repository)
+
+Data: `{path, suggestions: [{index, resolution, low_confidence, explanation}], saved, conflicts_left}`
+
+- `<path>` (required)
+- `--save` one of true, false
+
 ### `window list`
 
 The running app's windows and their tabs. (needs the running app)

@@ -3,9 +3,10 @@
 //! together on stdin ([`compose`]).
 
 pub mod commit_message;
+pub mod conflict_hunks;
 
 /// Every task's schema (a test checks each is one line of valid JSON).
-pub const SCHEMAS: &[&str] = &[commit_message::SCHEMA];
+pub const SCHEMAS: &[&str] = &[commit_message::SCHEMA, conflict_hunks::SCHEMA];
 
 use serde_json::Value;
 

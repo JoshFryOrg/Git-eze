@@ -505,6 +505,11 @@ pub const COMMANDS: &[Spec] = &[
         "Suggests a commit message for the staged changes through the user's claude; sends only with --yes, never commits",
         "{subject, body, message, cost_usd?} or, without --yes, {files, skipped, bytes}",
     )),
+    repo(spec(
+        "ai.conflict",
+        "Suggests a resolution for each conflict in a file; sends only with --yes; --save writes them in (not marked resolved)",
+        "{path, suggestions: [{index, resolution, low_confidence, explanation}], saved, conflicts_left}",
+    )),
     gui(spec(
         "window.list",
         "The running app's windows and their tabs",

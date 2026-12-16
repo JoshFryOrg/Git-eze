@@ -196,6 +196,14 @@ pub enum AiCmd {
         #[arg(long)]
         draft: Option<String>,
     },
+    /// Suggests a resolution for each conflict in PATH. Without --yes it stops (exit 3) with
+    /// what would be sent; with --save the suggestions are written into the file (not marked
+    /// resolved; `conflict resolve` does that).
+    Conflict {
+        path: String,
+        #[arg(long)]
+        save: bool,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -894,6 +902,7 @@ impl Cmd {
             Cmd::Ai(c) => match c {
                 AiCmd::Status => "ai.status",
                 AiCmd::CommitMessage { .. } => "ai.commit-message",
+                AiCmd::Conflict { .. } => "ai.conflict",
             },
             Cmd::Window(c) => match c {
                 WindowCmd::List => "window.list",
