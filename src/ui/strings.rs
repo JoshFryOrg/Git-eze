@@ -1433,6 +1433,15 @@ pub fn fp_files(n: usize, cut_short: bool) -> String {
     }
 }
 
+/// "12 pages" in a PDF.
+pub fn fp_pages(n: u64) -> String {
+    if n == 1 {
+        "1 page".into()
+    } else {
+        format!("{n} pages")
+    }
+}
+
 /// Why an archive's list could not be read.
 pub fn fp_archive_error(e: crate::app::file_preview::archive::ArchiveError) -> &'static str {
     use crate::app::file_preview::archive::ArchiveError::*;

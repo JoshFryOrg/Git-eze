@@ -134,6 +134,14 @@ pub(super) fn side_line(side: &Side) -> String {
                 parts.push(format!("{w}×{h}"));
             }
         }
+        Detail::Pdf(p) => {
+            if let Some(n) = p.pages {
+                parts.push(s::fp_pages(n));
+            }
+            if let Some(t) = &p.title {
+                parts.push(format!("“{t}”"));
+            }
+        }
         Detail::None => {}
     }
     parts.join(", ")
@@ -835,6 +843,15 @@ mod tests {
         let file = [b(b"ftyp", b"isom"), b(b"moov", &b(b"mvhd", &mvhd))].concat();
         let side = loaded("clip.mp4", file).side;
         assert_eq!(side_line(&side), "MP4 video, 128 B, 1:05");
+        let pdf = loaded(
+            "r.pdf",
+            crate::app::file_preview::pdf::fixtures::pdf(3, "Plan"),
+        );
+        assert!(
+            side_line(&pdf.side).ends_with(", 3 pages, “Plan”"),
+            "{}",
+            side_line(&pdf.side)
+        );
     }
 
     #[test]

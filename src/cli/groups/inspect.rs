@@ -393,6 +393,9 @@ fn preview_json(side: &crate::app::file_preview::Side) -> Value {
         Detail::Video(i) => {
             v["video"] = json!({"duration_ms": i.duration_ms, "width": i.width, "height": i.height})
         }
+        Detail::Pdf(p) => {
+            v["pdf"] = json!({"pages": p.pages, "title": p.title, "version": p.version})
+        }
         Detail::Archive(Ok(l)) => {
             v["archive"] = json!({"files": l.entries.len(), "cut_short": l.cut_short})
         }

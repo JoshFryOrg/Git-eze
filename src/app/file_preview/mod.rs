@@ -9,6 +9,7 @@ pub mod archive;
 pub mod image;
 pub mod kind;
 pub mod load;
+pub mod pdf;
 pub mod text;
 pub mod video;
 
@@ -40,6 +41,8 @@ pub enum Detail {
     Archive(Result<archive::Listing, archive::ArchiveError>),
     /// A video's length and picture size, from its header.
     Video(video::VideoInfo),
+    /// A PDF's page count, title and version (read only when the whole file was).
+    Pdf(pdf::PdfInfo),
 }
 
 /// The summary of one side from its bytes. Pure.
@@ -62,6 +65,7 @@ pub fn summarize(path: &str, blob: &Blob) -> Side {
             Kind::Tar => archive::list_tar(&blob.bytes),
             _ => archive::list_tar_gz(&blob.bytes),
         }),
+        Kind::Pdf if blob.complete => Detail::Pdf(pdf::summarize(&blob.bytes)),
         Kind::Mp4 => Detail::Video(video::mp4(&blob.bytes)),
         Kind::Matroska => Detail::Video(video::matroska(&blob.bytes)),
         _ => Detail::None,
@@ -116,7 +120,8 @@ mod tests {
             seed ^= seed << 17;
             seed
         };
-        let magics: [(&str, &[u8]); 10] = [
+        let magics: [(&str, &[u8]); 11] = [
+            ("a.pdf", b"%PDF-1.5\n<< /Type /ObjStm >>stream\n"),
             ("a.png", b"\x89PNG\r\n\x1a\n"),
             ("a.jpg", b"\xFF\xD8\xFF"),
             ("a.webp", b"RIFF\0\0\0\0WEBPVP8X"),

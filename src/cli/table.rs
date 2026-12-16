@@ -721,7 +721,7 @@ pub const COMMANDS: &[Spec] = &[
     )),
     repo(spec(
         "show",
-        "What one file's change in a commit is: kind, size, image or video size, archive entries",
+        "What one file's change in a commit is: kind, size, image or video size, PDF pages, archive entries",
         "{rev, path, old: Preview|null, new: Preview|null, entries: [{path, change, old_size, new_size}]|null}",
     )),
     repo(spec(

@@ -1157,7 +1157,7 @@ Data: `{path, rev, lines: [{line, id, author, author_time, summary, text}]}`
 
 ### `show`
 
-What one file's change in a commit is: kind, size, image or video size, archive entries. (works on a repository)
+What one file's change in a commit is: kind, size, image or video size, PDF pages, archive entries. (works on a repository)
 
 Data: `{rev, path, old: Preview|null, new: Preview|null, entries: [{path, change, old_size, new_size}]|null}`
 
