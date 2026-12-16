@@ -1285,6 +1285,19 @@ impl Tab {
         }
     }
 
+    /// From the folded rail: opens the panel with only the section `key` open, every other
+    /// section closed, so the click lands on what was asked for.
+    pub(super) fn open_only_section(&mut self, key: &str, cx: &mut Context<Self>) {
+        for k in SECTIONS {
+            if self.section_open(k) != (k == key) {
+                self.toggle_section(k, cx);
+            }
+        }
+        if self.panels.folded {
+            self.toggle_sidebar(cx);
+        }
+    }
+
     /// A left panel section's header: chevron, icon, title with its count; a click opens or
     /// closes the section. Callers may add buttons on the right.
     pub(super) fn section_header(
@@ -1467,30 +1480,35 @@ impl Tab {
         let count = |k| state.refs_of(k).count();
         let items = [
             (
+                "local",
                 "rail-local",
                 crate::ui::icons::LOCAL,
                 s::LOCAL,
                 count(RefKind::Branch),
             ),
             (
+                "remote",
                 "rail-remote",
                 crate::ui::icons::REMOTE,
                 s::REMOTE,
                 state.remotes.len(),
             ),
             (
+                "tags",
                 "rail-tags",
                 crate::ui::icons::TAG,
                 s::TAGS,
                 count(RefKind::Tag),
             ),
             (
+                "stashes",
                 "rail-stashes",
                 crate::ui::icons::STASH,
                 s::STASHES,
                 state.stashes.len(),
             ),
             (
+                "prs",
                 "rail-prs",
                 crate::ui::icons::PULL_REQUEST,
                 s::PULL_REQUESTS,
@@ -1517,11 +1535,11 @@ impl Tab {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
                 true,
             ))
-            .children(items.into_iter().map(|(id, icon, label, n)| {
+            .children(items.into_iter().map(|(key, id, icon, label, n)| {
                 crate::ui::button::ghost(id, crate::ui::button::Size::Small)
                     .icon(icon)
                     .tooltip(format!("{label} ({n})"))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_only_section(key, cx)))
             }))
             .into_any_element()
     }

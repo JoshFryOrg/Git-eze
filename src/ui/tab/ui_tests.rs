@@ -364,3 +364,27 @@ fn slashed_branch_names_draw_as_folders_open_and_closed(cx: &mut TestAppContext)
     h.settle(cx);
     cx.update(|cx| assert!(tab.read(cx).closed_folders.contains("local:feature")));
 }
+
+/// Folded left panel: a section's icon opens the panel with only that section open.
+#[gpui_kit::test]
+fn a_rail_icon_opens_the_panel_with_only_its_section(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    cx.update(|cx| {
+        crate::ui::app_state::update_settings(cx, |s| s.layout.sidebar_folded = true)
+    });
+    h.settle(cx);
+    let tab = h.tab(cx, 0);
+    cx.update(|cx| assert!(tab.read(cx).panels.folded, "the rail shows"));
+    h.with(cx, |window, cx| window.click("rail-tags", cx));
+    h.settle(cx);
+    cx.update(|cx| {
+        let t = tab.read(cx);
+        assert!(!t.panels.folded, "the panel opened");
+        assert!(t.section_open("tags"));
+        for k in ["local", "remote", "stashes", "prs", "issues"] {
+            assert!(!t.section_open(k), "{k} is closed");
+        }
+    });
+}
