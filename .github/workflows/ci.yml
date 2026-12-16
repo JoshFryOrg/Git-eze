@@ -1,8 +1,8 @@
 name: ci
 
 # A pull request runs the Linux gate only, directly on the runner with a cargo cache, so it is quick
-# (maintainer's request, 2026-12-16). The cross-lints for aarch64 Linux and Windows run after a merge into
-# develop or main, and by hand. Pushing work-in-progress branches starts nothing (maintainer's request, 2026-12-14).
+# (maintainer's request, 2026-12-16). After a merge into develop or main, and by hand, the other platforms run
+# too: native Windows (MSVC) and macOS gates, and the aarch64 Linux and Windows (GNU) cross-lints. Pushing work-in-progress branches starts nothing (maintainer's request, 2026-12-14).
 on:
   pull_request:
   push:
@@ -61,3 +61,31 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: docker build --progress=plain -f ci/Dockerfile .
+
+  native:
+    # Windows (MSVC, what a person building from source gets) and macOS (Apple silicon), built and tested on
+    # their own runners: free for a public repository (maintainer's request, 2026-12-16).
+    name: Gate on ${{ matrix.os }}
+    if: github.event_name != 'pull_request'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal -c clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: ${{ matrix.os }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: Git identity for the tests' throwaway repositories
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global init.defaultBranch main
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo nextest run
