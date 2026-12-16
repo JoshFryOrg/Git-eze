@@ -52,7 +52,6 @@ impl FakeClaude {
         };
         #[cfg(unix)]
         let program = {
-            use std::os::unix::fs::PermissionsExt;
             let p = dir.path().join("claude");
             std::fs::write(
                 &p,
@@ -71,7 +70,7 @@ impl FakeClaude {
                  exit $(cat \"$d/exit.code\" 2>/dev/null || echo 0)\n",
             )
             .unwrap();
-            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::git::repo::testutil::make_executable(&p);
             p
         };
         Self { dir, program }

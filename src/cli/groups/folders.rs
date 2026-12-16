@@ -202,6 +202,7 @@ fn tool_word(t: Tool) -> &'static str {
         Tool::Git => "git",
         Tool::Gh => "gh",
         Tool::Josh => "josh",
+        Tool::Claude => "claude",
     }
 }
 
@@ -242,6 +243,7 @@ pub fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
                 &git,
                 &gh,
                 josh::locate().as_deref(),
+                crate::ai::locate::claude(settings.ai.claude_path.as_deref()).as_deref(),
                 &cx.log,
                 acct.as_deref(),
             );
@@ -480,7 +482,7 @@ mod tests {
             include_str!("../../updates/fixtures/gh_release.json"),
         );
         let log = CommandLog::default();
-        let r = updates::check(Path::new("git"), &f.program, None, &log, None);
+        let r = updates::check(Path::new("git"), &f.program, None, None, &log, None);
         let data = report_json(&r);
         assert_eq!(data["gh"], "ready");
         assert_eq!(data["tools"][0]["tool"], "git-eze");

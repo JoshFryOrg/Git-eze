@@ -31,8 +31,6 @@ pub use args::FilterError;
 
 const META: &str = "view.txt";
 const META_HEADER: &str = "git-eze-josh-view 1";
-/// The header views written before the rename carry; still read.
-const OLD_META_HEADER: &str = "rustygit-josh-view 1";
 
 /// The program's file name on this OS.
 pub fn exe_name() -> &'static str {
@@ -190,7 +188,7 @@ pub fn render_meta(v: &View) -> String {
 
 pub fn parse_meta(text: &str, dir: &Path) -> Option<View> {
     let mut lines = text.lines();
-    if !matches!(lines.next()?.trim(), META_HEADER | OLD_META_HEADER) {
+    if lines.next()?.trim() != META_HEADER {
         return None;
     }
     let (mut source, mut branch, mut folders) = (None, None, Vec::new());
@@ -573,7 +571,6 @@ pub(crate) mod fake {
             };
             #[cfg(unix)]
             let program = {
-                use std::os::unix::fs::PermissionsExt;
                 let p = dir.path().join("josh");
                 std::fs::write(
                     &p,
@@ -586,7 +583,7 @@ pub(crate) mod fake {
                      exit 0\n",
                 )
                 .unwrap();
-                std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+                crate::git::repo::testutil::make_executable(&p);
                 p
             };
             Self { dir, program }
@@ -711,14 +708,6 @@ mod tests {
         assert_eq!(
             parse_meta("git-eze-josh-view 1\nsource\tx\nbranch\tm\n", &a.dir),
             None
-        );
-        // A view written before the rename still reads.
-        assert!(
-            parse_meta(
-                "rustygit-josh-view 1\nsource\tx\nbranch\tm\nfolder\ta\n",
-                &a.dir
-            )
-            .is_some()
         );
         assert!(View::new(root, Path::new("/r"), "main", &v(&[".."])).is_err());
     }

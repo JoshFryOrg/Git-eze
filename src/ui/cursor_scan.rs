@@ -45,6 +45,8 @@ mod tests {
                     "Button::new",
                     "button::",
                     "PopupMenuItem::new",
+                    "menus::item(",
+                    "menus::submenu(",
                     ".tool(",
                     "Checkbox::new",
                     "Switch::new",

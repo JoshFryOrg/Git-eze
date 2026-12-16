@@ -1151,7 +1151,7 @@ impl Tab {
         move |menu: Menu| {
             let item = |label: &'static str, f: Act| {
                 let weak = weak.clone();
-                PopupMenuItem::new(label).on_click(move |_, window, cx| {
+                crate::ui::menus::item(label).on_click(move |_, window, cx| {
                     let f = f.clone();
                     let _ = weak.update(cx, |this, cx| f(this, window, cx));
                 })
@@ -1185,10 +1185,10 @@ impl Tab {
                 _ => None,
             };
             menu.item(match link {
-                Some(l) => PopupMenuItem::new(s::COPY_FILE_LINK).on_click(move |_, _, cx| {
+                Some(l) => crate::ui::menus::item(s::COPY_FILE_LINK).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(l.clone()))
                 }),
-                None => PopupMenuItem::new(s::COPY_FILE_LINK).disabled(true),
+                None => crate::ui::menus::item(s::COPY_FILE_LINK).disabled(true),
             })
         }
     }
@@ -1514,7 +1514,7 @@ impl Tab {
                             .context_menu(crate::ui::menus::full(move |menu, _, _| {
                                 let w = weak.clone();
                                 let id = menu_id.clone();
-                                items(menu.item(PopupMenuItem::new(s::SHOW_IN_GRAPH).on_click(
+                                items(menu.item(crate::ui::menus::item(s::SHOW_IN_GRAPH).on_click(
                                     move |_, _, cx| {
                                         let _ = w.update(cx, |t, cx| {
                                             t.jump_to_commit(id.clone(), true, cx)
@@ -1680,22 +1680,31 @@ impl Tab {
                                     let w2 = weak.clone();
                                     let id2 = id.clone();
                                     let menu = menu
-                                        .item(PopupMenuItem::new(s::SHOW_IN_GRAPH).on_click(
+                                        .item(crate::ui::menus::item(s::SHOW_IN_GRAPH).on_click(
                                             move |_, _, cx| {
                                                 let _ = w.update(cx, |t, cx| {
                                                     t.jump_to_commit(id.clone(), true, cx)
                                                 });
                                             },
                                         ))
-                                        .item(PopupMenuItem::new(s::CMD_WHAT_HAPPENED).on_click({
-                                            let (p, w4) = (p.clone(), weak.clone());
-                                            move |_, w, cx| {
-                                                let _ = w4.update(cx, |t, cx| {
-                                                    t.what_happened(p.clone(), line_no, w, cx)
-                                                });
-                                            }
-                                        }))
-                                        .item(PopupMenuItem::new(s::FILE_HISTORY).on_click({
+                                        .item(
+                                            crate::ui::menus::item(s::CMD_WHAT_HAPPENED).on_click(
+                                                {
+                                                    let (p, w4) = (p.clone(), weak.clone());
+                                                    move |_, w, cx| {
+                                                        let _ = w4.update(cx, |t, cx| {
+                                                            t.what_happened(
+                                                                p.clone(),
+                                                                line_no,
+                                                                w,
+                                                                cx,
+                                                            )
+                                                        });
+                                                    }
+                                                },
+                                            ),
+                                        )
+                                        .item(crate::ui::menus::item(s::FILE_HISTORY).on_click({
                                             let p = p.clone();
                                             move |_, _, cx| {
                                                 let _ = w2.update(cx, |t, cx| {
@@ -1703,7 +1712,7 @@ impl Tab {
                                                 });
                                             }
                                         }))
-                                        .item(PopupMenuItem::new(s::EDIT_FILE).on_click({
+                                        .item(crate::ui::menus::item(s::EDIT_FILE).on_click({
                                             let w3 = weak.clone();
                                             move |_, w, cx| {
                                                 let _ = w3.update(cx, |t, cx| {
@@ -1711,7 +1720,7 @@ impl Tab {
                                                 });
                                             }
                                         }))
-                                        .item(PopupMenuItem::new(s::COPY_SHA).on_click(
+                                        .item(crate::ui::menus::item(s::COPY_SHA).on_click(
                                             move |_, _, cx| {
                                                 cx.write_to_clipboard(ClipboardItem::new_string(
                                                     id2.clone(),
@@ -1720,7 +1729,7 @@ impl Tab {
                                         ));
                                     match link.clone() {
                                         Some(l) => menu.item(
-                                            PopupMenuItem::new(s::COPY_LINE_LINK).on_click(
+                                            crate::ui::menus::item(s::COPY_LINE_LINK).on_click(
                                                 move |_, _, cx| {
                                                     cx.write_to_clipboard(
                                                         ClipboardItem::new_string(l.clone()),
@@ -1729,7 +1738,8 @@ impl Tab {
                                             ),
                                         ),
                                         None => menu.item(
-                                            PopupMenuItem::new(s::COPY_LINE_LINK).disabled(true),
+                                            crate::ui::menus::item(s::COPY_LINE_LINK)
+                                                .disabled(true),
                                         ),
                                     }
                                 }
@@ -1911,8 +1921,7 @@ pub(super) fn commit_explore_items(
     id: &str,
     marked: usize,
 ) -> Menu {
-    menu.separator()
-        .item(commit_action(weak, s::COMPARE_WITH, id, Tab::compare_with))
+    menu.item(commit_action(weak, s::COMPARE_WITH, id, Tab::compare_with))
         .item(commit_action(weak, s::COMPARE_MARKED, id, Tab::compare_marked).disabled(marked != 2))
         .item(commit_action(weak, s::BROWSE_FILES, id, |t, id, _, cx| {
             t.browse_at(id, cx)
@@ -1925,20 +1934,23 @@ pub(super) fn ref_explore_items(
     weak: &WeakEntity<Tab>,
     r: &crate::git::refs::Ref,
     soloing: bool,
+    window: &mut Window,
+    cx: &mut Context<Menu>,
 ) -> Menu {
     let Some(full) = full_ref(r) else {
         return menu;
     };
     let item = |label: &'static str, f: Act| {
         let weak = weak.clone();
-        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        crate::ui::menus::item(label).on_click(move |_, window, cx| {
             let f = f.clone();
             let _ = weak.update(cx, |this, cx| f(this, window, cx));
         })
     };
     let (f1, f2, f3) = (full.clone(), full.clone(), full);
     let (n1, n2) = (r.name.clone(), r.name.clone());
-    menu.separator()
+    let m = menu
+        .separator()
         .item(item(
             s::SOLO_BRANCH,
             Rc::new(move |t, _, cx| t.solo_ref(f1.clone(), false, cx)),
@@ -1952,9 +1964,18 @@ pub(super) fn ref_explore_items(
         .item(item(
             s::HIDE_BRANCH,
             Rc::new(move |t, _, cx| t.hide_ref(f3.clone(), cx)),
-        ))
-        .separator()
-        .item(item(
+        ));
+    let weak = weak.clone();
+    crate::ui::menus::sub(m, s::COMPARE_SUBMENU, window, cx, move |m, _, _| {
+        let item = |label: &'static str, f: Act| {
+            let weak = weak.clone();
+            crate::ui::menus::item(label).on_click(move |_, window, cx| {
+                let f = f.clone();
+                let _ = weak.update(cx, |this, cx| f(this, window, cx));
+            })
+        };
+        let (n1, n2) = (n1.clone(), n2.clone());
+        m.item(item(
             s::COMPARE_WITH_CURRENT,
             Rc::new(move |t, w, cx| t.compare_with_current(n1.clone(), w, cx)),
         ))
@@ -1962,4 +1983,5 @@ pub(super) fn ref_explore_items(
             s::COMPARE_WITH,
             Rc::new(move |t, w, cx| t.compare_with(n2.clone(), w, cx)),
         ))
+    })
 }

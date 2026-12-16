@@ -670,11 +670,15 @@ pub enum WorktreeCmd {
         #[arg(long, requires = "new")]
         at: Option<String>,
     },
-    /// Removes a worktree (needs --yes; one with changes also --force).
+    /// Removes a worktree (needs --yes; one with changes also --force). Never the main one
+    /// nor the one open.
     Remove {
         path: std::path::PathBuf,
         #[arg(long)]
         force: bool,
+        /// Also delete its branch here (refused when that would lose commits, unless --force).
+        #[arg(long)]
+        delete_branch: bool,
     },
     Lock {
         path: std::path::PathBuf,
@@ -774,12 +778,18 @@ pub enum BranchCmd {
         old: String,
         new: String,
     },
-    /// Deletes a local branch (needs --yes; an unmerged one also --force).
+    /// Deletes a branch here, on its remote, or both (needs --yes; losing commits also --force).
     Delete {
         name: String,
-        /// Delete it even when it is not merged.
+        /// Delete it even when commits only it holds would be lost.
         #[arg(long)]
         force: bool,
+        /// Delete only the copy on its remote (its upstream, else origin's).
+        #[arg(long, conflicts_with = "both")]
+        remote: bool,
+        /// Delete it here and on its remote.
+        #[arg(long)]
+        both: bool,
     },
     /// Sets the branch's upstream (origin/main).
     Upstream {
@@ -1041,6 +1051,16 @@ pub enum RepoCmd {
     Info,
     /// Opens the repository at PATH in the running app (a tab; brought forward when open).
     Open { path: PathBuf },
+    /// Makes PATH (created when missing) a new repository with git init.
+    Init {
+        path: PathBuf,
+        /// The first branch's name (default: git's init.defaultBranch, else main).
+        #[arg(long)]
+        branch: Option<String>,
+        /// Also commit the files already in the folder ("Initial commit").
+        #[arg(long)]
+        commit: bool,
+    },
     /// Clones URL into DEST (a new folder named after it inside DEST when DEST holds files).
     Clone {
         url: String,
@@ -1089,6 +1109,7 @@ impl Cmd {
                 RepoCmd::Unpin => "repo.unpin",
                 RepoCmd::Forget { .. } => "repo.forget",
                 RepoCmd::Clone { .. } => "repo.clone",
+                RepoCmd::Init { .. } => "repo.init",
                 RepoCmd::Info => "repo.info",
                 RepoCmd::Open { .. } => "repo.open",
             },

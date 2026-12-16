@@ -143,6 +143,31 @@ pub fn label_chip(
     max: Pixels,
     tint: Option<Hsla>,
 ) -> Div {
+    chip(id, label, theme, pics, max, tint, true)
+}
+
+/// A label with no tooltip of its own: the graph's refs cell, whose hover opens a panel that
+/// already shows every full name (a tooltip there opened on top of that panel).
+pub fn label_chip_plain(
+    id: impl Into<ElementId>,
+    label: &Label,
+    theme: &Theme,
+    pics: &RemotePics,
+    max: Pixels,
+    tint: Option<Hsla>,
+) -> Div {
+    chip(id, label, theme, pics, max, tint, false)
+}
+
+fn chip(
+    id: impl Into<ElementId>,
+    label: &Label,
+    theme: &Theme,
+    pics: &RemotePics,
+    max: Pixels,
+    tint: Option<Hsla>,
+    tipped: bool,
+) -> Div {
     // In the graph a label wears its lane's colour (border, wash and icons); the name stays in
     // the text colour so it reads at AA on any lane.
     let c = tint.unwrap_or_else(|| color(label, theme));
@@ -181,7 +206,21 @@ pub fn label_chip(
         .when(label.elsewhere.is_some(), |d| {
             d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())
         })
-        .child(clip_with_tip(id, label.text.clone(), tip))
+        .map(|d| {
+            if tipped {
+                d.child(clip_with_tip(id, label.text.clone(), tip))
+            } else {
+                d.child(
+                    div()
+                        .id(id)
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(label.text.clone()),
+                )
+            }
+        })
         .when(!counts.is_empty(), |d| {
             d.child(div().flex_none().child(counts))
         })

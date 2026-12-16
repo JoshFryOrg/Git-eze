@@ -9,7 +9,7 @@ code or gives no reason is asked about, and an upheld challenge is fixed here in
   fail silently (a lock taken behind the user's terminal, a parser that reads human output).
 - Read the gitignored `PROJECT.md` at the main checkout's root for how work is tracked and shipped. No file means
   plans and pull requests.
-- Work in flight is `plans/<name>.md` (state in `plans/README.md`); the live plan is `plans/rustygit.md`.
+- Work in flight is `plans/<name>.md` (state in `plans/README.md`); the live plan is `plans/git-eze.md`.
 
 ## The message board
 
@@ -27,8 +27,22 @@ code or gives no reason is asked about, and an upheld challenge is fixed here in
 - **Commit at every coherent step, on the current branch** (branch only when asked or when on `main`).
   Conventional messages (`feat:`, `fix:`, `chore:`, `docs:`, `test:`, `refactor:`, `ci:`) with a body saying what
   and why, ending with a `Co-Authored-By:` trailer naming the model.
-- **Push only your own branches**, never `develop` or `main`, and make no branch that tracks either. No force push
-  unless the maintainer asks. Merging is the maintainer's.
+- **Push only your own branches**, never `develop`, `uat` or `main` (pushing them starts CI and releases), and make
+  no branch that tracks either. No force push unless the maintainer asks. Merging is the maintainer's.
+- **Merge only when every check has passed** (maintainer, 2026-12-16): read `gh pr checks <n>` and see all green
+  first. Never `gh pr merge --auto`: with auto-merge off for the repo it merges at once, before CI (a pull request
+  once merged failing this way). A release tag goes only on a `main` commit whose CI passed. Reason: `develop` held failing
+  code and the maintainer asked why we shipped.
+- **Run every gate locally that CI runs**, including the Windows GNU lint (`rustup target add
+  x86_64-pc-windows-gnu` plus MinGW's `gcc` on PATH); install a missing toolchain rather than skip its gate
+  (maintainer, 2026-12-16).
+- **One branch and one PR per release, not one per fix** (maintainer, 2026-12-16): work for the next release
+  collects on `next/<version>`, gated locally (the CI image in Docker runs the same gate), and gets a single PR
+  when it is ready. Reason: every PR runs CI, and a stream of small PRs
+  overloaded the runner.
+- **Clean up as you go**: delete a branch and its worktree once its work is in `develop` (2026-12-15).
+- **One subagent at a time** while the maintainer is away; work on without stopping and gather every question
+  for when they return, asked in one batch, in plain words (the maintainer does not write Rust) (2026-12-15).
 - **Pull requests target `develop`**; `main` only receives releases from `develop` (maintainer's decision,
   2026-12-14). Fill every section of `.github/PULL_REQUEST_TEMPLATE.md` honestly. Branches are
   `phase/<n>-<name>`, one per plan phase, stacked: their PRs go into `develop` in order, `phase/1` first.

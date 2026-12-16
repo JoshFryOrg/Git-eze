@@ -30,13 +30,13 @@ anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-toml = "0.9"
+toml = "1.2"
 directories = "6"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
-notify = "8"
+notify = "9"
 ureq = "3"
-sha2 = "0.10"
+sha2 = "0.11"
 # Already in the tree through gpui-kit; MIT/Unlicense, by the ripgrep author. Reads .gitignore
 # rules so the file watcher skips ignored build output.
 ignore = "0.4"
@@ -51,14 +51,14 @@ clap = { version = "4.6", default-features = false, features = ["std", "derive",
 
 # MIT OR Apache-2.0; already in the tree (vetted 2026-12-16 at 0.3.4, not yanked). The control
 # channel's per-start token (CLI plan D3), from the OS's random source.
-getrandom = "0.3"
+getrandom = "0.4"
 
 # The control channel's endpoint (CLI plan D3, D6): a named pipe on Windows with a DACL for the
 # current user only, a Unix socket with the peer's uid checked elsewhere. Both crates are already
 # in the tree through gpui (MIT OR Apache-2.0; vetted 2026-12-16: windows-sys 0.61.2, libc 0.2.191,
 # neither yanked), so no IPC crate is added.
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = [
+windows-sys = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Security",
     "Win32_Security_Authorization",
@@ -77,6 +77,18 @@ embed-resource = "3"
 
 [dev-dependencies]
 tempfile = "3"
+# Dev-only (never in a release build): gpui-kit's `test-support` turns on gpui's test platform
+# (`TestAppContext`, headless windows) and the Kit's `gpui_kit::test` helpers, so tests render the
+# real screens. Same source and version as the normal dependency, as the Kit's testing guide asks.
+# Vetted 2026-12-16 (gpui 0.3.0, gpui-kit 1.0.0, Apache-2.0): adds 46 test-only crates to Cargo.lock
+# (proptest, criterion, postage, env_logger and their trees), all MIT and/or Apache-2.0, none yanked.
+gpui-kit = { version = "1.0", features = ["syntect", "test-support"] }
+
+# Smaller debug info: faster links and a smaller target folder; backtraces keep file and line
+# (maintainer, 2026-12-16).
+[profile.dev]
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 2
+debug = false

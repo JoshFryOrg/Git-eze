@@ -143,8 +143,7 @@ mod tests {
         std::fs::write(&f, format!("#!/bin/sh\n{body}\n")).unwrap();
         #[cfg(unix)]
         {
-            use std::os::unix::fs::PermissionsExt;
-            std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o755)).unwrap();
+            crate::git::repo::testutil::make_executable(&f);
         }
     }
 

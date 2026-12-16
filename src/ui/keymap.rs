@@ -52,6 +52,7 @@ actions!(
         NewWindow,
         MoveTabToNewWindow,
         SwitchRepo,
+        NewRepo,
         CommandPalette,
         ShortcutSheet,
         GoBack,
@@ -188,6 +189,7 @@ pub fn commands() -> Vec<Command> {
             [concat!(MOD!(), "-shift-o")],
             None
         ),
+        cmd!("new-repo", s::NEW_REPO_MENU, NewRepo, [], None),
         cmd!(
             "new-tab",
             s::CMD_NEW_TAB,
@@ -703,6 +705,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "shortcut-sheet" => Cli::Command("help"),
         "open-repo" => Cli::Command("repo open"),
         "switch-repo" => Cli::Command("tab open"),
+        "new-repo" => Cli::Command("repo init"),
         "new-tab" => Cli::UiOnly(
             "an empty tab shows the welcome screen; `tab open <path>` opens a repository",
         ),
@@ -888,6 +891,16 @@ pub fn shown_keys(c: &Command) -> String {
         .map(|k| pretty(k))
         .collect::<Vec<_>>()
         .join(" / ")
+}
+
+/// A tooltip naming a command and its keys, `Switch repository… (Ctrl+Shift+O)`, for the
+/// visible button that does the same (every panel has a visible way in, 2026-12-16).
+pub fn tip_with_keys(id: &str) -> String {
+    match commands().into_iter().find(|c| c.id == id) {
+        Some(c) if !c.keys.is_empty() => format!("{} ({})", c.label, shown_keys(&c)),
+        Some(c) => c.label.to_string(),
+        None => String::new(),
+    }
 }
 
 #[cfg(test)]

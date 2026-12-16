@@ -4,8 +4,8 @@ area: agent-process
 
 # How the repo's agent conventions were set up
 
-The repo's agent conventions were set up for a non-web Rust desktop app on 2026-12-14; what was swapped or left
-out is listed at the end of `AGENTS.md`.
+The repo's agent conventions were set up for a non-web Rust desktop app on 2026-12-14; what was left out is listed
+at the end of `AGENTS.md`.
 
 ## Decisions
 

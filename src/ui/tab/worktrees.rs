@@ -276,6 +276,27 @@ impl Tab {
                     crate::ui::icons::inline(crate::ui::icons::WARNING).text_color(theme.warning),
                 )
             })
+            // Delete from the list itself, where it may be (not the main one, nor this one).
+            .when(
+                ix != 0 && !current && w.locked.is_none() && w.prunable.is_none(),
+                |d| {
+                    let w = w.clone();
+                    d.child(
+                        crate::ui::button::icon(
+                            ("wt-remove", ix),
+                            crate::ui::icons::DELETE,
+                            s::WT_REMOVE,
+                            false,
+                        )
+                        .on_click(cx.listener(
+                            move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                this.remove_worktree(w.clone(), window, cx)
+                            },
+                        )),
+                    )
+                },
+            )
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 if e.click_count() == 2 && !current {
                     this.open_worktree(path.clone(), super::tools::Target::Here, w, cx);
@@ -320,25 +341,27 @@ impl Tab {
                 p.clone(),
             );
             menu.item(
-                PopupMenuItem::new(s::SUB_OPEN)
+                crate::ui::menus::item(s::SUB_OPEN)
                     .disabled(!initialised)
                     .on_click(move |_, _, cx| {
                         let _ = w1.update(cx, |this, cx| this.open_submodule(&p1, cx));
                     }),
             )
-            .item(PopupMenuItem::new(s::SUB_UPDATE).on_click(move |_, w, cx| {
-                let _ = w2.update(cx, |this, cx| {
-                    this.update_submodules(Some(p2.clone()), w, cx)
-                });
-            }))
             .item(
-                PopupMenuItem::new(s::SUB_UPDATE_ALL).on_click(move |_, w, cx| {
+                crate::ui::menus::item(s::SUB_UPDATE).on_click(move |_, w, cx| {
+                    let _ = w2.update(cx, |this, cx| {
+                        this.update_submodules(Some(p2.clone()), w, cx)
+                    });
+                }),
+            )
+            .item(
+                crate::ui::menus::item(s::SUB_UPDATE_ALL).on_click(move |_, w, cx| {
                     let _ = w3.update(cx, |this, cx| this.update_submodules(None, w, cx));
                 }),
             )
             .separator()
             .item(
-                PopupMenuItem::new(s::WT_COPY_PATH).on_click(move |_, _, cx| {
+                crate::ui::menus::item(s::WT_COPY_PATH).on_click(move |_, _, cx| {
                     cx.write_to_clipboard(ClipboardItem::new_string(p3.clone()))
                 }),
             )
@@ -419,7 +442,8 @@ impl Tab {
     ) {
         use super::tools::Target;
         let weak = cx.entity().downgrade();
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        // A plain dialog (not an alert) so a click outside closes it like every pop-up.
+        window.open_dialog(cx, move |alert, _, _| {
             let choice = |id: &'static str, label: &'static str, target: Target| {
                 let (weak, path) = (weak.clone(), path.clone());
                 crate::ui::button::choice(
@@ -437,10 +461,12 @@ impl Tab {
             };
             alert
                 .title(s::WT_CREATED_TITLE)
-                .description(
-                    path.file_name()
-                        .map(|n| n.to_string_lossy().to_string())
-                        .unwrap_or_else(|| path.display().to_string()),
+                .child(
+                    div().text_sm().child(
+                        path.file_name()
+                            .map(|n| n.to_string_lossy().to_string())
+                            .unwrap_or_else(|| path.display().to_string()),
+                    ),
                 )
                 .child(
                     div()
@@ -455,7 +481,16 @@ impl Tab {
                             Target::NewWindow,
                         )),
                 )
-                .ok_text(s::WT_NOT_NOW)
+                .footer(
+                    crate::ui::pattern::dialog_footer().child(
+                        crate::ui::button::secondary(
+                            "wt-not-now",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::WT_NOT_NOW)
+                        .on_click(|_, w, cx| w.close_dialog(cx)),
+                    ),
+                )
         });
     }
 
@@ -536,12 +571,15 @@ impl Tab {
                     },
                     {
                         let path = w.path.clone();
+                        let branch = w.branch.clone();
                         move |this, dirty: bool, window, cx| {
                             if !dirty {
                                 let path = path.clone();
                                 cx.defer(move |cx| app_state::close_repo_tabs(&path, cx));
+                                this.offer_branch_delete(branch.clone(), window, cx);
                                 return;
                             }
+                            let branch = branch.clone();
                             let path = path.clone();
                             this.confirm(
                                 window,
@@ -556,7 +594,7 @@ impl Tab {
                                 ),
                                 s::WT_FORCE_OK,
                                 move |this, window, cx| {
-                                    let path = path.clone();
+                                    let (path, branch) = (path.clone(), branch.clone());
                                     this.run_write(
                                         window,
                                         cx,
@@ -567,10 +605,12 @@ impl Tab {
                                                     .map_err(|e| error_text(&e))
                                             }
                                         },
-                                        move |_, _, cx| {
+                                        move |this, window, cx| {
+                                            let path = path.clone();
                                             cx.defer(move |cx| {
                                                 app_state::close_repo_tabs(&path, cx)
                                             });
+                                            this.offer_branch_delete(branch.clone(), window, cx);
                                         },
                                     );
                                 },
@@ -580,6 +620,19 @@ impl Tab {
                 );
             },
         );
+    }
+
+    /// After a worktree is removed, its branch is free: offer to delete it too (the usual
+    /// delete, which says what would be lost; Cancel keeps it).
+    fn offer_branch_delete(
+        &mut self,
+        branch: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(b) = branch {
+            self.ask_delete_branch(b, None, window, cx);
+        }
     }
 
     /// "Create worktree from here…" on a branch (`branch` set) or a commit: pick the parent
@@ -799,10 +852,12 @@ impl Tab {
                     LfsItem::Unlock(_) => s::LFS_UNLOCK,
                     LfsItem::Break(..) => s::LFS_FORCE_UNLOCK,
                 };
-                menu = menu.item(PopupMenuItem::new(label).on_click(move |_, window, cx| {
-                    let it = it.clone();
-                    let _ = weak.update(cx, |this, cx| this.run_lfs_item(it, window, cx));
-                }));
+                menu = menu.item(
+                    crate::ui::menus::item(label).on_click(move |_, window, cx| {
+                        let it = it.clone();
+                        let _ = weak.update(cx, |this, cx| this.run_lfs_item(it, window, cx));
+                    }),
+                );
             }
             menu.separator()
         }
@@ -1334,7 +1389,7 @@ fn worktree_menu(
         let act = |label: &'static str, f: WsAction| {
             let weak = weak.clone();
             let f = std::rc::Rc::new(f);
-            PopupMenuItem::new(label).on_click(move |_, window, cx| {
+            crate::ui::menus::item(label).on_click(move |_, window, cx| {
                 let f = f.clone();
                 let _ = weak.update(cx, |this, cx| f(this, window, cx));
             })
@@ -1373,7 +1428,7 @@ fn worktree_menu(
             .disabled(current || gone || w.bare)
         })
         .item(
-            PopupMenuItem::new(s::WT_OPEN_FOLDER)
+            crate::ui::menus::item(s::WT_OPEN_FOLDER)
                 .disabled(gone)
                 .on_click(move |_, _, _| {
                     if let Err(e) = crate::git::ops::open_with_os(&full) {
@@ -1382,7 +1437,7 @@ fn worktree_menu(
                 }),
         )
         .item(
-            PopupMenuItem::new(s::WT_COPY_PATH).on_click(move |_, _, cx| {
+            crate::ui::menus::item(s::WT_COPY_PATH).on_click(move |_, _, cx| {
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
             }),
         )

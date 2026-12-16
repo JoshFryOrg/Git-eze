@@ -1,8 +1,6 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
 pub const APP_NAME: &str = "Git-eze";
-/// The one-line notice after the first start of the renamed app copied the old folders.
-pub const MIGRATED_NOTICE: &str = "Your RustyGit settings, sign-ins and folder views were copied to Git-eze. The old folders are left as they were.";
 pub const OPEN_REPO: &str = "Open repository…";
 pub const OPEN_PROMPT: &str = "Choose a Git repository";
 pub const RECENT: &str = "Recent";
@@ -43,6 +41,15 @@ pub const COL_SHA: &str = "SHA";
 pub const COLUMNS_MENU: &str = "Columns";
 pub const TOOLBAR_MORE: &str = "More";
 pub const MORE_MENU: &str = "More";
+/// Right-click submenus grouping related actions (2026-12-16).
+pub const REBASE_SUBMENU: &str = "Rebase";
+pub const COMPARE_SUBMENU: &str = "Compare";
+pub const TAG_SUBMENU: &str = "Tag";
+pub const PATCH_SUBMENU: &str = "Patch";
+pub const BISECT_SUBMENU: &str = "Bisect";
+pub const COPY_SUBMENU: &str = "Copy";
+pub const OPEN_SUBMENU: &str = "Open";
+pub const IGNORE_SUBMENU: &str = "Ignore";
 pub const CMD_TOGGLE_SIDEBAR: &str = "Show or fold the left panel";
 pub const CMD_COLLAPSE_SECTIONS: &str = "Collapse all left panel sections";
 pub const CMD_EXPAND_SECTIONS: &str = "Expand all left panel sections";
@@ -119,6 +126,33 @@ pub const PUSH: &str = "Push";
 pub const BRANCH: &str = "Branch";
 pub const CLONE: &str = "Clone";
 pub const CLONE_MENU: &str = "Clone…";
+pub const REMOTE_CHECKOUT_TITLE: &str = "Your branch has its own commits";
+/// "main has 1 commit that isn't on origin/main." The count's words come from
+/// `remote_checkout_desc`.
+pub const REMOTE_CHECKOUT_ONE: &str = "commit that isn't on";
+pub const REMOTE_CHECKOUT_MANY: &str = "commits that aren't on";
+pub const REMOTE_CHECKOUT_THEIRS_ONE: &str = "has 1 commit you don't have.";
+pub const REMOTE_CHECKOUT_THEIRS_MANY: &str = "commits you don't have.";
+pub const REMOTE_CHECKOUT_RESET_NOTE: &str =
+    "Resetting keeps a backup of your commits in the Timeline.";
+pub const REMOTE_CHECKOUT_KEEP_A: &str = "Check out";
+pub const REMOTE_CHECKOUT_KEEP_B: &str = "as it is";
+pub const REMOTE_CHECKOUT_RESET_A: &str = "Reset";
+pub const REMOTE_CHECKOUT_RESET_B: &str = "to";
+pub const REMOTE_CHECKOUT_DIRTY: &str =
+    "You have uncommitted changes. Commit or stash them before switching branches.";
+pub const NEW_REPO_MENU: &str = "New repository…";
+/// The suggested folder name for a new repository.
+pub const NEW_REPO_SUGGESTED: &str = "new-repository";
+pub const NEW_REPO_TITLE: &str = "New repository";
+pub const NEW_REPO_FOLDER: &str = "Folder";
+pub const NEW_REPO_BRANCH: &str = "First branch";
+pub const NEW_REPO_CREATE: &str = "Create";
+pub const NEW_REPO_COMMIT_TITLE: &str = "Commit the files already here?";
+pub const NEW_REPO_COMMIT_DESC: &str =
+    "The folder already has files. A first commit saves them all as the start of the history.";
+pub const NEW_REPO_COMMIT: &str = "Commit them";
+pub const NEW_REPO_INITIAL_MESSAGE: &str = "Initial commit";
 pub const PULL_FF: &str = "Fast-forward if possible";
 pub const PULL_FF_ONLY: &str = "Fast-forward only";
 pub const PULL_REBASE: &str = "Rebase";
@@ -165,6 +199,24 @@ pub const FORCE_DELETE: &str = "Delete anyway";
 pub const DELETE_REMOTE_BRANCH_MENU: &str = "Delete from remote…";
 pub const DELETE_REMOTE_BRANCH_TITLE: &str = "Delete remote branch?";
 pub const DELETE_REMOTE_BRANCH_DESC: &str = "This deletes the branch on the remote for everyone:";
+/// Delete a branch here, on its remote, or both (2026-12-16).
+pub const DELETE_BRANCH_WHERE: &str = "Delete branch";
+pub const DEL_HERE: &str = "On this computer";
+pub const DEL_ON: &str = "On";
+pub const DEL_BOTH: &str = "Both";
+pub const DEL_CHECKED_OUT_NOTE: &str =
+    "It is checked out here, so only the copy on the remote can be deleted.";
+pub const DEL_CHECKED_OUT: &str =
+    "is the branch checked out here. Switch to another branch first, then delete it.";
+pub const DEL_REMOTE_NOTE: &str = "The remote copy is deleted for everyone who uses it.";
+pub const DEL_NOTHING_LOST: &str = "Every commit on it is also on another branch: nothing is lost.";
+pub const DEL_LOST: &str =
+    "commits are only on this branch and will be lost (a backup is kept for 30 days):";
+pub const DEL_AND_MORE: &str = "and more:";
+pub const DELETING_BRANCH: &str = "Deleting branch…";
+/// After a worktree is removed: its branch can go too.
+pub const WT_DELETE_BRANCH_TOO: &str = "Delete its branch too…";
+pub const WT_REMOVED: &str = "Worktree removed. Its branch stays:";
 pub const SET_UPSTREAM_MENU: &str = "Set upstream…";
 pub const SET_UPSTREAM_TITLE: &str = "Set upstream";
 pub const SET_UPSTREAM: &str = "Set upstream";
@@ -915,13 +967,12 @@ pub const UPD_UNKNOWN: &str = "Unknown";
 pub const UPD_UP_TO_DATE: &str = "Up to date";
 pub const UPD_UPDATE: &str = "Update";
 pub const UPD_INSTALL: &str = "Install";
-pub const UPD_RUN: &str = "Run";
+pub const UPD_RUN: &str = "Check and update";
 pub const UPD_GH_MISSING: &str =
     "Updates need the GitHub CLI. Install it from cli.github.com, then press Check now.";
 pub const UPD_GH_SIGNED_OUT: &str = "Sign in to GitHub to look for updates.";
-pub const UPD_SHOW_ALL: &str = "Show all";
-pub const UPD_SHOW_FEWER: &str = "Show fewer";
-pub const UPD_ALL_CURRENT: &str = "Everything is up to date.";
+pub const UPD_CLAUDE: &str = "Claude Code";
+pub const UPD_HOW_TO_INSTALL: &str = "How to install";
 pub const UPD_SIGN_IN: &str = "Sign in";
 pub const UPD_NO_RELEASE: &str = "No release has been published yet.";
 pub const UPD_SELF_TITLE: &str = "Update Git-eze?";

@@ -175,7 +175,7 @@ pub(super) fn stack_items(
 ) -> PopupMenu {
     let item = |label: &'static str, f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
         let (weak, b) = (weak.clone(), branch.to_string());
-        PopupMenuItem::new(label).on_click(move |_, window, cx| {
+        crate::ui::menus::item(label).on_click(move |_, window, cx| {
             let _ = weak.update(cx, |this, cx| f(this, b.clone(), window, cx));
         })
     };

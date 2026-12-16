@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds Git-eze's release assets into $1 (run by packaging/Dockerfile, inside the build image).
-# Asset names are what src/updates/release.rs looks for (`app_asset`, D14; it also accepts the old rustygit- names):
+# Asset names are what src/updates/release.rs looks for (`app_asset`, D14):
 #   git-eze-<version>-<target>.tar.gz (Linux) / .msi (Windows), and beside each <asset>.sha256 holding
 #   "<hex>  <asset>". A test (`release::tests::package_script_targets_match_the_updater`) reads the TARGETS
 #   line below, so keep it one line.

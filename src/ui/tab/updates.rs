@@ -17,13 +17,6 @@ pub(super) struct UpdatesPage {
     busy: bool,
     notice: Option<String>,
     error: Option<String>,
-    /// Programs that are up to date are listed too.
-    show_all: bool,
-}
-
-/// A program that is installed with nothing newer waiting: listed only after "Show all".
-fn up_to_date(st: &ToolStatus) -> bool {
-    st.installed.is_some() && !st.update_waiting()
 }
 
 fn tool_name(t: Tool) -> &'static str {
@@ -32,6 +25,7 @@ fn tool_name(t: Tool) -> &'static str {
         Tool::Git => "git",
         Tool::Gh => "gh",
         Tool::Josh => "josh",
+        Tool::Claude => s::UPD_CLAUDE,
     }
 }
 
@@ -59,6 +53,8 @@ enum RowAction {
     Command(updates::UpdateCommand),
     ShowCommand(updates::UpdateCommand),
     JoshDocs,
+    /// Claude Code is missing: a link to its install instructions.
+    ClaudeDocs,
 }
 
 fn row_action(st: &ToolStatus, gh_ready: bool, p: Platform) -> RowAction {
@@ -81,7 +77,8 @@ fn row_action(st: &ToolStatus, gh_ready: bool, p: Platform) -> RowAction {
                 RowAction::None
             }
         }
-        Tool::Git | Tool::Gh => match updates::update_command(st.tool, p.os) {
+        Tool::Claude if st.installed.is_none() => RowAction::ClaudeDocs,
+        Tool::Git | Tool::Gh | Tool::Claude => match updates::update_command(st.tool, p.os) {
             // Without a known latest (git off Windows) the command is still offered.
             Some(c) if waiting || st.latest.is_none() => {
                 if c.runnable {
@@ -347,18 +344,10 @@ impl Tab {
             .child(div().flex_1().child(""));
         let mut table = div().flex().flex_col().child(header);
         let mut command_lines: Vec<String> = Vec::new();
-        let show_all = page.show_all;
-        let mut hidden = 0usize;
         if let Some(r) = &report {
             let gh_ready = r.gh == GhState::Ready;
             for st in &r.tools {
-                // josh is optional (folder views): not installed, its row shows only under
-                // "Show all", where Install stays reachable.
-                let josh_absent = st.tool == Tool::Josh && st.installed.is_none();
-                if !show_all && (up_to_date(st) || josh_absent) {
-                    hidden += 1;
-                    continue;
-                }
+                // Every program is listed, up to date or not (maintainer, 2026-12-16).
                 let id = tool_name(st.tool);
                 let installed = st
                     .installed
@@ -410,7 +399,11 @@ impl Tab {
                         .into_any_element(),
                         RowAction::Command(c) => {
                             command_lines.push(c.display());
-                            let ix = if st.tool == Tool::Git { 1usize } else { 2 };
+                            let ix = match st.tool {
+                                Tool::Git => 1usize,
+                                Tool::Gh => 2,
+                                _ => 5,
+                            };
                             crate::ui::button::secondary(
                                 ("upd-act", ix),
                                 crate::ui::button::Size::Small,
@@ -437,6 +430,13 @@ impl Tab {
                         )
                         .label(release::JOSH_INSTALL_DOCS)
                         .on_click(|_, _, cx| cx.open_url(release::JOSH_INSTALL_DOCS))
+                        .into_any_element(),
+                        RowAction::ClaudeDocs => crate::ui::button::secondary(
+                            ("upd-act", 6usize),
+                            crate::ui::button::Size::Small,
+                        )
+                        .label(s::UPD_HOW_TO_INSTALL)
+                        .on_click(|_, _, cx| cx.open_url(release::CLAUDE_INSTALL_DOCS))
                         .into_any_element(),
                     };
                 table = table.child(
@@ -467,10 +467,6 @@ impl Tab {
                                 .child(crate::ui::toolbar::pointer(action, clickable)),
                         ),
                 );
-            }
-            // Every row hidden ("Everything is up to date"): no column titles over nothing.
-            if hidden == r.tools.len() {
-                table = div();
             }
         }
         let gh_line = report.as_ref().and_then(|r| match r.gh {
@@ -561,50 +557,13 @@ impl Tab {
                 d.child(div().pt_2().child(s::UPD_NEVER))
             })
             .child(div().pt_3().child(table))
-            .when(report.is_some() && hidden > 0 && !show_all, |d| {
-                d.when(
-                    hidden == report.as_ref().map_or(0, |r| r.tools.len()),
-                    |d| {
-                        d.child(
-                            div()
-                                .pt_2()
-                                .text_color(theme.muted_foreground)
-                                .child(s::UPD_ALL_CURRENT),
-                        )
-                    },
-                )
-            })
-            .when(report.is_some() && (hidden > 0 || show_all), |d| {
-                d.child(
-                    div().pt_2().child(crate::ui::toolbar::pointer(
-                        crate::ui::button::ghost("upd-show-all", crate::ui::button::Size::Small)
-                            .icon(if show_all {
-                                crate::ui::icons::DISCLOSURE_OPEN
-                            } else {
-                                crate::ui::icons::DISCLOSURE_CLOSED
-                            })
-                            .label(if show_all {
-                                s::UPD_SHOW_FEWER
-                            } else {
-                                s::UPD_SHOW_ALL
-                            })
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                if let Some(p) = this.updates_page.as_mut() {
-                                    p.show_all = !p.show_all;
-                                }
-                                cx.notify();
-                            })),
-                        true,
-                    )),
-                )
-            })
             .into_any_element()
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Os, Platform, RowAction, Tool, ToolStatus, row_action, up_to_date};
+    use super::{Os, Platform, RowAction, Tool, ToolStatus, row_action};
     use crate::updates::release::Release;
 
     fn st(tool: Tool, installed: Option<&str>, tag: Option<&str>) -> ToolStatus {
@@ -627,14 +586,6 @@ mod tests {
         os: Os::Linux,
         arch: "x86_64",
     };
-
-    #[test]
-    fn only_programs_with_nothing_to_do_are_folded() {
-        assert!(up_to_date(&st(Tool::Gh, Some("2.2.0"), Some("v2.2.0"))));
-        assert!(up_to_date(&st(Tool::Git, Some("2.47.0"), None)));
-        assert!(!up_to_date(&st(Tool::Gh, Some("2.1.0"), Some("v2.2.0"))));
-        assert!(!up_to_date(&st(Tool::Josh, None, Some("r1"))));
-    }
 
     #[test]
     fn actions_follow_the_versions_and_platform() {
@@ -661,6 +612,30 @@ mod tests {
         assert!(matches!(
             row_action(&st(Tool::Josh, None, Some("r1")), true, LINUX),
             RowAction::JoshDocs
+        ));
+        assert!(matches!(
+            row_action(&st(Tool::Claude, None, None), true, WIN),
+            RowAction::ClaudeDocs
+        ));
+        assert!(matches!(
+            row_action(
+                &st(Tool::Claude, Some("2.1.348"), Some("v2.1.348")),
+                true,
+                WIN
+            ),
+            RowAction::None
+        ));
+        assert!(matches!(
+            row_action(
+                &st(Tool::Claude, Some("2.1.346"), Some("v2.1.348")),
+                true,
+                WIN
+            ),
+            RowAction::Command(_)
+        ));
+        assert!(matches!(
+            row_action(&st(Tool::Claude, Some("2.0.14"), None), true, LINUX),
+            RowAction::Command(c) if c.display() == "claude update"
         ));
     }
 }

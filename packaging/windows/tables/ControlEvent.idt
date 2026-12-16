@@ -3,3 +3,7 @@ s72	s50	s50	s255	S255	I2
 ControlEvent	Dialog_	Control_	Event	Argument	Condition
 PathOptions	Install	EndDialog	Return	1	1
 PathOptions	Cancel	EndDialog	Exit	1	1
+ProgressDlg	Cancel	EndDialog	Exit	1	1
+DoneDlg	Finish	EndDialog	Return	1	1
+CancelledDlg	Finish	EndDialog	Return	1	1
+FailedDlg	Finish	EndDialog	Return	1	1

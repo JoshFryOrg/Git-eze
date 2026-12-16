@@ -2,7 +2,7 @@
 name: git-eze-ci-and-release
 description: >-
   Use in Git-eze before changing .github/workflows/, ci/Dockerfile, packaging/ or RELEASING.md, when a CI or
-  release run fails on the self-hosted runner, when adding a build target (a new OS or CPU), when the Windows
+  release run fails on the runner, when adding a build target (a new OS or CPU), when the Windows
   release renders nothing or the shaders fail to compile, or when moving VKD3D_COMMIT. For the gate itself and
   where code goes use git-eze-gate-and-structure.
 ---
@@ -18,13 +18,19 @@ why the pipeline looks the way it does, and the traps found building it (phases 
 
 ## Why everything runs inside `docker build`
 
-- The org's runner is self-hosted x64 Linux. A job `container:` failed with
+- Both workflows run on `ubuntu-latest` (maintainer, 2026-12-16). Earlier, on a self-hosted runner, a job `container:` failed with
   `/__e/node24/bin/node: no such file or directory` (run 49331793247, 2026-12-14): the runner cannot mount its
   own Node externals into a job container, so every `uses:` step inside it dies. `docker build` sends its context
   over the Docker API instead, so it works whether or not the runner itself runs in Docker
   (header of `ci/Dockerfile`).
 - BuildKit cache mounts (`--mount=type=cache` for the cargo registry and `target/`, ids `git-eze-*`) keep the
-  build incremental on the Docker host; without them every run rebuilds GPUI from scratch.
+  build incremental on one Docker host only. A hosted runner starts empty, so there the Docker gate rebuilt GPUI
+  five times over (two x86_64 builds, two aarch64, one Windows) and took 25 minutes (run 49829424749,
+  2026-12-16). So a pull request runs only the Linux gate, natively, with `Swatinem/rust-cache` (job `check`),
+  and the Docker cross-lint and native Windows and macOS jobs run in `deploy.yml` before a release. A manual
+  run on a branch with no PR (`gh workflow run`) went against the maintainer's rule and was cancelled
+  (2026-12-16): only a PR or a tag starts CI. Docker still holds the cross
+  toolchains, which need multiarch apt sources the hosted image does not set up.
 - Release assets leave the build with `docker build --output type=local,dest=dist` from a final `FROM scratch`
   stage (`packaging/Dockerfile`, stage `dist`): no bind mount, which the runner could not give a container either.
 
@@ -82,4 +88,4 @@ A failure that shows only in a cross step is usually a missing `:arm64` package 
 
 `package.sh`'s `TARGETS` line and asset names must match what `updates::release` looks for; the test
 `release::tests::package_script_targets_match_the_updater` reads that line, so keep it one line. A tag must equal
-`Cargo.toml`'s version (`release.yml` checks it).
+`Cargo.toml`'s version (`deploy.yml` checks it).

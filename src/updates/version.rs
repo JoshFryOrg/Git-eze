@@ -14,6 +14,13 @@ pub fn parse_gh(out: &str) -> Option<String> {
     after_prefix(out, "gh version ")
 }
 
+/// Reads `2.0.14 (Claude Code)` into `2.0.14`.
+pub fn parse_claude(out: &str) -> Option<String> {
+    let v = out.lines().next()?.split_whitespace().next()?;
+    v.starts_with(|c: char| c.is_ascii_digit())
+        .then(|| v.to_string())
+}
+
 /// Reads `josh r26.12.04` into `26.12.04`.
 pub fn parse_josh(out: &str) -> Option<String> {
     crate::josh::args::parse_version(out)
@@ -79,6 +86,15 @@ pub fn is_newer(installed: &str, latest: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_claude_code_version() {
+        assert_eq!(
+            parse_claude("2.0.14 (Claude Code)\n").as_deref(),
+            Some("2.0.14")
+        );
+        assert_eq!(parse_claude("error: no\n"), None);
+    }
 
     #[test]
     fn reads_version_output() {

@@ -41,6 +41,8 @@ mod stacks;
 mod staging;
 mod timeline;
 mod tools;
+#[cfg(test)]
+mod ui_tests;
 mod updates;
 mod welcome;
 mod why;
@@ -52,7 +54,7 @@ use super::app_state;
 use super::autoscroll::{self, AutoScroll};
 use super::graph_view::{self, graph_cell};
 use super::keymap::*;
-use super::labels::{RemotePics, clip, label_chip};
+use super::labels::{RemotePics, clip, label_chip_plain};
 use super::layout;
 use super::status;
 use super::strings as s;
@@ -196,6 +198,9 @@ pub struct Tab {
     line_selection: Option<(diff_view::LineAt, diff_view::LineAt)>,
     /// The graph row whose ref labels are expanded (the pointer is over them).
     hovered_refs: Option<usize>,
+    /// The pointer left the expanded labels while a right-click menu opened from one was up:
+    /// they stay until the menu closes, or the menu (its trigger) would vanish with them.
+    refs_held: bool,
     /// The long command running now (fetch, pull, push, clone) and its progress.
     progress: Option<(&'static str, crate::git::runner::Progress)>,
     _progress_task: Option<Task<()>>,
@@ -205,8 +210,6 @@ pub struct Tab {
     op_notice: Option<String>,
     /// The first commit picked to start a bisect, and what it was marked (N2h).
     bisect_first: Option<(String, crate::git::bisect::Mark)>,
-    /// The first window after the old RustyGit folders were copied says so once.
-    migrated_notice: bool,
     /// A commit or push stopped by a hook, with Retry.
     hook_failure: Option<history::HookFailure>,
     /// The interactive rebase editor, shown in place of the graph while open.
@@ -336,12 +339,12 @@ impl Tab {
             hovered_row: None,
             line_selection: None,
             hovered_refs: None,
+            refs_held: false,
             progress: None,
             _progress_task: None,
             _fetch_task: None,
             op_notice: None,
             bisect_first: None,
-            migrated_notice: crate::app::settings::take_migrated(),
             hook_failure: None,
             rebase: None,
             marked: Vec::new(),
@@ -564,7 +567,12 @@ impl Tab {
                     let github = (github, forge, repo.remote_forges(&forge_hosts));
                     let stashes = repo.stashes()?;
                     let started = std::time::Instant::now();
-                    let page = repo.graph_page(&walk, 0, PAGE, &stashes)?;
+                    let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes)?;
+                    // A full first page means more to come: count it all for the scrollbar.
+                    let total = (listed == PAGE)
+                        .then(|| repo.graph_total(&walk, &stashes).ok())
+                        .flatten();
+                    let page = (commits, listed, total);
                     let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
                     let history = history::read_state(&repo)?;
                     let extras = worktrees::read_extras(&repo, &status);
@@ -593,7 +601,7 @@ impl Tab {
                             (status, extras),
                             (refs, stashes, stacks, legacy_stacks),
                             (remotes, owners),
-                            (commits, listed),
+                            (commits, listed, total),
                             slow,
                             github,
                             history,
@@ -637,6 +645,7 @@ impl Tab {
                             state.pinned_branch =
                                 app_state::settings(cx).repo(&state.repo.root).pinned_branch;
                             state.reset_graph(commits, listed);
+                            state.total = total;
                             if let Some(id) = keep
                                 && let Some(i) = state.commits.iter().position(|c| c.id == id)
                             {
@@ -1241,11 +1250,19 @@ impl Render for Tab {
         } else {
             self.render_welcome(cx).into_any_element()
         };
-        let mut overlays = self.render_overlays(cx);
+        let mut overlays = self.render_overlays(window, cx);
         overlays.extend(self.render_welcome_flow(cx));
         div()
             .id("tab")
             .track_focus(&self.focus)
+            // Labels held open for a menu collapse once it has closed and the pointer moves.
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, window, cx| {
+                if this.refs_held && !crate::ui::menus::any_open(window, cx) {
+                    this.refs_held = false;
+                    this.hovered_refs = None;
+                    cx.notify();
+                }
+            }))
             .key_context("Tab")
             .on_action(cx.listener(Self::on_open))
             .on_action(cx.listener(Self::on_refresh))
@@ -1270,6 +1287,7 @@ impl Render for Tab {
             .on_action(cx.listener(|this, _: &CommandPalette, w, cx| {
                 this.open_palette(tools::PaletteKind::Commands, w, cx)
             }))
+            .on_action(cx.listener(|this, _: &NewRepo, w, cx| this.new_repo_dialog(w, cx)))
             .on_action(cx.listener(|this, _: &SwitchRepo, w, cx| {
                 this.open_palette(tools::PaletteKind::Repos, w, cx)
             }))
@@ -1453,24 +1471,6 @@ impl Render for Tab {
             .text_color(theme.foreground)
             .text_sm()
             .child(self.render_toolbar(cx))
-            .when(self.migrated_notice, |d| {
-                d.child(
-                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
-                        .child(div().flex_1().min_w_0().child(s::MIGRATED_NOTICE))
-                        .child(crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "dismiss-migrated",
-                                crate::ui::button::Size::Small,
-                            )
-                            .label(s::DISMISS)
-                            .on_click(cx.listener(|t, _, _, cx| {
-                                t.migrated_notice = false;
-                                cx.notify();
-                            })),
-                            true,
-                        )),
-                )
-            })
             .child(div().flex_1().min_h_0().child(body))
             .when(self.show_timeline && self.repo.is_some(), |d| {
                 d.child(self.render_timeline(cx))
@@ -1548,7 +1548,27 @@ impl Tab {
                     .radius_box()
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.list_hover))
-                    .child(clip("repo-title", title).font_weight(FontWeight::SEMIBOLD))
+                    // The repository picker's visible way in: the name with a caret, the
+                    // tooltip naming the shortcut.
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        crate::ui::labels::clip_with_tip(
+                            "repo-title",
+                            title.clone(),
+                            format!(
+                                "{title}\n{}",
+                                crate::ui::keymap::tip_with_keys("switch-repo")
+                            ),
+                        )
+                        .font_weight(FontWeight::SEMIBOLD),
+                    )
+                    .child(
+                        icons::inline(icons::MENU_CARET)
+                            .flex_none()
+                            .text_color(theme.muted_foreground),
+                    )
                     .on_click(cx.listener(|this, _, w, cx| {
                         this.open_palette(tools::PaletteKind::Repos, w, cx)
                     })),
@@ -1625,7 +1645,7 @@ impl Tab {
             .menu_tip(s::TB_OPEN_MENU)
             .on_click(cx.listener(|this, _, w, cx| this.on_open(&OpenRepo, w, cx)))
             .menu(move |menu, _, _| {
-                let (w1, w2) = (weak.clone(), weak.clone());
+                let (w1, w2, w3) = (weak.clone(), weak.clone(), weak.clone());
                 menu.item(
                     PopupMenuItem::new(s::OPEN_REPO)
                         .icon(crate::ui::icons::OPEN_REPO)
@@ -1638,6 +1658,13 @@ impl Tab {
                         .icon(crate::ui::icons::CLONE)
                         .on_click(move |_, w, cx| {
                             let _ = w2.update(cx, |t, cx| t.clone_dialog(w, cx));
+                        }),
+                )
+                .item(
+                    PopupMenuItem::new(s::NEW_REPO_MENU)
+                        .icon(crate::ui::icons::NEW_REPO)
+                        .on_click(move |_, w, cx| {
+                            let _ = w3.update(cx, |t, cx| t.new_repo_dialog(w, cx));
                         }),
                 )
             })
@@ -1683,6 +1710,11 @@ impl Tab {
                     .item(item(s::CLONE_MENU, crate::ui::icons::CLONE, |t, w, cx| {
                         t.clone_dialog(w, cx)
                     }))
+                    .item(item(
+                        s::NEW_REPO_MENU,
+                        crate::ui::icons::NEW_REPO,
+                        |t, w, cx| t.new_repo_dialog(w, cx),
+                    ))
                     .item(item(
                         log_label,
                         crate::ui::icons::COMMAND_LOG,
@@ -2138,7 +2170,7 @@ impl Tab {
         let table_w = layout::table_width(centre, &self.graph_cols, self.graph_width, &prefs);
         let header = self.render_graph_header(cx);
         let state = self.repo.as_ref().expect("repo open");
-        let count = state.commits.len() + 1;
+        let count = state.row_count();
         let footer = if state.loading_page {
             Some(s::LOADING_MORE)
         } else if state.commits.is_empty() && state.status.is_some() {
@@ -2281,7 +2313,7 @@ impl Tab {
                                     let near_end = this
                                         .repo
                                         .as_ref()
-                                        .is_some_and(|s| range.end + 200 > s.commits.len() + 1);
+                                        .is_some_and(|s| s.wants_page(range.end));
                                     if near_end {
                                         this.load_more(cx);
                                     }
@@ -2332,6 +2364,13 @@ impl Tab {
     fn render_graph_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = &cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
+        if state.is_placeholder(ix) {
+            // Counted but not read yet: an empty row of the same height until its page arrives.
+            return div()
+                .id(("row", ix))
+                .h(px(row_height(theme)))
+                .into_any_element();
+        }
         let selected = match state.selection {
             Selection::WorkingTree => ix == 0,
             Selection::Commit(i) => ix == i + 1,
@@ -2536,8 +2575,8 @@ impl Tab {
     }
 
     /// The refs column: the most relevant label and "+N", tinted with the commit's lane colour.
-    /// Hovering expands it in place: the same row of labels, now unclipped and followed by every
-    /// other ref, painted over the next columns at the same height (no box, nothing moves).
+    /// Hovering opens one panel just below the cell listing the other refs (the full first one
+    /// when it is the only label), drawn above the rows under it; the row itself does not move.
     /// Click selects, double-click checks out, right-click opens the ref's menu.
     fn render_refs_cell(
         &self,
@@ -2550,10 +2589,6 @@ impl Tab {
         let theme = cx.theme().clone();
         let expanded = self.hovered_refs == Some(ix) && !labels.is_empty();
         let pics = self.remote_pics();
-        let selected = self
-            .repo
-            .as_ref()
-            .is_some_and(|s| s.selection == Selection::Commit(ix - 1));
         let mut cell = div()
             .id(("refs", ix))
             .relative()
@@ -2570,7 +2605,7 @@ impl Tab {
         let room = if badge.is_some() { 96. } else { 36. };
         if let Some(first) = labels.first() {
             cell = cell
-                .child(label_chip(
+                .child(label_chip_plain(
                     ("ref-first", ix),
                     first,
                     &theme,
@@ -2605,37 +2640,37 @@ impl Tab {
             return cell.into_any_element();
         }
         let weak = cx.entity().downgrade();
-        // Every ref stacked under the first, touching, each as wide as the column; the first
-        // stays exactly where it was and the rest float over the rows below.
-        const CHIP: f32 = 20.;
-        let chip_w = px((width - 8.).max(40.));
-        let bg = if selected {
-            theme.list_active
-        } else {
-            theme.background
-        };
-        let items = labels.iter().enumerate().map(|(i, l)| {
+        // Maintainer, 2026-12-15: the other labels stack BELOW the cell in one clean panel
+        // (popover background, one border, aligned), drawn above the rows under it. A clear
+        // cover over the cell keeps the pointer "inside" while it moves down into the panel, and
+        // acts as the cell itself: click selects, double-click checks out the first label.
+        let row_h = row_height(&theme);
+        // Every label, the first included: the cell clips its name, the panel shows it whole.
+        let listed: Vec<&Label> = labels.iter().collect();
+        // Full names in the panel: it floats over the next columns, so it is not held to the cell.
+        let chip_max = px(480.);
+        let items = listed.into_iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
             div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
                 .flex()
-                .flex_none()
-                .h(px(CHIP))
-                .bg(bg)
+                .items_center()
+                .px_1()
+                .py_1()
+                .radius_row()
                 .cursor_pointer()
+                .hover(|d| d.bg(theme.list_hover))
                 .child(
-                    label_chip(
+                    label_chip_plain(
                         SharedString::from(format!("ref-chip-{ix}-{i}")),
                         l,
                         &theme,
                         &pics,
-                        chip_w,
-                        // The first keeps the lane's colour, as in the row; the rest wear their own.
-                        (i == 0).then_some(lane),
+                        chip_max,
+                        None,
                     )
-                    .w(chip_w)
-                    .h_full()
-                    .rounded_none(),
+                    // The panel carries the one border; each label keeps only its colour wash.
+                    .border_0(),
                 )
                 .on_click(cx.listener({
                     let r = r.clone();
@@ -2650,21 +2685,61 @@ impl Tab {
                 }))
                 .context_menu(crate::ui::menus::full(branches::ref_menu(weak.clone(), r)))
         });
+        let first = labels[0].r#ref.clone();
+        let cover = div()
+            .id(("refs-cover", ix))
+            .w(px(width))
+            .h(px(row_h))
+            .cursor_pointer()
+            .on_click(cx.listener({
+                let r = first.clone();
+                move |this, e: &ClickEvent, w, cx| {
+                    cx.stop_propagation();
+                    if e.click_count() == 2 {
+                        this.activate_ref(r.clone(), w, cx);
+                    } else {
+                        this.select(Selection::Commit(ix - 1), cx);
+                    }
+                }
+            }))
+            .context_menu(crate::ui::menus::full(branches::ref_menu(
+                weak.clone(),
+                first,
+            )));
+        let panel = div()
+            .id(("refs-panel", ix))
+            .min_w(px(width))
+            .flex()
+            .flex_col()
+            .gap_1()
+            .p_1()
+            .bg(theme.popover)
+            .border_1()
+            .border_color(theme.border)
+            .rounded(theme.radius)
+            .shadow_lg()
+            .children(items);
         let expansion = div()
             .id(("refs-pop", ix))
             .absolute()
-            .top(px((row_height(&theme) - CHIP) / 2.))
+            .top_0()
             .left_0()
-            .pl_1()
             .flex()
             .flex_col()
-            .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                if !*hovered {
+            .on_hover(cx.listener(|this, hovered: &bool, window, cx| {
+                if *hovered {
+                    this.refs_held = false;
+                } else if crate::ui::menus::any_open(window, cx) {
+                    // The menu opened over the labels covers the pointer: collapsing now would
+                    // drop the element that owns the menu, and the menu with it.
+                    this.refs_held = true;
+                } else {
                     this.hovered_refs = None;
                     cx.notify();
                 }
             }))
-            .children(items);
+            .child(cover)
+            .child(panel);
         cell.child(deferred(expansion).with_priority(1))
             .into_any_element()
     }
@@ -3532,70 +3607,96 @@ fn commit_menu(
     &mut Context<gpui_kit::component::menu::PopupMenu>,
 ) -> gpui_kit::component::menu::PopupMenu
 + 'static {
-    // The everyday items first; the rarer ones (tags, worktree, patches, rebase and move, the
-    // compare variants, the other copies) under "More" (S4b, audit 13).
+    // The everyday items at the top; related actions grouped into submenus (Reset, Rebase,
+    // Compare, Tag, Patch, Bisect, Copy), every item with an icon (maintainer, 2026-12-16).
     move |menu, window, cx| {
-        let full = id.clone();
+        let action =
+            |label: &'static str, f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
+                commit_action(&weak, label, &id, f)
+            };
         let menu = menu
-            .item(commit_action(
-                &weak,
-                s::CREATE_BRANCH_HERE,
-                &id,
-                Tab::create_branch_at,
+            .item(action(s::CREATE_BRANCH_HERE, Tab::create_branch_at))
+            .item(action(s::CHECKOUT_DETACHED, Tab::checkout_commit))
+            .item(action(s::CHERRY_PICK_MENU, Tab::cherry_pick).disabled(is_head))
+            .item(action(s::REVERT_MENU, Tab::revert_commit))
+            .item(if is_head {
+                action(s::EDIT_MESSAGE_MENU, Tab::edit_message)
+            } else {
+                action(s::EDIT_MESSAGE_MENU, Tab::reword_older)
+            });
+        let menu = rebase::commit_marked_items(menu, &weak, marked).separator();
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::RESET_MENU, window, cx, move |m, _, _| {
+            history::reset_items(m, &w, &i)
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::REBASE_SUBMENU, window, cx, move |m, _, _| {
+            rebase::commit_rebase_items(m, &w, &i, is_head, is_root).item(commit_action(
+                &w,
+                s::DROP_MENU,
+                &i,
+                Tab::drop_commit,
             ))
-            .item(commit_action(
-                &weak,
-                s::CHECKOUT_DETACHED,
-                &id,
-                Tab::checkout_commit,
-            ));
-        let menu = history::commit_history_items(menu, &weak, &id, is_head, window, cx);
-        let menu = rebase::commit_marked_items(menu, &weak, marked)
-            .separator()
-            .item(commit_action(
-                &weak,
-                s::COMPARE_WITH_CURRENT,
-                &id,
-                Tab::compare_with_current,
-            ))
-            .item(PopupMenuItem::new(s::COPY_SHA).on_click(move |_, _, cx| {
-                cx.write_to_clipboard(ClipboardItem::new_string(full.clone()))
-            }))
-            .separator();
-        let (weak, id, subject, github) =
-            (weak.clone(), id.clone(), subject.clone(), github.clone());
-        menu.submenu(s::MORE_MENU, window, cx, move |m, window, cx| {
-            let (short, subj) = (id[..8].to_string(), subject.clone());
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::COMPARE_SUBMENU, window, cx, move |m, _, _| {
             let m = m
                 .item(commit_action(
-                    &weak,
-                    s::CREATE_TAG_HERE,
-                    &id,
-                    |t, id, w, cx| t.create_tag_at(id, false, w, cx),
+                    &w,
+                    s::COMPARE_WITH_CURRENT,
+                    &i,
+                    Tab::compare_with_current,
                 ))
                 .item(commit_action(
-                    &weak,
-                    s::CREATE_ANNOTATED_TAG_HERE,
-                    &id,
-                    |t, id, w, cx| t.create_tag_at(id, true, w, cx),
-                ))
-                .item(commit_action(&weak, s::WT_CREATE, &id, |t, id, w, cx| {
-                    t.create_worktree(id, None, w, cx)
-                }))
-                .separator();
-            let m = rebase::commit_rebase_items(m, &weak, &id, is_head, is_root);
-            let m = explore::commit_explore_items(m, &weak, &id, marked);
-            let m = history::commit_history_more(m, &weak, &id, github.clone(), window, cx);
-            m.item(
-                PopupMenuItem::new(s::COPY_SHORT_SHA).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(short.clone()))
-                }),
-            )
-            .item(
-                PopupMenuItem::new(s::COPY_SUBJECT).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(subj.clone()))
-                }),
-            )
+                    &w,
+                    s::COMPARE_MENU,
+                    &i,
+                    Tab::compare_with_worktree,
+                ));
+            explore::commit_explore_items(m, &w, &i, marked)
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::TAG_SUBMENU, window, cx, move |m, _, _| {
+            m.item(commit_action(&w, s::CREATE_TAG_HERE, &i, |t, id, w, cx| {
+                t.create_tag_at(id, false, w, cx)
+            }))
+            .item(commit_action(
+                &w,
+                s::CREATE_ANNOTATED_TAG_HERE,
+                &i,
+                |t, id, w, cx| t.create_tag_at(id, true, w, cx),
+            ))
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::PATCH_SUBMENU, window, cx, move |m, _, _| {
+            history::patch_items(m, &w, &i)
+        });
+        let (w, i) = (weak.clone(), id.clone());
+        let menu = crate::ui::menus::sub(menu, s::BISECT_SUBMENU, window, cx, move |m, _, _| {
+            history::bisect_items(m, &w, &i)
+        });
+        let menu = menu
+            .item(action(s::WT_CREATE, |t, id, w, cx| {
+                t.create_worktree(id, None, w, cx)
+            }))
+            .separator();
+        let (full, subject) = (id.clone(), subject.clone());
+        let link = history::commit_link(github.clone(), &id);
+        crate::ui::menus::sub(menu, s::COPY_SUBMENU, window, cx, move |m, _, _| {
+            let copy = |label: &'static str, text: Option<String>| {
+                crate::ui::menus::item(label)
+                    .disabled(text.is_none())
+                    .on_click(move |_, _, cx| {
+                        if let Some(t) = &text {
+                            cx.write_to_clipboard(ClipboardItem::new_string(t.clone()))
+                        }
+                    })
+            };
+            let short = full.get(..8).unwrap_or(&full).to_string();
+            m.item(copy(s::COPY_SHA, Some(full.clone())))
+                .item(copy(s::COPY_SHORT_SHA, Some(short)))
+                .item(copy(s::COPY_SUBJECT, Some(subject.clone())))
+                .item(copy(s::COPY_COMMIT_LINK, link.clone()))
         })
     }
 }
@@ -3628,7 +3729,7 @@ fn commit_action(
     f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>),
 ) -> PopupMenuItem {
     let (weak, id) = (weak.clone(), id.to_string());
-    PopupMenuItem::new(label).on_click(move |_, window, cx| {
+    crate::ui::menus::item(label).on_click(move |_, window, cx| {
         let _ = weak.update(cx, |this, cx| f(this, id.clone(), window, cx));
     })
 }

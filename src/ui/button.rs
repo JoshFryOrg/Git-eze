@@ -87,13 +87,21 @@ pub fn ghost(id: impl Into<ElementId>, size: Size) -> Button {
 }
 
 /// A button with a caret that opens a menu, beside the main toolbar (the Checks button, a
-/// rebase row's action). Give it a [`secondary`] of the same size through `.button(..)`.
+/// rebase row's action). Give it a [`split_part`] through `.button(..)`, never a [`secondary`]:
+/// the kit sizes the caret half itself, so the main half must take the kit's size too or the
+/// two halves differ in height.
 pub fn split(id: impl Into<ElementId>, size: Size) -> DropdownButton {
     let b = DropdownButton::new(id);
     match size {
         Size::Small => b.small(),
         Size::Regular => b,
     }
+}
+
+/// The main half of a [`split`] button. Sized by the split (the kit's size for both halves),
+/// so it carries no size of its own.
+pub fn split_part(id: impl Into<ElementId>) -> Button {
+    Button::new(id)
 }
 
 /// The main toolbar's button (see `ui::toolbar`).

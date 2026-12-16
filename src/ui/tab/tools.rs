@@ -165,6 +165,10 @@ impl Tab {
     ) {
         let state = cx.new(|cx| CommandState::new(window, cx));
         state.update(cx, |s, cx| s.focus(window, cx));
+        // Again once it is drawn: a press that opened it (the repository name) may still move
+        // the focus on its way up, and the search field must have the keys so Enter works.
+        let again = state.clone();
+        window.defer(cx, move |w, cx| again.update(cx, |s, cx| s.focus(w, cx)));
         self.palette = Some(Palette {
             kind,
             state,
@@ -198,7 +202,7 @@ impl Tab {
         out
     }
 
-    fn render_palette(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_palette(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ai = self.ai_available(cx);
         let p = self.palette.as_ref()?;
         let theme = cx.theme().clone();
@@ -266,11 +270,17 @@ impl Tab {
                     command =
                         command.item(CommandItem::new().label(format!("{name}  ·  {}", labels[i])));
                 }
+                // Always last: a new repository instead of an existing one.
+                command = command.item(CommandItem::new().label(s::NEW_REPO_MENU));
                 command =
                     command
                         .placeholder(s::SWITCH_PLACEHOLDER)
                         .on_confirm(move |ix, w, cx| {
                             let Some(path) = picked.get(ix.row).cloned() else {
+                                let _ = w3.update(cx, |t, cx| {
+                                    t.close_palette(w, cx);
+                                    t.new_repo_dialog(w, cx);
+                                });
                                 return;
                             };
                             let _ = w3.update(cx, |t, cx| {
@@ -388,29 +398,28 @@ impl Tab {
                         });
             }
         }
+        let close = weak.clone();
         Some(
-            deferred(
+            deferred(crate::ui::modal::backdrop(
+                "palette-backdrop",
+                window,
+                cx,
+                px(48.),
                 div()
-                    .absolute()
-                    .top(px(48.))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
-                    .child(
-                        div()
-                            .id("palette")
-                            .w(px(560.))
-                            .max_w_full()
-                            .bg(theme.popover)
-                            .border_1()
-                            .border_color(theme.border)
-                            .radius_overlay()
-                            .shadow_lg()
-                            .occlude()
-                            .child(command),
-                    ),
-            )
+                    .id("palette")
+                    .w(px(560.))
+                    .max_w_full()
+                    .bg(theme.popover)
+                    .border_1()
+                    .border_color(theme.border)
+                    .radius_overlay()
+                    .shadow_lg()
+                    .occlude()
+                    .child(command),
+                move |w, cx| {
+                    let _ = close.update(cx, |t, cx| t.close_palette(w, cx));
+                },
+            ))
             .with_priority(2)
             .into_any_element(),
         )
@@ -418,7 +427,7 @@ impl Tab {
 
     // ---- Shortcut sheet ----------------------------------------------------------------------
 
-    fn render_sheet(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_sheet(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.sheet {
             return None;
         }
@@ -452,87 +461,89 @@ impl Tab {
                     )
             })
             .collect::<Vec<_>>();
+        let close = cx.entity().downgrade();
         Some(
-            deferred(
+            deferred(crate::ui::modal::backdrop(
+                "sheet-backdrop",
+                window,
+                cx,
+                px(48.),
                 div()
-                    .absolute()
-                    .top(px(48.))
-                    .left_0()
-                    .right_0()
-                    .flex()
-                    .justify_center()
+                    .id("sheet")
+                    .key_context("Sheet")
+                    .track_focus(&self.sheet_focus)
+                    .on_action(cx.listener(|this, _: &CloseSheet, w, cx| this.toggle_sheet(w, cx)))
+                    // Esc closes it even while the search box has the keys (the box
+                    // would otherwise take the Esc for itself).
+                    .capture_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
+                        if e.keystroke.key == "escape" {
+                            cx.stop_propagation();
+                            this.toggle_sheet(w, cx);
+                        }
+                    }))
+                    .w(px(560.))
+                    .max_w_full()
+                    .max_h(px(560.))
+                    .overflow_y_scrollbar()
+                    .p_3()
+                    .bg(theme.popover)
+                    .border_1()
+                    .border_color(theme.border)
+                    .radius_overlay()
+                    .shadow_lg()
+                    .occlude()
                     .child(
                         div()
-                            .id("sheet")
-                            .key_context("Sheet")
-                            .track_focus(&self.sheet_focus)
-                            .on_action(
-                                cx.listener(|this, _: &CloseSheet, w, cx| this.toggle_sheet(w, cx)),
-                            )
-                            // Esc closes it even while the search box has the keys (the box
-                            // would otherwise take the Esc for itself).
-                            .capture_key_down(cx.listener(|this, e: &KeyDownEvent, w, cx| {
-                                if e.keystroke.key == "escape" {
-                                    cx.stop_propagation();
-                                    this.toggle_sheet(w, cx);
-                                }
-                            }))
-                            .w(px(560.))
-                            .max_w_full()
-                            .max_h(px(560.))
-                            .overflow_y_scrollbar()
-                            .p_3()
-                            .bg(theme.popover)
-                            .border_1()
-                            .border_color(theme.border)
-                            .radius_overlay()
-                            .shadow_lg()
-                            .occlude()
+                            .flex()
+                            .items_center()
+                            .pb_2()
                             .child(
                                 div()
-                                    .flex()
-                                    .items_center()
-                                    .pb_2()
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .font_weight(FontWeight::SEMIBOLD)
-                                            .child(s::CMD_SHORTCUTS),
-                                    )
-                                    .child(crate::ui::toolbar::pointer(
-                                        crate::ui::button::secondary(
-                                            "sheet-close",
-                                            crate::ui::button::Size::Regular,
-                                        )
-                                        .label(s::CLOSE)
-                                        .on_click(
-                                            cx.listener(|this, _, w, cx| this.toggle_sheet(w, cx)),
-                                        ),
-                                        true,
-                                    )),
+                                    .flex_1()
+                                    .font_weight(FontWeight::SEMIBOLD)
+                                    .child(s::CMD_SHORTCUTS),
                             )
-                            .children(
-                                self.sheet_query
-                                    .as_ref()
-                                    .map(|q| div().pb_2().child(Input::new(q))),
-                            )
-                            .when(empty, |d| {
-                                d.child(crate::ui::pattern::empty(s::SHEET_NONE, cx))
-                            })
-                            .children(rows),
-                    ),
-            )
+                            .child(crate::ui::toolbar::pointer(
+                                crate::ui::button::secondary(
+                                    "sheet-close",
+                                    crate::ui::button::Size::Regular,
+                                )
+                                .label(s::CLOSE)
+                                .on_click(cx.listener(|this, _, w, cx| this.toggle_sheet(w, cx))),
+                                true,
+                            )),
+                    )
+                    .children(
+                        self.sheet_query
+                            .as_ref()
+                            .map(|q| div().pb_2().child(Input::new(q))),
+                    )
+                    .when(empty, |d| {
+                        d.child(crate::ui::pattern::empty(s::SHEET_NONE, cx))
+                    })
+                    .children(rows),
+                move |w, cx| {
+                    let _ = close.update(cx, |t, cx| t.toggle_sheet(w, cx));
+                },
+            ))
             .with_priority(2)
             .into_any_element(),
         )
     }
 
     /// The palette and the sheet, drawn over the workspace.
-    pub(super) fn render_overlays(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        [self.render_palette(cx), self.render_sheet(cx)]
-            .into_iter()
-            .flatten()
-            .collect()
+    pub(super) fn render_overlays(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        [
+            self.render_palette(window, cx),
+            self.render_sheet(window, cx),
+        ]
+        .into_iter()
+        .flatten()
+        .collect()
     }
 
     pub(super) fn toggle_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {

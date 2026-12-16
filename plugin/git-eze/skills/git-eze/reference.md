@@ -134,6 +134,16 @@ Data: `{path, tab?, opened}`
 
 - `<path>` (required)
 
+### `repo init`
+
+Makes a folder a new repository (--branch names the first branch; --commit commits its files).
+
+Data: `{path, branch, committed}`
+
+- `<path>` (required)
+- `--branch`: The first branch's name (default: git's init.defaultBranch, else main)
+- `--commit` one of true, false: Also commit the files already in the folder ("Initial commit")
+
 ### `repo clone`
 
 Clones a repository; --partial downloads file contents when needed, --sparse starts with the top files only.
@@ -247,12 +257,14 @@ Data: `{old, new}`
 
 ### `branch delete`
 
-Deletes a local branch (unmerged also needs --force). (destructive: `--dry-run` first, then `--yes`; works on a repository)
+Deletes a branch here, on its remote (--remote) or both (--both); losing commits also needs --force. (destructive: `--dry-run` first, then `--yes`; works on a repository)
 
-Data: `{name, target, merged}`
+Data: `{name, where, remote, lost: [{id, summary}], force}`
 
 - `<name>` (required)
-- `--force` one of true, false: Delete it even when it is not merged
+- `--force` one of true, false: Delete it even when commits only it holds would be lost
+- `--remote` one of true, false: Delete only the copy on its remote (its upstream, else origin's)
+- `--both` one of true, false: Delete it here and on its remote
 
 ### `branch upstream`
 
@@ -722,12 +734,13 @@ Data: `{path, branch}`
 
 ### `worktree remove`
 
-Removes a worktree (one with changes also needs --force). (destructive: `--dry-run` first, then `--yes`; works on a repository)
+Removes a worktree, never the main or open one (changes also need --force; --delete-branch deletes its branch). (destructive: `--dry-run` first, then `--yes`; works on a repository)
 
-Data: `{path, changes}`
+Data: `{path, branch, changes, delete_branch, lost}`
 
 - `<path>` (required)
 - `--force` one of true, false
+- `--delete-branch` one of true, false: Also delete its branch here (refused when that would lose commits, unless --force)
 
 ### `worktree lock`
 
