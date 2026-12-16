@@ -33,6 +33,13 @@ compiler is pinned to a commit in `packaging/Dockerfile` (`VKD3D_COMMIT`), moved
 To try the build locally (Docker with Linux containers):
 `docker build -f packaging/Dockerfile --output type=local,dest=dist .`
 
+**Checking the installer's screens**: `cargo test --test installer` checks the source (`git-eze.wxs` and the
+imported tables in `packaging/windows/tables/`): the options, progress, finished, cancelled and failed screens, their
+buttons, `MsiLogging` and the PATH option on by default. To check a built `.msi` without a full release, the image
+already has msitools: `msiinfo tables dist/<asset>.msi` should list `Dialog`, `Control`, `ControlEvent`,
+`InstallUISequence` and `Environment`, and `msiinfo export dist/<asset>.msi InstallUISequence` should show
+`DoneDlg -1`, `CancelledDlg -2`, `FailedDlg -3`. Clicking through the installer on Windows still needs a person.
+
 **Versions** follow [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`. Before 1.0, a release that
 changes how the app stores settings or behaves in a way users must relearn bumps MINOR (0.1.0 to 0.2.0), anything
 else bumps PATCH (0.1.0 to 0.1.1). From 1.0 on, an incompatible change (settings that older versions cannot read,
