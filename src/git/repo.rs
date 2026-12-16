@@ -163,6 +163,29 @@ impl Repo {
         }
     }
 
+    /// How many commits the whole graph lists for `walk`, with the stashes' commits.
+    pub fn graph_total(
+        &self,
+        walk: &log::Walk,
+        stashes: &[super::stash::Stash],
+    ) -> Result<usize, GitError> {
+        let tips: Vec<String> = stashes.iter().map(|s| s.id.clone()).collect();
+        let out = match self
+            .git
+            .run(log::count_args(walk, true, &tips), Mode::Background)
+        {
+            Ok(out) => out,
+            Err(GitError::Failed { stderr, .. })
+                if stderr.contains("unknown revision") || stderr.contains("bad revision") =>
+            {
+                self.git
+                    .run(log::count_args(walk, false, &tips), Mode::Background)?
+            }
+            Err(e) => return Err(e),
+        };
+        Ok(String::from_utf8_lossy(&out).trim().parse().unwrap_or(0))
+    }
+
     /// One page of the graph with each stash as a node beside the commit it was made on: the
     /// commits kept, and how many git listed (the next page's skip).
     pub fn graph_page(

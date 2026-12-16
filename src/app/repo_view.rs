@@ -56,6 +56,9 @@ pub struct RepoState {
     layout: Layout,
     /// More commits may exist beyond the last page.
     pub more: bool,
+    /// How many commits the whole graph lists (`git rev-list --count`), read with the first
+    /// page when there is more than one, so the list and its scrollbar span all of history.
+    pub total: Option<usize>,
     pub loading_page: bool,
     pub refreshing: bool,
     /// The first page was slow and the repo has no commit-graph file: suggest writing one.
@@ -191,6 +194,7 @@ impl RepoState {
             rows: Vec::new(),
             layout: Layout::new(),
             more: true,
+            total: None,
             loading_page: false,
             refreshing: false,
             suggest_commit_graph: false,
@@ -249,6 +253,18 @@ impl RepoState {
         );
         self.rows.extend(rows);
         self.commits.extend(commits);
+    }
+
+    /// Rows in the graph list: the working tree, then every commit of the history. While pages are
+    /// still to come the list is sized to the counted total, so dragging the scrollbar's thumb to
+    /// the end reaches the real end rather than a bottom that moves as each page arrives.
+    pub fn row_count(&self) -> usize {
+        let commits = if self.more {
+            self.total.unwrap_or(0).max(self.commits.len())
+        } else {
+            self.commits.len()
+        };
+        commits + 1
     }
 
     /// The commit the pinned branch points at, if it is pinned and still exists.
@@ -345,6 +361,17 @@ mod tests {
             format: Default::default(),
             abbrev: 7,
         })
+    }
+
+    #[test]
+    fn the_list_spans_the_counted_history_until_the_last_page() {
+        let mut s = state();
+        s.reset_graph(vec![commit("a", &["b"]), commit("b", &[])], PAGE);
+        assert_eq!(s.row_count(), 3, "no total yet: the loaded rows");
+        s.total = Some(5_000);
+        assert_eq!(s.row_count(), 5_001, "sized to the whole history");
+        s.append_page(vec![], 0);
+        assert_eq!(s.row_count(), 3, "the last page: exactly what was listed");
     }
 
     #[test]

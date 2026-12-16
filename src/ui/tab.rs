@@ -568,7 +568,12 @@ impl Tab {
                     let github = (github, forge, repo.remote_forges(&forge_hosts));
                     let stashes = repo.stashes()?;
                     let started = std::time::Instant::now();
-                    let page = repo.graph_page(&walk, 0, PAGE, &stashes)?;
+                    let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes)?;
+                    // A full first page means more to come: count it all for the scrollbar.
+                    let total = (listed == PAGE)
+                        .then(|| repo.graph_total(&walk, &stashes).ok())
+                        .flatten();
+                    let page = (commits, listed, total);
                     let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
                     let history = history::read_state(&repo)?;
                     let extras = worktrees::read_extras(&repo, &status);
@@ -597,7 +602,7 @@ impl Tab {
                             (status, extras),
                             (refs, stashes, stacks, legacy_stacks),
                             (remotes, owners),
-                            (commits, listed),
+                            (commits, listed, total),
                             slow,
                             github,
                             history,
@@ -641,6 +646,7 @@ impl Tab {
                             state.pinned_branch =
                                 app_state::settings(cx).repo(&state.repo.root).pinned_branch;
                             state.reset_graph(commits, listed);
+                            state.total = total;
                             if let Some(id) = keep
                                 && let Some(i) = state.commits.iter().position(|c| c.id == id)
                             {
@@ -2170,7 +2176,7 @@ impl Tab {
         let table_w = layout::table_width(centre, &self.graph_cols, self.graph_width, &prefs);
         let header = self.render_graph_header(cx);
         let state = self.repo.as_ref().expect("repo open");
-        let count = state.commits.len() + 1;
+        let count = state.row_count();
         let footer = if state.loading_page {
             Some(s::LOADING_MORE)
         } else if state.commits.is_empty() && state.status.is_some() {
@@ -2364,6 +2370,13 @@ impl Tab {
     fn render_graph_row(&self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
         let theme = &cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
+        if ix > state.commits.len() {
+            // Counted but not read yet: an empty row of the same height until its page arrives.
+            return div()
+                .id(("row", ix))
+                .h(px(row_height(theme)))
+                .into_any_element();
+        }
         let selected = match state.selection {
             Selection::WorkingTree => ix == 0,
             Selection::Commit(i) => ix == i + 1,
