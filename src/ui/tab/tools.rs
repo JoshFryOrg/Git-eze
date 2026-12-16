@@ -74,66 +74,6 @@ pub(super) struct DiffFind {
     _sub: Subscription,
 }
 
-/// One side of an image diff: a revision's copy (`rev:path`, `:path` for the index) or the file
-/// in the work tree.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum ImageSide {
-    Rev(String),
-    WorkTree,
-}
-
-/// Where the old and new copies of an image come from, for a diff.
-pub(super) fn image_sides(source: &PatchSource) -> (Option<ImageSide>, Option<ImageSide>) {
-    use ImageSide::*;
-    match source {
-        PatchSource::Commit { id, file } => (
-            (file.status != 'A').then(|| Rev(format!("{id}^"))),
-            (file.status != 'D').then(|| Rev(id.clone())),
-        ),
-        PatchSource::Unstaged { .. } => (Some(Rev(String::new())), Some(WorkTree)),
-        PatchSource::Staged { .. } => (Some(Rev("HEAD".into())), Some(Rev(String::new()))),
-        PatchSource::Untracked { .. } => (None, Some(WorkTree)),
-        PatchSource::Compare { id, .. } => (Some(Rev(id.clone())), Some(WorkTree)),
-        PatchSource::Range { base, head, file } => (
-            (file.status != 'A').then(|| Rev(base.clone())),
-            (file.status != 'D').then(|| Rev(head.clone())),
-        ),
-        PatchSource::Between { from, to, file } => (
-            (file.status != 'A').then(|| Rev(from.clone())),
-            (file.status != 'D').then(|| Rev(to.clone())),
-        ),
-        PatchSource::Blob { rev, .. } => (None, Some(Rev(rev.clone()))),
-    }
-}
-
-/// Reads one side of an image into `dir` (named by a hash of its bytes) for display.
-pub(super) fn load_image_side(
-    repo: &Repo,
-    side: &ImageSide,
-    path: &str,
-    dir: &std::path::Path,
-) -> Result<PathBuf, String> {
-    use sha2::{Digest, Sha256};
-    let bytes = match side {
-        ImageSide::WorkTree => std::fs::read(repo.root.join(path)).map_err(|e| e.to_string())?,
-        ImageSide::Rev(rev) => repo.blob_at(rev, path).map_err(|e| e.to_string())?,
-    };
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let ext = std::path::Path::new(path)
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    let hash: String = Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let file = dir.join(format!("{hash}.{ext}"));
-    if !file.exists() {
-        std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
-    }
-    Ok(file)
-}
-
 actions!(git_eze_tools, [CloseSheet]);
 
 /// The shortcut sheet's rows that match `query` (by name or by key), in the table's order.
@@ -962,8 +902,6 @@ fn in_palette(id: &str, ai: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{ImageSide, image_sides, load_image_side};
-
     #[test]
     fn the_palette_does_not_list_itself() {
         assert!(!super::in_palette("command-palette", true));
@@ -971,7 +909,7 @@ mod tests {
         assert!(!super::in_palette("ai-review", false));
         assert!(super::in_palette("ai-review", true));
     }
-    use crate::git::diff::{ChangedFile, PatchSource};
+    use crate::git::diff::PatchSource;
     use crate::git::repo::testutil;
 
     #[test]
@@ -996,47 +934,8 @@ mod tests {
         assert!(super::sheet_matches("zzqqxx", &all).is_empty());
     }
 
-    fn file(status: char) -> ChangedFile {
-        ChangedFile {
-            status,
-            path: "a.png".into(),
-            old_path: None,
-        }
-    }
-
     #[test]
-    fn image_sides_follow_the_source() {
-        use ImageSide::*;
-        let c = PatchSource::Commit {
-            id: "abc".into(),
-            file: file('M'),
-        };
-        assert_eq!(
-            image_sides(&c),
-            (Some(Rev("abc^".into())), Some(Rev("abc".into())))
-        );
-        let added = PatchSource::Commit {
-            id: "abc".into(),
-            file: file('A'),
-        };
-        assert_eq!(image_sides(&added).0, None);
-        let p = || "a.png".to_string();
-        assert_eq!(
-            image_sides(&PatchSource::Unstaged { path: p() }),
-            (Some(Rev(String::new())), Some(WorkTree))
-        );
-        assert_eq!(
-            image_sides(&PatchSource::Staged { path: p() }),
-            (Some(Rev("HEAD".into())), Some(Rev(String::new())))
-        );
-        assert_eq!(
-            image_sides(&PatchSource::Untracked { path: p() }),
-            (None, Some(WorkTree))
-        );
-    }
-
-    #[test]
-    fn image_sides_read_a_revision_the_index_and_the_work_tree() {
+    fn browsing_a_commit_lists_its_files_and_reads_one_whole() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("r");
         std::fs::create_dir_all(&root).unwrap();
@@ -1045,17 +944,6 @@ mod tests {
         std::fs::write(root.join("p.png"), b"\x89PNG one").unwrap();
         testutil::git(&root, &["add", "p.png"]);
         testutil::git(&root, &["commit", "-qm", "img"]);
-        std::fs::write(root.join("p.png"), b"\x89PNG two").unwrap();
-        let cache = tmp.path().join("cache");
-        let old = load_image_side(&repo, &ImageSide::Rev("HEAD".into()), "p.png", &cache).unwrap();
-        let index =
-            load_image_side(&repo, &ImageSide::Rev(String::new()), "p.png", &cache).unwrap();
-        let new = load_image_side(&repo, &ImageSide::WorkTree, "p.png", &cache).unwrap();
-        assert_eq!(std::fs::read(&old).unwrap(), b"\x89PNG one");
-        assert_eq!(old, index, "same bytes, one cached file");
-        assert_eq!(std::fs::read(&new).unwrap(), b"\x89PNG two");
-        assert!(new.extension().is_some_and(|e| e == "png"));
-        // Browsing a commit lists its files and reads one as a whole-file patch.
         assert_eq!(repo.tree_files("HEAD").unwrap(), ["p.png"]);
         std::fs::write(root.join("t.txt"), "a\nb\n").unwrap();
         testutil::git(&root, &["add", "t.txt"]);

@@ -5,6 +5,7 @@
 //! (`git::blob::PREVIEW_CAP`, or only the first `HEAD_BYTES` past it) and never trusts a size
 //! or count written inside the file.
 
+pub mod image;
 pub mod kind;
 pub mod load;
 
@@ -30,6 +31,8 @@ pub enum Detail {
     None,
     /// A Git LFS pointer: the stored object's id and size (nothing is downloaded).
     Lfs { oid: String, size: u64 },
+    /// An image's size in pixels, from its header.
+    Image { width: u32, height: u32 },
 }
 
 /// The summary of one side from its bytes. Pure.
@@ -41,6 +44,10 @@ pub fn summarize(path: &str, blob: &Blob) -> Side {
                 oid: p.oid,
                 size: p.size,
             },
+            None => Detail::None,
+        },
+        Kind::Image(format) => match image::dimensions(format, &blob.bytes) {
+            Some((width, height)) => Detail::Image { width, height },
             None => Detail::None,
         },
         _ => Detail::None,

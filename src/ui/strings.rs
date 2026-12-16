@@ -822,7 +822,6 @@ pub const DIFF_CHANGES_ONLY_TIP: &str = "Show only the changes";
 pub const DIFF_CLOSE_TIP: &str = "Close the diff";
 pub const IMAGE_BEFORE: &str = "Before";
 pub const IMAGE_AFTER: &str = "After";
-pub const IMAGE_NONE: &str = "No image on this side.";
 // File previews (plan `file-preview`): what a binary file is, shown in place of "no changes".
 pub const FP_NONE: &str = "Not in this version.";
 pub const FP_TOO_LARGE: &str = "Too large to preview";
@@ -831,6 +830,9 @@ pub const FP_PREVIEW_ANYWAY_TIP: &str =
     "Read the whole file and show it. Large files take memory and time.";
 pub const FP_LFS: &str = "Stored in Git LFS";
 pub const FP_LFS_OBJECT: &str = "object";
+pub const FP_SIDE_BY_SIDE: &str = "Side by side";
+pub const FP_SWIPE: &str = "Swipe";
+pub const FP_ONION: &str = "Onion skin";
 pub const FP_READ_FAILED: &str = "Can't read this version";
 pub const WHOLE_WORD: &str = "W";
 pub const WHOLE_WORD_TIP: &str = "Whole words only";

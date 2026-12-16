@@ -600,3 +600,62 @@ fn a_right_clicked_row_is_marked_while_its_menu_is_open(cx: &mut TestAppContext)
     h.settle(cx);
     cx.update(|cx| assert_eq!(tab.read(cx).menu_row, None, "unmarked once closed"));
 }
+
+/// A PNG header of `w` by `h` (the test platform paints no image, so the rest need not decode).
+fn png(w: u32, h: u32, fill: u8) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    b.extend_from_slice(&w.to_be_bytes());
+    b.extend_from_slice(&h.to_be_bytes());
+    b.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0, fill, 0, 1]);
+    b
+}
+
+/// A changed image opens as a preview with both sizes, and the compare buttons switch to
+/// swipe and onion skin.
+#[gpui_kit::test]
+fn a_changed_image_previews_both_sides_and_switches_compare_modes(cx: &mut TestAppContext) {
+    use super::file_preview::Compare;
+    use super::worktrees::DiffExtra;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    std::fs::write(dir.join("logo.png"), png(64, 32, 1)).unwrap();
+    git(&dir, &["add", "logo.png"]);
+    git(&dir, &["commit", "-q", "-m", "logo"]);
+    std::fs::write(dir.join("logo.png"), png(128, 64, 2)).unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| {
+        t.open_diff(
+            crate::git::diff::PatchSource::Unstaged {
+                path: "logo.png".into(),
+            },
+            cx,
+        )
+    });
+    h.settle(cx);
+    let lines = cx.update(|cx| match tab.read(cx).diff_extra.as_ref() {
+        Some(DiffExtra::File(v)) => {
+            let pair = v.pair.as_ref().expect("both sides read");
+            let line = |s: &Option<Result<crate::app::file_preview::load::Loaded, _>>| {
+                super::file_preview::side_line(&s.as_ref().unwrap().as_ref().unwrap().side)
+            };
+            (line(&pair.old), line(&pair.new))
+        }
+        _ => panic!("the image opened as a file preview"),
+    });
+    assert!(lines.0.contains("64×32"), "{lines:?}");
+    assert!(lines.1.starts_with("PNG image") && lines.1.contains("128×64"));
+    assert_eq!(label(&h, cx, "fp-swipe"), s::FP_SWIPE);
+    h.with(cx, |window, cx| window.click("fp-swipe", cx));
+    h.settle(cx);
+    let mode = |cx: &mut TestAppContext| {
+        cx.update(|cx| match tab.read(cx).diff_extra.as_ref() {
+            Some(DiffExtra::File(v)) => v.mode,
+            _ => panic!(),
+        })
+    };
+    assert_eq!(mode(cx), Compare::Swipe);
+    h.with(cx, |window, cx| window.click("fp-onion", cx));
+    h.settle(cx);
+    assert_eq!(mode(cx), Compare::Onion);
+}

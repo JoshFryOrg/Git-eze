@@ -4,9 +4,22 @@
 //! selection drops an older read's answer.
 
 use super::*;
+use crate::app::file_preview::ImageFormat;
 use crate::app::file_preview::load::{Loaded, Pair, ReadError};
 use crate::app::file_preview::{Detail, Kind, Side};
 use crate::git::lfs::human_size;
+use gpui_kit::component::slider::{Slider, SliderState};
+use std::sync::Arc;
+
+/// How two versions of an image are compared.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Compare {
+    SideBySide,
+    /// The new version over the old, cut at a divider the slider moves.
+    Swipe,
+    /// The new version over the old, see-through by the slider's amount.
+    Onion,
+}
 
 /// What the diff panel shows for a previewed file.
 pub(super) struct FileView {
@@ -14,6 +27,54 @@ pub(super) struct FileView {
     pub(super) pair: Option<Pair>,
     /// git saw the change as binary (no diff text to show under the preview).
     pub(super) binary: bool,
+    /// Each side's picture, for an image whose bytes were read whole.
+    images: [Option<Arc<gpui_kit::Image>>; 2],
+    pub(super) mode: Compare,
+    /// The swipe divider's place, or the onion skin's amount, 0 to 100.
+    pub(super) slider: Entity<SliderState>,
+    _slider_sub: Subscription,
+}
+
+/// gpui's format for an image kind.
+fn gpui_format(f: ImageFormat) -> gpui_kit::ImageFormat {
+    match f {
+        ImageFormat::Png => gpui_kit::ImageFormat::Png,
+        ImageFormat::Jpeg => gpui_kit::ImageFormat::Jpeg,
+        ImageFormat::Gif => gpui_kit::ImageFormat::Gif,
+        ImageFormat::Webp => gpui_kit::ImageFormat::Webp,
+        ImageFormat::Bmp => gpui_kit::ImageFormat::Bmp,
+        ImageFormat::Tiff => gpui_kit::ImageFormat::Tiff,
+        ImageFormat::Ico => gpui_kit::ImageFormat::Ico,
+        ImageFormat::Svg => gpui_kit::ImageFormat::Svg,
+    }
+}
+
+/// The picture for one side, when it is a whole image.
+fn picture(side: &Option<Result<Loaded, ReadError>>) -> Option<Arc<gpui_kit::Image>> {
+    let l = side.as_ref()?.as_ref().ok()?;
+    match l.side.kind {
+        Kind::Image(f) if l.side.complete => Some(Arc::new(gpui_kit::Image::from_bytes(
+            gpui_format(f),
+            l.blob.bytes.clone(),
+        ))),
+        _ => None,
+    }
+}
+
+/// The size to draw an image of `w` by `h` within `max_w` by `max_h`: shrunk to fit, and small
+/// icons enlarged up to four times so they can be seen. Pure.
+pub(super) fn fit(w: u32, h: u32, max_w: f32, max_h: f32) -> (f32, f32) {
+    let (w, h) = (w.max(1) as f32, h.max(1) as f32);
+    let scale = (max_w / w).min(max_h / h).min(4.);
+    (w * scale, h * scale)
+}
+
+/// The image size of a side, from its header.
+fn dims(side: &Option<Result<Loaded, ReadError>>) -> Option<(u32, u32)> {
+    match side.as_ref()?.as_ref().ok()?.side.detail {
+        Detail::Image { width, height } => Some((width, height)),
+        _ => None,
+    }
 }
 
 /// Whether a file at `path` gets the preview: a binary change, or a kind it draws whatever git
@@ -25,8 +86,12 @@ pub(super) fn wants_preview(path: &str, binary: bool) -> bool {
 /// One side's summary in plain words: "PNG image, 12.0 KB". Pure.
 pub(super) fn side_line(side: &Side) -> String {
     let mut parts = vec![s::fp_kind(side.kind), human_size(side.size)];
-    if let Detail::Lfs { size, .. } = &side.detail {
-        parts.push(format!("{} {}", s::FP_LFS_OBJECT, human_size(*size)));
+    match &side.detail {
+        Detail::Lfs { size, .. } => {
+            parts.push(format!("{} {}", s::FP_LFS_OBJECT, human_size(*size)))
+        }
+        Detail::Image { width, height } => parts.push(format!("{width}×{height}")),
+        Detail::None => {}
     }
     parts.join(", ")
 }
@@ -57,7 +122,26 @@ impl Tab {
             return;
         };
         let repo = state.repo.clone();
-        self.diff_extra = Some(worktrees::DiffExtra::File(FileView { pair: None, binary }));
+        let mode = match self.diff_extra.as_ref() {
+            Some(worktrees::DiffExtra::File(v)) => v.mode,
+            _ => Compare::SideBySide,
+        };
+        let slider = cx.new(|_| {
+            SliderState::new()
+                .min(0.)
+                .max(100.)
+                .step(1.)
+                .default_value(50.)
+        });
+        let sub = cx.observe(&slider, |_, _, cx| cx.notify());
+        self.diff_extra = Some(worktrees::DiffExtra::File(FileView {
+            pair: None,
+            binary,
+            images: [None, None],
+            mode,
+            slider,
+            _slider_sub: sub,
+        }));
         let wanted = source.clone();
         let src = source.clone();
         cx.spawn(async move |this, cx| {
@@ -70,6 +154,7 @@ impl Tab {
                 if this.diff_open.as_ref() == Some(&wanted)
                     && let Some(worktrees::DiffExtra::File(v)) = this.diff_extra.as_mut()
                 {
+                    v.images = [picture(&pair.old), picture(&pair.new)];
                     v.pair = Some(pair);
                     cx.notify();
                 }
@@ -151,7 +236,183 @@ impl Tab {
                     ),
             );
         }
+        if let Some(images) = self.render_images(view, pair, cx) {
+            col = col.child(images);
+        }
         col.into_any_element()
+    }
+
+    /// Old and new pictures of an image: side by side, swiped or as an onion skin.
+    fn render_images(
+        &self,
+        view: &FileView,
+        pair: &Pair,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let theme = cx.theme().clone();
+        let [old, new] = &view.images;
+        if old.is_none() && new.is_none() {
+            return None;
+        }
+        const MAX_W: f32 = 640.;
+        const MAX_H: f32 = 420.;
+        let mut col = div().flex().flex_col().gap_2().pt_2();
+        let both = old.is_some() && new.is_some();
+        if both {
+            let mode_button = |id: &'static str, m: Compare, label: &'static str| {
+                crate::ui::button::choice(id, view.mode == m, crate::ui::button::Size::Small)
+                    .label(label)
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(worktrees::DiffExtra::File(v)) = this.diff_extra.as_mut() {
+                            v.mode = m;
+                            cx.notify();
+                        }
+                    }))
+            };
+            col = col.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(mode_button(
+                        "fp-side",
+                        Compare::SideBySide,
+                        s::FP_SIDE_BY_SIDE,
+                    ))
+                    .child(mode_button("fp-swipe", Compare::Swipe, s::FP_SWIPE))
+                    .child(mode_button("fp-onion", Compare::Onion, s::FP_ONION)),
+            );
+        }
+        let picture = |image: &Arc<gpui_kit::Image>, w: f32, h: f32| {
+            img(image.clone())
+                .w(px(w))
+                .h(px(h))
+                .flex_none()
+                .object_fit(ObjectFit::Contain)
+        };
+        let mode = if both { view.mode } else { Compare::SideBySide };
+        match mode {
+            Compare::SideBySide => {
+                let one = |label: &'static str,
+                           image: &Option<Arc<gpui_kit::Image>>,
+                           d: Option<(u32, u32)>| {
+                    let body = match (image, d) {
+                        (Some(i), Some((w, h))) => {
+                            let (w, h) = fit(w, h, MAX_W / 2., MAX_H);
+                            picture(i, w, h).into_any_element()
+                        }
+                        (Some(i), None) => img(i.clone())
+                            .max_w_full()
+                            .max_h(px(MAX_H))
+                            .object_fit(ObjectFit::Contain)
+                            .into_any_element(),
+                        (None, _) => div()
+                            .text_color(theme.muted_foreground)
+                            .child(s::FP_NONE)
+                            .into_any_element(),
+                    };
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .gap_1()
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.muted_foreground)
+                                .child(label),
+                        )
+                        .child(body)
+                };
+                col = col.child(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .child(one(s::IMAGE_BEFORE, old, dims(&pair.old)))
+                        .child(one(s::IMAGE_AFTER, new, dims(&pair.new))),
+                );
+            }
+            Compare::Swipe | Compare::Onion => {
+                let (Some(o), Some(n)) = (old, new) else {
+                    return None;
+                };
+                let (w, h) = dims(&pair.new)
+                    .or(dims(&pair.old))
+                    .map_or((MAX_W, MAX_H), |(w, h)| fit(w, h, MAX_W, MAX_H));
+                let v = view.slider.read(cx).value().start() / 100.;
+                let mut stage = div()
+                    .relative()
+                    .w(px(w))
+                    .h(px(h))
+                    .flex_none()
+                    .bg(theme.muted)
+                    .child(div().absolute().top_0().left_0().child(picture(o, w, h)));
+                stage = if mode == Compare::Swipe {
+                    stage
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .w(px(w * v))
+                                .h(px(h))
+                                .overflow_hidden()
+                                .child(div().absolute().top_0().left_0().child(picture(n, w, h))),
+                        )
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .left(px((w * v - 1.).max(0.)))
+                                .w(px(2.))
+                                .h(px(h))
+                                .bg(theme.primary),
+                        )
+                } else {
+                    stage.child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .opacity(v)
+                            .child(picture(n, w, h)),
+                    )
+                };
+                let (left, right) = if mode == Compare::Swipe {
+                    (s::IMAGE_AFTER, s::IMAGE_BEFORE)
+                } else {
+                    (s::IMAGE_BEFORE, s::IMAGE_AFTER)
+                };
+                let label = |t: &'static str| {
+                    div()
+                        .flex_none()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(t)
+                };
+                col = col.child(stage).child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .w(px(w.max(200.)))
+                        .child(label(left))
+                        .child(div().flex_1().child(
+                            Slider::new(&view.slider).horizontal().accessibility_label(
+                                if mode == Compare::Swipe {
+                                    s::FP_SWIPE
+                                } else {
+                                    s::FP_ONION
+                                },
+                            ),
+                        ))
+                        .child(label(right)),
+                );
+            }
+        }
+        Some(col.into_any_element())
     }
 }
 
