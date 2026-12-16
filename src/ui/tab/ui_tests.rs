@@ -164,6 +164,8 @@ fn removing_a_worktree_from_its_row_asks_removes_it_and_closes_its_tab(cx: &mut 
     });
     h.settle(cx);
 
+    let recent = cx.update(|cx| crate::ui::app_state::settings(cx).recent.clone());
+    assert!(recent.contains(&side), "the worktree was in Recent");
     h.with(cx, |window, cx| window.click(("wt-remove", 1usize), cx));
     h.settle(cx);
     assert!(dialog_open(&h, cx), "Remove asks first");
@@ -175,6 +177,8 @@ fn removing_a_worktree_from_its_row_asks_removes_it_and_closes_its_tab(cx: &mut 
     assert!(!side.exists(), "the worktree's folder is gone");
     assert!(!git(&dir, &["worktree", "list"]).contains("side"));
     assert_eq!(h.tab_count(cx), 1, "the tab showing it closed");
+    let recent = cx.update(|cx| crate::ui::app_state::settings(cx).recent.clone());
+    assert!(!recent.contains(&side), "the removed worktree left Recent");
     let first = h.tab(cx, 0);
     let left = cx.update(|cx| first.read(cx).root());
     assert_eq!(left.as_deref(), Some(dir.as_path()));

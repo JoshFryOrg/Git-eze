@@ -471,6 +471,14 @@ impl Settings {
         self.recent.truncate(MAX_RECENT);
     }
 
+    /// Drops `repo` from the recent and pinned lists (its folder is gone: a removed worktree).
+    /// Paths compare by component, so `C:/a/b` and `C:\\a\\b` are the same folder.
+    pub fn forget_repo(&mut self, repo: &Path) {
+        let same = |p: &PathBuf| p.components().eq(repo.components());
+        self.recent.retain(|p| !same(p));
+        self.pinned.retain(|p| !same(p));
+    }
+
     pub fn file() -> Option<PathBuf> {
         config_dir().map(|d| d.join("settings.toml"))
     }
@@ -554,6 +562,19 @@ fn repo_key(repo: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_forgotten_repo_leaves_recent_and_pinned() {
+        use super::*;
+        let mut s = Settings {
+            recent: vec![PathBuf::from("C:/w/side"), PathBuf::from("C:/w/main")],
+            pinned: vec![PathBuf::from("C:/w/side")],
+            ..Default::default()
+        };
+        s.forget_repo(Path::new("C:/w/side/"));
+        assert_eq!(s.recent, [PathBuf::from("C:/w/main")]);
+        assert!(s.pinned.is_empty());
+    }
+
     #[test]
     fn provider_per_host_reads_and_writes_as_toml() {
         use super::*;

@@ -575,7 +575,10 @@ impl Tab {
                         move |this, dirty: bool, window, cx| {
                             if !dirty {
                                 let path = path.clone();
-                                cx.defer(move |cx| app_state::close_repo_tabs(&path, cx));
+                                cx.defer(move |cx| {
+                                    app_state::close_repo_tabs(&path, cx);
+                                    app_state::update_settings(cx, |s| s.forget_repo(&path));
+                                });
                                 this.offer_branch_delete(branch.clone(), window, cx);
                                 return;
                             }
@@ -608,7 +611,10 @@ impl Tab {
                                         move |this, window, cx| {
                                             let path = path.clone();
                                             cx.defer(move |cx| {
-                                                app_state::close_repo_tabs(&path, cx)
+                                                app_state::close_repo_tabs(&path, cx);
+                                                app_state::update_settings(cx, |s| {
+                                                    s.forget_repo(&path)
+                                                });
                                             });
                                             this.offer_branch_delete(branch.clone(), window, cx);
                                         },
