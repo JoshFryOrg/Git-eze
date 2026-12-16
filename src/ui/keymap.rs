@@ -120,6 +120,8 @@ actions!(
         ChooseFolders,
         MakeFaster,
         SetUpSigning,
+        OpenWorkspaces,
+        SaveWorkspace,
         BisectGood,
         BisectBad,
         BisectSkip,
@@ -671,6 +673,14 @@ pub fn commands() -> Vec<Command> {
         cmd!("choose-folders", s::CMD_SPARSE, ChooseFolders, [], None),
         cmd!("make-faster", s::CMD_TUNES, MakeFaster, [], None),
         cmd!("set-up-signing", s::CMD_SIGNING, SetUpSigning, [], None),
+        cmd!("workspaces", s::CMD_WORKSPACES, OpenWorkspaces, [], None),
+        cmd!(
+            "save-workspace",
+            s::CMD_SAVE_WORKSPACE,
+            SaveWorkspace,
+            [],
+            None
+        ),
     ]
 }
 
@@ -788,6 +798,8 @@ pub fn cli(id: &str) -> Option<Cli> {
         "choose-folders" => Cli::Command("sparse set"),
         "make-faster" => Cli::Command("tune list"),
         "set-up-signing" => Cli::Command("signing setup"),
+        "workspaces" => Cli::Command("workspace list"),
+        "save-workspace" => Cli::Command("workspace save"),
         "bisect-good" => Cli::Command("bisect good"),
         "bisect-bad" => Cli::Command("bisect bad"),
         "bisect-skip" => Cli::Command("bisect skip"),

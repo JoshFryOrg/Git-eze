@@ -1662,3 +1662,52 @@ pub const SIG_VERIFIED: &str = "Signed and verified";
 pub const SIG_UNVERIFIED: &str = "Signed, not verified";
 pub const SIG_BAD: &str = "Bad signature";
 pub const SIG_BY: &str = "by";
+
+// ---- Workspaces (N3e) -------------------------------------------------------------------------
+pub const CMD_WORKSPACES: &str = "Workspaces…";
+pub const CMD_SAVE_WORKSPACE: &str = "Save this window's repositories as a workspace";
+pub const WS_TITLE: &str = "Workspaces";
+pub const WS_NONE: &str =
+    "No workspaces yet. Open the repositories you work on together, then save them as one.";
+pub const WS_OPEN: &str = "Open";
+pub const WS_STATUS: &str = "Status";
+pub const WS_REMOVE: &str = "Remove";
+pub const WS_REMOVE_TITLE: &str = "Remove this workspace?";
+pub const WS_REMOVE_BODY: &str = "Only the list goes; the repositories stay where they are.";
+pub const WS_SAVE: &str = "Save this window's repositories";
+pub const WS_SAVE_GO: &str = "Save";
+pub const WS_NAME: &str = "Name";
+pub const WS_NAME_NEEDED: &str = "Give the workspace a name.";
+pub const WS_NOTHING_OPEN: &str = "Open a repository first.";
+pub const WS_DETACHED: &str = "no branch";
+pub const WS_CLEAN: &str = "nothing changed";
+pub const WS_FETCH_ALL: &str = "Fetch all";
+pub const WS_FETCHING: &str = "Fetching every repository of the workspace…";
+
+pub fn ws_repos(n: usize) -> String {
+    if n == 1 {
+        "1 repository".into()
+    } else {
+        format!("{n} repositories")
+    }
+}
+
+pub fn ws_changed(n: usize) -> String {
+    if n == 1 {
+        "1 file changed".into()
+    } else {
+        format!("{n} files changed")
+    }
+}
+
+pub fn ws_saved(name: &str) -> String {
+    format!("Saved the workspace \"{name}\".")
+}
+
+pub fn ws_fetched(ok: usize, failed: usize) -> String {
+    if failed == 0 {
+        format!("Fetched {}.", ws_repos(ok))
+    } else {
+        format!("Fetched {}; {failed} could not be fetched.", ws_repos(ok))
+    }
+}

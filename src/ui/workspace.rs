@@ -88,6 +88,7 @@ pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
 
 mod rebase;
+mod repo_sets;
 mod settings;
 
 pub fn bind_keys(cx: &mut App) {
@@ -1383,6 +1384,8 @@ impl Render for Workspace {
             .on_action(cx.listener(|this, _: &ChooseFolders, w, cx| this.open_sparse(w, cx)))
             .on_action(cx.listener(|this, _: &MakeFaster, w, cx| this.open_tunes(w, cx)))
             .on_action(cx.listener(|this, _: &SetUpSigning, w, cx| this.open_signing(w, cx)))
+            .on_action(cx.listener(|this, _: &OpenWorkspaces, w, cx| this.open_repo_sets(w, cx)))
+            .on_action(cx.listener(|this, _: &SaveWorkspace, w, cx| this.save_repo_set(w, cx)))
             .on_action(cx.listener(|this, _: &BisectGood, w, cx| {
                 this.bisect_step(crate::git::bisect::Mark::Good, w, cx)
             }))

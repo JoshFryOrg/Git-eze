@@ -11,6 +11,7 @@ pub mod inspect;
 pub mod large;
 pub mod meta;
 pub mod repo;
+pub mod repo_sets;
 pub mod safety;
 pub mod settings;
 pub mod signing;

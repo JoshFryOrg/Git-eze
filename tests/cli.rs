@@ -1065,3 +1065,28 @@ fn signing_setup_needs_yes_and_check_reads_the_signature() {
     assert_eq!(v["data"]["sign_commits"], true);
     assert_eq!(v["data"]["format"], "ssh");
 }
+
+#[test]
+fn workspaces_save_status_fetch_and_remove() {
+    let env = Env::new();
+    let a = env.repo("wa");
+    let b = env.repo("wb");
+    std::fs::write(a.join("f"), "x").unwrap();
+    env.git(&a, &["add", "f"]);
+    env.git(&a, &["commit", "-q", "-m", "one"]);
+    std::fs::write(b.join("new"), "y").unwrap();
+    let (code, v) = env.json(&["workspace", "save", "team", s(&a), s(&b)]);
+    assert_eq!(code, 0, "{v}");
+    let (_, v) = env.json(&["workspace", "list"]);
+    assert_eq!(v["data"]["workspaces"][0]["name"], "team");
+    let (code, v) = env.json(&["workspace", "status", "team"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["repos"][0]["clean"], true);
+    assert_eq!(v["data"]["repos"][1]["changed"], 1);
+    let (code, v) = env.json(&["workspace", "fetch", "team", "--dry-run"]);
+    assert_eq!(code, 0, "{v}");
+    let (code, _) = env.json(&["workspace", "status", "nope"]);
+    assert_eq!(code, 4);
+    let (code, _) = env.json(&["workspace", "remove", "team"]);
+    assert_eq!(code, 0);
+}

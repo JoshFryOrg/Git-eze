@@ -181,6 +181,9 @@ pub enum Cmd {
     /// Commit signing: set it up with an SSH or GPG key, and check a commit's signature.
     #[command(subcommand)]
     Signing(SigningCmd),
+    /// Workspaces: named sets of repositories opened, fetched and checked together.
+    #[command(subcommand)]
+    Workspace(WorkspaceCmd),
     /// Issues on GitHub, through gh.
     #[command(subcommand)]
     Issue(IssueCmd),
@@ -516,6 +519,24 @@ pub enum SparseCmd {
     Add { dirs: Vec<String> },
     /// Checks every file out again; needs --yes.
     Disable,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum WorkspaceCmd {
+    /// The saved workspaces and their repositories.
+    List,
+    /// Saves (or replaces) a workspace of these repository folders.
+    Save {
+        name: String,
+        #[arg(required = true)]
+        paths: Vec<PathBuf>,
+    },
+    /// Removes a workspace from the list; the repositories stay.
+    Remove { name: String },
+    /// Each repository's branch, ahead and behind, and changed files.
+    Status { name: String },
+    /// Fetches every remote of each repository.
+    Fetch { name: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -1206,6 +1227,13 @@ impl Cmd {
                 SparseCmd::Set { .. } => "sparse.set",
                 SparseCmd::Add { .. } => "sparse.add",
                 SparseCmd::Disable => "sparse.disable",
+            },
+            Cmd::Workspace(c) => match c {
+                WorkspaceCmd::List => "workspace.list",
+                WorkspaceCmd::Save { .. } => "workspace.save",
+                WorkspaceCmd::Remove { .. } => "workspace.remove",
+                WorkspaceCmd::Status { .. } => "workspace.status",
+                WorkspaceCmd::Fetch { .. } => "workspace.fetch",
             },
             Cmd::Signing(c) => match c {
                 SigningCmd::Status => "signing.status",

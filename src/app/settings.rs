@@ -72,6 +72,9 @@ pub struct Settings {
     /// Also show notifications (a review asked of you, a failed check, a merge) as the
     /// system's own notifications, besides the bell (N3b). Off by default.
     pub os_notifications: bool,
+    /// Workspaces (N3e): named sets of repositories opened together, by name.
+    #[serde(rename = "workspaces")]
+    pub repo_sets: std::collections::BTreeMap<String, Vec<PathBuf>>,
     /// AI assistance: the switch, profiles and the default (plan `ai-assist`).
     pub ai: crate::ai::AiSettings,
     /// Which provider backend a self-hosted host uses (`[forge_hosts] "ghe.corp" = "github"`);
@@ -234,6 +237,7 @@ impl Default for Settings {
             diff_split: false,
             show_unusual_chars: true,
             os_notifications: false,
+            repo_sets: Default::default(),
             ai: Default::default(),
             forge_hosts: Default::default(),
         }

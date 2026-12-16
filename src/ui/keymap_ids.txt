@@ -101,3 +101,5 @@ show-notices
 choose-folders
 make-faster
 set-up-signing
+workspaces
+save-workspace

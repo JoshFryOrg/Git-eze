@@ -996,6 +996,45 @@ Checks every file out again. (destructive: `--dry-run` first, then `--yes`; work
 
 Data: `{changed}`
 
+### `workspace list`
+
+The saved workspaces (named sets of repositories) and their folders.
+
+Data: `{workspaces: [{name, repos}]}`
+
+### `workspace save`
+
+Saves a workspace of repository folders.
+
+Data: `{name, repos, changed}`
+
+- `<name>` (required)
+- `<paths>` (required)
+
+### `workspace remove`
+
+Removes a workspace from the list (the repositories stay).
+
+Data: `{name, changed}`
+
+- `<name>` (required)
+
+### `workspace status`
+
+Each repository of a workspace: branch, ahead and behind, changed files.
+
+Data: `{name, repos: [{path, branch, upstream, ahead, behind, changed, clean, error}]}`
+
+- `<name>` (required)
+
+### `workspace fetch`
+
+Fetches every remote of each repository of a workspace.
+
+Data: `{name, repos: [{path, ok, error}]}`
+
+- `<name>` (required)
+
 ### `signing status`
 
 Whether new commits are signed here, and with which format and key. (works on a repository)

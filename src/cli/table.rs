@@ -624,6 +624,31 @@ pub const COMMANDS: &[Spec] = &[
         "Checks every file out again",
         "{changed}",
     ))),
+    spec(
+        "workspace.list",
+        "The saved workspaces (named sets of repositories) and their folders",
+        "{workspaces: [{name, repos}]}",
+    ),
+    spec(
+        "workspace.save",
+        "Saves a workspace of repository folders",
+        "{name, repos, changed}",
+    ),
+    spec(
+        "workspace.remove",
+        "Removes a workspace from the list (the repositories stay)",
+        "{name, changed}",
+    ),
+    spec(
+        "workspace.status",
+        "Each repository of a workspace: branch, ahead and behind, changed files",
+        "{name, repos: [{path, branch, upstream, ahead, behind, changed, clean, error}]}",
+    ),
+    spec(
+        "workspace.fetch",
+        "Fetches every remote of each repository of a workspace",
+        "{name, repos: [{path, ok, error}]}",
+    ),
     repo(spec(
         "signing.status",
         "Whether new commits are signed here, and with which format and key",

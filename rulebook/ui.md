@@ -186,3 +186,8 @@ counts what is in use today and lists the migration.
   a small ghost button showing one `ui::icons` picture, named by a tooltip from `strings.rs`, selected while a
   toggle is on; a group of exclusive options there is `ui::button::icon_segmented` (one bordered box, the chosen
   one selected). Reason: labelled buttons pushed the diff header into a sideways scroll on an ordinary pane.
+- **Workspaces (N3e)**: the UI word is "workspace", the code word "repo set" (`app::repo_sets`), because
+  `Workspace` is the tab's view (`GLOSSARY.md`). A set lives in the settings (`[workspaces]`), saved from the open
+  tabs of a window; opening it fills an empty tab with the first repository and adds the others as tabs of the same
+  window, leaving any already open where they are. The status overview and Fetch all read each repository in turn
+  off the UI thread; one that fails is named and the rest go on. Removing a set never touches the repositories.

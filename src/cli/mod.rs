@@ -155,6 +155,7 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Sparse(c) => groups::large::sparse(c, cx),
         Cmd::Tune(c) => groups::large::tune(c, cx),
         Cmd::Signing(c) => groups::signing::run(c, cx),
+        Cmd::Workspace(c) => groups::repo_sets::run(c, cx),
         Cmd::Search(a) => groups::inspect::search(a, cx),
         Cmd::Blame(a) => groups::inspect::blame(a, cx),
         Cmd::Compare { a, b } => groups::inspect::compare(a, b, cx),
