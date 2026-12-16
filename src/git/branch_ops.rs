@@ -799,8 +799,10 @@ pub fn init_repo(git: &Path, dir: &Path, branch: &str, log: &CommandLog) -> Resu
     }
     // Never a repository inside another one (a home folder that is itself a repository, say):
     // `git init` there would quietly nest, and the outer one would see it as untracked files.
-    if dir.exists()
-        && let Ok(out) = Runner::new(git, dir, log.clone())
+    // A folder still to be made is checked from its nearest existing parent.
+    let probe = dir.ancestors().find(|a| a.is_dir());
+    if let Some(probe) = probe
+        && let Ok(out) = Runner::new(git, probe, log.clone())
             .run(["rev-parse", "--show-toplevel"], Mode::Background)
     {
         let top = String::from_utf8_lossy(&out).trim().to_string();
@@ -896,6 +898,18 @@ mod tests {
             init_repo(g, &dir, "-x", &log).is_err(),
             "no option for a name"
         );
+        // A temp folder that is itself inside a repository (a home folder kept in git) must be
+        // refused, folder missing or not; the rest needs a temp folder outside any repository.
+        let outer = std::process::Command::new("git")
+            .args(["rev-parse", "--show-toplevel"])
+            .current_dir(tmp.path())
+            .output()
+            .unwrap();
+        if outer.status.success() {
+            assert!(init_repo(g, &dir, "trunk", &log).is_err());
+            assert!(!dir.exists());
+            return;
+        }
         init_repo(g, &dir, "trunk", &log).unwrap();
         assert!(!has_files(&dir), "only .git so far");
         assert_eq!(
@@ -916,6 +930,12 @@ mod tests {
             "never a repository inside another"
         );
         assert!(!inner.join(".git").exists());
+        let missing = dir.join("not-yet").join("deeper");
+        assert!(
+            init_repo(g, &missing, "main", &log).is_err(),
+            "a folder still to be made inside a repository is refused too"
+        );
+        assert!(!missing.exists());
     }
 
     #[test]
