@@ -456,6 +456,14 @@ impl Workspace {
 }
 
 impl Workspace {
+    /// The cost line after an answer, for API-key and console sign-ins only (D6).
+    pub(super) fn ai_cost_notice(&mut self, cost: Option<f64>, cx: &mut Context<Self>) {
+        if let Some(c) = cost {
+            self.op_notice = Some(format!("{} ${c:.2}", s::AI_COST));
+            cx.notify();
+        }
+    }
+
     /// Shows an AI answer in a dialog whose OK copies it.
     fn ai_show(
         &self,

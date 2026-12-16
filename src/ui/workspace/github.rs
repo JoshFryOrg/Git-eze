@@ -740,7 +740,52 @@ impl Workspace {
         let weak = cx.entity().downgrade();
         let first = title_in.clone();
         let head_label = Rc::new(RefCell::new(branch.clone()));
-        window.open_alert_dialog(cx, move |alert, _, _| {
+        // "Write with AI" (D8: only when AI is available here): fills the title and body.
+        let assist = self.ai_available(cx).then(|| {
+            let (t, b, ba) = (title_in.clone(), body_in.clone(), base_in.clone());
+            let (head, remote) = (branch.clone(), remote.clone());
+            super::ai_assist::Assist::new(move |ws, me, window, cx| {
+                let base = ba.read(cx).value().trim().to_string();
+                let base = match &remote {
+                    Some(r) if !base.contains('/') => format!("{r}/{base}"),
+                    _ => base,
+                };
+                let (head, t, b) = (head.clone(), t.clone(), b.clone());
+                ws.assist_run(
+                    me,
+                    window,
+                    cx,
+                    move |repo| {
+                        let i = crate::ai::tasks::pr_text::gather(
+                            repo,
+                            &base,
+                            &head,
+                            &crate::ai::context::Limits::default(),
+                        )
+                        .or_else(|_| {
+                            crate::ai::tasks::pr_text::gather(
+                                repo,
+                                &base_only(&base),
+                                &head,
+                                &crate::ai::context::Limits::default(),
+                            )
+                        })
+                        .map_err(|e| super::branches::error_text(&e))?;
+                        let req = crate::ai::tasks::pr_text::request(&i);
+                        Ok((req, super::ai_assist::Sends::Files(i.diff), ()))
+                    },
+                    |v, ()| crate::ai::tasks::pr_text::parse(v),
+                    move |ws, pr, cost, window, cx| {
+                        t.update(cx, |i, cx| i.set_value(pr.title.clone(), window, cx));
+                        b.update(cx, |i, cx| i.set_value(pr.body.clone(), window, cx));
+                        ws.ai_cost_notice(cost, cx);
+                    },
+                );
+            })
+        });
+        let closing = assist.clone();
+        window.open_alert_dialog(cx, move |alert, _, cx| {
+            let theme = cx.theme().clone();
             let (weak, draft, d2) = (weak.clone(), draft.clone(), draft.clone());
             let (t, b, ba, rv, lb, is) = (
                 title_in.clone(),
@@ -760,6 +805,10 @@ impl Workspace {
                     .child(el)
             };
             let (branch, remote) = (head_label.borrow().clone(), remote.clone());
+            let ai_row = assist
+                .as_ref()
+                .map(|a| a.render("pr-ai", s::AI_MESSAGE, s::AI_PR_TIP, weak.clone(), &theme));
+            let (closing, closing2) = (closing.clone(), closing.clone());
             alert
                 .title(s::START_PR_TITLE)
                 .width(px(560.))
@@ -770,6 +819,7 @@ impl Workspace {
                         .gap_2()
                         .w_full()
                         .child(clip("pr-head", branch.clone()).font_weight(FontWeight::SEMIBOLD))
+                        .children(ai_row)
                         .child(field(s::PR_TITLE, Input::new(&t).into_any_element()))
                         .child(field(s::PR_BODY, Textarea::new(&b).into_any_element()))
                         .child(field(s::PR_BASE, Input::new(&ba).into_any_element()))
@@ -793,7 +843,16 @@ impl Workspace {
                 .ok_text(s::PR_CREATE)
                 .ok_variant(ButtonVariant::Primary)
                 .cancel_text(s::CANCEL)
+                .on_cancel(move |_, _, _| {
+                    if let Some(a) = &closing2 {
+                        a.cancel();
+                    }
+                    true
+                })
                 .on_ok(move |_, window, cx| {
+                    if let Some(a) = &closing {
+                        a.cancel();
+                    }
                     let val =
                         |e: &Entity<InputState>, cx: &App| e.read(cx).value().trim().to_string();
                     let title = val(&t, cx);

@@ -214,6 +214,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.ai_available(cx) {
+            self.create_branch_with_ai(at, window, cx);
+            return;
+        }
         self.prompt(
             window,
             cx,
@@ -222,6 +226,75 @@ impl Workspace {
             s::CREATE_BRANCH,
             move |this, v, window, cx| {
                 let (name, at) = (v[0].clone(), at.clone());
+                this.run_write(
+                    window,
+                    cx,
+                    move |r| {
+                        r.create_branch(&name, &at, true)
+                            .map_err(|e| error_text(&e))
+                    },
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    /// The create-branch dialog with "Suggest names" (D8: only when AI is available): what
+    /// is typed in the name box is sent as the description, and Claude's valid names show as
+    /// buttons that fill the box. Creating stays the dialog's own button.
+    fn create_branch_with_ai(&mut self, at: String, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ai::tasks::branch_name;
+        let name_in = cx.new(|cx| InputState::new(window, cx).placeholder(s::BRANCH_NAME));
+        let names: std::rc::Rc<std::cell::RefCell<Vec<String>>> = Default::default();
+        let assist = {
+            let (input, names) = (name_in.clone(), names.clone());
+            super::ai_assist::Assist::new(move |ws, me, window, cx| {
+                let description = input.read(cx).value().trim().to_string();
+                if description.is_empty() {
+                    ws.op_error = Some(s::AI_BRANCH_NEED_TEXT.into());
+                    cx.notify();
+                    return;
+                }
+                let names = names.clone();
+                ws.assist_run(
+                    me,
+                    window,
+                    cx,
+                    move |repo| {
+                        let prefixes = branch_name::prefixes(&branch_name::local_branches(repo));
+                        let req = branch_name::request(&description, &prefixes);
+                        Ok((
+                            req,
+                            super::ai_assist::Sends::Only(s::AI_BRANCH_SENDS),
+                            repo.clone(),
+                        ))
+                    },
+                    |v, repo| branch_name::parse(v).map(|n| branch_name::valid(&repo, n)),
+                    move |ws, list, cost, window, cx| {
+                        if list.is_empty() {
+                            ws.op_error = Some(s::AI_BRANCH_NONE.into());
+                        }
+                        *names.borrow_mut() = list;
+                        ws.ai_cost_notice(cost, cx);
+                        window.refresh();
+                    },
+                );
+            })
+        };
+        self.field_dialog(
+            window,
+            cx,
+            (s::CREATE_BRANCH_TITLE, s::BRANCH_NAME, s::CREATE_BRANCH),
+            name_in,
+            super::ai_assist::AiField {
+                id: "branch-ai",
+                label: s::AI_BRANCH_SUGGEST,
+                tip: s::AI_BRANCH_TIP,
+                assist,
+                choices: Some(names),
+            },
+            move |this, name, window, cx| {
+                let at = at.clone();
                 this.run_write(
                     window,
                     cx,

@@ -697,6 +697,10 @@ impl Workspace {
     }
 
     fn stash_with_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.ai_available(cx) {
+            self.stash_with_ai(window, cx);
+            return;
+        }
         self.prompt(
             window,
             cx,
@@ -704,6 +708,51 @@ impl Workspace {
             vec![(s::STASH_MESSAGE, String::new())],
             s::STASH,
             |this, v, w, cx| this.stash(v[0].clone(), true, w, cx),
+        );
+    }
+
+    /// The stash dialog with "Write with AI" (D8: only when AI is available): the answer
+    /// fills the message box; stashing stays the dialog's own button.
+    fn stash_with_ai(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use crate::ai::tasks::stash_message;
+        let input = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx).placeholder(s::STASH_MESSAGE)
+        });
+        let field = input.clone();
+        let assist = super::ai_assist::Assist::new(move |ws, me, window, cx| {
+            let field = field.clone();
+            ws.assist_run(
+                me,
+                window,
+                cx,
+                |repo| {
+                    let diff = stash_message::gather(repo).map_err(|e| error_text(&e))?;
+                    if diff.files.is_empty() {
+                        return Err(s::AI_NOTHING_CHANGED.into());
+                    }
+                    let req = stash_message::request(&diff);
+                    Ok((req, super::ai_assist::Sends::Files(diff), ()))
+                },
+                |v, ()| stash_message::parse(v),
+                move |ws, m, cost, window, cx| {
+                    field.update(cx, |i, cx| i.set_value(m, window, cx));
+                    ws.ai_cost_notice(cost, cx);
+                },
+            );
+        });
+        self.field_dialog(
+            window,
+            cx,
+            (s::STASH_TITLE, s::STASH_MESSAGE, s::STASH),
+            input,
+            super::ai_assist::AiField {
+                id: "stash-ai",
+                label: s::AI_MESSAGE,
+                tip: s::AI_STASH_TIP,
+                assist,
+                choices: None,
+            },
+            |this, m, w, cx| this.stash(m, true, w, cx),
         );
     }
 

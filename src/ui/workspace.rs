@@ -17,6 +17,7 @@ use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMen
 
 mod accounts;
 mod ai;
+mod ai_assist;
 mod branches;
 mod clone;
 mod conflicts;

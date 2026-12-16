@@ -123,6 +123,8 @@ pub const DOWNLOAD: IconName = IconName::Download;
 pub const WARNING: IconName = IconName::TriangleAlert;
 /// What is new in an update.
 pub const WHATS_NEW: IconName = IconName::Sparkles;
+/// An AI action ("Write with AI", "Suggest names").
+pub const AI: IconName = IconName::WandSparkles;
 /// A closed and an open disclosure: "Details", a sidebar section, a folder in a tree.
 pub const DISCLOSURE_CLOSED: IconName = IconName::ChevronRight;
 pub const DISCLOSURE_OPEN: IconName = IconName::ChevronDown;
