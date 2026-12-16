@@ -299,11 +299,12 @@ org's one self-hosted x64 Linux runner (no hosted runners). "Linted" is `cargo c
 | OS / arch | Compiled | Linted | Tested | Seen running |
 | --- | --- | --- | --- | --- |
 | Linux x86_64 | CI | CI | CI (`cargo test`, 237 tests) | no |
-| Linux aarch64 | CI (`cargo build`, linked against Debian arm64 libs); release `.tar.gz` | CI | no (no arm64 machine or emulation) | no |
-| Windows x86_64 (MSVC) | local | local | local | yes (maintainer's machine, earlier phases) |
-| Windows x86_64 (GNU) | CI clippy; release build (`packaging/Dockerfile`, linked, packed as MSI) | CI | no | yes (release exe launched locally, 2026-12-15) |
+| Linux aarch64 | deploy (`ubuntu-24.04-arm`, from 0.1.2); release `.tar.gz` | deploy | deploy (native runner) | no |
+| Windows x86_64 (MSVC) | local; release build on `windows-latest` (`deploy.yml`, from 0.1.2) | local, deploy | local, deploy | yes (maintainer's machine, earlier phases) |
+| Windows x86_64 (GNU) | retired in 0.1.2 (the release moved to MSVC) | | | yes (0.1.0 release exe launched locally, 2026-12-15) |
 | Windows aarch64 (MSVC) | no | no | no | no |
-| macOS aarch64 / x86_64 | no | no | no | no |
+| macOS aarch64 | deploy (`macos-latest`, from 0.1.2) | deploy | deploy | no |
+| macOS x86_64 | no | no | no | no |
 
 Proof, `docker build -f ci/Dockerfile .` on Docker Desktop, warm cache: total 7m02s (apt layer 79s, cached on
 later runs; image export 97s); fmt + clippy + test 93s; aarch64 clippy 16s; aarch64 build 112s; windows-gnu clippy

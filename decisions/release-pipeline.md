@@ -1,0 +1,46 @@
+---
+area: ci-and-release
+---
+
+# Building every release on its own platform
+
+The deploy moved to native runners in 0.1.2 (maintainer, 2026-12-16); rules in `rulebook/project-and-stack.md`,
+reasoning in the `git-eze-ci-and-release` skill. Two choices were made while building it and need confirming.
+
+## Decisions
+
+### D1. Which version of the Windows installer tool should we use?
+
+status: open
+
+**Evidence:** WiX v6 and v7 come under the Open Source Maintenance Fee EULA: a fee for revenue-making use, and from
+v7 every command refuses to run until the EULA is accepted (https://docs.firegiant.com/wix/osmf/). WiX 5.0.2 has no
+such terms. 5.0.2 built our installer cleanly on this machine (2026-12-16); nothing of WiX ships inside it.
+
+- **A. Stay on WiX 5 (recommended, as built).** Example: `deploy.yml` installs `wix` 5.0.2; no fee, no EULA step.
+  Drawback: v5 gets no more fixes; a future Windows change might need v6+.
+- **B. Move to WiX 6 or 7 and pay or accept the fee terms.** Example: the newest tool, supported. Drawback: a
+  licence decision for the company, and a EULA step in CI from v7.
+
+**Recommendation:** A, because the installer uses nothing newer and it avoids a licence question.
+
+**Answer:**
+
+### D2. Should 0.1.0 installs on Windows update themselves to 0.1.2?
+
+status: open
+
+**Evidence:** 0.1.0 was built for the GNU target, so its updater asks for `git-eze-<v>-x86_64-pc-windows-gnu.msi`
+(`updates::release::app_target` before this change). From 0.1.2 the Windows build is MSVC and its installer is named
+`...-x86_64-pc-windows-msvc.msi`. Without a bridge, 0.1.0 would say "no update for this computer".
+
+- **A. Publish the same installer under the old name too (recommended, as built).** Example: the 0.1.2 release has
+  both `...-windows-msvc.msi` and `...-windows-gnu.msi` (identical, each with its `.sha256`); a 0.1.0 app updates
+  as before, and the unchanged UpgradeCode replaces it. Drawback: one duplicate download on the release page until
+  it is dropped.
+- **B. Only the new name.** Example: 0.1.0 users download 0.1.2 by hand once. Drawback: they are not told an update
+  exists.
+
+**Recommendation:** A, because nobody on 0.1.0 is left behind, and it is one line to remove later.
+
+**Answer:**

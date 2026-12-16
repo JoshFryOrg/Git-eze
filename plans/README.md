@@ -9,7 +9,7 @@ GitLab, Azure DevOps and Gitea servers (tested on fake CLIs only). What each pla
 
 | Plan | State | Left to build | Open decisions |
 | --- | --- | --- | --- |
-| [git-eze](git-eze.md) | 0.1.0 released; 0.1.1 in review (`next/0.1.1`) | The queued list in the plan | none |
+| [git-eze](git-eze.md) | 0.1.0 released; 0.1.1 in review (`next/0.1.1`); `next/0.1.2` moves the deploy to native runners (four platforms, MSVC + WiX installer, a macOS asset) | The queued list in the plan; the first real deploy run (aarch64 Linux and macOS are proved only there) | `decisions/release-pipeline.md` D1, D2 |
 | [ai-assist](ai-assist.md) | A0-A8 built | Real recordings of the retry, budget, signed-out and no-answer streams (D10, proof owed; the fixtures now have the recorded shapes); A9 second provider (deferred by D3) | none |
 | [simple-by-default](simple-by-default.md) | S0-S4c built | The S5 usability pass (D3, the grouped shortcut sheet and the four third-pass leftovers built on `next/0.1.2`, 2026-12-16) | none |
-| [file-preview](file-preview.md) | P1-P5, P7, P7b, P8 built; P6 page count only | P6 pages through a bundled PDFium (vetted, not added); ffmpeg video frames; screenshots of every preview | none |
+| [file-preview](file-preview.md) | P1-P8 built (P6: first pages through bundled PDFium, 2026-12-16) | P6 proof on Linux and macOS (first deploy run) and in the running app; ffmpeg video frames; screenshots of every preview | none |

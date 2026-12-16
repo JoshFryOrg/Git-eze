@@ -29,12 +29,14 @@ cargo test
 - `[profile.dev.package."*"] opt-level = 2` in `Cargo.toml` keeps GPUI usable in debug builds; the first build is
   slow (minutes), later ones are incremental.
 - CI on a pull request (`.github/workflows/pr-checks.yml`) runs the same three on Linux, natively with a cargo
-  cache; a version tag (`deploy.yml`) first runs Windows (MSVC) and macOS gates and, inside
-  `docker build -f ci/Dockerfile .`, clippy for `aarch64-unknown-linux-gnu` (plus an arm64 link) and
-  `x86_64-pc-windows-gnu`, then builds the release. Linux needs the GPUI packages the Dockerfile installs (xkbcommon, wayland, vulkan, xcb,
-  fontconfig, freetype), and the arm64 build their `:arm64` twins; a cross-only failure is usually a missing
-  `:arm64` package or a `cfg(windows)` path. MSVC is checked locally; macOS nowhere yet (plan's "Platform support").
-  Why it is a `docker build` and how to prove a CI change before pushing: `git-eze-ci-and-release`.
+  cache; a version tag (`deploy.yml`) runs clippy and nextest on native runners for x86_64 and aarch64 Linux,
+  Windows (MSVC) and macOS (Apple silicon), each then building its own release asset. Linux needs the GPUI packages
+  `ci/Dockerfile` installs (xkbcommon, wayland, vulkan, xcb, fontconfig, freetype); `docker build -f ci/Dockerfile .`
+  runs the Linux gate from a Windows machine. How to prove a CI change before pushing: `git-eze-ci-and-release`.
+- **Worktrees share one build folder**: a fresh worktree's own `target/` means a cold GPUI build (many minutes).
+  Point it at the main checkout's instead: `export CARGO_TARGET_DIR=/c/repos/Git-eze/target` (Git Bash; the main
+  checkout's absolute path) before any cargo command in the worktree. Cargo locks the folder, so two worktrees
+  building at once wait for each other rather than corrupt it; a branch switch rebuilds only what changed.
 - Platform-specific behaviour is a pure function taking the OS (`&str` from `std::env::consts::OS`, or
   `updates::release::Platform`) rather than `cfg`, so every OS's branch is tested on every host
   (`github::accounts::terminal_launches`, `release::pick_app`).

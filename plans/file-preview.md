@@ -1,7 +1,7 @@
 # File previews: images, video, archives, PDFs and more
 
-status: P1-P5, P7, P7b and P8 built on `next/0.1.2` (2026-12-16); P6 half built (page count and title, not
-pages: PDFium bundling is the next step below). Decisions D1-D4 answered the same day.
+status: P1-P8 built on `next/0.1.2` (2026-12-16); P6 draws each side's first page through a bundled PDFium, proved
+on Windows only (see "Next steps"). Decisions D1-D4 answered the same day.
 branch: on the release branch in flight (`next/0.1.2` or later), one commit per phase.
 supersedes: nothing.
 
@@ -120,7 +120,7 @@ duration), so an agent can ask what a binary change is. No pictures on the comma
 | P3 | Archives: zip-family and tar listing with changes (goal 2) | `app::preview::archive` | fixtures incl. a zip bomb header and a truncated file |
 | P4 | Previews on every surface: history, Explore, binary conflicts (goal 5) | `ui::tab::{history,explore,conflicts}` | harness tests |
 | P5 | Rendered toggle for Markdown, CSV, JSON (goal 6) | `app::preview::text`, gpui-kit's markdown view if it has one | unit tests; screenshots |
-| P6 | PDFs through bundled PDFium (goal 3, D2): vet and pin the library, package it in `packaging/` for every target, render pages off the UI thread | `app::preview::pdf`, `packaging/` | fixtures; installer and archive contain the library |
+| P6 | PDFs through bundled PDFium (goal 3, D2): vet and pin the library, package it in `packaging/` for every target, render pages off the UI thread | `app::file_preview::{pdf,pdf_render}`, `packaging/` | fixtures; a real-library render test; installer test checks the library |
 | P7 | Video summary from MP4/WebM/MKV headers (goal 4) | `app::preview::video` | fixtures |
 | P7b | Video playback as an optional install, by the research below | `app::preview::player` | fake program tests; a real run |
 | P8 | CLI `show --json` preview field | `cli::groups` | CLI tests; plugin skill regenerated |
@@ -151,23 +151,21 @@ duration), so an agent can ask what a binary change is. No pictures on the comma
 
 ## Next steps
 
-1. **P6, pages through a bundled PDFium (D2).** Vetted 2026-12-16, not yet added:
-   - Binding: `pdfium-render` 0.9.7 (MIT OR Apache-2.0, updated 2026-12-06, not yanked, about 4.8 M downloads).
-     Its dependency tree is not yet walked for yanked crates (`rulebook/dependencies.md`); use
-     `Pdfium::bind_to_library` with the app folder's path (dynamic loading), so a missing library degrades to the
-     page-count summary built here.
-   - Library: bblanchon/pdfium-binaries (build scripts MIT; PDFium itself BSD-3-Clause and Apache-2.0 parts),
-     weekly releases tagged `chromium/<n>` (latest `chromium/8206`, 2026-12-09), assets `pdfium-linux-x64.tgz`,
-     `pdfium-linux-arm64.tgz`, `pdfium-win-x64.tgz`, `pdfium-mac-{x64,arm64,univ}.tgz` and a
-     `pdfium-attestation.json` (no `.sha256` files: the pin records our own SHA-256 per asset). Use the non-V8
-     builds (no JavaScript engine). There is no MinGW build: the MSVC `pdfium.dll` is loaded at run time, so the
-     GNU-linked Windows exe can still use it (to prove).
-   - Hand pin: the tag and four checksums as `ARG`s in `packaging/Dockerfile`, listed under "Hand pins" in
-     `rulebook/dependencies.md`; `package.sh` copies the library beside the binary in each tarball, and
-     `packaging/windows/git-eze.wxs` gains a `pdfium.dll` component (with its licence file), checked by
-     `tests/installer.rs`.
-   - Render pages off the UI thread into `gpui::Image`s, a few at a time, capped by page count and pixel size.
-   Not done in this pass because it can only be proved by a release build of every package, which was not run.
+1. **P6, what is left to prove** (built 2026-12-16; pins and vetting in `rulebook/dependencies.md`):
+   - As built: `app::file_preview::pdf_render` binds the PDFium library beside the executable once per process
+     (`pdfium-render` 0.9.7, dynamic loading) and draws the first page of each whole PDF side, capped at
+     `MAX_SIDE` pixels, as BMP bytes, off the UI thread in `Tab::load_file_view`; the pictures reuse the image
+     preview (side by side, swipe, onion skin). No library (a dev build) or a page PDFium cannot draw keeps the
+     page-count line only. `package.sh` downloads the pinned PDFium per target and ships it beside the programs
+     (tarballs) or as the installer's `Pdfium` component; `updates::self_update` swaps it in with the program.
+   - Proved locally: the real `pdfium.dll` (chromium/8206) draws a page (`GIT_EZE_TEST_PDFIUM=... cargo test
+     --lib draws_the_first_page`, and it fails with a wrong path); the Windows MSVC release build and the WiX
+     package hold `pdfium.dll` beside `git-eze.exe` (extracted with `wix msi decompile -x`); the release exe
+     from the package starts with throwaway data.
+   - Not yet seen: the drawn pages in the running app (the desktop was locked, so no screenshot: owed with the
+     other screenshots below); Linux and macOS loading their library (the deploy job runs the same test against
+     the packaged library); only the first page is drawn: more pages (a strip, capped) if the maintainer wants
+     them.
 2. **Video frames through an optional `ffmpeg`** (the research's second option), installed like `josh`.
 3. **Later** (unchanged): open a file inside an archive; audio; fonts; 3D models.
 
