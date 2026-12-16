@@ -6,6 +6,7 @@ pub mod commit_help;
 pub mod diff_rows;
 pub mod drop;
 pub mod file_edit;
+pub mod file_preview;
 pub mod file_tree;
 pub mod find;
 pub mod github_state;

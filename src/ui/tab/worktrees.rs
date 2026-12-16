@@ -138,6 +138,8 @@ pub(super) enum DiffExtra {
         new: Option<Result<PathBuf, String>>,
         loaded: bool,
     },
+    /// Any other binary file (and every image, archive, PDF and video): what each side is.
+    File(super::file_preview::FileView),
 }
 
 /// The file path a patch source is about.
@@ -997,6 +999,7 @@ impl Tab {
         &mut self,
         source: &PatchSource,
         text: &str,
+        binary: bool,
         cx: &mut Context<Self>,
     ) {
         self.diff_extra = None;
@@ -1033,6 +1036,8 @@ impl Tab {
         let Some((old, new)) = lfs::pointer_change(text) else {
             if lfs::is_image(&path) {
                 self.load_image_diff(source, cx);
+            } else if super::file_preview::wants_preview(&path, binary) {
+                self.load_file_view(source, false, binary, cx);
             }
             return;
         };
@@ -1234,6 +1239,7 @@ impl Tab {
                     .child(side(s::IMAGE_AFTER, new));
                 Some((row.into_any_element(), false))
             }
+            DiffExtra::File(view) => Some((self.render_file_view(view, cx), view.binary)),
             DiffExtra::Lfs { old, new, preview } => {
                 let size = |p: &Option<Pointer>| {
                     p.as_ref()

@@ -823,6 +823,15 @@ pub const DIFF_CLOSE_TIP: &str = "Close the diff";
 pub const IMAGE_BEFORE: &str = "Before";
 pub const IMAGE_AFTER: &str = "After";
 pub const IMAGE_NONE: &str = "No image on this side.";
+// File previews (plan `file-preview`): what a binary file is, shown in place of "no changes".
+pub const FP_NONE: &str = "Not in this version.";
+pub const FP_TOO_LARGE: &str = "Too large to preview";
+pub const FP_PREVIEW_ANYWAY: &str = "Preview anyway";
+pub const FP_PREVIEW_ANYWAY_TIP: &str =
+    "Read the whole file and show it. Large files take memory and time.";
+pub const FP_LFS: &str = "Stored in Git LFS";
+pub const FP_LFS_OBJECT: &str = "object";
+pub const FP_READ_FAILED: &str = "Can't read this version";
 pub const WHOLE_WORD: &str = "W";
 pub const WHOLE_WORD_TIP: &str = "Whole words only";
 pub const WALK_FIRST_PARENT: &str = "First parent only";
@@ -1384,6 +1393,25 @@ pub fn edit_refusal(r: &crate::app::file_edit::Refusal) -> String {
         Binary => EDIT_BINARY.into(),
         NotUtf8 => EDIT_NOT_UTF8.into(),
         Io(e) => format!("{EDIT_READ_FAILED}: {e}"),
+    }
+}
+
+/// A file's kind in plain words ("PNG image", "ZIP archive").
+pub fn fp_kind(kind: crate::app::file_preview::Kind) -> String {
+    use crate::app::file_preview::Kind::*;
+    match kind {
+        Image(_) => format!("{} image", kind.name().to_uppercase()),
+        Zip => "ZIP archive".into(),
+        Tar => "TAR archive".into(),
+        TarGz => "Compressed TAR archive".into(),
+        Gzip => "Gzip file".into(),
+        Pdf => "PDF document".into(),
+        Mp4 => "MP4 video".into(),
+        Matroska => "Matroska/WebM video".into(),
+        LfsPointer => FP_LFS.into(),
+        Executable => "Program or library".into(),
+        Text => "Text".into(),
+        Binary => "Binary file".into(),
     }
 }
 

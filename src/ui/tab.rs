@@ -26,6 +26,7 @@ mod diff_view;
 mod drop;
 mod editor;
 mod explore;
+mod file_preview;
 mod folders;
 mod github;
 mod history;
@@ -1060,7 +1061,8 @@ impl Tab {
                 match patch {
                     Ok((text, fp, rows)) => {
                         use crate::git::patch::PatchError;
-                        this.load_diff_extra(&wanted, &text, cx);
+                        let binary = matches!(fp, Err(PatchError::Binary));
+                        this.load_diff_extra(&wanted, &text, binary, cx);
                         match fp {
                             Ok(fp) => {
                                 // Hunk and line staging need git's own hunks, not the whole file.
