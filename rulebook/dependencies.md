@@ -27,16 +27,33 @@ Written by agents and can be wrong: the maintainer is the authority.
   none yanked.
 - **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
 - Version changes that need code changes go in their own commit with the reason in the body.
-- **Hand pins Dependabot cannot move** (maintainer's answer D16, 2026-12-15): `VKD3D_COMMIT` in
-  `packaging/Dockerfile`, the vkd3d-shader commit whose `vkd3d-compiler` compiles gpui's Direct3D shaders for the
-  Windows release on Linux. A commit, not a release, because releases up to 1.19 reject `SV_ClipDistance`, which
-  gpui's sprite shaders use; move it to the first release that accepts it once there is one. The full commit id is
-  the checksum (the build checks `git rev-parse HEAD` after fetching). Move it on purpose, run the release build
-  and launch the Windows exe after. Reason: nothing tells us when it falls behind.
+- **Hand pins Dependabot cannot move.** Reason: nothing tells us when they fall behind; `cleanup` reviews them.
+  - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/package.sh`; plan `file-preview` D2, vetted
+    2026-12-16): bblanchon/pdfium-binaries `chromium/8206` (2026-12-09), its non-V8 builds (no JavaScript engine).
+    Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts; its `LICENSE` ships beside the library. The
+    project publishes no checksum files, so the pin holds our own, which matched GitHub's recorded asset digests:
+    `pdfium-linux-x64.tgz` d9a0530e58ba813240eb699ad47c1c699e4dd6f967941b4a76ca1e9e61f38d89,
+    `pdfium-linux-arm64.tgz` f45c3e58b3d1a478533ac19fd8a508e19c6bb847a98de6b320c0e51b14628971,
+    `pdfium-win-x64.tgz` 6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489,
+    `pdfium-mac-arm64.tgz` ff8b91a67548f723170700a4b6ca68d4facf40c12996b503f33b7a8b440fbc45.
+    Move the tag and all four together (`gh release view -R bblanchon/pdfium-binaries --json assets` shows the
+    digests; download and `sha256sum` to confirm), and keep `pdfium-render`'s `pdfium_*` API feature at or below it.
+  - **WiX Toolset 5.0.2** (`deploy.yml`, `dotnet tool install --global wix --version 5.0.2`; 2026-12-16): builds
+    the Windows `.msi`; a build tool, nothing of it ships (no custom actions, no WiX UI extension). v5 rather than
+    v6 or v7 because those come under the Open Source Maintenance Fee EULA (a fee for revenue-making use, explicit
+    acceptance from v7: https://docs.firegiant.com/wix/osmf/); moving to them is the maintainer's call. NuGet
+    checks the package's signature on install.
 - **The control channel's crates are ones already in the tree** (vetted 2026-12-16, CLI plan D6): `windows-sys`
   0.61 (Windows only: named pipe, security descriptor, token SID), `libc` 0.2 (Unix only: the peer's uid),
   `getrandom` 0.3 (the token), all MIT OR Apache-2.0 and not yanked. No IPC crate was added: `interprocess` would
   have been a new tree for a few hundred lines we test ourselves (the pipe's DACL test included).
+- **`pdfium-render`** (MIT OR Apache-2.0, vetted 2026-12-16 at 0.9.7, the latest, not yanked) draws PDF pages in
+  file previews from the PDFium library beside the executable, bound at run time (`bind_to_library`), so a build
+  without the library still runs. Default features off; `pdfium_latest` (the 8179 API) and `thread_safe` only, no
+  `image` feature (pages become BMP bytes in `app::file_preview::pdf_render`). Its tree added five crates, all
+  checked on crates.io, none yanked: `maybe-owned` 0.3.4, `utf16string` 0.2.0 (MIT OR Apache-2.0), `vecmath`
+  1.0.0, `piston-float` 1.0.1 (MIT), and `console_log` 1.1.0 (MIT/Apache-2.0, wasm only, never built here).
+  `libloading`, `bytemuck`, `bitflags` were already in the tree.
 - **`flate2`** (MIT OR Apache-2.0, vetted 2026-12-16 at 1.1.11, the latest, not yanked; already in the tree
   through gpui): file previews list a `.tar.gz` by unpacking it as a stream, its contents thrown away and the
   unpacked bytes capped (`app::file_preview::archive::MAX_UNPACKED`). Zip lists need no decompression (our own

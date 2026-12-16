@@ -1,36 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Git-eze's Windows installer, built by wixl (msitools) in packaging/package.sh with -D Version, Exe, License.
-     Per-user (no admin prompt, so the in-app update runs msiexec /passive without elevation): installs to
-     %LocalAppData%\Programs\Git-eze with a Start menu shortcut. The UpgradeCode never changes, so each new version
-     replaces the old one (MajorUpgrade). The components' key paths are under Software\Git-eze. -->
-<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <Product Id="*" Name="Git-eze" Language="1033" Version="$(var.Version)" Manufacturer="Git-eze"
-           UpgradeCode="6B0F2E7A-4C1D-4E8B-9A57-3D2C1B0E9F41">
-    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="Git-eze $(var.Version)" />
+<!-- Git-eze's Windows installer, built by WiX v5 (`wix build`) in packaging/package.sh with -d Version, Exe, CliExe,
+     License, Pdfium and PdfiumLicense. Per-user (no admin prompt, so the in-app update runs msiexec /passive
+     without elevation): installs to %LocalAppData%\Programs\Git-eze with a Start menu shortcut. The UpgradeCode
+     never changes, so each new version replaces the old one (MajorUpgrade), the 0.1.x packages built by wixl
+     included. The components' key paths are under Software\Git-eze. The screens are our own (no WiX UI
+     extension): options, progress, finished, cancelled and failed, checked by tests/installer.rs. -->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Git-eze" Language="1033" Version="$(var.Version)" Manufacturer="Git-eze"
+           UpgradeCode="6B0F2E7A-4C1D-4E8B-9A57-3D2C1B0E9F41" Scope="perUser" InstallerVersion="500"
+           Compressed="yes">
+    <SummaryInformation Description="Git-eze $(var.Version)" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of Git-eze is already installed." />
-    <Media Id="1" Cabinet="git-eze.cab" EmbedCab="yes" />
-    <Property Id="ALLUSERS" Value="2" />
-    <Property Id="MSIINSTALLPERUSER" Value="1" />
+    <MediaTemplate EmbedCab="yes" CabinetTemplate="git-eze{0}.cab" />
     <Property Id="ADD_CLI_TO_PATH" Value="1" />
     <!-- Every run writes a log to %TEMP% (MSI*.LOG); the failure dialog shows its path. -->
     <Property Id="MsiLogging" Value="voicewarmupx" />
     <Property Id="DefaultUIFont" Value="InstallerFont" />
 
-    <Directory Id="TARGETDIR" Name="SourceDir">
-      <Directory Id="LocalAppDataFolder">
-        <Directory Id="ProgramsDir" Name="Programs">
-          <Directory Id="INSTALLDIR" Name="Git-eze" />
-        </Directory>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsDir" Name="Programs">
+        <Directory Id="INSTALLDIR" Name="Git-eze" />
       </Directory>
-      <Directory Id="ProgramMenuFolder" />
-    </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder" />
 
     <DirectoryRef Id="INSTALLDIR">
-      <!-- MSI owns one user PATH segment, never a replacement of the whole variable. -->
-      <Component Id="CliPath" Guid="78873CBC-C17B-4CB1-878E-084971B745E8">
-        <!-- Component condition is set by msibuild: wixl 0.101 cannot compile it. -->
+      <!-- MSI owns one user PATH segment, appended and removed on uninstall; never the whole variable. -->
+      <Component Id="CliPath" Guid="78873CBC-C17B-4CB1-878E-084971B745E8" Condition="ADD_CLI_TO_PATH = 1">
         <RegistryValue Root="HKCU" Key="Software\Git-eze" Name="CliPath" Type="integer" Value="1" KeyPath="yes" />
-        <!-- Environment table and actions are imported too: unsupported by wixl 0.101. -->
+        <Environment Id="CliPathEntry" Name="PATH" Value="[INSTALLDIR]" Action="set" Part="last" System="no"
+                     Permanent="no" />
       </Component>
       <Component Id="App" Guid="B4D37C2A-9ED5-47D8-B980-E85D60BE8F4F">
         <RegistryValue Root="HKCU" Key="Software\Git-eze" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
@@ -41,19 +40,102 @@
         <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
         <RemoveFolder Id="RemoveInstallDir" On="uninstall" />
       </Component>
+      <!-- PDFium (bblanchon/pdfium-binaries, BSD-3-Clause and Apache-2.0), loaded at run time from beside the
+           app to draw PDF pages in file previews. -->
+      <Component Id="Pdfium" Guid="5E0C7A41-2B9D-4F3E-8C61-9A7D3B2E4F10">
+        <RegistryValue Root="HKCU" Key="Software\Git-eze" Name="Pdfium" Type="integer" Value="1" KeyPath="yes" />
+        <File Id="PdfiumDll" Name="pdfium.dll" Source="$(var.Pdfium)" />
+        <File Id="PdfiumLicense" Name="LICENSE-pdfium.txt" Source="$(var.PdfiumLicense)" />
+      </Component>
     </DirectoryRef>
 
-    <DirectoryRef Id="ProgramMenuFolder">
+    <StandardDirectory Id="ProgramMenuFolder">
       <Component Id="Shortcut" Guid="C8BB97A2-A380-4FEB-8681-D59D9F30F9F1">
         <Shortcut Id="StartMenuShortcut" Name="Git-eze" Target="[INSTALLDIR]git-eze.exe" WorkingDirectory="INSTALLDIR" />
         <RegistryValue Root="HKCU" Key="Software\Git-eze" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
-    </DirectoryRef>
+    </StandardDirectory>
 
     <Feature Id="Main" Level="1">
       <ComponentRef Id="App" />
+      <ComponentRef Id="Pdfium" />
       <ComponentRef Id="Shortcut" />
       <ComponentRef Id="CliPath" />
     </Feature>
-  </Product>
+
+    <UI Id="GitEzeUI">
+      <TextStyle Id="InstallerFont" FaceName="Segoe UI" Size="9" />
+
+      <Dialog Id="PathOptions" Width="310" Height="140" Title="Git-eze Setup">
+        <Control Id="AddPath" Type="CheckBox" X="18" Y="49" Width="274" Height="20" Property="ADD_CLI_TO_PATH"
+                 CheckBoxValue="1" Text="Add git-eze-cli to PATH" />
+        <Control Id="Install" Type="PushButton" X="174" Y="113" Width="56" Height="17" Text="Install" Default="yes">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Cancel" Cancel="yes">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Install Git-eze" TabSkip="yes" />
+        <Control Id="Hint" Type="Text" X="18" Y="73" Width="274" Height="25"
+                 Text="Available in new terminals after installation." TabSkip="yes" />
+      </Dialog>
+
+      <Dialog Id="ProgressDlg" Width="310" Height="140" Title="Git-eze Setup" Modeless="yes">
+        <Control Id="Cancel" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Cancel" Default="yes"
+                 Cancel="yes">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Installing Git-eze..."
+                 TabSkip="yes" />
+        <Control Id="ActionText" Type="Text" X="18" Y="49" Width="274" Height="17" TabSkip="yes">
+          <Subscribe Event="ActionText" Attribute="Text" />
+        </Control>
+        <Control Id="Bar" Type="ProgressBar" X="18" Y="70" Width="274" Height="12" ProgressBlocks="yes"
+                 Text="Progress" TabSkip="yes">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="DoneDlg" Width="310" Height="140" Title="Git-eze Setup">
+        <Control Id="Finish" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Finish" Default="yes"
+                 Cancel="yes">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Git-eze is installed"
+                 TabSkip="yes" />
+        <Control Id="Body" Type="Text" X="18" Y="49" Width="274" Height="50"
+                 Text="Open it from the Start menu. git-eze-cli works in new terminals." TabSkip="yes" />
+      </Dialog>
+
+      <Dialog Id="CancelledDlg" Width="310" Height="140" Title="Git-eze Setup">
+        <Control Id="Finish" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Close" Default="yes"
+                 Cancel="yes">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Setup was cancelled"
+                 TabSkip="yes" />
+        <Control Id="Body" Type="Text" X="18" Y="49" Width="274" Height="50" Text="Nothing was changed."
+                 TabSkip="yes" />
+      </Dialog>
+
+      <Dialog Id="FailedDlg" Width="310" Height="140" Title="Git-eze Setup">
+        <Control Id="Finish" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Close" Default="yes"
+                 Cancel="yes">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Git-eze could not be installed"
+                 TabSkip="yes" />
+        <Control Id="Body" Type="Text" X="18" Y="49" Width="274" Height="55"
+                 Text="Nothing was changed. The log is at: [MsiLogFileLocation]" TabSkip="yes" />
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="DoneDlg" OnExit="success" />
+        <Show Dialog="CancelledDlg" OnExit="cancel" />
+        <Show Dialog="FailedDlg" OnExit="error" />
+        <Show Dialog="PathOptions" After="FileCost" Condition="NOT Installed" />
+        <Show Dialog="ProgressDlg" Before="ExecuteAction" />
+      </InstallUISequence>
+    </UI>
+  </Package>
 </Wix>
