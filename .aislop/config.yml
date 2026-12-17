@@ -1,0 +1,28 @@
+# aislop, the code-quality scanner (maintainer's request, 2026-12-17). Run locally with
+# `DO_NOT_TRACK=1 npx aislop@0.24.3 scan`; pull requests run `aislop ci` (pr-checks.yml).
+version: 1
+
+# Always off (maintainer, 2026-12-17).
+telemetry:
+  enabled: false
+
+ci:
+  failBelow: 70
+  # Findings accepted when aislop was adopted; CI fails only on new ones. Shrink it with
+  # `aislop baseline prune` as they are fixed; never add to it to make a check pass.
+  baseline: .aislop/ci-baseline.json
+
+overrides:
+  # The secret filter's own tests must hold secret-shaped strings (AWS's published example key, a fake
+  # `ghp_` token) to prove they are caught; nothing in them is a real credential.
+  - files: ["src/ai/secrets.rs", "src/ai/context.rs", "src/ai/tasks/conflict_hunks.rs", "src/forge/github/token_login.rs"]
+    rules:
+      security/hardcoded-secret: off
+  # Stand-in programs for tests (`FakeClaude`, `FakeGh` and the rest): failing loudly is their job.
+  - files: ["src/ai/fake.rs", "src/forge/fake.rs"]
+    rules:
+      ai-slop/rust-non-test-unwrap: off
+  # Provider backends name their providers' fixed API and sign-in addresses.
+  - files: ["src/forge/**", "src/git/credentials.rs", "src/git/problem.rs"]
+    rules:
+      ai-slop/hardcoded-url: off

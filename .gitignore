@@ -5,3 +5,7 @@ PROJECT.md
 /agent-messageboard.md
 .claude/settings.local.json
 /.claude/.state/
+
+# aislop's local run history (the config and CI baseline are kept)
+.aislop/history.jsonl
+.aislop/baseline.json

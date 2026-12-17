@@ -52,3 +52,17 @@ jobs:
       - run: cargo $CARGO_FLAGS nextest run
       # nextest does not run doc tests.
       - run: cargo $CARGO_FLAGS test --doc
+
+  # The code-quality scanner (maintainer's request, 2026-12-17): fails only on findings that are not in
+  # .aislop/ci-baseline.json. Pinned; telemetry off (maintainer, 2026-12-17).
+  aislop:
+    runs-on: ubuntu-latest
+    env:
+      DO_NOT_TRACK: "1"
+      AISLOP_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npx -y aislop@0.24.3 ci

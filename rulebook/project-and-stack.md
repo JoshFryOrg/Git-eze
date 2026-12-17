@@ -46,6 +46,11 @@ Written by agents and can be wrong: the maintainer is the authority.
   2026-12-16, for going public: hosted runners are free for a public repository). A change that touches platform
   code runs `docker build -f ci/Dockerfile .` (the Linux gate) locally before its PR. Reason: one gate everywhere
   means a green CI is the same claim as a green local run.
+- **aislop scans every pull request** (maintainer's request, 2026-12-17): a second `pr-checks.yml` job runs
+  `aislop ci` at a pinned version (Dependabot does not see an `npx` pin: move it by hand, on purpose), with
+  telemetry off in `.aislop/config.yml` and the environment. It fails on any finding not in
+  `.aislop/ci-baseline.json`; fix the finding, or switch a rule off for named files in the config with the
+  reason beside it. Never grow the baseline to pass; `aislop baseline prune` shrinks it as findings are fixed.
 - **CI builds light, the app runs smooth**: `pr-checks.yml` sets `CARGO_PROFILE_DEV_DEBUG=0` and unoptimised
   dependencies (`--config profile.dev.package."*".opt-level=0`), since CI only lints and tests; the local
   `[profile.dev]` keeps optimised dependencies so a debug app is usable (maintainer, 2026-12-16). PR caches stay
