@@ -10,6 +10,11 @@ pub const MIN_WINDOW: (f32, f32) = (800., 560.);
 
 /// A video's progress bar's height.
 pub const PROGRESS_BAR: f32 = 6.;
+/// The floating progress notice: its gap below the top of the panes, its widest, and the widest
+/// of git's progress line inside it.
+pub const TOAST_INSET: f32 = 8.;
+pub const TOAST_MAX_W: f32 = 640.;
+pub const TOAST_LINE_W: f32 = 360.;
 /// The bar on the selected graph row's left edge.
 pub const SELECTED_BAR: f32 = 3.;
 /// The command log's height.

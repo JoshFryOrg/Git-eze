@@ -211,6 +211,9 @@ pub struct Tab {
     refs_held: bool,
     /// The long command running now (fetch, pull, push, clone) and its progress.
     progress: Option<(&'static str, crate::git::runner::Progress)>,
+    /// What the last long command finished ("Pushed"), shown until the refresh after it has
+    /// redrawn the graph and a moment more, so the moved branch is seen with the notice.
+    progress_done: Option<&'static str>,
     _progress_task: Option<Task<()>>,
     /// The background fetch timer (none when the interval setting is 0).
     _fetch_task: Option<Task<()>>,
@@ -360,6 +363,7 @@ impl Tab {
             ai_status: None,
             ai_draft: None,
             refresh_pending: false,
+            progress_done: None,
             hovered_row: None,
             line_selection: None,
             hovered_refs: None,
@@ -738,6 +742,9 @@ impl Tab {
                     this.refresh_github(false, cx);
                 }
                 this.read_signatures(cx);
+                if this.progress_done.is_some() && !this.refresh_pending {
+                    this.clear_done_later(cx);
+                }
                 if std::mem::take(&mut this.refresh_pending) {
                     this.refresh(cx);
                 }
@@ -2101,6 +2108,8 @@ impl Tab {
                     .child(self.splitter("split-detail", layout::Edge::Detail, detail_w, cx))
                     .child(self.render_detail(cx)),
             )
+            .relative()
+            .children(self.render_progress_toast(cx))
     }
 
     /// The column headers over the graph: right-click picks the columns, the edges between

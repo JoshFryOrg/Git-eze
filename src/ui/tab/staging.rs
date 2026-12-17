@@ -160,7 +160,11 @@ impl Tab {
             let result = cx.background_spawn(async move { f(&repo) }).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
-                this.progress = None;
+                if let Some((label, _)) = this.progress.take()
+                    && result.is_ok()
+                {
+                    this.progress_done = Some(super::branches::done_label(label));
+                }
                 // Rows move after a write; the pointer's row is found again on its next move.
                 this.hovered_row = None;
                 match result {

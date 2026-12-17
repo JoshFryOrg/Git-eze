@@ -22,6 +22,19 @@ use crate::ui::zoom::px;
 /// Unzoomed width a left panel section header spends besides its title: padding, chevron,
 /// icon, gaps and one small button.
 const SECTION_HEADER_CHROME: f32 = 120.;
+/// How long "Pushed" and the like stay after the refresh that shows the result.
+const DONE_SHOWN_MS: u64 = 2500;
+
+/// What a long command's notice says once it has finished.
+pub(super) fn done_label(running: &'static str) -> &'static str {
+    match running {
+        s::FETCHING => s::FETCHED,
+        s::PULLING => s::PULLED,
+        s::PUSHING => s::PUSHED,
+        s::COMMITTING_AND_PUSHING => s::COMMITTED_AND_PUSHED,
+        _ => s::DONE,
+    }
+}
 
 pub(super) fn error_text(e: &GitError) -> String {
     match e {
@@ -1212,84 +1225,126 @@ impl Tab {
             )
     }
 
-    /// The running command's name, git's last progress line and Cancel; or the last error.
+    /// Clears the finished notice a moment after the refresh that shows its result.
+    pub(super) fn clear_done_later(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(DONE_SHOWN_MS))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.progress_done = None;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The running command's name, git's last progress line and Cancel, then what it finished;
+    /// floating over the top of the panes, so nothing under it moves when it comes and goes.
+    pub(super) fn render_progress_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = cx.theme().clone();
+        let content = crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx);
+        let content = if let Some((label, p)) = self.progress.as_ref() {
+            let p = p.clone();
+            content
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(*label))
+                .child(
+                    div()
+                        .min_w_0()
+                        .max_w(px(crate::ui::layout::TOAST_LINE_W))
+                        .truncate()
+                        .text_color(theme.muted_foreground)
+                        .child(p.line()),
+                )
+                .child(crate::ui::toolbar::pointer(
+                    crate::ui::button::secondary("cancel-op", crate::ui::button::Size::Small)
+                        .label(s::CANCEL)
+                        .on_click(move |_, _, _| p.cancel()),
+                    true,
+                ))
+        } else {
+            content
+                .child(crate::ui::icons::inline(crate::ui::icons::DONE).text_color(theme.success))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.progress_done?),
+                )
+        };
+        Some(
+            div()
+                .absolute()
+                .top(px(crate::ui::layout::TOAST_INSET))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .id("progress-toast")
+                        .occlude()
+                        .max_w(px(crate::ui::layout::TOAST_MAX_W))
+                        .bg(theme.popover)
+                        .border_1()
+                        .border_color(theme.border)
+                        .rounded(theme.radius)
+                        .shadow_md()
+                        .overflow_hidden()
+                        .child(content.py_2()),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The last error, in the flow above the panes (it stays until dismissed).
     pub(super) fn render_banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        div()
-            .flex_none()
-            .when_some(self.progress.as_ref(), |d, (label, p)| {
-                let p = p.clone();
+        div().flex_none().when_some(
+            self.op_error
+                .clone()
+                .filter(|e| super::history::shows_as_error(e)),
+            |d, e| {
                 d.child(
-                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(*label))
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
+                        .items_start()
                         .child(
                             div()
+                                .id("op-error")
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
-                                .text_color(theme.muted_foreground)
-                                .child(p.line()),
+                                .max_h(px(110.))
+                                .overflow_y_scrollbar()
+                                .child(e),
                         )
+                        .when(self.ai_available(cx), |d| {
+                            d.child(crate::ui::toolbar::pointer(
+                                crate::ui::button::ghost(
+                                    "explain-error",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::AI_EXPLAIN)
+                                .tooltip(s::AI_EXPLAIN_TIP)
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
+                                ),
+                                !self.busy,
+                            ))
+                        })
                         .child(crate::ui::toolbar::pointer(
                             crate::ui::button::secondary(
-                                "cancel-op",
+                                "dismiss-error",
                                 crate::ui::button::Size::Small,
                             )
-                            .label(s::CANCEL)
-                            .on_click(move |_, _, _| p.cancel()),
+                            .label(s::DISMISS)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.op_error = None;
+                                cx.notify();
+                            })),
                             true,
                         )),
                 )
-            })
-            .when_some(
-                self.op_error
-                    .clone()
-                    .filter(|e| super::history::shows_as_error(e)),
-                |d, e| {
-                    d.child(
-                        crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
-                            .items_start()
-                            .child(
-                                div()
-                                    .id("op-error")
-                                    .flex_1()
-                                    .min_w_0()
-                                    .max_h(px(110.))
-                                    .overflow_y_scrollbar()
-                                    .child(e),
-                            )
-                            .when(self.ai_available(cx), |d| {
-                                d.child(crate::ui::toolbar::pointer(
-                                    crate::ui::button::ghost(
-                                        "explain-error",
-                                        crate::ui::button::Size::Small,
-                                    )
-                                    .label(s::AI_EXPLAIN)
-                                    .tooltip(s::AI_EXPLAIN_TIP)
-                                    .disabled(self.busy)
-                                    .on_click(
-                                        cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
-                                    ),
-                                    !self.busy,
-                                ))
-                            })
-                            .child(crate::ui::toolbar::pointer(
-                                crate::ui::button::secondary(
-                                    "dismiss-error",
-                                    crate::ui::button::Size::Small,
-                                )
-                                .label(s::DISMISS)
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        this.op_error = None;
-                                        cx.notify();
-                                    },
-                                )),
-                                true,
-                            )),
-                    )
-                },
-            )
+            },
+        )
     }
 
     /// Whether the left panel section `key` is open (sections start open; closing one is

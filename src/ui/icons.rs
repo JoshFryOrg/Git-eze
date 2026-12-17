@@ -114,6 +114,8 @@ pub const ISSUE: IconName = IconName::CircleDot;
 pub const ADD_ACCOUNT: IconName = IconName::UserPlus;
 /// Done, signed in.
 pub const SIGNED_IN: IconName = IconName::CircleCheck;
+/// A long command (fetch, pull, push) finished.
+pub const DONE: IconName = SIGNED_IN;
 
 // General
 
