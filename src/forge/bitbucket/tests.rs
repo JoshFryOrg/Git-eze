@@ -1,4 +1,5 @@
 use super::*;
+use crate::git::Wait as _;
 use crate::git::repo::testutil;
 use std::sync::Mutex;
 
@@ -94,7 +95,7 @@ fn saved_username_and_default_are_selected_by_git_without_logging_secrets() {
             .unwrap()
             .push_back(json!({"nickname": name.unwrap_or("default")}));
         assert_eq!(
-            b.availability(),
+            b.availability().wait(),
             Availability::Ready {
                 login: name.unwrap_or("default").into()
             }
@@ -122,13 +123,14 @@ fn pagination_is_complete_and_refuses_credential_exfiltration_and_loops() {
         json!({"values": [{"id": 1}], "next": format!("{API}repositories/team/repo/pullrequests?page=2")}),
         json!({"values": [{"id": 2}]}),
     ]);
-    assert_eq!(b.change_requests().unwrap().len(), 2);
+    assert_eq!(b.change_requests().wait().unwrap().len(), 2);
     mock.replies
         .lock()
         .unwrap()
         .push_back(json!({"values": [], "next": "https://evil.example/2.0/"}));
     assert!(
         b.change_requests()
+            .wait()
             .unwrap_err()
             .to_string()
             .contains("unsafe")
@@ -137,6 +139,7 @@ fn pagination_is_complete_and_refuses_credential_exfiltration_and_loops() {
     mock.replies.lock().unwrap().push_back(json!({"values": [], "next": format!("{API}repositories/team/repo/pullrequests?state=OPEN&pagelen=100")}));
     assert!(
         b.change_requests()
+            .wait()
             .unwrap_err()
             .to_string()
             .contains("repeated")
@@ -156,9 +159,14 @@ fn writes_preserve_text_and_use_provider_actions_and_dry_run_is_offline() {
         draft: true,
         ..Default::default()
     };
-    assert!(b.create_change_request(&new).unwrap().ends_with("/9"));
-    b.review(9, ReviewKind::RequestChanges, "").unwrap();
-    b.merge(9, MergeMethod::Squash, true).unwrap();
+    assert!(
+        b.create_change_request(&new)
+            .wait()
+            .unwrap()
+            .ends_with("/9")
+    );
+    b.review(9, ReviewKind::RequestChanges, "").wait().unwrap();
+    b.merge(9, MergeMethod::Squash, true).wait().unwrap();
     let calls = mock.calls.lock().unwrap();
     assert_eq!(calls[0].2.as_ref().unwrap()["description"], new.body);
     assert!(calls[1].1.ends_with("/request-changes"));
@@ -166,7 +174,7 @@ fn writes_preserve_text_and_use_provider_actions_and_dry_run_is_offline() {
     drop(calls);
     b.runner.dry_run = true;
     let count = b.runner.log.len();
-    b.comment(9, "do not send").unwrap();
+    b.comment(9, "do not send").wait().unwrap();
     assert_eq!(mock.calls.lock().unwrap().len(), 3);
     assert_eq!(b.runner.log.len(), count + 1);
     assert!(b.runner.log.snapshot().last().unwrap().dry_run);
@@ -238,7 +246,7 @@ fn failed_helper_diagnostics_are_never_logged_or_returned() {
             Mode::User,
         )
         .unwrap();
-    let error = b.default_branch().unwrap_err();
+    let error = b.default_branch().wait().unwrap_err();
     assert!(!error.to_string().contains("secret-leak"));
     for entry in b.runner.log.snapshot() {
         assert!(!entry.stderr.contains("secret-leak"));
@@ -252,7 +260,7 @@ fn checkout_fetches_the_fork_branch_through_git_and_respects_dry_run() {
         json!({"source": {"branch": {"name": "topic"}, "repository": {"full_name": "fork/repo"}}}),
     );
     b.runner.dry_run = true;
-    b.checkout(9).unwrap();
+    b.checkout(9).wait().unwrap();
     let log = b.runner.log.snapshot();
     let fetch = log.iter().find(|e| e.display.contains(" fetch ")).unwrap();
     assert!(
@@ -302,7 +310,7 @@ fn http_path_account_lookup_keeps_the_origin_suffix() {
         .unwrap()
         .push_back(json!({"nickname":"default"}));
     assert_eq!(
-        b.availability(),
+        b.availability().wait(),
         Availability::Ready {
             login: "default".into()
         }

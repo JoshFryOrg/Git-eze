@@ -484,13 +484,12 @@ impl Tab {
             return;
         };
         cx.spawn_in(window, async move |this, cx| {
-            let text = cx
-                .background_spawn(async move {
-                    repo.commit_template()
-                        .await
-                        .and_then(|t| crate::app::commit_help::template_text(&t))
-                })
-                .await;
+            let text = async move {
+                repo.commit_template()
+                    .await
+                    .and_then(|t| crate::app::commit_help::template_text(&t))
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match text {
                     None => this.op_notice = Some(s::COMMIT_NO_TEMPLATE.to_string()),
@@ -670,9 +669,7 @@ impl Tab {
         }
         let repo = state.repo.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let msg = cx
-                .background_spawn(async move { repo.last_message().await })
-                .await;
+            let msg = async move { repo.last_message().await }.await;
             let _ = this.update_in(cx, |this, window, cx| match msg {
                 Ok(m) => {
                     let (summary, body) = split_message(&m);

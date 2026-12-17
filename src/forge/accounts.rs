@@ -66,7 +66,7 @@ pub fn managed_dirs(data_dir: &Path, kind: ForgeKind) -> Vec<PathBuf> {
 /// Every signed-in account of the providers other than GitHub (whose list is
 /// `github::accounts::list`, kept apart for the GitHub-only screens), for the account switcher
 /// and the "needs sign-in" check. Logins only; runs each CLI in the background.
-pub fn list_others(
+pub async fn list_others(
     settings: &crate::app::settings::Settings,
     log: &crate::git::CommandLog,
     data_dir: Option<&Path>,
@@ -83,27 +83,34 @@ pub fn list_others(
         log,
         data_dir,
         &hosts,
-    );
+    )
+    .await;
     let mut tea_hosts = super::gitea::account_hosts(&settings.forge_hosts);
     for h in account_keys(remotes, ForgeKind::Gitea) {
         if !tea_hosts.contains(&h) {
             tea_hosts.push(h);
         }
     }
-    out.extend(super::gitea::list_accounts(
-        &settings.forge_program(ForgeKind::Gitea),
-        log,
-        data_dir,
-        &tea_hosts,
-    ));
-    let orgs = account_keys(remotes, ForgeKind::AzureDevOps);
-    if !orgs.is_empty() {
-        out.extend(super::azure::list_accounts(
-            &settings.forge_program(ForgeKind::AzureDevOps),
+    out.extend(
+        super::gitea::list_accounts(
+            &settings.forge_program(ForgeKind::Gitea),
             log,
             data_dir,
-            &orgs,
-        ));
+            &tea_hosts,
+        )
+        .await,
+    );
+    let orgs = account_keys(remotes, ForgeKind::AzureDevOps);
+    if !orgs.is_empty() {
+        out.extend(
+            super::azure::list_accounts(
+                &settings.forge_program(ForgeKind::AzureDevOps),
+                log,
+                data_dir,
+                &orgs,
+            )
+            .await,
+        );
     }
     out
 }

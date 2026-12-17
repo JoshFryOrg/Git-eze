@@ -56,7 +56,7 @@ pub fn parse_created_url(out: &[u8]) -> Option<String> {
 
 /// Creates the repository through gh (in `config_dir`'s account when given) and returns its
 /// address.
-pub fn create(
+pub async fn create(
     program: &Path,
     dir: &Path,
     log: CommandLog,
@@ -69,7 +69,7 @@ pub fn create(
         return Err(GitError::Other(String::new()));
     }
     let r = super::accounts::runner_in(program, dir, log, config_dir);
-    let out = r.run(create_args(&name, private), Mode::User)?;
+    let out = r.run_async(create_args(&name, private), Mode::User).await?;
     parse_created_url(&out).ok_or_else(|| GitError::Parse {
         what: "gh repo create",
         detail: String::from_utf8_lossy(&out).into_owned(),
@@ -80,6 +80,7 @@ pub fn create(
 mod tests {
     use super::super::fake::FakeGh;
     use super::*;
+    use crate::git::Wait as _;
 
     #[test]
     fn names_from_folders() {
@@ -95,7 +96,9 @@ mod tests {
         let f = FakeGh::new();
         f.answer("repo-create", "https://github.com/me/my-app\n");
         let log = CommandLog::default();
-        let url = create(&f.program, f.dir.path(), log.clone(), None, "my app", true).unwrap();
+        let url = create(&f.program, f.dir.path(), log.clone(), None, "my app", true)
+            .wait()
+            .unwrap();
         assert_eq!(url, "https://github.com/me/my-app");
         assert_eq!(f.calls(), vec!["repo create my-app --private"]);
         assert_eq!(log.len(), 1);
@@ -117,7 +120,8 @@ mod tests {
             None,
             "x",
             true,
-        );
+        )
+        .wait();
         assert!(e.unwrap_err().to_string().contains("already exists"));
         assert!(
             create(
@@ -128,6 +132,7 @@ mod tests {
                 "!!",
                 true
             )
+            .wait()
             .is_err()
         );
         assert_eq!(f.calls().len(), 1, "an empty name never reaches gh");

@@ -254,51 +254,55 @@ impl Tab {
             .cloned()
             .collect();
         cx.spawn(async move |this, cx| {
-            let read = cx
-                .network(move || {
-                    let availability = target.availability();
-                    if !matches!(availability, Availability::Ready { .. }) {
-                        return GhRead {
-                            availability,
-                            lists: None,
-                        };
-                    }
-                    let gh = target.open();
-                    let lists = (|| {
-                        let prs = gh.change_requests()?;
-                        let issues = gh.issues()?;
-                        let default_branch = if need_default {
-                            gh.default_branch().ok()
-                        } else {
-                            None
-                        };
-                        let runs = match &head {
-                            Some((branch, oid)) => gh.runs(branch, oid)?,
-                            None => Vec::new(),
-                        };
-                        // Only a change request of yours that left the open list costs a read.
-                        let merged = mine_open
-                            .iter()
-                            .filter(|o| !prs.iter().any(|p| p.number == o.number))
-                            .filter_map(|o| {
-                                let d = gh.change_request(o.number).ok()?;
-                                notify::merged(o, &d.state)
-                            })
-                            .collect();
-                        Ok(Lists {
-                            prs,
-                            issues,
-                            default_branch,
-                            runs,
-                            merged,
-                        })
-                    })();
-                    GhRead {
+            // Awaited on the foreground: a slow or offline provider holds no thread.
+            let read = async move {
+                let availability = target.availability().await;
+                if !matches!(availability, Availability::Ready { .. }) {
+                    return GhRead {
                         availability,
-                        lists: Some(lists),
+                        lists: None,
+                    };
+                }
+                let gh = target.open();
+                let lists = async {
+                    let prs = gh.change_requests().await?;
+                    let issues = gh.issues().await?;
+                    let default_branch = if need_default {
+                        gh.default_branch().await.ok()
+                    } else {
+                        None
+                    };
+                    let runs = match &head {
+                        Some((branch, oid)) => gh.runs(branch, oid).await?,
+                        None => Vec::new(),
+                    };
+                    // Only a change request of yours that left the open list costs a read.
+                    let mut merged = Vec::new();
+                    for o in mine_open
+                        .iter()
+                        .filter(|o| !prs.iter().any(|p| p.number == o.number))
+                    {
+                        if let Ok(d) = gh.change_request(o.number).await
+                            && let Some(m) = notify::merged(o, &d.state)
+                        {
+                            merged.push(m);
+                        }
                     }
-                })
+                    Ok(Lists {
+                        prs,
+                        issues,
+                        default_branch,
+                        runs,
+                        merged,
+                    })
+                }
                 .await;
+                GhRead {
+                    availability,
+                    lists: Some(lists),
+                }
+            }
+            .await;
             let _ = this.update(cx, |this, cx| {
                 let Some(state) = this.repo.as_mut() else {
                     return;
@@ -375,8 +379,7 @@ impl Tab {
             cx.spawn(async move |this, cx| {
                 let result = {
                     let login = login.clone();
-                    cx.network(move || avatar::resolve_owner(&login, &dir))
-                        .await
+                    async move { avatar::resolve_owner(&login, &dir).await }.await
                 };
                 avatars.finish(&key, result);
                 let _ = this.update(cx, |_, cx| cx.notify());
@@ -433,18 +436,17 @@ impl Tab {
         };
         let kind = gh.kind();
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .network(move || {
-                    let detail = gh.change_request(number)?;
-                    let checks = gh.checks(number).unwrap_or_default();
-                    let comments = if gh.capabilities().inline_comments {
-                        gh.review_comments(number).unwrap_or_default()
-                    } else {
-                        Vec::new()
-                    };
-                    Ok::<_, GitError>((detail, checks, comments))
-                })
-                .await;
+            let result = async move {
+                let detail = gh.change_request(number).await?;
+                let checks = gh.checks(number).await.unwrap_or_default();
+                let comments = if gh.capabilities().inline_comments {
+                    gh.review_comments(number).await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                Ok::<_, GitError>((detail, checks, comments))
+            }
+            .await;
             let result = match result {
                 Ok((detail, checks, comments)) => {
                     let local = repo.has_commit(&detail.head_sha).await
@@ -497,20 +499,25 @@ impl Tab {
 
     /// Runs a `gh` action as a write; afterwards the lists and the open pull request are read
     /// again, and `done` is said in the notice line.
-    pub(super) fn gh_action(
+    pub(super) fn gh_action<F>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
         done: String,
-        f: impl FnOnce(&dyn Forge) -> Result<(), GitError> + Send + 'static,
-    ) {
+        f: impl FnOnce(Arc<dyn Forge>) -> F + Send + 'static,
+    ) where
+        F: std::future::Future<Output = Result<(), GitError>> + Send + 'static,
+    {
         let Some(gh) = self.gh(cx) else {
             return;
         };
         self.run_write(
             window,
             cx,
-            move |_| async move { f(gh.as_ref()).map_err(|e| gh_error(gh.kind(), e)) },
+            move |_| async move {
+                let kind = gh.kind();
+                f(gh).await.map_err(|e| gh_error(kind, e))
+            },
             move |this, _, cx| {
                 this.op_notice = Some(done);
                 this.reload_pr(cx);
@@ -519,7 +526,9 @@ impl Tab {
     }
 
     pub(super) fn checkout_pr(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
-        self.gh_action(window, cx, s::GH_DONE.into(), move |gh| gh.checkout(number));
+        self.gh_action(window, cx, s::GH_DONE.into(), move |gh| async move {
+            gh.checkout(number).await
+        });
     }
 
     fn set_pr_draft(
@@ -529,8 +538,8 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.gh_action(window, cx, s::GH_DONE.into(), move |gh| {
-            gh.set_draft(number, draft)
+        self.gh_action(window, cx, s::GH_DONE.into(), move |gh| async move {
+            gh.set_draft(number, draft).await
         });
     }
 
@@ -617,8 +626,8 @@ impl Tab {
                 .on_ok(move |_, window, cx| {
                     let (method, delete) = (m.get(), d.get());
                     let _ = weak.update(cx, |this, cx| {
-                        this.gh_action(window, cx, s::GH_DONE.into(), move |gh| {
-                            gh.merge(number, method, delete)
+                        this.gh_action(window, cx, s::GH_DONE.into(), move |gh| async move {
+                            gh.merge(number, method, delete).await
                         });
                     });
                     true
@@ -694,8 +703,8 @@ impl Tab {
             (s::COMMENT_TITLE, s::COMMENT_PLACEHOLDER, s::SEND),
             Some(s::COMMENT_PLACEHOLDER),
             move |this, body, w, cx| {
-                this.gh_action(w, cx, s::GH_DONE.into(), move |gh| {
-                    gh.comment(number, &body)
+                this.gh_action(w, cx, s::GH_DONE.into(), move |gh| async move {
+                    gh.comment(number, &body).await
                 })
             },
         );
@@ -716,15 +725,17 @@ impl Tab {
             ),
         };
         self.text_dialog(window, cx, words, required, move |this, body, w, cx| {
-            this.gh_action(w, cx, s::GH_DONE.into(), move |gh| {
-                gh.review(number, kind, &body)
+            this.gh_action(w, cx, s::GH_DONE.into(), move |gh| async move {
+                gh.review(number, kind, &body).await
             })
         });
     }
 
     fn rerun_failed(&mut self, run: Run, window: &mut Window, cx: &mut Context<Self>) {
         let done = format!("{} {}", s::RERUN_STARTED, run.pipeline);
-        self.gh_action(window, cx, done, move |gh| gh.rerun_failed(run.id));
+        self.gh_action(window, cx, done, move |gh| async move {
+            gh.rerun_failed(run.id).await
+        });
     }
 
     // Start a pull request
@@ -784,15 +795,14 @@ impl Tab {
             },
         );
         cx.spawn_in(window, async move |this, cx| {
-            let msgs = cx
-                .background_spawn(async move {
-                    match repo.messages_between(&from, &b).await {
-                        Ok(m) => Ok(m),
-                        Err(_) => repo.messages_between(&base_only(&from), &b).await,
-                    }
-                })
-                .await
-                .unwrap_or_default();
+            let msgs = async move {
+                match repo.messages_between(&from, &b).await {
+                    Ok(m) => Ok(m),
+                    Err(_) => repo.messages_between(&base_only(&from), &b).await,
+                }
+            }
+            .await
+            .unwrap_or_default();
             let _ = this.update_in(cx, |this, window, cx| {
                 let subjects: Vec<String> = msgs.iter().map(|m| m.subject.clone()).collect();
                 let single = msgs.first().map(|m| m.body.clone()).unwrap_or_default();
@@ -859,26 +869,29 @@ impl Tab {
                     me,
                     window,
                     cx,
-                    move |repo| {
-                        let i = crate::ai::tasks::pr_text::gather(
-                            repo,
-                            &base,
-                            &head,
-                            &crate::ai::context::Limits::default(),
-                        )
-                        .or_else(|_| {
-                            crate::ai::tasks::pr_text::gather(
-                                repo,
-                                &base_only(&base),
-                                &head,
-                                &crate::ai::context::Limits::default(),
-                            )
-                        })
-                        .map_err(|e| super::branches::error_text(&e))?;
+                    move |repo| async move {
+                        let repo = &repo;
+                        let limits = crate::ai::context::Limits::default();
+                        let i =
+                            match crate::ai::tasks::pr_text::gather(repo, &base, &head, &limits)
+                                .await
+                            {
+                                Ok(i) => Ok(i),
+                                Err(_) => {
+                                    crate::ai::tasks::pr_text::gather(
+                                        repo,
+                                        &base_only(&base),
+                                        &head,
+                                        &limits,
+                                    )
+                                    .await
+                                }
+                            }
+                            .map_err(|e| super::branches::error_text(&e))?;
                         let req = crate::ai::tasks::pr_text::request(&i);
                         Ok((req, super::ai_assist::Sends::Files(i.diff), ()))
                     },
-                    |v, ()| crate::ai::tasks::pr_text::parse(v),
+                    |v, ()| async move { crate::ai::tasks::pr_text::parse(&v) },
                     move |ws, pr, cost, window, cx| {
                         t.update(cx, |i, cx| i.set_value(pr.title.clone(), window, cx));
                         b.update(cx, |i, cx| i.set_value(pr.body.clone(), window, cx));
@@ -1035,6 +1048,7 @@ impl Tab {
                     }
                     let link = gh
                         .create_change_request(&pr)
+                        .await
                         .map_err(|e| gh_error(gh.kind(), e))?;
                     if let Ok(mut o) = out.lock() {
                         *o = link;

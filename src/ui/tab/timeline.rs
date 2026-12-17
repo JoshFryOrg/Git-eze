@@ -30,11 +30,7 @@ impl Tab {
         };
         let log = self.log.snapshot();
         cx.spawn(async move |this, cx| {
-            let r = cx
-                .background_spawn(
-                    async move { repo.timeline(&log).await.map_err(|e| error_text(&e)) },
-                )
-                .await;
+            let r = async move { repo.timeline(&log).await.map_err(|e| error_text(&e)) }.await;
             let _ = this.update(cx, |this, cx| {
                 this.timeline = Some(r);
                 cx.notify();

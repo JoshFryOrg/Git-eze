@@ -124,44 +124,53 @@ impl GitSignin {
 
 /// Every github.com account across the user's own gh config and the app's folders, with its
 /// state. A folder gh cannot read adds nothing.
-pub fn statuses(program: &Path, log: &CommandLog, data_dir: Option<&Path>) -> Vec<AccountStatus> {
+pub async fn statuses(
+    program: &Path,
+    log: &CommandLog,
+    data_dir: Option<&Path>,
+) -> Vec<AccountStatus> {
     let cwd = std::env::temp_dir();
     let mut dirs: Vec<Option<PathBuf>> = vec![None];
     if let Some(d) = data_dir {
         dirs.extend(accounts::managed_dirs(d).into_iter().map(Some));
     }
-    dirs.into_iter()
-        .flat_map(|d| {
-            let r = accounts::runner_in(program, &cwd, log.clone(), d.as_deref());
+    crate::offload::join_all(dirs.into_iter().map(|d| {
+        let r = accounts::runner_in(program, &cwd, log.clone(), d.as_deref());
+        async move {
             // gh exits 1 when an account's sign-in is broken, still printing the JSON.
-            r.run_accepting(super::args::auth_status(), Mode::Background, None, &[0, 1])
+            r.run_accepting_async(super::args::auth_status(), Mode::Background, &[0, 1])
+                .await
                 .ok()
                 .and_then(|out| parse_statuses(&out, d.as_deref()).ok())
                 .unwrap_or_default()
-        })
-        .collect()
+        }
+    }))
+    .await
+    .into_iter()
+    .flatten()
+    .collect()
 }
 
 /// Signs `login` out of the gh config folder it lives in.
-pub fn sign_out(
+pub async fn sign_out(
     program: &Path,
     log: &CommandLog,
     login: &str,
     config_dir: Option<&Path>,
 ) -> Result<(), GitError> {
     let r = accounts::runner_in(program, &std::env::temp_dir(), log.clone(), config_dir);
-    r.run(logout_args(login), Mode::User).map(|_| ())
+    r.run_async(logout_args(login), Mode::User)
+        .await
+        .map(|_| ())
 }
 
 /// How git signs in, from the user's global and system config.
-pub fn read_git_signin(git: &Path, log: &CommandLog) -> GitSignin {
+pub async fn read_git_signin(git: &Path, log: &CommandLog) -> GitSignin {
     let r = Runner::new(git, std::env::temp_dir(), log.clone());
     // `--get-all` exits 1 when the key is not set.
-    let get = |key: &str| {
-        r.run_accepting(helper_args(key), Mode::Background, None, &[0, 1])
-            .unwrap_or_default()
-    };
-    GitSignin::from_output(&get(HELPER_KEY), &get(GITHUB_HELPER_KEY))
+    let get = |key: &str| r.run_accepting_async(helper_args(key), Mode::Background, &[0, 1]);
+    let (helpers, github) = smol::future::zip(get(HELPER_KEY), get(GITHUB_HELPER_KEY)).await;
+    GitSignin::from_output(&helpers.unwrap_or_default(), &github.unwrap_or_default())
 }
 
 fn v(a: &[&str]) -> Vec<String> {
@@ -172,6 +181,7 @@ fn v(a: &[&str]) -> Vec<String> {
 mod tests {
     use super::super::fake::FakeGh;
     use super::*;
+    use crate::git::Wait as _;
 
     const MIXED: &str = r#"{"hosts":{"github.com":[
         {"state":"error","active":false,"host":"github.com","login":"old","tokenSource":"keyring","error":"token expired"},
@@ -209,9 +219,9 @@ mod tests {
         f.answer("auth-status", MIXED);
         f.answer("auth-logout", "");
         let log = CommandLog::default();
-        let list = statuses(&f.program, &log, None);
+        let list = statuses(&f.program, &log, None).wait();
         assert_eq!(list.len(), 2);
-        sign_out(&f.program, &log, "old", None).unwrap();
+        sign_out(&f.program, &log, "old", None).wait().unwrap();
         let calls = f.calls();
         assert!(calls[0].starts_with("auth status"));
         assert_eq!(calls[1], "auth logout --hostname github.com --user old");

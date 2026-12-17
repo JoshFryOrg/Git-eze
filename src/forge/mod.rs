@@ -130,61 +130,76 @@ impl ForgeKind {
     ];
 }
 
+/// A provider call in flight: the boxed future every [`Forge`] method returns, so the trait can
+/// stay a `dyn Forge` (an `async fn` in a trait cannot). Awaiting it holds no thread while the
+/// provider's CLI runs.
+pub type ForgeFuture<'a, T> =
+    std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, GitError>> + Send + 'a>>;
+
 /// One provider repository, as every view sees it. Reads run in `Mode::Background`, actions in
-/// `Mode::User`; text a user typed reaches the CLI as a file, never as an argument.
+/// `Mode::User`; text a user typed reaches the CLI as a file, never as an argument. Every call is
+/// async ([`ForgeFuture`]): a provider that is slow or offline never holds up git.
 pub trait Forge: Send + Sync {
     fn kind(&self) -> ForgeKind;
     fn capabilities(&self) -> Capabilities {
         self.kind().capabilities()
     }
     /// The open change requests.
-    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError>;
-    fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError>;
+    fn change_requests(&self) -> ForgeFuture<'_, Vec<ChangeRequest>>;
+    fn change_request(&self, number: u64) -> ForgeFuture<'_, ChangeRequestDetail>;
     /// A change request's checks; none is an empty list, not an error.
-    fn checks(&self, number: u64) -> Result<Vec<Check>, GitError>;
+    fn checks(&self, number: u64) -> ForgeFuture<'_, Vec<Check>>;
     /// The newest CI run of each pipeline for commit `head` on `branch`.
-    fn runs(&self, branch: &str, head: &str) -> Result<Vec<CheckRun>, GitError>;
-    fn issues(&self) -> Result<Vec<Issue>, GitError>;
+    fn runs<'a>(&'a self, branch: &'a str, head: &'a str) -> ForgeFuture<'a, Vec<CheckRun>>;
+    fn issues(&self) -> ForgeFuture<'_, Vec<Issue>>;
     /// The newest releases; none (or no capability) is an empty list.
-    fn releases(&self) -> Result<Vec<Release>, GitError>;
+    fn releases(&self) -> ForgeFuture<'_, Vec<Release>>;
     /// Sorts one of this backend's failed commands into what the UI acts on, by its CLI's own
     /// phrases.
     fn problem(&self, e: &GitError) -> Problem {
         generic_problem(e)
     }
-    fn default_branch(&self) -> Result<String, GitError>;
+    fn default_branch(&self) -> ForgeFuture<'_, String>;
     /// Opens a change request; returns its URL.
-    fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError>;
-    fn checkout(&self, number: u64) -> Result<(), GitError>;
-    fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError>;
-    fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError>;
-    fn comment(&self, number: u64, body: &str) -> Result<(), GitError>;
-    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError>;
-    fn rerun_failed(&self, run_id: u64) -> Result<(), GitError>;
+    fn create_change_request<'a>(&'a self, new: &'a NewChangeRequest) -> ForgeFuture<'a, String>;
+    fn checkout(&self, number: u64) -> ForgeFuture<'_, ()>;
+    fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> ForgeFuture<'_, ()>;
+    fn set_draft(&self, number: u64, draft: bool) -> ForgeFuture<'_, ()>;
+    fn comment<'a>(&'a self, number: u64, body: &'a str) -> ForgeFuture<'a, ()>;
+    fn review<'a>(&'a self, number: u64, kind: ReviewKind, body: &'a str) -> ForgeFuture<'a, ()>;
+    fn rerun_failed(&self, run_id: u64) -> ForgeFuture<'_, ()>;
     /// The comments on lines of a change request's diff (N3a); none, or no capability, is an
     /// empty list.
-    fn review_comments(&self, _number: u64) -> Result<Vec<ReviewComment>, GitError> {
-        Ok(Vec::new())
+    fn review_comments(&self, _number: u64) -> ForgeFuture<'_, Vec<ReviewComment>> {
+        Box::pin(async { Ok(Vec::new()) })
     }
     /// Comments on a line (or a range of lines) of the diff; a suggested change is a comment
     /// whose body holds a `suggestion` block ([`suggestion_body`]). Refused without
     /// `inline_comments`.
-    fn add_review_comment(&self, _number: u64, _c: &NewReviewComment) -> Result<(), GitError> {
-        Err(GitError::Other(
-            "this provider does not take comments on lines from the app".into(),
-        ))
+    fn add_review_comment<'a>(
+        &'a self,
+        _number: u64,
+        _c: &'a NewReviewComment,
+    ) -> ForgeFuture<'a, ()> {
+        Box::pin(async {
+            Err(GitError::Other(
+                "this provider does not take comments on lines from the app".into(),
+            ))
+        })
     }
     /// Answers the thread `to` is in (`to` is any comment of it, as read by
     /// [`Forge::review_comments`]). Refused without `review_replies`.
-    fn reply_review_comment(
-        &self,
+    fn reply_review_comment<'a>(
+        &'a self,
         _number: u64,
-        _to: &ReviewComment,
-        _body: &str,
-    ) -> Result<(), GitError> {
-        Err(GitError::Other(
-            "this provider cannot answer a comment from the app".into(),
-        ))
+        _to: &'a ReviewComment,
+        _body: &'a str,
+    ) -> ForgeFuture<'a, ()> {
+        Box::pin(async {
+            Err(GitError::Other(
+                "this provider cannot answer a comment from the app".into(),
+            ))
+        })
     }
 }
 
@@ -272,49 +287,64 @@ impl Target {
     }
 
     /// Whether the provider's CLI starts and is signed in. Reads only.
-    pub fn availability(&self) -> Availability {
+    pub async fn availability(&self) -> Availability {
         match self.kind {
-            ForgeKind::GitHub => github::availability_in(
-                &self.program,
-                &self.dir,
-                self.log.clone(),
-                Some(&self.repo),
-                self.config_dir.as_deref(),
-            ),
-            ForgeKind::GitLab if self.repo.is_empty() => Availability::NoProvider,
-            ForgeKind::GitLab => gitlab::availability_in(
-                &self.program,
-                &self.dir,
-                self.log.clone(),
-                self.host.as_deref(),
-                self.config_dir.as_deref(),
-            ),
-            ForgeKind::AzureDevOps => match azure::org_url_of(self.host.as_deref(), &self.repo) {
-                Some(org) => azure::availability_in(
+            ForgeKind::GitHub => {
+                github::availability_in(
                     &self.program,
                     &self.dir,
                     self.log.clone(),
-                    &org,
+                    Some(&self.repo),
                     self.config_dir.as_deref(),
-                ),
+                )
+                .await
+            }
+            ForgeKind::GitLab if self.repo.is_empty() => Availability::NoProvider,
+            ForgeKind::GitLab => {
+                gitlab::availability_in(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    self.host.as_deref(),
+                    self.config_dir.as_deref(),
+                )
+                .await
+            }
+            ForgeKind::AzureDevOps => match azure::org_url_of(self.host.as_deref(), &self.repo) {
+                Some(org) => {
+                    azure::availability_in(
+                        &self.program,
+                        &self.dir,
+                        self.log.clone(),
+                        &org,
+                        self.config_dir.as_deref(),
+                    )
+                    .await
+                }
                 None => Availability::NoProvider,
             },
             ForgeKind::Gitea if self.repo.is_empty() => Availability::NoProvider,
-            ForgeKind::Gitea => gitea::availability_in(
-                &self.program,
-                &self.dir,
-                self.log.clone(),
-                self.host.as_deref(),
-                self.config_dir.as_deref(),
-            ),
-            ForgeKind::Bitbucket => bitbucket::Bitbucket::new(
-                &self.program,
-                &self.dir,
-                self.log.clone(),
-                &self.repo,
-                self.host.as_deref(),
-            )
-            .availability(),
+            ForgeKind::Gitea => {
+                gitea::availability_in(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    self.host.as_deref(),
+                    self.config_dir.as_deref(),
+                )
+                .await
+            }
+            ForgeKind::Bitbucket => {
+                bitbucket::Bitbucket::new(
+                    &self.program,
+                    &self.dir,
+                    self.log.clone(),
+                    &self.repo,
+                    self.host.as_deref(),
+                )
+                .availability()
+                .await
+            }
             ForgeKind::Plain => Availability::NoProvider,
         }
     }

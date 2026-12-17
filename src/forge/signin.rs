@@ -50,18 +50,20 @@ pub fn cli_name(kind: ForgeKind) -> &'static str {
 }
 
 /// Whether the backend's CLI starts: its version, read through `Runner`.
-pub fn cli_found(kind: ForgeKind, program: &Path, log: &CommandLog) -> bool {
+pub async fn cli_found(kind: ForgeKind, program: &Path, log: &CommandLog) -> bool {
     match kind {
-        ForgeKind::GitHub => super::github::token_login::gh_version(program, log).is_some(),
-        ForgeKind::GitLab => super::gitlab::found(program, log),
-        ForgeKind::AzureDevOps => super::azure::found(program, log),
-        ForgeKind::Gitea => super::gitea::found(program, log),
+        ForgeKind::GitHub => super::github::token_login::gh_version(program, log)
+            .await
+            .is_some(),
+        ForgeKind::GitLab => super::gitlab::found(program, log).await,
+        ForgeKind::AzureDevOps => super::azure::found(program, log).await,
+        ForgeKind::Gitea => super::gitea::found(program, log).await,
         ForgeKind::Bitbucket | ForgeKind::Plain => false,
     }
 }
 
 /// Signs `program` in, in the account folder `folder`, with a pasted token (wiped after use).
-pub fn paste_login(
+pub async fn paste_login(
     kind: ForgeKind,
     program: &Path,
     log: &CommandLog,
@@ -70,10 +72,12 @@ pub fn paste_login(
     token: String,
 ) -> Result<(), GitError> {
     match kind {
-        ForgeKind::GitHub => super::github::token_login::paste_login(program, log, folder, token),
-        ForgeKind::GitLab => super::gitlab::paste_login(program, log, folder, host, token),
+        ForgeKind::GitHub => {
+            super::github::token_login::paste_login(program, log, folder, token).await
+        }
+        ForgeKind::GitLab => super::gitlab::paste_login(program, log, folder, host, token).await,
         ForgeKind::AzureDevOps => match host {
-            Some(org) => super::azure::paste_login(program, log, folder, org, token),
+            Some(org) => super::azure::paste_login(program, log, folder, org, token).await,
             None => {
                 drop(token);
                 Err(GitError::Other("no Azure DevOps organisation".into()))
@@ -102,7 +106,7 @@ pub fn paste_login(
 }
 
 /// Who is signed in, in the account folder `folder`: the CLI asked in the background.
-pub fn signed_in_login(
+pub async fn signed_in_login(
     kind: ForgeKind,
     program: &Path,
     log: &CommandLog,
@@ -111,18 +115,23 @@ pub fn signed_in_login(
 ) -> Option<String> {
     match kind {
         ForgeKind::GitHub => super::github::token_login::check(program, log, Some(folder))
+            .await
             .ok()?
             .first()
             .map(|s| s.login.clone()),
-        ForgeKind::GitLab => super::gitlab::signed_in_login(program, log, Some(folder), host),
-        ForgeKind::AzureDevOps => super::azure::signed_in_login(program, log, Some(folder), host?),
+        ForgeKind::GitLab => super::gitlab::signed_in_login(program, log, Some(folder), host).await,
+        ForgeKind::AzureDevOps => {
+            super::azure::signed_in_login(program, log, Some(folder), host?).await
+        }
         ForgeKind::Gitea => match super::gitea::availability_in(
             program,
             &std::env::temp_dir(),
             log.clone(),
             host,
             Some(folder),
-        ) {
+        )
+        .await
+        {
             super::Availability::Ready { login } => Some(login),
             _ => None,
         },
@@ -136,6 +145,7 @@ pub fn signed_in_login(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait as _;
 
     #[test]
     fn only_backends_that_declare_token_sign_in_have_a_token_page() {
@@ -157,6 +167,7 @@ mod tests {
                 None,
                 "secret".into()
             )
+            .wait()
             .is_err()
         );
     }

@@ -1,6 +1,6 @@
 # Async all the way: no thread waits on a program or the network
 
-status: in progress on `next/0.1.3` (2026-12-17). Step A0 done; A1 next.
+status: in progress on `next/0.1.3` (2026-12-17). Steps A0-A4 done.
 branch: `next/0.1.3`, one commit per step.
 supersedes: the "Async methodology" part of `performance.md`.
 
@@ -49,9 +49,14 @@ Asked how far for 0.1.3 (providers only, everything, or the pool fix only), the 
 - **A2 (done):** git reads async (`repo.rs`, `status`, refs, log, graph page, stash, diff); the refresh joins futures.
 - **A3 (done):** git writes async (`ops`, `branch_ops`, `history`, `rebase`, `conflict`, `stash`, `worktree`,
   `submodule`, `lfs`, `credentials`); `run_write` / `run_long` await.
-- **A4:** forges async (`Forge` trait, GitHub, GitLab, Azure DevOps, Gitea, Bitbucket), accounts and sign-in.
-- **A5:** `josh`, `updates`, `ai::claude`, avatars (async download).
-- **A6:** remove `ui::network`; every `background_spawn` left does CPU work only (a test lists them).
+- **A4 (done):** forges async (`Forge` trait, GitHub, GitLab, Azure DevOps, Gitea, Bitbucket), accounts and sign-in.
+  The trait returns boxed futures (`forge::ForgeFuture`), so it stays `dyn Forge`; the views await them on the
+  foreground (`cx.spawn`), and `ui::network` is gone. Bitbucket's HTTPS (ureq, no async form) and author pictures
+  run on smol's blocking pool through `offload::unblock` (no async TLS client in the tree; no new dependency).
+- **A5 (done):** `josh`, `updates`, `ai::claude` (its time limit races a `smol::Timer`), AI context gathering,
+  avatars (async download, in A4); the command line awaits the same functions.
+- **A6 (done):** `ui::network` removed (A4); program and network work is awaited on the foreground, and each
+  `background_spawn` left does CPU or local-disk work, listed with its reason in `ui::background_work`'s test.
 - **Checks:** the gates; the app run on Environmind and on a repo whose GitHub remote is unreachable (pulled
   network) with screenshots: git stays usable while the provider read waits; the command line run by hand.
 

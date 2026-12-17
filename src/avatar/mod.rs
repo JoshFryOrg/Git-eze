@@ -70,8 +70,9 @@ pub fn cache_dir() -> Option<PathBuf> {
     crate::app::settings::cache_dir().map(|d| d.join("avatars"))
 }
 
-/// Resolves and downloads one author's picture. Blocking: run it off the UI thread.
-pub fn resolve(lookup: &Lookup, gh: Option<&Runner>, dir: &Path) -> Avatar {
+/// Resolves and downloads one author's picture, awaited: the download runs on the blocking
+/// pool (`offload`), the `gh` call as an async child.
+pub async fn resolve(lookup: &Lookup, gh: Option<&Runner>, dir: &Path) -> Avatar {
     let key = hex(&Sha256::digest(normalize(&lookup.email).as_bytes()));
     let image = dir.join(format!("{key}.img"));
     let miss = dir.join(format!("{key}.none"));
@@ -86,15 +87,13 @@ pub fn resolve(lookup: &Lookup, gh: Option<&Runner>, dir: &Path) -> Avatar {
     if let Some(u) = github_noreply_url(&lookup.email) {
         urls.push(u);
     } else if let (Some(gh), Some(repo)) = (gh, &lookup.github_repo)
-        && let Some(u) = github_commit_avatar(gh, repo, &lookup.commit)
+        && let Some(u) = github_commit_avatar(gh, repo, &lookup.commit).await
     {
         urls.push(u);
     }
     urls.push(gravatar_url(&lookup.email));
     for url in urls {
-        if let Some(bytes) = download(&url)
-            && std::fs::write(&image, bytes).is_ok()
-        {
+        if download_to(url, image.clone()).await {
             return Avatar::Image(image);
         }
     }
@@ -131,9 +130,9 @@ pub fn gravatar_url(email: &str) -> String {
 }
 
 /// Asks GitHub, through the user's `gh`, which account authored `commit` and returns its picture URL.
-fn github_commit_avatar(gh: &Runner, repo: &str, commit: &str) -> Option<String> {
+async fn github_commit_avatar(gh: &Runner, repo: &str, commit: &str) -> Option<String> {
     let out = gh
-        .run(
+        .run_async(
             [
                 "api",
                 &format!("repos/{repo}/commits/{commit}"),
@@ -142,10 +141,20 @@ fn github_commit_avatar(gh: &Runner, repo: &str, commit: &str) -> Option<String>
             ],
             Mode::Background,
         )
+        .await
         .ok()?;
     let url = String::from_utf8_lossy(&out).trim().to_string();
     url.starts_with("https://")
         .then(|| format!("{url}&s={SIZE}").replacen("?&", "?", 1))
+}
+
+/// Downloads `url` into `image` on the blocking pool (ureq has no async form); `true` when a
+/// picture was saved.
+async fn download_to(url: String, image: PathBuf) -> bool {
+    crate::offload::unblock(move || {
+        download(&url).is_some_and(|bytes| std::fs::write(&image, bytes).is_ok())
+    })
+    .await
 }
 
 fn download(url: &str) -> Option<Vec<u8>> {
@@ -194,8 +203,8 @@ pub fn owner_key(owner: &str) -> String {
 }
 
 /// Downloads a GitHub account's public picture (`github.com/<owner>.png`), cached on disk like
-/// author pictures, a miss remembered for a week. Blocking: run it off the UI thread.
-pub fn resolve_owner(owner: &str, dir: &Path) -> Avatar {
+/// author pictures, a miss remembered for a week. Awaited, as [`resolve`].
+pub async fn resolve_owner(owner: &str, dir: &Path) -> Avatar {
     let key = hex(&Sha256::digest(owner_key(owner).as_bytes()));
     let image = dir.join(format!("{key}.img"));
     let miss = dir.join(format!("{key}.none"));
@@ -206,9 +215,7 @@ pub fn resolve_owner(owner: &str, dir: &Path) -> Avatar {
         return Avatar::None;
     }
     let _ = std::fs::create_dir_all(dir);
-    if let Some(bytes) = download(&owner_picture_url(owner))
-        && std::fs::write(&image, bytes).is_ok()
-    {
+    if download_to(owner_picture_url(owner), image.clone()).await {
         return Avatar::Image(image);
     }
     let _ = std::fs::write(&miss, b"");
@@ -237,6 +244,7 @@ pub fn github_repo_from_url(url: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait as _;
 
     #[test]
     fn github_noreply_addresses() {
@@ -312,9 +320,12 @@ mod tests {
         };
         let key = hex(&Sha256::digest(b"x@example.com"));
         std::fs::write(tmp.path().join(format!("{key}.none")), b"").unwrap();
-        assert_eq!(resolve(&l, None, tmp.path()), Avatar::None);
+        assert_eq!(resolve(&l, None, tmp.path()).wait(), Avatar::None);
         std::fs::write(tmp.path().join(format!("{key}.img")), b"\x89PNG").unwrap();
-        assert!(matches!(resolve(&l, None, tmp.path()), Avatar::Image(_)));
+        assert!(matches!(
+            resolve(&l, None, tmp.path()).wait(),
+            Avatar::Image(_)
+        ));
     }
 
     #[test]

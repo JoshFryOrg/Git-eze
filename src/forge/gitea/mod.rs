@@ -94,22 +94,30 @@ impl Tea {
         }
     }
 
-    fn login(&self) -> Option<&str> {
-        self.login
-            .get_or_init(|| {
-                let out = self.runner.run(args::login_list(), Mode::Background).ok()?;
+    async fn login(&self) -> Option<&str> {
+        if self.login.get().is_none() {
+            let found = async {
+                let out = self
+                    .runner
+                    .run_async(args::login_list(), Mode::Background)
+                    .await
+                    .ok()?;
                 let logins = model::parse_logins(&out).ok()?;
                 model::login_for(&logins, &self.host).map(|l| l.name)
-            })
-            .as_deref()
+            }
+            .await;
+            // Two calls racing both read it; the first answer is kept.
+            let _ = self.login.set(found);
+        }
+        self.login.get().and_then(|l| l.as_deref())
     }
 
-    fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
-        self.runner.run(args, Mode::Background)
+    async fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
+        self.runner.run_async(args, Mode::Background).await
     }
 
-    fn act(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
-        self.runner.run(args, Mode::User)
+    async fn act(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
+        self.runner.run_async(args, Mode::User).await
     }
 }
 
@@ -118,131 +126,210 @@ impl Forge for Tea {
         ForgeKind::Gitea
     }
 
-    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError> {
-        model::parse_pulls(&self.read(args::pulls_list(&self.repo, self.login(), "open"))?)
+    fn change_requests(&self) -> crate::forge::ForgeFuture<'_, Vec<ChangeRequest>> {
+        Box::pin(async move {
+            model::parse_pulls(
+                &self
+                    .read(args::pulls_list(&self.repo, self.login().await, "open"))
+                    .await?,
+            )
+        })
     }
 
     /// The pull request's row (tea has no machine-readable single view).
-    fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError> {
-        let rows = model::parse_pull_rows(&self.read(args::pulls_list(
-            &self.repo,
-            self.login(),
-            "all",
-        ))?)?;
-        rows.iter()
-            .find(|r| r.index.trim() == number.to_string())
-            .ok_or_else(|| GitError::Other(format!("no pull request #{number}")))?
-            .detail()
+    fn change_request(&self, number: u64) -> crate::forge::ForgeFuture<'_, ChangeRequestDetail> {
+        Box::pin(async move {
+            let rows = model::parse_pull_rows(
+                &self
+                    .read(args::pulls_list(&self.repo, self.login().await, "all"))
+                    .await?,
+            )?;
+            rows.iter()
+                .find(|r| r.index.trim() == number.to_string())
+                .ok_or_else(|| GitError::Other(format!("no pull request #{number}")))?
+                .detail()
+        })
     }
 
     /// No commit statuses with machine output: none.
-    fn checks(&self, _number: u64) -> Result<Vec<Check>, GitError> {
-        Ok(Vec::new())
+    fn checks(&self, _number: u64) -> crate::forge::ForgeFuture<'_, Vec<Check>> {
+        Box::pin(async move { Ok(Vec::new()) })
     }
 
-    fn runs(&self, _branch: &str, _head: &str) -> Result<Vec<CheckRun>, GitError> {
-        Ok(Vec::new())
+    fn runs<'a>(
+        &'a self,
+        _branch: &'a str,
+        _head: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, Vec<CheckRun>> {
+        Box::pin(async move { Ok(Vec::new()) })
     }
 
-    fn issues(&self) -> Result<Vec<Issue>, GitError> {
-        model::parse_issues(&self.read(args::issues_list(&self.repo, self.login()))?)
+    fn issues(&self) -> crate::forge::ForgeFuture<'_, Vec<Issue>> {
+        Box::pin(async move {
+            model::parse_issues(
+                &self
+                    .read(args::issues_list(&self.repo, self.login().await))
+                    .await?,
+            )
+        })
     }
 
-    fn releases(&self) -> Result<Vec<Release>, GitError> {
-        model::parse_releases(&self.read(args::releases_list(&self.repo, self.login()))?)
+    fn releases(&self) -> crate::forge::ForgeFuture<'_, Vec<Release>> {
+        Box::pin(async move {
+            model::parse_releases(
+                &self
+                    .read(args::releases_list(&self.repo, self.login().await))
+                    .await?,
+            )
+        })
     }
 
     /// tea shows no default branch as JSON: the caller names the base.
-    fn default_branch(&self) -> Result<String, GitError> {
-        Err(GitError::Other(
-            "tea cannot tell the default branch: name the base branch".into(),
-        ))
+    fn default_branch(&self) -> crate::forge::ForgeFuture<'_, String> {
+        Box::pin(async move {
+            Err(GitError::Other(
+                "tea cannot tell the default branch: name the base branch".into(),
+            ))
+        })
     }
 
     /// tea receives user text as argv under the maintainer's text-only exception.
-    fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError> {
-        let out = self.act(args::pulls_create(
-            &self.repo,
-            self.login(),
-            &new.head,
-            &new.base,
-            &new.title,
-            &new.body,
-        ))?;
-        Ok(model::parse_created_url(&out))
+    fn create_change_request<'a>(
+        &'a self,
+        new: &'a NewChangeRequest,
+    ) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move {
+            let out = self
+                .act(args::pulls_create(
+                    &self.repo,
+                    self.login().await,
+                    &new.head,
+                    &new.base,
+                    &new.title,
+                    &new.body,
+                ))
+                .await?;
+            Ok(model::parse_created_url(&out))
+        })
     }
 
-    fn checkout(&self, number: u64) -> Result<(), GitError> {
-        self.act(args::pulls_checkout(&self.repo, self.login(), number))
-            .map(|_| ())
+    fn checkout(&self, number: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(args::pulls_checkout(&self.repo, self.login().await, number))
+                .await
+                .map(|_| ())
+        })
     }
 
     /// Merges in the chosen style. tea cannot delete the head branch while merging; it stays
     /// (delete it from the branch list).
-    fn merge(&self, number: u64, method: MergeMethod, _delete: bool) -> Result<(), GitError> {
-        let style = match method {
-            MergeMethod::Merge => "merge",
-            MergeMethod::Squash => "squash",
-            MergeMethod::Rebase => "rebase",
-        };
-        self.act(args::pulls_merge(&self.repo, self.login(), number, style))
+    fn merge(
+        &self,
+        number: u64,
+        method: MergeMethod,
+        _delete: bool,
+    ) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            let style = match method {
+                MergeMethod::Merge => "merge",
+                MergeMethod::Squash => "squash",
+                MergeMethod::Rebase => "rebase",
+            };
+            self.act(args::pulls_merge(
+                &self.repo,
+                self.login().await,
+                number,
+                style,
+            ))
+            .await
             .map(|_| ())
+        })
     }
 
-    fn set_draft(&self, _number: u64, _draft: bool) -> Result<(), GitError> {
-        Err(refused("drafts"))
+    fn set_draft(&self, _number: u64, _draft: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { Err(refused("drafts")) })
     }
 
-    fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
-        self.act(args::comment(&self.repo, self.login(), number, body))
-            .map(|_| ())
+    fn comment<'a>(&'a self, number: u64, body: &'a str) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            self.act(args::comment(&self.repo, self.login().await, number, body))
+                .await
+                .map(|_| ())
+        })
     }
 
     /// Reviews use tea's approve/reject commands, including the comment as one argument.
-    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
-        if matches!(kind, ReviewKind::RequestChanges) && body.trim().is_empty() {
-            return Err(GitError::Other(
-                "a reason is required when requesting changes".into(),
-            ));
-        }
-        self.act(args::review(
-            &self.repo,
-            self.login(),
-            number,
-            matches!(kind, ReviewKind::Approve),
-            body,
-        ))
-        .map(|_| ())
+    fn review<'a>(
+        &'a self,
+        number: u64,
+        kind: ReviewKind,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            if matches!(kind, ReviewKind::RequestChanges) && body.trim().is_empty() {
+                return Err(GitError::Other(
+                    "a reason is required when requesting changes".into(),
+                ));
+            }
+            self.act(args::review(
+                &self.repo,
+                self.login().await,
+                number,
+                matches!(kind, ReviewKind::Approve),
+                body,
+            ))
+            .await
+            .map(|_| ())
+        })
     }
 
     /// Every review's comments on lines (`tea api`, one read per review that has any).
-    fn review_comments(&self, number: u64) -> Result<Vec<ReviewComment>, GitError> {
-        let reviews =
-            model::parse_reviews(&self.read(args::reviews(&self.repo, self.login(), number))?)?;
-        let mut out = Vec::new();
-        for r in reviews.iter().filter(|r| r.comments_count > 0) {
-            out.extend(model::parse_review_comments(&self.read(
-                args::review_comments(&self.repo, self.login(), number, r.id),
-            )?)?);
-        }
-        Ok(out)
+    fn review_comments(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<ReviewComment>> {
+        Box::pin(async move {
+            let reviews = model::parse_reviews(
+                &self
+                    .read(args::reviews(&self.repo, self.login().await, number))
+                    .await?,
+            )?;
+            let mut out = Vec::new();
+            for r in reviews.iter().filter(|r| r.comments_count > 0) {
+                out.extend(model::parse_review_comments(
+                    &self
+                        .read(args::review_comments(
+                            &self.repo,
+                            self.login().await,
+                            number,
+                            r.id,
+                        ))
+                        .await?,
+                )?);
+            }
+            Ok(out)
+        })
     }
 
     /// A review holding the one comment, from a JSON file (`tea api -d @file`).
-    fn add_review_comment(&self, number: u64, c: &NewReviewComment) -> Result<(), GitError> {
-        let f = crate::git::ops::MessageFile::new(&model::review_body(c))
-            .map_err(|e| GitError::Other(e.to_string()))?;
-        self.act(args::review_with_comments(
-            &self.repo,
-            self.login(),
-            number,
-            &f.path,
-        ))
-        .map(|_| ())
+    fn add_review_comment<'a>(
+        &'a self,
+        number: u64,
+        c: &'a NewReviewComment,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = crate::git::ops::MessageFile::new(&model::review_body(c))
+                .map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::review_with_comments(
+                &self.repo,
+                self.login().await,
+                number,
+                &f.path,
+            ))
+            .await
+            .map(|_| ())
+        })
     }
 
-    fn rerun_failed(&self, _run_id: u64) -> Result<(), GitError> {
-        Err(refused("re-running jobs"))
+    fn rerun_failed(&self, _run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { Err(refused("re-running jobs")) })
     }
 
     fn problem(&self, e: &GitError) -> Problem {
@@ -252,7 +339,7 @@ impl Forge for Tea {
 
 /// Whether Gitea features can work: tea must start and have a saved login for `host` (in
 /// `config_dir` when given). Reads only (`tea login list`).
-pub fn availability_in(
+pub async fn availability_in(
     program: impl Into<PathBuf>,
     dir: &Path,
     log: CommandLog,
@@ -261,7 +348,7 @@ pub fn availability_in(
 ) -> Availability {
     let host = host.unwrap_or(DEFAULT_HOST);
     let r = runner(program, dir, log, config_dir);
-    match r.run(args::login_list(), Mode::Background) {
+    match r.run_async(args::login_list(), Mode::Background).await {
         Err(GitError::Spawn { .. }) => Availability::Missing,
         Err(_) => Availability::SignedOut,
         Ok(out) => match model::parse_logins(&out)
@@ -276,15 +363,16 @@ pub fn availability_in(
 }
 
 /// Whether tea starts (`tea --version`).
-pub fn found(program: &Path, log: &CommandLog) -> bool {
+pub async fn found(program: &Path, log: &CommandLog) -> bool {
     runner(program, &std::env::temp_dir(), log.clone(), None)
-        .run(["--version"], Mode::Background)
+        .run_async(["--version"], Mode::Background)
+        .await
         .is_ok()
 }
 
 /// Every account tea has a login for, on each of `hosts`, across the user's own tea config and
 /// the app's folders. Logins only.
-pub fn list_accounts(
+pub async fn list_accounts(
     program: &Path,
     log: &CommandLog,
     data_dir: Option<&Path>,
@@ -302,7 +390,8 @@ pub fn list_accounts(
     for dir in &dirs {
         let r = runner(program, &std::env::temp_dir(), log.clone(), dir.as_deref());
         let Some(logins) = r
-            .run(args::login_list(), Mode::Background)
+            .run_async(args::login_list(), Mode::Background)
+            .await
             .ok()
             .and_then(|o| model::parse_logins(&o).ok())
         else {
@@ -469,6 +558,7 @@ pub(crate) mod fake {
 mod tests {
     use super::fake::FakeTea;
     use super::*;
+    use crate::git::Wait as _;
 
     fn tea(f: &FakeTea, log: &CommandLog) -> Tea {
         Tea::new(
@@ -490,12 +580,15 @@ mod tests {
         f.answer("issues-list", include_str!("fixtures/issues_list.json"));
         f.answer("releases-list", include_str!("fixtures/releases_list.json"));
         let t = tea(&f, &log);
-        assert_eq!(t.change_requests().unwrap().len(), 2);
-        assert_eq!(t.change_request(9).unwrap().state, state::MERGED);
-        assert!(t.change_request(99).is_err());
-        assert_eq!(t.issues().unwrap().len(), 1);
-        assert_eq!(t.releases().unwrap().len(), 2);
-        assert!(t.checks(1).unwrap().is_empty() && t.runs("main", "x").unwrap().is_empty());
+        assert_eq!(t.change_requests().wait().unwrap().len(), 2);
+        assert_eq!(t.change_request(9).wait().unwrap().state, state::MERGED);
+        assert!(t.change_request(99).wait().is_err());
+        assert_eq!(t.issues().wait().unwrap().len(), 1);
+        assert_eq!(t.releases().wait().unwrap().len(), 2);
+        assert!(
+            t.checks(1).wait().unwrap().is_empty()
+                && t.runs("main", "x").wait().unwrap().is_empty()
+        );
         let calls = f.calls();
         assert_eq!(
             calls.iter().filter(|c| c.starts_with("login list")).count(),
@@ -521,22 +614,25 @@ mod tests {
             title: "Add it".into(),
             ..Default::default()
         };
-        assert_eq!(t.create_change_request(&new).unwrap(), "");
+        assert_eq!(t.create_change_request(&new).wait().unwrap(), "");
         let with_body = NewChangeRequest {
             body: "description words".into(),
             ..new.clone()
         };
-        t.create_change_request(&with_body).unwrap();
-        t.merge(4, MergeMethod::Rebase, true).unwrap();
-        t.review(4, ReviewKind::Approve, "").unwrap();
-        t.review(4, ReviewKind::Approve, "looks good").unwrap();
-        t.review(4, ReviewKind::RequestChanges, "please fix")
+        t.create_change_request(&with_body).wait().unwrap();
+        t.merge(4, MergeMethod::Rebase, true).wait().unwrap();
+        t.review(4, ReviewKind::Approve, "").wait().unwrap();
+        t.review(4, ReviewKind::Approve, "looks good")
+            .wait()
             .unwrap();
-        assert!(t.review(4, ReviewKind::RequestChanges, "").is_err());
-        t.comment(4, "hi").unwrap();
-        assert!(t.set_draft(4, true).is_err());
-        assert!(t.default_branch().is_err());
-        t.checkout(4).unwrap();
+        t.review(4, ReviewKind::RequestChanges, "please fix")
+            .wait()
+            .unwrap();
+        assert!(t.review(4, ReviewKind::RequestChanges, "").wait().is_err());
+        t.comment(4, "hi").wait().unwrap();
+        assert!(t.set_draft(4, true).wait().is_err());
+        assert!(t.default_branch().wait().is_err());
+        t.checkout(4).wait().unwrap();
         let calls: Vec<_> = f
             .calls()
             .into_iter()
@@ -565,7 +661,7 @@ mod tests {
             "api-comments",
             r#"[{"id":31,"body":"Nit","user":{"login":"ann"},"path":"src/a.rs","position":4,"original_position":0,"html_url":"https://codeberg.org/o/r/pulls/9#issuecomment-31","created_at":"2026-12-01T10:00:00Z","pull_request_review_id":3}]"#,
         );
-        let cs = t.review_comments(9).unwrap();
+        let cs = t.review_comments(9).wait().unwrap();
         assert_eq!(cs.len(), 1, "a review with no comments is not read");
         assert_eq!((cs[0].path.as_str(), cs[0].line), ("src/a.rs", Some(4)));
         assert_eq!(cs[0].author.login, "ann");
@@ -579,9 +675,10 @@ mod tests {
                 commit: "abc".into(),
             },
         )
+        .wait()
         .unwrap();
         assert!(
-            t.reply_review_comment(9, &cs[0], "x").is_err(),
+            t.reply_review_comment(9, &cs[0], "x").wait().is_err(),
             "no replies"
         );
         let calls: Vec<String> = f.calls().iter().map(|c| c.replace('"', "")).collect();
@@ -608,16 +705,16 @@ mod tests {
         let f = FakeTea::new();
         let dir = f.dir.path();
         assert_eq!(
-            availability_in(dir.join("nope"), dir, log.clone(), None, None),
+            availability_in(dir.join("nope"), dir, log.clone(), None, None).wait(),
             Availability::Missing
         );
         assert_eq!(
-            availability_in(&f.program, dir, log.clone(), Some("codeberg.org"), None),
+            availability_in(&f.program, dir, log.clone(), Some("codeberg.org"), None).wait(),
             Availability::SignedOut
         );
         f.answer("login-list", include_str!("fixtures/login_list.json"));
         assert_eq!(
-            availability_in(&f.program, dir, log.clone(), Some("codeberg.org"), None),
+            availability_in(&f.program, dir, log.clone(), Some("codeberg.org"), None).wait(),
             Availability::Ready {
                 login: "me-reviewer".into()
             }
@@ -626,18 +723,18 @@ mod tests {
         o.insert("git.corp.example".to_string(), ForgeKind::Gitea);
         let hosts = account_hosts(&o);
         assert_eq!(hosts, ["gitea.com", "codeberg.org", "git.corp.example"]);
-        let acc = list_accounts(&f.program, &log, None, &hosts);
+        let acc = list_accounts(&f.program, &log, None, &hosts).wait();
         let logins: Vec<_> = acc.iter().map(|a| a.login.as_str()).collect();
         assert_eq!(logins, ["me-reviewer", "me-at-work"]);
         let t = tea(&f, &log);
         f.fail("pulls-list", "Error: 401 Unauthorized");
         assert_eq!(
-            problem(&t.change_requests().unwrap_err()),
+            problem(&t.change_requests().wait().unwrap_err()),
             Problem::SignedOut
         );
         let cfg = dir.join("acct");
         let own = Tea::new(&f.program, dir, log.clone(), None, "o/r", Some(&cfg));
-        own.issues().unwrap();
+        own.issues().wait().unwrap();
         assert_eq!(
             f.config_dirs().last().unwrap(),
             &format!("c{}", cfg.display())

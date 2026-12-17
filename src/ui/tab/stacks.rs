@@ -170,7 +170,9 @@ impl Tab {
             move |_| async move {
                 {
                     let forge = target.open();
-                    stack::open_change_requests(forge.as_ref(), &st).map_err(|e| e.to_string())
+                    stack::open_change_requests(forge.as_ref(), &st)
+                        .await
+                        .map_err(|e| e.to_string())
                 }
             },
             |this, opened, _, cx| {

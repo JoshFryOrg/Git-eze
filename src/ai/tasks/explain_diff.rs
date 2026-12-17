@@ -21,15 +21,18 @@ pub struct Input {
     pub diff: Prepared,
 }
 
-pub fn gather(repo: &Repo, rev: &str, limits: &Limits) -> Result<Input, GitError> {
-    let msg = repo.git.run(
-        ["log", "-1", "--no-color", "--format=%B", rev, "--"],
-        Mode::Background,
-    )?;
+pub async fn gather(repo: &Repo, rev: &str, limits: &Limits) -> Result<Input, GitError> {
+    let msg = repo
+        .git
+        .run_async(
+            ["log", "-1", "--no-color", "--format=%B", rev, "--"],
+            Mode::Background,
+        )
+        .await?;
     Ok(Input {
         rev: rev.into(),
         message: String::from_utf8_lossy(&msg).trim().to_string(),
-        diff: context::filter(context::commit_changes(repo, rev)?, limits),
+        diff: context::filter(context::commit_changes(repo, rev).await?, limits),
     })
 }
 

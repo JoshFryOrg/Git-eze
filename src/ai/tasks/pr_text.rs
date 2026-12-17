@@ -32,11 +32,19 @@ const TEMPLATES: [&str; 3] = [
     "PULL_REQUEST_TEMPLATE.md",
 ];
 
-pub fn gather(repo: &Repo, base: &str, head: &str, limits: &Limits) -> Result<Input, GitError> {
-    let commits = context::messages(repo, &format!("{base}..{head}"), 50)?;
-    let mb = repo.git.run(["merge-base", base, head], Mode::Background)?;
+pub async fn gather(
+    repo: &Repo,
+    base: &str,
+    head: &str,
+    limits: &Limits,
+) -> Result<Input, GitError> {
+    let commits = context::messages(repo, &format!("{base}..{head}"), 50).await?;
+    let mb = repo
+        .git
+        .run_async(["merge-base", base, head], Mode::Background)
+        .await?;
     let mb = String::from_utf8_lossy(&mb).trim().to_string();
-    let diff = context::filter(context::changes(repo, &[&mb, head])?, limits);
+    let diff = context::filter(context::changes(repo, &[&mb, head]).await?, limits);
     let template = TEMPLATES
         .iter()
         .find_map(|t| std::fs::read_to_string(repo.root.join(t)).ok())
@@ -95,6 +103,7 @@ pub fn parse(v: &Value) -> Result<PrText, AiError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait as _;
     use crate::git::repo::testutil::{git, init, user_repo};
     use serde_json::json;
 
@@ -135,7 +144,9 @@ mod tests {
         std::fs::write(d.join("x.rs"), "fn x() {}\n").unwrap();
         git(&d, &["add", "x.rs"]);
         c("Add x");
-        let i = gather(&user_repo(&d), "main", "feat", &Limits::default()).unwrap();
+        let i = gather(&user_repo(&d), "main", "feat", &Limits::default())
+            .wait()
+            .unwrap();
         assert!(i.commits.contains("Add x"));
         assert!(!i.commits.contains("base"));
         assert!(i.diff.text.contains("+fn x()"));

@@ -54,8 +54,8 @@ impl Tab {
             None,
             move |this, text, w, cx| {
                 let to = to.clone();
-                this.gh_action(w, cx, s::GH_DONE.into(), move |gh| {
-                    gh.reply_review_comment(number, &to, &text)
+                this.gh_action(w, cx, s::GH_DONE.into(), move |gh| async move {
+                    gh.reply_review_comment(number, &to, &text).await
                 });
             },
         );
@@ -126,8 +126,8 @@ impl Tab {
                     body,
                     commit: commit.clone(),
                 };
-                this.gh_action(w, cx, s::GH_DONE.into(), move |gh| {
-                    gh.add_review_comment(number, &c)
+                this.gh_action(w, cx, s::GH_DONE.into(), move |gh| async move {
+                    gh.add_review_comment(number, &c).await
                 });
             },
         );

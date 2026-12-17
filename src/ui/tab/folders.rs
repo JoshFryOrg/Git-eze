@@ -91,6 +91,7 @@ impl Tab {
                 {
                     let josh = Josh::new(program, r.git.log.clone());
                     josh.open_view(r, &root, &branch, &folders)
+                        .await
                         .map_err(|e| error_text(&e))
                 }
             },
@@ -178,6 +179,7 @@ impl Tab {
                         {
                             let josh = Josh::new(program, r.git.log.clone());
                             josh.split(r, &root, &branch, &folders, &d2)
+                                .await
                                 .map(|_| ())
                                 .map_err(|e| error_text(&e))
                         }
@@ -206,7 +208,9 @@ impl Tab {
                     cx,
                     move |r| async move {
                         let r = &r;
-                        josh::clear(r, josh::views_root().as_deref()).map_err(|e| error_text(&e))
+                        josh::clear(r, josh::views_root().as_deref())
+                            .await
+                            .map_err(|e| error_text(&e))
                     },
                     |this, _: usize, _, cx| {
                         this.op_notice = Some(s::JOSH_CLEARED.to_string());
@@ -242,6 +246,7 @@ impl Tab {
                     let josh = Josh::new(program, r.git.log.clone());
                     if write {
                         josh.write_back(&source, &view)
+                            .await
                             .map(|w| match w {
                                 WriteBack::Nothing => s::JOSH_NOTHING.to_string(),
                                 WriteBack::Written { commits } => {
@@ -251,6 +256,7 @@ impl Tab {
                             .map_err(|e| error_text(&e))
                     } else {
                         josh.update(&source, &view)
+                            .await
                             .map(|sync| sync_notice(sync, &view.branch).unwrap_or_default())
                             .map_err(|e| error_text(&e))
                     }

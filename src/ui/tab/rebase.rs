@@ -270,9 +270,7 @@ impl Tab {
         }
         let repo = state.repo.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let range = cx
-                .background_spawn(async move { repo.rebase_range(&base).await })
-                .await;
+            let range = async move { repo.rebase_range(&base).await }.await;
             let _ = this.update_in(cx, |this, window, cx| match range {
                 Err(e) => {
                     this.op_error = Some(error_text(&e));
@@ -842,8 +840,10 @@ impl Tab {
             me,
             window,
             cx,
-            move |repo| {
-                let commits = plan::gather(repo, &rev).map_err(|e| error_text(&e))?;
+            move |repo| async move {
+                let commits = plan::gather(&repo, &rev)
+                    .await
+                    .map_err(|e| error_text(&e))?;
                 if commits.is_empty() {
                     return Err(s::AI_NO_COMMITS.into());
                 }
@@ -854,7 +854,7 @@ impl Tab {
                     commits,
                 ))
             },
-            |v, commits| plan::parse(v, &commits),
+            |v, commits| async move { plan::parse(&v, &commits) },
             |ws, steps, cost, _, cx| {
                 if let Some(ed) = ws.rebase.as_mut() {
                     ed.plan = Some(steps);

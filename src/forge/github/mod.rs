@@ -94,12 +94,12 @@ impl Gh {
         self
     }
 
-    fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
-        self.runner.run(args, Mode::Background)
+    async fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
+        self.runner.run_async(args, Mode::Background).await
     }
 
-    fn act(&self, args: Vec<String>) -> Result<(), GitError> {
-        self.runner.run(args, Mode::User).map(|_| ())
+    async fn act(&self, args: Vec<String>) -> Result<(), GitError> {
+        self.runner.run_async(args, Mode::User).await.map(|_| ())
     }
 }
 
@@ -108,131 +108,194 @@ impl crate::forge::Forge for Gh {
         crate::forge::ForgeKind::GitHub
     }
 
-    fn change_requests(&self) -> Result<Vec<crate::forge::ChangeRequest>, GitError> {
-        Ok(model::neutral(model::parse_pr_list(
-            &self.read(args::pr_list(&self.repo))?,
-        )?))
+    fn change_requests(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::ChangeRequest>> {
+        Box::pin(async move {
+            Ok(model::neutral(model::parse_pr_list(
+                &self.read(args::pr_list(&self.repo)).await?,
+            )?))
+        })
     }
 
-    fn change_request(&self, number: u64) -> Result<crate::forge::ChangeRequestDetail, GitError> {
-        Ok(model::parse_pr_view(&self.read(args::pr_view(&self.repo, number))?)?.into())
+    fn change_request(
+        &self,
+        number: u64,
+    ) -> crate::forge::ForgeFuture<'_, crate::forge::ChangeRequestDetail> {
+        Box::pin(async move {
+            Ok(model::parse_pr_view(&self.read(args::pr_view(&self.repo, number)).await?)?.into())
+        })
     }
 
     /// The pull request's checks. gh exits 8 while checks are pending and 1 when one failed (or
     /// when there are none), so those exits are read as JSON too; no output means no checks.
-    fn checks(&self, number: u64) -> Result<Vec<crate::forge::Check>, GitError> {
-        let out = self.runner.run_accepting(
-            args::pr_checks(&self.repo, number),
-            Mode::Background,
-            None,
-            &[0, 1, 8],
-        )?;
-        Ok(model::neutral(model::parse_checks(&out)?))
+    fn checks(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::Check>> {
+        Box::pin(async move {
+            let out = self
+                .runner
+                .run_accepting_with_input_async(
+                    args::pr_checks(&self.repo, number),
+                    Mode::Background,
+                    None,
+                    &[0, 1, 8],
+                )
+                .await?;
+            Ok(model::neutral(model::parse_checks(&out)?))
+        })
     }
 
     /// The newest run of each workflow for `head` on `branch`.
-    fn runs(&self, branch: &str, head: &str) -> Result<Vec<crate::forge::CheckRun>, GitError> {
-        let runs = model::parse_runs(&self.read(args::run_list(&self.repo, branch))?)?;
-        Ok(model::neutral(model::runs_for_head(&runs, head)))
+    fn runs<'a>(
+        &'a self,
+        branch: &'a str,
+        head: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, Vec<crate::forge::CheckRun>> {
+        Box::pin(async move {
+            let runs = model::parse_runs(&self.read(args::run_list(&self.repo, branch)).await?)?;
+            Ok(model::neutral(model::runs_for_head(&runs, head)))
+        })
     }
 
-    fn issues(&self) -> Result<Vec<crate::forge::Issue>, GitError> {
-        let mut issues: Vec<crate::forge::Issue> = model::neutral(model::parse_issues(
-            &self.read(args::issue_list(&self.repo))?,
-        )?);
-        // Sub-issues are extra: when the query fails (an old GitHub Enterprise) the list is flat.
-        if let Ok(pairs) = self
-            .read(args::issue_parents(&self.repo))
-            .and_then(|b| model::parse_issue_parents(&b))
-        {
-            for i in &mut issues {
-                i.parent = pairs.iter().find(|(c, _)| *c == i.number).map(|(_, p)| *p);
+    fn issues(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::Issue>> {
+        Box::pin(async move {
+            let mut issues: Vec<crate::forge::Issue> = model::neutral(model::parse_issues(
+                &self.read(args::issue_list(&self.repo)).await?,
+            )?);
+            // Sub-issues are extra: when the query fails (an old GitHub Enterprise) the list is flat.
+            if let Ok(pairs) = self
+                .read(args::issue_parents(&self.repo))
+                .await
+                .and_then(|b| model::parse_issue_parents(&b))
+            {
+                for i in &mut issues {
+                    i.parent = pairs.iter().find(|(c, _)| *c == i.number).map(|(_, p)| *p);
+                }
             }
-        }
-        Ok(issues)
+            Ok(issues)
+        })
     }
 
-    fn releases(&self) -> Result<Vec<crate::forge::Release>, GitError> {
-        model::parse_releases(&self.read(args::release_list(&self.repo))?, &self.repo)
+    fn releases(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::Release>> {
+        Box::pin(async move {
+            model::parse_releases(
+                &self.read(args::release_list(&self.repo)).await?,
+                &self.repo,
+            )
+        })
     }
 
     fn problem(&self, e: &GitError) -> Problem {
         problem(e)
     }
 
-    fn default_branch(&self) -> Result<String, GitError> {
-        model::parse_default_branch(&self.read(args::default_branch(&self.repo))?)
+    fn default_branch(&self) -> crate::forge::ForgeFuture<'_, String> {
+        Box::pin(async move {
+            model::parse_default_branch(&self.read(args::default_branch(&self.repo)).await?)
+        })
     }
 
     /// Opens a pull request; returns its URL (gh prints it on stdout).
-    fn create_change_request(&self, pr: &NewPr) -> Result<String, GitError> {
-        let body = MessageFile::new(&pr.body).map_err(|e| GitError::Other(e.to_string()))?;
-        let out = self
-            .runner
-            .run(args::pr_create(&self.repo, pr, &body.path), Mode::User)?;
-        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    fn create_change_request<'a>(&'a self, pr: &'a NewPr) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move {
+            let body = MessageFile::new(&pr.body).map_err(|e| GitError::Other(e.to_string()))?;
+            let out = self
+                .runner
+                .run_async(args::pr_create(&self.repo, pr, &body.path), Mode::User)
+                .await?;
+            Ok(String::from_utf8_lossy(&out).trim().to_string())
+        })
     }
 
-    fn checkout(&self, number: u64) -> Result<(), GitError> {
-        self.act(args::pr_checkout(&self.repo, number))
+    fn checkout(&self, number: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::pr_checkout(&self.repo, number)).await })
     }
 
-    fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError> {
-        self.act(args::pr_merge(&self.repo, number, method, delete))
-    }
-
-    fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError> {
-        self.act(args::pr_ready(&self.repo, number, draft))
-    }
-
-    fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
-        let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
-        self.act(args::pr_comment(&self.repo, number, &f.path))
-    }
-
-    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
-        let f = if body.trim().is_empty() {
-            None
-        } else {
-            Some(MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?)
-        };
-        self.act(args::pr_review(
-            &self.repo,
-            number,
-            kind,
-            f.as_ref().map(|f| f.path.as_path()),
-        ))
-    }
-
-    fn rerun_failed(&self, run_id: u64) -> Result<(), GitError> {
-        self.act(args::run_rerun_failed(&self.repo, run_id))
-    }
-
-    fn review_comments(&self, number: u64) -> Result<Vec<crate::forge::ReviewComment>, GitError> {
-        model::parse_review_comments(&self.read(args::review_comments(&self.repo, number))?)
-    }
-
-    fn add_review_comment(
+    fn merge(
         &self,
         number: u64,
-        c: &crate::forge::NewReviewComment,
-    ) -> Result<(), GitError> {
-        let f = MessageFile::new(&c.body).map_err(|e| GitError::Other(e.to_string()))?;
-        self.act(args::add_review_comment(&self.repo, number, c, &f.path))
+        method: MergeMethod,
+        delete: bool,
+    ) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(args::pr_merge(&self.repo, number, method, delete))
+                .await
+        })
+    }
+
+    fn set_draft(&self, number: u64, draft: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::pr_ready(&self.repo, number, draft)).await })
+    }
+
+    fn comment<'a>(&'a self, number: u64, body: &'a str) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::pr_comment(&self.repo, number, &f.path))
+                .await
+        })
+    }
+
+    fn review<'a>(
+        &'a self,
+        number: u64,
+        kind: ReviewKind,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = if body.trim().is_empty() {
+                None
+            } else {
+                Some(MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?)
+            };
+            self.act(args::pr_review(
+                &self.repo,
+                number,
+                kind,
+                f.as_ref().map(|f| f.path.as_path()),
+            ))
+            .await
+        })
+    }
+
+    fn rerun_failed(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::run_rerun_failed(&self.repo, run_id)).await })
+    }
+
+    fn review_comments(
+        &self,
+        number: u64,
+    ) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::ReviewComment>> {
+        Box::pin(async move {
+            model::parse_review_comments(
+                &self.read(args::review_comments(&self.repo, number)).await?,
+            )
+        })
+    }
+
+    fn add_review_comment<'a>(
+        &'a self,
+        number: u64,
+        c: &'a crate::forge::NewReviewComment,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = MessageFile::new(&c.body).map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::add_review_comment(&self.repo, number, c, &f.path))
+                .await
+        })
     }
 
     /// GitHub answers the thread's first comment; an answer to an answer goes there too.
-    fn reply_review_comment(
-        &self,
+    fn reply_review_comment<'a>(
+        &'a self,
         number: u64,
-        to: &crate::forge::ReviewComment,
-        body: &str,
-    ) -> Result<(), GitError> {
-        let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
-        let root = to.in_reply_to.unwrap_or(to.id);
-        self.act(args::reply_review_comment(
-            &self.repo, number, root, &f.path,
-        ))
+        to: &'a crate::forge::ReviewComment,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
+            let root = to.in_reply_to.unwrap_or(to.id);
+            self.act(args::reply_review_comment(
+                &self.repo, number, root, &f.path,
+            ))
+            .await
+        })
     }
 }
 
@@ -253,17 +316,17 @@ pub(crate) fn runner(program: impl Into<PathBuf>, dir: &Path, log: CommandLog) -
 /// Decides whether GitHub features can work: origin must be on GitHub (`github_repo`), `gh` must
 /// start, and an account must be signed in to github.com. Reads only (`gh auth status --json`).
 #[cfg(test)]
-pub fn availability(
+pub async fn availability(
     program: impl Into<PathBuf>,
     dir: &Path,
     log: CommandLog,
     github_repo: Option<&str>,
 ) -> Availability {
-    availability_in(program, dir, log, github_repo, None)
+    availability_in(program, dir, log, github_repo, None).await
 }
 
 /// As [`availability`], reading the sign-in in `config_dir` when given (D15).
-pub fn availability_in(
+pub async fn availability_in(
     program: impl Into<PathBuf>,
     dir: &Path,
     log: CommandLog,
@@ -274,7 +337,7 @@ pub fn availability_in(
         return Availability::NoProvider;
     }
     let r = accounts::runner_in(program, dir, log, config_dir);
-    match r.run(args::auth_status(), Mode::Background) {
+    match r.run_async(args::auth_status(), Mode::Background).await {
         Err(GitError::Spawn { .. }) => Availability::Missing,
         Err(_) => Availability::SignedOut,
         Ok(out) => match model::parse_auth_login(&out) {
@@ -391,6 +454,7 @@ mod tests {
     use super::fake::FakeGh;
     use super::*;
     use crate::forge::Forge;
+    use crate::git::Wait as _;
 
     fn gh(f: &FakeGh, log: &CommandLog) -> Gh {
         Gh::new(&f.program, f.dir.path(), log.clone(), "o/r")
@@ -402,28 +466,28 @@ mod tests {
         let f = FakeGh::new();
         let dir = f.dir.path();
         assert_eq!(
-            availability(&f.program, dir, log.clone(), None),
+            availability(&f.program, dir, log.clone(), None).wait(),
             Availability::NoProvider
         );
         assert_eq!(
-            availability(dir.join("no-such-gh"), dir, log.clone(), Some("o/r")),
+            availability(dir.join("no-such-gh"), dir, log.clone(), Some("o/r")).wait(),
             Availability::Missing
         );
         f.answer("auth-status", include_str!("fixtures/auth_none.json"));
         assert_eq!(
-            availability(&f.program, dir, log.clone(), Some("o/r")),
+            availability(&f.program, dir, log.clone(), Some("o/r")).wait(),
             Availability::SignedOut
         );
         f.answer("auth-status", include_str!("fixtures/auth_ok.json"));
         assert_eq!(
-            availability(&f.program, dir, log.clone(), Some("o/r")),
+            availability(&f.program, dir, log.clone(), Some("o/r")).wait(),
             Availability::Ready {
                 login: "me-reviewer".into()
             }
         );
         f.fail("auth-status", "fatal: something broke");
         assert_eq!(
-            availability(&f.program, dir, log.clone(), Some("o/r")),
+            availability(&f.program, dir, log.clone(), Some("o/r")).wait(),
             Availability::SignedOut
         );
         // Every gh call was logged, and gh was told not to prompt.
@@ -441,18 +505,22 @@ mod tests {
         f.answer("issue-list", include_str!("fixtures/issue_list.json"));
         f.answer("run-list", include_str!("fixtures/run_list.json"));
         f.answer("repo-view", include_str!("fixtures/repo_view.json"));
-        assert_eq!(g.change_requests().unwrap().len(), 4);
-        assert_eq!(g.change_request(15330).unwrap().title, "Draft: a thing");
-        assert_eq!(g.issues().unwrap().len(), 2);
+        assert_eq!(g.change_requests().wait().unwrap().len(), 4);
+        assert_eq!(
+            g.change_request(15330).wait().unwrap().title,
+            "Draft: a thing"
+        );
+        assert_eq!(g.issues().wait().unwrap().len(), 2);
         assert_eq!(
             g.runs("feature/x", "850c8d1c6f400eb0a37e24e90ab64100b6cb12e7")
+                .wait()
                 .unwrap()
                 .len(),
             2
         );
-        assert_eq!(g.default_branch().unwrap(), "trunk");
+        assert_eq!(g.default_branch().wait().unwrap(), "trunk");
         // No pr-checks answer: gh printed nothing, which is "no checks".
-        assert!(g.checks(15330).unwrap().is_empty());
+        assert!(g.checks(15330).wait().unwrap().is_empty());
         let calls = f.calls();
         assert!(calls[0].starts_with("pr list -R o/r --state open"));
         assert!(
@@ -478,14 +546,15 @@ mod tests {
                 draft: true,
                 ..Default::default()
             })
+            .wait()
             .unwrap();
         assert_eq!(url, "https://github.com/o/r/pull/99");
-        g.merge(99, MergeMethod::Squash, true).unwrap();
-        g.comment(99, "hi").unwrap();
-        g.review(99, ReviewKind::Approve, "").unwrap();
-        g.set_draft(99, false).unwrap();
-        g.checkout(99).unwrap();
-        g.rerun_failed(5).unwrap();
+        g.merge(99, MergeMethod::Squash, true).wait().unwrap();
+        g.comment(99, "hi").wait().unwrap();
+        g.review(99, ReviewKind::Approve, "").wait().unwrap();
+        g.set_draft(99, false).wait().unwrap();
+        g.checkout(99).wait().unwrap();
+        g.rerun_failed(5).wait().unwrap();
         let calls = f.calls();
         assert!(calls[0].starts_with("pr create -R o/r --head feat --base main"));
         assert!(calls[0].contains("--body-file") && calls[0].ends_with("--draft"));
@@ -514,7 +583,7 @@ mod tests {
             "api---paginate",
             include_str!("fixtures/review_comments.json"),
         );
-        let cs = g.review_comments(7).unwrap();
+        let cs = g.review_comments(7).wait().unwrap();
         assert_eq!(cs.len(), 2);
         assert_eq!((cs[0].author.login.as_str(), cs[0].line), ("ann", Some(4)));
         assert_eq!(cs[1].in_reply_to, Some(11));
@@ -529,6 +598,7 @@ mod tests {
                 commit: "abc".into(),
             },
         )
+        .wait()
         .unwrap();
         // Windows' cmd echo keeps the quotes it was given around arguments with `=`.
         let calls: Vec<String> = f.calls().iter().map(|c| c.replace('"', "")).collect();
@@ -538,7 +608,7 @@ mod tests {
         ));
         assert!(calls[1].contains("-F body=@"));
         // A reply to an answer goes to the thread's first comment.
-        g.reply_review_comment(7, &cs[1], "Thanks").unwrap();
+        g.reply_review_comment(7, &cs[1], "Thanks").wait().unwrap();
         let calls: Vec<String> = f.calls().iter().map(|c| c.replace('"', "")).collect();
         assert!(
             calls[2].starts_with("api -X POST repos/o/r/pulls/7/comments/11/replies -F body=@")
@@ -561,13 +631,14 @@ mod tests {
                 log.clone(),
                 Some("o/r"),
                 Some(&cfg)
-            ),
+            )
+            .wait(),
             Availability::Ready { .. }
         ));
         let g = gh(&f, &log).with_config_dir(Some(&cfg));
-        g.change_requests().unwrap_or_default();
-        g.checkout(1).unwrap();
-        gh(&f, &log).checkout(2).unwrap();
+        g.change_requests().wait().unwrap_or_default();
+        g.checkout(1).wait().unwrap();
+        gh(&f, &log).checkout(2).wait().unwrap();
         let want = format!("c{}", cfg.display());
         assert_eq!(
             f.config_dirs(),
@@ -583,22 +654,22 @@ mod tests {
         let g = gh(&f, &log);
         f.fail("pr-list", "GraphQL: API rate limit exceeded for user ID 1.");
         assert_eq!(
-            problem(&g.change_requests().unwrap_err()),
+            problem(&g.change_requests().wait().unwrap_err()),
             Problem::RateLimited
         );
         f.fail(
             "issue-list",
             "To get started with GitHub CLI, please run:  gh auth login",
         );
-        assert_eq!(problem(&g.issues().unwrap_err()), Problem::SignedOut);
+        assert_eq!(problem(&g.issues().wait().unwrap_err()), Problem::SignedOut);
         f.fail("pr-merge", "Pull request is not mergeable");
         assert_eq!(
-            problem(&g.merge(1, MergeMethod::Merge, false).unwrap_err()),
+            problem(&g.merge(1, MergeMethod::Merge, false).wait().unwrap_err()),
             Problem::Other("Pull request is not mergeable".into())
         );
         let missing = Gh::new(f.dir.path().join("nope"), f.dir.path(), log, "o/r");
         assert_eq!(
-            problem(&missing.change_requests().unwrap_err()),
+            problem(&missing.change_requests().wait().unwrap_err()),
             Problem::Missing
         );
     }

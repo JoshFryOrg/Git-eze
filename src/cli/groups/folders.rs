@@ -133,6 +133,7 @@ pub(crate) async fn folder_view_with(
             let josh = josh.expect("josh located");
             let (v, sync) = josh
                 .open_view(repo, root, &v.branch, &v.folders)
+                .await
                 .map_err(CliError::git)?;
             let mut data = view_json(&v);
             data["sync"] = sync_json(sync);
@@ -147,6 +148,7 @@ pub(crate) async fn folder_view_with(
             let sync = josh
                 .expect("josh located")
                 .update(repo, &v)
+                .await
                 .map_err(CliError::git)?;
             let mut data = view_json(&v);
             data["sync"] = sync_json(sync);
@@ -161,6 +163,7 @@ pub(crate) async fn folder_view_with(
             let commits = match josh
                 .expect("josh located")
                 .write_back(repo, &v)
+                .await
                 .map_err(CliError::git)?
             {
                 WriteBack::Nothing => 0,
@@ -172,7 +175,7 @@ pub(crate) async fn folder_view_with(
             ))
         }
         FolderViewCmd::Clear => {
-            let refs = josh::josh_refs(repo).map_err(CliError::git)?;
+            let refs = josh::josh_refs(repo).await.map_err(CliError::git)?;
             let views = josh::list_views(root, &repo.root);
             let data = json!({"refs": refs.len(), "views": views.iter().map(view_json).collect::<Vec<_>>()});
             cx.confirm(
@@ -188,7 +191,7 @@ pub(crate) async fn folder_view_with(
                 d["dry_run"] = json!(true);
                 return Ok(Outcome::new(d, "(dry run) nothing deleted"));
             }
-            let n = josh::clear(repo, Some(root)).map_err(CliError::git)?;
+            let n = josh::clear(repo, Some(root)).await.map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"refs": n, "views": views.len(), "dry_run": false}),
                 format!("deleted {n} refs and {} views", views.len()),
@@ -232,14 +235,14 @@ pub(crate) fn report_json(r: &updates::Report) -> Value {
     })
 }
 
-pub fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (_, settings) = cx.settings()?;
     let (git, gh) = (settings.git(), settings.gh());
     let os = updates::release::Platform::current().os;
     match cmd {
         UpdateCmd::Check => {
             let data = crate::app::settings::data_dir();
-            let acct = updates::account_dir(&gh, &cx.log, data.as_deref());
+            let acct = updates::account_dir(&gh, &cx.log, data.as_deref()).await;
             let r = updates::check(
                 &git,
                 &gh,
@@ -247,7 +250,8 @@ pub fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
                 crate::ai::locate::claude(settings.ai.claude_path.as_deref()).as_deref(),
                 &cx.log,
                 acct.as_deref(),
-            );
+            )
+            .await;
             let human = r
                 .tools
                 .iter()
@@ -310,13 +314,15 @@ pub fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
             }
             match what {
                 InstallArg::Josh => {
-                    let path = josh::request_install(&gh, &cx.log).map_err(update_err)?;
+                    let path = josh::request_install(&gh, &cx.log)
+                        .await
+                        .map_err(update_err)?;
                     Ok(Outcome::new(
                         json!({"what": word, "path": path, "dry_run": false}),
                         format!("installed josh at {}", path.display()),
                     ))
                 }
-                InstallArg::App => install_app(&gh, cx),
+                InstallArg::App => install_app(&gh, cx).await,
             }
         }
     }
@@ -324,7 +330,7 @@ pub fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
 
 /// Updates Git-eze itself, as the app's Updates page does; refused while the app runs (it would
 /// be replaced under itself).
-fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
+async fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
     use updates::release::Platform;
     if crate::cli::control::app_running() {
         return Err(CliError::new(
@@ -335,9 +341,10 @@ fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
         .hint("quit Git-eze (or update from its Updates page), then run this again"));
     }
     let data = crate::app::settings::data_dir();
-    let acct = updates::account_dir(gh, &cx.log, data.as_deref());
+    let acct = updates::account_dir(gh, &cx.log, data.as_deref()).await;
     let runner = updates::gh_runner_in(gh, &std::env::temp_dir(), &cx.log, acct.as_deref());
     let (repo, rel) = updates::latest_app_release(&runner)
+        .await
         .map_err(update_err)?
         .ok_or_else(|| update_err(UpdateError::NoRelease))?;
     // The app's program sits beside this one.
@@ -356,10 +363,13 @@ fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
         &work,
         &updates::tar_program(),
     )
+    .await
     .map_err(update_err)?;
     let how = match &done {
         updates::SelfUpdate::Installer(msi) => {
-            updates::start_installer(msi, &cx.log).map_err(update_err)?;
+            updates::start_installer(msi, &cx.log)
+                .await
+                .map_err(update_err)?;
             "installer started"
         }
         updates::SelfUpdate::Swapped => "replaced",
@@ -491,7 +501,7 @@ mod tests {
             include_str!("../../updates/fixtures/gh_release.json"),
         );
         let log = CommandLog::default();
-        let r = updates::check(Path::new("git"), &f.program, None, None, &log, None);
+        let r = updates::check(Path::new("git"), &f.program, None, None, &log, None).wait();
         let data = report_json(&r);
         assert_eq!(data["gh"], "ready");
         assert_eq!(data["tools"][0]["tool"], "git-eze");

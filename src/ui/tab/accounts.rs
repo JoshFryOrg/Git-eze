@@ -146,9 +146,7 @@ impl Tab {
         let (gh, log) = (self.settings.gh(), self.log.clone());
         cx.spawn(async move |this, cx| {
             let who = login.clone();
-            let r = cx
-                .network(move || accounts::follow_terminals(&gh, &log, enabled, &who))
-                .await;
+            let r = async move { accounts::follow_terminals(&gh, &log, enabled, &who).await }.await;
             let _ = this.update(cx, |this, cx| {
                 match r {
                     Ok(accounts::Follow::NotSignedIn) => {
@@ -175,12 +173,11 @@ impl Tab {
         let gh = self.settings.gh();
         let log = self.log.clone();
         cx.spawn(async move |this, cx| {
-            let list = cx
-                .network(move || {
-                    let data = crate::app::settings::data_dir();
-                    accounts::list(&gh, &log, data.as_deref())
-                })
-                .await;
+            let list = async move {
+                let data = crate::app::settings::data_dir();
+                accounts::list(&gh, &log, data.as_deref()).await
+            }
+            .await;
             let signin = repo.local_signin().await.ok();
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this.repo_page.as_mut() {

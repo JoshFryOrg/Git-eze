@@ -223,7 +223,7 @@ pub struct Ready {
 /// Resolves the profile for `repo` (or the default with none), finds `claude` and reads who is
 /// signed in. Every entry point (the app's buttons and the command line) starts here, so both
 /// apply the same switches (D1), folder policy (D4) and cost rule (D6).
-pub fn ready(
+pub async fn ready(
     settings: &crate::app::settings::Settings,
     repo: Option<&Path>,
     log: &crate::git::CommandLog,
@@ -256,7 +256,7 @@ pub fn ready(
         cap_cost: false,
         log: log.clone(),
     };
-    let sign_in = cli.status()?;
+    let sign_in = cli.status().await?;
     if !sign_in.logged_in {
         return Err(AiError::new(
             ErrorKind::SignedOut,
@@ -380,18 +380,18 @@ pub struct Outcome {
 pub trait Provider: Send + Sync {
     fn kind(&self) -> ProviderKind;
     /// `claude --version`.
-    fn version(&self) -> Result<String, AiError>;
+    fn version(&self) -> impl std::future::Future<Output = Result<String, AiError>>;
     /// Who is signed in (never a token).
-    fn status(&self) -> Result<SignIn, AiError>;
+    fn status(&self) -> impl std::future::Future<Output = Result<SignIn, AiError>>;
     /// The sign-in command for a terminal the app opens; never run hidden.
     fn login_command(&self) -> Vec<String>;
-    /// Runs one request; `cancel` stops it.
+    /// Runs one request, awaited; `cancel` stops it.
     fn run(
         &self,
         req: &Request,
-        on_event: &mut dyn FnMut(Event),
+        on_event: &mut (dyn FnMut(Event) + Send),
         cancel: &crate::git::runner::Progress,
-    ) -> Result<Outcome, AiError>;
+    ) -> impl std::future::Future<Output = Result<Outcome, AiError>>;
 }
 
 #[cfg(test)]

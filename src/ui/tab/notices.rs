@@ -28,7 +28,7 @@ impl Tab {
             return;
         };
         let log = self.log.clone();
-        cx.background_spawn(async move {
+        cx.spawn(async move |_, _| {
             for n in fresh {
                 notify::show_os(&dir, &log, s::NOTE_APP, &words(&n)).await;
             }

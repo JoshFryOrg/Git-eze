@@ -314,14 +314,14 @@ impl Tab {
             }
         }
         cx.spawn(async move |this, cx| {
-            let pair = cx
+            let pair = load_pair_at(&repo, old, new, anyway).await;
+            // Rendering a PDF page is real work: the background pool, after the awaited read.
+            let (pair, pages) = cx
                 .background_spawn(async move {
-                    let pair = load_pair_at(&repo, old, new, anyway).await;
                     let pages = [pdf_page(&pair.old), pdf_page(&pair.new)];
                     (pair, pages)
                 })
                 .await;
-            let (pair, pages) = pair;
             let _ = this.update(cx, |this, cx| {
                 if let Some(v) = this.file_view_mut(&target) {
                     let [po, pn] = pages;
@@ -366,9 +366,10 @@ impl Tab {
         self.diff_render = Some((src.clone(), None));
         cx.spawn(async move |this, cx| {
             let wanted = src.clone();
+            let pair = crate::app::file_preview::load::load_pair(&repo, &src, false).await;
+            // Rendering the text (markup, highlighting) is CPU work: the background pool.
             let rendered = cx
                 .background_spawn(async move {
-                    let pair = crate::app::file_preview::load::load_pair(&repo, &src, false).await;
                     let side = pair.new.or(pair.old)?.ok()?;
                     let text = side
                         .blob
@@ -634,12 +635,10 @@ impl Tab {
         let start = cx.spawn({
             let target = target.clone();
             async move |this, cx| {
-                let file = cx
-                    .background_spawn(async move {
-                        crate::app::file_preview::player::file_for(&repo, &source, &path, &dir)
-                            .await
-                    })
-                    .await;
+                let file = async move {
+                    crate::app::file_preview::player::file_for(&repo, &source, &path, &dir).await
+                }
+                .await;
                 let started = this.update(cx, |this, cx| {
                     let Some(v) = this
                         .file_view_mut(&target)
@@ -920,11 +919,10 @@ impl Tab {
         };
         let dir = cache.join("file-preview");
         cx.spawn(async move |this, cx| {
-            let file = cx
-                .background_spawn(async move {
-                    crate::app::file_preview::player::file_for(&repo, &source, &path, &dir).await
-                })
-                .await;
+            let file = async move {
+                crate::app::file_preview::player::file_for(&repo, &source, &path, &dir).await
+            }
+            .await;
             let _ = this.update(cx, |this, cx| match file {
                 Ok(f) => cx.open_with_system(&f),
                 Err(e) => {

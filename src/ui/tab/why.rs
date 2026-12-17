@@ -67,22 +67,25 @@ impl Tab {
         let abbrev = self.abbrev();
         let p = path.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx
-                .background_spawn(async move {
-                    let history = repo.line_history(&p, line, line, 50).await?;
-                    let change = match history.first() {
-                        Some(c) => repo.change_request_of(&c.id).await?.map(|n| {
-                            let (title, url) = target
-                                .and_then(|t| t.open().change_request(n).ok())
-                                .map(|d| (d.title, d.url))
-                                .unwrap_or_default();
-                            (n, title, url)
-                        }),
+            let read = async move {
+                let history = repo.line_history(&p, line, line, 50).await?;
+                let change = match history.first() {
+                    Some(c) => match repo.change_request_of(&c.id).await? {
                         None => None,
-                    };
-                    Ok::<_, crate::git::GitError>(WhyRead { history, change })
-                })
-                .await;
+                        Some(n) => {
+                            let detail = match target {
+                                Some(t) => t.open().change_request(n).await.ok(),
+                                None => None,
+                            };
+                            let (title, url) = detail.map(|d| (d.title, d.url)).unwrap_or_default();
+                            Some((n, title, url))
+                        }
+                    },
+                    None => None,
+                };
+                Ok::<_, crate::git::GitError>(WhyRead { history, change })
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| match read {
                 Ok(r) => this.show_why(path, line, r, abbrev, window, cx),
                 Err(e) => {

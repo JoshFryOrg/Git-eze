@@ -14,54 +14,62 @@ impl Forge for NoForge {
     fn kind(&self) -> ForgeKind {
         ForgeKind::Plain
     }
-    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError> {
-        Ok(Vec::new())
+    fn change_requests(&self) -> crate::forge::ForgeFuture<'_, Vec<ChangeRequest>> {
+        Box::pin(async move { Ok(Vec::new()) })
     }
-    fn change_request(&self, _: u64) -> Result<ChangeRequestDetail, GitError> {
-        Err(unsupported())
+    fn change_request(&self, _: u64) -> crate::forge::ForgeFuture<'_, ChangeRequestDetail> {
+        Box::pin(async move { Err(unsupported()) })
     }
-    fn checks(&self, _: u64) -> Result<Vec<Check>, GitError> {
-        Ok(Vec::new())
+    fn checks(&self, _: u64) -> crate::forge::ForgeFuture<'_, Vec<Check>> {
+        Box::pin(async move { Ok(Vec::new()) })
     }
-    fn runs(&self, _: &str, _: &str) -> Result<Vec<CheckRun>, GitError> {
-        Ok(Vec::new())
+    fn runs<'a>(&'a self, _: &'a str, _: &'a str) -> crate::forge::ForgeFuture<'a, Vec<CheckRun>> {
+        Box::pin(async move { Ok(Vec::new()) })
     }
-    fn issues(&self) -> Result<Vec<Issue>, GitError> {
-        Ok(Vec::new())
+    fn issues(&self) -> crate::forge::ForgeFuture<'_, Vec<Issue>> {
+        Box::pin(async move { Ok(Vec::new()) })
     }
-    fn releases(&self) -> Result<Vec<Release>, GitError> {
-        Ok(Vec::new())
+    fn releases(&self) -> crate::forge::ForgeFuture<'_, Vec<Release>> {
+        Box::pin(async move { Ok(Vec::new()) })
     }
-    fn default_branch(&self) -> Result<String, GitError> {
-        Err(unsupported())
+    fn default_branch(&self) -> crate::forge::ForgeFuture<'_, String> {
+        Box::pin(async move { Err(unsupported()) })
     }
-    fn create_change_request(&self, _: &NewChangeRequest) -> Result<String, GitError> {
-        Err(unsupported())
+    fn create_change_request<'a>(
+        &'a self,
+        _: &'a NewChangeRequest,
+    ) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move { Err(unsupported()) })
     }
-    fn checkout(&self, _: u64) -> Result<(), GitError> {
-        Err(unsupported())
+    fn checkout(&self, _: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { Err(unsupported()) })
     }
-    fn merge(&self, _: u64, _: MergeMethod, _: bool) -> Result<(), GitError> {
-        Err(unsupported())
+    fn merge(&self, _: u64, _: MergeMethod, _: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { Err(unsupported()) })
     }
-    fn set_draft(&self, _: u64, _: bool) -> Result<(), GitError> {
-        Err(unsupported())
+    fn set_draft(&self, _: u64, _: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { Err(unsupported()) })
     }
-    fn comment(&self, _: u64, _: &str) -> Result<(), GitError> {
-        Err(unsupported())
+    fn comment<'a>(&'a self, _: u64, _: &'a str) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move { Err(unsupported()) })
     }
-    fn review(&self, _: u64, _: ReviewKind, _: &str) -> Result<(), GitError> {
-        Err(unsupported())
+    fn review<'a>(
+        &'a self,
+        _: u64,
+        _: ReviewKind,
+        _: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move { Err(unsupported()) })
     }
-    fn rerun_failed(&self, _: u64) -> Result<(), GitError> {
-        Err(unsupported())
+    fn rerun_failed(&self, _: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { Err(unsupported()) })
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::git::Wait;
+    use crate::git::Wait as _;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -77,17 +85,17 @@ mod tests {
             host: None,
             config_dir: None,
         };
-        assert_eq!(t.availability(), Availability::NoProvider);
+        assert_eq!(t.availability().wait(), Availability::NoProvider);
         let f = t.open();
         assert_eq!(f.kind(), ForgeKind::Plain);
         assert!(!f.capabilities().any());
-        assert!(f.change_requests().unwrap().is_empty());
-        assert!(f.issues().unwrap().is_empty());
-        assert!(f.checks(1).unwrap().is_empty());
-        assert!(f.runs("main", "abc").unwrap().is_empty());
-        assert!(f.checkout(1).is_err());
-        assert!(f.merge(1, MergeMethod::Merge, false).is_err());
-        assert!(f.create_change_request(&Default::default()).is_err());
+        assert!(f.change_requests().wait().unwrap().is_empty());
+        assert!(f.issues().wait().unwrap().is_empty());
+        assert!(f.checks(1).wait().unwrap().is_empty());
+        assert!(f.runs("main", "abc").wait().unwrap().is_empty());
+        assert!(f.checkout(1).wait().is_err());
+        assert!(f.merge(1, MergeMethod::Merge, false).wait().is_err());
+        assert!(f.create_change_request(&Default::default()).wait().is_err());
         assert_eq!(log.len(), 0, "plain git runs no provider command");
     }
 

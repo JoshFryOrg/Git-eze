@@ -36,20 +36,21 @@ pub struct Input {
 }
 
 /// Reads the staged changes (filtered), the branch and its last 20 subjects.
-pub fn gather(
+pub async fn gather(
     repo: &Repo,
     limits: &Limits,
     conventional: bool,
     draft: &str,
 ) -> Result<Input, GitError> {
-    let staged = context::filter(context::staged(repo)?, limits);
+    let staged = context::filter(context::staged(repo).await?, limits);
     // An unborn branch has no log: no subjects.
     let subjects = repo
         .git
-        .run(
+        .run_async(
             ["log", "--format=%s", "-20", "--no-color"],
             Mode::Background,
         )
+        .await
         .map(|o| {
             String::from_utf8_lossy(&o)
                 .lines()
@@ -59,12 +60,13 @@ pub fn gather(
         .unwrap_or_default();
     let branch = repo
         .git
-        .run_accepting(
+        .run_accepting_with_input_async(
             ["symbolic-ref", "--short", "-q", "HEAD"],
             Mode::Background,
             None,
             &[0, 1],
         )
+        .await
         .ok()
         .map(|o| String::from_utf8_lossy(&o).trim().to_string())
         .filter(|b| !b.is_empty());
@@ -160,6 +162,7 @@ mod tests {
     use crate::ai::claude::ClaudeCli;
     use crate::ai::fake::FakeClaude;
     use crate::ai::{Profile, Provider};
+    use crate::git::Wait as _;
     use crate::git::repo::testutil::{git, init, user_repo};
     use serde_json::json;
 
@@ -212,7 +215,7 @@ mod tests {
         std::fs::write(d.join(".env"), "TOKEN=abc\n").unwrap();
         git(&d, &["add", "a.txt", ".env"]);
         let repo = user_repo(&d);
-        let input = gather(&repo, &Limits::default(), true, "").unwrap();
+        let input = gather(&repo, &Limits::default(), true, "").wait().unwrap();
         assert_eq!(input.branch.as_deref(), Some("main"));
         let req = request(&input);
         assert!(req.input.contains(CONVENTIONAL));
@@ -229,6 +232,7 @@ mod tests {
         };
         let out = cli
             .run(&req, &mut |_| {}, &crate::git::runner::Progress::default())
+            .wait()
             .unwrap();
         let m = parse(&out.json).unwrap();
         assert_eq!(m.subject, "Add the status parser");
