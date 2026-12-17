@@ -395,7 +395,6 @@ impl Tab {
     /// The rendered file in place of the diff rows, while the rendered view is on.
     pub(super) fn render_rendered(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         use crate::app::file_preview::text::Rendered;
-        use crate::forge::github::text::Line;
         let (src, rendered) = self.diff_render.as_ref()?;
         if self.diff_open.as_ref() != Some(src) {
             return None;
@@ -406,29 +405,14 @@ impl Tab {
         };
         let mut body = div().flex().flex_col().min_w_0().p_3().gap_1();
         match rendered {
-            Rendered::Markdown(lines) => {
-                for line in lines {
-                    body = body.child(match line {
-                        Line::Heading(t) => div()
-                            .pt_1()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(t.clone()),
-                        Line::Bullet(t) => div()
-                            .flex()
-                            .gap_1()
-                            .child(div().flex_none().child("•"))
-                            .child(div().min_w_0().child(t.clone())),
-                        Line::Code(t) => div()
-                            .px_2()
-                            .bg(theme.muted)
-                            .font_family(theme.mono_font_family.clone())
-                            .text_xs()
-                            .whitespace_nowrap()
-                            .child(t.clone()),
-                        Line::Text(t) => div().min_w_0().child(t.clone()),
-                        Line::Blank => div().h_2(),
-                    });
-                }
+            Rendered::Markdown(text) => {
+                // Images are refused: a README's picture links would otherwise be fetched,
+                // and the app's only network of its own is author pictures.
+                body = body.child(
+                    gpui_kit::component::text::TextView::markdown("fp-markdown", text.clone())
+                        .image_source(|_| ImageSource::from(|_: &mut Window, _: &mut App| None))
+                        .selectable(true),
+                );
             }
             Rendered::Json(text) => {
                 body = body.child(

@@ -1,6 +1,7 @@
 //! Text that reads better rendered (goal 6): Markdown as light formatting, CSV and TSV as a
-//! table, JSON re-indented. Pure. Markdown goes through `forge::github::text::markdown_lite`,
-//! which draws no images and follows no links, so a rendered file fetches nothing.
+//! table, JSON re-indented. Pure. Markdown is kept as its source and drawn by the UI kit's
+//! Markdown view, with every image refused (`ui::tab::file_preview::render_rendered`), so a
+//! rendered file fetches nothing.
 
 /// The kinds of text that have a rendered view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -154,7 +155,8 @@ pub fn pretty_json(text: &str) -> Option<String> {
 /// A rendered text file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Rendered {
-    Markdown(Vec<crate::forge::github::text::Line>),
+    /// The Markdown source, drawn by the UI kit's Markdown view.
+    Markdown(String),
     Table(Table),
     Json(String),
     /// Not valid for its kind (JSON that does not parse): the diff is shown instead.
@@ -164,7 +166,7 @@ pub enum Rendered {
 /// Renders `text` as `kind`.
 pub fn render(kind: TextKind, text: &str) -> Rendered {
     match kind {
-        TextKind::Markdown => Rendered::Markdown(crate::forge::github::text::markdown_lite(text)),
+        TextKind::Markdown => Rendered::Markdown(text.to_string()),
         TextKind::Csv => Rendered::Table(table(text, ',')),
         TextKind::Tsv => Rendered::Table(table(text, '\t')),
         TextKind::Json => pretty_json(text).map_or(Rendered::Invalid, Rendered::Json),
@@ -217,7 +219,7 @@ mod tests {
         assert_eq!(pretty_json("{not json"), None);
         assert_eq!(render(TextKind::Json, "[1,"), Rendered::Invalid);
         assert!(
-            matches!(render(TextKind::Markdown, "# Title\n- a"), Rendered::Markdown(l) if l.len() == 2)
+            matches!(render(TextKind::Markdown, "# Title\n- a"), Rendered::Markdown(t) if t == "# Title\n- a")
         );
     }
 }

@@ -1061,7 +1061,12 @@ impl Tab {
     pub(super) fn render_hunk_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
         let actions = self.hunk_actions();
-        if actions.is_empty() {
+        // The rendered view (Markdown, a table) has no lines to select.
+        let rendered = self
+            .diff_render
+            .as_ref()
+            .is_some_and(|(src, _)| self.diff_open.as_ref() == Some(src));
+        if actions.is_empty() || rendered {
             return None;
         }
         let bar = div()
