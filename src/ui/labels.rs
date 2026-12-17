@@ -150,6 +150,7 @@ fn color(label: &Label, theme: &Theme) -> Hsla {
     match label.kind {
         LabelKind::Tag => theme.warning,
         LabelKind::Stash => theme.muted_foreground,
+        LabelKind::Head => theme.primary,
         LabelKind::Branch if label.places.contains(&Place::Local) => theme.success,
         LabelKind::Branch => theme.info,
     }

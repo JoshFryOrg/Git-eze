@@ -48,7 +48,7 @@ impl Tab {
     pub(super) fn draggable_ref(labels: &[Label]) -> Option<DraggedRef> {
         labels
             .iter()
-            .find(|l| l.r#ref.kind == RefKind::Branch)
+            .find(|l| l.acts() && l.r#ref.kind == RefKind::Branch)
             .map(|l| DraggedRef {
                 name: l.r#ref.name.clone(),
                 tip: l.r#ref.target.clone(),

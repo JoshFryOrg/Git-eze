@@ -1058,7 +1058,7 @@ impl Tab {
     /// The open pull request one of a row's branch labels is for.
     pub(super) fn pr_of_labels(&self, labels: &[Label]) -> Option<&PullRequest> {
         let st = self.repo.as_ref()?;
-        labels.iter().find_map(|l| {
+        labels.iter().filter(|l| l.acts()).find_map(|l| {
             let name = match l.r#ref.kind {
                 RefKind::Branch => l.r#ref.name.as_str(),
                 RefKind::Remote => crate::git::refs::split_remote(&l.r#ref.name, &st.remotes)?.1,

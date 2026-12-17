@@ -2607,6 +2607,15 @@ impl Tab {
                 labels
             })
             .unwrap_or_default();
+        // A detached HEAD (as during a rebase) has no branch label: show where it is.
+        let labels = match state.status.as_ref().map(|s| &s.branch) {
+            Some(b) if b.head.is_none() && b.oid.as_deref() == Some(commit.id.as_str()) => {
+                let mut all = vec![ref_labels::head_label(&commit.id)];
+                all.extend(labels);
+                all
+            }
+            _ => labels,
+        };
         let now = time::now();
         let face = avatar_face(
             self.avatars.get(&commit.author_email),
@@ -2812,7 +2821,8 @@ impl Tab {
         let chip_max = px(480.);
         let items = listed.into_iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
-            div()
+            let acts = l.acts();
+            let item = div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
                 .flex()
                 .items_center()
@@ -2837,16 +2847,24 @@ impl Tab {
                     let r = r.clone();
                     move |this, e: &ClickEvent, w, cx| {
                         cx.stop_propagation();
-                        if e.click_count() == 2 {
+                        if e.click_count() == 2 && acts {
                             this.activate_ref(r.clone(), w, cx);
                         } else {
                             this.select(Selection::Commit(ix - 1), cx);
                         }
                     }
-                }))
-                .context_menu(crate::ui::menus::full(branches::ref_menu(weak.clone(), r)))
+                }));
+            if acts {
+                item.context_menu(crate::ui::menus::full(branches::ref_menu(weak.clone(), r)))
+                    .into_any_element()
+            } else {
+                item.into_any_element()
+            }
         });
-        let first = labels[0].r#ref.clone();
+        // The first label a checkout or menu can act on (a detached HEAD's label cannot).
+        let Some(first) = labels.iter().find(|l| l.acts()).map(|l| l.r#ref.clone()) else {
+            return cell.into_any_element();
+        };
         let cover = div()
             .id(("refs-cover", ix))
             .w(px(width))
