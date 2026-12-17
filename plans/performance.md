@@ -1,6 +1,6 @@
 # Speed: measure, then make the app faster
 
-status: in progress on `next/0.1.3` (2026-12-17). D1-D3 answered (A, A, A). P1, P2 and P3 built; P4 and P5 next.
+status: in progress on `next/0.1.3` (2026-12-17). D1-D3 answered (A, A, A). P1-P4 built; P5 next.
 branch: `next/0.1.3`, one commit per phase.
 supersedes: nothing.
 
@@ -40,6 +40,12 @@ answer (D1).
   `%(upstream:track)` 500 ms of its 970 ms over 5k branches; 5k *loose* branch files cost git 1.3 s to list.
 - **Fat LTO (P2):** no change measurable through the command line, whose time is git's; it remains for the
   app's own work (layout, rendering), which has no command-line measure yet.
+
+- **P4:** the selected commit's file list and the open diff are read through `Runner::run_accepting_async`
+  (smol's process, `kill_on_drop`); each view keeps its latest task, so a newer selection drops the older one
+  and kills its git. Under GPUI's UI-test scheduler the same reads run blocking (no foreign-thread wakeups
+  allowed there). Found while checking it: after a flood of key presses, GPUI's Windows dispatcher can hold
+  finished work until the next window event (`issues/gpui-windows-foreground-wake.md`, not caused by this).
 
 ## Phases
 

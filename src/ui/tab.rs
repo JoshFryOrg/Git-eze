@@ -144,6 +144,10 @@ pub struct Tab {
     diff_error: Option<String>,
     /// A patch is being read for the open diff: shows "Loading" rather than "No changes".
     diff_loading: bool,
+    /// The patch read in flight; replacing it drops the old one, which stops its `git diff`.
+    _diff_task: Option<Task<()>>,
+    /// The selected commit's file and message read in flight, replaced the same way.
+    _commit_task: Option<Task<()>>,
     /// File lists show folders (true) or full paths (false).
     tree_view: bool,
     /// A panel or column edge being dragged, and the layout as dragged so far (saved on drop).
@@ -323,6 +327,8 @@ impl Tab {
             diff_open: None,
             diff_error: None,
             diff_loading: false,
+            _diff_task: None,
+            _commit_task: None,
             tree_view: false,
             splitter: None,
             live_layout: None,
@@ -861,12 +867,19 @@ impl Tab {
         }
         state.commit_files = None;
         let repo = state.repo.clone();
-        cx.spawn(async move |this, cx| {
+        self._commit_task = Some(cx.spawn(async move |this, cx| {
             let (files, message, sigs) = {
                 let id = id.clone();
                 cx.background_spawn(async move {
                     (
-                        repo.commit_files(&id),
+                        {
+                            // As the patch read: blocking under GPUI's UI-test scheduler.
+                            #[cfg(not(test))]
+                            let files = repo.commit_files_async(&id).await;
+                            #[cfg(test)]
+                            let files = repo.commit_files(&id);
+                            files
+                        },
                         repo.commit_message(&id),
                         repo.signatures(std::slice::from_ref(&id)),
                     )
@@ -890,8 +903,7 @@ impl Tab {
                     cx.notify();
                 }
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
 
@@ -1051,13 +1063,19 @@ impl Tab {
         let ws = self.diff_ws();
         let unit = self.diff_words;
         let started = std::time::Instant::now();
-        cx.spawn(async move |this, cx| {
+        self._diff_task = Some(cx.spawn(async move |this, cx| {
             let wanted = source.clone();
             // Parsing a large patch and laying out its rows is real work too: it happens off the
             // UI thread with the read.
             let patch = cx
                 .background_spawn(async move {
-                    repo.patch_with_context(&source, context, ws).map(|text| {
+                    // GPUI's UI-test scheduler allows no wakeups from other threads, which async
+                    // child processes use: tests read blocking (the awaited read has its own test).
+                    #[cfg(not(test))]
+                    let read = repo.patch_with_context_async(&source, context, ws).await;
+                    #[cfg(test)]
+                    let read = repo.patch_with_context(&source, context, ws);
+                    read.map(|text| {
                         let fp = crate::git::patch::FilePatch::parse(&text);
                         let rows = fp
                             .as_ref()
@@ -1099,8 +1117,7 @@ impl Tab {
                 tracing::debug!(target: "git_eze::timing", "diff ready in {:?}", started.elapsed());
                 cx.notify();
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
 

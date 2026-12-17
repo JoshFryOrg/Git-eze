@@ -25,6 +25,9 @@ name = "git-eze-cli"
 path = "src/bin/git-eze-cli.rs"
 
 [dependencies]
+# Async child processes that are killed when their future is dropped (plans/performance.md D3, 2026-12-17).
+# Already in the tree through gpui-base (smol 2.0.2, async-process 2.6.0, MIT OR Apache-2.0): adds no crate.
+smol = "2"
 gpui-kit = { version = "1.0", features = ["syntect"] }
 anyhow = "1"
 thiserror = "2"

@@ -200,6 +200,48 @@ impl Runner {
             }
             child.wait_with_output()
         })();
+        self.finish(display, mode, started, output, ok, sensitive)
+    }
+
+    /// As [`Runner::run_accepting`] with no stdin, but awaited: the program runs as an async
+    /// child (smol's process, already part of GPUI's executor family) and is killed if the
+    /// future is dropped. A view that drops its task when a newer request replaces it stops the
+    /// stale `git` at once instead of letting it run to the end. Logged like every command; a
+    /// dropped run is not logged, as it never finished.
+    pub async fn run_accepting_async<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        ok: &[i32],
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        if self.skip(&args, mode) {
+            return Ok(Vec::new());
+        }
+        let mut cmd = self.command(&args, mode);
+        cmd.stdin(Stdio::null());
+        let display = display_command(&self.program, &args);
+        let started = Instant::now();
+        let mut cmd = smol::process::Command::from(cmd);
+        cmd.kill_on_drop(true);
+        let output = cmd.output().await;
+        self.finish(display, mode, started, output, ok, false)
+    }
+
+    /// Logs a finished (or unstartable) command and turns its exit code into the result.
+    fn finish(
+        &self,
+        display: String,
+        mode: Mode,
+        started: Instant,
+        output: std::io::Result<std::process::Output>,
+        ok: &[i32],
+        sensitive: bool,
+    ) -> Result<Vec<u8>, GitError> {
         let duration = started.elapsed();
         let output = match output {
             Ok(o) => o,

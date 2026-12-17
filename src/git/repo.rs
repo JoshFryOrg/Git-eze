@@ -294,6 +294,35 @@ impl Repo {
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
 
+    /// [`Repo::patch_with_context`], awaited: dropping the future kills the `git diff`, so a view
+    /// that moves on to another file stops the stale read at once.
+    pub async fn patch_with_context_async(
+        &self,
+        source: &diff::PatchSource,
+        context: Option<u32>,
+        ws: diff::Whitespace,
+    ) -> Result<String, GitError> {
+        if matches!(source, diff::PatchSource::Blob { .. }) {
+            return self.patch_with_context(source, context, ws);
+        }
+        let (args, one_ok) = source.args_with(context, ws);
+        let ok: &[i32] = if one_ok { &[0, 1] } else { &[0] };
+        let out = self
+            .git
+            .run_accepting_async(args, Mode::Background, ok)
+            .await?;
+        Ok(String::from_utf8_lossy(&out).into_owned())
+    }
+
+    /// [`Repo::commit_files`], awaited: dropping the future kills the `git diff-tree`.
+    pub async fn commit_files_async(&self, id: &str) -> Result<Vec<diff::ChangedFile>, GitError> {
+        let out = self
+            .git
+            .run_accepting_async(diff::commit_files_args(id), Mode::Background, &[0])
+            .await?;
+        diff::parse_name_status(&out)
+    }
+
     /// Every file in a commit's tree (`ls-tree -r -z --name-only`), for browsing it.
     pub fn tree_files(&self, rev: &str) -> Result<Vec<String>, GitError> {
         let out = self.git.run(
@@ -772,6 +801,36 @@ mod tests {
             assert_eq!(repo.abbrev, abbrev, "{}", path.display());
             assert_eq!(log.len(), 1, "one rev-parse for {}", path.display());
         }
+    }
+
+    #[test]
+    fn awaited_reads_agree_with_blocking_ones() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        std::fs::write(dir.join("a.txt"), "one\n").unwrap();
+        git(dir, &["add", "a.txt"]);
+        git(dir, &["commit", "-q", "-m", "one"]);
+        std::fs::write(dir.join("a.txt"), "two\n").unwrap();
+        let log = CommandLog::default();
+        let repo = Repo::open(Path::new("git"), dir, &log).unwrap();
+        let source = diff::PatchSource::Unstaged {
+            path: "a.txt".into(),
+        };
+        let ws = diff::Whitespace::default();
+        let id = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+        smol::block_on(async {
+            assert_eq!(
+                repo.patch_with_context_async(&source, None, ws)
+                    .await
+                    .unwrap(),
+                repo.patch_with_context(&source, None, ws).unwrap()
+            );
+            assert_eq!(
+                repo.commit_files_async(&id).await.unwrap(),
+                repo.commit_files(&id).unwrap()
+            );
+        });
     }
 
     #[test]
