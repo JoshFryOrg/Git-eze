@@ -1888,10 +1888,26 @@ pub fn del_lost(n: usize) -> String {
 
 /// The second confirmation before deleting a branch whose commits are merged nowhere.
 pub fn force_delete_desc(n: usize) -> String {
-    let what = if n == 1 {
-        "1 commit that is".to_string()
+    if n == 1 {
+        "This branch has 1 commit that is not merged anywhere. Deleting it anyway can lose that commit."
+            .to_string()
     } else {
-        format!("{n} commits that are")
-    };
-    format!("This branch has {what} not merged anywhere. Deleting it anyway can lose them.")
+        format!(
+            "This branch has {n} commits that are not merged anywhere. Deleting it anyway can lose them."
+        )
+    }
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::*;
+
+    #[test]
+    fn delete_warnings_count_one_commit_in_the_singular() {
+        assert!(del_lost(1).starts_with("1 commit is only"));
+        assert!(del_lost(3).starts_with("3 commits are only"));
+        assert!(force_delete_desc(1).contains("1 commit that is"));
+        assert!(force_delete_desc(1).ends_with("lose that commit."));
+        assert!(force_delete_desc(2).contains("2 commits that are"));
+    }
 }
