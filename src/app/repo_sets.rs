@@ -50,10 +50,10 @@ pub fn dedup(paths: Vec<PathBuf>) -> Vec<PathBuf> {
 }
 
 /// One repository's line.
-pub fn line(git: &Path, path: &Path, log: &CommandLog) -> RepoLine {
-    let read = || -> Result<RepoLine, GitError> {
-        let repo = Repo::open(git, path, log)?;
-        let st = repo.status()?;
+pub async fn line(git: &Path, path: &Path, log: &CommandLog) -> RepoLine {
+    let read = async || -> Result<RepoLine, GitError> {
+        let repo = Repo::open(git, path, log).await?;
+        let st = repo.status().await?;
         Ok(RepoLine {
             path: path.to_path_buf(),
             branch: st.branch.head.clone(),
@@ -64,7 +64,7 @@ pub fn line(git: &Path, path: &Path, log: &CommandLog) -> RepoLine {
             error: None,
         })
     };
-    read().unwrap_or_else(|e| RepoLine {
+    read().await.unwrap_or_else(|e| RepoLine {
         path: path.to_path_buf(),
         error: Some(match e {
             GitError::Failed { stderr, .. } => stderr.trim().to_string(),
@@ -74,33 +74,40 @@ pub fn line(git: &Path, path: &Path, log: &CommandLog) -> RepoLine {
     })
 }
 
-pub fn overview(git: &Path, paths: &[PathBuf], log: &CommandLog) -> Vec<RepoLine> {
-    paths.iter().map(|p| line(git, p, log)).collect()
+pub async fn overview(git: &Path, paths: &[PathBuf], log: &CommandLog) -> Vec<RepoLine> {
+    let mut out = Vec::with_capacity(paths.len());
+    for p in paths {
+        out.push(line(git, p, log).await);
+    }
+    out
 }
 
 /// Fetches every remote of each repository (`git fetch --all --prune`, a user action), one
 /// after another; each one's failure is kept and the rest go on.
-pub fn fetch_all(
+pub async fn fetch_all(
     git: &Path,
     paths: &[PathBuf],
     log: &CommandLog,
     dry_run: bool,
 ) -> Vec<(PathBuf, Result<(), String>)> {
-    paths
-        .iter()
-        .map(|p| {
-            let r = Repo::open(git, p, log).and_then(|mut repo| {
+    let mut out = Vec::with_capacity(paths.len());
+    for p in paths {
+        let r = match Repo::open(git, p, log).await {
+            Ok(mut repo) => {
                 repo.git.dry_run = dry_run;
-                repo.fetch_all(Mode::User, &Progress::default())
-            });
-            (p.clone(), r.map_err(|e| e.to_string()))
-        })
-        .collect()
+                repo.fetch_all(Mode::User, &Progress::default()).await
+            }
+            Err(e) => Err(e),
+        };
+        out.push((p.clone(), r.map_err(|e| e.to_string())));
+    }
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init};
 
     #[test]
@@ -137,12 +144,12 @@ mod tests {
         std::fs::write(a.join("g"), "new").unwrap();
         let gone = tmp.path().join("gone");
         let log = CommandLog::default();
-        let lines = overview(Path::new("git"), &[a.clone(), gone.clone()], &log);
+        let lines = overview(Path::new("git"), &[a.clone(), gone.clone()], &log).wait();
         assert_eq!(lines[0].branch.as_deref(), Some("main"));
         assert_eq!(lines[0].changed, 1);
         assert!(!lines[0].clean());
         assert!(lines[1].error.is_some());
-        let fetched = fetch_all(Path::new("git"), &[a], &log, true);
+        let fetched = fetch_all(Path::new("git"), &[a], &log, true).wait();
         assert!(
             fetched[0].1.is_ok(),
             "a dry run fetches nothing: {fetched:?}"

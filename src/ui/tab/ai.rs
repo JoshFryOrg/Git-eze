@@ -227,22 +227,25 @@ impl Tab {
         self.run_write_full(
             window,
             cx,
-            move |repo| {
-                let prefs = settings.repo(&repo.root).ai;
-                let input = commit_message::gather(
-                    repo,
-                    &ai::context::Limits::default(),
-                    ai::conventional(&settings.ai, &prefs),
-                    &draft,
-                )
-                .map_err(|e| super::branches::error_text(&e))?;
-                if input.staged.files.is_empty() {
-                    return Err(s::AI_NOTHING_TO_SEND.to_string());
+            move |repo| async move {
+                let repo = &repo;
+                {
+                    let prefs = settings.repo(&repo.root).ai;
+                    let input = commit_message::gather(
+                        repo,
+                        &ai::context::Limits::default(),
+                        ai::conventional(&settings.ai, &prefs),
+                        &draft,
+                    )
+                    .map_err(|e| super::branches::error_text(&e))?;
+                    if input.staged.files.is_empty() {
+                        return Err(s::AI_NOTHING_TO_SEND.to_string());
+                    }
+                    let ready = ai::ready(&settings, Some(&repo.root), &log)
+                        .map_err(|e| error_words(&e))?;
+                    let first = !settings.ai.notice_seen || !prefs.preview_seen;
+                    Ok((ready, input, first))
                 }
-                let ready =
-                    ai::ready(&settings, Some(&repo.root), &log).map_err(|e| error_words(&e))?;
-                let first = !settings.ai.notice_seen || !prefs.preview_seen;
-                Ok((ready, input, first))
             },
             |this, (ready, input, first), window, cx| {
                 if first || input.staged.has_secret() {
@@ -290,19 +293,22 @@ impl Tab {
             s::AI_WRITING,
             window,
             cx,
-            move |_, progress| {
-                let mut on_event = |e: ai::Event| {
-                    if let (ai::Event::Text(t), Ok(mut s)) = (e, sink.lock()) {
-                        s.push_str(&t);
-                    }
-                };
-                let out = ready
-                    .cli
-                    .run(&commit_message::request(&input), &mut on_event, progress)
-                    .map_err(|e| error_words(&e))?;
-                let m = commit_message::parse(&out.json).map_err(|e| error_words(&e))?;
-                *slot.lock().map_err(|e| e.to_string())? = Some((m, out.cost_usd));
-                Ok(())
+            move |_, progress| async move {
+                let progress = &progress;
+                {
+                    let mut on_event = |e: ai::Event| {
+                        if let (ai::Event::Text(t), Ok(mut s)) = (e, sink.lock()) {
+                            s.push_str(&t);
+                        }
+                    };
+                    let out = ready
+                        .cli
+                        .run(&commit_message::request(&input), &mut on_event, progress)
+                        .map_err(|e| error_words(&e))?;
+                    let m = commit_message::parse(&out.json).map_err(|e| error_words(&e))?;
+                    *slot.lock().map_err(|e| e.to_string())? = Some((m, out.cost_usd));
+                    Ok(())
+                }
             },
             move |this, _, cx| {
                 let Some((m, cost)) = answer.lock().ok().and_then(|mut a| a.take()) else {
@@ -394,26 +400,29 @@ impl Tab {
                 s::AI_SUGGESTING,
                 window,
                 cx,
-                move |repo, progress| {
-                    let input = conflict_hunks::gather(&path, &c).map_err(|k| {
-                        format!("{} ({})", s::AI_NOTHING_TO_SEND, reason_word(&k.reason))
-                    })?;
-                    let ready = ai::ready(&settings, Some(&repo.root), &log)
-                        .map_err(|e| error_words(&e))?;
-                    let out = ready
-                        .cli
-                        .run(&conflict_hunks::request(&input), &mut |_| {}, progress)
-                        .map_err(|e| error_words(&e))?;
-                    let sug = conflict_hunks::parse(&out.json, input.doc.conflicts())
-                        .map_err(|e| error_words(&e))?;
-                    let keyed = sug
-                        .into_iter()
-                        .filter_map(|sg| {
-                            input.doc.hunks().nth(sg.index).map(|h| (h.raw.clone(), sg))
-                        })
-                        .collect();
-                    *slot.lock().map_err(|e| e.to_string())? = Some(keyed);
-                    Ok(())
+                move |repo, progress| async move {
+                    let (repo, progress) = (&repo, &progress);
+                    {
+                        let input = conflict_hunks::gather(&path, &c).map_err(|k| {
+                            format!("{} ({})", s::AI_NOTHING_TO_SEND, reason_word(&k.reason))
+                        })?;
+                        let ready = ai::ready(&settings, Some(&repo.root), &log)
+                            .map_err(|e| error_words(&e))?;
+                        let out = ready
+                            .cli
+                            .run(&conflict_hunks::request(&input), &mut |_| {}, progress)
+                            .map_err(|e| error_words(&e))?;
+                        let sug = conflict_hunks::parse(&out.json, input.doc.conflicts())
+                            .map_err(|e| error_words(&e))?;
+                        let keyed = sug
+                            .into_iter()
+                            .filter_map(|sg| {
+                                input.doc.hunks().nth(sg.index).map(|h| (h.raw.clone(), sg))
+                            })
+                            .collect();
+                        *slot.lock().map_err(|e| e.to_string())? = Some(keyed);
+                        Ok(())
+                    }
                 },
                 move |this, _, cx| {
                     if let (Some(ed), Some(list)) = (
@@ -503,7 +512,9 @@ impl Tab {
             move |this, window, cx| {
                 let bytes = bytes.clone();
                 if done {
-                    this.resolve_with(window, cx, move |r, p| r.save_resolution(p, &bytes, true));
+                    this.resolve_with(window, cx, move |r, p| async move {
+                        r.save_resolution(&p, &bytes, true).await
+                    });
                 } else if let Some(ed) = this.conflict.as_mut() {
                     // Some conflicts had no suggestion: fill the rest in the result, unsaved.
                     ed.master = bytes;
@@ -563,20 +574,23 @@ impl Tab {
                 label,
                 window,
                 cx,
-                move |repo, progress| {
-                    let req = build(repo)?;
-                    let ready = ai::ready(&settings, Some(&repo.root), &log)
-                        .map_err(|e| error_words(&e))?;
-                    let o = ready
-                        .cli
-                        .run(&req, &mut |_| {}, progress)
-                        .map_err(|e| error_words(&e))?;
-                    let mut text = words(&o.json).map_err(|e| error_words(&e))?;
-                    if let (true, Some(c)) = (ready.sign_in.bills_by_key(), o.cost_usd) {
-                        text.push_str(&format!("\n\n({} ${c:.2})", s::AI_COST));
+                move |repo, progress| async move {
+                    let (repo, progress) = (&repo, &progress);
+                    {
+                        let req = build(repo)?;
+                        let ready = ai::ready(&settings, Some(&repo.root), &log)
+                            .map_err(|e| error_words(&e))?;
+                        let o = ready
+                            .cli
+                            .run(&req, &mut |_| {}, progress)
+                            .map_err(|e| error_words(&e))?;
+                        let mut text = words(&o.json).map_err(|e| error_words(&e))?;
+                        if let (true, Some(c)) = (ready.sign_in.bills_by_key(), o.cost_usd) {
+                            text.push_str(&format!("\n\n({} ${c:.2})", s::AI_COST));
+                        }
+                        *out.lock().map_err(|e| e.to_string())? = Some(text);
+                        Ok(())
                     }
-                    *out.lock().map_err(|e| e.to_string())? = Some(text);
-                    Ok(())
                 },
                 move |this, window, cx| {
                     if let Some(t) = slot.lock().ok().and_then(|mut t| t.take()) {

@@ -7,5 +7,5 @@ fn main() {
     if let Some(code) = git_eze::git::rebase::helper_main(&args) {
         std::process::exit(code);
     }
-    std::process::exit(git_eze::cli::main(args));
+    std::process::exit(git_eze::cli::main_threaded(args));
 }

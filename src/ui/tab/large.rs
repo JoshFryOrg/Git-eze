@@ -30,7 +30,7 @@ impl Tab {
         cx.spawn_in(window, async move |this, cx| {
             let read = cx
                 .background_spawn(async move {
-                    Ok::<_, GitError>((repo.sparse()?, repo.top_folders()?))
+                    Ok::<_, GitError>((repo.sparse().await?, repo.top_folders().await?))
                 })
                 .await;
             let _ = this.update_in(cx, |this, w, cx| match read {
@@ -156,12 +156,15 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| {
-                        match &dirs {
-                            Some(d) => r.sparse_set(d),
-                            None => r.sparse_disable(),
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            match &dirs {
+                                Some(d) => r.sparse_set(d).await,
+                                None => r.sparse_disable().await,
+                            }
+                            .map_err(|e| error_text(&e))
                         }
-                        .map_err(|e| error_text(&e))
                     },
                     |this, _, cx| {
                         this.op_notice = Some(s::SPARSE_DONE.into());
@@ -180,7 +183,7 @@ impl Tab {
         };
         cx.spawn(async move |this, cx| {
             let tunes = cx
-                .background_spawn(async move { repo.tunes().unwrap_or_default() })
+                .background_spawn(async move { repo.tunes().await.unwrap_or_default() })
                 .await;
             if !tunes.is_empty() {
                 let _ = this.update(cx, |this, cx| {
@@ -201,7 +204,7 @@ impl Tab {
             return;
         };
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx.background_spawn(async move { repo.tunes() }).await;
+            let read = cx.background_spawn(async move { repo.tunes().await }).await;
             let _ = this.update_in(cx, |this, w, cx| match read {
                 Ok(t) => this.tunes_dialog(t, w, cx),
                 Err(e) => {
@@ -283,7 +286,10 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| r.set_tune(key, value).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.set_tune(key, value).await.map_err(|e| error_text(&e))
+                    },
                     |this, _, cx| {
                         this.op_notice = Some(s::TUNE_DONE.into());
                         cx.notify();

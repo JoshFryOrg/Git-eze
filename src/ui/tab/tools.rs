@@ -837,7 +837,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let files = {
                 let rev = rev.clone();
-                cx.background_spawn(async move { repo.tree_files(&rev) })
+                cx.background_spawn(async move { repo.tree_files(&rev).await })
                     .await
                     .map_err(|e| e.to_string())
             };
@@ -911,6 +911,7 @@ fn in_palette(id: &str, ai: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::git::Wait;
     #[test]
     fn the_palette_does_not_list_itself() {
         assert!(!super::in_palette("command-palette", true));
@@ -953,7 +954,7 @@ mod tests {
         std::fs::write(root.join("p.png"), b"\x89PNG one").unwrap();
         testutil::git(&root, &["add", "p.png"]);
         testutil::git(&root, &["commit", "-qm", "img"]);
-        assert_eq!(repo.tree_files("HEAD").unwrap(), ["p.png"]);
+        assert_eq!(repo.tree_files("HEAD").wait().unwrap(), ["p.png"]);
         std::fs::write(root.join("t.txt"), "a\nb\n").unwrap();
         testutil::git(&root, &["add", "t.txt"]);
         testutil::git(&root, &["commit", "-qm", "text"]);
@@ -962,6 +963,7 @@ mod tests {
                 rev: "HEAD".into(),
                 path: "t.txt".into(),
             })
+            .wait()
             .unwrap();
         assert!(patch.contains("+a\n+b\n"));
     }

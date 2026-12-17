@@ -13,18 +13,18 @@ use crate::git::repo::Repo;
 use crate::git::runner::Progress;
 use crate::git::{GitError, Mode};
 
-fn refs(repo: &Repo) -> Result<Vec<Ref>, CliError> {
-    repo.refs().map_err(CliError::git)
+async fn refs(repo: &Repo) -> Result<Vec<Ref>, CliError> {
+    repo.refs().await.map_err(CliError::git)
 }
 
 /// The commit `rev` names, or `None` when it names none.
-pub(crate) fn resolve(repo: &Repo, rev: &str) -> Option<String> {
+pub(crate) async fn resolve(repo: &Repo, rev: &str) -> Option<String> {
     if rev.starts_with('-') {
         return None;
     }
     let out = repo
         .git
-        .run(
+        .run_async(
             [
                 "rev-parse".to_string(),
                 "--verify".into(),
@@ -33,6 +33,7 @@ pub(crate) fn resolve(repo: &Repo, rev: &str) -> Option<String> {
             ],
             Mode::Background,
         )
+        .await
         .ok()?;
     Some(String::from_utf8_lossy(&out).trim().to_string()).filter(|s| !s.is_empty())
 }
@@ -70,11 +71,12 @@ fn kind_word(k: &RefKind) -> &'static str {
     }
 }
 
-pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     match cmd {
         BranchCmd::List { local } => {
-            let list: Vec<Ref> = refs(&repo)?
+            let list: Vec<Ref> = refs(&repo)
+                .await?
                 .into_iter()
                 .filter(|r| {
                     matches!(r.kind, RefKind::Branch)
@@ -101,10 +103,12 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
         BranchCmd::Create { name, at, checkout } => {
             let at = at.clone().unwrap_or_else(|| "HEAD".into());
             check_rev(&at)?;
-            repo.check_branch_name(name).map_err(name_error)?;
-            let target =
-                resolve(&repo, &at).ok_or_else(|| not_found("commit, branch or tag", &at))?;
-            let existing = refs(&repo)?
+            repo.check_branch_name(name).await.map_err(name_error)?;
+            let target = resolve(&repo, &at)
+                .await
+                .ok_or_else(|| not_found("commit, branch or tag", &at))?;
+            let existing = refs(&repo)
+                .await?
                 .into_iter()
                 .find(|r| matches!(r.kind, RefKind::Branch) && r.name == *name);
             if let Some(r) = existing {
@@ -112,7 +116,7 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
                     return Err(exists_differently("branch", name));
                 }
                 if *checkout && !r.is_head {
-                    repo.checkout_branch(name).map_err(CliError::git)?;
+                    repo.checkout_branch(name).await.map_err(CliError::git)?;
                 }
                 return Ok(Outcome::new(
                     json!({"name": name, "at": target, "changed": false}),
@@ -120,6 +124,7 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
                 ));
             }
             repo.create_branch(name, &target, *checkout)
+                .await
                 .map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"name": name, "at": target, "changed": true, "dry_run": cx.dry_run}),
@@ -127,14 +132,15 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
             ))
         }
         BranchCmd::Rename { old, new } => {
-            if !refs(&repo)?
+            if !refs(&repo)
+                .await?
                 .iter()
                 .any(|r| matches!(r.kind, RefKind::Branch) && r.name == *old)
             {
                 return Err(not_found("branch", old));
             }
-            repo.check_branch_name(new).map_err(name_error)?;
-            repo.rename_branch(old, new).map_err(CliError::git)?;
+            repo.check_branch_name(new).await.map_err(name_error)?;
+            repo.rename_branch(old, new).await.map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"old": old, "new": new, "dry_run": cx.dry_run}),
                 format!("renamed {old} to {new}"),
@@ -152,7 +158,7 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
                 (true, false) => DeleteWhere::Remote,
                 (false, false) => DeleteWhere::Local,
             };
-            let plan = repo.delete_plan(name, None).map_err(CliError::git)?;
+            let plan = repo.delete_plan(name, None).await.map_err(CliError::git)?;
             if which.local() && !plan.local {
                 return Err(not_found("branch", name));
             }
@@ -167,7 +173,10 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
             if which.remote() && plan.remote.is_none() {
                 return Err(not_found("remote branch", name));
             }
-            let lost = repo.lost_commits(&plan, which).map_err(CliError::git)?;
+            let lost = repo
+                .lost_commits(&plan, which)
+                .await
+                .map_err(CliError::git)?;
             let remote_copy = plan.remote.as_ref().map(|(r, b)| format!("{r}/{b}"));
             let data = json!({
                 "name": name,
@@ -200,6 +209,7 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
                 .with_data(data));
             }
             repo.delete_branch_in(&plan, which, true, &Progress::default())
+                .await
                 .map_err(CliError::git)?;
             let mut out = data;
             out["dry_run"] = json!(cx.dry_run);
@@ -210,6 +220,7 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
                 Some(b) => b.clone(),
                 None => repo
                     .status()
+                    .await
                     .map_err(CliError::git)?
                     .branch
                     .head
@@ -220,6 +231,7 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
             };
             check_rev(upstream)?;
             repo.set_upstream(&branch, upstream)
+                .await
                 .map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"branch": branch, "upstream": upstream, "dry_run": cx.dry_run}),
@@ -229,10 +241,10 @@ pub fn branch(cmd: &BranchCmd, cx: &Context) -> Result<Outcome, CliError> {
     }
 }
 
-pub fn checkout(a: &CheckoutArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn checkout(a: &CheckoutArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     check_rev(&a.target)?;
-    let all = refs(&repo)?;
+    let all = refs(&repo).await?;
     let local = all
         .iter()
         .find(|r| matches!(r.kind, RefKind::Branch) && r.name == a.target);
@@ -241,8 +253,9 @@ pub fn checkout(a: &CheckoutArgs, cx: &Context) -> Result<Outcome, CliError> {
         .find(|r| matches!(r.kind, RefKind::Remote) && r.name == a.target);
     let (branch, detached) = if a.detach {
         let id = resolve(&repo, &a.target)
+            .await
             .ok_or_else(|| not_found("commit, branch or tag", &a.target))?;
-        repo.checkout_detached(&id).map_err(CliError::git)?;
+        repo.checkout_detached(&id).await.map_err(CliError::git)?;
         (None, true)
     } else if let Some(r) = local {
         if r.is_head {
@@ -251,13 +264,16 @@ pub fn checkout(a: &CheckoutArgs, cx: &Context) -> Result<Outcome, CliError> {
                 format!("already on {}", a.target),
             ));
         }
-        repo.checkout_branch(&a.target).map_err(CliError::git)?;
+        repo.checkout_branch(&a.target)
+            .await
+            .map_err(CliError::git)?;
         (Some(a.target.clone()), false)
     } else if remote.is_some() {
-        let remotes = repo.remotes().map_err(CliError::git)?;
+        let remotes = repo.remotes().await.map_err(CliError::git)?;
         let name = crate::git::branch_ops::local_name_for(&a.target, &remotes)
             .ok_or_else(|| not_found("remote branch", &a.target))?;
         repo.checkout_remote(&a.target, &name)
+            .await
             .map_err(CliError::git)?;
         (Some(name), false)
     } else {
@@ -272,9 +288,10 @@ pub fn checkout(a: &CheckoutArgs, cx: &Context) -> Result<Outcome, CliError> {
     ))
 }
 
-pub fn tag(cmd: &TagCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let tags: Vec<Ref> = refs(&repo)?
+pub async fn tag(cmd: &TagCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let tags: Vec<Ref> = refs(&repo)
+        .await?
         .into_iter()
         .filter(|r| matches!(r.kind, RefKind::Tag))
         .collect();
@@ -294,9 +311,10 @@ pub fn tag(cmd: &TagCmd, cx: &Context) -> Result<Outcome, CliError> {
         TagCmd::Create { name, at, message } => {
             let at = at.clone().unwrap_or_else(|| "HEAD".into());
             check_rev(&at)?;
-            repo.check_tag_name(name).map_err(name_error)?;
-            let target =
-                resolve(&repo, &at).ok_or_else(|| not_found("commit, branch or tag", &at))?;
+            repo.check_tag_name(name).await.map_err(name_error)?;
+            let target = resolve(&repo, &at)
+                .await
+                .ok_or_else(|| not_found("commit, branch or tag", &at))?;
             if let Some(t) = tags.iter().find(|t| t.name == *name) {
                 if t.target != target {
                     return Err(exists_differently("tag", name));
@@ -307,6 +325,7 @@ pub fn tag(cmd: &TagCmd, cx: &Context) -> Result<Outcome, CliError> {
                 ));
             }
             repo.create_tag(name, &target, message.as_deref())
+                .await
                 .map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"name": name, "at": target, "annotated": message.is_some(), "changed": true, "dry_run": cx.dry_run}),
@@ -320,7 +339,7 @@ pub fn tag(cmd: &TagCmd, cx: &Context) -> Result<Outcome, CliError> {
                 .ok_or_else(|| not_found("tag", name))?;
             let data = json!({"name": name, "target": t.target});
             cx.confirm(format!("this deletes the tag {name}"), data.clone())?;
-            repo.delete_tag(name).map_err(CliError::git)?;
+            repo.delete_tag(name).await.map_err(CliError::git)?;
             Ok(Outcome::new(data, format!("deleted the tag {name}")))
         }
         TagCmd::Push { name, remote } => {
@@ -329,10 +348,11 @@ pub fn tag(cmd: &TagCmd, cx: &Context) -> Result<Outcome, CliError> {
             }
             let remote = match remote {
                 Some(r) => r.clone(),
-                None => repo.default_remote().map_err(CliError::git)?,
+                None => repo.default_remote().await.map_err(CliError::git)?,
             };
             check_rev(&remote)?;
             repo.push_tag(&remote, name, &Progress::default())
+                .await
                 .map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"name": name, "remote": remote, "dry_run": cx.dry_run}),
@@ -342,9 +362,9 @@ pub fn tag(cmd: &TagCmd, cx: &Context) -> Result<Outcome, CliError> {
     }
 }
 
-pub fn remote(cmd: &RemoteCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let urls = repo.remote_urls().map_err(CliError::git)?;
+pub async fn remote(cmd: &RemoteCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let urls = repo.remote_urls().await.map_err(CliError::git)?;
     let url_of = |n: &str| {
         urls.iter()
             .find(|(name, _)| name == n)
@@ -373,7 +393,7 @@ pub fn remote(cmd: &RemoteCmd, cx: &Context) -> Result<Outcome, CliError> {
                 }
                 return Err(exists_differently("remote", name));
             }
-            repo.add_remote(name, url).map_err(CliError::git)?;
+            repo.add_remote(name, url).await.map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"name": name, "url": url, "changed": true, "dry_run": cx.dry_run}),
                 format!("added {name} ({url})"),
@@ -383,7 +403,9 @@ pub fn remote(cmd: &RemoteCmd, cx: &Context) -> Result<Outcome, CliError> {
             let old = url_of(name).ok_or_else(|| not_found("remote", name))?;
             let changed = old != *url;
             if changed {
-                repo.set_remote_url(name, url).map_err(CliError::git)?;
+                repo.set_remote_url(name, url)
+                    .await
+                    .map_err(CliError::git)?;
             }
             Ok(Outcome::new(
                 json!({"name": name, "url": url, "changed": changed, "dry_run": cx.dry_run}),
@@ -392,7 +414,7 @@ pub fn remote(cmd: &RemoteCmd, cx: &Context) -> Result<Outcome, CliError> {
         }
         RemoteCmd::Remove { name } => {
             let url = url_of(name);
-            if url.is_none() && !repo.remotes().map_err(CliError::git)?.contains(name) {
+            if url.is_none() && !repo.remotes().await.map_err(CliError::git)?.contains(name) {
                 return Err(not_found("remote", name));
             }
             let data = json!({"name": name, "url": url});
@@ -400,7 +422,7 @@ pub fn remote(cmd: &RemoteCmd, cx: &Context) -> Result<Outcome, CliError> {
                 format!("this removes the remote {name} and its remote branches"),
                 data.clone(),
             )?;
-            repo.remove_remote(name).map_err(CliError::git)?;
+            repo.remove_remote(name).await.map_err(CliError::git)?;
             Ok(Outcome::new(data, format!("removed {name}")))
         }
     }

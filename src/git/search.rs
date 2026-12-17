@@ -191,7 +191,7 @@ pub fn parse_ids(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<String>, GitE
 impl Repo {
     /// One page of matching ids in the graph's order, and whether more may follow. Runs through
     /// `progress` so a newer search can cancel it.
-    pub fn search(
+    pub async fn search(
         &self,
         q: &Query,
         walk: &Walk,
@@ -203,18 +203,20 @@ impl Repo {
         if q.field == Field::Id && prefix.is_none() {
             return Ok((Vec::new(), false));
         }
-        let run = |with_head| {
-            self.git.run_streaming(
-                args(q, walk, with_head, extra, skip, PAGE),
-                Mode::Background,
-                progress,
-            )
+        let run = async |with_head| {
+            self.git
+                .run_streaming_async(
+                    args(q, walk, with_head, extra, skip, PAGE),
+                    Mode::Background,
+                    progress,
+                )
+                .await
         };
-        let out = match run(true) {
+        let out = match run(true).await {
             Err(GitError::Failed { stderr, .. })
                 if stderr.contains("unknown revision") || stderr.contains("bad revision") =>
             {
-                run(false)?
+                run(false).await?
             }
             other => other?,
         };
@@ -234,6 +236,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
 
     fn q(text: &str, field: Field) -> Query {
         Query {
@@ -308,7 +311,12 @@ mod tests {
         let head = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
         let p = Progress::default();
         let w = Walk::default();
-        let find = |text: &str, field| repo.search(&q(text, field), &w, &[], 0, &p).unwrap().0;
+        let find = |text: &str, field| {
+            repo.search(&q(text, field), &w, &[], 0, &p)
+                .wait()
+                .unwrap()
+                .0
+        };
         assert_eq!(find("FIX:", Field::Message), vec![head.clone()]);
         assert_eq!(find("greet", Field::Message).len(), 1);
         assert_eq!(find("test", Field::Author).len(), 2);

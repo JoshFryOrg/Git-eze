@@ -178,41 +178,47 @@ pub fn open_change_requests(forge: &dyn Forge, stack: &Stack) -> Result<Vec<Open
 
 impl Repo {
     /// Raw parent links, including stale names, so rename/delete can repair references.
-    pub(super) fn stack_parents(&self) -> Result<BTreeMap<String, String>, GitError> {
-        let bytes = self.git.run_accepting(
-            [
-                "config",
-                "--local",
-                "--null",
-                "--get-regexp",
-                r"^branch\..*\.stackparent$",
-            ],
-            Mode::Background,
-            None,
-            &[0, 1],
-        )?;
+    pub(super) async fn stack_parents(&self) -> Result<BTreeMap<String, String>, GitError> {
+        let bytes = self
+            .git
+            .run_accepting_with_input_async(
+                [
+                    "config",
+                    "--local",
+                    "--null",
+                    "--get-regexp",
+                    r"^branch\..*\.stackparent$",
+                ],
+                Mode::Background,
+                None,
+                &[0, 1],
+            )
+            .await?;
         parse_parents(&bytes)
     }
 
     /// Reads validated chains from repository-local config. Invalid metadata is reported,
     /// never silently dropped or used for a destructive operation.
-    pub fn stacks(&self) -> Result<Vec<Stack>, GitError> {
-        let links = self.stack_parents()?;
-        self.validate_stack_links(&links)?;
+    pub async fn stacks(&self) -> Result<Vec<Stack>, GitError> {
+        let links = self.stack_parents().await?;
+        self.validate_stack_links(&links).await?;
         chains(&links)
     }
 
-    fn validate_stack_links(&self, links: &BTreeMap<String, String>) -> Result<(), GitError> {
+    async fn validate_stack_links(&self, links: &BTreeMap<String, String>) -> Result<(), GitError> {
         chains(links)?;
-        let out = self.git.run(
-            ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads/"],
-            Mode::Background,
-        )?;
+        let out = self
+            .git
+            .run_async(
+                ["for-each-ref", "--format=%(refname:strip=2)", "refs/heads/"],
+                Mode::Background,
+            )
+            .await?;
         let local = String::from_utf8_lossy(&out);
         let names: BTreeSet<_> = local.lines().collect();
         let needed: BTreeSet<_> = links.keys().chain(links.values()).collect();
         for name in needed {
-            self.check_branch_name(name)?;
+            self.check_branch_name(name).await?;
             if !names.contains(name.as_str()) {
                 return Err(GitError::Other(format!(
                     "stack branch {name:?} no longer exists; repair its stackParent metadata"
@@ -223,9 +229,9 @@ impl Repo {
     }
 
     /// Saves a chain, replacing the old stacks that share its layers, as before.
-    pub fn mark_stack(&self, stack: &Stack) -> Result<(), GitError> {
+    pub async fn mark_stack(&self, stack: &Stack) -> Result<(), GitError> {
         stack.validate()?;
-        let old = self.stack_parents()?;
+        let old = self.stack_parents().await?;
         let mut links = old.clone();
         for previous in chains(&old)? {
             if previous.branches.iter().any(|b| stack.holds(b)) {
@@ -237,28 +243,29 @@ impl Repo {
         for (head, parent) in stack.layers() {
             links.insert(head, parent);
         }
-        self.validate_stack_links(&links)?;
-        self.write_stack_links(&old, &links)
+        self.validate_stack_links(&links).await?;
+        self.write_stack_links(&old, &links).await
     }
 
     /// Forgets metadata only; refs and upstreams remain unchanged.
-    pub fn forget_stack(&self, branch: &str) -> Result<(), GitError> {
-        let old = self.stack_parents()?;
+    pub async fn forget_stack(&self, branch: &str) -> Result<(), GitError> {
+        let old = self.stack_parents().await?;
         let stack = chains(&old)?
             .into_iter()
             .find(|s| s.holds(branch))
             .ok_or_else(|| GitError::Other(format!("{branch} is in no stack here")))?;
-        self.forget_stack_chain(&stack)
+        self.forget_stack_chain(&stack).await
     }
 
     /// Forgets an already read chain, including in a dry-run legacy migration.
-    pub fn forget_stack_chain(&self, stack: &Stack) -> Result<(), GitError> {
+    pub async fn forget_stack_chain(&self, stack: &Stack) -> Result<(), GitError> {
         stack.validate()?;
         for b in &stack.branches {
-            self.check_branch_name(b)?;
+            self.check_branch_name(b).await?;
         }
         for b in &stack.branches {
-            self.set_local(&format!("branch.{b}.stackParent"), None)?;
+            self.set_local(&format!("branch.{b}.stackParent"), None)
+                .await?;
         }
         Ok(())
     }
@@ -266,11 +273,11 @@ impl Repo {
     /// Imports legacy settings without overwriting different git metadata. Validate everything
     /// before the first write; retries after an interrupted import accept identical links.
     /// Callers clear settings only after success, and never during a dry run.
-    pub fn migrate_stacks(&self, legacy: &[Stack]) -> Result<Vec<Stack>, GitError> {
+    pub async fn migrate_stacks(&self, legacy: &[Stack]) -> Result<Vec<Stack>, GitError> {
         if legacy.is_empty() {
-            return self.stacks();
+            return self.stacks().await;
         }
-        let old = self.stack_parents()?;
+        let old = self.stack_parents().await?;
         let mut links = old.clone();
         for stack in legacy {
             stack.validate()?;
@@ -283,12 +290,12 @@ impl Repo {
                 links.insert(head, parent);
             }
         }
-        self.validate_stack_links(&links)?;
-        self.write_stack_links(&old, &links)?;
+        self.validate_stack_links(&links).await?;
+        self.write_stack_links(&old, &links).await?;
         chains(&links)
     }
 
-    fn write_stack_links(
+    async fn write_stack_links(
         &self,
         old: &BTreeMap<String, String>,
         links: &BTreeMap<String, String>,
@@ -296,44 +303,52 @@ impl Repo {
         // Write new links first; a failure is surfaced and a legacy import remains retryable.
         for (head, parent) in links {
             if old.get(head) != Some(parent) {
-                self.set_local(&format!("branch.{head}.stackParent"), Some(parent))?;
+                self.set_local(&format!("branch.{head}.stackParent"), Some(parent))
+                    .await?;
             }
         }
         for head in old.keys().filter(|head| !links.contains_key(*head)) {
-            self.set_local(&format!("branch.{head}.stackParent"), None)?;
+            self.set_local(&format!("branch.{head}.stackParent"), None)
+                .await?;
         }
         Ok(())
     }
 
     /// The local branches between `base` and `top` (both ends' tips on one line), ordered into a
     /// stack, `top` included. `None` when they do not form a single chain.
-    pub fn detect_stack(&self, base: &str, top: &str) -> Result<Option<Stack>, GitError> {
-        self.check_branch_name(base)?;
-        self.check_branch_name(top)?;
-        let out = self.git.run(
-            [
-                "for-each-ref",
-                "--format=%(refname:strip=2)",
-                &format!("--merged=refs/heads/{top}"),
-                &format!("--no-merged=refs/heads/{base}"),
-                "refs/heads/",
-            ],
-            Mode::Background,
-        )?;
+    pub async fn detect_stack(&self, base: &str, top: &str) -> Result<Option<Stack>, GitError> {
+        self.check_branch_name(base).await?;
+        self.check_branch_name(top).await?;
+        let out = self
+            .git
+            .run_async(
+                [
+                    "for-each-ref",
+                    "--format=%(refname:strip=2)",
+                    &format!("--merged=refs/heads/{top}"),
+                    &format!("--no-merged=refs/heads/{base}"),
+                    "refs/heads/",
+                ],
+                Mode::Background,
+            )
+            .await?;
         let mut counts = Vec::new();
         for b in String::from_utf8_lossy(&out)
             .lines()
             .filter(|l| !l.is_empty())
         {
-            let n = self.git.run(
-                [
-                    "rev-list",
-                    "--count",
-                    &format!("refs/heads/{base}..refs/heads/{b}"),
-                    "--",
-                ],
-                Mode::Background,
-            )?;
+            let n = self
+                .git
+                .run_async(
+                    [
+                        "rev-list",
+                        "--count",
+                        &format!("refs/heads/{base}..refs/heads/{b}"),
+                        "--",
+                    ],
+                    Mode::Background,
+                )
+                .await?;
             let n = String::from_utf8_lossy(&n).trim().parse().unwrap_or(0);
             counts.push((b.to_string(), n));
         }
@@ -347,15 +362,19 @@ impl Repo {
         // still be ancestors of one another before the stack is rebased onto that base.
         for pair in stack.branches.windows(2) {
             let (parent, head) = (&pair[0], &pair[1]);
-            match self.git.run(
-                [
-                    "merge-base",
-                    "--is-ancestor",
-                    &format!("refs/heads/{parent}"),
-                    &format!("refs/heads/{head}"),
-                ],
-                Mode::Background,
-            ) {
+            match self
+                .git
+                .run_async(
+                    [
+                        "merge-base",
+                        "--is-ancestor",
+                        &format!("refs/heads/{parent}"),
+                        &format!("refs/heads/{head}"),
+                    ],
+                    Mode::Background,
+                )
+                .await
+            {
                 Ok(_) => {}
                 Err(GitError::Failed { code: Some(1), .. }) => return Ok(None),
                 Err(e) => return Err(e),
@@ -367,28 +386,34 @@ impl Repo {
     /// Backs every branch up (N1c), checks out the top and replays the whole stack onto its base
     /// with `git rebase --update-refs`, so every lower branch moves with it. Stops, like any
     /// rebase, on conflicts.
-    pub fn rebase_stack(&self, stack: &Stack) -> Result<(), GitError> {
+    pub async fn rebase_stack(&self, stack: &Stack) -> Result<(), GitError> {
         stack.validate()?;
-        self.validate_stack_links(&stack.layers().into_iter().collect())?;
+        self.validate_stack_links(&stack.layers().into_iter().collect())
+            .await?;
         let Some(top) = stack.top() else {
             return Ok(());
         };
         for b in &stack.branches {
-            self.backup("rebase-stack", b, b)?;
+            self.backup("rebase-stack", b, b).await?;
         }
-        self.git.run(["switch", "--quiet", top], Mode::User)?;
-        self.git.run(
-            ["rebase", "--update-refs", "--no-autosquash", &stack.base],
-            Mode::User,
-        )?;
+        self.git
+            .run_async(["switch", "--quiet", top], Mode::User)
+            .await?;
+        self.git
+            .run_async(
+                ["rebase", "--update-refs", "--no-autosquash", &stack.base],
+                Mode::User,
+            )
+            .await?;
         Ok(())
     }
 
     /// Pushes every branch of the stack to `remote` in one push, each with a lease (a rebased
     /// stack rewrites them), setting upstreams.
-    pub fn push_stack(&self, stack: &Stack, remote: &str) -> Result<(), GitError> {
+    pub async fn push_stack(&self, stack: &Stack, remote: &str) -> Result<(), GitError> {
         stack.validate()?;
-        self.validate_stack_links(&stack.layers().into_iter().collect())?;
+        self.validate_stack_links(&stack.layers().into_iter().collect())
+            .await?;
         let mut args: Vec<String> = [
             "push",
             "--force-with-lease",
@@ -400,7 +425,7 @@ impl Repo {
         .map(|s| s.to_string())
         .collect();
         args.extend(stack.branches.iter().cloned());
-        self.git.run(args, Mode::User)?;
+        self.git.run_async(args, Mode::User).await?;
         Ok(())
     }
 }
@@ -410,6 +435,7 @@ mod tests {
     use super::*;
     use crate::forge::capabilities::Capabilities;
     use crate::forge::fake::FakeForge;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     fn stack() -> Stack {
@@ -478,23 +504,29 @@ mod tests {
         let st = stack();
         // A previous interrupted migration already wrote its first link.
         repo.set_local("branch.a.stackParent", Some("main"))
+            .wait()
             .unwrap();
         assert_eq!(
-            repo.migrate_stacks(std::slice::from_ref(&st)).unwrap(),
+            repo.migrate_stacks(std::slice::from_ref(&st))
+                .wait()
+                .unwrap(),
             vec![st.clone()]
         );
         assert_eq!(
-            repo.migrate_stacks(std::slice::from_ref(&st)).unwrap(),
+            repo.migrate_stacks(std::slice::from_ref(&st))
+                .wait()
+                .unwrap(),
             vec![st.clone()]
         );
-        assert_eq!(repo.stacks().unwrap(), vec![st.clone()]);
+        assert_eq!(repo.stacks().wait().unwrap(), vec![st.clone()]);
         assert_eq!(
             git(tmp.path(), &["config", "--local", "branch.b.stackParent"]).trim(),
             "a"
         );
         repo.set_local("branch.b.stackParent", Some("other"))
+            .wait()
             .unwrap();
-        assert!(repo.migrate_stacks(&[st]).is_err());
+        assert!(repo.migrate_stacks(&[st]).wait().is_err());
         assert_eq!(
             git(tmp.path(), &["config", "--local", "branch.b.stackParent"]).trim(),
             "other"
@@ -508,12 +540,15 @@ mod tests {
             base: "missing".into(),
             branches: vec!["a".into()],
         };
-        assert!(repo.migrate_stacks(&[invalid]).is_err());
-        assert!(repo.stack_parents().unwrap().is_empty());
+        assert!(repo.migrate_stacks(&[invalid]).wait().is_err());
+        assert!(repo.stack_parents().wait().unwrap().is_empty());
         repo.git.dry_run = true;
-        assert_eq!(repo.migrate_stacks(&[stack()]).unwrap(), vec![stack()]);
-        assert!(repo.stacks().unwrap().is_empty());
-        repo.forget_stack_chain(&stack()).unwrap();
+        assert_eq!(
+            repo.migrate_stacks(&[stack()]).wait().unwrap(),
+            vec![stack()]
+        );
+        assert!(repo.stacks().wait().unwrap().is_empty());
+        repo.forget_stack_chain(&stack()).wait().unwrap();
         let writes: Vec<_> = repo
             .git
             .log
@@ -528,28 +563,28 @@ mod tests {
     #[test]
     fn branch_lifecycle_preserves_parent_links_and_protects_children() {
         let (_tmp, repo) = metadata_repo();
-        repo.mark_stack(&stack()).unwrap();
-        repo.rename_branch("a", "Feature/a").unwrap();
+        repo.mark_stack(&stack()).wait().unwrap();
+        repo.rename_branch("a", "Feature/a").wait().unwrap();
         let mut st = stack();
         st.branches[0] = "Feature/a".into();
-        assert_eq!(repo.stacks().unwrap(), vec![st.clone()]);
-        repo.rename_branch("main", "trunk").unwrap();
+        assert_eq!(repo.stacks().wait().unwrap(), vec![st.clone()]);
+        repo.rename_branch("main", "trunk").wait().unwrap();
         st.base = "trunk".into();
-        assert_eq!(repo.stacks().unwrap(), vec![st.clone()]);
-        assert!(repo.delete_branch("Feature/a", true).is_err());
-        repo.delete_branch("c", true).unwrap();
+        assert_eq!(repo.stacks().wait().unwrap(), vec![st.clone()]);
+        assert!(repo.delete_branch("Feature/a", true).wait().is_err());
+        repo.delete_branch("c", true).wait().unwrap();
         st.branches.pop();
-        assert_eq!(repo.stacks().unwrap(), vec![st]);
-        repo.forget_stack("b").unwrap();
-        assert!(repo.stacks().unwrap().is_empty());
+        assert_eq!(repo.stacks().wait().unwrap(), vec![st]);
+        repo.forget_stack("b").wait().unwrap();
+        assert!(repo.stacks().wait().unwrap().is_empty());
     }
 
     #[test]
     fn missing_branch_or_duplicate_parent_is_reported() {
         let (tmp, repo) = metadata_repo();
-        repo.mark_stack(&stack()).unwrap();
+        repo.mark_stack(&stack()).wait().unwrap();
         git(tmp.path(), &["branch", "-D", "a"]);
-        assert!(repo.stacks().is_err());
+        assert!(repo.stacks().wait().is_err());
         git(
             tmp.path(),
             &[
@@ -560,7 +595,7 @@ mod tests {
                 "other",
             ],
         );
-        assert!(repo.stacks().is_err());
+        assert!(repo.stacks().wait().is_err());
     }
 
     #[test]
@@ -644,13 +679,13 @@ mod tests {
         // A tag with the same name must not turn a local branch name into `heads/a`.
         git(&dir, &["tag", "a"]);
         let repo = user_repo(&dir);
-        let s = repo.detect_stack("main", "b").unwrap().unwrap();
+        let s = repo.detect_stack("main", "b").wait().unwrap().unwrap();
         assert_eq!(s.branches, ["a", "b"]);
-        repo.mark_stack(&s).unwrap();
-        assert_eq!(repo.stacks().unwrap(), vec![s.clone()]);
+        repo.mark_stack(&s).wait().unwrap();
+        assert_eq!(repo.stacks().wait().unwrap(), vec![s.clone()]);
         git(&dir, &["tag", "-d", "a"]);
 
-        repo.rebase_stack(&s).unwrap();
+        repo.rebase_stack(&s).wait().unwrap();
         // Both branches now sit on main's new commit, b still on a.
         let on_main = |b: &str| {
             git(&dir, &["merge-base", "--is-ancestor", "main", b]);
@@ -658,13 +693,13 @@ mod tests {
         on_main("a");
         on_main("b");
         git(&dir, &["merge-base", "--is-ancestor", "a", "b"]);
-        assert_eq!(repo.backups().unwrap().len(), 2);
+        assert_eq!(repo.backups().wait().unwrap().len(), 2);
 
         git(
             &dir,
             &["remote", "add", "origin", &remote.to_string_lossy()],
         );
-        repo.push_stack(&s, "origin").unwrap();
+        repo.push_stack(&s, "origin").wait().unwrap();
         let heads = git(
             &remote,
             &["for-each-ref", "--format=%(refname:short)", "refs/heads"],

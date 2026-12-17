@@ -28,11 +28,11 @@ fn state_word(s: CheckState) -> &'static str {
 /// The repository's provider (through `forge::Target`, the account the app uses for it), and
 /// who it is signed in as; refused in plain terms when origin has no provider, its CLI is missing
 /// or nobody is signed in.
-pub(crate) fn open_forge(
+pub(crate) async fn open_forge(
     cx: &Context,
 ) -> Result<(Arc<dyn Forge>, String, crate::git::repo::Repo), CliError> {
-    let (settings, repo) = cx.open()?;
-    let rf = repo.origin_forge(&settings.forge_hosts);
+    let (settings, repo) = cx.open().await?;
+    let rf = repo.origin_forge(&settings.forge_hosts).await;
     if !rf.kind.capabilities().change_requests || rf.repo.is_empty() {
         return Err(CliError::new(
             exit::PRECONDITION,
@@ -95,14 +95,15 @@ pub(crate) fn open_forge(
     Ok((target.open_with(cx.dry_run), login, repo))
 }
 
-pub fn pr(cmd: &PrCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (gh, login, repo) = open_forge(cx)?;
+pub async fn pr(cmd: &PrCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (gh, login, repo) = open_forge(cx).await?;
     let head = repo
         .git
-        .run(
+        .run_async(
             ["symbolic-ref", "--short", "-q", "HEAD"],
             crate::git::Mode::Background,
         )
+        .await
         .ok()
         .map(|o| String::from_utf8_lossy(&o).trim().to_string())
         .filter(|h| !h.is_empty());
@@ -412,8 +413,8 @@ pub(crate) fn pr_with(
     }
 }
 
-pub fn notifications(cmd: &NotificationsCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (gh, login, _) = open_forge(cx)?;
+pub async fn notifications(cmd: &NotificationsCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (gh, login, _) = open_forge(cx).await?;
     notifications_with(cmd, gh.as_ref(), &login)
 }
 
@@ -438,8 +439,8 @@ pub(crate) fn notifications_with(
     ))
 }
 
-pub fn issue(cmd: &IssueCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (gh, _, _) = open_forge(cx)?;
+pub async fn issue(cmd: &IssueCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (gh, _, _) = open_forge(cx).await?;
     issue_with(cmd, gh.as_ref())
 }
 
@@ -480,7 +481,7 @@ pub(crate) fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome, CliE
 
 /// Accounts: the same list and saved choice the top bar's switcher uses (D15). Logins and gh
 /// config folders only; nothing reads a token.
-pub fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (file, mut settings) = cx.settings()?;
     let program = settings.gh();
     let data = crate::app::settings::data_dir();
@@ -499,7 +500,7 @@ pub fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError> {
             ))
         }
         AccountCmd::Get => {
-            let repo = cx.repo(&settings)?;
+            let repo = cx.repo(&settings).await?;
             let chosen = settings.repo(&repo.root).gh_account;
             let shown = github::accounts::shown_account(&accounts, chosen.as_ref());
             let mut data = shown.as_ref().map(row).unwrap_or(json!({"login": null}));
@@ -510,7 +511,7 @@ pub fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError> {
             Ok(Outcome::new(data, human))
         }
         AccountCmd::Use { login } => {
-            let repo = cx.repo(&settings)?;
+            let repo = cx.repo(&settings).await?;
             let a = accounts
                 .iter()
                 .find(|a| a.login.eq_ignore_ascii_case(login))

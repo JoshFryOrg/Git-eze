@@ -179,20 +179,25 @@ impl Tab {
             s::PUB_WORKING,
             w,
             cx,
-            move |r, p| {
-                let url = if github {
-                    publish::create(&gh, &r.root, log, config_dir.as_deref(), &name, private)
-                        .map_err(|e| publish_error_text(&e))?
-                } else {
-                    url
-                };
-                r.add_remote("origin", &url)
-                    .map_err(|e| branches::error_text(&e))?;
-                if let Ok(mut d) = done.lock() {
-                    d.clone_from(&url);
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                {
+                    let url = if github {
+                        publish::create(&gh, &r.root, log, config_dir.as_deref(), &name, private)
+                            .map_err(|e| publish_error_text(&e))?
+                    } else {
+                        url
+                    };
+                    r.add_remote("origin", &url)
+                        .await
+                        .map_err(|e| branches::error_text(&e))?;
+                    if let Ok(mut d) = done.lock() {
+                        d.clone_from(&url);
+                    }
+                    r.push_branch_with(false, false, false, p)
+                        .await
+                        .map_err(|e| branches::error_text(&e))
                 }
-                r.push_branch_with(false, false, false, p)
-                    .map_err(|e| branches::error_text(&e))
             },
             move |this, _, cx| {
                 let url = shown.lock().map(|u| u.clone()).unwrap_or_default();

@@ -25,6 +25,59 @@ pub struct LogEntry {
     pub at: i64,
 }
 
+/// Tests only: runs `cmd` to its end with std's blocking calls, stdin written on a thread.
+#[cfg(test)]
+fn blocking_output(
+    mut cmd: Command,
+    input: Option<&[u8]>,
+) -> std::io::Result<std::process::Output> {
+    use std::io::Write;
+    let mut child = cmd.spawn()?;
+    let writer = match (child.stdin.take(), input) {
+        (Some(mut stdin), Some(bytes)) => {
+            let bytes = bytes.to_vec();
+            Some(std::thread::spawn(move || {
+                let _ = stdin.write_all(&bytes);
+            }))
+        }
+        _ => None,
+    };
+    let out = child.wait_with_output();
+    if let Some(w) = writer {
+        let _ = w.join();
+    }
+    out
+}
+
+/// Runs `cmd` to its end as smol's async child (killed if the future is dropped), stdin written
+/// alongside the output read so a large patch cannot deadlock against a full stdout pipe.
+#[cfg(not(test))]
+async fn async_output(cmd: Command, input: Option<&[u8]>) -> std::io::Result<std::process::Output> {
+    let mut cmd = smol::process::Command::from(cmd);
+    // `From` keeps the program, arguments, folder and environment but not the pipes: set them
+    // here, or the output goes to the app's own stdout and the read comes back empty.
+    cmd.stdin(if input.is_some() {
+        Stdio::piped()
+    } else {
+        Stdio::null()
+    })
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .kill_on_drop(true);
+    let mut child = cmd.spawn()?;
+    let stdin = child.stdin.take();
+    let write = async move {
+        if let (Some(mut stdin), Some(bytes)) = (stdin, input) {
+            use smol::io::AsyncWriteExt;
+            // A program that stops reading early closes the pipe: not an error here.
+            let _ = stdin.write_all(bytes).await;
+            let _ = stdin.close().await;
+        }
+    };
+    let (_, out) = smol::future::zip(write, child.output()).await;
+    out
+}
+
 /// Now, in Unix seconds.
 fn unix_now() -> i64 {
     std::time::SystemTime::now()
@@ -244,32 +297,14 @@ impl Runner {
         });
         let display = display_command(&self.program, &args);
         let started = Instant::now();
-        let mut cmd = smol::process::Command::from(cmd);
-        // `From` keeps the program, arguments, folder and environment but not the pipes: set them
-        // here, or the output goes to the app's own stdout and the read comes back empty.
-        cmd.stdin(if input.is_some() {
-            Stdio::piped()
-        } else {
-            Stdio::null()
-        })
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .kill_on_drop(true);
-        let output = async {
-            let mut child = cmd.spawn()?;
-            let stdin = child.stdin.take();
-            let write = async move {
-                if let (Some(mut stdin), Some(bytes)) = (stdin, input) {
-                    use smol::io::AsyncWriteExt;
-                    // A program that stops reading early closes the pipe: not an error here.
-                    let _ = stdin.write_all(bytes).await;
-                    let _ = stdin.close().await;
-                }
-            };
-            let (_, out) = smol::future::zip(write, child.output()).await;
-            out
-        }
-        .await;
+        // GPUI's UI-test scheduler allows no wakeups from other threads, and smol's child pipes
+        // wake from its reactor (on Windows, from pipe threads). The crate's own tests run the
+        // program with std's blocking calls inside this async fn instead, so every future that
+        // reaches a program completes on its first poll.
+        #[cfg(test)]
+        let output = blocking_output(cmd, input);
+        #[cfg(not(test))]
+        let output = async_output(cmd, input).await;
         self.finish(display, mode, started, output, ok, sensitive)
     }
 
@@ -645,6 +680,400 @@ impl Runner {
         if cancelled {
             return Err(GitError::Cancelled);
         }
+        if status.success() {
+            Ok(stdout)
+        } else {
+            Err(GitError::Failed {
+                command: display,
+                code: status.code(),
+                stderr,
+            })
+        }
+    }
+
+    /// As [`Runner::run_accepting_async`], feeding `input` on stdin.
+    pub async fn run_accepting_with_input_async<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        input: Option<&[u8]>,
+        ok: &[i32],
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.run_inner_async(args, mode, input, ok, false).await
+    }
+
+    /// As [`Runner::credential_fill`], awaited.
+    pub async fn credential_fill_async(&self, input: &[u8]) -> Result<Vec<u8>, GitError> {
+        self.run_inner_async(
+            [
+                "-c",
+                "core.askPass=",
+                "-c",
+                "credential.interactive=false",
+                "credential",
+                "fill",
+            ],
+            Mode::Background,
+            Some(input),
+            &[0],
+            true,
+        )
+        .await
+    }
+
+    /// Logs a program that could not start and turns it into the error.
+    #[cfg(not(test))]
+    fn spawn_failed(
+        &self,
+        display: &str,
+        mode: Mode,
+        started: Instant,
+        e: std::io::Error,
+    ) -> GitError {
+        self.log.push(LogEntry {
+            display: display.to_string(),
+            exit_code: None,
+            stderr: e.to_string(),
+            duration: started.elapsed(),
+            background: mode == Mode::Background,
+            dry_run: false,
+            at: unix_now(),
+        });
+        GitError::Spawn {
+            program: self.program.clone(),
+            source: e,
+        }
+    }
+
+    /// The async child for a streaming form: every pipe set, killed when dropped.
+    #[cfg(not(test))]
+    fn async_command(&self, args: &[OsString], mode: Mode, stdin: bool) -> smol::process::Command {
+        let mut cmd = smol::process::Command::from(self.command(args, mode));
+        cmd.stdin(if stdin { Stdio::piped() } else { Stdio::null() })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        cmd
+    }
+
+    /// As [`Runner::run_head`], awaited.
+    #[cfg(test)]
+    pub async fn run_head_async<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        input: &[u8],
+        max: usize,
+    ) -> Result<(Vec<u8>, bool), GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.run_head(args, mode, input, max)
+    }
+
+    /// As [`Runner::run_head`], awaited: reads at most `max` bytes of stdout, then kills the
+    /// program. The calling thread is free while it runs.
+    #[cfg(not(test))]
+    pub async fn run_head_async<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        input: &[u8],
+        max: usize,
+    ) -> Result<(Vec<u8>, bool), GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        use smol::io::{AsyncReadExt, AsyncWriteExt};
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let display = display_command(&self.program, &args);
+        let started = Instant::now();
+        let mut child = self
+            .async_command(&args, mode, true)
+            .spawn()
+            .map_err(|e| self.spawn_failed(&display, mode, started, e))?;
+        let mut stdin = child.stdin.take().expect("stdin was piped");
+        let mut out = child.stdout.take().expect("stdout was piped");
+        let mut err = child.stderr.take().expect("stderr was piped");
+        let write = async move {
+            let _ = stdin.write_all(input).await;
+            let _ = stdin.close().await;
+        };
+        let read_err = async move {
+            let mut buf = Vec::new();
+            let _ = err.read_to_end(&mut buf).await;
+            buf
+        };
+        let read_out = async {
+            let mut stdout = Vec::new();
+            let mut buf = vec![0u8; 64 * 1024];
+            let mut stopped = false;
+            loop {
+                match out.read(&mut buf).await {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        let room = max - stdout.len();
+                        stdout.extend_from_slice(&buf[..n.min(room)]);
+                        if stdout.len() >= max {
+                            stopped = true;
+                            let _ = child.kill();
+                            break;
+                        }
+                    }
+                }
+            }
+            drop(out);
+            (stdout, stopped)
+        };
+        let (((stdout, stopped), stderr_bytes), _) =
+            smol::future::zip(smol::future::zip(read_out, read_err), write).await;
+        let status = child.status().await;
+        let stderr = String::from_utf8_lossy(&stderr_bytes)
+            .trim_end()
+            .to_string();
+        let code = status.as_ref().ok().and_then(|s| s.code());
+        self.log.push(LogEntry {
+            display: display.clone(),
+            exit_code: code,
+            stderr: stderr.clone(),
+            duration: started.elapsed(),
+            background: mode == Mode::Background,
+            dry_run: false,
+            at: unix_now(),
+        });
+        if stopped || code == Some(0) {
+            Ok((stdout, stopped))
+        } else {
+            Err(GitError::Failed {
+                command: display,
+                code,
+                stderr,
+            })
+        }
+    }
+
+    /// As [`Runner::run_streaming`], awaited.
+    #[cfg(test)]
+    pub async fn run_streaming_async<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        progress: &Progress,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.run_streaming(args, mode, progress)
+    }
+
+    /// As [`Runner::run_streaming`], awaited: `progress` follows git's stderr as it arrives and
+    /// `progress.cancel()` kills the program. The calling thread is free while it runs.
+    #[cfg(not(test))]
+    pub async fn run_streaming_async<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        progress: &Progress,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        use smol::io::AsyncReadExt;
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        if self.skip(&args, mode) {
+            return Ok(Vec::new());
+        }
+        let display = display_command(&self.program, &args);
+        let started = Instant::now();
+        let mut child = self
+            .async_command(&args, mode, false)
+            .spawn()
+            .map_err(|e| self.spawn_failed(&display, mode, started, e))?;
+        let mut out = child.stdout.take().expect("stdout was piped");
+        let mut err = child.stderr.take().expect("stderr was piped");
+        let lines = progress.clone();
+        let work = async move {
+            let read_out = async {
+                let mut buf = Vec::new();
+                let _ = out.read_to_end(&mut buf).await;
+                buf
+            };
+            let read_err = async {
+                let mut all = Vec::new();
+                let mut chunk = [0u8; 4096];
+                while let Ok(n) = err.read(&mut chunk).await {
+                    if n == 0 {
+                        break;
+                    }
+                    all.extend_from_slice(&chunk[..n]);
+                    lines.set_text(String::from_utf8_lossy(&all).into_owned());
+                    if let Some(line) = last_progress_line(&all) {
+                        lines.set_line(line);
+                    }
+                }
+                all
+            };
+            let (stdout, stderr) = smol::future::zip(read_out, read_err).await;
+            // `child` moves in here: dropping this future on cancel kills the program.
+            let status = child.status().await;
+            Some((stdout, stderr, status))
+        };
+        let cancel = async {
+            while !progress.is_cancelled() {
+                smol::Timer::after(Duration::from_millis(30)).await;
+            }
+            None
+        };
+        let Some((stdout, stderr_bytes, status)) = smol::future::or(work, cancel).await else {
+            let stderr = format!("{}\n(cancelled)", progress.text().trim_end())
+                .trim_start()
+                .to_string();
+            self.log.push(LogEntry {
+                display,
+                exit_code: None,
+                stderr,
+                duration: started.elapsed(),
+                background: mode == Mode::Background,
+                dry_run: false,
+                at: unix_now(),
+            });
+            return Err(GitError::Cancelled);
+        };
+        let status = status.map_err(|e| self.spawn_failed(&display, mode, started, e))?;
+        let stderr = String::from_utf8_lossy(&stderr_bytes)
+            .trim_end()
+            .to_string();
+        self.log.push(LogEntry {
+            display: display.clone(),
+            exit_code: status.code(),
+            stderr: stderr.clone(),
+            duration: started.elapsed(),
+            background: mode == Mode::Background,
+            dry_run: false,
+            at: unix_now(),
+        });
+        if status.success() {
+            Ok(stdout)
+        } else {
+            Err(GitError::Failed {
+                command: display,
+                code: status.code(),
+                stderr,
+            })
+        }
+    }
+
+    /// As [`Runner::run_piped`], awaited.
+    #[cfg(test)]
+    pub async fn run_piped_async<I, S>(
+        &self,
+        args: I,
+        input: &[u8],
+        on_line: &mut (dyn FnMut(&str) + Send),
+        progress: &Progress,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.run_piped(args, input, on_line, progress)
+    }
+
+    /// As [`Runner::run_piped`], awaited: each line of stdout goes to `on_line` as it arrives
+    /// and `progress.cancel()` kills the program. The calling thread is free while it runs.
+    #[cfg(not(test))]
+    pub async fn run_piped_async<I, S>(
+        &self,
+        args: I,
+        input: &[u8],
+        on_line: &mut (dyn FnMut(&str) + Send),
+        progress: &Progress,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        use smol::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt};
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let display = format!(
+            "{} [stdin: {} bytes]",
+            display_command(&self.program, &args),
+            input.len()
+        );
+        let started = Instant::now();
+        let mut child = self
+            .async_command(&args, Mode::User, true)
+            .spawn()
+            .map_err(|e| self.spawn_failed(&display, Mode::User, started, e))?;
+        let mut stdin = child.stdin.take().expect("stdin was piped");
+        let out = child.stdout.take().expect("stdout was piped");
+        let mut err = child.stderr.take().expect("stderr was piped");
+        let work = async move {
+            let write = async move {
+                let _ = stdin.write_all(input).await;
+                let _ = stdin.close().await;
+            };
+            let read_out = async {
+                let mut stdout = Vec::new();
+                let mut reader = smol::io::BufReader::new(out);
+                let mut line = String::new();
+                while reader.read_line(&mut line).await.unwrap_or(0) > 0 {
+                    stdout.extend_from_slice(line.as_bytes());
+                    on_line(line.trim_end_matches(['\r', '\n']));
+                    line.clear();
+                }
+                stdout
+            };
+            let read_err = async {
+                let mut buf = Vec::new();
+                let _ = err.read_to_end(&mut buf).await;
+                buf
+            };
+            let ((stdout, stderr), _) =
+                smol::future::zip(smol::future::zip(read_out, read_err), write).await;
+            // `child` moves in here: dropping this future on cancel kills the program.
+            let status = child.status().await;
+            Some((stdout, stderr, status))
+        };
+        let cancel = async {
+            while !progress.is_cancelled() {
+                smol::Timer::after(Duration::from_millis(20)).await;
+            }
+            None
+        };
+        let Some((stdout, stderr_bytes, status)) = smol::future::or(work, cancel).await else {
+            self.log.push(LogEntry {
+                display,
+                exit_code: None,
+                stderr: "(cancelled)".to_string(),
+                duration: started.elapsed(),
+                background: false,
+                dry_run: false,
+                at: unix_now(),
+            });
+            return Err(GitError::Cancelled);
+        };
+        let status = status.map_err(|e| self.spawn_failed(&display, Mode::User, started, e))?;
+        let stderr = String::from_utf8_lossy(&stderr_bytes)
+            .trim_end()
+            .to_string();
+        self.log.push(LogEntry {
+            display: display.clone(),
+            exit_code: status.code(),
+            stderr: stderr.clone(),
+            duration: started.elapsed(),
+            background: false,
+            dry_run: false,
+            at: unix_now(),
+        });
         if status.success() {
             Ok(stdout)
         } else {

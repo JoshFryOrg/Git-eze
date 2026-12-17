@@ -54,22 +54,22 @@ pub fn send(request: Request) -> Result<Value, CliError> {
 }
 
 /// A repository's top folder for the app (canonical, as the app keys its tabs).
-fn top(path: &Path, cx: &Context) -> Result<std::path::PathBuf, CliError> {
+async fn top(path: &Path, cx: &Context) -> Result<std::path::PathBuf, CliError> {
     let (_, settings) = cx.settings()?;
-    let repo = open_repo(&settings.git(), path, &cx.log)?;
+    let repo = open_repo(&settings.git(), path, &cx.log).await?;
     let root = std::fs::canonicalize(&repo.root).unwrap_or(repo.root);
     Ok(plain_path(&root))
 }
 
 /// Each folder's repository top folder as the app keys its tabs, and the folders that are no
 /// longer a repository.
-pub fn repo_tops(
+pub async fn repo_tops(
     paths: &[std::path::PathBuf],
     cx: &Context,
 ) -> (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) {
     let (mut found, mut missing) = (Vec::new(), Vec::new());
     for p in paths {
-        match top(p, cx) {
+        match top(p, cx).await {
             Ok(t) => found.push(t),
             Err(_) => missing.push(p.clone()),
         }
@@ -77,8 +77,8 @@ pub fn repo_tops(
     (found, missing)
 }
 
-pub fn repo_open(path: &Path, cx: &Context) -> Result<Outcome, CliError> {
-    let path = top(path, cx)?;
+pub async fn repo_open(path: &Path, cx: &Context) -> Result<Outcome, CliError> {
+    let path = top(path, cx).await?;
     let data = send(Request::TabOpen {
         path: path.clone(),
         window: None,
@@ -128,7 +128,7 @@ fn tabs_human(v: &Value) -> String {
         .unwrap_or_default()
 }
 
-pub fn window(cmd: &WindowCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn window(cmd: &WindowCmd, cx: &Context) -> Result<Outcome, CliError> {
     match cmd {
         WindowCmd::List => {
             let data = send(Request::WindowList)?;
@@ -151,7 +151,10 @@ pub fn window(cmd: &WindowCmd, cx: &Context) -> Result<Outcome, CliError> {
             Ok(Outcome::new(data, human))
         }
         WindowCmd::New { path } => {
-            let path = path.as_deref().map(|p| top(p, cx)).transpose()?;
+            let path = match path.as_deref() {
+                Some(p) => Some(top(p, cx).await?),
+                None => None,
+            };
             let data = send(Request::WindowNew { path })?;
             Ok(Outcome::new(data, "window opened"))
         }
@@ -162,7 +165,7 @@ pub fn window(cmd: &WindowCmd, cx: &Context) -> Result<Outcome, CliError> {
     }
 }
 
-pub fn tab(cmd: &TabCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn tab(cmd: &TabCmd, cx: &Context) -> Result<Outcome, CliError> {
     match cmd {
         TabCmd::List => {
             let data = send(Request::TabList)?;
@@ -170,7 +173,7 @@ pub fn tab(cmd: &TabCmd, cx: &Context) -> Result<Outcome, CliError> {
             Ok(Outcome::new(data, human))
         }
         TabCmd::Open { path, window } => {
-            let path = top(path, cx)?;
+            let path = top(path, cx).await?;
             let data = send(Request::TabOpen {
                 path: path.clone(),
                 window: *window,

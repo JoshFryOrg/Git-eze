@@ -52,67 +52,82 @@ pub fn publish_args(remote: &str, branch: &str) -> Vec<String> {
 
 impl Repo {
     /// The commits a pull request from `head` into `base` would contain, oldest first.
-    pub fn messages_between(&self, base: &str, head: &str) -> Result<Vec<Message>, GitError> {
+    pub async fn messages_between(&self, base: &str, head: &str) -> Result<Vec<Message>, GitError> {
         Ok(parse_messages(
-            &self.git.run(between_args(base, head), Mode::Background)?,
+            &self
+                .git
+                .run_async(between_args(base, head), Mode::Background)
+                .await?,
         ))
     }
 
     /// Pushes `branch` to `remote` and makes it the upstream (a user action, streamed).
-    pub fn publish_branch(
+    pub async fn publish_branch(
         &self,
         remote: &str,
         branch: &str,
         progress: &Progress,
     ) -> Result<(), GitError> {
         self.git
-            .run_streaming(publish_args(remote, branch), Mode::User, progress)
+            .run_streaming_async(publish_args(remote, branch), Mode::User, progress)
+            .await
             .map(|_| ())
     }
 
     /// Whether the commit is in the local object store.
-    pub fn has_commit(&self, oid: &str) -> bool {
+    pub async fn has_commit(&self, oid: &str) -> bool {
         !oid.is_empty()
             && self
                 .git
-                .run(
+                .run_async(
                     ["cat-file", "-e", &format!("{oid}^{{commit}}")],
                     Mode::Background,
                 )
+                .await
                 .is_ok()
     }
 
     /// The files `head` changes since it left `base` (`base...head`).
-    pub fn range_files(&self, base: &str, head: &str) -> Result<Vec<diff::ChangedFile>, GitError> {
-        diff::parse_name_status(&self.git.run(
-            [
-                "-c".to_string(),
-                "core.quotepath=false".into(),
-                "diff".into(),
-                "-z".into(),
-                "-M".into(),
-                "--name-status".into(),
-                format!("{base}...{head}"),
-                "--".into(),
-            ],
-            Mode::Background,
-        )?)
+    pub async fn range_files(
+        &self,
+        base: &str,
+        head: &str,
+    ) -> Result<Vec<diff::ChangedFile>, GitError> {
+        diff::parse_name_status(
+            &self
+                .git
+                .run_async(
+                    [
+                        "-c".to_string(),
+                        "core.quotepath=false".into(),
+                        "diff".into(),
+                        "-z".into(),
+                        "-M".into(),
+                        "--name-status".into(),
+                        format!("{base}...{head}"),
+                        "--".into(),
+                    ],
+                    Mode::Background,
+                )
+                .await?,
+        )
     }
 
     /// Fetches a pull request's head commits (`refs/pull/<n>/head`, forks included) without
     /// making a branch: only `FETCH_HEAD` changes.
-    pub fn fetch_pr_head(
+    pub async fn fetch_pr_head(
         &self,
         remote: &str,
         number: u64,
         progress: &Progress,
     ) -> Result<(), GitError> {
         self.git
-            .run_streaming(
+            .run_streaming_async(
                 crate::forge::github::args::git_fetch_pr_head(remote, number),
                 Mode::User,
                 progress,
             )
+            .await
             .map(|_| ())
     }
 }
@@ -120,6 +135,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -168,15 +184,15 @@ mod tests {
         std::fs::write(dir.join("a.txt"), "a2\n").unwrap();
         git(&dir, &["commit", "-q", "-am", "Change a"]);
         let repo = user_repo(&dir);
-        let msgs = repo.messages_between("main", "feat").unwrap();
+        let msgs = repo.messages_between("main", "feat").wait().unwrap();
         assert_eq!(msgs.len(), 2);
         assert_eq!(msgs[0].subject, "Add b");
         assert_eq!(msgs[0].body, "Why b.");
         let head = git(&dir, &["rev-parse", "feat"]).trim().to_string();
-        assert!(repo.has_commit(&head));
-        assert!(!repo.has_commit(&"0".repeat(40)));
-        assert!(!repo.has_commit(""));
-        let files = repo.range_files("main", &head).unwrap();
+        assert!(repo.has_commit(&head).wait());
+        assert!(!repo.has_commit(&"0".repeat(40)).wait());
+        assert!(!repo.has_commit("").wait());
+        let files = repo.range_files("main", &head).wait().unwrap();
         let paths: Vec<&str> = files.iter().map(|f| f.path.as_str()).collect();
         assert_eq!(paths, ["a.txt", "b c.txt"]);
         let patch = repo
@@ -185,6 +201,7 @@ mod tests {
                 head: head.clone(),
                 file: files[1].clone(),
             })
+            .wait()
             .unwrap();
         assert!(patch.contains("+b"));
 
@@ -192,6 +209,7 @@ mod tests {
         git(tmp.path(), &["init", "-q", "--bare", "remote.git"]);
         git(&dir, &["remote", "add", "origin", bare.to_str().unwrap()]);
         repo.publish_branch("origin", "feat", &Progress::default())
+            .wait()
             .unwrap();
         assert_eq!(
             git(&dir, &["rev-parse", "--abbrev-ref", "feat@{upstream}"]).trim(),

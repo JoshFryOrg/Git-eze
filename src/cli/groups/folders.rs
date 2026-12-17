@@ -38,13 +38,14 @@ fn views_root() -> Result<std::path::PathBuf, CliError> {
     })
 }
 
-fn current_branch(repo: &Repo) -> Result<String, CliError> {
+async fn current_branch(repo: &Repo) -> Result<String, CliError> {
     let out = repo
         .git
-        .run(
+        .run_async(
             ["symbolic-ref", "--short", "-q", "HEAD"],
             crate::git::Mode::Background,
         )
+        .await
         .map_err(|_| {
             CliError::new(exit::PRECONDITION, "detached", "no branch is checked out")
                 .hint("pass --branch")
@@ -52,8 +53,8 @@ fn current_branch(repo: &Repo) -> Result<String, CliError> {
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
-pub fn folder_view(cmd: &FolderViewCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn folder_view(cmd: &FolderViewCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     let root = views_root()?;
     let josh = match cmd {
         FolderViewCmd::List | FolderViewCmd::Clear => None,
@@ -65,11 +66,11 @@ pub fn folder_view(cmd: &FolderViewCmd, cx: &Context) -> Result<Outcome, CliErro
             cx.log.clone(),
         )),
     };
-    folder_view_with(cmd, &repo, josh.as_ref(), &root, cx)
+    folder_view_with(cmd, &repo, josh.as_ref(), &root, cx).await
 }
 
 /// The view a command names: its folders at its branch, which must already exist (except `open`).
-fn named(
+async fn named(
     repo: &Repo,
     root: &Path,
     folders: &[String],
@@ -77,13 +78,13 @@ fn named(
 ) -> Result<View, CliError> {
     let branch = match branch {
         Some(b) => b.clone(),
-        None => current_branch(repo)?,
+        None => current_branch(repo).await?,
     };
     View::new(root, &repo.root, &branch, folders)
         .map_err(|e| CliError::usage("bad_folder", format!("{e:?}")))
 }
 
-pub(crate) fn folder_view_with(
+pub(crate) async fn folder_view_with(
     cmd: &FolderViewCmd,
     repo: &Repo,
     josh: Option<&Josh>,
@@ -125,7 +126,7 @@ pub(crate) fn folder_view_with(
             ))
         }
         FolderViewCmd::Open { folders, branch } => {
-            let v = named(repo, root, folders, branch)?;
+            let v = named(repo, root, folders, branch).await?;
             if cx.dry_run {
                 return dry(&v);
             }
@@ -138,7 +139,7 @@ pub(crate) fn folder_view_with(
             Ok(Outcome::new(data, format!("{}", v.work().display())))
         }
         FolderViewCmd::Update { folders, branch } => {
-            let v = named(repo, root, folders, branch)?;
+            let v = named(repo, root, folders, branch).await?;
             existing(&v)?;
             if cx.dry_run {
                 return dry(&v);
@@ -152,7 +153,7 @@ pub(crate) fn folder_view_with(
             Ok(Outcome::new(data, format!("updated {}", v.label())))
         }
         FolderViewCmd::WriteBack { folders, branch } => {
-            let v = named(repo, root, folders, branch)?;
+            let v = named(repo, root, folders, branch).await?;
             existing(&v)?;
             if cx.dry_run {
                 return dry(&v);
@@ -373,6 +374,7 @@ fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
 mod tests {
     use super::*;
     use crate::git::CommandLog;
+    use crate::git::Wait;
     use crate::git::repo::testutil;
     use crate::josh::fake::FakeJosh;
 
@@ -419,17 +421,21 @@ mod tests {
         let fake = FakeJosh::new();
         let josh = Josh::new(&fake.program, CommandLog::default());
         let c = cx();
-        let out = folder_view_with(&FolderViewCmd::List, &repo, None, views.path(), &c).unwrap();
+        let out = folder_view_with(&FolderViewCmd::List, &repo, None, views.path(), &c)
+            .wait()
+            .unwrap();
         assert_eq!(out.data["views"].as_array().unwrap().len(), 0);
         let upd = FolderViewCmd::Update {
             folders: vec!["src".into()],
             branch: Some("main".into()),
         };
         let e = folder_view_with(&upd, &repo, Some(&josh), views.path(), &c)
+            .wait()
             .err()
             .unwrap();
         assert_eq!(e.exit, exit::NOT_FOUND);
         let e = folder_view_with(&FolderViewCmd::Clear, &repo, None, views.path(), &c)
+            .wait()
             .err()
             .unwrap();
         assert_eq!(e.exit, exit::NEEDS_CONFIRM);
@@ -448,7 +454,9 @@ mod tests {
             folders: vec!["src".into()],
             branch: Some("main".into()),
         };
-        let out = folder_view_with(&open, &repo, Some(&josh), views.path(), &c).unwrap();
+        let out = folder_view_with(&open, &repo, Some(&josh), views.path(), &c)
+            .wait()
+            .unwrap();
         assert_eq!(out.data["dry_run"], true);
         assert!(fake.calls().is_empty());
     }
@@ -465,6 +473,7 @@ mod tests {
             branch: Some("main".into()),
         };
         let e = folder_view_with(&open, &repo, Some(&josh), views.path(), &cx())
+            .wait()
             .err()
             .unwrap();
         assert_eq!(e.exit, exit::REFUSED, "{:?}", e.message);

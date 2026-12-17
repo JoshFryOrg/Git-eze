@@ -122,12 +122,17 @@ pub enum Summary {
 }
 
 impl Repo {
-    pub fn submodules(&self) -> Result<Vec<Submodule>, GitError> {
+    pub async fn submodules(&self) -> Result<Vec<Submodule>, GitError> {
         // No `.gitmodules`: skip the call (it is the common case and costs a process).
         if !self.root.join(".gitmodules").exists() {
             return Ok(Vec::new());
         }
-        parse_status(&self.git.run(["submodule", "status"], Mode::Background)?)
+        parse_status(
+            &self
+                .git
+                .run_async(["submodule", "status"], Mode::Background)
+                .await?,
+        )
     }
 
     /// The folder of a submodule, to open it as its own repository.
@@ -136,7 +141,7 @@ impl Repo {
     }
 
     /// Initialises (when needed) and checks out the recorded commit; `None` for all of them.
-    pub fn update_submodules(
+    pub async fn update_submodules(
         &self,
         path: Option<&str>,
         progress: &super::runner::Progress,
@@ -147,11 +152,19 @@ impl Repo {
         if let Some(p) = path {
             a.extend(["--".into(), p.into()]);
         }
-        self.git.run_streaming(a, Mode::User, progress).map(|_| ())
+        self.git
+            .run_streaming_async(a, Mode::User, progress)
+            .await
+            .map(|_| ())
     }
 
     /// What a submodule change brings in, read inside the submodule (`Mode::Background`).
-    pub fn submodule_summary(&self, path: &str, old: Option<&str>, new: Option<&str>) -> Summary {
+    pub async fn submodule_summary(
+        &self,
+        path: &str,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> Summary {
         let (old, new) = match (old, new) {
             (Some(o), Some(n)) => (o, n),
             (None, Some(n)) => return Summary::Added(n.into()),
@@ -163,17 +176,20 @@ impl Repo {
         if !r.dir.join(".git").exists() {
             return Summary::Unavailable;
         }
-        match r.run(
-            [
-                "log".to_string(),
-                "--left-right".into(),
-                "--max-count=200".into(),
-                "--format=%m%x00%H%x00%s%x00".into(),
-                format!("{old}...{new}"),
-                "--".into(),
-            ],
-            Mode::Background,
-        ) {
+        match r
+            .run_async(
+                [
+                    "log".to_string(),
+                    "--left-right".into(),
+                    "--max-count=200".into(),
+                    "--format=%m%x00%H%x00%s%x00".into(),
+                    format!("{old}...{new}"),
+                    "--".into(),
+                ],
+                Mode::Background,
+            )
+            .await
+        {
             Ok(out) => Summary::Commits(parse_summary(&out)),
             Err(_) => Summary::Unavailable,
         }
@@ -183,6 +199,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -258,7 +275,7 @@ U0000000000000000000000000000000000000000 c\n";
         repo.git
             .env
             .push(("GIT_CONFIG_VALUE_0".into(), "always".into()));
-        let l = repo.submodules().unwrap();
+        let l = repo.submodules().wait().unwrap();
         assert_eq!(l.len(), 1);
         assert_eq!(l[0].path, "my sub");
         assert_eq!(l[0].state, SubState::UpToDate);
@@ -268,14 +285,21 @@ U0000000000000000000000000000000000000000 c\n";
         std::fs::write(inner.join("t"), "t\n").unwrap();
         git(&inner, &["add", "t"]);
         git(&inner, &["commit", "-q", "-m", "second inside"]);
-        assert_eq!(repo.submodules().unwrap()[0].state, SubState::OutOfDate);
+        assert_eq!(
+            repo.submodules().wait().unwrap()[0].state,
+            SubState::OutOfDate
+        );
         let patch = repo
             .patch(&crate::git::diff::PatchSource::Unstaged {
                 path: "my sub".into(),
             })
+            .wait()
             .unwrap();
         let (old, new) = subproject_change(&patch).unwrap();
-        match repo.submodule_summary("my sub", old.as_deref(), new.as_deref()) {
+        match repo
+            .submodule_summary("my sub", old.as_deref(), new.as_deref())
+            .wait()
+        {
             Summary::Commits(c) => {
                 assert_eq!(c.len(), 1);
                 assert_eq!(c[0].subject, "second inside");
@@ -286,8 +310,12 @@ U0000000000000000000000000000000000000000 c\n";
 
         // Update puts it back at the recorded commit.
         repo.update_submodules(Some("my sub"), &Default::default())
+            .wait()
             .unwrap();
-        assert_eq!(repo.submodules().unwrap()[0].state, SubState::UpToDate);
+        assert_eq!(
+            repo.submodules().wait().unwrap()[0].state,
+            SubState::UpToDate
+        );
 
         // A fresh clone has it not initialised until update.
         let clone = tmp.path().join("clone");
@@ -297,8 +325,13 @@ U0000000000000000000000000000000000000000 c\n";
         );
         let mut c = user_repo(&clone);
         c.git.env = repo.git.env.clone();
-        assert_eq!(c.submodules().unwrap()[0].state, SubState::NotInitialised);
-        c.update_submodules(None, &Default::default()).unwrap();
-        assert_eq!(c.submodules().unwrap()[0].state, SubState::UpToDate);
+        assert_eq!(
+            c.submodules().wait().unwrap()[0].state,
+            SubState::NotInitialised
+        );
+        c.update_submodules(None, &Default::default())
+            .wait()
+            .unwrap();
+        assert_eq!(c.submodules().wait().unwrap()[0].state, SubState::UpToDate);
     }
 }

@@ -5,7 +5,6 @@
 pub mod keymap;
 pub mod app_state;
 pub mod autoscroll;
-pub mod network;
 pub mod button;
 pub mod contrast;
 pub mod cursor_scan;
@@ -16,6 +15,7 @@ pub mod labels;
 pub mod layout;
 pub mod menus;
 pub mod modal;
+pub mod network;
 pub mod pattern;
 pub mod remote;
 pub mod scan;

@@ -960,7 +960,10 @@ impl Tab {
                     pointer(
                         small("set-lfs-pull".into(), s::SET_DOWNLOAD_LFS, can).on_click(
                             cx.listener(|this, _, w, cx| {
-                                this.run_long(s::LFS_DOWNLOADING, w, cx, |r, p| r.lfs_pull(p))
+                                this.run_long(s::LFS_DOWNLOADING, w, cx, move |r, p| async move {
+                                    let (r, p) = (&r, &p);
+                                    r.lfs_pull(p).await
+                                })
                             }),
                         ),
                         can,
@@ -1426,7 +1429,10 @@ impl Tab {
                                     this.run_write(
                                         w,
                                         cx,
-                                        |r| r.lfs_prune().map_err(|e| error_text(&e)),
+                                        move |r| async move {
+                                            let r = &r;
+                                            r.lfs_prune().await.map_err(|e| error_text(&e))
+                                        },
                                         |this, _, cx| this.load_repo_page(cx),
                                     )
                                 },

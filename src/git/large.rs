@@ -102,24 +102,32 @@ pub fn parse_dirs(text: &str) -> Result<Vec<String>, String> {
 }
 
 impl Repo {
-    fn config_value(&self, key: &str) -> Option<String> {
+    async fn config_value(&self, key: &str) -> Option<String> {
         let out = self
             .git
-            .run_accepting(["config", "--get", key], Mode::Background, None, &[0, 1])
+            .run_accepting_with_input_async(
+                ["config", "--get", key],
+                Mode::Background,
+                None,
+                &[0, 1],
+            )
+            .await
             .ok()?;
         let v = String::from_utf8_lossy(&out).trim().to_string();
         (!v.is_empty()).then_some(v)
     }
 
-    pub fn sparse(&self) -> Result<Sparse, GitError> {
-        let enabled = self.config_value("core.sparseCheckout").as_deref() == Some("true");
+    pub async fn sparse(&self) -> Result<Sparse, GitError> {
+        let enabled = self.config_value("core.sparseCheckout").await.as_deref() == Some("true");
         let cone = self
             .config_value("core.sparseCheckoutCone")
+            .await
             .is_none_or(|v| v == "true");
         let dirs = if enabled {
             let out = self
                 .git
-                .run(["sparse-checkout", "list"], Mode::Background)?;
+                .run_async(["sparse-checkout", "list"], Mode::Background)
+                .await?;
             String::from_utf8_lossy(&out)
                 .lines()
                 .map(str::trim)
@@ -137,32 +145,36 @@ impl Repo {
     }
 
     /// Checks out only `dirs` (and the files at the top), in cone mode.
-    pub fn sparse_set(&self, dirs: &[String]) -> Result<(), GitError> {
+    pub async fn sparse_set(&self, dirs: &[String]) -> Result<(), GitError> {
         let mut a: Vec<String> = vec!["sparse-checkout".into(), "set".into(), "--cone".into()];
         a.push("--".into());
         a.extend(dirs.iter().cloned());
-        self.git.run(a, Mode::User).map(|_| ())
+        self.git.run_async(a, Mode::User).await.map(|_| ())
     }
 
-    pub fn sparse_add(&self, dirs: &[String]) -> Result<(), GitError> {
+    pub async fn sparse_add(&self, dirs: &[String]) -> Result<(), GitError> {
         let mut a: Vec<String> = vec!["sparse-checkout".into(), "add".into(), "--".into()];
         a.extend(dirs.iter().cloned());
-        self.git.run(a, Mode::User).map(|_| ())
+        self.git.run_async(a, Mode::User).await.map(|_| ())
     }
 
     /// Every file checked out again.
-    pub fn sparse_disable(&self) -> Result<(), GitError> {
+    pub async fn sparse_disable(&self) -> Result<(), GitError> {
         self.git
-            .run(["sparse-checkout", "disable"], Mode::User)
+            .run_async(["sparse-checkout", "disable"], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// The top folders of the tree at HEAD: what a sparse checkout chooses from.
-    pub fn top_folders(&self) -> Result<Vec<String>, GitError> {
-        let out = self.git.run(
-            ["ls-tree", "-d", "-z", "--name-only", "HEAD"],
-            Mode::Background,
-        )?;
+    pub async fn top_folders(&self) -> Result<Vec<String>, GitError> {
+        let out = self
+            .git
+            .run_async(
+                ["ls-tree", "-d", "-z", "--name-only", "HEAD"],
+                Mode::Background,
+            )
+            .await?;
         Ok(out
             .split(|b| *b == 0)
             .filter(|p| !p.is_empty())
@@ -171,29 +183,33 @@ impl Repo {
     }
 
     /// How many files HEAD tracks (counted from `git ls-files -z`).
-    pub fn tracked_count(&self) -> Result<usize, GitError> {
-        let out = self.git.run(["ls-files", "-z"], Mode::Background)?;
+    pub async fn tracked_count(&self) -> Result<usize, GitError> {
+        let out = self
+            .git
+            .run_async(["ls-files", "-z"], Mode::Background)
+            .await?;
         Ok(out.split(|b| *b == 0).filter(|p| !p.is_empty()).count())
     }
 
     /// The suggestions for this repository ([`suggestions`]).
-    pub fn tunes(&self) -> Result<Vec<Tune>, GitError> {
-        let files = self.tracked_count()?;
+    pub async fn tunes(&self) -> Result<Vec<Tune>, GitError> {
+        let files = self.tracked_count().await?;
         Ok(suggestions(
             files,
-            self.config_value("feature.manyFiles").as_deref(),
-            self.config_value("core.fsmonitor").as_deref(),
+            self.config_value("feature.manyFiles").await.as_deref(),
+            self.config_value("core.fsmonitor").await.as_deref(),
             cfg!(any(windows, target_os = "macos")),
         ))
     }
 
     /// Sets one suggested key in this repository's own config, through the user's git.
-    pub fn set_tune(&self, key: &str, value: &str) -> Result<(), GitError> {
+    pub async fn set_tune(&self, key: &str, value: &str) -> Result<(), GitError> {
         if !TUNE_KEYS.contains(&key) {
             return Err(GitError::Other(format!("{key} is not a suggested setting")));
         }
         self.git
-            .run(["config", "--local", key, value], Mode::User)
+            .run_async(["config", "--local", key, value], Mode::User)
+            .await
             .map(|_| ())
     }
 }
@@ -201,6 +217,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -264,21 +281,21 @@ mod tests {
             ],
         );
         let repo = user_repo(&dir);
-        assert!(!repo.sparse().unwrap().enabled);
-        assert_eq!(repo.top_folders().unwrap(), vec!["a", "b", "c"]);
-        assert_eq!(repo.tracked_count().unwrap(), 4);
-        repo.sparse_set(&["a".into()]).unwrap();
-        let s = repo.sparse().unwrap();
+        assert!(!repo.sparse().wait().unwrap().enabled);
+        assert_eq!(repo.top_folders().wait().unwrap(), vec!["a", "b", "c"]);
+        assert_eq!(repo.tracked_count().wait().unwrap(), 4);
+        repo.sparse_set(&["a".into()]).wait().unwrap();
+        let s = repo.sparse().wait().unwrap();
         assert!(s.enabled && s.cone);
         assert_eq!(s.dirs, vec!["a"]);
         assert!(!dir.join("b").join("f.txt").exists() && dir.join("top.txt").exists());
-        repo.sparse_add(&["b".into()]).unwrap();
-        assert_eq!(repo.sparse().unwrap().dirs, vec!["a", "b"]);
-        repo.sparse_disable().unwrap();
+        repo.sparse_add(&["b".into()]).wait().unwrap();
+        assert_eq!(repo.sparse().wait().unwrap().dirs, vec!["a", "b"]);
+        repo.sparse_disable().wait().unwrap();
         assert!(dir.join("c").join("f.txt").exists());
-        assert!(!repo.sparse().unwrap().enabled);
-        assert!(repo.set_tune("user.name", "x").is_err());
-        repo.set_tune("feature.manyFiles", "true").unwrap();
-        assert!(repo.tunes().unwrap().is_empty());
+        assert!(!repo.sparse().wait().unwrap().enabled);
+        assert!(repo.set_tune("user.name", "x").wait().is_err());
+        repo.set_tune("feature.manyFiles", "true").wait().unwrap();
+        assert!(repo.tunes().wait().unwrap().is_empty());
     }
 }

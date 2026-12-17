@@ -129,6 +129,7 @@ pub fn is_id_prefix(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
 
     #[test]
     fn reads_the_format_and_defaults_to_sha1() {
@@ -288,23 +289,24 @@ mod tests {
         assert_eq!(page[0].id, head);
         assert!(
             repo.refs()
+                .wait()
                 .unwrap()
                 .iter()
                 .any(|r| r.name == "side" && r.target == head)
         );
 
         std::fs::write(dir.join("a.txt"), "changed\n").unwrap();
-        let st = repo.status().unwrap();
+        let st = repo.status().wait().unwrap();
         assert_eq!(st.branch.oid.as_deref(), Some(head.as_str()));
         assert_eq!(st.files.len(), 1);
         git(&dir, &["stash", "-q"]);
-        let stashes = repo.stashes().unwrap();
+        let stashes = repo.stashes().wait().unwrap();
         assert_eq!(stashes[0].id.len(), 64);
         git(&dir, &["stash", "pop", "-q"]);
 
-        let bl = repo.blame(Some("HEAD"), "a.txt", false).unwrap();
+        let bl = repo.blame(Some("HEAD"), "a.txt", false).wait().unwrap();
         assert!(bl.commits.iter().all(|c| c.id.len() == 64));
-        let reflog = repo.reflog().unwrap();
+        let reflog = repo.reflog().wait().unwrap();
         assert_eq!(reflog[0].id, head);
     }
 }

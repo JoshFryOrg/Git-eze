@@ -207,7 +207,7 @@ impl Tab {
         let (git, log) = (self.settings.git(), self.log.clone());
         cx.spawn_in(window, async move |this, cx| {
             let lines = cx
-                .background_spawn(async move { repo_sets::overview(&git, &paths, &log) })
+                .background_spawn(async move { repo_sets::overview(&git, &paths, &log).await })
                 .await;
             let _ = this.update_in(cx, |this, w, cx| this.overview_dialog(name, lines, w, cx));
         })
@@ -297,7 +297,9 @@ impl Tab {
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
             let results = cx
-                .background_spawn(async move { repo_sets::fetch_all(&git, &paths, &log, false) })
+                .background_spawn(
+                    async move { repo_sets::fetch_all(&git, &paths, &log, false).await },
+                )
                 .await;
             let failed = results.iter().filter(|(_, r)| r.is_err()).count();
             let _ = this.update_in(cx, |this, w, cx| {

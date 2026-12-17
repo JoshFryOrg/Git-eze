@@ -12,11 +12,11 @@ use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
 
-pub fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
     match cmd {
-        AiCmd::Status => status(cx),
+        AiCmd::Status => status(cx).await,
         AiCmd::CommitMessage { draft } => {
-            let (settings, repo) = cx.open()?;
+            let (settings, repo) = cx.open().await?;
             let prefs = settings.repo(&repo.root).ai;
             let conventional = ai::conventional(&settings.ai, &prefs);
             let input = commit_message::gather(
@@ -39,8 +39,8 @@ pub fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
             commit_message_with(&ready, &input, cx)
         }
         AiCmd::Conflict { path, save } => {
-            let (settings, repo) = cx.open()?;
-            let c = repo.conflict(path).map_err(|e| {
+            let (settings, repo) = cx.open().await?;
+            let c = repo.conflict(path).await.map_err(|e| {
                 CliError::new(exit::NOT_FOUND, "not_in_conflict", e.to_string())
                     .hint("`git-eze-cli conflict list` names the files in conflict")
             })?;
@@ -53,9 +53,9 @@ pub fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
                 .with_data(json!({"skipped": [k]}))
             })?;
             let ready = ai::ready(&settings, Some(&repo.root), &cx.log).map_err(ai_error)?;
-            conflict_with(&ready, &repo, &input, *save, cx)
+            conflict_with(&ready, &repo, &input, *save, cx).await
         }
-        other => others(other, cx),
+        other => others(other, cx).await,
     }
 }
 
@@ -120,12 +120,12 @@ fn diff_preview(p: &crate::ai::context::Prepared) -> (String, Value) {
     )
 }
 
-fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
+async fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
     use crate::ai::tasks::{
         branch_name, explain_diff, explain_error, pr_text, range_summary, rebase_plan, review,
         stash_message,
     };
-    let (settings, repo) = cx.open()?;
+    let (settings, repo) = cx.open().await?;
     let ready = || ai::ready(&settings, Some(&repo.root), &cx.log).map_err(ai_error);
     let limits = Limits::default();
     match cmd {
@@ -367,7 +367,7 @@ fn context_staged(
     Ok(p)
 }
 
-pub(crate) fn conflict_with(
+pub(crate) async fn conflict_with(
     ready: &ai::Ready,
     repo: &crate::git::repo::Repo,
     input: &conflict_hunks::Input,
@@ -408,6 +408,7 @@ pub(crate) fn conflict_with(
     let left = input.doc.conflicts() - sug.len();
     if save {
         repo.save_resolution(&input.path, &bytes, false)
+            .await
             .map_err(CliError::git)?;
     }
     let human = sug
@@ -522,9 +523,9 @@ pub(crate) fn commit_message_with(
     Ok(Outcome::new(d, m.text()))
 }
 
-fn status(cx: &Context) -> Result<Outcome, CliError> {
+async fn status(cx: &Context) -> Result<Outcome, CliError> {
     let (_, settings) = cx.settings()?;
-    let repo = cx.repo(&settings).ok().map(|r| r.root);
+    let repo = cx.repo(&settings).await.ok().map(|r| r.root);
     let prefs = repo
         .as_ref()
         .map(|r| settings.repo(r).ai)
@@ -634,6 +635,7 @@ pub(crate) fn ai_error(e: AiError) -> CliError {
 mod tests {
     use super::*;
     use crate::ai::fake::FakeClaude;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     fn cx(yes: bool, dry_run: bool) -> Context {
@@ -715,7 +717,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = conflict_hunks::conflicted_repo(&t);
         let repo = user_repo(&d);
-        let c = repo.conflict("f.txt").unwrap();
+        let c = repo.conflict("f.txt").wait().unwrap();
         let input = conflict_hunks::gather("f.txt", &c).unwrap();
         let fake = FakeClaude::new();
         let answer = json!({"type": "result", "subtype": "success", "is_error": false, "duration_ms": 1,
@@ -738,18 +740,26 @@ mod tests {
             },
             missing_profile: None,
         };
-        let Err(e) = conflict_with(&ready, &repo, &input, true, &cx(false, false)) else {
+        let Err(e) = conflict_with(&ready, &repo, &input, true, &cx(false, false)).wait() else {
             panic!("sent without --yes")
         };
         assert_eq!(e.exit, exit::NEEDS_CONFIRM);
         assert_eq!(fake.args(), "");
-        let o = conflict_with(&ready, &repo, &input, true, &cx(true, false)).unwrap();
+        let o = conflict_with(&ready, &repo, &input, true, &cx(true, false))
+            .wait()
+            .unwrap();
         assert_eq!(o.data["conflicts_left"], 1);
         let on_disk = std::fs::read_to_string(d.join("f.txt")).unwrap();
         assert!(on_disk.contains("ONE-both"));
         assert!(on_disk.contains("<<<<<<<"));
         // Still unmerged: --save never marks it resolved.
-        assert!(repo.unmerged().unwrap().iter().any(|u| u.path == "f.txt"));
+        assert!(
+            repo.unmerged()
+                .wait()
+                .unwrap()
+                .iter()
+                .any(|u| u.path == "f.txt")
+        );
     }
 
     #[test]

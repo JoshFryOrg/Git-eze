@@ -352,6 +352,7 @@ impl RepoState {
 mod tests {
     use super::*;
     use crate::git::CommandLog;
+    use crate::git::Wait;
 
     fn commit(id: &str, parents: &[&str]) -> Commit {
         Commit {
@@ -432,11 +433,11 @@ mod tests {
         let repo = user_repo(&dir);
         let walk = crate::git::log::Walk::default();
         let mut s = RepoState::new(repo.clone());
-        let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &[]).unwrap();
+        let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &[]).wait().unwrap();
         assert_eq!(listed, PAGE, "a full first page");
         s.reset_graph(commits, listed);
         assert!(s.more);
-        s.total = Some(repo.graph_total(&walk, &[]).unwrap());
+        s.total = Some(repo.graph_total(&walk, &[]).wait().unwrap());
         assert_eq!(
             s.row_count(),
             counted + 1,
@@ -448,7 +449,7 @@ mod tests {
         assert!(!s.wants_page(100), "the top of the list asks for nothing");
         // Dragged to the end: the visible range ends at the row count.
         assert!(s.wants_page(s.row_count()));
-        let (commits, listed) = repo.graph_page(&walk, s.listed, PAGE, &[]).unwrap();
+        let (commits, listed) = repo.graph_page(&walk, s.listed, PAGE, &[]).wait().unwrap();
         assert_eq!(listed, 57);
         s.append_page(commits, listed);
         assert!(!s.more, "the last page");
