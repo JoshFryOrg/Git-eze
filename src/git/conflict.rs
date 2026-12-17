@@ -520,19 +520,22 @@ impl Side {
 
 impl Repo {
     /// Every path in conflict, in git's order.
-    pub fn unmerged(&self) -> Result<Vec<Unmerged>, GitError> {
-        parse_unmerged(&self.git.run(LS_FILES_ARGS, Mode::Background)?)
+    pub async fn unmerged(&self) -> Result<Vec<Unmerged>, GitError> {
+        parse_unmerged(&self.git.run_async(LS_FILES_ARGS, Mode::Background).await?)
     }
 
     /// A stage's content (`git cat-file blob <oid>`).
-    pub fn blob(&self, oid: &str) -> Result<Vec<u8>, GitError> {
-        self.git.run(["cat-file", "blob", oid], Mode::Background)
+    pub async fn blob(&self, oid: &str) -> Result<Vec<u8>, GitError> {
+        self.git
+            .run_async(["cat-file", "blob", oid], Mode::Background)
+            .await
     }
 
     /// Reads one conflicted path: its stages, kind, working bytes and marker size.
-    pub fn conflict(&self, path: &str) -> Result<Conflict, GitError> {
+    pub async fn conflict(&self, path: &str) -> Result<Conflict, GitError> {
         let unmerged = self
-            .unmerged()?
+            .unmerged()
+            .await?
             .into_iter()
             .find(|u| u.path == path)
             .ok_or_else(|| GitError::Other(format!("{path} is no longer in conflict")))?;
@@ -546,14 +549,17 @@ impl Repo {
             .into_iter()
             .flatten()
         {
-            binary |= looks_binary(&self.blob(&oid)?);
+            binary |= looks_binary(&self.blob(&oid).await?);
         }
         let kind = classify(&unmerged, binary);
         let worktree = std::fs::read(self.root.join(path)).ok();
-        let attr = self.git.run(
-            ["check-attr", "-z", "conflict-marker-size", "--", path],
-            Mode::Background,
-        )?;
+        let attr = self
+            .git
+            .run_async(
+                ["check-attr", "-z", "conflict-marker-size", "--", path],
+                Mode::Background,
+            )
+            .await?;
         Ok(Conflict {
             unmerged,
             kind,
@@ -563,68 +569,84 @@ impl Repo {
     }
 
     /// Writes the resolved bytes to the working file; with `mark`, stages it (resolved).
-    pub fn save_resolution(&self, path: &str, bytes: &[u8], mark: bool) -> Result<(), GitError> {
+    pub async fn save_resolution(
+        &self,
+        path: &str,
+        bytes: &[u8],
+        mark: bool,
+    ) -> Result<(), GitError> {
         std::fs::write(self.root.join(path), bytes)
             .map_err(|e| GitError::Other(format!("could not write {path}: {e}")))?;
         if mark {
-            self.keep_file(path)?;
+            self.keep_file(path).await?;
         }
         Ok(())
     }
 
     /// Takes one side's whole file and marks it resolved.
-    pub fn take_side(&self, path: &str, side: Side) -> Result<(), GitError> {
+    pub async fn take_side(&self, path: &str, side: Side) -> Result<(), GitError> {
         self.git
-            .run(["checkout", side.flag(), "--", path], Mode::User)?;
-        self.keep_file(path)
+            .run_async(["checkout", side.flag(), "--", path], Mode::User)
+            .await?;
+        self.keep_file(path).await
     }
 
     /// Marks the path resolved as it is in the working tree (`git add`).
-    pub fn keep_file(&self, path: &str) -> Result<(), GitError> {
-        self.git.run(["add", "--", path], Mode::User).map(|_| ())
+    pub async fn keep_file(&self, path: &str) -> Result<(), GitError> {
+        self.git
+            .run_async(["add", "--", path], Mode::User)
+            .await
+            .map(|_| ())
     }
 
     /// Resolves the conflict by deleting the path (`git rm`).
-    pub fn delete_file(&self, path: &str) -> Result<(), GitError> {
+    pub async fn delete_file(&self, path: &str) -> Result<(), GitError> {
         self.git
-            .run(["rm", "-q", "--ignore-unmatch", "--", path], Mode::User)
+            .run_async(["rm", "-q", "--ignore-unmatch", "--", path], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// Resolves a submodule conflict by recording `commit` for it.
-    pub fn take_submodule(&self, path: &str, commit: &str) -> Result<(), GitError> {
+    pub async fn take_submodule(&self, path: &str, commit: &str) -> Result<(), GitError> {
         let info = format!("{SUBMODULE_MODE},{commit},{path}");
         self.git
-            .run(["update-index", "--cacheinfo", &info], Mode::User)
+            .run_async(["update-index", "--cacheinfo", &info], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// Puts a resolved path back in conflict, markers and all (`git checkout -m`). The working
     /// file's current content is replaced.
-    pub fn reopen_conflict(&self, path: &str) -> Result<(), GitError> {
+    pub async fn reopen_conflict(&self, path: &str) -> Result<(), GitError> {
         self.git
-            .run(["checkout", "-m", "--", path], Mode::User)
+            .run_async(["checkout", "-m", "--", path], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// The merge tool the user configured (`merge.tool`), if any.
-    pub fn merge_tool(&self) -> Result<Option<String>, GitError> {
-        let out = self.git.run_accepting(
-            ["config", "--get", "merge.tool"],
-            Mode::Background,
-            None,
-            &[0, 1],
-        )?;
+    pub async fn merge_tool(&self) -> Result<Option<String>, GitError> {
+        let out = self
+            .git
+            .run_accepting_with_input_async(
+                ["config", "--get", "merge.tool"],
+                Mode::Background,
+                None,
+                &[0, 1],
+            )
+            .await?;
         let tool = String::from_utf8_lossy(&out).trim().to_string();
         Ok((!tool.is_empty()).then_some(tool))
     }
 
     /// Opens the user's merge tool on one path and waits for it to close. Git marks the path
     /// resolved when the tool reports success.
-    pub fn run_merge_tool(&self, path: &str, tool: &str) -> Result<(), GitError> {
+    pub async fn run_merge_tool(&self, path: &str, tool: &str) -> Result<(), GitError> {
         let tool = format!("--tool={tool}");
         self.git
-            .run(["mergetool", &tool, "--no-prompt", "--", path], Mode::User)
+            .run_async(["mergetool", &tool, "--no-prompt", "--", path], Mode::User)
+            .await
             .map(|_| ())
     }
 }
@@ -632,6 +654,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::history::InProgress;
     use crate::git::repo::testutil::{git, init, user_repo};
     use std::path::Path;
@@ -875,8 +898,8 @@ mod tests {
             b"keep\r\ntheirs\r\nkeep too\r\n",
         );
         merge(dir, &["-c", "merge.conflictStyle=diff3"]);
-        assert_eq!(r.in_progress().unwrap(), Some(InProgress::Merge));
-        let c = r.conflict("f.txt").unwrap();
+        assert_eq!(r.in_progress().wait().unwrap(), Some(InProgress::Merge));
+        let c = r.conflict("f.txt").wait().unwrap();
         assert_eq!(c.kind, ConflictKind::Text);
         let bytes = c.worktree.unwrap();
         let mut doc = Doc::parse(&bytes, c.marker_size);
@@ -886,14 +909,16 @@ mod tests {
             Some(&b"line\r\n"[..])
         );
         doc.resolve(0, Choice::TheirsThenOurs);
-        r.save_resolution("f.txt", &doc.render(), true).unwrap();
+        r.save_resolution("f.txt", &doc.render(), true)
+            .wait()
+            .unwrap();
         assert_eq!(
             std::fs::read(dir.join("f.txt")).unwrap(),
             b"keep\r\ntheirs\r\nours\r\nkeep too\r\n"
         );
-        assert!(r.unmerged().unwrap().is_empty());
-        r.continue_op(InProgress::Merge).unwrap();
-        assert_eq!(r.in_progress().unwrap(), None);
+        assert!(r.unmerged().wait().unwrap().is_empty());
+        r.continue_op(InProgress::Merge).wait().unwrap();
+        assert_eq!(r.in_progress().wait().unwrap(), None);
         assert_eq!(
             git(dir, &["log", "-1", "--format=%P"]).split(' ').count(),
             2
@@ -906,11 +931,11 @@ mod tests {
         let dir = tmp.path();
         let r = repo_with(dir, b"a\n", b"ours\n", b"theirs\n");
         merge(dir, &[]);
-        r.take_side("f.txt", Side::Ours).unwrap();
+        r.take_side("f.txt", Side::Ours).wait().unwrap();
         assert_eq!(std::fs::read(dir.join("f.txt")).unwrap(), b"ours\n");
-        assert!(r.unmerged().unwrap().is_empty());
-        r.reopen_conflict("f.txt").unwrap();
-        assert_eq!(r.unmerged().unwrap().len(), 1);
+        assert!(r.unmerged().wait().unwrap().is_empty());
+        r.reopen_conflict("f.txt").wait().unwrap();
+        assert_eq!(r.unmerged().wait().unwrap().len(), 1);
         // git labels the restored markers "ours" and "theirs" rather than the branch names.
         let doc = Doc::parse(&std::fs::read(dir.join("f.txt")).unwrap(), 7);
         let h = doc.hunks().next().expect("markers are back");
@@ -918,7 +943,7 @@ mod tests {
             (h.ours.as_slice(), h.theirs.as_slice()),
             (&b"ours\n"[..], &b"theirs\n"[..])
         );
-        r.take_side("f.txt", Side::Theirs).unwrap();
+        r.take_side("f.txt", Side::Theirs).wait().unwrap();
         assert_eq!(std::fs::read(dir.join("f.txt")).unwrap(), b"theirs\n");
     }
 
@@ -946,7 +971,7 @@ mod tests {
             git(dir, &["switch", "-q", "main"]);
             change(dir, we_delete);
             merge(dir, &[]);
-            let c = r.conflict("f.txt").unwrap();
+            let c = r.conflict("f.txt").wait().unwrap();
             let want = if we_delete {
                 ConflictKind::DeletedByUs
             } else {
@@ -954,14 +979,14 @@ mod tests {
             };
             assert_eq!(c.kind, want);
             if keep {
-                r.keep_file("f.txt").unwrap();
+                r.keep_file("f.txt").wait().unwrap();
                 assert_eq!(std::fs::read(dir.join("f.txt")).unwrap(), b"changed\n");
             } else {
-                r.delete_file("f.txt").unwrap();
+                r.delete_file("f.txt").wait().unwrap();
                 assert!(!dir.join("f.txt").exists());
             }
-            assert!(r.unmerged().unwrap().is_empty());
-            r.continue_op(InProgress::Merge).unwrap();
+            assert!(r.unmerged().wait().unwrap().is_empty());
+            r.continue_op(InProgress::Merge).wait().unwrap();
         }
     }
 
@@ -971,11 +996,11 @@ mod tests {
         let dir = tmp.path();
         let r = repo_with(dir, b"\0base", b"\0ours", b"\0theirs");
         merge(dir, &[]);
-        let c = r.conflict("f.txt").unwrap();
+        let c = r.conflict("f.txt").wait().unwrap();
         assert_eq!(c.kind, ConflictKind::Binary);
-        r.take_side("f.txt", Side::Theirs).unwrap();
+        r.take_side("f.txt", Side::Theirs).wait().unwrap();
         assert_eq!(std::fs::read(dir.join("f.txt")).unwrap(), b"\0theirs");
-        r.continue_op(InProgress::Merge).unwrap();
+        r.continue_op(InProgress::Merge).wait().unwrap();
     }
 
     #[test]
@@ -996,6 +1021,7 @@ mod tests {
         merge(dir, &[]);
         let kinds: Vec<(String, ConflictKind)> = r
             .unmerged()
+            .wait()
             .unwrap()
             .iter()
             .map(|u| (u.path.clone(), classify(u, false)))
@@ -1006,11 +1032,11 @@ mod tests {
         );
         assert!(kinds.contains(&("ours.txt".into(), ConflictKind::AddedByUs)));
         assert!(kinds.contains(&("theirs.txt".into(), ConflictKind::AddedByThem)));
-        r.delete_file("old.txt").unwrap();
-        r.keep_file("ours.txt").unwrap();
-        r.delete_file("theirs.txt").unwrap();
-        assert!(r.unmerged().unwrap().is_empty());
-        r.continue_op(InProgress::Merge).unwrap();
+        r.delete_file("old.txt").wait().unwrap();
+        r.keep_file("ours.txt").wait().unwrap();
+        r.delete_file("theirs.txt").wait().unwrap();
+        assert!(r.unmerged().wait().unwrap().is_empty());
+        r.continue_op(InProgress::Merge).wait().unwrap();
         assert!(dir.join("ours.txt").exists() && !dir.join("theirs.txt").exists());
     }
 
@@ -1047,11 +1073,11 @@ mod tests {
         gitlink(c);
         git(dir, &["commit", "-qm", "sub c"]);
         merge(dir, &[]);
-        let c2 = r.conflict("sub").unwrap();
+        let c2 = r.conflict("sub").wait().unwrap();
         assert_eq!(c2.kind, ConflictKind::Submodule);
         assert_eq!(c2.unmerged.theirs.as_ref().unwrap().oid, b);
-        r.take_submodule("sub", b).unwrap();
-        assert!(r.unmerged().unwrap().is_empty());
+        r.take_submodule("sub", b).wait().unwrap();
+        assert!(r.unmerged().wait().unwrap().is_empty());
         assert_eq!(
             git(dir, &["ls-files", "-s", "sub"]).split(' ').nth(1),
             Some(b)
@@ -1065,14 +1091,16 @@ mod tests {
         let r = repo_with(dir, b"a\n", b"ours\n", b"theirs\n");
         git(dir, &["switch", "-q", "feature"]);
         let err = r.rebase_onto("main");
-        assert!(err.is_err());
-        assert_eq!(r.in_progress().unwrap(), Some(InProgress::Rebase));
-        let c = r.conflict("f.txt").unwrap();
+        assert!(err.wait().is_err());
+        assert_eq!(r.in_progress().wait().unwrap(), Some(InProgress::Rebase));
+        let c = r.conflict("f.txt").wait().unwrap();
         let mut doc = Doc::parse(c.worktree.as_ref().unwrap(), c.marker_size);
         doc.resolve(0, Choice::OursThenTheirs);
-        r.save_resolution("f.txt", &doc.render(), true).unwrap();
-        r.continue_op(InProgress::Rebase).unwrap();
-        assert_eq!(r.in_progress().unwrap(), None);
+        r.save_resolution("f.txt", &doc.render(), true)
+            .wait()
+            .unwrap();
+        r.continue_op(InProgress::Rebase).wait().unwrap();
+        assert_eq!(r.in_progress().wait().unwrap(), None);
         assert_eq!(std::fs::read(dir.join("f.txt")).unwrap(), b"ours\ntheirs\n");
         assert_eq!(git(dir, &["log", "-1", "--format=%s"]).trim(), "theirs");
     }
@@ -1083,8 +1111,8 @@ mod tests {
         let dir = tmp.path();
         init(dir);
         let r = user_repo(dir);
-        assert_eq!(r.merge_tool().unwrap(), None);
+        assert_eq!(r.merge_tool().wait().unwrap(), None);
         git(dir, &["config", "merge.tool", "mytool"]);
-        assert_eq!(r.merge_tool().unwrap().as_deref(), Some("mytool"));
+        assert_eq!(r.merge_tool().wait().unwrap().as_deref(), Some("mytool"));
     }
 }

@@ -61,6 +61,7 @@ impl Forge for NoForge {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -99,11 +100,14 @@ mod tests {
         init(&work);
         let repo = user_repo(&work);
         let none = Default::default();
-        assert_eq!(repo.origin_forge(&none), RemoteForge::default_plain());
-        assert!(repo.github_repo().is_none());
+        assert_eq!(
+            repo.origin_forge(&none).wait(),
+            RemoteForge::default_plain()
+        );
+        assert!(repo.github_repo().wait().is_none());
 
         git(&work, &["remote", "add", "origin", bare.to_str().unwrap()]);
-        assert_eq!(repo.origin_forge(&none).kind, ForgeKind::Plain);
+        assert_eq!(repo.origin_forge(&none).wait().kind, ForgeKind::Plain);
         git(
             &work,
             &[
@@ -114,7 +118,7 @@ mod tests {
             ],
         );
         git(&work, &["remote", "add", "hub", "git@github.com:o/r.git"]);
-        let all = repo.remote_forges(&none);
+        let all = repo.remote_forges(&none).wait();
         let kind = |n: &str| all.iter().find(|(r, _)| r == n).unwrap().1.kind;
         assert_eq!(kind("origin"), ForgeKind::Plain);
         assert_eq!(kind("server"), ForgeKind::Plain);

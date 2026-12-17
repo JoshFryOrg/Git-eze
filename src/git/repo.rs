@@ -25,9 +25,9 @@ pub struct Repo {
 }
 
 /// Checks the `git` binary runs and is new enough; returns its version text.
-pub fn check_git(git: &Path, log: &CommandLog) -> Result<String, GitError> {
+pub async fn check_git(git: &Path, log: &CommandLog) -> Result<String, GitError> {
     let r = Runner::new(git, std::env::temp_dir(), log.clone());
-    let out = String::from_utf8_lossy(&r.run(["--version"], Mode::Background)?)
+    let out = String::from_utf8_lossy(&r.run_async(["--version"], Mode::Background).await?)
         .trim()
         .to_string();
     match parse_version(&out) {
@@ -44,7 +44,7 @@ pub fn check_git(git: &Path, log: &CommandLog) -> Result<String, GitError> {
 
 impl Repo {
     /// Opens the repository containing `path`.
-    pub fn open(git: &Path, path: &Path, log: &CommandLog) -> Result<Self, GitError> {
+    pub async fn open(git: &Path, path: &Path, log: &CommandLog) -> Result<Self, GitError> {
         if !path.is_dir() {
             return Err(GitError::Other(format!(
                 "{} is not a folder",
@@ -57,26 +57,30 @@ impl Repo {
         // HEAD's short id (whose length is git's abbreviation here). git stops at the first argument
         // it can't answer, with exit 128: `--show-toplevel` in a bare repository, `--short HEAD` before
         // the first commit. The lines printed before it still stand; fewer than three is a real failure.
-        let out = probe.run_accepting(
-            [
-                "rev-parse",
-                "--is-bare-repository",
-                "--path-format=absolute",
-                "--git-dir",
-                "--show-object-format",
-                "--show-toplevel",
-                "--short",
-                "HEAD",
-            ],
-            Mode::Background,
-            None,
-            &[0, 128],
-        )?;
+        let out = probe
+            .run_accepting_with_input_async(
+                [
+                    "rev-parse",
+                    "--is-bare-repository",
+                    "--path-format=absolute",
+                    "--git-dir",
+                    "--show-object-format",
+                    "--show-toplevel",
+                    "--short",
+                    "HEAD",
+                ],
+                Mode::Background,
+                None,
+                &[0, 128],
+            )
+            .await?;
         let text = String::from_utf8_lossy(&out);
         let lines: Vec<&str> = text.lines().map(str::trim).collect();
         let [bare, git_dir, format_name, rest @ ..] = lines.as_slice() else {
             // Not a repository: ask again for git's own refusal (its stderr), which callers show.
-            probe.run(["rev-parse", "--git-dir"], Mode::Background)?;
+            probe
+                .run_async(["rev-parse", "--git-dir"], Mode::Background)
+                .await?;
             return Err(GitError::Other(format!(
                 "{} is not a git repository",
                 path.display()
@@ -87,7 +91,8 @@ impl Repo {
         // (the empty blob's), never a table.
         let sample = if ObjectFormat::needs_sample(format_name) {
             probe
-                .run_with_input(["hash-object", "--stdin"], Mode::Background, Some(b""))
+                .run_with_input_async(["hash-object", "--stdin"], Mode::Background, Some(b""))
+                .await
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o).into_owned())
         } else {
@@ -124,56 +129,64 @@ impl Repo {
             .unwrap_or_default()
     }
 
-    pub fn status(&self) -> Result<status::Status, GitError> {
+    pub async fn status(&self) -> Result<status::Status, GitError> {
         if self.bare {
             // No work tree: nothing to stage, and `git status` would fail.
             let head = self
                 .git
-                .run(
+                .run_async(
                     ["symbolic-ref", "--quiet", "--short", "HEAD"],
                     Mode::Background,
                 )
+                .await
                 .ok()
                 .map(|o| String::from_utf8_lossy(&o).trim().to_string());
             let mut st = status::Status::default();
             st.branch.head = head;
             return Ok(st);
         }
-        status::parse(&self.git.run(status::ARGS, Mode::Background)?)
+        status::parse(&self.git.run_async(status::ARGS, Mode::Background).await?)
     }
 
-    pub fn refs(&self) -> Result<Vec<refs::Ref>, GitError> {
-        refs::parse(&self.git.run(refs::ARGS, Mode::Background)?)
+    pub async fn refs(&self) -> Result<Vec<refs::Ref>, GitError> {
+        refs::parse(&self.git.run_async(refs::ARGS, Mode::Background).await?)
     }
 
     /// One page of the graph's commits. An unborn HEAD is left out (other branches still show);
     /// a repository with no commits at all gives none.
     #[cfg(test)]
     pub fn log_page(&self, skip: usize, count: usize) -> Result<Vec<log::Commit>, GitError> {
-        self.log_page_with(&log::Walk::default(), skip, count, &[])
+        smol::block_on(self.log_page_with(&log::Walk::default(), skip, count, &[]))
     }
 
     /// As `log_page`, also walking `extra` tips (stash commits). `skip` and `count` count every
     /// commit git lists, before stash bookkeeping commits are hidden by the caller.
-    pub fn log_page_with(
+    pub async fn log_page_with(
         &self,
         walk: &log::Walk,
         skip: usize,
         count: usize,
         extra: &[String],
     ) -> Result<Vec<log::Commit>, GitError> {
-        match self.git.run(
-            log::page_args(walk, skip, count, true, extra),
-            Mode::Background,
-        ) {
+        match self
+            .git
+            .run_async(
+                log::page_args(walk, skip, count, true, extra),
+                Mode::Background,
+            )
+            .await
+        {
             Ok(out) => log::parse(&out),
             Err(GitError::Failed { stderr, .. })
                 if stderr.contains("unknown revision") || stderr.contains("bad revision") =>
             {
-                let out = self.git.run(
-                    log::page_args(walk, skip, count, false, extra),
-                    Mode::Background,
-                )?;
+                let out = self
+                    .git
+                    .run_async(
+                        log::page_args(walk, skip, count, false, extra),
+                        Mode::Background,
+                    )
+                    .await?;
                 log::parse(&out)
             }
             Err(e) => Err(e),
@@ -181,7 +194,7 @@ impl Repo {
     }
 
     /// How many commits the whole graph lists for `walk`, with the stashes' commits.
-    pub fn graph_total(
+    pub async fn graph_total(
         &self,
         walk: &log::Walk,
         stashes: &[super::stash::Stash],
@@ -189,14 +202,16 @@ impl Repo {
         let tips: Vec<String> = stashes.iter().map(|s| s.id.clone()).collect();
         let out = match self
             .git
-            .run(log::count_args(walk, true, &tips), Mode::Background)
+            .run_async(log::count_args(walk, true, &tips), Mode::Background)
+            .await
         {
             Ok(out) => out,
             Err(GitError::Failed { stderr, .. })
                 if stderr.contains("unknown revision") || stderr.contains("bad revision") =>
             {
                 self.git
-                    .run(log::count_args(walk, false, &tips), Mode::Background)?
+                    .run_async(log::count_args(walk, false, &tips), Mode::Background)
+                    .await?
             }
             Err(e) => return Err(e),
         };
@@ -205,7 +220,7 @@ impl Repo {
 
     /// One page of the graph with each stash as a node beside the commit it was made on: the
     /// commits kept, and how many git listed (the next page's skip).
-    pub fn graph_page(
+    pub async fn graph_page(
         &self,
         walk: &log::Walk,
         skip: usize,
@@ -213,7 +228,7 @@ impl Repo {
         stashes: &[super::stash::Stash],
     ) -> Result<(Vec<log::Commit>, usize), GitError> {
         let tips: Vec<String> = stashes.iter().map(|s| s.id.clone()).collect();
-        let commits = self.log_page_with(walk, skip, count, &tips)?;
+        let commits = self.log_page_with(walk, skip, count, &tips).await?;
         let listed = commits.len();
         let mut commits = log::hide_stash_internals(commits, stashes);
         if walk.first_parent {
@@ -232,54 +247,57 @@ impl Repo {
     }
 
     /// `owner/repo` when `origin` points at GitHub.
-    pub fn github_repo(&self) -> Option<String> {
-        let f = self.origin_forge(&Default::default());
+    pub async fn github_repo(&self) -> Option<String> {
+        let f = self.origin_forge(&Default::default()).await;
         (f.kind == crate::forge::ForgeKind::GitHub).then_some(f.repo)
     }
 
     /// The forge `origin` is on (plain git when there is no origin), with the per-host
     /// overrides from settings.
-    pub fn origin_forge(
+    pub async fn origin_forge(
         &self,
         overrides: &std::collections::BTreeMap<String, crate::forge::ForgeKind>,
     ) -> crate::forge::RemoteForge {
-        origin_forge_in(&self.remote_config().unwrap_or_default(), overrides)
+        origin_forge_in(&self.remote_config().await.unwrap_or_default(), overrides)
     }
 
     /// Every remote's forge, by remote name: a repo can use a different provider per remote.
-    pub fn remote_forges(
+    pub async fn remote_forges(
         &self,
         overrides: &std::collections::BTreeMap<String, crate::forge::ForgeKind>,
     ) -> Vec<(String, crate::forge::RemoteForge)> {
-        remote_forges_in(&self.remote_config().unwrap_or_default(), overrides)
+        remote_forges_in(&self.remote_config().await.unwrap_or_default(), overrides)
     }
 
     /// The files a commit changed, against its first parent.
-    pub fn commit_files(&self, id: &str) -> Result<Vec<diff::ChangedFile>, GitError> {
+    pub async fn commit_files(&self, id: &str) -> Result<Vec<diff::ChangedFile>, GitError> {
         diff::parse_name_status(
             &self
                 .git
-                .run(diff::commit_files_args(id), Mode::Background)?,
+                .run_async(diff::commit_files_args(id), Mode::Background)
+                .await?,
         )
     }
 
     /// The patch text for one file, with git's usual context (the app reads through
     /// [`Self::patch_with_context`]).
     #[cfg(test)]
-    pub fn patch(&self, source: &diff::PatchSource) -> Result<String, GitError> {
+    pub async fn patch(&self, source: &diff::PatchSource) -> Result<String, GitError> {
         self.patch_with_context(source, None, diff::Whitespace::default())
+            .await
     }
 
     /// The patch text with `context` lines around each change (`None`: git's default), leaving
-    /// out the whitespace differences `ws` names.
-    pub fn patch_with_context(
+    /// out the whitespace differences `ws` names. Dropping the future kills the `git diff`, so a
+    /// view that moves on to another file stops the stale read at once.
+    pub async fn patch_with_context(
         &self,
         source: &diff::PatchSource,
         context: Option<u32>,
         ws: diff::Whitespace,
     ) -> Result<String, GitError> {
         if let diff::PatchSource::Blob { rev, path } = source {
-            let bytes = self.blob_at(rev, path)?;
+            let bytes = self.blob_at(rev, path).await?;
             if bytes.contains(&0) {
                 return Ok(String::new()); // Binary: nothing to show as text.
             }
@@ -290,76 +308,56 @@ impl Repo {
         }
         let (args, one_ok) = source.args_with(context, ws);
         let ok: &[i32] = if one_ok { &[0, 1] } else { &[0] };
-        let out = self.git.run_accepting(args, Mode::Background, None, ok)?;
-        Ok(String::from_utf8_lossy(&out).into_owned())
-    }
-
-    /// [`Repo::patch_with_context`], awaited: dropping the future kills the `git diff`, so a view
-    /// that moves on to another file stops the stale read at once.
-    pub async fn patch_with_context_async(
-        &self,
-        source: &diff::PatchSource,
-        context: Option<u32>,
-        ws: diff::Whitespace,
-    ) -> Result<String, GitError> {
-        if matches!(source, diff::PatchSource::Blob { .. }) {
-            return self.patch_with_context(source, context, ws);
-        }
-        let (args, one_ok) = source.args_with(context, ws);
-        let ok: &[i32] = if one_ok { &[0, 1] } else { &[0] };
         let out = self
             .git
-            .run_accepting_async(args, Mode::Background, ok)
+            .run_accepting_with_input_async(args, Mode::Background, None, ok)
             .await?;
         Ok(String::from_utf8_lossy(&out).into_owned())
-    }
-
-    /// [`Repo::commit_files`], awaited: dropping the future kills the `git diff-tree`.
-    pub async fn commit_files_async(&self, id: &str) -> Result<Vec<diff::ChangedFile>, GitError> {
-        let out = self
-            .git
-            .run_accepting_async(diff::commit_files_args(id), Mode::Background, &[0])
-            .await?;
-        diff::parse_name_status(&out)
     }
 
     /// Every file in a commit's tree (`ls-tree -r -z --name-only`), for browsing it.
-    pub fn tree_files(&self, rev: &str) -> Result<Vec<String>, GitError> {
-        let out = self.git.run(
-            [
-                "ls-tree",
-                "-r",
-                "-z",
-                "--name-only",
-                "--full-tree",
-                &format!("{rev}^{{tree}}"),
-            ],
-            Mode::Background,
-        )?;
+    pub async fn tree_files(&self, rev: &str) -> Result<Vec<String>, GitError> {
+        let out = self
+            .git
+            .run_async(
+                [
+                    "ls-tree",
+                    "-r",
+                    "-z",
+                    "--name-only",
+                    "--full-tree",
+                    &format!("{rev}^{{tree}}"),
+                ],
+                Mode::Background,
+            )
+            .await?;
         Ok(diff::split_z(&out))
     }
 
     /// A file's bytes at a revision (`rev:path`), or the index's copy when `rev` is empty.
-    pub fn blob_at(&self, rev: &str, path: &str) -> Result<Vec<u8>, GitError> {
-        self.git.run(
-            ["cat-file", "blob", &format!("{rev}:{path}")],
-            Mode::Background,
-        )
+    pub async fn blob_at(&self, rev: &str, path: &str) -> Result<Vec<u8>, GitError> {
+        self.git
+            .run_async(
+                ["cat-file", "blob", &format!("{rev}:{path}")],
+                Mode::Background,
+            )
+            .await
     }
 
     /// Whether the object store has a commit-graph file, which makes `--topo-order` fast.
-    pub fn has_commit_graph(&self) -> bool {
+    pub async fn has_commit_graph(&self) -> bool {
         self.git_paths(&["objects/info/commit-graph", "objects/info/commit-graphs"])
+            .await
             .is_ok_and(|paths| paths.iter().any(|p| p.exists()))
     }
 
     /// Whether the app may write git's commit-graph cache here by itself: not a bare repository,
     /// no operation (merge, rebase, ...) in progress, and its `objects/info` folder writable.
-    pub fn may_write_commit_graph(&self) -> bool {
-        if self.bare || self.in_progress().ok().flatten().is_some() {
+    pub async fn may_write_commit_graph(&self) -> bool {
+        if self.bare || self.in_progress().await.ok().flatten().is_some() {
             return false;
         }
-        let Ok(info) = self.git_path("objects/info") else {
+        let Ok(info) = self.git_path("objects/info").await else {
             return false;
         };
         let dir = if info.exists() {
@@ -376,7 +374,7 @@ impl Repo {
     /// Writes git's commit-graph cache (`git commit-graph write --reachable`), which makes the
     /// graph's `--topo-order` walk fast. It only adds files under `objects/info`; refs, HEAD,
     /// the staging area and config are untouched. At most one run per repository at a time.
-    pub fn write_commit_graph(&self) -> Result<(), GitError> {
+    pub async fn write_commit_graph(&self) -> Result<(), GitError> {
         static RUNNING: std::sync::Mutex<Vec<PathBuf>> = std::sync::Mutex::new(Vec::new());
         let key = self.root.clone();
         {
@@ -388,7 +386,8 @@ impl Repo {
         }
         let out = self
             .git
-            .run(["commit-graph", "write", "--reachable"], Mode::Background)
+            .run_async(["commit-graph", "write", "--reachable"], Mode::Background)
+            .await
             .map(|_| ());
         RUNNING
             .lock()
@@ -400,12 +399,12 @@ impl Repo {
     /// The `.git`-relative path git uses for `name` (handles linked worktrees and `$GIT_DIR`).
     /// [`Repo::git_path`] for several names in one process: one absolute path per name, in order
     /// (`git rev-parse` prints one line per `--git-path`).
-    pub fn git_paths(&self, names: &[&str]) -> Result<Vec<PathBuf>, GitError> {
+    pub async fn git_paths(&self, names: &[&str]) -> Result<Vec<PathBuf>, GitError> {
         let mut args = vec!["rev-parse", "--path-format=absolute"];
         for n in names {
             args.extend(["--git-path", n]);
         }
-        let out = self.git.run(args, Mode::Background)?;
+        let out = self.git.run_async(args, Mode::Background).await?;
         let paths: Vec<PathBuf> = String::from_utf8_lossy(&out)
             .lines()
             .map(|l| PathBuf::from(l.trim()))
@@ -421,11 +420,14 @@ impl Repo {
         }
     }
 
-    pub fn git_path(&self, name: &str) -> Result<PathBuf, GitError> {
-        let out = self.git.run(
-            ["rev-parse", "--path-format=absolute", "--git-path", name],
-            Mode::Background,
-        )?;
+    pub async fn git_path(&self, name: &str) -> Result<PathBuf, GitError> {
+        let out = self
+            .git
+            .run_async(
+                ["rev-parse", "--path-format=absolute", "--git-path", name],
+                Mode::Background,
+            )
+            .await?;
         Ok(PathBuf::from(String::from_utf8_lossy(&out).trim()))
     }
 }
@@ -523,8 +525,12 @@ pub(crate) mod testutil {
     /// A `Repo` for the app's own write operations, fenced from the user's git config: a fixed
     /// identity, no system or global config (so no signing, hooks path or autocrlf of theirs).
     pub fn user_repo(dir: &Path) -> super::Repo {
-        let mut repo =
-            super::Repo::open(Path::new("git"), dir, &super::CommandLog::default()).unwrap();
+        let mut repo = smol::block_on(super::Repo::open(
+            Path::new("git"),
+            dir,
+            &super::CommandLog::default(),
+        ))
+        .unwrap();
         let empty = dir.parent().unwrap_or(dir).join("empty-gitconfig");
         std::fs::write(&empty, "").unwrap();
         for (k, v) in [
@@ -545,6 +551,7 @@ pub(crate) mod testutil {
 mod tests {
     use super::testutil::{git, init};
     use super::*;
+    use crate::git::Wait;
 
     #[test]
     fn writing_the_commit_graph_only_adds_files_under_objects_info() {
@@ -556,9 +563,11 @@ mod tests {
             git(dir, &["add", "f.txt"]);
             git(dir, &["commit", "-q", "-m", &format!("c{i}")]);
         }
-        let repo = Repo::open(Path::new("git"), dir, &CommandLog::default()).unwrap();
-        assert!(!repo.has_commit_graph());
-        assert!(repo.may_write_commit_graph());
+        let repo = Repo::open(Path::new("git"), dir, &CommandLog::default())
+            .wait()
+            .unwrap();
+        assert!(!repo.has_commit_graph().wait());
+        assert!(repo.may_write_commit_graph().wait());
         let git_dir = dir.join(".git");
         let snapshot = |root: &Path| {
             let mut out = Vec::new();
@@ -584,8 +593,8 @@ mod tests {
                 .collect()
         };
         let before = outside(snapshot(&git_dir));
-        repo.write_commit_graph().unwrap();
-        assert!(repo.has_commit_graph());
+        repo.write_commit_graph().wait().unwrap();
+        assert!(repo.has_commit_graph().wait());
         assert_eq!(
             before,
             outside(snapshot(&git_dir)),
@@ -594,10 +603,10 @@ mod tests {
         // Never during a merge or rebase.
         std::fs::write(
             git_dir.join("MERGE_HEAD"),
-            repo.git_path("HEAD").is_ok().to_string(),
+            repo.git_path("HEAD").wait().is_ok().to_string(),
         )
         .unwrap();
-        assert!(!repo.may_write_commit_graph());
+        assert!(!repo.may_write_commit_graph().wait());
     }
 
     #[test]
@@ -606,7 +615,7 @@ mod tests {
         let dir = tmp.path();
         init(dir);
         let log = CommandLog::default();
-        let repo = Repo::open(Path::new("git"), dir, &log).unwrap();
+        let repo = Repo::open(Path::new("git"), dir, &log).wait().unwrap();
         assert!(
             repo.log_page(0, 10).unwrap().is_empty(),
             "unborn repo has no commits"
@@ -631,24 +640,29 @@ mod tests {
         assert_eq!(commits[0].subject, "merge side");
         assert_eq!(commits[0].parents.len(), 2);
 
-        let refs = repo.refs().unwrap();
+        let refs = repo.refs().wait().unwrap();
         let tag = refs.iter().find(|r| r.name == "v1").unwrap();
         assert_eq!(tag.target, commits[0].id);
         assert!(refs.iter().any(|r| r.name == "main" && r.is_head));
 
-        let st = repo.status().unwrap();
+        let st = repo.status().wait().unwrap();
         assert_eq!(st.branch.head.as_deref(), Some("main"));
         assert_eq!(st.files.len(), 1);
         assert_eq!(st.files[0].path, "new.txt");
 
-        assert!(repo.git_path("MERGE_HEAD").unwrap().ends_with("MERGE_HEAD"));
+        assert!(
+            repo.git_path("MERGE_HEAD")
+                .wait()
+                .unwrap()
+                .ends_with("MERGE_HEAD")
+        );
         let log_len = repo.git.log.snapshot().len();
-        let both = repo.git_paths(&["MERGE_HEAD", "hooks"]).unwrap();
+        let both = repo.git_paths(&["MERGE_HEAD", "hooks"]).wait().unwrap();
         assert_eq!(
             both,
             [
-                repo.git_path("MERGE_HEAD").unwrap(),
-                repo.git_path("hooks").unwrap()
+                repo.git_path("MERGE_HEAD").wait().unwrap(),
+                repo.git_path("hooks").wait().unwrap()
             ]
         );
         assert_eq!(
@@ -656,9 +670,9 @@ mod tests {
             log_len + 3,
             "one call for both, then two"
         );
-        assert!(!repo.has_commit_graph());
+        assert!(!repo.has_commit_graph().wait());
         git(dir, &["commit-graph", "write", "--reachable"]);
-        assert!(repo.has_commit_graph());
+        assert!(repo.has_commit_graph().wait());
         assert!(log.len() >= 5, "every call is logged");
     }
 
@@ -668,13 +682,15 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         init(dir);
-        let repo = Repo::open(Path::new("git"), dir, &CommandLog::default()).unwrap();
+        let repo = Repo::open(Path::new("git"), dir, &CommandLog::default())
+            .wait()
+            .unwrap();
         std::fs::write(dir.join("keep.txt"), "a\nb\nc\nd\ne\n").unwrap();
         std::fs::write(dir.join("old name.txt"), "same content here\n".repeat(5)).unwrap();
         git(dir, &["add", "."]);
         git(dir, &["commit", "-q", "-m", "root"]);
         let root = repo.log_page(0, 1).unwrap()[0].id.clone();
-        let files = repo.commit_files(&root).unwrap();
+        let files = repo.commit_files(&root).wait().unwrap();
         assert_eq!(
             files.len(),
             2,
@@ -685,7 +701,7 @@ mod tests {
         std::fs::write(dir.join("keep.txt"), "a\nB\nc\nd\ne\n").unwrap();
         git(dir, &["commit", "-q", "-am", "second"]);
         let second = repo.log_page(0, 1).unwrap()[0].id.clone();
-        let files = repo.commit_files(&second).unwrap();
+        let files = repo.commit_files(&second).wait().unwrap();
         let renamed = files.iter().find(|f| f.status == 'R').unwrap();
         assert_eq!(renamed.old_path.as_deref(), Some("old name.txt"));
         let keep = files.iter().find(|f| f.path == "keep.txt").unwrap().clone();
@@ -694,6 +710,7 @@ mod tests {
                 id: second,
                 file: keep,
             })
+            .wait()
             .unwrap();
         assert!(patch.contains("-b\n+B"), "{patch}");
 
@@ -702,6 +719,7 @@ mod tests {
             .patch(&PatchSource::Unstaged {
                 path: "keep.txt".into(),
             })
+            .wait()
             .unwrap();
         assert!(p.contains("+E"));
         git(dir, &["add", "keep.txt"]);
@@ -709,6 +727,7 @@ mod tests {
             .patch(&PatchSource::Staged {
                 path: "keep.txt".into(),
             })
+            .wait()
             .unwrap();
         assert!(p.contains("+E"));
         std::fs::write(dir.join("fresh file.txt"), "hello\n").unwrap();
@@ -716,6 +735,7 @@ mod tests {
             .patch(&PatchSource::Untracked {
                 path: "fresh file.txt".into(),
             })
+            .wait()
             .unwrap();
         assert!(p.contains("+hello"), "{p}");
     }
@@ -752,14 +772,17 @@ mod tests {
             &tmp.path().join("b.git"),
             &CommandLog::default(),
         )
+        .wait()
         .unwrap();
         assert!(repo.bare);
         assert!(repo.root.ends_with("b.git"));
-        let st = repo.status().unwrap();
+        let st = repo.status().wait().unwrap();
         assert_eq!(st.branch.head.as_deref(), Some("main"));
         assert!(st.files.is_empty());
         assert_eq!(repo.log_page(0, 10).unwrap().len(), 1);
-        let normal = Repo::open(Path::new("git"), &src, &CommandLog::default()).unwrap();
+        let normal = Repo::open(Path::new("git"), &src, &CommandLog::default())
+            .wait()
+            .unwrap();
         assert!(!normal.bare);
     }
 
@@ -792,7 +815,7 @@ mod tests {
             ),
         ] {
             let log = CommandLog::default();
-            let repo = Repo::open(Path::new("git"), &path, &log).unwrap();
+            let repo = Repo::open(Path::new("git"), &path, &log).wait().unwrap();
             assert_eq!(repo.bare, bare, "{}", path.display());
             assert_eq!(
                 repo.root.canonicalize().unwrap(),
@@ -804,7 +827,7 @@ mod tests {
     }
 
     #[test]
-    fn awaited_reads_agree_with_blocking_ones() {
+    fn awaited_reads_agree_with_git() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path();
         init(dir);
@@ -813,23 +836,18 @@ mod tests {
         git(dir, &["commit", "-q", "-m", "one"]);
         std::fs::write(dir.join("a.txt"), "two\n").unwrap();
         let log = CommandLog::default();
-        let repo = Repo::open(Path::new("git"), dir, &log).unwrap();
+        let repo = Repo::open(Path::new("git"), dir, &log).wait().unwrap();
         let source = diff::PatchSource::Unstaged {
             path: "a.txt".into(),
         };
         let ws = diff::Whitespace::default();
         let id = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
         smol::block_on(async {
-            assert_eq!(
-                repo.patch_with_context_async(&source, None, ws)
-                    .await
-                    .unwrap(),
-                repo.patch_with_context(&source, None, ws).unwrap()
-            );
-            assert_eq!(
-                repo.commit_files_async(&id).await.unwrap(),
-                repo.commit_files(&id).unwrap()
-            );
+            let patch = repo.patch_with_context(&source, None, ws).await.unwrap();
+            assert!(patch.contains("-one\n+two\n"), "{patch}");
+            let files = repo.commit_files(&id).await.unwrap();
+            assert_eq!(files.len(), 1);
+            assert_eq!((files[0].status, files[0].path.as_str()), ('A', "a.txt"));
         });
     }
 
@@ -838,6 +856,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let tmp = tmp.path().join("does-not-exist");
         let err = Repo::open(Path::new("git"), &tmp, &CommandLog::default())
+            .wait()
             .err()
             .unwrap();
         assert!(matches!(err, GitError::Other(_)), "{err}");

@@ -93,56 +93,71 @@ fn now() -> i64 {
 impl Repo {
     /// Writes a backup of `rev` before `action`, naming `what` it saves. Nothing is written when
     /// `rev` names no commit (nothing to lose). Returns the ref written.
-    pub fn backup(&self, action: &str, rev: &str, what: &str) -> Result<Option<String>, GitError> {
-        let Ok(id) = self.git.run(
-            [
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                &format!("{rev}^{{commit}}"),
-            ],
-            Mode::Background,
-        ) else {
+    pub async fn backup(
+        &self,
+        action: &str,
+        rev: &str,
+        what: &str,
+    ) -> Result<Option<String>, GitError> {
+        let Ok(id) = self
+            .git
+            .run_async(
+                [
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    &format!("{rev}^{{commit}}"),
+                ],
+                Mode::Background,
+            )
+            .await
+        else {
             return Ok(None);
         };
         let id = String::from_utf8_lossy(&id).trim().to_string();
         let name = refname(now(), action, what);
-        self.git.run(
-            [
-                "update-ref",
-                "-m",
-                &format!("git-eze backup: {action}"),
-                &name,
-                &id,
-            ],
-            Mode::User,
-        )?;
+        self.git
+            .run_async(
+                [
+                    "update-ref",
+                    "-m",
+                    &format!("git-eze backup: {action}"),
+                    &name,
+                    &id,
+                ],
+                Mode::User,
+            )
+            .await?;
         Ok(Some(name))
     }
 
     /// A backup of HEAD (its branch, or `HEAD` when detached) before `action`.
-    pub fn backup_head(&self, action: &str) -> Result<Option<String>, GitError> {
+    pub async fn backup_head(&self, action: &str) -> Result<Option<String>, GitError> {
         let what = self
             .git
-            .run(
+            .run_async(
                 ["symbolic-ref", "--quiet", "--short", "HEAD"],
                 Mode::Background,
             )
+            .await
             .map(|o| String::from_utf8_lossy(&o).trim().to_string())
             .unwrap_or_else(|_| "HEAD".into());
-        self.backup(action, "HEAD", &what)
+        self.backup(action, "HEAD", &what).await
     }
 
     /// Every backup, newest first.
-    pub fn backups(&self) -> Result<Vec<Backup>, GitError> {
-        let out = self.git.run(
-            [
-                "for-each-ref",
-                "--format=%(refname)%00%(objectname)",
-                PREFIX,
-            ],
-            Mode::Background,
-        )?;
+    pub async fn backups(&self) -> Result<Vec<Backup>, GitError> {
+        let out = self
+            .git
+            .run_async(
+                [
+                    "for-each-ref",
+                    "--format=%(refname)%00%(objectname)",
+                    PREFIX,
+                ],
+                Mode::Background,
+            )
+            .await?;
         let mut list: Vec<Backup> = String::from_utf8_lossy(&out)
             .lines()
             .filter_map(|l| l.split_once('\0'))
@@ -154,38 +169,46 @@ impl Repo {
 
     /// Deletes the given backup refs in one `git update-ref --stdin`, as the app's own
     /// housekeeping (`mode`) or the user's Clear.
-    fn delete_backups(&self, refs: &[String], mode: Mode) -> Result<usize, GitError> {
+    async fn delete_backups(&self, refs: &[String], mode: Mode) -> Result<usize, GitError> {
         if refs.is_empty() {
             return Ok(0);
         }
         let input: String = refs.iter().map(|r| format!("delete {r}\n")).collect();
         self.git
-            .run_with_input(["update-ref", "--stdin"], mode, Some(input.as_bytes()))?;
+            .run_with_input_async(["update-ref", "--stdin"], mode, Some(input.as_bytes()))
+            .await?;
         Ok(refs.len())
     }
 
     /// Removes the backups older than 30 days (run when the app starts). Returns how many.
-    pub fn prune_backups(&self) -> Result<usize, GitError> {
+    pub async fn prune_backups(&self) -> Result<usize, GitError> {
         let now = now();
         let old: Vec<String> = self
-            .backups()?
+            .backups()
+            .await?
             .into_iter()
             .filter(|b| expired(b.time, now))
             .map(|b| b.refname)
             .collect();
-        self.delete_backups(&old, Mode::Background)
+        self.delete_backups(&old, Mode::Background).await
     }
 
     /// Removes every backup (Settings, Advanced, "Clear"). Returns how many.
-    pub fn clear_backups(&self) -> Result<usize, GitError> {
-        let all: Vec<String> = self.backups()?.into_iter().map(|b| b.refname).collect();
-        self.delete_backups(&all, Mode::User)
+    pub async fn clear_backups(&self) -> Result<usize, GitError> {
+        let all: Vec<String> = self
+            .backups()
+            .await?
+            .into_iter()
+            .map(|b| b.refname)
+            .collect();
+        self.delete_backups(&all, Mode::User).await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::ops::CommitOptions;
     use crate::git::repo::testutil::{git, init, user_repo};
 
@@ -248,21 +271,25 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         init(&dir);
         let repo = user_repo(&dir);
-        assert_eq!(repo.backup_head("reset").unwrap(), None, "no commit yet");
+        assert_eq!(
+            repo.backup_head("reset").wait().unwrap(),
+            None,
+            "no commit yet"
+        );
         std::fs::write(dir.join("f"), "1").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         repo.commit("one", CommitOptions::default()).unwrap();
-        let name = repo.backup_head("reset").unwrap().unwrap();
+        let name = repo.backup_head("reset").wait().unwrap().unwrap();
         assert!(name.ends_with("-reset/main"));
         // An old one, pruned; the new one stays.
         let old = refname(1, "reset", "main");
         git(&dir, &["update-ref", &old, "HEAD"]);
-        assert_eq!(repo.backups().unwrap().len(), 2);
-        assert_eq!(repo.prune_backups().unwrap(), 1);
-        assert_eq!(repo.backups().unwrap().len(), 1);
+        assert_eq!(repo.backups().wait().unwrap().len(), 2);
+        assert_eq!(repo.prune_backups().wait().unwrap(), 1);
+        assert_eq!(repo.backups().wait().unwrap().len(), 1);
         // Never a branch.
         assert!(!git(&dir, &["branch", "--list"]).contains("backup"));
-        assert_eq!(repo.clear_backups().unwrap(), 1);
-        assert!(repo.backups().unwrap().is_empty());
+        assert_eq!(repo.clear_backups().wait().unwrap(), 1);
+        assert!(repo.backups().wait().unwrap().is_empty());
     }
 }

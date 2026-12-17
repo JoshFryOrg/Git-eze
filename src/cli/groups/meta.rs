@@ -11,11 +11,12 @@ use crate::cli::output::{CliError, Outcome, SCHEMA};
 use crate::cli::table::{self, COMMANDS, Spec};
 use crate::git::{Mode, Runner};
 
-pub fn version(cx: &Context) -> Result<Outcome, CliError> {
+pub async fn version(cx: &Context) -> Result<Outcome, CliError> {
     let settings = cx.settings().map(|(_, s)| s).unwrap_or_default();
-    let tool = |program: std::path::PathBuf| -> Value {
+    let tool = async |program: std::path::PathBuf| -> Value {
         let r = Runner::new(program, std::env::temp_dir(), cx.log.clone());
-        r.run(["--version"], Mode::Background)
+        r.run_async(["--version"], Mode::Background)
+            .await
             .ok()
             .and_then(|out| {
                 String::from_utf8_lossy(&out)
@@ -30,8 +31,8 @@ pub fn version(cx: &Context) -> Result<Outcome, CliError> {
     let data = json!({
         "app": env!("CARGO_PKG_VERSION"),
         "cli_schema": SCHEMA,
-        "git": tool(settings.git()),
-        "gh": tool(settings.gh()),
+        "git": tool(settings.git()).await,
+        "gh": tool(settings.gh()).await,
         "josh": josh,
     });
     let human = format!(

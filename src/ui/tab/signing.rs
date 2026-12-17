@@ -47,7 +47,7 @@ impl Tab {
         let root = repo.root.clone();
         cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move { repo.signatures(&ids).unwrap_or_default() })
+                .background_spawn(async move { repo.signatures(&ids).await.unwrap_or_default() })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(st) = this.repo.as_mut().filter(|s| s.repo.root == root) {
@@ -139,12 +139,10 @@ impl Tab {
                     let mut keys = directories::UserDirs::new()
                         .map(|d| signing::ssh_keys(&d.home_dir().join(".ssh")))
                         .unwrap_or_default();
-                    keys.extend(signing::gpg_keys(
-                        std::path::Path::new("gpg"),
-                        &repo.root,
-                        &log,
-                    ));
-                    (keys, repo.signing_config())
+                    keys.extend(
+                        signing::gpg_keys(std::path::Path::new("gpg"), &repo.root, &log).await,
+                    );
+                    (keys, repo.signing_config().await)
                 })
                 .await;
             let _ = this.update_in(cx, |this, w, cx| this.signing_dialog(keys, config, w, cx));
@@ -295,7 +293,12 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| r.set_up_signing(&key, scope).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.set_up_signing(&key, scope)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    },
                     |this, _, cx| {
                         this.op_notice = Some(s::SIGNING_DONE.into());
                         cx.notify();

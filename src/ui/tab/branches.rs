@@ -96,23 +96,23 @@ impl Tab {
 
     /// Runs a network command (fetch, pull, push, clone-like) with the progress banner and a
     /// Cancel button, then refreshes.
-    pub(super) fn run_long(
+    pub(super) fn run_long<F: Future<Output = Result<(), GitError>> + Send + 'static>(
         &mut self,
         label: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo, &Progress) -> Result<(), GitError> + Send + 'static,
+        f: impl FnOnce(Repo, Progress) -> F + Send + 'static,
     ) {
         self.run_long_then(label, window, cx, f, |_, _, _| {});
     }
 
     /// As `run_long`, with `on_ok` after a success.
-    pub(super) fn run_long_then(
+    pub(super) fn run_long_then<F: Future<Output = Result<(), GitError>> + Send + 'static>(
         &mut self,
         label: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo, &Progress) -> Result<(), GitError> + Send + 'static,
+        f: impl FnOnce(Repo, Progress) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         if self.progress.is_some() {
@@ -122,18 +122,18 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| f(r, &p).map_err(|e| error_text(&e)),
+            move |r| async move { f(r, p).await.map_err(|e| error_text(&e)) },
             on_ok,
         );
     }
 
     /// As `run_long_then`, with `on_err` deciding how a failure is shown.
-    pub(super) fn run_long_full(
+    pub(super) fn run_long_full<F: Future<Output = Result<(), String>> + Send + 'static>(
         &mut self,
         label: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo, &Progress) -> Result<(), String> + Send + 'static,
+        f: impl FnOnce(Repo, Progress) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         on_err: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
     ) {
@@ -144,7 +144,7 @@ impl Tab {
         self.run_write_full(
             window,
             cx,
-            move |r| f(r, &p),
+            move |r| f(r, p),
             move |this, (), w, cx| on_ok(this, w, cx),
             on_err,
         );
@@ -280,9 +280,13 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| {
-                        r.create_branch(&name, &at, true)
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.create_branch(&name, &at, true)
+                                .await
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     |_, _, _| {},
                 );
@@ -349,9 +353,13 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| {
-                        r.create_branch(&name, &at, true)
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.create_branch(&name, &at, true)
+                                .await
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     |_, _, _| {},
                 );
@@ -392,9 +400,13 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| {
-                        r.create_tag(&name, &at, message.as_deref())
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.create_tag(&name, &at, message.as_deref())
+                                .await
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     |_, _, _| {},
                 );
@@ -414,15 +426,18 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| {
-                r.checkout_branch(&name).map_err(|e| {
-                    // The worktree list was older than git's answer: still say it in plain words.
-                    if crate::git::worktree::is_held_error(&e) {
-                        format!("{} {}", s::WT_HELD_TITLE, error_text(&e))
-                    } else {
-                        error_text(&e)
-                    }
-                })
+            move |r| async move {
+                let r = &r;
+                {
+                    r.checkout_branch(&name).await.map_err(|e| {
+                        // The worktree list was older than git's answer: still say it in plain words.
+                        if crate::git::worktree::is_held_error(&e) {
+                            format!("{} {}", s::WT_HELD_TITLE, error_text(&e))
+                        } else {
+                            error_text(&e)
+                        }
+                    })
+                }
             },
             |_, _, _| {},
         );
@@ -449,8 +464,8 @@ impl Tab {
         cx.spawn_in(window, async move |this, cx| {
             let read = cx
                 .background_spawn(async move {
-                    let plan = repo.remote_checkout_plan(&rb, &lb)?;
-                    let dirty = repo.has_tracked_changes()?;
+                    let plan = repo.remote_checkout_plan(&rb, &lb).await?;
+                    let dirty = repo.has_tracked_changes().await?;
                     Ok::<_, GitError>((plan, dirty))
                 })
                 .await;
@@ -468,7 +483,12 @@ impl Tab {
                     this.run_write(
                         window,
                         cx,
-                        move |r| r.checkout_remote(&rb, &lb).map_err(|e| error_text(&e)),
+                        move |r| async move {
+                            let r = &r;
+                            r.checkout_remote(&rb, &lb)
+                                .await
+                                .map_err(|e| error_text(&e))
+                        },
                         |_, _, _| {},
                     );
                 }
@@ -477,9 +497,13 @@ impl Tab {
                     this.run_write(
                         window,
                         cx,
-                        move |r| {
-                            r.checkout_and_fast_forward(&rb, &lb)
-                                .map_err(|e| error_text(&e))
+                        move |r| async move {
+                            let r = &r;
+                            {
+                                r.checkout_and_fast_forward(&rb, &lb)
+                                    .await
+                                    .map_err(|e| error_text(&e))
+                            }
                         },
                         |_, _, _| {},
                     );
@@ -541,9 +565,13 @@ impl Tab {
                                 this.run_write(
                                     w,
                                     cx,
-                                    move |r| {
-                                        r.reset_branch_to_remote(&rb, &lb)
-                                            .map_err(|e| error_text(&e))
+                                    move |r| async move {
+                                        let r = &r;
+                                        {
+                                            r.reset_branch_to_remote(&rb, &lb)
+                                                .await
+                                                .map_err(|e| error_text(&e))
+                                        }
                                     },
                                     |_, _, _| {},
                                 );
@@ -583,7 +611,10 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.checkout_detached(&id).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.checkout_detached(&id).await.map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -602,7 +633,12 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.rename_branch(&old, &new).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.rename_branch(&old, &new)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -649,10 +685,13 @@ impl Tab {
         cx.spawn_in(window, async move |this, cx| {
             let read = cx
                 .background_spawn(async move {
-                    let plan =
-                        repo.delete_plan(&name, remote.as_deref().map(|r| (r, name.as_str())))?;
-                    let lost = [Local, Remote, Both]
-                        .map(|w| repo.lost_commits(&plan, w).unwrap_or_default());
+                    let plan = repo
+                        .delete_plan(&name, remote.as_deref().map(|r| (r, name.as_str())))
+                        .await?;
+                    let mut lost: [Vec<_>; 3] = Default::default();
+                    for (slot, w) in lost.iter_mut().zip([Local, Remote, Both]) {
+                        *slot = repo.lost_commits(&plan, w).await.unwrap_or_default();
+                    }
                     Ok::<_, GitError>((plan, lost))
                 })
                 .await;
@@ -716,9 +755,12 @@ impl Tab {
                 let _ = weak.update(cx, |this, cx| {
                     let run = move |this: &mut Tab, window: &mut Window, cx: &mut Context<Tab>| {
                         let plan = plan.clone();
-                        this.run_long(s::DELETING_BRANCH, window, cx, move |r, p| {
-                            // What is lost was shown and, when anything is, confirmed twice.
-                            r.delete_branch_in(&plan, which, true, p)
+                        this.run_long(s::DELETING_BRANCH, window, cx, move |r, p| async move {
+                            let (r, p) = (&r, &p);
+                            {
+                                // What is lost was shown and, when anything is, confirmed twice.
+                                r.delete_branch_in(&plan, which, true, p).await
+                            }
                         });
                     };
                     if lost.is_empty() {
@@ -839,7 +881,12 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.set_upstream(&branch, &up).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.set_upstream(&branch, &up)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -858,7 +905,10 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.delete_tag(&name).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.delete_tag(&name).await.map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -870,9 +920,12 @@ impl Tab {
             s::PUSHING,
             window,
             cx,
-            move |r, p| {
-                let remote = r.default_remote()?;
-                r.push_tag(&remote, &name, p)
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                {
+                    let remote = r.default_remote().await?;
+                    r.push_tag(&remote, &name, p).await
+                }
             },
             |this, _, cx| this.refresh_remote_tags(cx),
         );
@@ -883,7 +936,10 @@ impl Tab {
             s::FETCHING,
             window,
             cx,
-            |r, p| r.fetch_all(Mode::User, p),
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                r.fetch_all(Mode::User, p).await
+            },
             |this, _, cx| {
                 this.refresh_remote_tags(cx);
                 this.refresh_github(true, cx);
@@ -900,20 +956,23 @@ impl Tab {
             s::PULLING,
             window,
             cx,
-            move |r, p| {
-                r.pull(mode, p).map_err(|e| {
-                    if branch_ops::is_diverged_error(&e) {
-                        GitError::Other(s::PULL_DIVERGED.into())
-                    } else {
-                        e
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                {
+                    r.pull(mode, p).await.map_err(|e| {
+                        if branch_ops::is_diverged_error(&e) {
+                            GitError::Other(s::PULL_DIVERGED.into())
+                        } else {
+                            e
+                        }
+                    })?;
+                    // LFS files of the new commits, with their own progress (a no-op when the
+                    // checkout's filter already fetched them).
+                    if r.uses_lfs() && r.lfs_version().await.is_some() {
+                        r.lfs_pull(p).await?;
                     }
-                })?;
-                // LFS files of the new commits, with their own progress (a no-op when the
-                // checkout's filter already fetched them).
-                if r.uses_lfs() && r.lfs_version().is_some() {
-                    r.lfs_pull(p)?;
+                    Ok(())
                 }
-                Ok(())
             },
             |this, _, cx| this.refresh_remote_tags(cx),
         );
@@ -995,9 +1054,13 @@ impl Tab {
                 s::PUSHING,
                 window,
                 cx,
-                move |r, p| {
-                    r.push_branch_with(has_upstream, force, skip_hooks, p)
-                        .map_err(|e| error_text(&e))
+                move |r, p| async move {
+                    let (r, p) = (&r, &p);
+                    {
+                        r.push_branch_with(has_upstream, force, skip_hooks, p)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    }
                 },
                 move |this, w, cx| {
                     if this.root() == pushed_root {
@@ -1077,7 +1140,7 @@ impl Tab {
             let target = dest.clone();
             let result = cx
                 .background_spawn(async move {
-                    branch_ops::clone_with(&git, &url, &target, opts, &log, &p)
+                    branch_ops::clone_with(&git, &url, &target, opts, &log, &p).await
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {
@@ -1121,7 +1184,7 @@ impl Tab {
                 let Some(repo) = repo else { continue };
                 let result = cx
                     .background_spawn(async move {
-                        repo.fetch_all(Mode::Background, &Progress::default())
+                        repo.fetch_all(Mode::Background, &Progress::default()).await
                     })
                     .await;
                 if let Err(e) = &result {
@@ -1968,7 +2031,7 @@ impl Tab {
         let root = repo.root.clone();
         cx.spawn(async move |this, cx| {
             let tags = cx
-                .background_spawn(async move { repo.remote_tags(&remote) })
+                .background_spawn(async move { repo.remote_tags(&remote).await })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut()

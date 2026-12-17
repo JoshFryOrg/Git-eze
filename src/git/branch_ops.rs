@@ -179,40 +179,42 @@ pub fn clone_target(url: &str, folder: &Path) -> std::path::PathBuf {
 }
 
 impl Repo {
-    fn user(&self, args: Vec<String>) -> Result<(), GitError> {
-        self.git.run(args, Mode::User).map(|_| ())
+    async fn user(&self, args: Vec<String>) -> Result<(), GitError> {
+        self.git.run_async(args, Mode::User).await.map(|_| ())
     }
 
     /// Checks a branch name with `git check-ref-format --branch`.
-    pub fn check_branch_name(&self, name: &str) -> Result<(), GitError> {
+    pub async fn check_branch_name(&self, name: &str) -> Result<(), GitError> {
         if name.starts_with('-') || name.is_empty() {
             return Err(GitError::Other(format!(
                 "{name:?} is not a valid branch name"
             )));
         }
         self.git
-            .run(["check-ref-format", "--branch", name], Mode::Background)
+            .run_async(["check-ref-format", "--branch", name], Mode::Background)
+            .await
             .map(|_| ())
             .map_err(|_| GitError::Other(format!("{name:?} is not a valid branch name")))
     }
 
     /// Checks a tag name with `git check-ref-format refs/tags/<name>`.
-    pub fn check_tag_name(&self, name: &str) -> Result<(), GitError> {
+    pub async fn check_tag_name(&self, name: &str) -> Result<(), GitError> {
         if name.starts_with('-') || name.is_empty() {
             return Err(GitError::Other(format!("{name:?} is not a valid tag name")));
         }
         self.git
-            .run(
+            .run_async(
                 ["check-ref-format".to_string(), format!("refs/tags/{name}")],
                 Mode::Background,
             )
+            .await
             .map(|_| ())
             .map_err(|_| GitError::Other(format!("{name:?} is not a valid tag name")))
     }
 
-    fn branch_exists(&self, name: &str) -> bool {
+    async fn branch_exists(&self, name: &str) -> bool {
         self.git
-            .run(
+            .run_async(
                 [
                     "rev-parse".to_string(),
                     "--verify".into(),
@@ -221,51 +223,52 @@ impl Repo {
                 ],
                 Mode::Background,
             )
+            .await
             .is_ok()
     }
 
     /// Switches to a local branch.
-    pub fn checkout_branch(&self, name: &str) -> Result<(), GitError> {
-        self.check_branch_name(name)?;
-        self.user(vec!["switch".into(), name.into()])
+    pub async fn checkout_branch(&self, name: &str) -> Result<(), GitError> {
+        self.check_branch_name(name).await?;
+        self.user(vec!["switch".into(), name.into()]).await
     }
 
     /// Explicitly switch before integrating two other branches. Refuse dirty work rather than
     /// carrying edits to a different branch. git itself refuses a branch held in another worktree.
-    fn checkout_for_integration(&self, branch: &str, other: &str) -> Result<(), GitError> {
-        self.check_branch_name(branch)?;
-        self.check_branch_name(other)?;
-        if !self.branch_exists(branch) || !self.branch_exists(other) {
+    async fn checkout_for_integration(&self, branch: &str, other: &str) -> Result<(), GitError> {
+        self.check_branch_name(branch).await?;
+        self.check_branch_name(other).await?;
+        if !self.branch_exists(branch).await || !self.branch_exists(other).await {
             return Err(GitError::Other("both branches must exist locally".into()));
         }
-        let status = self.status()?;
+        let status = self.status().await?;
         if !status.files.is_empty()
             || !status.dirty_submodules.is_empty()
-            || self.in_progress()?.is_some()
+            || self.in_progress().await?.is_some()
         {
             return Err(GitError::Other(
                 "finish the current work before switching branches".into(),
             ));
         }
-        self.checkout_branch(branch)
+        self.checkout_branch(branch).await
     }
 
-    pub fn checkout_and_merge(&self, branch: &str, from: &str) -> Result<(), GitError> {
-        self.checkout_for_integration(branch, from)?;
-        self.merge(from)
+    pub async fn checkout_and_merge(&self, branch: &str, from: &str) -> Result<(), GitError> {
+        self.checkout_for_integration(branch, from).await?;
+        self.merge(from).await
     }
 
-    pub fn checkout_and_rebase(&self, branch: &str, onto: &str) -> Result<(), GitError> {
-        self.checkout_for_integration(branch, onto)?;
-        self.rebase_onto(onto)
+    pub async fn checkout_and_rebase(&self, branch: &str, onto: &str) -> Result<(), GitError> {
+        self.checkout_for_integration(branch, onto).await?;
+        self.rebase_onto(onto).await
     }
 
     /// Checks out a remote branch: switches to the local branch of the same name if there is
     /// one, otherwise creates it tracking the remote branch.
-    pub fn checkout_remote(&self, remote_branch: &str, local: &str) -> Result<(), GitError> {
-        self.check_branch_name(local)?;
-        if self.branch_exists(local) {
-            return self.user(vec!["switch".into(), local.into()]);
+    pub async fn checkout_remote(&self, remote_branch: &str, local: &str) -> Result<(), GitError> {
+        self.check_branch_name(local).await?;
+        if self.branch_exists(local).await {
+            return self.user(vec!["switch".into(), local.into()]).await;
         }
         self.user(vec![
             "switch".into(),
@@ -274,117 +277,145 @@ impl Repo {
             "--track".into(),
             format!("refs/remotes/{remote_branch}"),
         ])
+        .await
     }
 
     /// How the local branch `local` stands against `remote_branch` (`origin/main`), for a
     /// double-click on the remote branch.
-    pub fn remote_checkout_plan(
+    pub async fn remote_checkout_plan(
         &self,
         remote_branch: &str,
         local: &str,
     ) -> Result<RemoteCheckout, GitError> {
-        self.check_branch_name(local)?;
-        if !self.branch_exists(local) {
+        self.check_branch_name(local).await?;
+        if !self.branch_exists(local).await {
             return Ok(RemoteCheckout::Create);
         }
-        let out = self.git.run(
-            [
-                "rev-list",
-                "--left-right",
-                "--count",
-                &format!("refs/heads/{local}...refs/remotes/{remote_branch}"),
-                "--",
-            ],
-            Mode::Background,
-        )?;
+        let out = self
+            .git
+            .run_async(
+                [
+                    "rev-list",
+                    "--left-right",
+                    "--count",
+                    &format!("refs/heads/{local}...refs/remotes/{remote_branch}"),
+                    "--",
+                ],
+                Mode::Background,
+            )
+            .await?;
         Ok(RemoteCheckout::from_counts(&String::from_utf8_lossy(&out)))
     }
 
     /// Whether the working tree has changes to tracked files (untracked files never block).
-    pub fn has_tracked_changes(&self) -> Result<bool, GitError> {
-        Ok(self.status()?.files.iter().any(|f| {
+    pub async fn has_tracked_changes(&self) -> Result<bool, GitError> {
+        Ok(self.status().await?.files.iter().any(|f| {
             f.is_staged() || (f.is_unstaged() && f.state != super::status::FileState::Untracked)
         }))
     }
 
     /// Checks out `local` and fast-forwards it to `remote_branch` (it is only behind).
-    pub fn checkout_and_fast_forward(
+    pub async fn checkout_and_fast_forward(
         &self,
         remote_branch: &str,
         local: &str,
     ) -> Result<(), GitError> {
-        self.check_branch_name(local)?;
-        self.user(vec!["switch".into(), local.into()])?;
+        self.check_branch_name(local).await?;
+        self.user(vec!["switch".into(), local.into()]).await?;
         self.user(vec![
             "merge".into(),
             "--ff-only".into(),
             format!("refs/remotes/{remote_branch}"),
         ])
+        .await
     }
 
     /// Points `local` at `remote_branch` and checks it out, after a backup ref of where it was
     /// (its own commits stay reachable from the backup). Refused with tracked changes.
-    pub fn reset_branch_to_remote(&self, remote_branch: &str, local: &str) -> Result<(), GitError> {
-        self.check_branch_name(local)?;
-        if self.has_tracked_changes()? {
+    pub async fn reset_branch_to_remote(
+        &self,
+        remote_branch: &str,
+        local: &str,
+    ) -> Result<(), GitError> {
+        self.check_branch_name(local).await?;
+        if self.has_tracked_changes().await? {
             return Err(GitError::Other(
                 "commit or stash your changes before resetting the branch".into(),
             ));
         }
-        self.backup("reset-to-remote", &format!("refs/heads/{local}"), local)?;
+        self.backup("reset-to-remote", &format!("refs/heads/{local}"), local)
+            .await?;
         self.user(vec![
             "switch".into(),
             "-C".into(),
             local.into(),
             format!("refs/remotes/{remote_branch}"),
         ])
+        .await
     }
 
     /// Checks out a commit with a detached HEAD.
-    pub fn checkout_detached(&self, commit: &str) -> Result<(), GitError> {
+    pub async fn checkout_detached(&self, commit: &str) -> Result<(), GitError> {
         self.user(vec!["switch".into(), "--detach".into(), commit.into()])
+            .await
     }
 
     /// Creates a branch at `at` (a commit id or `HEAD`), switching to it when `checkout`.
-    pub fn create_branch(&self, name: &str, at: &str, checkout: bool) -> Result<(), GitError> {
-        self.check_branch_name(name)?;
+    pub async fn create_branch(
+        &self,
+        name: &str,
+        at: &str,
+        checkout: bool,
+    ) -> Result<(), GitError> {
+        self.check_branch_name(name).await?;
         if checkout {
             self.user(vec!["switch".into(), "-c".into(), name.into(), at.into()])
+                .await
         } else {
             self.user(vec!["branch".into(), name.into(), at.into()])
+                .await
         }
     }
 
-    pub fn rename_branch(&self, old: &str, new: &str) -> Result<(), GitError> {
-        self.check_branch_name(old)?;
-        self.check_branch_name(new)?;
-        let links = self.stack_parents()?;
-        self.user(vec!["branch".into(), "-m".into(), old.into(), new.into()])?;
+    pub async fn rename_branch(&self, old: &str, new: &str) -> Result<(), GitError> {
+        self.check_branch_name(old).await?;
+        self.check_branch_name(new).await?;
+        let links = self.stack_parents().await?;
+        self.user(vec!["branch".into(), "-m".into(), old.into(), new.into()])
+            .await?;
         // git moves the renamed branch's own section; references from children are values.
         for (head, parent) in links {
             if parent == old {
                 let head = if head == old { new } else { &head };
-                self.set_local(&format!("branch.{head}.stackParent"), Some(new))?;
+                self.set_local(&format!("branch.{head}.stackParent"), Some(new))
+                    .await?;
             }
         }
         Ok(())
     }
 
     /// `git branch -d`, or `-D` when `force` (after the user confirmed an unmerged delete).
-    pub fn delete_branch(&self, name: &str, force: bool) -> Result<(), GitError> {
-        self.check_branch_name(name)?;
-        if self.stack_parents()?.values().any(|parent| parent == name) {
+    pub async fn delete_branch(&self, name: &str, force: bool) -> Result<(), GitError> {
+        self.check_branch_name(name).await?;
+        if self
+            .stack_parents()
+            .await?
+            .values()
+            .any(|parent| parent == name)
+        {
             return Err(GitError::Other(format!(
                 "{name} is a stack parent; forget its stack before deleting it"
             )));
         }
         let flag = if force { "-D" } else { "-d" };
-        self.backup("delete-branch", &format!("refs/heads/{name}"), name)?;
+        self.backup("delete-branch", &format!("refs/heads/{name}"), name)
+            .await?;
         self.user(vec!["branch".into(), flag.into(), name.into()])
+            .await
     }
 
     /// Deletes a branch on a remote (`git push <remote> --delete <branch>`).
-    pub fn delete_remote_branch(
+    pub async fn delete_remote_branch(
         &self,
         remote: &str,
         branch: &str,
@@ -394,9 +425,10 @@ impl Repo {
             "delete-remote-branch",
             &format!("refs/remotes/{remote}/{branch}"),
             &format!("remotes/{remote}/{branch}"),
-        )?;
+        )
+        .await?;
         self.git
-            .run_streaming(
+            .run_streaming_async(
                 [
                     "push".to_string(),
                     "--progress".into(),
@@ -407,19 +439,20 @@ impl Repo {
                 Mode::User,
                 progress,
             )
+            .await
             .map(|_| ())
     }
 
     /// What deleting branch `name` would touch. `remote` names the remote copy (a remote row's
     /// `origin/x`); else it is the upstream, or `<remote>/<name>` with origin first.
-    pub fn delete_plan(
+    pub async fn delete_plan(
         &self,
         name: &str,
         remote: Option<(&str, &str)>,
     ) -> Result<DeletePlan, GitError> {
-        self.check_branch_name(name)?;
-        let refs = self.refs()?;
-        let remotes = self.remotes()?;
+        self.check_branch_name(name).await?;
+        let refs = self.refs().await?;
+        let remotes = self.remotes().await?;
         let local = refs
             .iter()
             .find(|r| r.kind == super::refs::RefKind::Branch && r.name == name);
@@ -455,13 +488,13 @@ impl Repo {
     }
 
     /// The commits deleting `plan`'s branch `which` way would leave on no other ref.
-    pub fn lost_commits(
+    pub async fn lost_commits(
         &self,
         plan: &DeletePlan,
         which: DeleteWhere,
     ) -> Result<Vec<LostCommit>, GitError> {
         match lost_args(plan, which) {
-            Some(a) => Ok(parse_lost(&self.git.run(a, Mode::Background)?)),
+            Some(a) => Ok(parse_lost(&self.git.run_async(a, Mode::Background).await?)),
             None => Ok(Vec::new()),
         }
     }
@@ -469,7 +502,7 @@ impl Repo {
     /// Deletes `plan`'s branch here (`git branch -d`, `-D` when `force`), on its remote (`git
     /// push <remote> --delete`), or both, each after a backup ref. Refuses the branch checked
     /// out here and a place the branch is not.
-    pub fn delete_branch_in(
+    pub async fn delete_branch_in(
         &self,
         plan: &DeletePlan,
         which: DeleteWhere,
@@ -493,16 +526,16 @@ impl Repo {
             (_, false) => None,
         };
         if which.local() {
-            self.delete_branch(name, force)?;
+            self.delete_branch(name, force).await?;
         }
         if let Some((r, b)) = remote {
-            self.delete_remote_branch(r, b, progress)?;
+            self.delete_remote_branch(r, b, progress).await?;
         }
         Ok(())
     }
     /// Adds a remote `name` at `url` (`git remote add -- <name> <url>`), the user's git writing
     /// the config.
-    pub fn add_remote(&self, name: &str, url: &str) -> Result<(), GitError> {
+    pub async fn add_remote(&self, name: &str, url: &str) -> Result<(), GitError> {
         self.user(vec![
             "remote".into(),
             "add".into(),
@@ -510,10 +543,11 @@ impl Repo {
             name.into(),
             url.into(),
         ])
+        .await
     }
 
     /// Points remote `name` at `url` (`git remote set-url -- <name> <url>`).
-    pub fn set_remote_url(&self, name: &str, url: &str) -> Result<(), GitError> {
+    pub async fn set_remote_url(&self, name: &str, url: &str) -> Result<(), GitError> {
         self.user(vec![
             "remote".into(),
             "set-url".into(),
@@ -521,32 +555,40 @@ impl Repo {
             name.into(),
             url.into(),
         ])
+        .await
     }
 
     /// Removes remote `name` and its remote branches (`git remote remove -- <name>`).
-    pub fn remove_remote(&self, name: &str) -> Result<(), GitError> {
+    pub async fn remove_remote(&self, name: &str) -> Result<(), GitError> {
         self.user(vec![
             "remote".into(),
             "remove".into(),
             "--".into(),
             name.into(),
         ])
+        .await
     }
 
     /// Sets `branch` to track `upstream` (`origin/main`).
-    pub fn set_upstream(&self, branch: &str, upstream: &str) -> Result<(), GitError> {
+    pub async fn set_upstream(&self, branch: &str, upstream: &str) -> Result<(), GitError> {
         self.user(vec![
             "branch".into(),
             format!("--set-upstream-to={upstream}"),
             branch.into(),
         ])
+        .await
     }
 
     /// A lightweight tag, or an annotated one when `message` is given (through `-F <file>`).
-    pub fn create_tag(&self, name: &str, at: &str, message: Option<&str>) -> Result<(), GitError> {
-        self.check_tag_name(name)?;
+    pub async fn create_tag(
+        &self,
+        name: &str,
+        at: &str,
+        message: Option<&str>,
+    ) -> Result<(), GitError> {
+        self.check_tag_name(name).await?;
         match message {
-            None => self.user(vec!["tag".into(), name.into(), at.into()]),
+            None => self.user(vec!["tag".into(), name.into(), at.into()]).await,
             Some(m) => {
                 let file = MessageFile::new(m).map_err(|e| GitError::Other(e.to_string()))?;
                 self.user(vec![
@@ -557,17 +599,24 @@ impl Repo {
                     file.path.to_string_lossy().into_owned(),
                     at.into(),
                 ])
+                .await
             }
         }
     }
 
-    pub fn delete_tag(&self, name: &str) -> Result<(), GitError> {
+    pub async fn delete_tag(&self, name: &str) -> Result<(), GitError> {
         self.user(vec!["tag".into(), "-d".into(), name.into()])
+            .await
     }
 
-    pub fn push_tag(&self, remote: &str, name: &str, progress: &Progress) -> Result<(), GitError> {
+    pub async fn push_tag(
+        &self,
+        remote: &str,
+        name: &str,
+        progress: &Progress,
+    ) -> Result<(), GitError> {
         self.git
-            .run_streaming(
+            .run_streaming_async(
                 [
                     "push".to_string(),
                     "--progress".into(),
@@ -577,12 +626,13 @@ impl Repo {
                 Mode::User,
                 progress,
             )
+            .await
             .map(|_| ())
     }
 
     /// The configured remotes (`git remote`, one name per line).
-    pub fn remotes(&self) -> Result<Vec<String>, GitError> {
-        let out = self.git.run(["remote"], Mode::Background)?;
+    pub async fn remotes(&self) -> Result<Vec<String>, GitError> {
+        let out = self.git.run_async(["remote"], Mode::Background).await?;
         Ok(String::from_utf8_lossy(&out)
             .lines()
             .map(str::trim)
@@ -593,37 +643,45 @@ impl Repo {
 
     /// The tag names `remote` has (`git ls-remote --tags`), read in `Mode::Background` so it never
     /// prompts; run after a fetch, never on a timer of its own.
-    pub fn remote_tags(&self, remote: &str) -> Result<std::collections::HashSet<String>, GitError> {
+    pub async fn remote_tags(
+        &self,
+        remote: &str,
+    ) -> Result<std::collections::HashSet<String>, GitError> {
         let out = self
             .git
-            .run(["ls-remote", "--tags", "--", remote], Mode::Background)?;
+            .run_async(["ls-remote", "--tags", "--", remote], Mode::Background)
+            .await?;
         Ok(super::refs::parse_ls_remote_tags(&out))
     }
 
     /// Each remote's fetch URL, from `git config -z --get-regexp` (`remote.<name>.url`).
-    pub fn remote_urls(&self) -> Result<Vec<(String, String)>, GitError> {
+    pub async fn remote_urls(&self) -> Result<Vec<(String, String)>, GitError> {
         // Exit 1 means no remote has a URL.
-        let out = self.git.run_accepting(
-            ["config", "-z", "--get-regexp", r"^remote\..*\.url$"],
-            Mode::Background,
-            None,
-            &[0, 1],
-        )?;
+        let out = self
+            .git
+            .run_accepting_with_input_async(
+                ["config", "-z", "--get-regexp", r"^remote\..*\.url$"],
+                Mode::Background,
+                None,
+                &[0, 1],
+            )
+            .await?;
         Ok(parse_remote_urls(&out))
     }
 
     /// Every remote's name and URL and the URL rewrites, in one config read ([`RemoteConfig`]).
-    pub fn remote_config(&self) -> Result<RemoteConfig, GitError> {
+    pub async fn remote_config(&self) -> Result<RemoteConfig, GitError> {
         // Exit 1 means no key matched: no remotes.
         let out = self
             .git
-            .run_accepting(RemoteConfig::ARGS, Mode::Background, None, &[0, 1])?;
+            .run_accepting_with_input_async(RemoteConfig::ARGS, Mode::Background, None, &[0, 1])
+            .await?;
         Ok(RemoteConfig::parse(&out))
     }
 
     /// `origin` when there is one, otherwise the first remote.
-    pub fn default_remote(&self) -> Result<String, GitError> {
-        let remotes = self.remotes()?;
+    pub async fn default_remote(&self) -> Result<String, GitError> {
+        let remotes = self.remotes().await?;
         remotes
             .iter()
             .find(|r| *r == "origin")
@@ -634,15 +692,17 @@ impl Repo {
 
     /// Fetches every remote and prunes deleted remote branches. The timer's background fetch
     /// uses `Mode::Background` (no prompts, no optional locks); the toolbar's uses `Mode::User`.
-    pub fn fetch_all(&self, mode: Mode, progress: &Progress) -> Result<(), GitError> {
+    pub async fn fetch_all(&self, mode: Mode, progress: &Progress) -> Result<(), GitError> {
         self.git
-            .run_streaming(["fetch", "--all", "--prune", "--progress"], mode, progress)
+            .run_streaming_async(["fetch", "--all", "--prune", "--progress"], mode, progress)
+            .await
             .map(|_| ())
     }
 
-    pub fn pull(&self, how: PullMode, progress: &Progress) -> Result<(), GitError> {
+    pub async fn pull(&self, how: PullMode, progress: &Progress) -> Result<(), GitError> {
         self.git
-            .run_streaming(how.args().iter().copied(), Mode::User, progress)
+            .run_streaming_async(how.args().iter().copied(), Mode::User, progress)
+            .await
             .map(|_| ())
     }
 
@@ -657,11 +717,11 @@ impl Repo {
         force: bool,
         progress: &Progress,
     ) -> Result<(), GitError> {
-        self.push_branch_with(has_upstream, force, false, progress)
+        smol::block_on(self.push_branch_with(has_upstream, force, false, progress))
     }
 
     /// As [`Repo::push_branch`]; `skip_hooks` adds `--no-verify` (the pre-push hook does not run).
-    pub fn push_branch_with(
+    pub async fn push_branch_with(
         &self,
         has_upstream: bool,
         force: bool,
@@ -674,26 +734,32 @@ impl Repo {
         }
         if force {
             // What the remote branch held at the last fetch: the commits a force-push replaces.
-            if let Ok(up) = self.git.run(
-                [
-                    "rev-parse",
-                    "--abbrev-ref",
-                    "--symbolic-full-name",
-                    "@{upstream}",
-                ],
-                Mode::Background,
-            ) {
+            if let Ok(up) = self
+                .git
+                .run_async(
+                    [
+                        "rev-parse",
+                        "--abbrev-ref",
+                        "--symbolic-full-name",
+                        "@{upstream}",
+                    ],
+                    Mode::Background,
+                )
+                .await
+            {
                 let up = String::from_utf8_lossy(&up).trim().to_string();
-                self.backup("force-push", "@{upstream}", &format!("remotes/{up}"))?;
+                self.backup("force-push", "@{upstream}", &format!("remotes/{up}"))
+                    .await?;
             }
             args.push("--force-with-lease".into());
             args.push("--force-if-includes".into());
         }
         if !has_upstream {
-            args.extend(["-u".into(), self.default_remote()?, "HEAD".into()]);
+            args.extend(["-u".into(), self.default_remote().await?, "HEAD".into()]);
         }
         self.git
-            .run_streaming(args, Mode::User, progress)
+            .run_streaming_async(args, Mode::User, progress)
+            .await
             .map(|_| ())
     }
 }
@@ -776,18 +842,18 @@ impl RemoteConfig {
 }
 
 /// Clones `url` into `dest` (which must not exist or be empty), from its parent folder.
-pub fn clone(
+pub async fn clone(
     git: &Path,
     url: &str,
     dest: &Path,
     log: &CommandLog,
     progress: &Progress,
 ) -> Result<(), GitError> {
-    clone_with(git, url, dest, Default::default(), log, progress)
+    clone_with(git, url, dest, Default::default(), log, progress).await
 }
 
 /// [`clone`], with a partial clone or a sparse start when asked (N3c).
-pub fn clone_with(
+pub async fn clone_with(
     git: &Path,
     url: &str,
     dest: &Path,
@@ -802,7 +868,7 @@ pub fn clone_with(
     std::fs::create_dir_all(parent).map_err(|e| GitError::Other(e.to_string()))?;
     let runner = Runner::new(git, parent, log.clone());
     runner
-        .run_streaming(
+        .run_streaming_async(
             ["clone", "--progress"]
                 .into_iter()
                 .chain(opts.args())
@@ -816,6 +882,7 @@ pub fn clone_with(
             Mode::User,
             progress,
         )
+        .await
         .map(|_| ())
 }
 
@@ -848,10 +915,11 @@ impl RemoteCheckout {
 }
 
 /// The first branch name a new repository gets: the user's `init.defaultBranch`, else `main`.
-pub fn default_initial_branch(git: &Path, log: &CommandLog) -> String {
+pub async fn default_initial_branch(git: &Path, log: &CommandLog) -> String {
     let runner = Runner::new(git, std::env::temp_dir(), log.clone());
     runner
-        .run(["config", "--get", "init.defaultBranch"], Mode::Background)
+        .run_async(["config", "--get", "init.defaultBranch"], Mode::Background)
+        .await
         .ok()
         .map(|out| String::from_utf8_lossy(&out).trim().to_string())
         .filter(|b| !b.is_empty())
@@ -866,7 +934,12 @@ pub fn has_files(dir: &Path) -> bool {
 }
 
 /// Makes `dir` (created when missing) a new repository on `branch`, with the user's `git init`.
-pub fn init_repo(git: &Path, dir: &Path, branch: &str, log: &CommandLog) -> Result<(), GitError> {
+pub async fn init_repo(
+    git: &Path,
+    dir: &Path,
+    branch: &str,
+    log: &CommandLog,
+) -> Result<(), GitError> {
     let branch = branch.trim();
     if branch.is_empty() || branch.starts_with('-') {
         return Err(GitError::Other(format!("{branch:?} is not a branch name")));
@@ -880,12 +953,13 @@ pub fn init_repo(git: &Path, dir: &Path, branch: &str, log: &CommandLog) -> Resu
     let probe = dir.ancestors().find(|a| a.is_dir());
     if let Some(probe) = probe
         && let Ok(out) = Runner::new(git, probe, log.clone())
-            .run(["rev-parse", "--show-toplevel"], Mode::Background)
+            .run_async(["rev-parse", "--show-toplevel"], Mode::Background)
+            .await
     {
         let top = String::from_utf8_lossy(&out).trim().to_string();
         let target = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
         let ignored = Runner::new(git, Path::new(&top), log.clone())
-            .run(
+            .run_async(
                 vec![
                     "check-ignore".to_string(),
                     "-q".to_string(),
@@ -894,6 +968,7 @@ pub fn init_repo(git: &Path, dir: &Path, branch: &str, log: &CommandLog) -> Resu
                 ],
                 Mode::Background,
             )
+            .await
             .is_ok();
         if !ignored {
             return Err(GitError::Other(format!(
@@ -904,22 +979,25 @@ pub fn init_repo(git: &Path, dir: &Path, branch: &str, log: &CommandLog) -> Resu
     }
     std::fs::create_dir_all(dir).map_err(|e| GitError::Other(e.to_string()))?;
     Runner::new(git, dir, log.clone())
-        .run(["init", "-b", branch], Mode::User)
+        .run_async(["init", "-b", branch], Mode::User)
+        .await
         .map(|_| ())
 }
 
 /// The first commit of a new repository: every file in it, with `message`.
-pub fn first_commit(
+pub async fn first_commit(
     git: &Path,
     dir: &Path,
     message: &str,
     log: &CommandLog,
 ) -> Result<(), GitError> {
     let runner = Runner::new(git, dir, log.clone());
-    runner.run(["add", "--all", "--", "."], Mode::User)?;
+    runner
+        .run_async(["add", "--all", "--", "."], Mode::User)
+        .await?;
     let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
     runner
-        .run(
+        .run_async(
             vec![
                 "commit".to_string(),
                 "-F".to_string(),
@@ -927,12 +1005,14 @@ pub fn first_commit(
             ],
             Mode::User,
         )
+        .await
         .map(|_| ())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::refs::RefKind;
     use crate::git::repo::testutil::{git, init, user_repo};
 
@@ -961,7 +1041,10 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         init(tmp.path());
         let repo = user_repo(tmp.path());
-        assert_eq!(repo.remote_config().unwrap(), RemoteConfig::default());
+        assert_eq!(
+            repo.remote_config().wait().unwrap(),
+            RemoteConfig::default()
+        );
         git(tmp.path(), &["remote", "add", "origin", "gh:a/b"]);
         git(
             tmp.path(),
@@ -971,8 +1054,8 @@ mod tests {
             tmp.path(),
             &["config", "url.https://github.com/.insteadOf", "gh:"],
         );
-        let c = repo.remote_config().unwrap();
-        assert_eq!(c.names, repo.remotes().unwrap());
+        let c = repo.remote_config().wait().unwrap();
+        assert_eq!(c.names, repo.remotes().wait().unwrap());
         for name in ["origin", "up.stream"] {
             assert_eq!(
                 c.url(name).unwrap(),
@@ -1004,24 +1087,34 @@ mod tests {
             &["update-ref", "refs/remotes/origin/main", "HEAD"],
         );
         assert_eq!(
-            repo.remote_checkout_plan("origin/main", "main").unwrap(),
+            repo.remote_checkout_plan("origin/main", "main")
+                .wait()
+                .unwrap(),
             RemoteCheckout::Same
         );
         assert_eq!(
-            repo.remote_checkout_plan("origin/main", "fresh").unwrap(),
+            repo.remote_checkout_plan("origin/main", "fresh")
+                .wait()
+                .unwrap(),
             RemoteCheckout::Create
         );
         commit(&repo.root, "n", "local");
         assert!(matches!(
-            repo.remote_checkout_plan("origin/main", "main").unwrap(),
+            repo.remote_checkout_plan("origin/main", "main")
+                .wait()
+                .unwrap(),
             RemoteCheckout::Diverged { ahead: 1, .. }
         ));
-        repo.reset_branch_to_remote("origin/main", "main").unwrap();
+        repo.reset_branch_to_remote("origin/main", "main")
+            .wait()
+            .unwrap();
         assert_eq!(
-            repo.remote_checkout_plan("origin/main", "main").unwrap(),
+            repo.remote_checkout_plan("origin/main", "main")
+                .wait()
+                .unwrap(),
             RemoteCheckout::Same
         );
-        assert!(!repo.backups().unwrap().is_empty(), "a backup first");
+        assert!(!repo.backups().wait().unwrap().is_empty(), "a backup first");
     }
 
     #[test]
@@ -1031,7 +1124,7 @@ mod tests {
         let log = CommandLog::default();
         let g = Path::new("git");
         assert!(
-            init_repo(g, &dir, "-x", &log).is_err(),
+            init_repo(g, &dir, "-x", &log).wait().is_err(),
             "no option for a name"
         );
         // A temp folder inside a repository (a home folder kept in git) that does not ignore it
@@ -1050,11 +1143,11 @@ mod tests {
             .unwrap()
             .success();
         if outer.status.success() && !outer_ignores {
-            assert!(init_repo(g, &dir, "trunk", &log).is_err());
+            assert!(init_repo(g, &dir, "trunk", &log).wait().is_err());
             assert!(!dir.exists());
             return;
         }
-        init_repo(g, &dir, "trunk", &log).unwrap();
+        init_repo(g, &dir, "trunk", &log).wait().unwrap();
         assert!(!has_files(&dir), "only .git so far");
         assert_eq!(
             git(&dir, &["symbolic-ref", "--short", "HEAD"]).trim(),
@@ -1064,19 +1157,21 @@ mod tests {
         assert!(has_files(&dir));
         git(&dir, &["config", "user.name", "T"]);
         git(&dir, &["config", "user.email", "t@example.com"]);
-        first_commit(g, &dir, "Initial commit", &log).unwrap();
+        first_commit(g, &dir, "Initial commit", &log)
+            .wait()
+            .unwrap();
         assert_eq!(git(&dir, &["log", "--format=%s"]).trim(), "Initial commit");
-        assert!(!default_initial_branch(g, &log).is_empty());
+        assert!(!default_initial_branch(g, &log).wait().is_empty());
         let inner = dir.join("inner");
         std::fs::create_dir_all(&inner).unwrap();
         assert!(
-            init_repo(g, &inner, "main", &log).is_err(),
+            init_repo(g, &inner, "main", &log).wait().is_err(),
             "never a repository inside another"
         );
         assert!(!inner.join(".git").exists());
         let missing = dir.join("not-yet").join("deeper");
         assert!(
-            init_repo(g, &missing, "main", &log).is_err(),
+            init_repo(g, &missing, "main", &log).wait().is_err(),
             "a folder still to be made inside a repository is refused too"
         );
         assert!(!missing.exists());
@@ -1084,13 +1179,13 @@ mod tests {
         std::fs::write(dir.join(".gitignore"), "vendor/\nscratch/\n").unwrap();
         let ignored = dir.join("vendor");
         std::fs::create_dir_all(&ignored).unwrap();
-        init_repo(g, &ignored, "main", &log).unwrap();
+        init_repo(g, &ignored, "main", &log).wait().unwrap();
         assert!(ignored.join(".git").exists());
         let ignored_missing = dir.join("scratch").join("tool");
-        init_repo(g, &ignored_missing, "main", &log).unwrap();
+        init_repo(g, &ignored_missing, "main", &log).wait().unwrap();
         assert!(ignored_missing.join(".git").exists());
         let not_ignored = dir.join("src");
-        assert!(init_repo(g, &not_ignored, "main", &log).is_err());
+        assert!(init_repo(g, &not_ignored, "main", &log).wait().is_err());
         assert!(!not_ignored.exists());
     }
 
@@ -1146,28 +1241,29 @@ mod tests {
                 &dir,
                 &["worktree", "add", "-q", wt.to_str().unwrap(), "feat"],
             );
-            assert_eq!(repo.worktrees().unwrap().len(), 2);
+            assert_eq!(repo.worktrees().wait().unwrap().len(), 2);
             // The main worktree and the one open here are refused.
-            assert!(repo.remove_refusal(&dir).unwrap().is_some());
-            assert!(repo.remove_worktree(&dir, true).is_err());
+            assert!(repo.remove_refusal(&dir).wait().unwrap().is_some());
+            assert!(repo.remove_worktree(&dir, true).wait().is_err());
             let other = user_repo(&wt);
-            assert!(other.remove_refusal(&wt).unwrap().is_some());
-            assert!(other.remove_worktree(&wt, true).is_err());
+            assert!(other.remove_refusal(&wt).wait().unwrap().is_some());
+            assert!(other.remove_worktree(&wt, true).wait().is_err());
             assert!(wt.exists());
 
-            assert!(repo.remove_refusal(&wt).unwrap().is_none());
-            repo.remove_worktree(&wt, false).unwrap();
+            assert!(repo.remove_refusal(&wt).wait().unwrap().is_none());
+            repo.remove_worktree(&wt, false).wait().unwrap();
             assert!(!wt.exists(), "{which:?}: the folder is gone");
-            let list = repo.worktrees().unwrap();
+            let list = repo.worktrees().wait().unwrap();
             assert_eq!(list.len(), 1, "{which:?}: git worktree list drops it");
             assert!(
                 !git(&dir, &["worktree", "list", "--porcelain"]).contains("wt-feat"),
                 "{which:?}"
             );
 
-            let plan = repo.delete_plan("feat", None).unwrap();
+            let plan = repo.delete_plan("feat", None).wait().unwrap();
             assert!(plan.local && plan.remote.is_some() && !plan.checked_out);
             repo.delete_branch_in(&plan, which, true, &Progress::default())
+                .wait()
                 .unwrap();
             let local = git(&dir, &["branch", "--list", "feat"]);
             let on_remote = git(&remote, &["branch", "--list", "feat"]);
@@ -1202,14 +1298,17 @@ mod tests {
             Some(crate::git::problem::Problem::NoRemote)
         );
         let url = tmp.path().join("remote.git");
-        repo.add_remote("origin", url.to_str().unwrap()).unwrap();
-        assert_eq!(repo.remotes().unwrap(), vec!["origin".to_string()]);
+        repo.add_remote("origin", url.to_str().unwrap())
+            .wait()
+            .unwrap();
+        assert_eq!(repo.remotes().wait().unwrap(), vec!["origin".to_string()]);
         repo.push_branch(false, false, &Progress::default())
             .unwrap();
         let up = git(&dir, &["rev-parse", "--abbrev-ref", "main@{upstream}"]);
         assert_eq!(up.trim(), "origin/main");
         let again = repo
             .add_remote("origin", url.to_str().unwrap())
+            .wait()
             .unwrap_err();
         assert_eq!(
             crate::git::problem::classify(&again.to_string()),
@@ -1223,37 +1322,50 @@ mod tests {
         init(tmp.path());
         commit(tmp.path(), "base", "base");
         let repo = user_repo(tmp.path());
-        repo.create_branch("a", "HEAD", true).unwrap();
+        repo.create_branch("a", "HEAD", true).wait().unwrap();
         commit(tmp.path(), "a", "a");
-        repo.create_branch("b", "main", false).unwrap();
-        repo.checkout_branch("main").unwrap();
+        repo.create_branch("b", "main", false).wait().unwrap();
+        repo.checkout_branch("main").wait().unwrap();
         let before = git(tmp.path(), &["rev-parse", "main"]);
         let preview = repo
             .preview(&crate::git::preview::Risky::MergeInto {
                 branch: "b".into(),
                 from: "a".into(),
             })
+            .wait()
             .unwrap();
         assert_eq!(preview.moved.len(), 1);
-        assert_eq!(repo.status().unwrap().branch.head.as_deref(), Some("main"));
+        assert_eq!(
+            repo.status().wait().unwrap().branch.head.as_deref(),
+            Some("main")
+        );
         std::fs::write(tmp.path().join("untracked"), "keep me").unwrap();
-        assert!(repo.checkout_and_merge("b", "a").is_err());
-        assert_eq!(repo.status().unwrap().branch.head.as_deref(), Some("main"));
+        assert!(repo.checkout_and_merge("b", "a").wait().is_err());
+        assert_eq!(
+            repo.status().wait().unwrap().branch.head.as_deref(),
+            Some("main")
+        );
         // Adopt the untracked file as user work before retrying.
         git(tmp.path(), &["add", "untracked"]);
         git(tmp.path(), &["commit", "-qm", "keep work"]);
-        repo.checkout_and_merge("b", "a").unwrap();
-        assert_eq!(repo.status().unwrap().branch.head.as_deref(), Some("b"));
+        repo.checkout_and_merge("b", "a").wait().unwrap();
+        assert_eq!(
+            repo.status().wait().unwrap().branch.head.as_deref(),
+            Some("b")
+        );
         assert_eq!(
             git(tmp.path(), &["rev-parse", "b"]),
             git(tmp.path(), &["rev-parse", "a"])
         );
         assert_ne!(git(tmp.path(), &["rev-parse", "main"]), before);
         let main = git(tmp.path(), &["rev-parse", "main"]);
-        repo.checkout_and_rebase("a", "main").unwrap();
-        assert_eq!(repo.status().unwrap().branch.head.as_deref(), Some("a"));
+        repo.checkout_and_rebase("a", "main").wait().unwrap();
+        assert_eq!(
+            repo.status().wait().unwrap().branch.head.as_deref(),
+            Some("a")
+        );
         assert_eq!(git(tmp.path(), &["rev-parse", "main"]), main);
-        assert!(repo.checkout_and_merge("missing", "a").is_err());
+        assert!(repo.checkout_and_merge("missing", "a").wait().is_err());
     }
 
     #[test]
@@ -1303,29 +1415,33 @@ mod tests {
         init(&dir);
         commit(&dir, "f", "one");
         let repo = user_repo(&dir);
-        assert!(repo.create_branch("-x", "HEAD", false).is_err());
-        assert!(repo.create_branch("bad..name", "HEAD", false).is_err());
-        repo.create_branch("feat", "HEAD", false).unwrap();
-        repo.rename_branch("feat", "feature").unwrap();
-        repo.checkout_branch("feature").unwrap();
+        assert!(repo.create_branch("-x", "HEAD", false).wait().is_err());
+        assert!(
+            repo.create_branch("bad..name", "HEAD", false)
+                .wait()
+                .is_err()
+        );
+        repo.create_branch("feat", "HEAD", false).wait().unwrap();
+        repo.rename_branch("feat", "feature").wait().unwrap();
+        repo.checkout_branch("feature").wait().unwrap();
         assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "feature");
         commit(&dir, "g", "two");
-        repo.checkout_branch("main").unwrap();
+        repo.checkout_branch("main").wait().unwrap();
 
         // Unmerged: refused without force, with an error the UI recognises.
-        let err = repo.delete_branch("feature", false).unwrap_err();
+        let err = repo.delete_branch("feature", false).wait().unwrap_err();
         assert!(is_unmerged_error(&err), "{err}");
-        repo.delete_branch("feature", true).unwrap();
-        assert!(!repo.branch_exists("feature"));
+        repo.delete_branch("feature", true).wait().unwrap();
+        assert!(!repo.branch_exists("feature").wait());
 
         // Create-and-switch at a commit, then a detached checkout.
         let first = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
-        repo.create_branch("here", &first, true).unwrap();
+        repo.create_branch("here", &first, true).wait().unwrap();
         assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "here");
-        repo.checkout_detached(&first).unwrap();
+        repo.checkout_detached(&first).wait().unwrap();
         assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "");
         // A merged branch deletes without force.
-        repo.delete_branch("here", false).unwrap();
+        repo.delete_branch("here", false).wait().unwrap();
     }
 
     #[test]
@@ -1382,11 +1498,12 @@ mod tests {
         let on_remote = |b: &str| !git(&remote, &["branch", "--list", b]).trim().is_empty();
 
         // The checked-out branch is refused, in plain words, and left alone.
-        let plan = repo.delete_plan("main", None).unwrap();
+        let plan = repo.delete_plan("main", None).wait().unwrap();
         assert!(plan.checked_out);
         assert_eq!(plan.remote, Some(("origin".into(), "main".into())));
         let err = repo
             .delete_branch_in(&plan, DeleteWhere::Local, true, &p)
+            .wait()
             .unwrap_err();
         assert!(err.to_string().contains("checked out"), "{err}");
 
@@ -1395,82 +1512,99 @@ mod tests {
         commit(&dir, "g", "only on feat");
         git(&dir, &["push", "-q", "-u", "origin", "feat"]);
         git(&dir, &["checkout", "-q", "main"]);
-        let plan = repo.delete_plan("feat", None).unwrap();
+        let plan = repo.delete_plan("feat", None).wait().unwrap();
         assert!(plan.local && !plan.checked_out);
         assert_eq!(plan.remote, Some(("origin".into(), "feat".into())));
         // Deleting one copy loses nothing (the other holds it); both loses the commit.
         assert!(
             repo.lost_commits(&plan, DeleteWhere::Local)
+                .wait()
                 .unwrap()
                 .is_empty()
         );
         assert!(
             repo.lost_commits(&plan, DeleteWhere::Remote)
+                .wait()
                 .unwrap()
                 .is_empty()
         );
-        let lost = repo.lost_commits(&plan, DeleteWhere::Both).unwrap();
+        let lost = repo.lost_commits(&plan, DeleteWhere::Both).wait().unwrap();
         assert_eq!(lost.len(), 1);
         assert_eq!(lost[0].summary, "only on feat");
 
         // Remote only: the local branch stays, a backup ref is written.
         repo.delete_branch_in(&plan, DeleteWhere::Remote, false, &p)
+            .wait()
             .unwrap();
         assert!(!on_remote("feat"));
-        assert!(repo.branch_exists("feat"));
+        assert!(repo.branch_exists("feat").wait());
         assert!(
             repo.backups()
+                .wait()
                 .unwrap()
                 .iter()
                 .any(|b| b.action == "delete-remote-branch")
         );
         // Now the local copy is the last: it would lose the commit, so -d refuses.
         git(&dir, &["fetch", "-q", "--prune"]);
-        let plan = repo.delete_plan("feat", None).unwrap();
+        let plan = repo.delete_plan("feat", None).wait().unwrap();
         assert_eq!(plan.remote, None);
         assert_eq!(
-            repo.lost_commits(&plan, DeleteWhere::Local).unwrap().len(),
+            repo.lost_commits(&plan, DeleteWhere::Local)
+                .wait()
+                .unwrap()
+                .len(),
             1
         );
         assert!(
             repo.delete_branch_in(&plan, DeleteWhere::Remote, false, &p)
+                .wait()
                 .is_err()
         );
         let err = repo
             .delete_branch_in(&plan, DeleteWhere::Local, false, &p)
+            .wait()
             .unwrap_err();
         assert!(is_unmerged_error(&err), "{err}");
         repo.delete_branch_in(&plan, DeleteWhere::Local, true, &p)
+            .wait()
             .unwrap();
-        assert!(!repo.branch_exists("feat"));
+        assert!(!repo.branch_exists("feat").wait());
 
         // Both at once, and a remote row naming its copy.
         git(&dir, &["checkout", "-q", "-b", "both"]);
         git(&dir, &["push", "-q", "-u", "origin", "both"]);
         git(&dir, &["checkout", "-q", "main"]);
-        let plan = repo.delete_plan("both", Some(("origin", "both"))).unwrap();
+        let plan = repo
+            .delete_plan("both", Some(("origin", "both")))
+            .wait()
+            .unwrap();
         repo.delete_branch_in(&plan, DeleteWhere::Both, false, &p)
+            .wait()
             .unwrap();
         assert!(!on_remote("both"));
-        assert!(!repo.branch_exists("both"));
+        assert!(!repo.branch_exists("both").wait());
     }
 
     #[test]
     fn tags_lightweight_annotated_pushed_and_deleted() {
         let tmp = tempfile::tempdir().unwrap();
         let (dir, remote, repo) = with_remote(tmp.path());
-        assert!(repo.create_tag("bad tag", "HEAD", None).is_err());
-        repo.create_tag("v1", "HEAD", None).unwrap();
+        assert!(repo.create_tag("bad tag", "HEAD", None).wait().is_err());
+        repo.create_tag("v1", "HEAD", None).wait().unwrap();
         repo.create_tag("v2", "HEAD", Some("Release \"two\"\n\n-- notes"))
+            .wait()
             .unwrap();
         assert_eq!(git(&dir, &["cat-file", "-t", "v1"]).trim(), "commit");
         assert_eq!(git(&dir, &["cat-file", "-t", "v2"]).trim(), "tag");
         assert!(git(&dir, &["tag", "-l", "-n9", "v2"]).contains("Release \"two\""));
-        repo.push_tag("origin", "v2", &Progress::default()).unwrap();
+        repo.push_tag("origin", "v2", &Progress::default())
+            .wait()
+            .unwrap();
         assert_eq!(git(&remote, &["tag", "-l"]).trim(), "v2");
-        let on_remote = repo.remote_tags("origin").unwrap();
+        let on_remote = repo.remote_tags("origin").wait().unwrap();
         assert!(on_remote.contains("v2") && !on_remote.contains("v1"));
-        repo.delete_tag("v1").unwrap();
+        repo.delete_tag("v1").wait().unwrap();
         assert_eq!(git(&dir, &["tag", "-l"]).trim(), "v2");
     }
 
@@ -1492,8 +1626,9 @@ mod tests {
         commit(&dir, "l", "local work");
 
         repo.fetch_all(Mode::Background, &Progress::default())
+            .wait()
             .unwrap();
-        let refs = repo.refs().unwrap();
+        let refs = repo.refs().wait().unwrap();
         let main = refs
             .iter()
             .find(|r| r.kind == RefKind::Branch && r.name == "main")
@@ -1501,25 +1636,30 @@ mod tests {
         assert_eq!(main.upstream.as_deref(), Some("origin/main"));
         assert_eq!((main.ahead, main.behind), (1, 1));
         assert!(refs.iter().any(|r| r.name == "origin/topic"));
-        assert_eq!(repo.remotes().unwrap(), vec!["origin".to_string()]);
-        assert_eq!(repo.remote_urls().unwrap()[0].0, "origin");
+        assert_eq!(repo.remotes().wait().unwrap(), vec!["origin".to_string()]);
+        assert_eq!(repo.remote_urls().wait().unwrap()[0].0, "origin");
 
         // Diverged: a fast-forward-only pull fails with a recognisable error.
         let err = repo
             .pull(PullMode::FfOnly, &Progress::default())
+            .wait()
             .unwrap_err();
         assert!(is_diverged_error(&err), "{err}");
-        repo.pull(PullMode::Rebase, &Progress::default()).unwrap();
+        repo.pull(PullMode::Rebase, &Progress::default())
+            .wait()
+            .unwrap();
         assert_eq!(git(&dir, &["rev-list", "--count", "HEAD"]).trim(), "3");
 
         // Remote branch -> tracking branch, then upstream set by hand.
-        repo.checkout_remote("origin/topic", "topic").unwrap();
+        repo.checkout_remote("origin/topic", "topic")
+            .wait()
+            .unwrap();
         assert_eq!(
             git(&dir, &["rev-parse", "--abbrev-ref", "topic@{upstream}"]).trim(),
             "origin/topic"
         );
-        repo.create_branch("side", "HEAD", false).unwrap();
-        repo.set_upstream("side", "origin/main").unwrap();
+        repo.create_branch("side", "HEAD", false).wait().unwrap();
+        repo.set_upstream("side", "origin/main").wait().unwrap();
         assert_eq!(
             git(&dir, &["rev-parse", "--abbrev-ref", "side@{upstream}"]).trim(),
             "origin/main"
@@ -1527,14 +1667,17 @@ mod tests {
 
         // Deleting the remote branch from elsewhere, then fetch --prune drops it here.
         git(&other, &["push", "-q", "origin", "--delete", "topic"]);
-        repo.fetch_all(Mode::User, &Progress::default()).unwrap();
-        let refs = repo.refs().unwrap();
+        repo.fetch_all(Mode::User, &Progress::default())
+            .wait()
+            .unwrap();
+        let refs = repo.refs().wait().unwrap();
         assert!(!refs.iter().any(|r| r.name == "origin/topic"));
         assert!(refs.iter().find(|r| r.name == "topic").unwrap().gone);
 
         // Delete a remote branch from the app.
         git(&dir, &["push", "-q", "origin", "side"]);
         repo.delete_remote_branch("origin", "side", &Progress::default())
+            .wait()
             .unwrap();
         assert!(
             git(&remote, &["branch", "--list", "side"])
@@ -1564,7 +1707,9 @@ mod tests {
         assert_eq!(git(&remote, &["log", "-1", "--format=%s"]).trim(), "theirs");
         // A fetch alone is not enough: the branch never included their commit
         // (`--force-if-includes`), so it is still refused.
-        repo.fetch_all(Mode::User, &Progress::default()).unwrap();
+        repo.fetch_all(Mode::User, &Progress::default())
+            .wait()
+            .unwrap();
         assert!(
             repo.push_branch(true, true, &Progress::default()).is_err(),
             "fetched but not looked at"
@@ -1594,6 +1739,7 @@ mod tests {
             &log,
             &Progress::default(),
         )
+        .wait()
         .unwrap();
         assert!(dest.join("f").exists());
         assert!(
@@ -1609,7 +1755,8 @@ mod tests {
             &tmp.path().join("c2"),
             &log,
             &p,
-        );
+        )
+        .wait();
         assert!(res.is_ok() || matches!(res, Err(GitError::Cancelled)));
     }
 }

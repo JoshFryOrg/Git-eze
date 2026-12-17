@@ -1,5 +1,16 @@
 //! Everything Git, done by running the user's own `git` binary and parsing its machine formats.
 
+/// Tests call the async git functions one at a time: `repo.status().wait()` runs the future to its end on the
+/// calling thread. Test code only; the app awaits them.
+#[cfg(test)]
+pub trait Wait: std::future::Future + Sized {
+    fn wait(self) -> Self::Output {
+        smol::block_on(self)
+    }
+}
+#[cfg(test)]
+impl<F: std::future::Future> Wait for F {}
+
 pub mod backup;
 pub mod bisect;
 pub mod blame;

@@ -613,7 +613,7 @@ impl Tab {
                 .background_spawn(async move {
                     let file =
                         file_edit::resolve(&repo.root, &path).map_err(|r| s::edit_refusal(&r))?;
-                    let editor = repo.core_editor().ok().flatten();
+                    let editor = repo.core_editor().await.ok().flatten();
                     ops::open_in_editor(editor.as_deref(), &file)
                         .map_err(|e| format!("{}: {e}", s::EDIT_OPEN_FAILED))
                 })

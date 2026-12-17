@@ -238,7 +238,9 @@ impl Tab {
         let (git, log, field) = (self.settings.git(), self.log.clone(), branch.clone());
         cx.spawn_in(window, async move |_, cx| {
             let name = cx
-                .background_spawn(async move { branch_ops::default_initial_branch(&git, &log) })
+                .background_spawn(
+                    async move { branch_ops::default_initial_branch(&git, &log).await },
+                )
                 .await;
             let _ = field.update_in(cx, |i, w, cx| {
                 if i.value() == "main" && name != "main" {
@@ -355,6 +357,7 @@ impl Tab {
             let result = cx
                 .background_spawn(async move {
                     branch_ops::init_repo(&git, &target, &name, &log)
+                        .await
                         .map(|()| branch_ops::has_files(&target))
                 })
                 .await;
@@ -393,7 +396,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    branch_ops::first_commit(&git, &dir, s::NEW_REPO_INITIAL_MESSAGE, &log)
+                    branch_ops::first_commit(&git, &dir, s::NEW_REPO_INITIAL_MESSAGE, &log).await
                 })
                 .await;
             let _ = this.update(cx, |this, cx| {

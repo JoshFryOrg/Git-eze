@@ -10,7 +10,7 @@ use crate::cli::args::{RebaseArgs, ResetArgs, WorktreeCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::groups::branch::resolve;
-use crate::cli::groups::sync::conflict_or;
+use crate::cli::groups::sync::{OrConflict, conflict_or};
 use crate::cli::groups::work::{check_rev, one_commit};
 use crate::cli::output::{CliError, Outcome};
 use crate::git::history::{InProgress, ResetMode};
@@ -28,8 +28,8 @@ fn op_word(op: InProgress) -> &'static str {
 }
 
 /// A new operation cannot start while one is paused.
-fn not_busy(repo: &Repo) -> Result<(), CliError> {
-    if let Some(op) = repo.in_progress().map_err(CliError::git)? {
+async fn not_busy(repo: &Repo) -> Result<(), CliError> {
+    if let Some(op) = repo.in_progress().await.map_err(CliError::git)? {
         return Err(CliError::new(
             exit::PRECONDITION,
             "in_progress",
@@ -41,9 +41,9 @@ fn not_busy(repo: &Repo) -> Result<(), CliError> {
 }
 
 /// The commit `rev` names, checked.
-pub(crate) fn commit_of(repo: &Repo, rev: &str) -> Result<String, CliError> {
+pub(crate) async fn commit_of(repo: &Repo, rev: &str) -> Result<String, CliError> {
     check_rev(rev)?;
-    resolve(repo, rev).ok_or_else(|| {
+    resolve(repo, rev).await.ok_or_else(|| {
         CliError::new(
             exit::NOT_FOUND,
             "not_found",
@@ -52,8 +52,10 @@ pub(crate) fn commit_of(repo: &Repo, rev: &str) -> Result<String, CliError> {
     })
 }
 
-fn is_merge(repo: &Repo, id: &str) -> bool {
-    one_commit(repo, id).is_some_and(|c| c.parents.len() > 1)
+async fn is_merge(repo: &Repo, id: &str) -> bool {
+    one_commit(repo, id)
+        .await
+        .is_some_and(|c| c.parents.len() > 1)
 }
 
 fn done(cx: &Context, data: Value, human: String) -> Result<Outcome, CliError> {
@@ -62,37 +64,41 @@ fn done(cx: &Context, data: Value, human: String) -> Result<Outcome, CliError> {
     Ok(Outcome::new(data, human))
 }
 
-pub fn merge(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    not_busy(&repo)?;
-    commit_of(&repo, rev)?;
-    repo.merge(rev).map_err(|e| conflict_or(&repo, e))?;
+pub async fn merge(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    not_busy(&repo).await?;
+    commit_of(&repo, rev).await?;
+    repo.merge(rev).await.or_conflict(&repo).await?;
     done(cx, json!({"rev": rev}), format!("merged {rev}"))
 }
 
-pub fn rebase(a: &RebaseArgs, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn rebase(a: &RebaseArgs, cx: &Context) -> Result<Outcome, CliError> {
     let rev = a.rev.as_str();
-    let (_, repo) = cx.open()?;
-    not_busy(&repo)?;
-    commit_of(&repo, rev)?;
+    let (_, repo) = cx.open().await?;
+    not_busy(&repo).await?;
+    commit_of(&repo, rev).await?;
     if a.interactive {
-        return interactive(a, &repo, cx);
+        return interactive(a, &repo, cx).await;
     }
-    repo.rebase_onto(rev).map_err(|e| conflict_or(&repo, e))?;
+    repo.rebase_onto(rev).await.or_conflict(&repo).await?;
     done(cx, json!({"rev": rev}), format!("rebased onto {rev}"))
 }
 
-pub fn cherry_pick(revs: &[String], cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    not_busy(&repo)?;
-    let ids = revs
-        .iter()
-        .map(|r| commit_of(&repo, r))
-        .collect::<Result<Vec<_>, _>>()?;
+pub async fn cherry_pick(revs: &[String], cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    not_busy(&repo).await?;
+    let mut ids = Vec::with_capacity(revs.len());
+    for r in revs {
+        ids.push(commit_of(&repo, r).await?);
+    }
     // As the app: a merge is copied against its first parent.
-    let merge = ids.iter().any(|id| is_merge(&repo, id));
-    repo.cherry_pick(&ids, merge)
-        .map_err(|e| conflict_or(&repo, e))?;
+    let mut merge = false;
+    for id in &ids {
+        merge |= is_merge(&repo, id).await;
+    }
+    if let Err(e) = repo.cherry_pick(&ids, merge).await {
+        return Err(conflict_or(&repo, e).await);
+    }
     done(
         cx,
         json!({"revs": ids}),
@@ -100,18 +106,20 @@ pub fn cherry_pick(revs: &[String], cx: &Context) -> Result<Outcome, CliError> {
     )
 }
 
-pub fn revert(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    not_busy(&repo)?;
-    let id = commit_of(&repo, rev)?;
-    repo.revert(&id, is_merge(&repo, &id))
-        .map_err(|e| conflict_or(&repo, e))?;
+pub async fn revert(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    not_busy(&repo).await?;
+    let id = commit_of(&repo, rev).await?;
+    repo.revert(&id, is_merge(&repo, &id).await)
+        .await
+        .or_conflict(&repo)
+        .await?;
     done(cx, json!({"rev": id}), format!("reverted {rev}"))
 }
 
 /// `rebase REV --interactive --todo FILE`: the todo (git's own format) names every commit after
 /// the base once; the app's prepared rebase runs it, this program being the sequence editor.
-fn interactive(a: &RebaseArgs, repo: &Repo, cx: &Context) -> Result<Outcome, CliError> {
+async fn interactive(a: &RebaseArgs, repo: &Repo, cx: &Context) -> Result<Outcome, CliError> {
     use crate::git::rebase::{Base, RangeProblem, TodoItem, TodoLine, parse_todo};
     let todo = a.todo.as_ref().expect("clap requires --todo");
     let text = std::fs::read_to_string(todo).map_err(|e| {
@@ -123,12 +131,12 @@ fn interactive(a: &RebaseArgs, repo: &Repo, cx: &Context) -> Result<Outcome, Cli
     })?;
     let lines = parse_todo(&text).map_err(|e| CliError::usage("bad_todo", e.to_string()))?;
     // A commit of the branch is the point after which to rewrite; anything else is replayed onto.
-    let id = commit_of(repo, &a.rev)?;
+    let id = commit_of(repo, &a.rev).await?;
     let mut base = Base::Commit(id);
-    let mut range = repo.rebase_range(&base).map_err(CliError::git)?;
+    let mut range = repo.rebase_range(&base).await.map_err(CliError::git)?;
     if matches!(range, Err(RangeProblem::NotOnBranch)) {
         base = Base::Onto(a.rev.clone());
-        range = repo.rebase_range(&base).map_err(CliError::git)?;
+        range = repo.rebase_range(&base).await.map_err(CliError::git)?;
     }
     let range = range.map_err(|p| {
         let what = match p {
@@ -218,12 +226,18 @@ fn interactive(a: &RebaseArgs, repo: &Repo, cx: &Context) -> Result<Outcome, Cli
             "(dry run) the todo reads back; nothing ran".into(),
         );
     }
-    let dirty = repo.status().map(|s| !s.files.is_empty()).unwrap_or(false);
+    let dirty = repo
+        .status()
+        .await
+        .map(|s| !s.files.is_empty())
+        .unwrap_or(false);
     let exe = std::env::current_exe()
         .map_err(|e| CliError::new(exit::REFUSED, "refused", e.to_string()))?;
     repo.interactive_rebase(&base, &items, &exe, dirty)
-        .map_err(|e| conflict_or(repo, e))?;
-    let paused = repo.in_progress().ok().flatten().is_some();
+        .await
+        .or_conflict(repo)
+        .await?;
+    let paused = repo.in_progress().await.ok().flatten().is_some();
     done(
         cx,
         json!({"rev": a.rev, "todo": actions, "paused": paused}),
@@ -235,14 +249,14 @@ fn interactive(a: &RebaseArgs, repo: &Repo, cx: &Context) -> Result<Outcome, Cli
     )
 }
 
-fn head(repo: &Repo) -> Option<String> {
-    resolve(repo, "HEAD")
+async fn head(repo: &Repo) -> Option<String> {
+    resolve(repo, "HEAD").await
 }
 
 /// Commits reachable from HEAD but not from `target`: what a reset there leaves behind.
-fn left_behind(repo: &Repo, target: &str) -> usize {
+async fn left_behind(repo: &Repo, target: &str) -> usize {
     repo.git
-        .run(
+        .run_async(
             [
                 "rev-list".to_string(),
                 "--count".into(),
@@ -251,14 +265,15 @@ fn left_behind(repo: &Repo, target: &str) -> usize {
             ],
             crate::git::Mode::Background,
         )
+        .await
         .ok()
         .and_then(|o| String::from_utf8_lossy(&o).trim().parse().ok())
         .unwrap_or(0)
 }
 
-pub fn reset(a: &ResetArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let target = commit_of(&repo, &a.rev)?;
+pub async fn reset(a: &ResetArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let target = commit_of(&repo, &a.rev).await?;
     let (mode, word) = if a.soft {
         (ResetMode::Soft, "soft")
     } else if a.hard {
@@ -266,10 +281,10 @@ pub fn reset(a: &ResetArgs, cx: &Context) -> Result<Outcome, CliError> {
     } else {
         (ResetMode::Mixed, "mixed")
     };
-    let from = head(&repo);
+    let from = head(&repo).await;
     if mode == ResetMode::Hard {
-        let changed = repo.status().map(|s| s.files.len()).unwrap_or(0);
-        let behind = left_behind(&repo, &target);
+        let changed = repo.status().await.map(|s| s.files.len()).unwrap_or(0);
+        let behind = left_behind(&repo, &target).await;
         cx.confirm(
             format!(
                 "a hard reset throws away {changed} changed files and leaves {behind} commits behind"
@@ -277,7 +292,7 @@ pub fn reset(a: &ResetArgs, cx: &Context) -> Result<Outcome, CliError> {
             json!({"rev": target, "from": from, "changed_files": changed, "commits_left_behind": behind}),
         )?;
     }
-    repo.reset(&target, mode).map_err(CliError::git)?;
+    repo.reset(&target, mode).await.map_err(CliError::git)?;
     done(
         cx,
         json!({"rev": target, "mode": word, "from": from}),
@@ -285,11 +300,11 @@ pub fn reset(a: &ResetArgs, cx: &Context) -> Result<Outcome, CliError> {
     )
 }
 
-pub fn drop(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    not_busy(&repo)?;
-    let id = commit_of(&repo, rev)?;
-    if let Some(why) = repo.drop_blocker(&id).map_err(CliError::git)? {
+pub async fn drop(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    not_busy(&repo).await?;
+    let id = commit_of(&repo, rev).await?;
+    if let Some(why) = repo.drop_blocker(&id).await.map_err(CliError::git)? {
         let msg = match why {
             "not-on-branch" => "it is not on the current branch",
             "root" => "it is the first commit",
@@ -302,7 +317,7 @@ pub fn drop(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
             format!("{rev} cannot be dropped: {msg}"),
         ));
     }
-    let subject = one_commit(&repo, &id).map(|c| c.subject);
+    let subject = one_commit(&repo, &id).await.map(|c| c.subject);
     let data = json!({"rev": id, "subject": subject});
     cx.confirm(
         format!(
@@ -311,7 +326,7 @@ pub fn drop(rev: &str, cx: &Context) -> Result<Outcome, CliError> {
         ),
         data.clone(),
     )?;
-    repo.drop_commit(&id).map_err(|e| conflict_or(&repo, e))?;
+    repo.drop_commit(&id).await.or_conflict(&repo).await?;
     done(cx, data, format!("dropped {rev}"))
 }
 
@@ -322,34 +337,38 @@ pub enum Paused {
     Abort,
 }
 
-pub fn paused(what: Paused, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let op = repo.in_progress().map_err(CliError::git)?.ok_or_else(|| {
-        CliError::new(
-            exit::PRECONDITION,
-            "nothing_paused",
-            "no operation is paused",
-        )
-    })?;
+pub async fn paused(what: Paused, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let op = repo
+        .in_progress()
+        .await
+        .map_err(CliError::git)?
+        .ok_or_else(|| {
+            CliError::new(
+                exit::PRECONDITION,
+                "nothing_paused",
+                "no operation is paused",
+            )
+        })?;
     let word = op_word(op);
     let r = match what {
-        Paused::Continue => repo.continue_op(op),
+        Paused::Continue => repo.continue_op(op).await,
         Paused::Skip => {
             if op == InProgress::Merge {
                 return Err(CliError::usage("cannot_skip", "a merge cannot be skipped")
                     .hint("continue or abort it"));
             }
-            repo.skip_op(op)
+            repo.skip_op(op).await
         }
         Paused::Abort => {
             cx.confirm(
                 format!("this abandons the {word}, putting the branch back where it was"),
                 json!({"operation": word}),
             )?;
-            repo.abort_op(op)
+            repo.abort_op(op).await
         }
     };
-    r.map_err(|e| conflict_or(&repo, e))?;
+    r.or_conflict(&repo).await?;
     let verb = match what {
         Paused::Continue => "continued",
         Paused::Skip => "skipped a commit of",
@@ -362,9 +381,9 @@ fn wt_path(p: &Path) -> std::path::PathBuf {
     std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf())
 }
 
-pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let list = repo.worktrees().map_err(CliError::git)?;
+pub async fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let list = repo.worktrees().await.map_err(CliError::git)?;
     let find = |p: &Path| {
         let p = wt_path(p);
         list.iter()
@@ -410,6 +429,7 @@ pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
             let start = match (branch, new) {
                 (_, Some(name)) => {
                     repo.check_branch_name(name)
+                        .await
                         .map_err(|e| CliError::usage("bad_name", e.to_string()))?;
                     let at = at.clone().unwrap_or_else(|| "HEAD".into());
                     check_rev(&at)?;
@@ -432,7 +452,9 @@ pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
                     return Err(CliError::usage("missing_branch", "name a branch, or --new"));
                 }
             };
-            repo.add_worktree(&path, &start).map_err(CliError::git)?;
+            repo.add_worktree(&path, &start)
+                .await
+                .map_err(CliError::git)?;
             let branch = match &start {
                 Start::Branch(b) => b.clone(),
                 Start::NewBranch { name, .. } => name.clone(),
@@ -449,16 +471,17 @@ pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
             delete_branch,
         } => {
             let w = find(path)?;
-            if let Some(why) = repo.remove_refusal(&w.path).map_err(CliError::git)? {
+            if let Some(why) = repo.remove_refusal(&w.path).await.map_err(CliError::git)? {
                 return Err(CliError::new(exit::PRECONDITION, "refused", why));
             }
-            let changes = repo.worktree_changes(&w.path).unwrap_or(0);
+            let changes = repo.worktree_changes(&w.path).await.unwrap_or(0);
             // Its branch, when asked to go too: what it would lose is checked first.
             let branch = match (&w.branch, *delete_branch) {
                 (Some(b), true) => {
-                    let plan = repo.delete_plan(b, None).map_err(CliError::git)?;
+                    let plan = repo.delete_plan(b, None).await.map_err(CliError::git)?;
                     let lost = repo
                         .lost_commits(&plan, crate::git::branch_ops::DeleteWhere::Local)
+                        .await
                         .map_err(CliError::git)?;
                     Some((plan, lost))
                 }
@@ -495,6 +518,7 @@ pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
                 data.clone(),
             )?;
             repo.remove_worktree(&w.path, *force)
+                .await
                 .map_err(CliError::git)?;
             if let Some((plan, _)) = &branch {
                 // The worktree held it, so the plan read it as not checked out here.
@@ -504,13 +528,16 @@ pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
                     true,
                     &crate::git::runner::Progress::default(),
                 )
+                .await
                 .map_err(CliError::git)?;
             }
             done(cx, data, format!("removed {}", w.path.display()))
         }
         WorktreeCmd::Lock { path, reason } => {
             let w = find(path)?;
-            repo.lock_worktree(&w.path, reason).map_err(CliError::git)?;
+            repo.lock_worktree(&w.path, reason)
+                .await
+                .map_err(CliError::git)?;
             done(
                 cx,
                 json!({"path": w.path}),
@@ -519,7 +546,7 @@ pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
         }
         WorktreeCmd::Unlock { path } => {
             let w = find(path)?;
-            repo.unlock_worktree(&w.path).map_err(CliError::git)?;
+            repo.unlock_worktree(&w.path).await.map_err(CliError::git)?;
             done(
                 cx,
                 json!({"path": w.path}),
@@ -527,21 +554,21 @@ pub fn worktree(cmd: &WorktreeCmd, cx: &Context) -> Result<Outcome, CliError> {
             )
         }
         WorktreeCmd::Prune => {
-            repo.prune_worktrees().map_err(CliError::git)?;
+            repo.prune_worktrees().await.map_err(CliError::git)?;
             done(cx, json!({}), "pruned".into())
         }
     }
 }
 
-pub fn file_history(path: &str, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn file_history(path: &str, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     if path.starts_with('-') {
         return Err(CliError::usage(
             "bad_path",
             format!("{path:?} is not a path"),
         ));
     }
-    let list = repo.file_history(path).map_err(CliError::git)?;
+    let list = repo.file_history(path).await.map_err(CliError::git)?;
     let human = list
         .iter()
         .map(|f| {

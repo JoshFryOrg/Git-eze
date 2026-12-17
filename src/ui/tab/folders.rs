@@ -86,10 +86,13 @@ impl Tab {
         self.run_write_with(
             window,
             cx,
-            move |r| {
-                let josh = Josh::new(program, r.git.log.clone());
-                josh.open_view(r, &root, &branch, &folders)
-                    .map_err(|e| error_text(&e))
+            move |r| async move {
+                let r = &r;
+                {
+                    let josh = Josh::new(program, r.git.log.clone());
+                    josh.open_view(r, &root, &branch, &folders)
+                        .map_err(|e| error_text(&e))
+                }
             },
             |this, (view, sync): (View, Sync), w, cx| {
                 this.op_notice = sync_notice(sync, &view.branch);
@@ -170,11 +173,14 @@ impl Tab {
                 this.run_write_with(
                     w,
                     cx,
-                    move |r| {
-                        let josh = Josh::new(program, r.git.log.clone());
-                        josh.split(r, &root, &branch, &folders, &d2)
-                            .map(|_| ())
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            let josh = Josh::new(program, r.git.log.clone());
+                            josh.split(r, &root, &branch, &folders, &d2)
+                                .map(|_| ())
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     move |this, (), w, cx| {
                         this.op_notice = Some(format!("{} {}", s::JOSH_SPLIT_DONE, dest.display()));
@@ -198,7 +204,10 @@ impl Tab {
                 this.run_write_with(
                     w,
                     cx,
-                    |r| josh::clear(r, josh::views_root().as_deref()).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        josh::clear(r, josh::views_root().as_deref()).map_err(|e| error_text(&e))
+                    },
                     |this, _: usize, _, cx| {
                         this.op_notice = Some(s::JOSH_CLEARED.to_string());
                         this.refresh_soon(cx);
@@ -222,25 +231,29 @@ impl Tab {
         self.run_write_with(
             window,
             cx,
-            move |r| {
-                let source = Repo::open(&r.git.program, &view.source, &r.git.log)
-                    .map_err(|e| error_text(&e))?;
-                let mut source = source;
-                source.git.env = r.git.env.clone();
-                let josh = Josh::new(program, r.git.log.clone());
-                if write {
-                    josh.write_back(&source, &view)
-                        .map(|w| match w {
-                            WriteBack::Nothing => s::JOSH_NOTHING.to_string(),
-                            WriteBack::Written { commits } => {
-                                format!("{} {commits}", s::JOSH_WRITTEN)
-                            }
-                        })
-                        .map_err(|e| error_text(&e))
-                } else {
-                    josh.update(&source, &view)
-                        .map(|sync| sync_notice(sync, &view.branch).unwrap_or_default())
-                        .map_err(|e| error_text(&e))
+            move |r| async move {
+                let r = &r;
+                {
+                    let source = Repo::open(&r.git.program, &view.source, &r.git.log)
+                        .await
+                        .map_err(|e| error_text(&e))?;
+                    let mut source = source;
+                    source.git.env = r.git.env.clone();
+                    let josh = Josh::new(program, r.git.log.clone());
+                    if write {
+                        josh.write_back(&source, &view)
+                            .map(|w| match w {
+                                WriteBack::Nothing => s::JOSH_NOTHING.to_string(),
+                                WriteBack::Written { commits } => {
+                                    format!("{} {commits}", s::JOSH_WRITTEN)
+                                }
+                            })
+                            .map_err(|e| error_text(&e))
+                    } else {
+                        josh.update(&source, &view)
+                            .map(|sync| sync_notice(sync, &view.branch).unwrap_or_default())
+                            .map_err(|e| error_text(&e))
+                    }
                 }
             },
             move |this, notice: String, _, cx| {

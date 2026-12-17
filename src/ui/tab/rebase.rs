@@ -11,7 +11,7 @@ use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::menu::PopupMenu;
 
 use super::branches::error_text;
-use super::history::explain;
+use super::history::Explained;
 use super::*;
 use crate::git::rebase::{
     self, Base, RangeProblem, RebaseRange, TodoAction, TodoError, TodoItem, shortcuts,
@@ -257,7 +257,7 @@ impl Tab {
         let repo = state.repo.clone();
         cx.spawn_in(window, async move |this, cx| {
             let range = cx
-                .background_spawn(async move { repo.rebase_range(&base) })
+                .background_spawn(async move { repo.rebase_range(&base).await })
                 .await;
             let _ = this.update_in(cx, |this, window, cx| match range {
                 Err(e) => {
@@ -459,10 +459,15 @@ impl Tab {
             this.run_write(
                 window,
                 cx,
-                move |r| {
-                    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                    r.interactive_rebase(&base, &items, &exe, dirty)
-                        .map_err(|e| explain(r, e))
+                move |r| async move {
+                    let r = &r;
+                    {
+                        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                        r.interactive_rebase(&base, &items, &exe, dirty)
+                            .await
+                            .explained(r)
+                            .await
+                    }
                 },
                 |this, window, cx| this.close_rebase(window, cx),
             );
@@ -627,7 +632,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.cherry_pick(&ids, any_merge).map_err(|e| explain(r, e)),
+            move |r| async move {
+                let r = &r;
+                r.cherry_pick(&ids, any_merge).await.explained(r).await
+            },
             |_, _, _| {},
         );
     }

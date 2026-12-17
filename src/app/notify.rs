@@ -183,7 +183,7 @@ pub fn os_command(title: &str, body: &str) -> Option<OsCommand> {
 
 /// Shows an OS notification (the setting `os_notifications`, off by default), logged like every
 /// command; a failure is ignored (the bell still has it).
-pub fn show_os(dir: &Path, log: &CommandLog, title: &str, body: &str) {
+pub async fn show_os(dir: &Path, log: &CommandLog, title: &str, body: &str) {
     let Some((program, args, env)) = os_command(title, body) else {
         return;
     };
@@ -191,7 +191,7 @@ pub fn show_os(dir: &Path, log: &CommandLog, title: &str, body: &str) {
     for (k, v) in env {
         r.env.push((k.into(), v.into()));
     }
-    let _ = r.run(args, Mode::Background);
+    let _ = r.run_async(args, Mode::Background).await;
 }
 
 #[cfg(test)]

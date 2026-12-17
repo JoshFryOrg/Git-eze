@@ -368,13 +368,20 @@ fn io(e: std::io::Error) -> GitError {
 impl Repo {
     /// The commits after `base` on the current branch, oldest first; refused in plain terms when
     /// the base is not on the branch, a merge is in the range, or there is nothing to rebase.
-    pub fn rebase_range(&self, base: &Base) -> Result<Result<RebaseRange, RangeProblem>, GitError> {
+    pub async fn rebase_range(
+        &self,
+        base: &Base,
+    ) -> Result<Result<RebaseRange, RangeProblem>, GitError> {
         let range = match base {
             Base::Commit(id) => {
-                match self.git.run(
-                    ["merge-base", "--is-ancestor", id, "HEAD"],
-                    Mode::Background,
-                ) {
+                match self
+                    .git
+                    .run_async(
+                        ["merge-base", "--is-ancestor", id, "HEAD"],
+                        Mode::Background,
+                    )
+                    .await
+                {
                     Ok(_) => {}
                     Err(GitError::Failed { code: Some(1), .. }) => {
                         return Ok(Err(RangeProblem::NotOnBranch));
@@ -391,7 +398,7 @@ impl Repo {
             args.extend(["--cherry-pick", "--right-only"]);
         }
         args.extend([range.as_str(), "--"]);
-        let out = self.git.run(args, Mode::Background)?;
+        let out = self.git.run_async(args, Mode::Background).await?;
         let (commits, merges) = parse_rebase_log(&out)?;
         if merges {
             return Ok(Err(RangeProblem::Merges));
@@ -399,7 +406,7 @@ impl Repo {
         let Some(oldest) = commits.first() else {
             return Ok(Err(RangeProblem::Nothing));
         };
-        let pushed = self.is_pushed(&oldest.id).unwrap_or(false);
+        let pushed = self.is_pushed(&oldest.id).await.unwrap_or(false);
         Ok(Ok(RebaseRange { commits, pushed }))
     }
 
@@ -407,7 +414,7 @@ impl Repo {
     /// `editor_exe` being this app's binary (the sequence editor). `autostash` sets uncommitted
     /// work aside and puts it back. Stops on `edit` and on conflicts leave the rebase in progress
     /// for the banner's Continue / Skip / Abort.
-    pub fn interactive_rebase(
+    pub async fn interactive_rebase(
         &self,
         base: &Base,
         items: &[TodoItem],
@@ -416,7 +423,7 @@ impl Repo {
     ) -> Result<(), GitError> {
         let steps = build(items).map_err(|e| GitError::Other(format!("{e:?}")))?;
         // The branch must still be what the editor showed.
-        let current = match self.rebase_range(base)? {
+        let current = match self.rebase_range(base).await? {
             Ok(r) => r.commits,
             Err(_) => Vec::new(),
         };
@@ -466,7 +473,7 @@ impl Repo {
             )
             .into(),
         ));
-        self.backup_head("rebase")?;
+        self.backup_head("rebase").await?;
         let mut args = vec!["rebase", "-i"];
         if autostash {
             args.push("--autostash");
@@ -479,8 +486,8 @@ impl Repo {
             }
             Base::Root => args.push("--root"),
         }
-        let result = runner.run(args, Mode::User).map(|_| ());
-        if !matches!(self.in_progress(), Ok(Some(_))) {
+        let result = runner.run_async(args, Mode::User).await.map(|_| ());
+        if !matches!(self.in_progress().await, Ok(Some(_))) {
             let _ = std::fs::remove_dir_all(&dir);
         }
         result
@@ -562,6 +569,7 @@ pub mod shortcuts {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::history::InProgress;
     use crate::git::repo::testutil::{git, init, user_repo};
 
@@ -798,6 +806,7 @@ mod tests {
 
     fn range(repo: &Repo, base: &str) -> Vec<RebaseCommit> {
         repo.rebase_range(&Base::Commit(base.into()))
+            .wait()
             .unwrap()
             .unwrap()
             .commits
@@ -823,8 +832,9 @@ mod tests {
             },
         ];
         repo.interactive_rebase(&Base::Commit(ids[0].clone()), &items, &exe, false)
+            .wait()
             .unwrap();
-        assert_eq!(repo.in_progress().unwrap(), None);
+        assert_eq!(repo.in_progress().wait().unwrap(), None);
         assert_eq!(subjects(&dir), ["add a", "C, reworded", "base"]);
         assert_eq!(
             git(&dir, &["log", "-1", "--format=%B"]).trim(),
@@ -845,6 +855,7 @@ mod tests {
             },
         ];
         repo.interactive_rebase(&Base::Commit(ids[0].clone()), &items, &exe, false)
+            .wait()
             .unwrap();
         assert_eq!(subjects(&dir), ["C, reworded", "base"]);
         assert!(dir.join("a.txt").exists() && dir.join("b.txt").exists());
@@ -853,6 +864,7 @@ mod tests {
         items[0].action = TodoAction::Drop;
         assert!(
             repo.interactive_rebase(&Base::Commit(ids[0].clone()), &items, &exe, false)
+                .wait()
                 .is_err(),
             "dropping everything is refused"
         );
@@ -865,16 +877,18 @@ mod tests {
         let cs = range(&repo, &ids[0]);
         let items = shortcuts::reword(&cs, &ids[1], "add a (better)");
         repo.interactive_rebase(&Base::Commit(ids[0].clone()), &items, &exe, false)
+            .wait()
             .unwrap();
         assert_eq!(subjects(&dir), ["add c", "add b", "add a (better)", "base"]);
         // The whole rebase is one undo.
-        let plan = crate::git::reflog::plan(&repo.reflog().unwrap()).unwrap();
-        repo.run_undo(&plan.action, "undo").unwrap();
+        let plan = crate::git::reflog::plan(&repo.reflog().wait().unwrap()).unwrap();
+        repo.run_undo(&plan.action, "undo").wait().unwrap();
         assert_eq!(git(&dir, &["rev-parse", "HEAD"]).trim(), before);
 
         let cs = range(&repo, &ids[0]);
         let items = shortcuts::move_one(&cs, &ids[3], false).unwrap();
         repo.interactive_rebase(&Base::Commit(ids[0].clone()), &items, &exe, false)
+            .wait()
             .unwrap();
         assert_eq!(subjects(&dir), ["add b", "add c", "add a", "base"]);
     }
@@ -882,7 +896,7 @@ mod tests {
     #[test]
     fn rewords_the_root_and_squashes_a_range() {
         let (_tmp, dir, repo, exe, ids) = setup();
-        let all = repo.rebase_range(&Base::Root).unwrap().unwrap();
+        let all = repo.rebase_range(&Base::Root).wait().unwrap().unwrap();
         assert_eq!(all.commits.len(), 4);
         assert!(!all.pushed);
         let sel = vec![ids[1].clone(), ids[2].clone()];
@@ -899,6 +913,7 @@ mod tests {
             })
             .collect();
         repo.interactive_rebase(&Base::Root, &items, &exe, false)
+            .wait()
             .unwrap();
         assert_eq!(subjects(&dir), ["add c", "add a", "the root"]);
         assert_eq!(
@@ -915,10 +930,11 @@ mod tests {
         let mut items: Vec<TodoItem> = cs.into_iter().map(TodoItem::pick).collect();
         items[1].action = TodoAction::Edit;
         repo.interactive_rebase(&Base::Commit(ids[0].clone()), &items, &exe, false)
+            .wait()
             .unwrap();
-        assert_eq!(repo.in_progress().unwrap(), Some(InProgress::Rebase));
-        repo.continue_op(InProgress::Rebase).unwrap();
-        assert_eq!(repo.in_progress().unwrap(), None);
+        assert_eq!(repo.in_progress().wait().unwrap(), Some(InProgress::Rebase));
+        repo.continue_op(InProgress::Rebase).wait().unwrap();
+        assert_eq!(repo.in_progress().wait().unwrap(), None);
         assert_eq!(subjects(&dir), ["add c", "add b", "add a", "base"]);
 
         // Two commits editing the same line, swapped: a conflict.
@@ -932,25 +948,27 @@ mod tests {
         let swapped = shortcuts::move_one(&cs, &cs[0].id, true).unwrap();
         assert!(
             repo.interactive_rebase(&Base::Commit(base.clone()), &swapped, &exe, false)
+                .wait()
                 .is_err()
         );
-        assert_eq!(repo.in_progress().unwrap(), Some(InProgress::Rebase));
-        repo.abort_op(InProgress::Rebase).unwrap();
+        assert_eq!(repo.in_progress().wait().unwrap(), Some(InProgress::Rebase));
+        repo.abort_op(InProgress::Rebase).wait().unwrap();
         assert_eq!(git(&dir, &["rev-parse", "HEAD"]).trim(), before);
 
         // Again, resolved and continued (the continue keeps git's message, no editor).
         assert!(
             repo.interactive_rebase(&Base::Commit(base), &swapped, &exe, false)
+                .wait()
                 .is_err()
         );
         let mut round = 0;
-        while repo.in_progress().unwrap().is_some() && round < 4 {
+        while repo.in_progress().wait().unwrap().is_some() && round < 4 {
             round += 1;
             std::fs::write(dir.join("a.txt"), format!("resolved {round}\n")).unwrap();
             git(&dir, &["add", "--", "a.txt"]);
-            let _ = repo.continue_op(InProgress::Rebase);
+            let _ = repo.continue_op(InProgress::Rebase).wait();
         }
-        assert_eq!(repo.in_progress().unwrap(), None);
+        assert_eq!(repo.in_progress().wait().unwrap(), None);
         assert_eq!(subjects(&dir)[..2], ["a2", "a3"]);
         assert_eq!(subjects(&dir)[..2], ["a2", "a3"]);
     }
@@ -966,6 +984,7 @@ mod tests {
         git(&dir, &["switch", "-q", "main"]);
         assert_eq!(
             repo.rebase_range(&Base::Commit(side.clone()))
+                .wait()
                 .unwrap()
                 .unwrap_err(),
             RangeProblem::NotOnBranch
@@ -974,11 +993,13 @@ mod tests {
         git(&dir, &["switch", "-q", "side"]);
         let onto = repo
             .rebase_range(&Base::Onto("main".into()))
+            .wait()
             .unwrap()
             .unwrap();
         assert_eq!(onto.commits.len(), 1);
         let items: Vec<TodoItem> = onto.commits.into_iter().map(TodoItem::pick).collect();
         repo.interactive_rebase(&Base::Onto("main".into()), &items, &exe, false)
+            .wait()
             .unwrap();
         assert_eq!(subjects(&dir)[..2], ["side", "add c"]);
         git(&dir, &["switch", "-q", "main"]);
@@ -986,13 +1007,17 @@ mod tests {
         git(&dir, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
         assert_eq!(
             repo.rebase_range(&Base::Commit(ids[0].clone()))
+                .wait()
                 .unwrap()
                 .unwrap_err(),
             RangeProblem::Merges
         );
         let head = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
         assert_eq!(
-            repo.rebase_range(&Base::Commit(head)).unwrap().unwrap_err(),
+            repo.rebase_range(&Base::Commit(head))
+                .wait()
+                .unwrap()
+                .unwrap_err(),
             RangeProblem::Nothing
         );
 
@@ -1002,6 +1027,7 @@ mod tests {
         let cs = range(&repo, &ids[0]);
         let items = shortcuts::reword(&cs, &ids[2], "b!");
         repo.interactive_rebase(&Base::Commit(ids[0].clone()), &items, &exe, true)
+            .wait()
             .unwrap();
         assert_eq!(subjects(&dir)[1], "b!");
         assert_eq!(

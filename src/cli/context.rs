@@ -53,8 +53,8 @@ impl Context {
 
     /// The repository, opened through `git` as the app opens it (so its folder is the same key
     /// the app's settings use).
-    pub fn repo(&self, settings: &Settings) -> Result<Repo, CliError> {
-        let mut repo = open_repo(&settings.git(), &self.repo_folder(), &self.log)?;
+    pub async fn repo(&self, settings: &Settings) -> Result<Repo, CliError> {
+        let mut repo = open_repo(&settings.git(), &self.repo_folder(), &self.log).await?;
         // A write never waits on a password prompt unless asked (a credential helper still
         // answers), and a dry run records writes instead of running them.
         if !self.interactive_auth {
@@ -68,9 +68,9 @@ impl Context {
     }
 
     /// The repository from the saved settings' git.
-    pub fn open(&self) -> Result<(Settings, Repo), CliError> {
+    pub async fn open(&self) -> Result<(Settings, Repo), CliError> {
         let (_, settings) = self.settings()?;
-        let repo = self.repo(&settings)?;
+        let repo = self.repo(&settings).await?;
         Ok((settings, repo))
     }
 
@@ -91,7 +91,7 @@ impl Context {
 }
 
 /// Opens the repository containing `folder`; a folder that is not one is `not_a_repo`.
-pub fn open_repo(git: &Path, folder: &Path, log: &CommandLog) -> Result<Repo, CliError> {
+pub async fn open_repo(git: &Path, folder: &Path, log: &CommandLog) -> Result<Repo, CliError> {
     if !folder.is_dir() {
         return Err(CliError::new(
             exit::NOT_FOUND,
@@ -99,7 +99,7 @@ pub fn open_repo(git: &Path, folder: &Path, log: &CommandLog) -> Result<Repo, Cl
             format!("{} is not a folder", folder.display()),
         ));
     }
-    Repo::open(git, folder, log).map_err(|e| match e {
+    Repo::open(git, folder, log).await.map_err(|e| match e {
         crate::git::GitError::Failed { stderr, .. } => {
             let mut err = CliError::new(
                 exit::NOT_FOUND,

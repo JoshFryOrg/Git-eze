@@ -316,7 +316,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let pair = cx
                 .background_spawn(async move {
-                    let pair = load_pair_at(&repo, old, new, anyway);
+                    let pair = load_pair_at(&repo, old, new, anyway).await;
                     let pages = [pdf_page(&pair.old), pdf_page(&pair.new)];
                     (pair, pages)
                 })
@@ -368,7 +368,7 @@ impl Tab {
             let wanted = src.clone();
             let rendered = cx
                 .background_spawn(async move {
-                    let pair = crate::app::file_preview::load::load_pair(&repo, &src, false);
+                    let pair = crate::app::file_preview::load::load_pair(&repo, &src, false).await;
                     let side = pair.new.or(pair.old)?.ok()?;
                     let text = side
                         .blob
@@ -653,6 +653,7 @@ impl Tab {
                 let file = cx
                     .background_spawn(async move {
                         crate::app::file_preview::player::file_for(&repo, &source, &path, &dir)
+                            .await
                     })
                     .await;
                 let started = this.update(cx, |this, cx| {
@@ -937,7 +938,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let file = cx
                 .background_spawn(async move {
-                    crate::app::file_preview::player::file_for(&repo, &source, &path, &dir)
+                    crate::app::file_preview::player::file_for(&repo, &source, &path, &dir).await
                 })
                 .await;
             let _ = this.update(cx, |this, cx| match file {

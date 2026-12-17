@@ -69,9 +69,9 @@ impl Tab {
         cx.spawn_in(window, async move |this, cx| {
             let read = cx
                 .background_spawn(async move {
-                    let history = repo.line_history(&p, line, line, 50)?;
+                    let history = repo.line_history(&p, line, line, 50).await?;
                     let change = match history.first() {
-                        Some(c) => repo.change_request_of(&c.id)?.map(|n| {
+                        Some(c) => repo.change_request_of(&c.id).await?.map(|n| {
                             let (title, url) = target
                                 .and_then(|t| t.open().change_request(n).ok())
                                 .map(|d| (d.title, d.url))

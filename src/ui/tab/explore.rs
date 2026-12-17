@@ -244,8 +244,10 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let result = {
                 let (q, progress) = (q.clone(), progress.clone());
-                cx.background_spawn(async move { repo.search(&q, &walk, &tips, skip, &progress) })
-                    .await
+                cx.background_spawn(
+                    async move { repo.search(&q, &walk, &tips, skip, &progress).await },
+                )
+                .await
             };
             let _ = this.update(cx, |this, cx| {
                 let Some(bar) = this.search.as_mut() else {
@@ -543,7 +545,7 @@ impl Tab {
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
             let id = cx
-                .background_spawn(async move { repo.resolve_commit(&rev) })
+                .background_spawn(async move { repo.resolve_commit(&rev).await })
                 .await;
             let _ = this.update(cx, |this, cx| match id {
                 Ok(id) => this.jump_to_commit(id, true, cx),
@@ -1014,7 +1016,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let result = {
                 let path = path.clone();
-                cx.background_spawn(async move { repo.file_history(&path) })
+                cx.background_spawn(async move { repo.file_history(&path).await })
                     .await
             };
             let _ = this.update(cx, |this, cx| {
@@ -1061,8 +1063,10 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let result = {
                 let (rev, path) = (rev.clone(), path.clone());
-                cx.background_spawn(async move { repo.blame(rev.as_deref(), &path, ignore_ws) })
-                    .await
+                cx.background_spawn(
+                    async move { repo.blame(rev.as_deref(), &path, ignore_ws).await },
+                )
+                .await
             };
             let _ = this.update(cx, |this, cx| {
                 if let Some(Explore::Blame {
@@ -1111,11 +1115,12 @@ impl Tab {
                 let (a, b) = (a.clone(), b.clone());
                 cx.background_spawn(async move {
                     for rev in [&a, &b] {
-                        if repo.resolve_commit(rev).is_err() {
+                        if repo.resolve_commit(rev).await.is_err() {
                             return Err(format!("{rev} {}", s::NOT_A_REVISION));
                         }
                     }
                     repo.compare(&a, &b)
+                        .await
                         .map_err(|e| super::branches::error_text(&e))
                 })
                 .await
@@ -1190,9 +1195,13 @@ impl Tab {
             this.run_write(
                 window,
                 cx,
-                move |r| {
-                    r.checkout_file(&rev, &path)
-                        .map_err(|e| super::branches::error_text(&e))
+                move |r| async move {
+                    let r = &r;
+                    {
+                        r.checkout_file(&rev, &path)
+                            .await
+                            .map_err(|e| super::branches::error_text(&e))
+                    }
                 },
                 |_, _, _| {},
             );

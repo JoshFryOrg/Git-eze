@@ -98,7 +98,8 @@ impl Tab {
                 .background_spawn(async move {
                     let r = crate::git::Runner::new(gh, std::env::temp_dir(), log);
                     matches!(
-                        r.run(["--version"], crate::git::Mode::Background),
+                        r.run_async(["--version"], crate::git::Mode::Background)
+                            .await,
                         Err(GitError::Spawn { .. })
                     )
                 })

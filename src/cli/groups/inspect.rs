@@ -45,9 +45,9 @@ fn kind_word(k: ConflictKind) -> &'static str {
 }
 
 /// The path must be in conflict now.
-fn in_conflict(repo: &Repo, path: &str) -> Result<(), CliError> {
+async fn in_conflict(repo: &Repo, path: &str) -> Result<(), CliError> {
     check_path(path)?;
-    let list = repo.unmerged().map_err(CliError::git)?;
+    let list = repo.unmerged().await.map_err(CliError::git)?;
     if !list.iter().any(|u| u.path == path) {
         return Err(CliError::new(
             exit::NOT_FOUND,
@@ -59,15 +59,15 @@ fn in_conflict(repo: &Repo, path: &str) -> Result<(), CliError> {
     Ok(())
 }
 
-pub fn conflict(cmd: &ConflictCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn conflict(cmd: &ConflictCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     match cmd {
         ConflictCmd::List => {
-            let list = repo.unmerged().map_err(CliError::git)?;
+            let list = repo.unmerged().await.map_err(CliError::git)?;
             let mut rows = Vec::new();
             let mut human = Vec::new();
             for u in &list {
-                let c = repo.conflict(&u.path).map_err(CliError::git)?;
+                let c = repo.conflict(&u.path).await.map_err(CliError::git)?;
                 let markers = match (&c.kind, &c.worktree) {
                     (ConflictKind::Text, Some(bytes)) => {
                         Doc::parse(bytes, c.marker_size).conflicts()
@@ -92,12 +92,12 @@ pub fn conflict(cmd: &ConflictCmd, cx: &Context) -> Result<Outcome, CliError> {
             Ok(Outcome::new(json!({"conflicts": rows}), human))
         }
         ConflictCmd::Take { side, path } => {
-            in_conflict(&repo, path)?;
+            in_conflict(&repo, path).await?;
             let (side, word) = match side {
                 SideArg::Ours => (Side::Ours, "ours"),
                 SideArg::Theirs => (Side::Theirs, "theirs"),
             };
-            repo.take_side(path, side).map_err(CliError::git)?;
+            repo.take_side(path, side).await.map_err(CliError::git)?;
             done(
                 cx,
                 json!({"path": path, "side": word}),
@@ -105,7 +105,7 @@ pub fn conflict(cmd: &ConflictCmd, cx: &Context) -> Result<Outcome, CliError> {
             )
         }
         ConflictCmd::Resolve { path } => {
-            in_conflict(&repo, path)?;
+            in_conflict(&repo, path).await?;
             let marked = repo
                 .read_worktree_file(path)
                 .is_some_and(|t| crate::git::ops::has_conflict_markers(&t));
@@ -117,7 +117,7 @@ pub fn conflict(cmd: &ConflictCmd, cx: &Context) -> Result<Outcome, CliError> {
                 )
                 .hint("resolve them, or add --yes to mark it resolved anyway"));
             }
-            repo.keep_file(path).map_err(CliError::git)?;
+            repo.keep_file(path).await.map_err(CliError::git)?;
             done(cx, json!({"path": path}), format!("resolved {path}"))
         }
         ConflictCmd::Unresolve { path } => {
@@ -126,7 +126,7 @@ pub fn conflict(cmd: &ConflictCmd, cx: &Context) -> Result<Outcome, CliError> {
                 format!("{path}'s content would be replaced by the conflict markers"),
                 json!({"path": path}),
             )?;
-            repo.reopen_conflict(path).map_err(CliError::git)?;
+            repo.reopen_conflict(path).await.map_err(CliError::git)?;
             done(
                 cx,
                 json!({"path": path}),
@@ -145,11 +145,11 @@ fn sub_state(s: SubState) -> &'static str {
     }
 }
 
-pub fn submodule(cmd: &SubmoduleCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn submodule(cmd: &SubmoduleCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     match cmd {
         SubmoduleCmd::List => {
-            let list = repo.submodules().map_err(CliError::git)?;
+            let list = repo.submodules().await.map_err(CliError::git)?;
             let human = list
                 .iter()
                 .map(|s| {
@@ -173,6 +173,7 @@ pub fn submodule(cmd: &SubmoduleCmd, cx: &Context) -> Result<Outcome, CliError> 
                 check_path(p)?;
             }
             repo.update_submodules(path.as_deref(), &Progress::default())
+                .await
                 .map_err(CliError::git)?;
             done(cx, json!({"path": path}), "submodules updated".into())
         }
@@ -180,8 +181,8 @@ pub fn submodule(cmd: &SubmoduleCmd, cx: &Context) -> Result<Outcome, CliError> 
 }
 
 /// git lfs must be installed for everything but `status`.
-fn need_lfs(repo: &Repo) -> Result<String, CliError> {
-    repo.lfs_version().ok_or_else(|| {
+async fn need_lfs(repo: &Repo) -> Result<String, CliError> {
+    repo.lfs_version().await.ok_or_else(|| {
         CliError::new(
             exit::TOOL_MISSING,
             "tool_missing",
@@ -195,15 +196,15 @@ fn attributes(repo: &Repo) -> String {
     std::fs::read_to_string(repo.root.join(".gitattributes")).unwrap_or_default()
 }
 
-pub fn lfs(cmd: &LfsCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn lfs(cmd: &LfsCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     match cmd {
         LfsCmd::Status => {
-            let version = repo.lfs_version();
+            let version = repo.lfs_version().await;
             let patterns = crate::git::lfs::tracked_patterns(&attributes(&repo));
             let used = repo.uses_lfs();
             let files: Vec<Value> = if version.is_some() && used {
-                repo.lfs_files()
+                repo.lfs_files().await
                     .map_err(CliError::git)?
                     .iter()
                     .map(|f| json!({"path": f.name, "oid": f.oid, "size": f.size, "downloaded": f.downloaded}))
@@ -231,16 +232,16 @@ pub fn lfs(cmd: &LfsCmd, cx: &Context) -> Result<Outcome, CliError> {
             ))
         }
         LfsCmd::Track { pattern } | LfsCmd::Untrack { pattern } => {
-            need_lfs(&repo)?;
+            need_lfs(&repo).await?;
             check_path(pattern)?;
             let track = matches!(cmd, LfsCmd::Track { .. });
             let had = crate::git::lfs::tracked_patterns(&attributes(&repo)).contains(pattern);
             let changed = had != track;
             if changed {
                 if track {
-                    repo.lfs_track(pattern)
+                    repo.lfs_track(pattern).await
                 } else {
-                    repo.lfs_untrack(pattern)
+                    repo.lfs_untrack(pattern).await
                 }
                 .map_err(CliError::git)?;
             }
@@ -252,8 +253,8 @@ pub fn lfs(cmd: &LfsCmd, cx: &Context) -> Result<Outcome, CliError> {
             )
         }
         LfsCmd::Locks => {
-            need_lfs(&repo)?;
-            let locks = repo.lfs_locks().map_err(CliError::git)?;
+            need_lfs(&repo).await?;
+            let locks = repo.lfs_locks().await.map_err(CliError::git)?;
             let human = locks
                 .iter()
                 .map(|l| {
@@ -273,13 +274,13 @@ pub fn lfs(cmd: &LfsCmd, cx: &Context) -> Result<Outcome, CliError> {
             Ok(Outcome::new(json!({"locks": rows}), human))
         }
         LfsCmd::Lock { path } => {
-            need_lfs(&repo)?;
+            need_lfs(&repo).await?;
             check_path(path)?;
-            repo.lfs_lock(path).map_err(CliError::git)?;
+            repo.lfs_lock(path).await.map_err(CliError::git)?;
             done(cx, json!({"path": path}), format!("locked {path}"))
         }
         LfsCmd::Unlock { path, force } => {
-            need_lfs(&repo)?;
+            need_lfs(&repo).await?;
             check_path(path)?;
             if *force {
                 cx.confirm(
@@ -287,7 +288,7 @@ pub fn lfs(cmd: &LfsCmd, cx: &Context) -> Result<Outcome, CliError> {
                     json!({"path": path, "force": true}),
                 )?;
             }
-            repo.lfs_unlock(path, *force).map_err(CliError::git)?;
+            repo.lfs_unlock(path, *force).await.map_err(CliError::git)?;
             done(
                 cx,
                 json!({"path": path, "force": force}),
@@ -312,8 +313,8 @@ fn field(a: &SearchArgs) -> crate::git::search::Field {
     }
 }
 
-pub fn search(a: &SearchArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn search(a: &SearchArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     let q = crate::git::search::Query {
         text: a.text.clone(),
         field: field(a),
@@ -327,13 +328,15 @@ pub fn search(a: &SearchArgs, cx: &Context) -> Result<Outcome, CliError> {
     let walk = crate::git::log::Walk::default();
     let (ids, more) = repo
         .search(&q, &walk, &[], 0, &Progress::default())
+        .await
         .map_err(CliError::git)?;
     let more = more || ids.len() > a.limit;
-    let commits: Vec<_> = ids
-        .iter()
-        .take(a.limit)
-        .filter_map(|id| one_commit(&repo, id))
-        .collect();
+    let mut commits = Vec::new();
+    for id in ids.iter().take(a.limit) {
+        if let Some(c) = one_commit(&repo, id).await {
+            commits.push(c);
+        }
+    }
     let human = commits
         .iter()
         .map(|c| {
@@ -351,14 +354,15 @@ pub fn search(a: &SearchArgs, cx: &Context) -> Result<Outcome, CliError> {
     ))
 }
 
-pub fn blame(a: &BlameArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn blame(a: &BlameArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     check_path(&a.path)?;
     if let Some(r) = &a.rev {
         check_rev(r)?;
     }
     let b = repo
         .blame(a.rev.as_deref(), &a.path, a.ignore_whitespace)
+        .await
         .map_err(CliError::git)?;
     let mut human = Vec::new();
     let lines: Vec<Value> = b
@@ -410,14 +414,14 @@ fn preview_json(side: &crate::app::file_preview::Side) -> Value {
 }
 
 /// What one file's change in a commit is, as the app's preview summarises it.
-pub fn show(a: &ShowArgs, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn show(a: &ShowArgs, cx: &Context) -> Result<Outcome, CliError> {
     use crate::app::file_preview::archive::{Change, diff_entries};
     use crate::app::file_preview::load::{Source, load_pair_at};
     use crate::app::file_preview::{Detail, Side};
-    let (_, repo) = cx.open()?;
+    let (_, repo) = cx.open().await?;
     check_rev(&a.rev)?;
     check_path(&a.path)?;
-    let commit = one_commit(&repo, &a.rev).ok_or_else(|| {
+    let commit = one_commit(&repo, &a.rev).await.ok_or_else(|| {
         CliError::new(
             exit::NOT_FOUND,
             "not_found",
@@ -429,7 +433,8 @@ pub fn show(a: &ShowArgs, cx: &Context) -> Result<Outcome, CliError> {
         Some((Source::Rev(format!("{}^", commit.id)), a.path.clone())),
         Some((Source::Rev(commit.id.clone()), a.path.clone())),
         a.whole,
-    );
+    )
+    .await;
     let side = |s: &Option<Result<crate::app::file_preview::load::Loaded, _>>| -> Result<Option<Side>, CliError> {
         match s {
             None => Ok(None),
@@ -488,11 +493,11 @@ pub fn show(a: &ShowArgs, cx: &Context) -> Result<Outcome, CliError> {
     ))
 }
 
-pub fn compare(a: &str, b: &str, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn compare(a: &str, b: &str, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     for r in [a, b] {
         check_rev(r)?;
-        repo.resolve_commit(r).map_err(|_| {
+        repo.resolve_commit(r).await.map_err(|_| {
             CliError::new(
                 exit::NOT_FOUND,
                 "not_found",
@@ -500,7 +505,7 @@ pub fn compare(a: &str, b: &str, cx: &Context) -> Result<Outcome, CliError> {
             )
         })?;
     }
-    let c = repo.compare(a, b).map_err(CliError::git)?;
+    let c = repo.compare(a, b).await.map_err(CliError::git)?;
     let files: Vec<Value> = c
         .files
         .iter()

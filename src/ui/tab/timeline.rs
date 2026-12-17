@@ -31,7 +31,9 @@ impl Tab {
         let log = self.log.snapshot();
         cx.spawn(async move |this, cx| {
             let r = cx
-                .background_spawn(async move { repo.timeline(&log).map_err(|e| error_text(&e)) })
+                .background_spawn(
+                    async move { repo.timeline(&log).await.map_err(|e| error_text(&e)) },
+                )
                 .await;
             let _ = this.update(cx, |this, cx| {
                 this.timeline = Some(r);
@@ -61,7 +63,10 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| r.put_back(&p).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.put_back(&p).await.map_err(|e| error_text(&e))
+                    },
                     |this, _, cx| this.load_timeline(cx),
                 )
             },
@@ -80,7 +85,10 @@ impl Tab {
                 this.run_write_with(
                     w,
                     cx,
-                    |r| r.clear_backups().map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.clear_backups().await.map_err(|e| error_text(&e))
+                    },
                     |this, n, _, cx| {
                         this.op_notice = Some(format!("{n} {}", s::BACKUPS_CLEARED));
                         if this.show_timeline {

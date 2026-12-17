@@ -67,35 +67,39 @@ pub fn change_request_number(subject: &str) -> Option<u64> {
 impl Repo {
     /// Every commit that changed lines `from..=to` of `path` (as they are at HEAD), newest first
     /// (`git log -L`). At most `limit`.
-    pub fn line_history(
+    pub async fn line_history(
         &self,
         path: &str,
         from: u32,
         to: u32,
         limit: usize,
     ) -> Result<Vec<LineCommit>, GitError> {
-        let out = self.git.run(
-            [
-                "log".to_string(),
-                format!("-n{limit}"),
-                format!("--format={REC}%H{SEP}%an{SEP}%at{SEP}%s"),
-                format!("-L{from},{to}:{path}"),
-            ],
-            Mode::Background,
-        )?;
+        let out = self
+            .git
+            .run_async(
+                [
+                    "log".to_string(),
+                    format!("-n{limit}"),
+                    format!("--format={REC}%H{SEP}%an{SEP}%at{SEP}%s"),
+                    format!("-L{from},{to}:{path}"),
+                ],
+                Mode::Background,
+            )
+            .await?;
         Ok(parse_line_log(&String::from_utf8_lossy(&out)))
     }
 
     /// The change request number that brought `id` into the current branch: the first merge on
     /// the way from `id` to HEAD that brought it in (`id` reachable from the merge but not from
     /// its first parent) whose subject names one, else `id`'s own subject (a squash).
-    pub fn change_request_of(&self, id: &str) -> Result<Option<u64>, GitError> {
+    pub async fn change_request_of(&self, id: &str) -> Result<Option<u64>, GitError> {
         let own = self
             .git
-            .run(["log", "-n1", "--format=%s", id, "--"], Mode::Background)?;
+            .run_async(["log", "-n1", "--format=%s", id, "--"], Mode::Background)
+            .await?;
         let merges = self
             .git
-            .run(
+            .run_async(
                 [
                     "log".to_string(),
                     "--merges".into(),
@@ -107,6 +111,7 @@ impl Repo {
                 ],
                 Mode::Background,
             )
+            .await
             .unwrap_or_default();
         for line in String::from_utf8_lossy(&merges).lines() {
             let Some((parents, subject)) = line.split_once(SEP) else {
@@ -115,7 +120,7 @@ impl Repo {
             let Some(first) = parents.split_whitespace().next() else {
                 continue;
             };
-            let on_mainline = self.is_ancestor(id, first).unwrap_or(false);
+            let on_mainline = self.is_ancestor(id, first).await.unwrap_or(false);
             if on_mainline {
                 continue; // Already there before this merge.
             }
@@ -130,6 +135,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -181,10 +187,10 @@ mod tests {
             ],
         );
         let repo = user_repo(dir);
-        let h = repo.line_history("f", 2, 2, 10).unwrap();
+        let h = repo.line_history("f", 2, 2, 10).wait().unwrap();
         let subjects: Vec<&str> = h.iter().map(|c| c.subject.as_str()).collect();
         assert_eq!(subjects, ["change b", "first"]);
-        assert_eq!(repo.change_request_of(&h[0].id).unwrap(), Some(9));
-        assert_eq!(repo.change_request_of(&h[1].id).unwrap(), None);
+        assert_eq!(repo.change_request_of(&h[0].id).wait().unwrap(), Some(9));
+        assert_eq!(repo.change_request_of(&h[1].id).wait().unwrap(), None);
     }
 }

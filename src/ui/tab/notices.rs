@@ -30,7 +30,7 @@ impl Tab {
         let log = self.log.clone();
         cx.background_spawn(async move {
             for n in fresh {
-                notify::show_os(&dir, &log, s::NOTE_APP, &words(&n));
+                notify::show_os(&dir, &log, s::NOTE_APP, &words(&n)).await;
             }
         })
         .detach();

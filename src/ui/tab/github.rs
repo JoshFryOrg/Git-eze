@@ -442,16 +442,24 @@ impl Tab {
                     } else {
                         Vec::new()
                     };
-                    let local =
-                        repo.has_commit(&detail.head_sha) && repo.has_commit(&detail.base_sha);
+                    Ok::<_, GitError>((detail, checks, comments))
+                })
+                .await;
+            let result = match result {
+                Ok((detail, checks, comments)) => {
+                    let local = repo.has_commit(&detail.head_sha).await
+                        && repo.has_commit(&detail.base_sha).await;
                     let files = if local {
-                        repo.range_files(&detail.base_sha, &detail.head_sha).ok()
+                        repo.range_files(&detail.base_sha, &detail.head_sha)
+                            .await
+                            .ok()
                     } else {
                         None
                     };
-                    Ok::<_, GitError>((detail, checks, files, comments))
-                })
-                .await;
+                    Ok((detail, checks, files, comments))
+                }
+                Err(e) => Err(e),
+            };
             let _ = this.update(cx, |this, cx| {
                 let Some(view) = this.pr_view.as_mut().filter(|v| v.number == number) else {
                     return;
@@ -502,7 +510,7 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |_| f(gh.as_ref()).map_err(|e| gh_error(gh.kind(), e)),
+            move |_| async move { f(gh.as_ref()).map_err(|e| gh_error(gh.kind(), e)) },
             move |this, _, cx| {
                 this.op_notice = Some(done);
                 this.reload_pr(cx);
@@ -535,7 +543,10 @@ impl Tab {
             s::FETCHING_PR,
             window,
             cx,
-            move |r, p| r.fetch_pr_head(&remote, number, p),
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                r.fetch_pr_head(&remote, number, p).await
+            },
             |this, _, cx| this.reload_pr(cx),
         );
     }
@@ -775,8 +786,10 @@ impl Tab {
         cx.spawn_in(window, async move |this, cx| {
             let msgs = cx
                 .background_spawn(async move {
-                    repo.messages_between(&from, &b)
-                        .or_else(|_| repo.messages_between(&base_only(&from), &b))
+                    match repo.messages_between(&from, &b).await {
+                        Ok(m) => Ok(m),
+                        Err(_) => repo.messages_between(&base_only(&from), &b).await,
+                    }
                 })
                 .await
                 .unwrap_or_default();
@@ -1012,18 +1025,22 @@ impl Tab {
             s::CREATING_PR,
             window,
             cx,
-            move |repo, progress| {
-                if needs_push && let Some(remote) = &remote {
-                    repo.publish_branch(remote, &pr.head, progress)
-                        .map_err(|e| super::branches::error_text(&e))?;
+            move |repo, progress| async move {
+                let (repo, progress) = (&repo, &progress);
+                {
+                    if needs_push && let Some(remote) = &remote {
+                        repo.publish_branch(remote, &pr.head, progress)
+                            .await
+                            .map_err(|e| super::branches::error_text(&e))?;
+                    }
+                    let link = gh
+                        .create_change_request(&pr)
+                        .map_err(|e| gh_error(gh.kind(), e))?;
+                    if let Ok(mut o) = out.lock() {
+                        *o = link;
+                    }
+                    Ok(())
                 }
-                let link = gh
-                    .create_change_request(&pr)
-                    .map_err(|e| gh_error(gh.kind(), e))?;
-                if let Ok(mut o) = out.lock() {
-                    *o = link;
-                }
-                Ok(())
             },
             move |this, _, cx| {
                 let link = shared.lock().map(|l| l.clone()).unwrap_or_default();

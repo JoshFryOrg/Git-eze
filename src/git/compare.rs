@@ -76,26 +76,49 @@ pub fn parse_counts(bytes: &[u8]) -> Result<(usize, usize), GitError> {
 
 impl Repo {
     /// The commit a revision names (a branch, tag or id), or an error saying it names none.
-    pub fn resolve_commit(&self, rev: &str) -> Result<String, GitError> {
-        let out = self.git.run(
-            [
-                "rev-parse",
-                "--verify",
-                "--quiet",
-                "--end-of-options",
-                &format!("{rev}^{{commit}}"),
-            ],
-            Mode::Background,
-        )?;
+    pub async fn resolve_commit(&self, rev: &str) -> Result<String, GitError> {
+        let out = self
+            .git
+            .run_async(
+                [
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    "--end-of-options",
+                    &format!("{rev}^{{commit}}"),
+                ],
+                Mode::Background,
+            )
+            .await?;
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     }
 
     /// Compares `a` with `b`.
-    pub fn compare(&self, a: &str, b: &str) -> Result<Comparison, GitError> {
-        let files = diff::parse_name_status(&self.git.run(files_args(a, b), Mode::Background)?)?;
-        let only_b = log::parse(&self.git.run(only_args(a, b), Mode::Background)?)?;
-        let only_a = log::parse(&self.git.run(only_args(b, a), Mode::Background)?)?;
-        let (count_a, count_b) = parse_counts(&self.git.run(counts_args(a, b), Mode::Background)?)?;
+    pub async fn compare(&self, a: &str, b: &str) -> Result<Comparison, GitError> {
+        let files = diff::parse_name_status(
+            &self
+                .git
+                .run_async(files_args(a, b), Mode::Background)
+                .await?,
+        )?;
+        let only_b = log::parse(
+            &self
+                .git
+                .run_async(only_args(a, b), Mode::Background)
+                .await?,
+        )?;
+        let only_a = log::parse(
+            &self
+                .git
+                .run_async(only_args(b, a), Mode::Background)
+                .await?,
+        )?;
+        let (count_a, count_b) = parse_counts(
+            &self
+                .git
+                .run_async(counts_args(a, b), Mode::Background)
+                .await?,
+        )?;
         Ok(Comparison {
             files,
             only_a,
@@ -106,18 +129,22 @@ impl Repo {
     }
 
     /// The full message of a commit, as written.
-    pub fn commit_message(&self, id: &str) -> Result<String, GitError> {
-        let out = self.git.run(
-            ["show", "-s", "--format=%B", "--no-color", id, "--"],
-            Mode::Background,
-        )?;
+    pub async fn commit_message(&self, id: &str) -> Result<String, GitError> {
+        let out = self
+            .git
+            .run_async(
+                ["show", "-s", "--format=%B", "--no-color", id, "--"],
+                Mode::Background,
+            )
+            .await?;
         Ok(String::from_utf8_lossy(&out).trim_end().to_string())
     }
 
     /// Puts `path` as it is in `rev` into the working tree and the index (a user action).
-    pub fn checkout_file(&self, rev: &str, path: &str) -> Result<(), GitError> {
+    pub async fn checkout_file(&self, rev: &str, path: &str) -> Result<(), GitError> {
         self.git
-            .run(["checkout", rev, "--", path], Mode::User)
+            .run_async(["checkout", rev, "--", path], Mode::User)
+            .await
             .map(|_| ())
     }
 }
@@ -125,6 +152,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -152,7 +180,7 @@ mod tests {
         git(dir, &["switch", "-q", "main"]);
         git(dir, &["commit", "-q", "--allow-empty", "-m", "m1"]);
 
-        let c = repo.compare("main", "feature/one").unwrap();
+        let c = repo.compare("main", "feature/one").wait().unwrap();
         assert_eq!(c.files.len(), 2);
         assert_eq!((c.count_a, c.count_b), (1, 2));
         assert_eq!(c.only_a[0].subject, "m1");
@@ -169,19 +197,21 @@ mod tests {
                     .unwrap()
                     .clone(),
             })
+            .wait()
             .unwrap();
         assert!(p.contains("-base\n+feature"), "{p}");
 
-        assert!(repo.resolve_commit("feature/one").unwrap().len() >= 40);
-        assert!(repo.resolve_commit("no-such-thing").is_err());
+        assert!(repo.resolve_commit("feature/one").wait().unwrap().len() >= 40);
+        assert!(repo.resolve_commit("no-such-thing").wait().is_err());
 
-        repo.checkout_file("feature/one", "a b.txt").unwrap();
+        repo.checkout_file("feature/one", "a b.txt").wait().unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.join("a b.txt")).unwrap(),
             "feature\n"
         );
         assert!(
             repo.status()
+                .wait()
                 .unwrap()
                 .files
                 .iter()
@@ -200,7 +230,7 @@ mod tests {
         );
         let id = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
         assert_eq!(
-            repo.commit_message(&id).unwrap(),
+            repo.commit_message(&id).wait().unwrap(),
             "see https://x.test and #1\n\nbody line"
         );
     }

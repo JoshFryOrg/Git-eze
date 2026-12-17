@@ -221,20 +221,24 @@ const MAX_UNREACHABLE: usize = 500;
 
 impl Repo {
     /// HEAD's reflog with times, newest first.
-    pub fn timed_reflog(&self) -> Result<Vec<Timed>, GitError> {
-        match self.git.run(
-            [
-                "reflog",
-                "show",
-                "-n",
-                "300",
-                "--date=unix",
-                REFLOG_FORMAT,
-                "HEAD",
-                "--",
-            ],
-            Mode::Background,
-        ) {
+    pub async fn timed_reflog(&self) -> Result<Vec<Timed>, GitError> {
+        match self
+            .git
+            .run_async(
+                [
+                    "reflog",
+                    "show",
+                    "-n",
+                    "300",
+                    "--date=unix",
+                    REFLOG_FORMAT,
+                    "HEAD",
+                    "--",
+                ],
+                Mode::Background,
+            )
+            .await
+        {
             Ok(out) => parse_reflog(&out),
             // A repository with no commits yet has no reflog.
             Err(GitError::Failed { .. }) => Ok(Vec::new()),
@@ -242,11 +246,14 @@ impl Repo {
         }
     }
 
-    fn local_branch_names(&self) -> Result<HashSet<String>, GitError> {
-        let out = self.git.run(
-            ["for-each-ref", "--format=%(refname:short)", "refs/heads"],
-            Mode::Background,
-        )?;
+    async fn local_branch_names(&self) -> Result<HashSet<String>, GitError> {
+        let out = self
+            .git
+            .run_async(
+                ["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+                Mode::Background,
+            )
+            .await?;
         Ok(String::from_utf8_lossy(&out)
             .lines()
             .map(str::to_string)
@@ -254,11 +261,14 @@ impl Repo {
     }
 
     /// Stashes that were dropped (or popped) and that git has not collected yet.
-    pub fn dropped_stash_moments(&self) -> Result<Vec<Moment>, GitError> {
-        let out = self.git.run(
-            ["fsck", "--unreachable", "--no-reflogs", "--no-progress"],
-            Mode::Background,
-        )?;
+    pub async fn dropped_stash_moments(&self) -> Result<Vec<Moment>, GitError> {
+        let out = self
+            .git
+            .run_async(
+                ["fsck", "--unreachable", "--no-reflogs", "--no-progress"],
+                Mode::Background,
+            )
+            .await?;
         let mut ids = parse_fsck(&out);
         ids.truncate(MAX_UNREACHABLE);
         if ids.is_empty() {
@@ -271,27 +281,29 @@ impl Repo {
         ];
         args.extend(ids);
         args.push("--".into());
-        let commits = parse_commits(&self.git.run(args, Mode::Background)?);
-        let listed: HashSet<String> = self.stashes()?.into_iter().map(|s| s.id).collect();
+        let commits = parse_commits(&self.git.run_async(args, Mode::Background).await?);
+        let listed: HashSet<String> = self.stashes().await?.into_iter().map(|s| s.id).collect();
         Ok(dropped_stashes(&commits, &listed))
     }
 
     /// The whole timeline, newest first: the reflog, dropped stashes, the backups and the app's
     /// own commands from `log`.
-    pub fn timeline(&self, log: &[LogEntry]) -> Result<Vec<Moment>, GitError> {
-        let branches = self.local_branch_names()?;
-        let reflog = from_reflog(&self.timed_reflog()?, &branches);
-        let stashes = self.dropped_stash_moments()?;
+    pub async fn timeline(&self, log: &[LogEntry]) -> Result<Vec<Moment>, GitError> {
+        let branches = self.local_branch_names().await?;
+        let reflog = from_reflog(&self.timed_reflog().await?, &branches);
+        let stashes = self.dropped_stash_moments().await?;
         let current = self
             .git
-            .run(
+            .run_async(
                 ["symbolic-ref", "--quiet", "--short", "HEAD"],
                 Mode::Background,
             )
+            .await
             .ok()
             .map(|o| String::from_utf8_lossy(&o).trim().to_string());
         let backups = self
-            .backups()?
+            .backups()
+            .await?
             .iter()
             .map(|b| super::backup::moment(b, current.as_deref(), &branches))
             .collect();
@@ -299,22 +311,22 @@ impl Repo {
     }
 
     /// Puts a moment back with the user's git.
-    pub fn put_back(&self, p: &PutBack) -> Result<(), GitError> {
+    pub async fn put_back(&self, p: &PutBack) -> Result<(), GitError> {
         let mut runner = self.git.clone();
         runner
             .env
             .push(("GIT_REFLOG_ACTION".into(), PUT_BACK_ACTION.into()));
-        let run = |args: Vec<&str>| runner.run(args, Mode::User).map(|_| ());
+        let run = async |args: Vec<&str>| runner.run_async(args, Mode::User).await.map(|_| ());
         match p {
             PutBack::Reset(id) => {
-                self.backup_head("put-back")?;
-                run(vec!["reset", "-q", "--keep", id, "--"])
+                self.backup_head("put-back").await?;
+                run(vec!["reset", "-q", "--keep", id, "--"]).await
             }
             PutBack::Branch { name, id } => {
-                self.check_branch_name(name)?;
-                run(vec!["branch", "--", name, id])
+                self.check_branch_name(name).await?;
+                run(vec!["branch", "--", name, id]).await
             }
-            PutBack::Stash { id, message } => run(vec!["stash", "store", "-m", message, id]),
+            PutBack::Stash { id, message } => run(vec!["stash", "store", "-m", message, id]).await,
         }
     }
 }
@@ -322,6 +334,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::ops::CommitOptions;
     use crate::git::repo::testutil::{git, init, user_repo};
 
@@ -448,27 +461,29 @@ mod tests {
         let repo = user_repo(&dir);
         for n in ["1", "2"] {
             std::fs::write(dir.join("f"), n).unwrap();
-            repo.stage_all().unwrap();
+            repo.stage_all().wait().unwrap();
             repo.commit(n, CommitOptions::default()).unwrap();
         }
         let two = head(&dir);
 
         // A hard reset, put back.
         git(&dir, &["reset", "-q", "--hard", "HEAD~1"]);
-        let tl = repo.timeline(&[]).unwrap();
+        let tl = repo.timeline(&[]).wait().unwrap();
         let reset = tl.iter().find(|m| m.what.starts_with("reset:")).unwrap();
-        repo.put_back(reset.put_back.as_ref().unwrap()).unwrap();
+        repo.put_back(reset.put_back.as_ref().unwrap())
+            .wait()
+            .unwrap();
         assert_eq!(head(&dir), two);
 
         // A branch checked out, left and deleted, made again.
         git(&dir, &["switch", "-q", "-c", "side"]);
         std::fs::write(dir.join("g"), "side").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         repo.commit("on side", CommitOptions::default()).unwrap();
         let side = head(&dir);
         git(&dir, &["switch", "-q", "main"]);
         git(&dir, &["branch", "-q", "-D", "side"]);
-        let tl = repo.timeline(&[]).unwrap();
+        let tl = repo.timeline(&[]).wait().unwrap();
         let p = tl
             .iter()
             .find_map(|m| match &m.put_back {
@@ -476,34 +491,34 @@ mod tests {
                 _ => None,
             })
             .unwrap();
-        repo.put_back(&p).unwrap();
+        repo.put_back(&p).wait().unwrap();
         assert_eq!(git(&dir, &["rev-parse", "side"]).trim(), side);
 
         // A stash dropped, found again by fsck and stored back.
         std::fs::write(dir.join("f"), "dirty").unwrap();
-        repo.stash_push("keep me", false).unwrap();
+        repo.stash_push("keep me", false).wait().unwrap();
         // Dropped outside the app: no backup, so git fsck finds it.
         git(&dir, &["stash", "drop", "-q"]);
-        assert!(repo.stashes().unwrap().is_empty());
-        let tl = repo.timeline(&[]).unwrap();
+        assert!(repo.stashes().wait().unwrap().is_empty());
+        let tl = repo.timeline(&[]).wait().unwrap();
         let s = tl
             .iter()
             .find(|m| m.source == Source::DroppedStash)
             .expect("the dropped stash is listed");
         assert!(s.what.contains("keep me"));
-        repo.put_back(s.put_back.as_ref().unwrap()).unwrap();
-        assert_eq!(repo.stashes().unwrap().len(), 1);
+        repo.put_back(s.put_back.as_ref().unwrap()).wait().unwrap();
+        assert_eq!(repo.stashes().wait().unwrap().len(), 1);
 
         // Dropped in the app: its backup keeps it, and puts it back.
-        repo.stash_drop("stash@{0}").unwrap();
-        assert!(repo.stashes().unwrap().is_empty());
-        let tl = repo.timeline(&[]).unwrap();
+        repo.stash_drop("stash@{0}").wait().unwrap();
+        assert!(repo.stashes().wait().unwrap().is_empty());
+        let tl = repo.timeline(&[]).wait().unwrap();
         let b = tl
             .iter()
             .find(|m| m.source == Source::Backup && m.what.contains("drop stash"))
             .expect("the backup is listed");
         assert!(matches!(b.put_back, Some(PutBack::Stash { .. })));
-        repo.put_back(b.put_back.as_ref().unwrap()).unwrap();
-        assert_eq!(repo.stashes().unwrap().len(), 1);
+        repo.put_back(b.put_back.as_ref().unwrap()).wait().unwrap();
+        assert_eq!(repo.stashes().wait().unwrap().len(), 1);
     }
 }

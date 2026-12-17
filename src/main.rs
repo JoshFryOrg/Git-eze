@@ -94,11 +94,11 @@ fn run_cli(args: Vec<std::ffi::OsString>) -> i32 {
             .ok()
             .and_then(|s| s.code())
             .unwrap_or(cli::exit::REFUSED),
-        None => cli::main(args),
+        None => cli::main_threaded(args),
     }
 }
 
 #[cfg(not(all(windows, not(debug_assertions))))]
 fn run_cli(args: Vec<std::ffi::OsString>) -> i32 {
-    cli::main(args)
+    cli::main_threaded(args)
 }

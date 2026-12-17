@@ -311,7 +311,18 @@ impl Tab {
     pub fn new(initial: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = app_state::settings(cx).clone();
         let log = CommandLog::default();
-        let git_version = check_git(&settings.git(), &log).map_err(|e| e.to_string());
+        // Whether git runs is checked without holding the UI thread; the window shows the
+        // problem once the answer is in.
+        let git_version = Ok(String::new());
+        let (git, check_log) = (settings.git(), log.clone());
+        cx.spawn(async move |this, cx| {
+            let v = check_git(&git, &check_log).await.map_err(|e| e.to_string());
+            let _ = this.update(cx, |this, cx| {
+                this.git_version = v;
+                cx.notify();
+            });
+        })
+        .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let commit_box = Self::new_commit_box(window, cx);
@@ -469,7 +480,24 @@ impl Tab {
 
     /// Opens a repository here; `focus_existing` brings forward another view of it instead.
     fn open_with(&mut self, path: PathBuf, focus_existing: bool, cx: &mut Context<Self>) {
-        match Repo::open(&self.settings.git(), &path, &self.log) {
+        // Opening asks git (a rev-parse): awaited, so the UI thread never waits on it.
+        let (git, log) = (self.settings.git(), self.log.clone());
+        cx.spawn(async move |this, cx| {
+            let result = Repo::open(&git, &path, &log).await;
+            let _ = this.update(cx, |this, cx| this.opened(path, focus_existing, result, cx));
+        })
+        .detach();
+    }
+
+    /// The answer to [`Self::open_with`]: shows the repository, or why it could not open.
+    fn opened(
+        &mut self,
+        path: PathBuf,
+        focus_existing: bool,
+        result: Result<Repo, GitError>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
             Ok(repo) => {
                 if focus_existing
                     && self.root().as_deref() != Some(repo.root.as_path())
@@ -499,7 +527,7 @@ impl Tab {
                 {
                     let r = repo.clone();
                     cx.background_spawn(async move {
-                        if let Err(e) = r.prune_backups() {
+                        if let Err(e) = r.prune_backups().await {
                             tracing::warn!("pruning backups: {e}");
                         }
                     })
@@ -589,46 +617,41 @@ impl Tab {
             let result = cx
                 .background_spawn(async move {
                     // The reads are independent but for stashes -> graph page -> count and
-                    // status -> extras, so each chain runs on its own thread: a git process
-                    // costs ~100 ms to start on Windows, and one after another they made
-                    // opening a large repository take seconds (plan `performance`).
+                    // status -> extras, so each chain is its own future and all of them are
+                    // awaited together: a git process costs ~100 ms to start on Windows, and one
+                    // after another they made opening a large repository take seconds (plan
+                    // `performance`). Awaiting holds no thread while git runs (plan `async`).
                     let repo = &repo;
-                    let (stacks, status, refs, config, chain, history) = std::thread::scope(|t| {
-                        let stacks = t.spawn(|| repo.migrate_stacks(&legacy_stacks));
-                        let status = t.spawn(|| {
-                            repo.status().map(|st| {
-                                let extras = worktrees::read_extras(repo, &st);
-                                (st, extras)
-                            })
-                        });
-                        let refs = t.spawn(|| repo.refs());
-                        let config = t.spawn(|| repo.remote_config());
-                        let history = t.spawn(|| history::read_state(repo));
-                        let chain = t.spawn(|| {
-                            let stashes = repo.stashes()?;
-                            let started = std::time::Instant::now();
-                            let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes)?;
-                            let slow =
-                                started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
-                            // A full first page means more to come: count it all for the
-                            // scrollbar.
-                            let total = (listed == PAGE)
-                                .then(|| repo.graph_total(&walk, &stashes).ok())
-                                .flatten();
-                            Ok::<_, GitError>((stashes, (commits, listed, total), slow))
-                        });
-                        fn join<T>(h: std::thread::ScopedJoinHandle<'_, T>) -> T {
-                            h.join().expect("a refresh read panicked")
-                        }
-                        (
-                            join(stacks),
-                            join(status),
-                            join(refs),
-                            join(config),
-                            join(chain),
-                            join(history),
-                        )
-                    });
+                    let stacks = repo.migrate_stacks(&legacy_stacks);
+                    let status = async {
+                        let st = repo.status().await?;
+                        let extras = worktrees::read_extras(repo, &st).await;
+                        Ok::<_, GitError>((st, extras))
+                    };
+                    let refs = repo.refs();
+                    let config = repo.remote_config();
+                    let history = history::read_state(repo);
+                    let chain = async {
+                        let stashes = repo.stashes().await?;
+                        let started = std::time::Instant::now();
+                        let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes).await?;
+                        let slow =
+                            started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph().await;
+                        // A full first page means more to come: count it all for the
+                        // scrollbar.
+                        let total = if listed == PAGE {
+                            repo.graph_total(&walk, &stashes).await.ok()
+                        } else {
+                            None
+                        };
+                        Ok::<_, GitError>((stashes, (commits, listed, total), slow))
+                    };
+                    use smol::future::zip;
+                    let (((stacks, status), (refs, config)), (chain, history)) = zip(
+                        zip(zip(stacks, status), zip(refs, config)),
+                        zip(chain, history),
+                    )
+                    .await;
                     let (status, extras) = status?;
                     let refs = refs?;
                     let config = config?;
@@ -774,7 +797,7 @@ impl Tab {
         walk.private_refs = self.settings.show_private_refs;
         cx.spawn(async move |this, cx| {
             let result = cx
-                .background_spawn(async move { repo.graph_page(&walk, skip, PAGE, &stashes) })
+                .background_spawn(async move { repo.graph_page(&walk, skip, PAGE, &stashes).await })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
@@ -922,16 +945,9 @@ impl Tab {
                 let id = id.clone();
                 cx.background_spawn(async move {
                     (
-                        {
-                            // As the patch read: blocking under GPUI's UI-test scheduler.
-                            #[cfg(not(test))]
-                            let files = repo.commit_files_async(&id).await;
-                            #[cfg(test)]
-                            let files = repo.commit_files(&id);
-                            files
-                        },
-                        repo.commit_message(&id),
-                        repo.signatures(std::slice::from_ref(&id)),
+                        repo.commit_files(&id).await,
+                        repo.commit_message(&id).await,
+                        repo.signatures(std::slice::from_ref(&id)).await,
                     )
                 })
                 .await
@@ -967,10 +983,10 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    if !repo.may_write_commit_graph() {
+                    if !repo.may_write_commit_graph().await {
                         return None;
                     }
-                    Some(repo.write_commit_graph().map_err(|e| e.to_string()))
+                    Some(repo.write_commit_graph().await.map_err(|e| e.to_string()))
                 })
                 .await;
             let done = matches!(result, Some(Ok(())));
@@ -1017,7 +1033,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let list = {
                 let id = id.clone();
-                cx.background_spawn(async move { repo.tree_files(&id) })
+                cx.background_spawn(async move { repo.tree_files(&id).await })
                     .await
                     .map_err(|e| e.to_string())
             };
@@ -1119,12 +1135,7 @@ impl Tab {
             // UI thread with the read.
             let patch = cx
                 .background_spawn(async move {
-                    // GPUI's UI-test scheduler allows no wakeups from other threads, which async
-                    // child processes use: tests read blocking (the awaited read has its own test).
-                    #[cfg(not(test))]
-                    let read = repo.patch_with_context_async(&source, context, ws).await;
-                    #[cfg(test)]
-                    let read = repo.patch_with_context(&source, context, ws);
+                    let read = repo.patch_with_context(&source, context, ws).await;
                     read.map(|text| {
                         let fp = crate::git::patch::FilePatch::parse(&text);
                         let rows = fp

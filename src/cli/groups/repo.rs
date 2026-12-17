@@ -12,38 +12,41 @@ use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
 use crate::git::ObjectFormat;
 
-pub fn run(cmd: &RepoCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn run(cmd: &RepoCmd, cx: &Context) -> Result<Outcome, CliError> {
     match cmd {
         RepoCmd::List(a) => list(cx, a.recent, a.pinned),
-        RepoCmd::Pin => pin(cx, true),
-        RepoCmd::Unpin => pin(cx, false),
-        RepoCmd::Forget { path } => forget(cx, path.clone()),
-        RepoCmd::Info => info(cx),
-        RepoCmd::Open { path } => crate::cli::control::repo_open(path, cx),
+        RepoCmd::Pin => pin(cx, true).await,
+        RepoCmd::Unpin => pin(cx, false).await,
+        RepoCmd::Forget { path } => forget(cx, path.clone()).await,
+        RepoCmd::Info => info(cx).await,
+        RepoCmd::Open { path } => crate::cli::control::repo_open(path, cx).await,
         RepoCmd::Init {
             path,
             branch,
             commit,
-        } => init(cx, path, branch.as_deref(), *commit),
+        } => init(cx, path, branch.as_deref(), *commit).await,
         RepoCmd::Clone {
             url,
             dest,
             partial,
             sparse,
-        } => crate::cli::groups::large::clone(
-            url,
-            dest,
-            crate::git::large::CloneOptions {
-                partial: *partial,
-                sparse: *sparse,
-            },
-            cx,
-        ),
+        } => {
+            crate::cli::groups::large::clone(
+                url,
+                dest,
+                crate::git::large::CloneOptions {
+                    partial: *partial,
+                    sparse: *sparse,
+                },
+                cx,
+            )
+            .await
+        }
     }
 }
 
 /// `repo init`: the same typed functions the New repository dialog calls.
-fn init(
+async fn init(
     cx: &Context,
     path: &std::path::Path,
     branch: Option<&str>,
@@ -52,9 +55,10 @@ fn init(
     use crate::git::branch_ops;
     let (_, s) = cx.settings()?;
     let git = s.git();
-    let branch = branch
-        .map(str::to_string)
-        .unwrap_or_else(|| branch_ops::default_initial_branch(&git, &cx.log));
+    let branch = match branch {
+        Some(b) => b.to_string(),
+        None => branch_ops::default_initial_branch(&git, &cx.log).await,
+    };
     let commit = commit && branch_ops::has_files(path);
     let data = |committed: bool| json!({"path": path, "branch": branch, "committed": committed, "dry_run": cx.dry_run});
     if cx.dry_run {
@@ -63,9 +67,13 @@ fn init(
             format!("would make {} a repository on {branch}", path.display()),
         ));
     }
-    branch_ops::init_repo(&git, path, &branch, &cx.log).map_err(CliError::git)?;
+    branch_ops::init_repo(&git, path, &branch, &cx.log)
+        .await
+        .map_err(CliError::git)?;
     if commit {
-        branch_ops::first_commit(&git, path, "Initial commit", &cx.log).map_err(CliError::git)?;
+        branch_ops::first_commit(&git, path, "Initial commit", &cx.log)
+            .await
+            .map_err(CliError::git)?;
     }
     Ok(Outcome::new(
         data(commit),
@@ -108,9 +116,9 @@ pub(crate) fn save(cx: &Context, file: &std::path::Path, s: &Settings) -> Result
     })
 }
 
-fn pin(cx: &Context, want: bool) -> Result<Outcome, CliError> {
+async fn pin(cx: &Context, want: bool) -> Result<Outcome, CliError> {
     let (file, mut s) = cx.settings()?;
-    let root = cx.repo(&s)?.root;
+    let root = cx.repo(&s).await?.root;
     let changed = s.pinned.contains(&root) != want;
     if changed {
         s.toggle_pin(&root);
@@ -128,15 +136,16 @@ fn pin(cx: &Context, want: bool) -> Result<Outcome, CliError> {
     ))
 }
 
-fn forget(cx: &Context, path: Option<PathBuf>) -> Result<Outcome, CliError> {
+async fn forget(cx: &Context, path: Option<PathBuf>) -> Result<Outcome, CliError> {
     let (file, mut s) = cx.settings()?;
     // A listed path is taken as written (the folder may be gone); else the repository.
     let target = match path {
         Some(p) if s.recent.contains(&p) || s.pinned.contains(&p) => p,
         Some(p) => crate::cli::context::open_repo(&s.git(), &p, &cx.log)
+            .await
             .map(|r| r.root)
             .unwrap_or(p),
-        None => cx.repo(&s)?.root,
+        None => cx.repo(&s).await?.root,
     };
     let before = (s.recent.len(), s.pinned.len());
     s.recent.retain(|p| *p != target);
@@ -164,10 +173,10 @@ fn format_name(f: &ObjectFormat) -> String {
     }
 }
 
-fn info(cx: &Context) -> Result<Outcome, CliError> {
+async fn info(cx: &Context) -> Result<Outcome, CliError> {
     let (_, s) = cx.settings()?;
-    let repo = cx.repo(&s)?;
-    let branch = repo.status().ok().and_then(|st| st.branch.head);
+    let repo = cx.repo(&s).await?;
+    let branch = repo.status().await.ok().and_then(|st| st.branch.head);
     let prefs = serde_json::to_value(s.repo(&repo.root)).unwrap_or(Value::Null);
     let data = json!({
         "path": repo.root,
