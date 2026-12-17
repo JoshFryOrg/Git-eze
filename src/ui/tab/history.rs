@@ -42,17 +42,18 @@ pub(super) struct HistoryRead {
 }
 
 pub(super) fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
+    let paths = repo.state_paths()?;
     let undo = reflog::plan(&repo.reflog()?);
     let undo_pushed = match &undo {
         Ok(p) => repo.undo_unpushes(&p.action).unwrap_or(false),
         Err(_) => false,
     };
     Ok(HistoryRead {
-        in_progress: repo.in_progress()?,
-        bisect: repo.bisect_state().ok().flatten(),
+        in_progress: paths.in_progress,
+        bisect: repo.bisect_state_if(paths.bisecting).ok().flatten(),
         undo,
         undo_pushed,
-        hooks: repo.hooks().unwrap_or_default(),
+        hooks: Repo::hooks_in(paths.hooks_dir),
         merge_tool: repo.merge_tool().unwrap_or_default(),
     })
 }

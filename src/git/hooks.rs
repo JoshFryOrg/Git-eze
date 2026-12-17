@@ -106,9 +106,15 @@ impl Repo {
             ["rev-parse", "--path-format=absolute", "--git-path", "hooks"],
             Mode::Background,
         )?;
-        let dir = PathBuf::from(String::from_utf8_lossy(&out).trim());
+        Ok(Self::hooks_in(PathBuf::from(
+            String::from_utf8_lossy(&out).trim(),
+        )))
+    }
+
+    /// The hooks installed in `dir`, git's hooks folder already found.
+    pub fn hooks_in(dir: PathBuf) -> Hooks {
         let names = hook_names(&list_dir(&dir));
-        Ok(Hooks { dir, names })
+        Hooks { dir, names }
     }
 }
 

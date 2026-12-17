@@ -75,6 +75,14 @@ pub fn in_progress_from(exists: impl Fn(&str) -> bool) -> Option<InProgress> {
     }
 }
 
+/// What [`Repo::state_paths`] found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StatePaths {
+    pub in_progress: Option<InProgress>,
+    pub bisecting: bool,
+    pub hooks_dir: std::path::PathBuf,
+}
+
 /// A file name for a commit's patch: `0123abcd-fix-the-thing.patch`.
 pub fn patch_file_name(id: &str, subject: &str) -> String {
     let mut slug = String::new();
@@ -298,18 +306,32 @@ impl Repo {
 
     /// The operation git has paused, if any (found through `git rev-parse --git-path`).
     pub fn in_progress(&self) -> Result<Option<InProgress>, GitError> {
-        let mut found = std::collections::HashMap::new();
-        for name in [
+        Ok(self.state_paths()?.in_progress)
+    }
+
+    /// The paused operation, whether a bisect runs and the hooks folder, from one `git rev-parse`
+    /// (a refresh reads all three).
+    pub fn state_paths(&self) -> Result<StatePaths, GitError> {
+        const OPS: [&str; 6] = [
             "rebase-merge",
             "rebase-apply/applying",
             "rebase-apply",
             "CHERRY_PICK_HEAD",
             "REVERT_HEAD",
             "MERGE_HEAD",
-        ] {
-            found.insert(name, self.git_path(name)?.exists());
-        }
-        Ok(in_progress_from(|n| found.get(n).copied().unwrap_or(false)))
+        ];
+        let mut names = OPS.to_vec();
+        names.extend(["BISECT_START", "hooks"]);
+        let paths = self.git_paths(&names)?;
+        Ok(StatePaths {
+            in_progress: in_progress_from(|n| {
+                OPS.iter()
+                    .position(|m| *m == n)
+                    .is_some_and(|i| paths[i].exists())
+            }),
+            bisecting: paths[OPS.len()].exists(),
+            hooks_dir: paths[OPS.len() + 1].clone(),
+        })
     }
 
     /// Continues the paused operation with the message git prepared. A merge is concluded with

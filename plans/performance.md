@@ -1,6 +1,6 @@
 # Speed: measure, then make the app faster
 
-status: in progress on `next/0.1.3` (2026-12-17). D1-D3 answered (A, A, A).
+status: in progress on `next/0.1.3` (2026-12-17). D1-D3 answered (A, A, A). P1, P2 and P3 built; P4 and P5 next.
 branch: `next/0.1.3`, one commit per phase.
 supersedes: nothing.
 
@@ -25,6 +25,21 @@ answer (D1).
 - **No cancelling.** A read that is no longer needed (the user moved to another commit, or a newer refresh started)
   still runs to the end.
 - **The release build is untuned.** `Cargo.toml` has no `[profile.release]`: no LTO, 16 codegen units.
+
+## Measured (2026-12-17, Windows 11, `ci/bench.sh`: 100k commits, 5k packed branches, 20k files, 1k changed)
+
+- **A git process costs about 50-120 ms to start here** (`git version` alone: 120 ms best of five). So the
+  number of processes, not git's own work, sets most of a refresh's time.
+- **Before:** opening a repository ran 3 `git rev-parse`; one refresh ran 22 git processes, 9 of them
+  `rev-parse --git-path <one file>` and 4 remote reads (`git remote`, the URL read twice, `remote get-url`).
+- **After P3:** opening runs 1; a refresh runs 13 (`--git-path` for all eight places in one call, the remotes and
+  `insteadOf` rewrites in one config read). Counted from the app's own log
+  (`RUST_LOG=git_eze::cmd=debug GIT_EZE_LOG_FILE=...`, which now records each command's milliseconds).
+- **git's own costs on this repo:** `log --topo-order` 660-780 ms without git's commit-graph cache and 130 ms
+  with it (the app already offers to write it for slow repositories); `for-each-ref` with `%(upstream)` and
+  `%(upstream:track)` 500 ms of its 970 ms over 5k branches; 5k *loose* branch files cost git 1.3 s to list.
+- **Fat LTO (P2):** no change measurable through the command line, whose time is git's; it remains for the
+  app's own work (layout, rendering), which has no command-line measure yet.
 
 ## Phases
 

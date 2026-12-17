@@ -93,7 +93,12 @@ impl Repo {
 
     /// The bisect's state, or None when none is in progress.
     pub fn bisect_state(&self) -> Result<Option<Bisect>, GitError> {
-        if !self.bisecting() {
+        self.bisect_state_if(self.bisecting())
+    }
+
+    /// [`Repo::bisect_state`] when whether a bisect runs is already known.
+    pub fn bisect_state_if(&self, bisecting: bool) -> Result<Option<Bisect>, GitError> {
+        if !bisecting {
             return Ok(None);
         }
         let refs = self.git.run(

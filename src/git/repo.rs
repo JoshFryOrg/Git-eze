@@ -52,26 +52,40 @@ impl Repo {
             )));
         }
         let probe = Runner::new(git, path, log.clone());
-        // One call answers all three: inside a work tree, or a bare repository (and its folder),
-        // and the object format (SHA-1 or SHA-256), each on its own line in argument order.
-        let out = probe.run(
+        // One process answers everything, each on its own line in argument order: a bare repository
+        // or not, the git folder, the object format (SHA-1 or SHA-256), the work tree's top folder and
+        // HEAD's short id (whose length is git's abbreviation here). git stops at the first argument
+        // it can't answer, with exit 128: `--show-toplevel` in a bare repository, `--short HEAD` before
+        // the first commit. The lines printed before it still stand; fewer than three is a real failure.
+        let out = probe.run_accepting(
             [
                 "rev-parse",
                 "--is-bare-repository",
                 "--path-format=absolute",
                 "--git-dir",
                 "--show-object-format",
+                "--show-toplevel",
+                "--short",
+                "HEAD",
             ],
             Mode::Background,
+            None,
+            &[0, 128],
         )?;
         let text = String::from_utf8_lossy(&out);
-        let mut lines = text.lines();
-        let bare = lines.next() == Some("true");
-        let git_dir = lines.next().unwrap_or_default().trim().to_string();
-        let format_name = lines.next().unwrap_or_default().to_string();
+        let lines: Vec<&str> = text.lines().map(str::trim).collect();
+        let [bare, git_dir, format_name, rest @ ..] = lines.as_slice() else {
+            // Not a repository: ask again for git's own refusal (its stderr), which callers show.
+            probe.run(["rev-parse", "--git-dir"], Mode::Background)?;
+            return Err(GitError::Other(format!(
+                "{} is not a git repository",
+                path.display()
+            )));
+        };
+        let bare = *bare == "true";
         // A format this build does not know by name: learn its id length from an id git makes
         // (the empty blob's), never a table.
-        let sample = if ObjectFormat::needs_sample(&format_name) {
+        let sample = if ObjectFormat::needs_sample(format_name) {
             probe
                 .run_with_input(["hash-object", "--stdin"], Mode::Background, Some(b""))
                 .ok()
@@ -79,22 +93,25 @@ impl Repo {
         } else {
             None
         };
-        let format = ObjectFormat::from_git(&format_name, sample.as_deref());
-        let root = if bare {
-            PathBuf::from(git_dir)
+        let format = ObjectFormat::from_git(format_name, sample.as_deref());
+        let (root, short_head) = if bare {
+            (PathBuf::from(git_dir), None)
         } else {
-            let out = probe.run(["rev-parse", "--show-toplevel"], Mode::Background)?;
-            PathBuf::from(String::from_utf8_lossy(&out).trim())
+            let Some(top) = rest.first() else {
+                return Err(GitError::Other(format!(
+                    "{} is inside a git folder, not a work tree",
+                    path.display()
+                )));
+            };
+            (PathBuf::from(top), rest.get(1))
         };
         Ok(Self {
             git: Runner::new(git, &root, log.clone()),
             root,
             bare,
             format,
-            abbrev: probe
-                .run(["rev-parse", "--short", "HEAD"], Mode::Background)
-                .ok()
-                .map(|o| String::from_utf8_lossy(&o).trim().len())
+            abbrev: short_head
+                .map(|h| h.len())
                 .filter(|&n| n >= super::oid::MIN_ABBREV)
                 .unwrap_or(super::oid::DEFAULT_ABBREV),
         })
@@ -226,13 +243,7 @@ impl Repo {
         &self,
         overrides: &std::collections::BTreeMap<String, crate::forge::ForgeKind>,
     ) -> crate::forge::RemoteForge {
-        match self
-            .git
-            .run(["remote", "get-url", "origin"], Mode::Background)
-        {
-            Ok(out) => crate::forge::detect(&String::from_utf8_lossy(&out), overrides),
-            Err(_) => crate::forge::RemoteForge::default_plain(),
-        }
+        origin_forge_in(&self.remote_config().unwrap_or_default(), overrides)
     }
 
     /// Every remote's forge, by remote name: a repo can use a different provider per remote.
@@ -240,14 +251,7 @@ impl Repo {
         &self,
         overrides: &std::collections::BTreeMap<String, crate::forge::ForgeKind>,
     ) -> Vec<(String, crate::forge::RemoteForge)> {
-        self.remote_urls()
-            .unwrap_or_default()
-            .into_iter()
-            .map(|(name, url)| {
-                let f = crate::forge::detect(&url, overrides);
-                (name, f)
-            })
-            .collect()
+        remote_forges_in(&self.remote_config().unwrap_or_default(), overrides)
     }
 
     /// The files a commit changed, against its first parent.
@@ -316,10 +320,8 @@ impl Repo {
 
     /// Whether the object store has a commit-graph file, which makes `--topo-order` fast.
     pub fn has_commit_graph(&self) -> bool {
-        ["objects/info/commit-graph", "objects/info/commit-graphs"]
-            .iter()
-            .filter_map(|p| self.git_path(p).ok())
-            .any(|p| p.exists())
+        self.git_paths(&["objects/info/commit-graph", "objects/info/commit-graphs"])
+            .is_ok_and(|paths| paths.iter().any(|p| p.exists()))
     }
 
     /// Whether the app may write git's commit-graph cache here by itself: not a bare repository,
@@ -367,6 +369,29 @@ impl Repo {
     }
 
     /// The `.git`-relative path git uses for `name` (handles linked worktrees and `$GIT_DIR`).
+    /// [`Repo::git_path`] for several names in one process: one absolute path per name, in order
+    /// (`git rev-parse` prints one line per `--git-path`).
+    pub fn git_paths(&self, names: &[&str]) -> Result<Vec<PathBuf>, GitError> {
+        let mut args = vec!["rev-parse", "--path-format=absolute"];
+        for n in names {
+            args.extend(["--git-path", n]);
+        }
+        let out = self.git.run(args, Mode::Background)?;
+        let paths: Vec<PathBuf> = String::from_utf8_lossy(&out)
+            .lines()
+            .map(|l| PathBuf::from(l.trim()))
+            .collect();
+        if paths.len() == names.len() {
+            Ok(paths)
+        } else {
+            Err(GitError::Other(format!(
+                "git rev-parse gave {} paths for {} names",
+                paths.len(),
+                names.len()
+            )))
+        }
+    }
+
     pub fn git_path(&self, name: &str) -> Result<PathBuf, GitError> {
         let out = self.git.run(
             ["rev-parse", "--path-format=absolute", "--git-path", name],
@@ -588,6 +613,20 @@ mod tests {
         assert_eq!(st.files[0].path, "new.txt");
 
         assert!(repo.git_path("MERGE_HEAD").unwrap().ends_with("MERGE_HEAD"));
+        let log_len = repo.git.log.snapshot().len();
+        let both = repo.git_paths(&["MERGE_HEAD", "hooks"]).unwrap();
+        assert_eq!(
+            both,
+            [
+                repo.git_path("MERGE_HEAD").unwrap(),
+                repo.git_path("hooks").unwrap()
+            ]
+        );
+        assert_eq!(
+            repo.git.log.snapshot().len(),
+            log_len + 3,
+            "one call for both, then two"
+        );
         assert!(!repo.has_commit_graph());
         git(dir, &["commit-graph", "write", "--reachable"]);
         assert!(repo.has_commit_graph());
@@ -696,6 +735,46 @@ mod tests {
     }
 
     #[test]
+    fn opening_takes_one_git_call_in_every_kind_of_repository() {
+        let tmp = tempfile::tempdir().unwrap();
+        let full = tmp.path().join("full");
+        std::fs::create_dir(&full).unwrap();
+        init(&full);
+        git(&full, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        std::fs::create_dir(full.join("sub")).unwrap();
+        let empty = tmp.path().join("empty");
+        std::fs::create_dir(&empty).unwrap();
+        init(&empty);
+        git(tmp.path(), &["init", "-q", "--bare", "b.git"]);
+        let short = git(&full, &["rev-parse", "--short", "HEAD"]).trim().len();
+        for (path, bare, root, abbrev) in [
+            (full.join("sub"), false, full.clone(), short),
+            (
+                empty.clone(),
+                false,
+                empty.clone(),
+                super::super::oid::DEFAULT_ABBREV,
+            ),
+            (
+                tmp.path().join("b.git"),
+                true,
+                tmp.path().join("b.git"),
+                super::super::oid::DEFAULT_ABBREV,
+            ),
+        ] {
+            let log = CommandLog::default();
+            let repo = Repo::open(Path::new("git"), &path, &log).unwrap();
+            assert_eq!(repo.bare, bare, "{}", path.display());
+            assert_eq!(
+                repo.root.canonicalize().unwrap(),
+                root.canonicalize().unwrap()
+            );
+            assert_eq!(repo.abbrev, abbrev, "{}", path.display());
+            assert_eq!(log.len(), 1, "one rev-parse for {}", path.display());
+        }
+    }
+
+    #[test]
     fn opening_a_missing_folder_fails_cleanly() {
         let tmp = tempfile::tempdir().unwrap();
         let tmp = tmp.path().join("does-not-exist");
@@ -704,4 +783,33 @@ mod tests {
             .unwrap();
         assert!(matches!(err, GitError::Other(_)), "{err}");
     }
+}
+
+/// The forge `origin` is on, from a [`RemoteConfig`] already read (plain git when there is no
+/// origin). The URL is the one git uses, `insteadOf` rewrites applied.
+pub fn origin_forge_in(
+    config: &super::branch_ops::RemoteConfig,
+    overrides: &std::collections::BTreeMap<String, crate::forge::ForgeKind>,
+) -> crate::forge::RemoteForge {
+    config
+        .url("origin")
+        .map(|u| crate::forge::detect(&u, overrides))
+        .unwrap_or_else(crate::forge::RemoteForge::default_plain)
+}
+
+/// Every remote's forge, by remote name, from a [`RemoteConfig`] already read.
+pub fn remote_forges_in(
+    config: &super::branch_ops::RemoteConfig,
+    overrides: &std::collections::BTreeMap<String, crate::forge::ForgeKind>,
+) -> Vec<(String, crate::forge::RemoteForge)> {
+    config
+        .urls
+        .iter()
+        .map(|(name, url)| {
+            (
+                name.clone(),
+                crate::forge::detect(&config.rewrite(url), overrides),
+            )
+        })
+        .collect()
 }

@@ -612,6 +612,15 @@ impl Repo {
         Ok(parse_remote_urls(&out))
     }
 
+    /// Every remote's name and URL and the URL rewrites, in one config read ([`RemoteConfig`]).
+    pub fn remote_config(&self) -> Result<RemoteConfig, GitError> {
+        // Exit 1 means no key matched: no remotes.
+        let out = self
+            .git
+            .run_accepting(RemoteConfig::ARGS, Mode::Background, None, &[0, 1])?;
+        Ok(RemoteConfig::parse(&out))
+    }
+
     /// `origin` when there is one, otherwise the first remote.
     pub fn default_remote(&self) -> Result<String, GitError> {
         let remotes = self.remotes()?;
@@ -699,6 +708,71 @@ pub fn parse_remote_urls(bytes: &[u8]) -> Vec<(String, String)> {
             Some((name.to_string(), url.to_string()))
         })
         .collect()
+}
+
+/// The remotes as one config read gives them (`git config -z --get-regexp` of every `remote.*` key
+/// and every `url.*.insteadof`): the remote names in config order, each remote's URL as written,
+/// and the `insteadOf` rewrites git applies before using a URL.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RemoteConfig {
+    pub names: Vec<String>,
+    pub urls: Vec<(String, String)>,
+    /// `(base, prefix)`: a URL starting with `prefix` is used as `base` plus the rest.
+    pub instead_of: Vec<(String, String)>,
+}
+
+impl RemoteConfig {
+    /// The argv: one process instead of `git remote`, the URL read and `git remote get-url`.
+    pub const ARGS: [&'static str; 4] = [
+        "config",
+        "-z",
+        "--get-regexp",
+        r"^(remote\..+\..+|url\..+\.insteadof)$",
+    ];
+
+    /// Parses the `-z` output: entries end in NUL, each `key\nvalue` (a key with no value has no
+    /// newline). Keys come lowercased in their first and last parts, as git prints them.
+    pub fn parse(bytes: &[u8]) -> Self {
+        let mut c = Self::default();
+        for entry in String::from_utf8_lossy(bytes).split('\0') {
+            let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
+            if let Some(rest) = key.strip_prefix("remote.") {
+                let Some((name, var)) = rest.rsplit_once('.') else {
+                    continue;
+                };
+                if !c.names.iter().any(|n| n == name) {
+                    c.names.push(name.to_string());
+                }
+                if var == "url" && !c.urls.iter().any(|(n, _)| n == name) {
+                    c.urls.push((name.to_string(), value.to_string()));
+                }
+            } else if let Some(base) = key
+                .strip_prefix("url.")
+                .and_then(|k| k.strip_suffix(".insteadof"))
+            {
+                c.instead_of.push((base.to_string(), value.to_string()));
+            }
+        }
+        c
+    }
+
+    /// `url` as git uses it: the longest matching `insteadOf` prefix replaced by its base.
+    pub fn rewrite(&self, url: &str) -> String {
+        self.instead_of
+            .iter()
+            .filter(|(_, prefix)| url.starts_with(prefix.as_str()))
+            .max_by_key(|(_, prefix)| prefix.len())
+            .map(|(base, prefix)| format!("{base}{}", &url[prefix.len()..]))
+            .unwrap_or_else(|| url.to_string())
+    }
+
+    /// The URL `git remote get-url <name>` prints: the first configured URL, rewritten.
+    pub fn url(&self, name: &str) -> Option<String> {
+        self.urls
+            .iter()
+            .find(|(n, _)| n == name)
+            .map(|(_, u)| self.rewrite(u))
+    }
 }
 
 /// Clones `url` into `dest` (which must not exist or be empty), from its parent folder.
@@ -861,6 +935,51 @@ mod tests {
     use super::*;
     use crate::git::refs::RefKind;
     use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn remote_config_parses_names_urls_and_rewrites() {
+        let out = b"remote.origin.url\nhttps://github.com/a/b.git\0remote.origin.fetch\n+refs/heads/*:refs/remotes/origin/*\0remote.my.fork.pushurl\ngh:me/b\0url.https://github.com/.insteadof\ngh:\0url.https://github.com/org/.insteadof\ngh:org/\0";
+        let c = RemoteConfig::parse(out);
+        assert_eq!(c.names, ["origin", "my.fork"]);
+        assert_eq!(
+            c.urls,
+            [("origin".into(), "https://github.com/a/b.git".into())]
+        );
+        assert_eq!(c.rewrite("gh:me/x"), "https://github.com/me/x");
+        assert_eq!(
+            c.rewrite("gh:org/x"),
+            "https://github.com/org/x",
+            "longest prefix"
+        );
+        assert_eq!(c.rewrite("ssh://h/x"), "ssh://h/x");
+        assert_eq!(c.url("my.fork"), None);
+        assert_eq!(RemoteConfig::parse(b""), RemoteConfig::default());
+    }
+
+    #[test]
+    fn remote_config_agrees_with_git_remote_and_get_url() {
+        let tmp = tempfile::tempdir().unwrap();
+        init(tmp.path());
+        let repo = user_repo(tmp.path());
+        assert_eq!(repo.remote_config().unwrap(), RemoteConfig::default());
+        git(tmp.path(), &["remote", "add", "origin", "gh:a/b"]);
+        git(
+            tmp.path(),
+            &["remote", "add", "up.stream", "https://example.invalid/x"],
+        );
+        git(
+            tmp.path(),
+            &["config", "url.https://github.com/.insteadOf", "gh:"],
+        );
+        let c = repo.remote_config().unwrap();
+        assert_eq!(c.names, repo.remotes().unwrap());
+        for name in ["origin", "up.stream"] {
+            assert_eq!(
+                c.url(name).unwrap(),
+                git(tmp.path(), &["remote", "get-url", name]).trim()
+            );
+        }
+    }
 
     #[test]
     fn a_remote_branch_double_click_follows_how_the_local_branch_stands() {

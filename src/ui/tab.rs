@@ -568,19 +568,24 @@ impl Tab {
                     let stacks = repo.migrate_stacks(&legacy_stacks);
                     let status = repo.status()?;
                     let refs = repo.refs()?;
-                    let remotes = repo.remotes()?;
-                    let owners: HashMap<String, String> = repo
-                        .remote_urls()
-                        .unwrap_or_default()
-                        .into_iter()
+                    // One config read for the remote names, their URLs and every forge.
+                    let config = repo.remote_config()?;
+                    let owners: HashMap<String, String> = config
+                        .urls
+                        .iter()
                         .filter_map(|(name, url)| {
-                            Some((name, avatar::github_owner_from_url(&url)?))
+                            Some((name.clone(), avatar::github_owner_from_url(url)?))
                         })
                         .collect();
-                    let forge = repo.origin_forge(&forge_hosts);
+                    let forge = crate::git::repo::origin_forge_in(&config, &forge_hosts);
                     let github =
                         (forge.kind == crate::forge::ForgeKind::GitHub).then(|| forge.repo.clone());
-                    let github = (github, forge, repo.remote_forges(&forge_hosts));
+                    let github = (
+                        github,
+                        forge,
+                        crate::git::repo::remote_forges_in(&config, &forge_hosts),
+                    );
+                    let remotes = config.names;
                     let stashes = repo.stashes()?;
                     let started = std::time::Instant::now();
                     let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes)?;
