@@ -276,11 +276,12 @@ pub fn parse_todo(text: &str) -> Result<Vec<TodoLine>, GitError> {
 }
 
 /// Parses `git log -z --format=%H%x1f%P%x1f%s%x1f%B`: id, parents, subject, message. Returns the
-/// commits and whether any has more than one parent (a merge). Pure.
-pub fn parse_rebase_log(bytes: &[u8]) -> Result<(Vec<RebaseCommit>, bool), GitError> {
+/// commits that are not merges, and how many merges (more than one parent) were left out: the
+/// same commits git's own flattening rebase picks. Pure.
+pub fn parse_rebase_log(bytes: &[u8]) -> Result<(Vec<RebaseCommit>, usize), GitError> {
     let text = String::from_utf8_lossy(bytes);
     let mut out = Vec::new();
-    let mut merges = false;
+    let mut merges = 0;
     for rec in text.split('\0') {
         let rec = rec.trim_start_matches('\n');
         if rec.is_empty() {
@@ -296,7 +297,8 @@ pub fn parse_rebase_log(bytes: &[u8]) -> Result<(Vec<RebaseCommit>, bool), GitEr
             });
         };
         if parents.split_whitespace().count() > 1 {
-            merges = true;
+            merges += 1;
+            continue;
         }
         out.push(RebaseCommit {
             id: id.to_string(),
@@ -312,8 +314,6 @@ pub fn parse_rebase_log(bytes: &[u8]) -> Result<(Vec<RebaseCommit>, bool), GitEr
 pub enum RangeProblem {
     /// The base is not part of the current branch.
     NotOnBranch,
-    /// The range has a merge commit.
-    Merges,
     /// Nothing after the base.
     Nothing,
 }
@@ -321,7 +321,11 @@ pub enum RangeProblem {
 /// The commits a rebase would rewrite, oldest first, and whether any of them is on a remote.
 #[derive(Clone, Debug)]
 pub struct RebaseRange {
+    /// The commits to rewrite, merges left out (a flattening rebase picks exactly these).
     pub commits: Vec<RebaseCommit>,
+    /// How many merge commits are in the range: the user chooses to keep them
+    /// ([`Repo::rebase_keeping_merges`]) or flatten them (the list above).
+    pub merges: usize,
     pub pushed: bool,
 }
 
@@ -366,8 +370,8 @@ fn io(e: std::io::Error) -> GitError {
 }
 
 impl Repo {
-    /// The commits after `base` on the current branch, oldest first; refused in plain terms when
-    /// the base is not on the branch, a merge is in the range, or there is nothing to rebase.
+    /// The commits after `base` on the current branch, oldest first, with merges counted apart;
+    /// refused in plain terms when the base is not on the branch or there is nothing to rebase.
     pub async fn rebase_range(
         &self,
         base: &Base,
@@ -400,14 +404,15 @@ impl Repo {
         args.extend([range.as_str(), "--"]);
         let out = self.git.run_async(args, Mode::Background).await?;
         let (commits, merges) = parse_rebase_log(&out)?;
-        if merges {
-            return Ok(Err(RangeProblem::Merges));
-        }
         let Some(oldest) = commits.first() else {
             return Ok(Err(RangeProblem::Nothing));
         };
         let pushed = self.is_pushed(&oldest.id).await.unwrap_or(false);
-        Ok(Ok(RebaseRange { commits, pushed }))
+        Ok(Ok(RebaseRange {
+            commits,
+            merges,
+            pushed,
+        }))
     }
 
     /// Runs `git rebase -i` over `base` with the todo prepared from `items` (oldest first),
@@ -491,6 +496,26 @@ impl Repo {
             let _ = std::fs::remove_dir_all(&dir);
         }
         result
+    }
+
+    /// Rebases over `base` keeping merge commits (`git rebase --rebase-merges`), with no list
+    /// to edit: the choice when the range has merges and the user keeps them. Conflicts stop it
+    /// for the banner's Continue / Skip / Abort, as any rebase.
+    pub async fn rebase_keeping_merges(
+        &self,
+        base: &Base,
+        autostash: bool,
+    ) -> Result<(), GitError> {
+        self.backup_head("rebase").await?;
+        let mut args = vec!["rebase".to_string(), "--rebase-merges".to_string()];
+        if autostash {
+            args.push("--autostash".into());
+        }
+        args.push(match base {
+            Base::Commit(id) | Base::Onto(id) => id.clone(),
+            Base::Root => "--root".into(),
+        });
+        self.git.run_async(args, Mode::User).await.map(|_| ())
     }
 }
 
@@ -724,9 +749,9 @@ mod tests {
     fn parses_the_rebase_log() {
         let raw = b"aaa\x1fppp\x1fone\x1fone\n\nbody\n\0\nbbb\x1fp1 p2\x1fmerge\x1fmerge\n\0";
         let (cs, merges) = parse_rebase_log(raw).unwrap();
-        assert_eq!(cs.len(), 2);
+        assert_eq!(cs.len(), 1, "the merge is left out of the list");
         assert_eq!(cs[0].message, "one\n\nbody");
-        assert!(merges);
+        assert_eq!(merges, 1);
         assert!(parse_rebase_log(b"garbage\0").is_err());
     }
 
@@ -795,6 +820,38 @@ mod tests {
         repo.git.env.push(("GIT_EDITOR".into(), "false".into()));
         let exe = editor_exe(tmp.path());
         (tmp, dir, repo, exe, ids)
+    }
+
+    #[test]
+    fn keeping_merges_rebuilds_the_merge_on_the_new_base() {
+        let (_tmp, dir, repo, _exe, ids) = setup();
+        // topic: from "add a", a side branch merged back in, then rebased onto main's new commit.
+        git(&dir, &["switch", "-q", "-c", "topic", &ids[1]]);
+        git(&dir, &["switch", "-q", "-c", "side"]);
+        std::fs::write(dir.join("s.txt"), "s\n").unwrap();
+        git(&dir, &["add", "--", "s.txt"]);
+        git(&dir, &["commit", "-q", "-m", "side work"]);
+        git(&dir, &["switch", "-q", "topic"]);
+        std::fs::write(dir.join("t.txt"), "t\n").unwrap();
+        git(&dir, &["add", "--", "t.txt"]);
+        git(&dir, &["commit", "-q", "-m", "topic work"]);
+        git(&dir, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
+        let range = repo
+            .rebase_range(&Base::Onto("main".into()))
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert_eq!(range.merges, 1);
+        repo.rebase_keeping_merges(&Base::Onto("main".into()), false)
+            .wait()
+            .unwrap();
+        let merges = git(&dir, &["rev-list", "--merges", "main..HEAD"]);
+        assert_eq!(merges.lines().count(), 1, "the merge is still there");
+        assert_eq!(
+            git(&dir, &["merge-base", "--is-ancestor", &ids[3], "HEAD"]),
+            "",
+            "now on top of main"
+        );
     }
 
     fn subjects(dir: &Path) -> Vec<String> {
@@ -1014,13 +1071,13 @@ mod tests {
         git(&dir, &["switch", "-q", "main"]);
 
         git(&dir, &["merge", "-q", "--no-ff", "--no-edit", "side"]);
-        assert_eq!(
-            repo.rebase_range(&Base::Commit(ids[0].clone()))
-                .wait()
-                .unwrap()
-                .unwrap_err(),
-            RangeProblem::Merges
-        );
+        let over = repo
+            .rebase_range(&Base::Commit(ids[0].clone()))
+            .wait()
+            .unwrap()
+            .unwrap();
+        assert_eq!(over.merges, 1, "the merge is counted, not listed");
+        assert!(over.commits.iter().all(|c| !c.subject.starts_with("Merge")));
         let head = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
         assert_eq!(
             repo.rebase_range(&Base::Commit(head))

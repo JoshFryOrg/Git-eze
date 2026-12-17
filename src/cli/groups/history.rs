@@ -141,11 +141,18 @@ async fn interactive(a: &RebaseArgs, repo: &Repo, cx: &Context) -> Result<Outcom
     let range = range.map_err(|p| {
         let what = match p {
             RangeProblem::NotOnBranch => "the revision is not on the current branch",
-            RangeProblem::Merges => "the commits include a merge, which this rebase does not keep",
             RangeProblem::Nothing => "there are no commits to rewrite",
         };
         CliError::new(exit::PRECONDITION, "bad_range", what)
     })?;
+    // A todo file lists picks only; it cannot say where merges go.
+    if range.merges > 0 {
+        return Err(CliError::new(
+            exit::PRECONDITION,
+            "bad_range",
+            "the commits include a merge, which a todo file cannot keep",
+        ));
+    }
     let mut messages = std::collections::HashMap::new();
     for m in &a.messages {
         let (id, file) = m

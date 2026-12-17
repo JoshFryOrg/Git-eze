@@ -384,6 +384,17 @@ pub const REBASE_ALL_DROPPED: &str =
 pub const REBASE_EMPTY_MESSAGE: &str = "A reworded or combined commit needs a message.";
 pub const REBASE_NOT_ON_BRANCH: &str =
     "That commit is not on the current branch. Check out its branch first.";
+pub const REBASE_MERGES_TITLE: &str = "Keep the merges?";
+pub const REBASE_KEEP_MERGES: &str = "Keep the merges where they are";
+pub const REBASE_FLATTEN: &str = "Flatten them into a straight line, and edit the list";
+/// "There is 1 merge commit in these commits." / "There are 3 ..."
+pub fn rebase_merges_found(n: usize) -> String {
+    if n == 1 {
+        "There is 1 merge commit in these commits.".into()
+    } else {
+        format!("There are {n} merge commits in these commits.")
+    }
+}
 pub const REBASE_MERGES: &str = "There are merge commits in this range, which an interactive rebase would flatten. Pick a later starting commit, or use merge instead.";
 pub const REBASE_NOTHING: &str = "There are no commits to rebase after this one.";
 pub const REBASE_PUSHED: &str = "Some of these commits are already on a remote. Rewriting them means the branch will need a force push (with lease) afterwards.";
