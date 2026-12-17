@@ -15,7 +15,6 @@ pub mod labels;
 pub mod layout;
 pub mod menus;
 pub mod modal;
-pub mod network;
 pub mod pattern;
 pub mod remote;
 pub mod scan;

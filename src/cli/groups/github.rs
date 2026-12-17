@@ -46,7 +46,7 @@ pub(crate) async fn open_forge(
     let prefs = settings.repo(&repo.root);
     let config_dir = match rf.kind {
         ForgeKind::GitHub => {
-            let accounts = github::accounts::list(&program, &cx.log, data.as_deref());
+            let accounts = github::accounts::list(&program, &cx.log, data.as_deref()).await;
             match github::accounts::shown_account(&accounts, prefs.gh_account.as_ref()) {
                 Some(a) => a.config_dir,
                 None => github::accounts::config_dir_for(&prefs),
@@ -64,7 +64,7 @@ pub(crate) async fn open_forge(
         config_dir,
     };
     let cli = crate::forge::signin::cli_name(rf.kind);
-    let login = match target.availability() {
+    let login = match target.availability().await {
         Availability::Ready { login } => login,
         Availability::Missing => {
             return Err(CliError::new(
@@ -107,7 +107,7 @@ pub async fn pr(cmd: &PrCmd, cx: &Context) -> Result<Outcome, CliError> {
         .ok()
         .map(|o| String::from_utf8_lossy(&o).trim().to_string())
         .filter(|h| !h.is_empty());
-    pr_with(cmd, gh.as_ref(), &login, head.as_deref(), cx.dry_run)
+    pr_with(cmd, gh.as_ref(), &login, head.as_deref(), cx.dry_run).await
 }
 
 fn pr_row(p: &PullRequest) -> Value {
@@ -121,7 +121,7 @@ fn gh_err(e: crate::git::GitError) -> CliError {
 }
 
 /// The pull request commands against a ready `gh` (tests drive this with the fake gh).
-pub(crate) fn pr_with(
+pub(crate) async fn pr_with(
     cmd: &PrCmd,
     gh: &dyn Forge,
     login: &str,
@@ -141,7 +141,7 @@ pub(crate) fn pr_with(
             } else {
                 (PrFilter::All, "all")
             };
-            let prs = gh.change_requests().map_err(gh_err)?;
+            let prs = gh.change_requests().await.map_err(gh_err)?;
             let kept = filter_prs(&prs, login, filter);
             let human = kept
                 .iter()
@@ -155,7 +155,7 @@ pub(crate) fn pr_with(
             ))
         }
         PrCmd::View { number } => {
-            let d = gh.change_request(*number).map_err(gh_err)?;
+            let d = gh.change_request(*number).await.map_err(gh_err)?;
             let human = format!(
                 "#{} {}\n{} -> {} ({})\n{}\n\n{}",
                 d.number, d.title, d.head_branch, d.base_branch, d.state, d.url, d.body
@@ -173,7 +173,7 @@ pub(crate) fn pr_with(
             ))
         }
         PrCmd::Checkout { number } => {
-            gh.checkout(*number).map_err(gh_err)?;
+            gh.checkout(*number).await.map_err(gh_err)?;
             Ok(Outcome::new(
                 json!({"number": number, "dry_run": dry_run}),
                 format!("checked out #{number}"),
@@ -204,7 +204,7 @@ pub(crate) fn pr_with(
                 .to_string();
             let base = match base {
                 Some(b) => b.clone(),
-                None => gh.default_branch().map_err(gh_err)?,
+                None => gh.default_branch().await.map_err(gh_err)?,
             };
             let new = crate::forge::NewChangeRequest {
                 head: head.clone(),
@@ -214,7 +214,7 @@ pub(crate) fn pr_with(
                 draft: *draft,
                 ..Default::default()
             };
-            let url = gh.create_change_request(&new).map_err(gh_err)?;
+            let url = gh.create_change_request(&new).await.map_err(gh_err)?;
             Ok(Outcome::new(
                 json!({"url": url, "head": head, "base": base, "draft": draft, "dry_run": dry_run}),
                 if url.is_empty() {
@@ -225,7 +225,7 @@ pub(crate) fn pr_with(
             ))
         }
         PrCmd::Checks { number } => {
-            let checks = gh.checks(*number).map_err(gh_err)?;
+            let checks = gh.checks(*number).await.map_err(gh_err)?;
             let state = crate::forge::rollup(checks.iter().map(|c| c.check_state()));
             let human = checks
                 .iter()
@@ -240,7 +240,7 @@ pub(crate) fn pr_with(
             ))
         }
         PrCmd::Comments { number } => {
-            let cs = gh.review_comments(*number).map_err(gh_err)?;
+            let cs = gh.review_comments(*number).await.map_err(gh_err)?;
             let ordered = crate::app::review::threads(&cs);
             let human = ordered
                 .iter()
@@ -295,7 +295,7 @@ pub(crate) fn pr_with(
                 }
             };
             let (Some(path), Some(line)) = (path, line) else {
-                gh.comment(*number, &text).map_err(gh_err)?;
+                gh.comment(*number, &text).await.map_err(gh_err)?;
                 return Ok(Outcome::new(
                     json!({"number": number, "path": null, "line": null, "start_line": null,
                         "suggestion": false, "dry_run": dry_run}),
@@ -309,7 +309,7 @@ pub(crate) fn pr_with(
                     "this provider does not take comments on lines from Git-eze yet",
                 ));
             }
-            let head = gh.change_request(*number).map_err(gh_err)?.head_sha;
+            let head = gh.change_request(*number).await.map_err(gh_err)?.head_sha;
             let body = if *suggest {
                 crate::forge::suggestion_body("", &text)
             } else {
@@ -322,7 +322,7 @@ pub(crate) fn pr_with(
                 body,
                 commit: head,
             };
-            gh.add_review_comment(*number, &c).map_err(gh_err)?;
+            gh.add_review_comment(*number, &c).await.map_err(gh_err)?;
             Ok(Outcome::new(
                 json!({"number": number, "path": path, "line": line, "start_line": c.start_line,
                     "suggestion": suggest, "dry_run": dry_run}),
@@ -360,7 +360,7 @@ pub(crate) fn pr_with(
                     "this provider cannot answer a comment from Git-eze",
                 ));
             }
-            let cs = gh.review_comments(*number).map_err(gh_err)?;
+            let cs = gh.review_comments(*number).await.map_err(gh_err)?;
             let Some(to) = cs.iter().find(|c| c.id == *id) else {
                 return Err(CliError::new(
                     exit::NOT_FOUND,
@@ -370,6 +370,7 @@ pub(crate) fn pr_with(
                 .hint("list them with: git-eze-cli pr comments NUMBER"));
             };
             gh.reply_review_comment(*number, to, &text)
+                .await
                 .map_err(gh_err)?;
             Ok(Outcome::new(
                 json!({"number": number, "id": id, "thread": to.in_reply_to.unwrap_or(to.id),
@@ -404,7 +405,7 @@ pub(crate) fn pr_with(
                 )
                 .hint("pass --body TEXT"));
             }
-            gh.review(*number, kind, &body).map_err(gh_err)?;
+            gh.review(*number, kind, &body).await.map_err(gh_err)?;
             Ok(Outcome::new(
                 json!({"number": number, "verdict": word, "dry_run": dry_run}),
                 format!("reviewed #{number}: {word}"),
@@ -415,16 +416,16 @@ pub(crate) fn pr_with(
 
 pub async fn notifications(cmd: &NotificationsCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (gh, login, _) = open_forge(cx).await?;
-    notifications_with(cmd, gh.as_ref(), &login)
+    notifications_with(cmd, gh.as_ref(), &login).await
 }
 
-pub(crate) fn notifications_with(
+pub(crate) async fn notifications_with(
     cmd: &NotificationsCmd,
     gh: &dyn Forge,
     login: &str,
 ) -> Result<Outcome, CliError> {
     let NotificationsCmd::List = cmd;
-    let prs = gh.change_requests().map_err(gh_err)?;
+    let prs = gh.change_requests().await.map_err(gh_err)?;
     let list = crate::app::notify::needs_you(&prs, login);
     let human = list
         .iter()
@@ -441,11 +442,11 @@ pub(crate) fn notifications_with(
 
 pub async fn issue(cmd: &IssueCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (gh, _, _) = open_forge(cx).await?;
-    issue_with(cmd, gh.as_ref())
+    issue_with(cmd, gh.as_ref()).await
 }
 
-pub(crate) fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome, CliError> {
-    let issues = gh.issues().map_err(gh_err)?;
+pub(crate) async fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome, CliError> {
+    let issues = gh.issues().await.map_err(gh_err)?;
     let row = |i: &crate::forge::Issue| {
         json!({"number": i.number, "title": i.title, "author": i.author.login,
             "labels": i.labels.clone(),
@@ -485,7 +486,7 @@ pub async fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError
     let (file, mut settings) = cx.settings()?;
     let program = settings.gh();
     let data = crate::app::settings::data_dir();
-    let accounts = github::accounts::list(&program, &cx.log, data.as_deref());
+    let accounts = github::accounts::list(&program, &cx.log, data.as_deref()).await;
     let row = |a: &github::accounts::Account| json!({"login": a.login, "own_config": a.config_dir.is_none()});
     match cmd {
         AccountCmd::List => {
@@ -552,6 +553,7 @@ mod tests {
     use crate::forge::github::Gh;
     use crate::forge::github::fake::FakeGh;
     use crate::git::CommandLog;
+    use crate::git::Wait as _;
 
     const PRS: &str = include_str!("../../forge/github/fixtures/pr_list.json");
     const ISSUES: &str = include_str!("../../forge/github/fixtures/issue_list.json");
@@ -574,7 +576,7 @@ mod tests {
             review_requested: false,
             all: true,
         };
-        let out = pr_with(&all, &g, "someone", None, false).unwrap();
+        let out = pr_with(&all, &g, "someone", None, false).wait().unwrap();
         let n = out.data["pull_requests"].as_array().unwrap().len();
         assert!(n > 0, "{}", out.data);
         let mine = PrCmd::List {
@@ -582,11 +584,17 @@ mod tests {
             review_requested: false,
             all: false,
         };
-        let out = pr_with(&mine, &g, "nobody-at-all", None, false).unwrap();
+        let out = pr_with(&mine, &g, "nobody-at-all", None, false)
+            .wait()
+            .unwrap();
         assert_eq!(out.data["pull_requests"].as_array().unwrap().len(), 0);
-        let out = pr_with(&PrCmd::View { number: 1 }, &g, "x", None, false).unwrap();
+        let out = pr_with(&PrCmd::View { number: 1 }, &g, "x", None, false)
+            .wait()
+            .unwrap();
         assert!(out.data["title"].is_string());
-        let out = pr_with(&PrCmd::Checks { number: 1 }, &g, "x", None, false).unwrap();
+        let out = pr_with(&PrCmd::Checks { number: 1 }, &g, "x", None, false)
+            .wait()
+            .unwrap();
         assert!(out.data["checks"].is_array());
         let calls = f.calls();
         assert!(
@@ -602,11 +610,14 @@ mod tests {
         let f = FakeGh::new();
         f.answer("issue-list", ISSUES);
         let g = gh(&f);
-        let out = issue_with(&IssueCmd::List, &g).unwrap();
+        let out = issue_with(&IssueCmd::List, &g).wait().unwrap();
         let first = out.data["issues"][0]["number"].as_u64().unwrap();
-        let one = issue_with(&IssueCmd::View { number: first }, &g).unwrap();
+        let one = issue_with(&IssueCmd::View { number: first }, &g)
+            .wait()
+            .unwrap();
         assert_eq!(one.data["number"], first);
         let e = issue_with(&IssueCmd::View { number: 999_999 }, &g)
+            .wait()
             .err()
             .unwrap();
         assert_eq!(e.exit, exit::NOT_FOUND);
@@ -629,7 +640,9 @@ mod tests {
             body: "```suggestion\nx\n```".into(),
             ..Default::default()
         });
-        let out = pr_with(&PrCmd::Comments { number: 3 }, &f, "me", None, false).unwrap();
+        let out = pr_with(&PrCmd::Comments { number: 3 }, &f, "me", None, false)
+            .wait()
+            .unwrap();
         assert_eq!(out.data["comments"][0]["suggestion"], "x");
         let line = PrCmd::Comment {
             number: 3,
@@ -640,7 +653,7 @@ mod tests {
             start_line: None,
             suggest: true,
         };
-        let out = pr_with(&line, &f, "me", None, false).unwrap();
+        let out = pr_with(&line, &f, "me", None, false).wait().unwrap();
         assert_eq!(out.data["start_line"], 4);
         let approve = PrCmd::Review {
             number: 3,
@@ -648,14 +661,17 @@ mod tests {
             request_changes: false,
             body: None,
         };
-        pr_with(&approve, &f, "me", None, false).unwrap();
+        pr_with(&approve, &f, "me", None, false).wait().unwrap();
         let changes = PrCmd::Review {
             number: 3,
             approve: false,
             request_changes: true,
             body: None,
         };
-        let e = pr_with(&changes, &f, "me", None, false).err().unwrap();
+        let e = pr_with(&changes, &f, "me", None, false)
+            .wait()
+            .err()
+            .unwrap();
         assert_eq!(e.exit, exit::USAGE);
         assert!(f.calls().contains(&"line_comment 3 a.rs:4".to_string()));
         assert!(f.calls().contains(&"review 3".to_string()));
@@ -664,7 +680,10 @@ mod tests {
             inline_comments: false,
             ..Capabilities::ALL
         });
-        let e = pr_with(&line, &none, "me", None, false).err().unwrap();
+        let e = pr_with(&line, &none, "me", None, false)
+            .wait()
+            .err()
+            .unwrap();
         assert_eq!(e.exit, exit::PRECONDITION);
         // Answering a thread: found by id, refused without the capability.
         let reply = |id| PrCmd::Reply {
@@ -673,15 +692,19 @@ mod tests {
             body: Some("ok".into()),
             body_file: None,
         };
-        pr_with(&reply(1), &f, "me", None, false).unwrap();
+        pr_with(&reply(1), &f, "me", None, false).wait().unwrap();
         assert!(f.calls().contains(&"reply 3 1".to_string()));
-        let e = pr_with(&reply(9), &f, "me", None, false).err().unwrap();
+        let e = pr_with(&reply(9), &f, "me", None, false)
+            .wait()
+            .err()
+            .unwrap();
         assert_eq!(e.exit, exit::NOT_FOUND);
         let no_replies = FakeForge::new(Capabilities {
             review_replies: false,
             ..Capabilities::ALL
         });
         let e = pr_with(&reply(1), &no_replies, "me", None, false)
+            .wait()
             .err()
             .unwrap();
         assert_eq!(e.exit, exit::PRECONDITION);
@@ -698,7 +721,9 @@ mod tests {
             checks_state: CheckState::Fail,
             ..Default::default()
         });
-        let out = notifications_with(&NotificationsCmd::List, &f, "me").unwrap();
+        let out = notifications_with(&NotificationsCmd::List, &f, "me")
+            .wait()
+            .unwrap();
         assert_eq!(out.data["notifications"][0]["kind"], "check_failed");
     }
 
@@ -707,7 +732,9 @@ mod tests {
         let f = FakeGh::new();
         let mut g = gh(&f);
         g.runner.dry_run = true;
-        pr_with(&PrCmd::Checkout { number: 7 }, &g, "x", None, true).unwrap();
+        pr_with(&PrCmd::Checkout { number: 7 }, &g, "x", None, true)
+            .wait()
+            .unwrap();
         assert!(f.calls().is_empty());
         assert_eq!(g.runner.log.snapshot().len(), 1);
     }
@@ -737,9 +764,11 @@ mod tests {
             review_requested: false,
             all: true,
         };
-        let out = pr_with(&all, &g, "me-reviewer", None, false).unwrap();
+        let out = pr_with(&all, &g, "me-reviewer", None, false)
+            .wait()
+            .unwrap();
         assert_eq!(out.data["pull_requests"].as_array().unwrap().len(), 2);
-        let out = issue_with(&IssueCmd::List, &g).unwrap();
+        let out = issue_with(&IssueCmd::List, &g).wait().unwrap();
         assert_eq!(out.data["issues"][0]["number"], 3);
         assert!(f.calls().iter().all(|c| c.contains("g/p")));
     }

@@ -6,6 +6,7 @@
 use std::sync::Mutex;
 
 use super::*;
+use crate::git::Wait as _;
 
 #[derive(Default)]
 pub struct FakeForge {
@@ -54,104 +55,150 @@ impl Forge for FakeForge {
     fn capabilities(&self) -> Capabilities {
         self.caps.unwrap_or(Capabilities::ALL)
     }
-    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError> {
-        self.note("change_requests".into());
-        Ok(if self.capabilities().change_requests {
-            self.change_requests.clone()
-        } else {
-            Vec::new()
+    fn change_requests(&self) -> crate::forge::ForgeFuture<'_, Vec<ChangeRequest>> {
+        Box::pin(async move {
+            self.note("change_requests".into());
+            Ok(if self.capabilities().change_requests {
+                self.change_requests.clone()
+            } else {
+                Vec::new()
+            })
         })
     }
-    fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError> {
-        self.note(format!("change_request {number}"));
-        self.details
-            .iter()
-            .find(|d| d.number == number)
-            .cloned()
-            .ok_or_else(|| GitError::Other(format!("no change request {number}")))
-    }
-    fn checks(&self, number: u64) -> Result<Vec<Check>, GitError> {
-        self.note(format!("checks {number}"));
-        Ok(Vec::new())
-    }
-    fn runs(&self, branch: &str, head: &str) -> Result<Vec<CheckRun>, GitError> {
-        self.note(format!("runs {branch} {head}"));
-        Ok(Vec::new())
-    }
-    fn issues(&self) -> Result<Vec<Issue>, GitError> {
-        self.note("issues".into());
-        Ok(if self.capabilities().issues {
-            self.issues.clone()
-        } else {
-            Vec::new()
+    fn change_request(&self, number: u64) -> crate::forge::ForgeFuture<'_, ChangeRequestDetail> {
+        Box::pin(async move {
+            self.note(format!("change_request {number}"));
+            self.details
+                .iter()
+                .find(|d| d.number == number)
+                .cloned()
+                .ok_or_else(|| GitError::Other(format!("no change request {number}")))
         })
     }
-    fn releases(&self) -> Result<Vec<Release>, GitError> {
-        self.note("releases".into());
-        Ok(Vec::new())
-    }
-    fn default_branch(&self) -> Result<String, GitError> {
-        self.note("default_branch".into());
-        Ok(self.default_branch.clone())
-    }
-    fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError> {
-        self.act(
-            self.capabilities().change_requests,
-            format!("create {} -> {}", new.head, new.base),
-        )?;
-        Ok("https://example.invalid/change/1".into())
-    }
-    fn checkout(&self, number: u64) -> Result<(), GitError> {
-        self.act(
-            self.capabilities().change_requests,
-            format!("checkout {number}"),
-        )
-    }
-    fn merge(&self, number: u64, _: MergeMethod, _: bool) -> Result<(), GitError> {
-        self.act(self.capabilities().merge, format!("merge {number}"))
-    }
-    fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError> {
-        self.act(
-            self.capabilities().drafts,
-            format!("draft {number} {draft}"),
-        )
-    }
-    fn comment(&self, number: u64, _: &str) -> Result<(), GitError> {
-        self.act(
-            self.capabilities().change_requests,
-            format!("comment {number}"),
-        )
-    }
-    fn review(&self, number: u64, _: ReviewKind, _: &str) -> Result<(), GitError> {
-        self.act(self.capabilities().reviews, format!("review {number}"))
-    }
-    fn rerun_failed(&self, run_id: u64) -> Result<(), GitError> {
-        self.act(self.capabilities().check_reruns, format!("rerun {run_id}"))
-    }
-    fn review_comments(&self, number: u64) -> Result<Vec<ReviewComment>, GitError> {
-        self.note(format!("review_comments {number}"));
-        Ok(if self.capabilities().inline_comments {
-            self.review_comments.clone()
-        } else {
-            Vec::new()
+    fn checks(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<Check>> {
+        Box::pin(async move {
+            self.note(format!("checks {number}"));
+            Ok(Vec::new())
         })
     }
-    fn add_review_comment(&self, number: u64, c: &NewReviewComment) -> Result<(), GitError> {
-        self.act(
-            self.capabilities().inline_comments,
-            format!("line_comment {number} {}:{}", c.path, c.line),
-        )
+    fn runs<'a>(
+        &'a self,
+        branch: &'a str,
+        head: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, Vec<CheckRun>> {
+        Box::pin(async move {
+            self.note(format!("runs {branch} {head}"));
+            Ok(Vec::new())
+        })
     }
-    fn reply_review_comment(
-        &self,
+    fn issues(&self) -> crate::forge::ForgeFuture<'_, Vec<Issue>> {
+        Box::pin(async move {
+            self.note("issues".into());
+            Ok(if self.capabilities().issues {
+                self.issues.clone()
+            } else {
+                Vec::new()
+            })
+        })
+    }
+    fn releases(&self) -> crate::forge::ForgeFuture<'_, Vec<Release>> {
+        Box::pin(async move {
+            self.note("releases".into());
+            Ok(Vec::new())
+        })
+    }
+    fn default_branch(&self) -> crate::forge::ForgeFuture<'_, String> {
+        Box::pin(async move {
+            self.note("default_branch".into());
+            Ok(self.default_branch.clone())
+        })
+    }
+    fn create_change_request<'a>(
+        &'a self,
+        new: &'a NewChangeRequest,
+    ) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move {
+            self.act(
+                self.capabilities().change_requests,
+                format!("create {} -> {}", new.head, new.base),
+            )?;
+            Ok("https://example.invalid/change/1".into())
+        })
+    }
+    fn checkout(&self, number: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(
+                self.capabilities().change_requests,
+                format!("checkout {number}"),
+            )
+        })
+    }
+    fn merge(&self, number: u64, _: MergeMethod, _: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(self.capabilities().merge, format!("merge {number}")) })
+    }
+    fn set_draft(&self, number: u64, draft: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(
+                self.capabilities().drafts,
+                format!("draft {number} {draft}"),
+            )
+        })
+    }
+    fn comment<'a>(&'a self, number: u64, _: &'a str) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            self.act(
+                self.capabilities().change_requests,
+                format!("comment {number}"),
+            )
+        })
+    }
+    fn review<'a>(
+        &'a self,
         number: u64,
-        to: &ReviewComment,
-        _body: &str,
-    ) -> Result<(), GitError> {
-        self.act(
-            self.capabilities().review_replies,
-            format!("reply {number} {}", to.id),
+        _: ReviewKind,
+        _: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move { self.act(self.capabilities().reviews, format!("review {number}")) })
+    }
+    fn rerun_failed(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(
+            async move { self.act(self.capabilities().check_reruns, format!("rerun {run_id}")) },
         )
+    }
+    fn review_comments(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<ReviewComment>> {
+        Box::pin(async move {
+            self.note(format!("review_comments {number}"));
+            Ok(if self.capabilities().inline_comments {
+                self.review_comments.clone()
+            } else {
+                Vec::new()
+            })
+        })
+    }
+    fn add_review_comment<'a>(
+        &'a self,
+        number: u64,
+        c: &'a NewReviewComment,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            self.act(
+                self.capabilities().inline_comments,
+                format!("line_comment {number} {}:{}", c.path, c.line),
+            )
+        })
+    }
+    fn reply_review_comment<'a>(
+        &'a self,
+        number: u64,
+        to: &'a ReviewComment,
+        _body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            self.act(
+                self.capabilities().review_replies,
+                format!("reply {number} {}", to.id),
+            )
+        })
     }
 }
 
@@ -163,45 +210,51 @@ pub fn contract(f: &dyn Forge) {
     let c = f.capabilities();
     let crs = f
         .change_requests()
+        .wait()
         .expect("listing change requests never fails");
     if !c.change_requests {
         assert!(crs.is_empty(), "no change requests without the capability");
-        assert!(f.checkout(1).is_err(), "checkout refused");
-        assert!(f.create_change_request(&Default::default()).is_err());
+        assert!(f.checkout(1).wait().is_err(), "checkout refused");
+        assert!(f.create_change_request(&Default::default()).wait().is_err());
     } else {
-        assert!(f.checkout(1).is_ok(), "checkout goes through");
+        assert!(f.checkout(1).wait().is_ok(), "checkout goes through");
     }
-    let issues = f.issues().expect("listing issues never fails");
+    let issues = f.issues().wait().expect("listing issues never fails");
     if !c.issues {
         assert!(issues.is_empty());
     }
     assert!(
-        f.checks(1).is_ok(),
+        f.checks(1).wait().is_ok(),
         "checks of an unknown change read as none"
     );
-    assert!(f.runs("main", "0000").is_ok());
+    assert!(f.runs("main", "0000").wait().is_ok());
     assert_eq!(
-        f.merge(1, MergeMethod::Merge, false).is_ok(),
+        f.merge(1, MergeMethod::Merge, false).wait().is_ok(),
         c.merge,
         "merge"
     );
-    assert_eq!(f.set_draft(1, false).is_ok(), c.drafts, "draft");
+    assert_eq!(f.set_draft(1, false).wait().is_ok(), c.drafts, "draft");
     assert_eq!(
-        f.review(1, ReviewKind::Approve, "").is_ok(),
+        f.review(1, ReviewKind::Approve, "").wait().is_ok(),
         c.reviews,
         "review"
     );
-    assert_eq!(f.rerun_failed(1).is_ok(), c.check_reruns, "re-run");
-    assert!(f.review_comments(1).is_ok(), "line comments read as none");
+    assert_eq!(f.rerun_failed(1).wait().is_ok(), c.check_reruns, "re-run");
+    assert!(
+        f.review_comments(1).wait().is_ok(),
+        "line comments read as none"
+    );
     if !c.inline_comments {
         assert!(
-            f.add_review_comment(1, &Default::default()).is_err(),
+            f.add_review_comment(1, &Default::default()).wait().is_err(),
             "a line comment is refused without the capability"
         );
     }
     if !c.review_replies {
         assert!(
-            f.reply_review_comment(1, &Default::default(), "x").is_err(),
+            f.reply_review_comment(1, &Default::default(), "x")
+                .wait()
+                .is_err(),
             "a reply is refused without the capability"
         );
     }
@@ -231,7 +284,7 @@ mod tests {
         };
         let f = t.open();
         contract(f.as_ref());
-        assert_eq!(f.change_requests().unwrap().len(), 4);
+        assert_eq!(f.change_requests().wait().unwrap().len(), 4);
         assert!(
             !t.log.is_empty()
                 && fake
@@ -262,7 +315,7 @@ mod tests {
         let f = t.open();
         assert!(!f.capabilities().browser_signin && f.capabilities().token_signin);
         contract(f.as_ref());
-        assert_eq!(f.change_requests().unwrap().len(), 2);
+        assert_eq!(f.change_requests().wait().unwrap().len(), 2);
         assert!(!t.log.is_empty());
         assert!(
             fake.calls()
@@ -294,8 +347,8 @@ mod tests {
         let c = f.capabilities();
         assert!(c.token_signin && !c.browser_signin && !c.releases && !c.check_reruns);
         contract(f.as_ref());
-        assert_eq!(f.change_requests().unwrap().len(), 2);
-        assert_eq!(f.issues().unwrap().len(), 2);
+        assert_eq!(f.change_requests().wait().unwrap().len(), 2);
+        assert_eq!(f.issues().wait().unwrap().len(), 2);
         assert!(
             fake.calls()
                 .iter()
@@ -328,14 +381,17 @@ mod tests {
         assert!(c.change_requests && c.issues && c.releases && c.reviews && c.merge);
         assert!(!c.drafts && !c.checks && !c.token_signin && !c.browser_signin);
         contract(f.as_ref());
-        assert_eq!(f.change_requests().unwrap().len(), 2);
+        assert_eq!(f.change_requests().wait().unwrap().len(), 2);
         assert!(
             fake.calls()
                 .iter()
                 .filter(|c| !c.starts_with("login list"))
                 .all(|c| c.contains("--repo o/r"))
         );
-        assert!(matches!(t.availability(), Availability::Ready { .. }));
+        assert!(matches!(
+            t.availability().wait(),
+            Availability::Ready { .. }
+        ));
     }
 
     #[test]

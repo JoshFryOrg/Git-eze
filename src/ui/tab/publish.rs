@@ -184,6 +184,7 @@ impl Tab {
                 {
                     let url = if github {
                         publish::create(&gh, &r.root, log, config_dir.as_deref(), &name, private)
+                            .await
                             .map_err(|e| publish_error_text(&e))?
                     } else {
                         url

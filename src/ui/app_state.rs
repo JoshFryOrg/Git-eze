@@ -2,7 +2,6 @@
 //! per repository, so a change made in one window reaches every window showing it), the open
 //! windows and the session file.
 
-use crate::ui::network::Network as _;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
@@ -175,15 +174,15 @@ pub fn read_gh_accounts(cx: &mut App) {
     ));
     asked.extend(crate::forge::gitea::account_hosts(&settings.forge_hosts));
     cx.spawn(async move |cx| {
-        let (list, others) = cx
-            .network(move || {
-                let data = crate::app::settings::data_dir();
-                (
-                    crate::forge::github::accounts::list(&settings.gh(), &log, data.as_deref()),
-                    crate::forge::accounts::list_others(&settings, &log, data.as_deref(), &remotes),
-                )
-            })
-            .await;
+        let (list, others) = async move {
+            let data = crate::app::settings::data_dir();
+            (
+                crate::forge::github::accounts::list(&settings.gh(), &log, data.as_deref()).await,
+                crate::forge::accounts::list_others(&settings, &log, data.as_deref(), &remotes)
+                    .await,
+            )
+        }
+        .await;
         cx.update(|cx| {
             let state = cx.global_mut::<AppState>();
             state.gh_accounts = Some(list);

@@ -148,14 +148,19 @@ pub async fn stack(cmd: &StackCmd, cx: &Context) -> Result<Outcome, CliError> {
         StackCmd::Pr { branch } => {
             let st = find(branch)?;
             let (forge, _, _) = crate::cli::groups::github::open_forge(cx).await?;
-            stack_pr_with(forge.as_ref(), &st)
+            stack_pr_with(forge.as_ref(), &st).await
         }
     }
 }
 
 /// `stack pr` against a ready forge (a fake in tests).
-pub fn stack_pr_with(forge: &dyn crate::forge::Forge, st: &Stack) -> Result<Outcome, CliError> {
-    let opened = stack::open_change_requests(forge, st).map_err(CliError::git)?;
+pub async fn stack_pr_with(
+    forge: &dyn crate::forge::Forge,
+    st: &Stack,
+) -> Result<Outcome, CliError> {
+    let opened = stack::open_change_requests(forge, st)
+        .await
+        .map_err(CliError::git)?;
     let rows: Vec<Value> = opened
         .iter()
         .map(|o| match o {
@@ -371,7 +376,7 @@ pub async fn why(path: &str, line: u32, cx: &Context) -> Result<Outcome, CliErro
     };
     let detail = match number {
         Some(n) => match crate::cli::groups::github::open_forge(cx).await {
-            Ok((forge, _, _)) => forge.change_request(n).ok(),
+            Ok((forge, _, _)) => forge.change_request(n).await.ok(),
             Err(_) => None,
         },
         None => None,
@@ -505,6 +510,7 @@ mod tests {
     use super::*;
     use crate::forge::capabilities::Capabilities;
     use crate::forge::fake::FakeForge;
+    use crate::git::Wait as _;
 
     #[test]
     fn stack_pr_opens_each_layer_on_the_one_below() {
@@ -513,7 +519,7 @@ mod tests {
             base: "main".into(),
             branches: vec!["a".into(), "b".into()],
         };
-        let out = stack_pr_with(&f, &st).unwrap();
+        let out = stack_pr_with(&f, &st).wait().unwrap();
         assert_eq!(
             f.calls(),
             ["change_requests", "create a -> main", "create b -> a"]

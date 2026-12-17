@@ -158,13 +158,14 @@ pub fn gh_state(gh: &Path, log: &CommandLog) -> GhState {
 
 /// As [`gh_state`], reading the sign-in in `config_dir` when given.
 pub fn gh_state_in(gh: &Path, log: &CommandLog, config_dir: Option<&Path>) -> GhState {
-    match github::availability_in(
+    // Bridged until the updates are async (plans/async.md, A5).
+    match smol::block_on(github::availability_in(
         gh,
         &std::env::temp_dir(),
         log.clone(),
         Some(release::APP_REPO),
         config_dir,
-    ) {
+    )) {
         Availability::Missing => GhState::Missing,
         Availability::Ready { .. } => GhState::Ready,
         _ => GhState::SignedOut,

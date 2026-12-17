@@ -11,5 +11,6 @@ pub mod forge;
 pub mod git;
 pub mod graph;
 pub mod josh;
+pub mod offload;
 pub mod ui;
 pub mod updates;

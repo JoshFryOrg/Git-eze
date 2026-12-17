@@ -1,6 +1,5 @@
 //! The main window: welcome screen, or one repository with sidebar, graph, detail pane and command log.
 
-use crate::ui::network::Network as _;
 use crate::ui::size::Radius as _;
 use std::path::PathBuf;
 use std::time::Duration;
@@ -1228,8 +1227,7 @@ impl Tab {
             cx.spawn(async move |this, cx| {
                 let result = {
                     let lookup = lookup.clone();
-                    cx.network(move || avatar::resolve(&lookup, gh.as_ref(), &dir))
-                        .await
+                    async move { avatar::resolve(&lookup, gh.as_ref(), &dir).await }.await
                 };
                 avatars.finish(&lookup.email, result);
                 let _ = this.update(cx, |_, cx| cx.notify());
@@ -1267,9 +1265,7 @@ impl Tab {
         }
         let avatars = self.avatars.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .network(move || avatar::resolve_owner(&owner, &dir))
-                .await;
+            let result = async move { avatar::resolve_owner(&owner, &dir).await }.await;
             avatars.finish(&key, result);
             let _ = this.update(cx, |_, cx| cx.notify());
         })

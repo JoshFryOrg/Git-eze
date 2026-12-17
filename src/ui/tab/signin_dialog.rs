@@ -243,7 +243,9 @@ impl Tab {
         let (gh, log) = (self.settings.forge_program(kind), self.log.clone());
         cx.spawn(async move |this, cx| {
             let found = cx
-                .background_spawn(async move { crate::forge::signin::cli_found(kind, &gh, &log) })
+                .background_spawn(
+                    async move { crate::forge::signin::cli_found(kind, &gh, &log).await },
+                )
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(f) = this.flow() {
@@ -365,6 +367,7 @@ impl Tab {
                         host.as_deref(),
                         token,
                     )
+                    .await
                 })
                 .await;
             let _ = this.update_in(cx, |this, w, cx| this.signin_signed_in(r, w, cx));
@@ -420,7 +423,9 @@ impl Tab {
         .detach();
         cx.spawn_in(w, async move |this, cx| {
             let r = cx
-                .background_spawn(async move { tl::browser_login(&gh, &log, &folder, &progress) })
+                .background_spawn(
+                    async move { tl::browser_login(&gh, &log, &folder, &progress).await },
+                )
                 .await;
             let _ = this.update_in(cx, |this, w, cx| {
                 if matches!(r, Err(GitError::Cancelled)) {
@@ -473,22 +478,23 @@ impl Tab {
         let git = self.repo.as_ref().map(|s| s.repo.git.clone());
         cx.spawn_in(w, async move |this, cx| {
             let dir = folder.clone();
-            let (status, helper) = cx
-                .background_spawn(async move {
-                    // Point git here at the account, then read it back.
-                    let helper = git
-                        .map(|g| {
-                            tl::use_account_for_git(&g, &gh, &dir)?;
-                            if tl::helper_is_set(&tl::local_helpers(&g), &gh, &dir) {
-                                Ok(())
-                            } else {
-                                Err(GitError::Other(s::SI_HELPER_NOT_SET.into()))
-                            }
-                        })
-                        .transpose();
-                    (tl::check(&gh, &log, Some(&dir)), helper)
-                })
-                .await;
+            // Point git here at the account, then read it back.
+            let helper = match git {
+                None => None,
+                Some(g) => Some(
+                    async {
+                        tl::use_account_for_git(&g, &gh, &dir).await?;
+                        if tl::helper_is_set(&tl::local_helpers(&g).await, &gh, &dir) {
+                            Ok(())
+                        } else {
+                            Err(GitError::Other(s::SI_HELPER_NOT_SET.into()))
+                        }
+                    }
+                    .await,
+                ),
+            }
+            .transpose();
+            let status = tl::check(&gh, &log, Some(&dir)).await;
             let _ = this.update_in(cx, |this, w, cx| {
                 this.signin_finish(folder, status, helper.map(|_| ()), w, cx)
             });
@@ -579,6 +585,7 @@ impl Tab {
                         &dir,
                         host.as_deref(),
                     )
+                    .await
                 })
                 .await;
             let _ = this.update_in(cx, |this, w, cx| {
@@ -652,7 +659,7 @@ impl Tab {
             Some(argv) => {
                 let log = self.log.clone();
                 cx.background_spawn(async move {
-                    let _ = accounts::start_in_terminal(&argv, None, &log);
+                    let _ = accounts::start_in_terminal(&argv, None, &log).await;
                 })
                 .detach();
                 s::SI_INSTALL_STARTED

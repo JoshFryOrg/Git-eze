@@ -150,9 +150,12 @@ pub enum Opened {
 
 /// Opens a change request for every layer that has none, each based on the layer below, so a
 /// reviewer sees only that layer's commits. Layers that have one are left alone.
-pub fn open_change_requests(forge: &dyn Forge, stack: &Stack) -> Result<Vec<Opened>, GitError> {
+pub async fn open_change_requests(
+    forge: &dyn Forge,
+    stack: &Stack,
+) -> Result<Vec<Opened>, GitError> {
     stack.validate()?;
-    let open = forge.change_requests()?;
+    let open = forge.change_requests().await?;
     let mut out = Vec::new();
     for (head, base) in stack.layers() {
         if let Some(cr) = open.iter().find(|c| c.head_branch == head) {
@@ -162,15 +165,17 @@ pub fn open_change_requests(forge: &dyn Forge, stack: &Stack) -> Result<Vec<Open
             });
             continue;
         }
-        let url = forge.create_change_request(&NewChangeRequest {
-            head: head.clone(),
-            base: base.clone(),
-            title: head.clone(),
-            body: String::new(),
-            draft: false,
-            reviewers: Vec::new(),
-            labels: Vec::new(),
-        })?;
+        let url = forge
+            .create_change_request(&NewChangeRequest {
+                head: head.clone(),
+                base: base.clone(),
+                title: head.clone(),
+                body: String::new(),
+                draft: false,
+                reviewers: Vec::new(),
+                labels: Vec::new(),
+            })
+            .await?;
         out.push(Opened::Created { head, base, url });
     }
     Ok(out)
@@ -435,7 +440,7 @@ mod tests {
     use super::*;
     use crate::forge::capabilities::Capabilities;
     use crate::forge::fake::FakeForge;
-    use crate::git::Wait;
+    use crate::git::Wait as _;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     fn stack() -> Stack {
@@ -638,7 +643,7 @@ mod tests {
         };
         open.head_branch = "b".into();
         f.change_requests = vec![open];
-        let got = open_change_requests(&f, &stack()).unwrap();
+        let got = open_change_requests(&f, &stack()).wait().unwrap();
         assert_eq!(
             got[1],
             Opened::Existing {
