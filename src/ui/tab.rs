@@ -92,6 +92,8 @@ pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
 /// How strongly the selected graph row is tinted with the accent colour.
 const SELECTED_TINT: f32 = 0.28;
+/// Every graph row's tint in its lane's colour.
+const LANE_TINT: f32 = 0.07;
 
 mod rebase;
 mod repo_sets;
@@ -214,6 +216,8 @@ pub struct Tab {
     /// What the last long command finished ("Pushed"), shown until the refresh after it has
     /// redrawn the graph and a moment more, so the moved branch is seen with the notice.
     progress_done: Option<&'static str>,
+    /// A saved view's search, applied on the next frame (`Some(None)` closes the search).
+    view_search: Option<Option<crate::git::search::Query>>,
     _progress_task: Option<Task<()>>,
     /// The background fetch timer (none when the interval setting is 0).
     _fetch_task: Option<Task<()>>,
@@ -364,6 +368,7 @@ impl Tab {
             ai_draft: None,
             refresh_pending: false,
             progress_done: None,
+            view_search: None,
             hovered_row: None,
             line_selection: None,
             hovered_refs: None,
@@ -1319,6 +1324,9 @@ impl Tab {
 
 impl Render for Tab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(q) = self.view_search.take() {
+            self.restore_view_search(q, window, cx);
+        }
         if self.poll_videos(cx) {
             window.request_animation_frame();
         }
@@ -2614,11 +2622,11 @@ impl Tab {
         let prefs = self.layout_prefs(cx);
         let palette = graph_view::lane_palette(theme);
         let lane = graph_view::lane_color(&palette, row.color);
-        let tip = !labels.is_empty();
-        // The row of a branch tip carries a faint tint of its lane's colour, kept well below
-        // the selection's so the selected row is the one that stands out.
-        let base = base.when(tip && !selected && !marked && !hit, |d| {
-            d.bg(lane.opacity(0.05))
+        // Every row carries a faint tint of its lane's colour (the maintainer's reference,
+        // 2026-12-17), so a branch reads as one band down the graph; the same for tips and
+        // other commits, well below the selection's so the selected row stands out.
+        let base = base.when(!selected && !marked && !hit, |d| {
+            d.bg(lane.opacity(LANE_TINT))
         });
         let mut out = base;
         let mut face = Some(face);

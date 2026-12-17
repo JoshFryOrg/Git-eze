@@ -11,7 +11,7 @@ use super::{GitError, Mode};
 pub const PAGE: usize = 500;
 
 /// What the search text is matched against.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum Field {
     /// The whole commit message (`--grep`).
     #[default]
@@ -39,7 +39,8 @@ impl Field {
     ];
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Query {
     pub text: String,
     pub field: Field,
@@ -84,7 +85,7 @@ pub fn args(
     a.extend(walk.limits());
     let words = q.words();
     a.extend([
-        "--topo-order".into(),
+        "--date-order".into(),
         if words {
             // Id, author, message, separated by NUL; records end with RS.
             "--format=%H%x00%an <%ae>%x00%B%x1e".into()
