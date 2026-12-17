@@ -33,3 +33,15 @@ supersedes: nothing. Closes `plans/ai-assist.md`, `plans/file-preview.md`, `plan
 3. Windows arm64 asset.
 4. Video playback through the OS.
 5. Each old plan's leftovers and owed screenshots, then delete the plan.
+6. Async everywhere (`plans/async.md`, maintainer: "Everything in 0.1.3").
+7. **Rebase like the reference client** (maintainer, 2026-12-17: "We should be able to rebase and resolve merge
+   conflicts within a rebase"). Checked on 2026-12-17 on a throwaway repo: an interactive rebase that stops twice
+   on conflicts is resolved and continued in the app to the end (cards say "the branch you are rebasing onto" /
+   "your commit ..."; Continue, Skip this commit, Abort). Left to build, after the async merge (it touches
+   `src/git/history.rs`):
+   - The banner says where the rebase is: "Rebasing topic: commit 2 of 3, 'Add line 3'" (from the
+     `rebase-merge` folder's `msgnum`, `end`, `head-name` and `stopped-sha`, read through
+     `git rev-parse --git-path`).
+   - A HEAD label on the commit a detached HEAD points at, so the rebuilt commits are visible as they land.
+   - A range with merge commits: today the editor refuses with a plain message. Ask the maintainer whether to
+     offer `--rebase-merges` (keeps the merges) instead.
