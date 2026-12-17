@@ -417,7 +417,7 @@ pub fn commands() -> Vec<Command> {
             "zoom-out",
             s::CMD_ZOOM_OUT,
             ZoomOut,
-            [concat!(MOD!(), "--"), concat!(MOD!(), "-shift-_")],
+            [concat!(MOD!(), "--"), concat!(MOD!(), "-_")],
             None
         ),
         cmd!(
