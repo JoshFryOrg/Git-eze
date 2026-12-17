@@ -193,8 +193,6 @@ pub const DELETE_BRANCH_MENU: &str = "Delete branch…";
 pub const DELETE_BRANCH_TITLE: &str = "Delete branch?";
 pub const DELETE_BRANCH_DESC: &str = "This deletes the local branch";
 pub const FORCE_DELETE_TITLE: &str = "Delete an unmerged branch?";
-pub const FORCE_DELETE_DESC: &str =
-    "this branch has commits that are not merged anywhere. Deleting it anyway can lose them.";
 pub const FORCE_DELETE: &str = "Delete anyway";
 pub const DELETE_REMOTE_BRANCH_MENU: &str = "Delete from remote…";
 pub const DELETE_REMOTE_BRANCH_TITLE: &str = "Delete remote branch?";
@@ -210,8 +208,6 @@ pub const DEL_CHECKED_OUT: &str =
     "is the branch checked out here. Switch to another branch first, then delete it.";
 pub const DEL_REMOTE_NOTE: &str = "The remote copy is deleted for everyone who uses it.";
 pub const DEL_NOTHING_LOST: &str = "Every commit on it is also on another branch: nothing is lost.";
-pub const DEL_LOST: &str =
-    "commits are only on this branch and will be lost (a backup is kept for 30 days):";
 pub const DEL_AND_MORE: &str = "and more:";
 pub const DELETING_BRANCH: &str = "Deleting branch…";
 /// After a worktree is removed: its branch can go too.
@@ -1879,3 +1875,23 @@ pub fn ws_fetched(ok: usize, failed: usize) -> String {
 
 /// Bitbucket Cloud provider name.
 pub const FORGE_BITBUCKET: &str = "Bitbucket";
+
+/// The delete-branch dialog's warning: how many commits only this branch holds.
+pub fn del_lost(n: usize) -> String {
+    let what = if n == 1 {
+        "1 commit is"
+    } else {
+        &format!("{n} commits are")
+    };
+    format!("{what} only on this branch and will be lost (a backup is kept for 30 days):")
+}
+
+/// The second confirmation before deleting a branch whose commits are merged nowhere.
+pub fn force_delete_desc(n: usize) -> String {
+    let what = if n == 1 {
+        "1 commit that is".to_string()
+    } else {
+        format!("{n} commits that are")
+    };
+    format!("This branch has {what} not merged anywhere. Deleting it anyway can lose them.")
+}

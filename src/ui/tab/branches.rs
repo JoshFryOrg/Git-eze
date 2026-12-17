@@ -716,7 +716,7 @@ impl Tab {
                             window,
                             cx,
                             s::FORCE_DELETE_TITLE,
-                            format!("{}: {}", lost.len(), s::FORCE_DELETE_DESC),
+                            s::force_delete_desc(lost.len()),
                             s::FORCE_DELETE,
                             run,
                         );
@@ -754,11 +754,12 @@ impl Tab {
                 body.child(div().text_sm().child(s::DEL_NOTHING_LOST))
             } else {
                 const SHOWN: usize = 8;
-                body.child(div().text_sm().text_color(theme.danger).child(format!(
-                    "{} {}",
-                    lost.len(),
-                    s::DEL_LOST
-                )))
+                body.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.danger)
+                        .child(s::del_lost(lost.len())),
+                )
                 .children(lost.iter().take(SHOWN).enumerate().map(|(i, c)| {
                     crate::ui::labels::clip(("del-lost", i), format!("{}  {}", c.id, c.summary))
                         .text_xs()
