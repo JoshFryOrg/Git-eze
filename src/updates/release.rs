@@ -445,7 +445,9 @@ mod tests {
         assert_eq!(built, wanted);
         // The script names each asset git-eze-$version-$t.<ext>, as app_asset does.
         assert!(script.contains("name=\"git-eze-$version-$t\""));
-        assert!(script.contains("asset=\"$name.msi\""));
+        let msi = include_str!("../../packaging/windows/msi.sh");
+        assert!(msi.contains("name=\"git-eze-$version-$t\""));
+        assert!(msi.contains("msi=\"$dist/$name.msi\""));
         assert!(script.contains("asset=\"$name.tar.gz\""));
         assert!(script.contains("echo \"$(sha256 \"$asset\")  $asset\" > \"$asset.sha256\""));
     }

@@ -22,29 +22,30 @@ pass does the `publish` job publish one GitHub release with:
   `git-eze-<version>-aarch64-apple-darwin.tar.gz` (the app, `git-eze-cli`, the PDFium library, `LICENSE`,
   `LICENSE-pdfium`, `README.md`). The macOS build is not signed or notarised yet; the release notes say how to open
   it;
-- `git-eze-<version>-x86_64-pc-windows-msvc.msi` (built by WiX v5; a per-user install into
+- `git-eze-<version>-x86_64-pc-windows-msvc.msi` (packed by wixl from msitools on Linux; a per-user install into
   `%LocalAppData%\Programs\Git-eze`, no admin prompt, Start menu shortcut, `pdfium.dll` beside the app; a new
-  version replaces the old through the unchanged UpgradeCode; replacing a 0.1.x wixl package is still to be seen
-  on a real machine). Interactive setup
+  version replaces the old through the unchanged UpgradeCode; replacing an older install is still to be seen on a
+  real machine). Interactive setup
   offers "Add git-eze-cli to PATH", checked by default. Uncheck it to opt out, or pass `ADD_CLI_TO_PATH=0` to an
   unattended install. The PATH entry is per-user and MSI removes its segment on uninstall; open a new terminal
   after installation. Every run logs to `%TEMP%\MSI*.LOG`;
-- `git-eze-<version>-aarch64-pc-windows-msvc.msi`, the same installer built natively for Windows on Arm, with
-  PDFium's arm64 library;
+- `git-eze-<version>-aarch64-pc-windows-msvc.msi`, the same installer with programs built natively for Windows on
+  Arm and PDFium's arm64 library (the package itself is labelled x64, which Windows 11 on Arm installs);
 - beside each, `<asset>.sha256` (`<hex>  <asset>`), which the in-app updater checks before installing.
 
 No Intel Mac yet; nothing is code-signed yet (how Windows signing would be added: `decisions/release-pipeline.md`). To rebuild an existing tag, run the workflow by hand
 with that tag: it replaces the assets of the release.
 
 To try a package locally, on the same OS as the target: `bash packaging/package.sh <target> <scratch>/dist`. On
-Windows that needs WiX 5 on PATH (`dotnet tool install --global wix --version 5.0.2`) and runs in Git Bash.
+Windows it stages the programs; pack them with `packaging/windows/msi.sh <target> <dist>/payload-<target> <dist>` in
+an `ubuntu:26.04` container with `wixl msitools` installed.
 `docker build -f ci/Dockerfile .` runs the Linux gate from Windows; there is no Linux packaging in Docker any more.
 
 **Checking the installer**: `cargo test --test installer` checks the source (`packaging/windows/git-eze.wxs`): the
 options, progress, finished, cancelled and failed screens in the UI sequence, every button's `EndDialog`, the
 progress bar's events, `MsiLogging`, the per-user scope and UpgradeCode, the PATH option on by default and its
-component condition, and `pdfium.dll` beside the app. To check a built `.msi`, `wix msi decompile <asset>.msi -o
-x.wxs` and read it (the deploy job greps for the essentials). Installing, uninstalling and clicking through the
+component condition, and `pdfium.dll` beside the app. `msi.sh` checks every built `.msi`'s tables (`msiinfo
+export`), and `msiexec /a <asset>.msi /qn TARGETDIR=<folder>` unpacks one without installing it. Installing, uninstalling and clicking through the
 screens still need a person, on a machine (or Windows Sandbox) without the real install.
 
 **Versions** follow [semantic versioning](https://semver.org): `MAJOR.MINOR.PATCH`. Before 1.0, a release that

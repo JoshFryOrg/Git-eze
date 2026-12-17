@@ -11,7 +11,7 @@ reasoning in the `git-eze-ci-and-release` skill. Two choices were made while bui
 
 ### D1. Which version of the Windows installer tool should we use?
 
-status: open
+status: answered
 
 **Evidence:** WiX v6 and v7 come under the Open Source Maintenance Fee EULA: a fee for revenue-making use, and from
 v7 every command refuses to run until the EULA is accepted (https://docs.firegiant.com/wix/osmf/). WiX 5.0.2 has no
@@ -24,7 +24,11 @@ such terms. 5.0.2 built our installer cleanly on this machine (2026-12-16); noth
 
 **Recommendation:** A, because the installer uses nothing newer and it avoids a licence question.
 
-**Answer:**
+**Answer:** neither: wixl (maintainer, 2026-12-17: "wixl should be fine ... We don't want to be using something out
+of support, old major version where possible, or paid"). msitools 0.106, the current release, from Ubuntu 26.04
+LTS, packs the `.msi` in a Linux job; it now reads our own screens, the PATH entry and component conditions, which
+the 0.101 used for 0.1.0 could not (no more hand-imported tables). Proved 2026-12-17: built from the real programs,
+every table checked, and unpacked by `msiexec /a`.
 
 ### D2. Should 0.1.0 installs on Windows update themselves to 0.1.2?
 

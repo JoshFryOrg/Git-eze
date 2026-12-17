@@ -2,8 +2,8 @@
 # Builds one Git-eze release asset on its own platform: `packaging/package.sh <target> <dist>`, run by each
 # platform job of .github/workflows/deploy.yml on a native runner (and locally on the same OS). Steps: download
 # the pinned PDFium and check its SHA-256, `cargo build --release`, then pack the programs, PDFium and the
-# licences as git-eze-<version>-<target>.tar.gz (Linux, macOS) or .msi (Windows, WiX v5), and beside it
-# <asset>.sha256 holding "<hex>  <asset>".
+# licences as git-eze-<version>-<target>.tar.gz (Linux, macOS), with <asset>.sha256 holding "<hex>  <asset>"
+# beside it. For Windows it stages the files that packaging/windows/msi.sh packs into the .msi.
 # Asset names are what src/updates/release.rs looks for (`app_asset`, D14). A test
 # (`release::tests::package_script_targets_match_the_updater`) reads the TARGETS line below, so keep it one line.
 set -euo pipefail
@@ -46,13 +46,14 @@ out="target/$t/release"
 name="git-eze-$version-$t"
 case "$t" in
   *windows*)
-    # WiX v5 (`dotnet tool install --global wix --version 5.0.2`); no extensions: the screens are our own, in
-    # git-eze.wxs.
-    wix build -arch "$([ "${t%%-*}" = aarch64 ] && echo arm64 || echo x64)" -d Version="$version" -d Exe="$out/git-eze.exe" -d CliExe="$out/git-eze-cli.exe" \
-      -d License=LICENSE -d Pdfium="$pdfium_lib" -d PdfiumLicense="$pdfium_licence" \
-      -o "$dist/$name.msi" packaging/windows/git-eze.wxs
-    rm -f "$dist/$name.wixpdb"
-    asset="$name.msi" ;;
+    # The .msi is packed by wixl, which runs on Linux: stage what goes in it, and deploy.yml's `windows-msi`
+    # job runs packaging/windows/msi.sh on it.
+    payload="$dist/payload-$t"
+    mkdir -p "$payload"
+    cp "$out/git-eze.exe" "$out/git-eze-cli.exe" "$pdfium_lib" "$payload/"
+    cp "$pdfium_licence" "$payload/LICENSE-pdfium"
+    ls -l "$payload"
+    exit 0 ;;
   *)
     stage="$work/stage/$name"
     mkdir -p "$stage"

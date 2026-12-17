@@ -66,9 +66,6 @@ jobs:
       - uses: taiki-e/install-action@v2
         with:
           tool: cargo-nextest
-      - name: WiX v5 for the installer
-        if: runner.os == 'Windows'
-        run: dotnet tool install --global wix --version 5.0.2
       - name: Git identity for the tests' throwaway repositories
         run: |
           git config --global user.name ci
@@ -82,19 +79,40 @@ jobs:
         run: |
           mkdir -p pdfium-check
           case "${{ matrix.target }}" in
-            *windows*) echo "skipped: the library is inside the .msi (checked by decompiling below)" ;;
+            *windows*) echo "skipped: the library goes into the .msi (checked by windows-msi)" ;;
             *) tar -xzf dist/*.tar.gz -C pdfium-check
                lib=$(find pdfium-check -name 'libpdfium.*' | head -n 1)
                GIT_EZE_TEST_PDFIUM="$PWD/$lib" cargo nextest run draws_the_first_page_with_a_real_library ;;
           esac
-      - name: The installer holds its screens, PATH option and PDFium
-        if: runner.os == 'Windows'
-        run: |
-          wix msi decompile dist/*.msi -o pdfium-check/installer.wxs
-          for want in 'Dialog Id="PathOptions"' 'Dialog Id="FailedDlg"' 'OnExit="success"' 'Id="CliPathEntry"' \
-                      'Name="pdfium.dll"' 'Condition="ADD_CLI_TO_PATH = 1"'; do
-            grep -q "$want" pdfium-check/installer.wxs || { echo "::error::built MSI lacks $want"; exit 1; }
-          done
+      - uses: actions/upload-artifact@v7
+        with:
+          # Windows jobs hand their programs to windows-msi, which packs the .msi; the rest upload their asset.
+          name: ${{ runner.os == 'Windows' && 'payload' || 'asset' }}-${{ matrix.target }}
+          path: ${{ runner.os == 'Windows' && format('dist/payload-{0}/*', matrix.target) || 'dist/*' }}
+          if-no-files-found: error
+
+  # The Windows installers are packed by wixl 0.106 (msitools, LGPL, free; a build tool, nothing of it ships), from
+  # Ubuntu 26.04 LTS, which runs on Linux; msi.sh then checks the built tables (decisions/release-pipeline.md D1).
+  windows-msi:
+    needs: [platform]
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-pc-windows-msvc, aarch64-pc-windows-msvc]
+    runs-on: ubuntu-latest
+    container: ubuntu:26.04
+    steps:
+      - name: wixl and msitools
+        run: apt-get update && apt-get install -y --no-install-recommends wixl msitools
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v8
+        with:
+          name: payload-${{ matrix.target }}
+          path: payload
+      - name: Pack and check the installer
+        run: bash packaging/windows/msi.sh "${{ matrix.target }}" payload dist
       - uses: actions/upload-artifact@v7
         with:
           name: asset-${{ matrix.target }}
@@ -102,7 +120,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [platform]
+    needs: [platform, windows-msi]
     runs-on: ubuntu-latest
     permissions:
       contents: write

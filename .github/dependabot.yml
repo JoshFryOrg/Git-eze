@@ -26,8 +26,8 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Base image: rust:1-bookworm (ci/Dockerfile, the local Linux gate). PDFium and WiX in packaging/package.sh and
-  # deploy.yml are hand pins (rulebook/dependencies.md).
+  # Base image: rust:1-bookworm (ci/Dockerfile, the local Linux gate). PDFium in packaging/package.sh and the
+  # ubuntu:26.04 image wixl runs in (deploy.yml) are hand pins (rulebook/dependencies.md).
   - package-ecosystem: "docker"
     directories: ["/ci"]
     target-branch: "develop"

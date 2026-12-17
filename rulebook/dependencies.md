@@ -38,11 +38,13 @@ Written by agents and can be wrong: the maintainer is the authority.
     `pdfium-mac-arm64.tgz` ff8b91a67548f723170700a4b6ca68d4facf40c12996b503f33b7a8b440fbc45.
     Move the tag and all four together (`gh release view -R bblanchon/pdfium-binaries --json assets` shows the
     digests; download and `sha256sum` to confirm), and keep `pdfium-render`'s `pdfium_*` API feature at or below it.
-  - **WiX Toolset 5.0.2** (`deploy.yml`, `dotnet tool install --global wix --version 5.0.2`; 2026-12-16): builds
-    the Windows `.msi`; a build tool, nothing of it ships (no custom actions, no WiX UI extension). v5 rather than
-    v6 or v7 because those come under the Open Source Maintenance Fee EULA (a fee for revenue-making use, explicit
-    acceptance from v7: https://docs.firegiant.com/wix/osmf/); moving to them is the maintainer's call. NuGet
-    checks the package's signature on install.
+  - **wixl and msitools 0.106** (GNOME msitools, LGPL-2.1, free; `deploy.yml`'s `windows-msi` job installs
+    Ubuntu 26.04 LTS's `wixl msitools` in an `ubuntu:26.04` container; 2026-12-17): build and check the Windows
+    `.msi` (`packaging/windows/msi.sh`); a build tool, nothing of it ships. Chosen over WiX because the maintainer
+    wants no tool that is out of support, an old major version, or paid: WiX 5 gets no more fixes and WiX 6 and 7
+    come under the Open Source Maintenance Fee EULA (decisions/release-pipeline.md D1). Moves with the Ubuntu LTS:
+    a newer msitools comes with the next LTS image. wixl writes x86 and x64 packages only, so the arm64 `.msi` is
+    labelled x64 (Windows 11 on Arm installs it; the programs inside are arm64).
 - **The control channel's crates are ones already in the tree** (vetted 2026-12-16, CLI plan D6): `windows-sys`
   0.61 (Windows only: named pipe, security descriptor, token SID), `libc` 0.2 (Unix only: the peer's uid),
   `getrandom` 0.3 (the token), all MIT OR Apache-2.0 and not yanked. No IPC crate was added: `interprocess` would

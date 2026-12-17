@@ -1,7 +1,8 @@
-//! The Windows installer's screens and options, checked as source: `packaging/windows/git-eze.wxs`,
-//! built by WiX v5 in `packaging/package.sh`. Each element is found by its tag and `Id` and its
-//! attributes read, so a renamed dialog, an unwired button or a lost option fails here. The built
-//! `.msi` is checked by decompiling it (RELEASING.md); clicking through it still needs a person.
+//! The Windows installer's screens and options, checked as source: `packaging/windows/git-eze.wxs`
+//! (WiX v3 schema), built by wixl in `packaging/windows/msi.sh`. Each element is found by its tag
+//! and `Id` and its attributes read, so a renamed dialog, an unwired button or a lost option fails
+//! here. The built `.msi`'s tables are checked by `msi.sh` itself; clicking through it still needs a
+//! person.
 
 use std::path::Path;
 
@@ -81,9 +82,8 @@ fn every_installer_screen_exists_and_is_in_the_ui_sequence() {
     assert_eq!(attr(&show("FailedDlg"), "OnExit").as_deref(), Some("error"));
     let options = show("PathOptions");
     assert_eq!(attr(&options, "After").as_deref(), Some("FileCost"));
-    assert_eq!(
-        attr(&options, "Condition").as_deref(),
-        Some("NOT Installed"),
+    assert!(
+        seq.contains(r#"<Show Dialog="PathOptions" After="FileCost">NOT Installed</Show>"#),
         "the options screen only on a first install"
     );
     assert_eq!(
@@ -166,16 +166,19 @@ fn logging_is_on_and_the_path_feature_is_present_and_on_by_default() {
         src.contains(r#"<Property Id="ADD_CLI_TO_PATH" Value="1" />"#),
         "on by default"
     );
-    let package = find_tag(&src, 0, "Package", &["Name=\"Git-eze\""])
+    let package = find_tag(&src, 0, "Package", &["InstallScope="])
         .expect("package")
         .1;
     assert_eq!(
-        attr(&package, "Scope").as_deref(),
+        attr(&package, "InstallScope").as_deref(),
         Some("perUser"),
         "no admin prompt"
     );
+    let product = find_tag(&src, 0, "Product", &["Name=\"Git-eze\""])
+        .expect("product")
+        .1;
     assert_eq!(
-        attr(&package, "UpgradeCode").as_deref(),
+        attr(&product, "UpgradeCode").as_deref(),
         Some("6B0F2E7A-4C1D-4E8B-9A57-3D2C1B0E9F41"),
         "the UpgradeCode never changes, so a new version replaces the old"
     );
@@ -199,7 +202,7 @@ fn logging_is_on_and_the_path_feature_is_present_and_on_by_default() {
 
     let cli = element(&src, "Component", "CliPath");
     assert!(
-        cli.contains(r#"Condition="ADD_CLI_TO_PATH = 1""#),
+        cli.contains("<Condition>ADD_CLI_TO_PATH = 1</Condition>"),
         "unticked skips only the PATH entry"
     );
     let (_, env) = find_tag(&cli, 0, "Environment", &["Id=\"CliPathEntry\""]).expect("PATH entry");
