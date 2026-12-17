@@ -65,6 +65,9 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `layout::BUTTON_ROW_MIN` (2026-12-15).
 - **Graph edges turn with rounded right angles** out of and into the dot, never diagonals (maintainer,
   2026-12-15); geometry is pure in `ui::graph_view`.
+- **The graph reads like the reference client's** (maintainer, 2026-12-17, after comparing screenshots): commits
+  in date order (`git log --date-order`, so the most recently committed branch sits leftmost), every row tinted
+  with its lane's colour (`LANE_TINT`, 7%), and the author's picture kept inside each dot, merge dots included.
 - **Diffs are our own view** (maintainer, D2, 2026-12-15): `ui::tab::diff_view`, never gpui-kit's
   `Diff`. Tints fill the pane width, hunks are split by a divider in a theme colour, changed words get a stronger
   tint. Reason: the kit's unified tints stopped at the longest line and its divider could not be seen.
@@ -112,6 +115,8 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   matches nothing shows nothing rather than everything (`app::views::SavedView::to_walk`). `git-eze-cli view`.
   A view saved in the app also keeps the graph columns (widths, hidden, order) and restores them; an older view
   without them leaves the columns alone; a view needs a name (Save is disabled, saying why) (2026-12-16).
+  Clicking a view loads it whole, its search included (`SavedView.search`); each view in the menu has its own
+  delete icon on the right (maintainer, 2026-12-17).
 - **Graph search dims, never hides** (2026-12-16): while a search has matches the other rows show at 40%;
   "1 of N", Up/Down (and Enter / Shift+Enter) in the box step between matches, Escape clears.
 - **Branch and tag names fold by slash** in the left panel (`app::name_tree`, 2026-12-16): one folder per slash
