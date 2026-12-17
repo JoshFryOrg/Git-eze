@@ -31,8 +31,6 @@ pass does the `publish` job publish one GitHub release with:
   after installation. Every run logs to `%TEMP%\MSI*.LOG`;
 - `git-eze-<version>-aarch64-pc-windows-msvc.msi`, the same installer built natively for Windows on Arm, with
   PDFium's arm64 library;
-- the same `.msi` again as `git-eze-<version>-x86_64-pc-windows-gnu.msi`, so a 0.1.x app (built for the GNU
-  target, whose updater asks for that name) still finds its update. Drop it once no 0.1.x installs remain;
 - beside each, `<asset>.sha256` (`<hex>  <asset>`), which the in-app updater checks before installing.
 
 No Intel Mac yet; nothing is code-signed yet (how Windows signing would be added: `decisions/release-pipeline.md`). To rebuild an existing tag, run the workflow by hand

@@ -28,7 +28,7 @@ such terms. 5.0.2 built our installer cleanly on this machine (2026-12-16); noth
 
 ### D2. Should 0.1.0 installs on Windows update themselves to 0.1.2?
 
-status: open
+status: answered
 
 **Evidence:** 0.1.0 was built for the GNU target, so its updater asks for `git-eze-<v>-x86_64-pc-windows-gnu.msi`
 (`updates::release::app_target` before this change). From 0.1.2 the Windows build is MSVC and its installer is named
@@ -43,7 +43,8 @@ status: open
 
 **Recommendation:** A, because nobody on 0.1.0 is left behind, and it is one line to remove later.
 
-**Answer:**
+**Answer:** B, only the new name (maintainer, 2026-12-17): from 0.1.3 the release has no `...-windows-gnu.msi`; a 0.1.0
+Windows install is updated by hand once.
 
 ### D3. How would Git-eze's Windows installer be signed?
 

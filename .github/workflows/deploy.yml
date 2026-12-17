@@ -120,12 +120,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version="${TAG#v}"
-          # 0.1.x apps look for the GNU installer's name; give them the MSVC one under it (same UpgradeCode),
-          # so they still update. Drop once no 0.1.x installs remain.
-          msi="git-eze-$version-x86_64-pc-windows-msvc.msi"
-          old="git-eze-$version-x86_64-pc-windows-gnu.msi"
-          cp "dist/$msi" "dist/$old"
-          (cd dist && echo "$(sha256sum "$old" | cut -d' ' -f1)  $old" > "$old.sha256")
           ls -l dist
           notes="The macOS build (Apple silicon) is not signed or notarised yet: after unpacking, run \`xattr -dr com.apple.quarantine git-eze-$version-aarch64-apple-darwin\` or open it with right-click, Open."
           if gh release view "$TAG" >/dev/null 2>&1; then

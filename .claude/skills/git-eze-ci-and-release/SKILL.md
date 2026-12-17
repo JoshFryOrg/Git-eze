@@ -50,9 +50,9 @@ the local Linux gate from Windows.
 | PDFium check | Linux/macOS: unpack the tarball, run `draws_the_first_page_with_a_real_library` with `GIT_EZE_TEST_PDFIUM` pointing at the packaged library. Windows: `wix msi decompile` and grep for the screens, PATH entry and `pdfium.dll` |
 | `upload-artifact` `asset-<target>` | `publish` downloads them all with `merge-multiple` |
 
-`publish` copies the MSVC `.msi` to the old `-x86_64-pc-windows-gnu.msi` name (with its own `.sha256`) so a 0.1.x
-app, whose updater asks for the GNU name, still updates; the MSI's UpgradeCode replaces the old install. Drop it once
-no 0.1.x installs remain.
+`publish` uploads each job's assets as they are. From 0.1.3 there is no copy under the old
+`-x86_64-pc-windows-gnu.msi` name (decisions/release-pipeline.md D2): a 0.1.0 install, whose updater asks for that
+name, is updated by hand once.
 
 ## Asset names are a contract
 

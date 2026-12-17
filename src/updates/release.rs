@@ -10,9 +10,9 @@
 //! it `<asset>.sha256` whose first word is the file's SHA-256 in hex. The version is the tag
 //! without its `v`.
 //! Each asset is built on its own platform's runner (`packaging/package.sh`, run by
-//! `deploy.yml`). Windows was built for the GNU target up to 0.1.x; from 0.1.2 it is MSVC, and
-//! the release also carries the MSVC installer under the old `-pc-windows-gnu.msi` name so a
-//! 0.1.x app still finds its update (`deploy.yml`, "Publish").
+//! `deploy.yml`). Windows was built for the GNU target in 0.1.0; from 0.1.2 it is MSVC, and from
+//! 0.1.3 no installer is published under the old `-pc-windows-gnu.msi` name, so a 0.1.0 install
+//! is updated by hand once (decisions/release-pipeline.md D2).
 
 use std::ffi::OsString;
 use std::path::Path;
