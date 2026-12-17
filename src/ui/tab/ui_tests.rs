@@ -802,3 +802,36 @@ fn a_changed_video_offers_the_system_player_for_each_side(cx: &mut TestAppContex
     assert!(label(&h, cx, "fp-play-0").starts_with(s::FP_OPEN_PLAYER));
     assert!(label(&h, cx, "fp-play-1").contains(s::IMAGE_AFTER));
 }
+
+/// A click on the dimmed layer outside the repository picker closes it.
+#[gpui_kit::test]
+fn a_click_outside_the_repository_picker_closes_it(cx: &mut TestAppContext) {
+    use gpui_kit::MouseButton;
+    use gpui_kit::test::TestEventExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| {
+            t.open_palette(super::tools::PaletteKind::Repos, window, cx)
+        })
+    });
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.palette.is_some()));
+    // Straight below the panel, in its column: a stretched panel wrapper once swallowed this
+    // press. Hover first, then press, as a person would.
+    let width = h.with(cx, |window, _| window.viewport_size().width);
+    let outside = point(width / 2., px(500.));
+    h.with(cx, |window, cx| window.pointer_move(outside, None, cx));
+    h.settle(cx);
+    h.with(cx, |window, cx| {
+        window.pointer_down(outside, MouseButton::Left, cx);
+        window.pointer_up(outside, MouseButton::Left, cx);
+    });
+    h.settle(cx);
+    assert!(
+        tab.read_with(cx, |t, _| t.palette.is_none()),
+        "the picker closed"
+    );
+}

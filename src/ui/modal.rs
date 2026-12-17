@@ -152,6 +152,9 @@ pub fn backdrop(
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .flex()
             .justify_center()
+            // The panel keeps its own height: stretched, its wrapper would cover the whole column
+            // below it and swallow a click there, so the picker would not close.
+            .items_start()
             .pt(top)
             .child(
                 div()
