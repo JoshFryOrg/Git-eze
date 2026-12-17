@@ -84,7 +84,7 @@ pub fn panels(width: f32, prefs: &LayoutPrefs) -> Panels {
 /// Nothing is dropped for want of room (maintainer, 2026-12-15): when they do not fit, the whole
 /// table scrolls sideways, see [`table_width`].
 pub fn fit_columns(prefs: &LayoutPrefs) -> Vec<GraphColumn> {
-    GraphColumn::ALL
+    GraphColumn::ordered(&prefs.column_order)
         .into_iter()
         .filter(|c| *c == GraphColumn::Message || !prefs.hidden_columns.contains(c))
         .collect()
@@ -208,6 +208,9 @@ impl Splitter {
         }
     }
 }
+
+/// The height of Settings, About's licence browser (the component list and its text).
+pub const LICENCES_H: f32 = 440.;
 
 #[cfg(test)]
 mod tests {

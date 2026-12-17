@@ -191,6 +191,9 @@ pub enum Cmd {
     Search(SearchArgs),
     /// Which commit last changed each line of a file.
     Blame(BlameArgs),
+    /// What one file's change in a commit is (a preview's summary): kind, size, and what its
+    /// header or file list says.
+    Show(ShowArgs),
     /// Two revisions side by side: the files that differ and the commits only on each side.
     Compare { a: String, b: String },
     /// Updates to Git-eze, git, gh and josh, through gh.
@@ -209,7 +212,12 @@ pub enum Cmd {
     #[command(subcommand)]
     Tab(TabCmd),
     /// The commands the running app's tabs have run this session.
-    LogCommands,
+    LogCommands {
+        /// Keep printing each new command as the app runs it, until interrupted (one JSON
+        /// object per line with --json).
+        #[arg(long)]
+        follow: bool,
+    },
     /// The git-eze skill for Claude Code.
     #[command(subcommand)]
     Skill(SkillCmd),
@@ -497,6 +505,15 @@ pub enum PrCmd {
         #[arg(long, requires = "line")]
         suggest: bool,
     },
+    /// Answers a thread of comments on a line (ID from `pr comments`).
+    Reply {
+        number: u64,
+        id: u64,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+    },
     /// Approves the pull request, or requests changes (which needs a comment).
     Review {
         number: u64,
@@ -537,6 +554,8 @@ pub enum WorkspaceCmd {
     Status { name: String },
     /// Fetches every remote of each repository.
     Fetch { name: String },
+    /// Opens the workspace's repositories in the running app, one tab each.
+    Open { name: String },
 }
 
 #[derive(Subcommand, Debug)]
@@ -622,6 +641,17 @@ pub struct BlameArgs {
     pub rev: Option<String>,
     #[arg(long)]
     pub ignore_whitespace: bool,
+}
+
+#[derive(Args, Debug)]
+pub struct ShowArgs {
+    /// The commit whose change to show (against its first parent).
+    pub rev: String,
+    /// The file, after `--` if it could look like an option.
+    pub path: String,
+    /// Read the whole file past the 10 MB preview cap (archives need it for their list).
+    #[arg(long)]
+    pub whole: bool,
 }
 
 #[derive(Subcommand, Debug)]
@@ -1241,6 +1271,7 @@ impl Cmd {
                 PrCmd::Checks { .. } => "pr.checks",
                 PrCmd::Comments { .. } => "pr.comments",
                 PrCmd::Comment { .. } => "pr.comment",
+                PrCmd::Reply { .. } => "pr.reply",
                 PrCmd::Review { .. } => "pr.review",
             },
             Cmd::Sparse(c) => match c {
@@ -1255,6 +1286,7 @@ impl Cmd {
                 WorkspaceCmd::Remove { .. } => "workspace.remove",
                 WorkspaceCmd::Status { .. } => "workspace.status",
                 WorkspaceCmd::Fetch { .. } => "workspace.fetch",
+                WorkspaceCmd::Open { .. } => "workspace.open",
             },
             Cmd::Signing(c) => match c {
                 SigningCmd::Status => "signing.status",
@@ -1275,6 +1307,7 @@ impl Cmd {
             },
             Cmd::Search(_) => "search",
             Cmd::Blame(_) => "blame",
+            Cmd::Show(_) => "show",
             Cmd::Compare { .. } => "compare",
             Cmd::Update(c) => match c {
                 UpdateCmd::Check => "update.check",
@@ -1311,7 +1344,7 @@ impl Cmd {
                 TabCmd::Close { .. } => "tab.close",
                 TabCmd::Move { .. } => "tab.move",
             },
-            Cmd::LogCommands => "log-commands",
+            Cmd::LogCommands { .. } => "log-commands",
             Cmd::Skill(c) => match c {
                 SkillCmd::Print => "skill.print",
                 SkillCmd::Path => "skill.path",

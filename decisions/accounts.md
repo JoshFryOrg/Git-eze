@@ -18,3 +18,13 @@ Landed in `github::token_login::paste_login` (stdin to `gh auth login --with-tok
 logged), first behind the Accounts page's "Sign in with a token" guide and since phase 18b the "Sign in to GitHub"
 dialog's "Paste a token"; the rule is in `AGENTS.md` and
 `rulebook/network-and-privacy.md`.
+
+### D2. Should Git-eze offer its own browser sign-in (OAuth) beside gh, glab, az and git?
+
+status: applied
+
+**Evidence:** A browser sign-in without the provider's command-line program needs an OAuth app registered with
+each provider, whose client ID ships inside Git-eze, and the app holding tokens itself.
+
+**Answer:** No (maintainer, 2026-12-16). Sign-in stays with the user's own programs, plus the token paste of D1.
+Not to be re-proposed without a new reason.

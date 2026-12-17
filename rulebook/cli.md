@@ -1,7 +1,7 @@
 # The command line
 
-Written by agents and can be wrong: the maintainer is the authority. From the CLI plan (`plans/cli-and-plugin.md`
-in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git-eze-cli.rs`.
+Written by agents and can be wrong: the maintainer is the authority. From the CLI plan (deleted once built; its answers are in
+`decisions/cli-and-plugin.md`; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git-eze-cli.rs`.
 
 - **One implementation, two front ends.** A command calls the same typed function the app calls (`git::*`,
   `app::settings`, `github`, `josh`, `updates`), through the same `Runner`. Logic the command line needs that sits
@@ -45,10 +45,12 @@ in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git
 - **`rebase REV -i --todo FILE`** takes git's todo format (`parse_todo`), ids shortened or not; the todo must name
   every commit after the base once, `exec` lines are refused, reword and squash messages come from
   `--message ID=FILE`. Dropped or pushed commits need `--yes`. This program is the sequence editor, as the app is.
-- **Window, tab, `repo open` and `log-commands` go through the control channel** (`cli::control`, `control::client`)
+- **Window, tab, `repo open`, `workspace open` and `log-commands` go through the control channel** (`cli::control`, `control::client`)
   and need the running app (exit 7 `gui_not_running` without one; another protocol version is exit 5 `version`).
-  Paths are sent as the repository's canonical top folder; the app refuses any other (`control::check`). The app
-  runs each request on its main thread from a polling task (`ui::remote`); its server threads only parse.
+  Paths are sent as the repository's canonical top folder; the app refuses any other (`control::check`, every path
+  of a `workspace-open` too). The app
+  runs each request on its main thread from a polling task (`ui::remote`); its server threads only parse. `log-commands --follow` polls
+  the same request (every 400 ms) rather than holding a stream open, so the protocol stays one answer per request.
 - **One app per data folder** (single instance): `git-eze [<path>]` asks a running app to open the repository
   (or a new window) and exits (`main::hand_over`). A throwaway `GIT_EZE_DATA_DIR` is its own instance.
 - **The skill is generated** (`cli::skill`): `plugin/git-eze/skills/git-eze/{SKILL.md,reference.md}` come from
@@ -56,7 +58,11 @@ in the plans repo; D1 to D4 answered 2026-12-15). Code: `src/cli/`, `src/bin/git
   plugin/git-eze/skills/git-eze`) in the same commit as any table, argument or template change (a test fails
   otherwise). `plugin.json`'s `version` equals `Cargo.toml`'s (a test); the marketplace entry carries none. The
   repo-root `.claude-plugin/marketplace.json` is a private install source, never published (D2);
-  `claude plugin validate --strict .` and `plugin/git-eze` pass.
+  `claude plugin validate --strict .` and `plugin/git-eze` pass when run by hand. CI has no `claude` (installing
+  it there is not done, and the workflows are the maintainer's to change), so the Rust test
+  `the_manifests_follow_the_documented_schema` checks both manifests and the skill's frontmatter against the
+  documented fields (code.claude.com plugins manifest and marketplace references, read 2026-12-16), stricter than
+  the loader: an unknown key fails. Re-read those pages when Claude Code adds fields (2026-12-16).
 - **AI commands send only with `--yes`** (`ai.*`, plan `ai-assist`): without it they stop with exit 3 and say
   exactly which files would be sent and which were held back (the command line's preview); `--dry-run` answers
   the same preview with exit 0. They resolve the profile with `ai::ready` (the app's switches, D1; folder policy,

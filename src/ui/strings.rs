@@ -193,25 +193,20 @@ pub const DELETE_BRANCH_MENU: &str = "Delete branch…";
 pub const DELETE_BRANCH_TITLE: &str = "Delete branch?";
 pub const DELETE_BRANCH_DESC: &str = "This deletes the local branch";
 pub const FORCE_DELETE_TITLE: &str = "Delete an unmerged branch?";
-pub const FORCE_DELETE_DESC: &str =
-    "this branch has commits that are not merged anywhere. Deleting it anyway can lose them.";
 pub const FORCE_DELETE: &str = "Delete anyway";
 pub const DELETE_REMOTE_BRANCH_MENU: &str = "Delete from remote…";
 pub const DELETE_REMOTE_BRANCH_TITLE: &str = "Delete remote branch?";
 pub const DELETE_REMOTE_BRANCH_DESC: &str = "This deletes the branch on the remote for everyone:";
 /// Delete a branch here, on its remote, or both (2026-12-16).
 pub const DELETE_BRANCH_WHERE: &str = "Delete branch";
-pub const DEL_HERE: &str = "On this computer";
-pub const DEL_ON: &str = "On";
-pub const DEL_BOTH: &str = "Both";
+/// The same words as the left panel's sections: "Local", then the remote's own name.
+pub const DEL_BOTH_JOIN: &str = "and";
 pub const DEL_CHECKED_OUT_NOTE: &str =
     "It is checked out here, so only the copy on the remote can be deleted.";
 pub const DEL_CHECKED_OUT: &str =
     "is the branch checked out here. Switch to another branch first, then delete it.";
 pub const DEL_REMOTE_NOTE: &str = "The remote copy is deleted for everyone who uses it.";
 pub const DEL_NOTHING_LOST: &str = "Every commit on it is also on another branch: nothing is lost.";
-pub const DEL_LOST: &str =
-    "commits are only on this branch and will be lost (a backup is kept for 30 days):";
 pub const DEL_AND_MORE: &str = "and more:";
 pub const DELETING_BRANCH: &str = "Deleting branch…";
 /// After a worktree is removed: its branch can go too.
@@ -236,7 +231,7 @@ pub const CLONE_INTO: &str = "Clones into";
 pub const LOCAL_ONLY: &str = "local only: not on the remote";
 pub const NOT_PUSHED: &str = "not pushed";
 
-// ---- History operations, undo and redo, stashes, patches, hooks ----
+// History operations, undo and redo, stashes, patches, hooks
 pub const RESET_MENU: &str = "Reset current branch to here";
 pub const RESET_SOFT: &str = "Soft: keep all changes, staged";
 pub const RESET_MIXED: &str = "Mixed: keep all changes, unstaged";
@@ -337,7 +332,7 @@ pub const SKIP_HOOKS_TITLE: &str = "Skip hooks?";
 pub const SKIP_HOOKS_DESC: &str = "This runs again without these checks:";
 pub const SKIP_HOOKS_OK: &str = "Skip hooks and retry";
 
-// ---- Interactive rebase, and the rewrites built on it ----
+// Interactive rebase, and the rewrites built on it
 pub const REBASE_FROM_HERE: &str = "Interactive rebase from here…";
 pub const REBASE_ONTO_INTERACTIVE: &str = "Rebase current branch onto this interactively…";
 pub const MOVE_UP_MENU: &str = "Move commit up";
@@ -384,7 +379,7 @@ pub const REBASE_CONFIRM_OK: &str = "Rewrite";
 pub const REBASE_IN_PROGRESS: &str =
     "A merge, rebase or cherry-pick is already in progress. Finish or abort it first.";
 
-// ---- Conflicts ----
+// Conflicts
 pub const NEED_YOU_ONE: &str = "1 file needs you.";
 pub const NEED_YOU_MANY: &str = "files need you.";
 pub const ALL_RESOLVED: &str =
@@ -452,7 +447,7 @@ pub const TAKE_OURS_COMMIT: &str = "Keep current commit";
 pub const TAKE_THEIRS_COMMIT: &str = "Take incoming commit";
 pub const SUBMODULE_NOTE: &str = "The submodule's own folder is not changed. Update the submodule afterwards if you need its files.";
 
-// ---- GitHub (phase 10) ----------------------------------------------------------------------
+// GitHub
 pub const PULL_REQUESTS: &str = "Pull requests";
 pub const ISSUES: &str = "Issues";
 pub const PR_ASSIGNED: &str = "Assigned to you";
@@ -549,7 +544,7 @@ pub const RERUN_FAILED: &str = "Re-run failed jobs:";
 pub const RERUN_STARTED: &str = "Re-run started for";
 pub const GH_DONE: &str = "Done on GitHub.";
 
-// Phase 11: search, graph filters, file history, blame, compare, links.
+// Search, graph filters, file history, blame, compare, links
 pub const SEARCH: &str = "Search";
 pub const SHEET_SEARCH: &str = "Find a shortcut";
 pub const SHEET_NONE: &str = "No shortcut matches";
@@ -567,8 +562,22 @@ pub const REGEX_TIP: &str = "Regular expression";
 pub const SEARCHING: &str = "Searching…";
 pub const NO_MATCHES: &str = "No matches";
 pub const MATCHES_OF: &str = "of";
-pub const NEXT_MATCH: &str = "Next match (F3)";
-pub const PREV_MATCH: &str = "Previous match (Shift+F3)";
+pub const CMD_SEARCH_BOX_NEXT: &str = "Next search match, from the search box";
+pub const CMD_SEARCH_BOX_PREV: &str = "Previous search match, from the search box";
+pub const AREA_GENERAL: &str = "General";
+pub const AREA_TABS: &str = "Repositories, tabs and windows";
+pub const AREA_VIEW: &str = "View";
+pub const AREA_GRAPH: &str = "Graph";
+pub const AREA_SEARCH: &str = "Search";
+pub const AREA_FILES: &str = "Files";
+pub const AREA_DIFF: &str = "Diff";
+pub const AREA_COMMIT: &str = "Commit";
+pub const AREA_BRANCHES: &str = "Branches and remotes";
+pub const AREA_OPERATIONS: &str = "Merge, rebase and bisect";
+pub const AREA_GITHUB: &str = "GitHub";
+pub const AREA_AI: &str = "AI";
+pub const NEXT_MATCH: &str = "Next match (Down, Enter or F3)";
+pub const PREV_MATCH: &str = "Previous match (Up, Shift+Enter or Shift+F3)";
 pub const CLOSE_SEARCH: &str = "Close search (Escape)";
 pub const NOT_IN_GRAPH: &str =
     "That commit is not in the graph as it is filtered now. Show everything to find it.";
@@ -624,7 +633,7 @@ pub const NOT_A_REVISION: &str = "names no commit here.";
 pub const SAME_REVISIONS: &str = "Both sides are the same commit: nothing differs.";
 pub const LIMITED_TO: &str = "showing the newest";
 
-// ---- Worktrees, submodules, LFS, bare repositories (phase 12) ----
+// Worktrees, submodules, LFS, bare repositories
 pub const WORKTREES: &str = "Worktrees";
 pub const SUBMODULES: &str = "Submodules";
 pub const WT_CURRENT: &str = "This window";
@@ -725,7 +734,7 @@ pub const RS_FORMAT_UNTESTED: &str =
 pub const BARE_BANNER: &str = "This is a bare repository: it has no working files, so staging, committing, checkout, pull and stashes are off. Branches, tags, history and push still work.";
 pub const BARE_NO_WORK_TREE: &str = "Needs working files: this repository is bare.";
 
-// ---- Phase 13: tabs, windows, palette, keyboard, settings, diff tools ----
+// Tabs, windows, palette, keyboard, settings, diff tools
 pub const NEW_TAB: &str = "New tab";
 pub const PIN: &str = "Pin";
 pub const UNPIN: &str = "Unpin";
@@ -808,7 +817,26 @@ pub const DIFF_CHANGES_ONLY_TIP: &str = "Show only the changes";
 pub const DIFF_CLOSE_TIP: &str = "Close the diff";
 pub const IMAGE_BEFORE: &str = "Before";
 pub const IMAGE_AFTER: &str = "After";
-pub const IMAGE_NONE: &str = "No image on this side.";
+// File previews (plan `file-preview`): what a binary file is, shown in place of "no changes".
+pub const FP_NONE: &str = "Not in this version.";
+pub const FP_TOO_LARGE: &str = "Too large to preview";
+pub const FP_PREVIEW_ANYWAY: &str = "Preview anyway";
+pub const FP_PREVIEW_ANYWAY_TIP: &str =
+    "Read the whole file and show it. Large files take memory and time.";
+pub const FP_LFS: &str = "Stored in Git LFS";
+pub const FP_LFS_OBJECT: &str = "object";
+pub const FP_SIDE_BY_SIDE: &str = "Side by side";
+pub const FP_SWIPE: &str = "Swipe";
+pub const FP_ONION: &str = "Onion skin";
+pub const FP_ARCHIVE_SAME: &str = "The same files, with the same sizes.";
+pub const DIFF_RENDERED_TIP: &str = "Show it rendered";
+pub const DIFF_SHOW_CHANGES_TIP: &str = "Show the changes";
+pub const CMD_RENDERED: &str = "Show rendered or changes";
+pub const FP_RENDER_INVALID: &str = "This file can't be rendered: it isn't valid for its kind.";
+pub const FP_TABLE_CUT: &str = "Only the first rows and columns are shown.";
+pub const FP_OPEN_PLAYER: &str = "Open in player";
+pub const FP_OPEN_PLAYER_TIP: &str = "Play it in your computer's default video player. A stored version is copied to the app's cache folder first.";
+pub const FP_READ_FAILED: &str = "Can't read this version";
 pub const WHOLE_WORD: &str = "W";
 pub const WHOLE_WORD_TIP: &str = "Whole words only";
 pub const WALK_FIRST_PARENT: &str = "First parent only";
@@ -858,13 +886,22 @@ pub const SET_PR_BASE_HINT: &str = "The repository's default branch";
 pub const SET_PRIVATE_REFS: &str = "Show other tools' hidden refs";
 pub const SET_RESTORE: &str = "Reopen windows and tabs at start";
 
-// ---- Settings: groups, hints and search (phase S3) -------------------------------------------
+// Settings: groups, hints and search
 
 pub const SETG_GENERAL: &str = "General";
 pub const SETG_APPEARANCE: &str = "Appearance";
 pub const SETG_ACCOUNTS: &str = "Accounts";
 pub const SETG_REPOSITORY: &str = "Repository";
 pub const SETG_ADVANCED: &str = "Advanced";
+pub const SETG_ABOUT: &str = "About";
+pub const SET_ABOUT: &str = "Git-eze";
+pub const SETH_ABOUT: &str = "Free and open source, under the MIT licence.";
+pub const SETK_ABOUT: &str = "about version licence license mit copyright";
+pub const SET_LICENCES: &str = "Open-source licences";
+pub const SETH_LICENCES: &str = "Every component built into Git-eze, and its licence.";
+pub const SETK_LICENCES: &str = "licence license third party notices copyright open source credits";
+pub const SET_SHOW: &str = "Show";
+pub const LICENCES_SEARCH: &str = "Find a component or licence";
 pub const SET_SEARCH: &str = "Search settings";
 pub const SET_NO_MATCH: &str = "No setting matches.";
 pub const SET_NO_REPO: &str = "Open a repository to change its settings.";
@@ -912,7 +949,7 @@ pub const SETK_JOSH: &str = "josh folder subfolder filter split monorepo";
 pub const SETK_PROGRAMS: &str =
     "git gh glab gitlab az azure tea gitea forgejo program path executable";
 
-// ---- Folder views with josh (phase 12b) ------------------------------------------------------
+// Folder views with josh
 
 pub const JOSH_OPEN_FOLDER: &str = "Open folder as its own repo";
 pub const JOSH_SPLIT_FOLDER: &str = "Split folder into a new repo…";
@@ -950,7 +987,7 @@ pub const JOSH_UPDATED: &str = "The view was updated from the repository.";
 pub const JOSH_CURRENT: &str = "The view is up to date.";
 pub const JOSH_DIVERGED: &str = "Both the view and the repository have new commits in these folders: rebase the view onto the repository's ";
 
-// ---- Updates (phase 13c) ---------------------------------------------------------------------
+// Updates
 
 pub const CMD_UPDATES: &str = "Updates";
 pub const UPD_TITLE: &str = "Updates";
@@ -992,7 +1029,7 @@ pub const UPD_WORKING: &str = "Working…";
 pub const UPD_FAILED: &str = "The update did not happen:";
 pub const SET_UPDATE_CHECK: &str = "Check for updates daily";
 
-// ---- Accounts per repository (phase 13d, D15) ----------------------------------------------
+// Accounts per repository
 pub const CMD_SWITCH_ACCOUNT: &str = "Switch GitHub account";
 pub const ACCT_SWITCH_PLACEHOLDER: &str = "GitHub account for this repository...";
 pub const ACCT_CURRENT: &str = "(this repository)";
@@ -1034,6 +1071,7 @@ pub const PV_COPIED: &str = "This commit is copied:";
 pub const PV_REPLAYED: &str = "These commits are replayed onto the new base:";
 pub const PV_CONFLICT: &str = "These files will conflict:";
 pub const PV_MAY_CONFLICT: &str = "These files may conflict while replaying:";
+pub const PV_STOPS_AT: &str = "The rebase will stop at commit";
 pub const PV_MORE: &str = "more";
 pub const PV_REMOTE_MOVED: &str = "Warning: the remote branch has changed since your last fetch. Someone else may have pushed; fetch and look before you overwrite it.";
 pub const PV_FAILED: &str = "Could not work out what this would do:";
@@ -1089,10 +1127,10 @@ pub const PULL_OPTIONS: &str = "Pull options…";
 pub const PUSH_OPTIONS: &str = "Push options…";
 pub const STASH_OPTIONS: &str = "Stash options…";
 
-// ---- Zoom ----
+// Zoom
 pub const ZOOM_PILL_TIP: &str = "Zoom (Ctrl+0 resets)";
 
-// ---- The first-launch welcome and the empty window (phase 18c) --------------------------------
+// The first-launch welcome and the empty window
 pub const WELCOME_OF: &str = "of";
 pub const WELCOME_NEXT: &str = "Next";
 pub const WELCOME_BACK: &str = "Back";
@@ -1121,7 +1159,7 @@ pub const CMD_SHOW_WELCOME: &str = "Show welcome again";
 pub const KEY_ENTER: &str = "Enter";
 pub const KEY_ESCAPE: &str = "Esc";
 
-// ---- Sign in to GitHub (phase 18b; the token permissions from 15b) ----
+// Sign in to GitHub
 pub const SI_TITLE: &str = "Sign in to GitHub";
 pub const SI_WAY_TOKEN: &str = "Paste a token";
 pub const SI_WAY_BROWSER: &str = "Sign in with the browser";
@@ -1254,7 +1292,7 @@ pub fn object_format(f: &crate::git::ObjectFormat) -> String {
     }
 }
 
-// ---- Invisible and unusual characters (N2k) ---------------------------------------------------
+// Invisible and unusual characters (N2k)
 
 pub const SET_UNUSUAL: &str = "Show invisible and unusual characters";
 pub const SETH_UNUSUAL: &str =
@@ -1262,6 +1300,17 @@ pub const SETH_UNUSUAL: &str =
 pub const SETK_UNUSUAL: &str =
     "invisible whitespace unicode zero width nbsp bom bidi control confusable homoglyph";
 pub const UNUSUAL_LOOKS_LIKE: &str = "looks like";
+
+/// What a conflict card says about its two sides' layout (N2k).
+pub fn unusual_layout(l: crate::app::unusual::Layout) -> &'static str {
+    use crate::app::unusual::Layout::*;
+    match l {
+        MixedEndings => "Line endings are mixed (Windows and Unix) in this conflict.",
+        EndingsDiffer => "The two versions use different line endings (Windows and Unix).",
+        MixedIndent => "Tabs and spaces are mixed in the indentation here.",
+        IndentDiffers => "One version indents with tabs, the other with spaces.",
+    }
+}
 
 /// The short label drawn in an unusual character's box.
 pub fn unusual_label(kind: crate::app::unusual::Kind, ch: char) -> String {
@@ -1302,7 +1351,7 @@ pub fn unusual_name(kind: crate::app::unusual::Kind, ch: char) -> String {
     }
 }
 
-// ---- Editing a file in place (N2l) -------------------------------------------------------------
+// Editing a file in place (N2l)
 
 pub const EDIT_FILE: &str = "Edit file";
 pub const EDIT_FILE_TIP: &str = "Edit this file";
@@ -1358,6 +1407,62 @@ pub fn edit_refusal(r: &crate::app::file_edit::Refusal) -> String {
         Binary => EDIT_BINARY.into(),
         NotUtf8 => EDIT_NOT_UTF8.into(),
         Io(e) => format!("{EDIT_READ_FAILED}: {e}"),
+    }
+}
+
+/// A file's kind in plain words ("PNG image", "ZIP archive").
+pub fn fp_kind(kind: crate::app::file_preview::Kind) -> String {
+    use crate::app::file_preview::Kind::*;
+    match kind {
+        Image(_) => format!("{} image", kind.name().to_uppercase()),
+        Zip => "ZIP archive".into(),
+        Tar => "TAR archive".into(),
+        TarGz => "Compressed TAR archive".into(),
+        Gzip => "Gzip file".into(),
+        Pdf => "PDF document".into(),
+        Mp4 => "MP4 video".into(),
+        Matroska => "Matroska/WebM video".into(),
+        LfsPointer => FP_LFS.into(),
+        Executable => "Program or library".into(),
+        Text => "Text".into(),
+        Binary => "Binary file".into(),
+    }
+}
+
+/// "12 files" in an archive, "20000+ files" when the list stopped early.
+pub fn fp_files(n: usize, cut_short: bool) -> String {
+    let plus = if cut_short { "+" } else { "" };
+    if n == 1 && !cut_short {
+        "1 file".into()
+    } else {
+        format!("{n}{plus} files")
+    }
+}
+
+/// "12 pages" in a PDF.
+pub fn fp_pages(n: u64) -> String {
+    if n == 1 {
+        "1 page".into()
+    } else {
+        format!("{n} pages")
+    }
+}
+
+/// Why an archive's list could not be read.
+pub fn fp_archive_error(e: crate::app::file_preview::archive::ArchiveError) -> &'static str {
+    use crate::app::file_preview::archive::ArchiveError::*;
+    match e {
+        Truncated => "its file list is cut short",
+        Damaged => "its file list can't be read",
+    }
+}
+
+/// The line under a long archive list.
+pub fn fp_more_entries(more: usize) -> String {
+    if more > 0 {
+        format!("and {more} more")
+    } else {
+        "The list stopped early: the archive is very large.".into()
     }
 }
 
@@ -1475,7 +1580,7 @@ pub const AI_DISCARD: &str = "Discard";
 pub const AI_DRAFT_HINT: &str = "Claude's suggestion: use it to put it in the box.";
 pub const AI_DISCARD_MESSAGE: &str = "Discard the AI suggestion";
 
-// ---- Drag and drop in the graph (N2b) --------------------------------------------------------
+// Drag and drop in the graph (N2b)
 
 pub const DND_TITLE: &str = "What should happen?";
 pub const PUSH_SIGNIN_OFFER: &str = "Sign in to GitHub for this repo?";
@@ -1512,7 +1617,7 @@ pub fn drop_cherry_pick_body(branch: &str) -> String {
     format!("Copy the last commit of {branch} onto the current branch.")
 }
 
-// ---- Stacked branches (N2a) -------------------------------------------------------------------
+// Stacked branches (N2a)
 
 pub const STACK_MARK: &str = "Make a stack ending here";
 pub const STACK_REBASE: &str = "Rebase the whole stack";
@@ -1549,11 +1654,8 @@ pub fn stack_opened(made: usize, layers: usize) -> String {
     format!("{made} new pull request(s); {layers} layer(s) in the stack.")
 }
 
-// ---- Commit message help (N2g) ----------------------------------------------------------------
+// Commit message help (N2g)
 
-pub const COMMIT_HELP: &str = "Help";
-pub const COMMIT_HELP_TIP: &str =
-    "A commit type, the issue key from the branch name, or the commit template";
 pub const CMD_PICK_COMMIT_TYPE: &str = "Choose the commit type";
 pub const CMD_INSERT_ISSUE_KEY: &str = "Add the issue key from the branch name";
 pub const CMD_USE_TEMPLATE: &str = "Use the commit template";
@@ -1563,13 +1665,14 @@ pub const COMMIT_NO_TEMPLATE: &str = "Git has no commit template set for this re
 pub const COMMIT_TEMPLATE_KEPT: &str =
     "The description already has text, so the template was not put in.";
 
-// ---- Saved views (N2f) ------------------------------------------------------------------------
+// Saved views (N2f)
 
 pub const VIEWS: &str = "Views";
 pub const VIEWS_TIP: &str = "Saved sets of filters for this repository";
 pub const VIEW_SAVE: &str = "Save these filters as a view…";
 pub const VIEW_SAVE_TITLE: &str = "Save as a view";
 pub const VIEW_NAME_FIELD: &str = "Name, like \"my branches\"";
+pub const VIEW_NAME_NEEDED: &str = "Type a name to save the view.";
 pub const CMD_SWITCH_VIEW: &str = "Switch to a saved view";
 pub const CMD_SAVE_VIEW: &str = "Save the filters as a view";
 pub const VIEW_PLACEHOLDER: &str = "Choose a saved view…";
@@ -1582,7 +1685,7 @@ pub fn view_delete(name: &str) -> String {
     format!("Delete \"{name}\"")
 }
 
-// ---- What happened here? (N2d) ----------------------------------------------------------------
+// What happened here? (N2d)
 
 pub const WHY_TITLE: &str = "What happened here?";
 pub const CMD_WHAT_HAPPENED: &str = "What happened here?";
@@ -1607,7 +1710,7 @@ pub fn why_change(n: u64, title: &str) -> String {
     }
 }
 
-// ---- Guided bisect (N2h) ----------------------------------------------------------------------
+// Guided bisect (N2h)
 
 pub const BISECT_MARK_BAD: &str = "Bisect: this commit has the problem";
 pub const BISECT_MARK_GOOD: &str = "Bisect: this commit is fine";
@@ -1642,7 +1745,7 @@ pub fn bisect_found(commit: &str) -> String {
     format!("Found the first commit with the problem: {commit}.")
 }
 
-// ---- Review in the app (N3a) ----------------------------------------------------------------
+// Review in the app (N3a)
 pub const LINE_COMMENTS: &str = "Comments on lines";
 pub const LINE_COMMENTS_NONE: &str = "No comments on lines yet.";
 pub const OUTDATED: &str = "outdated";
@@ -1651,13 +1754,15 @@ pub const CMD_COMMENT_ON_LINE: &str = "Comment on the selected lines";
 pub const CMD_SUGGEST_CHANGE: &str = "Suggest a change to the selected lines";
 pub const LINE_COMMENT_TITLE: &str = "Comment on these lines";
 pub const SUGGEST_TITLE: &str = "Suggest a change";
+pub const REPLY_TITLE: &str = "Reply to this comment";
+pub const REPLY_TIP: &str = "Reply";
 pub const SUGGEST_PLACEHOLDER: &str = "Edit the lines as they should be";
 pub const COMMENT_NEEDS_TEXT: &str = "Write the comment first.";
 pub const REVIEW_OPEN_FROM_PR: &str =
     "Open a file from the pull request's \"Files changed\" to comment on its lines.";
 pub const REVIEW_PICK_NEW_LINE: &str = "Pick a line that is in the new version.";
 
-// ---- Notifications (N3b) ----------------------------------------------------------------------
+// Notifications (N3b)
 pub const NOTE_APP: &str = "Git-eze";
 pub const TB_NOTES: &str = "Alerts";
 pub const CMD_NOTICES: &str = "Show notifications";
@@ -1673,7 +1778,7 @@ pub const SETH_OS_NOTES: &str =
     "Also show review requests, failed checks and merges outside the app";
 pub const SETK_OS_NOTES: &str = "notifications bell alerts toast desktop review checks merged";
 
-// ---- Large repositories (N3c) -----------------------------------------------------------------
+// Large repositories (N3c)
 pub const CMD_SPARSE: &str = "Choose folders to check out";
 pub const CMD_TUNES: &str = "Make git faster in this repository";
 pub const SPARSE_TITLE: &str = "Choose folders to check out";
@@ -1705,7 +1810,7 @@ pub const TUNE_NOTICE: &str =
 pub const CLONE_PARTIAL: &str = "Download file contents only when needed";
 pub const CLONE_SPARSE: &str = "Start with only the files at the top (choose folders later)";
 
-// ---- Commit signing (N3d) ---------------------------------------------------------------------
+// Commit signing (N3d)
 pub const CMD_SIGNING: &str = "Set up commit signing";
 pub const SIGNING_TITLE: &str = "Sign your commits";
 pub const SIGNING_ON: &str =
@@ -1724,7 +1829,7 @@ pub const SIG_UNVERIFIED: &str = "Signed, not verified";
 pub const SIG_BAD: &str = "Bad signature";
 pub const SIG_BY: &str = "by";
 
-// ---- Workspaces (N3e) -------------------------------------------------------------------------
+// Workspaces (N3e)
 pub const CMD_WORKSPACES: &str = "Workspaces…";
 pub const CMD_SAVE_WORKSPACE: &str = "Save this window's repositories as a workspace";
 pub const WS_TITLE: &str = "Workspaces";
@@ -1775,3 +1880,39 @@ pub fn ws_fetched(ok: usize, failed: usize) -> String {
 
 /// Bitbucket Cloud provider name.
 pub const FORGE_BITBUCKET: &str = "Bitbucket";
+
+/// The delete-branch dialog's warning: how many commits only this branch holds.
+pub fn del_lost(n: usize) -> String {
+    let what = if n == 1 {
+        "1 commit is"
+    } else {
+        &format!("{n} commits are")
+    };
+    format!("{what} only on this branch and will be lost (a backup is kept for 30 days):")
+}
+
+/// The second confirmation before deleting a branch whose commits are merged nowhere.
+pub fn force_delete_desc(n: usize) -> String {
+    if n == 1 {
+        "This branch has 1 commit that is not merged anywhere. Deleting it anyway can lose that commit."
+            .to_string()
+    } else {
+        format!(
+            "This branch has {n} commits that are not merged anywhere. Deleting it anyway can lose them."
+        )
+    }
+}
+
+#[cfg(test)]
+mod count_tests {
+    use super::*;
+
+    #[test]
+    fn delete_warnings_count_one_commit_in_the_singular() {
+        assert!(del_lost(1).starts_with("1 commit is only"));
+        assert!(del_lost(3).starts_with("3 commits are only"));
+        assert!(force_delete_desc(1).contains("1 commit that is"));
+        assert!(force_delete_desc(1).ends_with("lose that commit."));
+        assert!(force_delete_desc(2).contains("2 commits that are"));
+    }
+}

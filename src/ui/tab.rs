@@ -26,6 +26,7 @@ mod diff_view;
 mod drop;
 mod editor;
 mod explore;
+mod file_preview;
 mod folders;
 mod github;
 mod history;
@@ -223,6 +224,10 @@ pub struct Tab {
     pr_filter: crate::app::github_state::PrFilter,
     /// Left panel sections closed in this repository (remembered in its settings).
     collapsed: std::collections::HashSet<String>,
+    /// Name folders closed in the left panel (`section:path`), for this session only.
+    closed_folders: std::collections::HashSet<String>,
+    /// The graph row whose right-click menu is open, drawn marked meanwhile.
+    menu_row: Option<usize>,
     /// The pull request shown in place of the graph, per window.
     pr_view: Option<github::PrView>,
     /// The timer that reads GitHub again while the window is focused.
@@ -267,6 +272,13 @@ pub struct Tab {
     diff_find: Option<tools::DiffFind>,
     /// The open diff shows the whole file rather than the changes with a little context.
     whole_file: bool,
+    /// Show text that reads better rendered (Markdown, CSV, JSON) rendered instead of its diff.
+    diff_rendered: bool,
+    /// The rendered file for the open diff: its source, and the result once read.
+    diff_render: Option<(
+        PatchSource,
+        Option<crate::app::file_preview::text::Rendered>,
+    )>,
     /// A working-tree file being edited, shown in place of the diff (N2l).
     editor: Option<editor::FileEditor>,
     /// What waits on the editor's Save / Discard / Cancel prompt, and whether it closes the editor.
@@ -351,6 +363,8 @@ impl Tab {
             conflict: None,
             pr_filter: Default::default(),
             collapsed: Default::default(),
+            closed_folders: Default::default(),
+            menu_row: None,
             pr_view: None,
             _gh_task: None,
             search: None,
@@ -379,6 +393,8 @@ impl Tab {
             sheet_query: None,
             diff_find: None,
             whole_file: false,
+            diff_rendered: false,
+            diff_render: None,
             _subs: Vec::new(),
         };
         // Settings are shared by every window: follow changes made in any of them.
@@ -1054,7 +1070,8 @@ impl Tab {
                 match patch {
                     Ok((text, fp, rows)) => {
                         use crate::git::patch::PatchError;
-                        this.load_diff_extra(&wanted, &text, cx);
+                        let binary = matches!(fp, Err(PatchError::Binary));
+                        this.load_diff_extra(&wanted, &text, binary, cx);
                         match fp {
                             Ok(fp) => {
                                 // Hunk and line staging need git's own hunks, not the whole file.
@@ -1314,6 +1331,7 @@ impl Render for Tab {
                 this.toggle_ignore_whitespace(cx)
             }))
             .on_action(cx.listener(|this, _: &ToggleWholeFile, _, cx| this.toggle_whole_file(cx)))
+            .on_action(cx.listener(|this, _: &ToggleRendered, _, cx| this.toggle_rendered(cx)))
             .on_action(
                 cx.listener(|this, _: &CycleWordHighlight, _, cx| this.cycle_word_highlight(cx)),
             )
@@ -1797,7 +1815,11 @@ impl Tab {
     }
 
     /// Saves `prefs`: the panels for every window, the column widths for this repository too.
-    fn save_layout(&mut self, prefs: crate::app::settings::LayoutPrefs, cx: &mut Context<Self>) {
+    pub(super) fn save_layout(
+        &mut self,
+        prefs: crate::app::settings::LayoutPrefs,
+        cx: &mut Context<Self>,
+    ) {
         let root = self.root();
         app_state::update_settings(cx, |s| {
             if let Some(root) = &root {
@@ -2382,6 +2404,8 @@ impl Tab {
         } else {
             (false, false)
         };
+        // While a search has matches, every other row (the work-in-progress row too) is dimmed.
+        let dimmed = !selected && self.search_has_matches() && !hit;
         let bisect_tint = if ix > 0 {
             self.bisect_tint(&state.commits[ix - 1].id, cx)
         } else {
@@ -2407,6 +2431,9 @@ impl Tab {
             .when(!selected && marked, |d| {
                 d.bg(theme.list_active.opacity(0.6))
             })
+            .when(!selected && self.menu_row == Some(ix), |d| {
+                d.bg(theme.list_active.opacity(0.6))
+            })
             .when(!selected && !marked && hit, |d| {
                 d.bg(theme.warning.opacity(if current_hit { 0.35 } else { 0.14 }))
             })
@@ -2428,6 +2455,7 @@ impl Tab {
             .when(!selected && !marked && !hit, |d| {
                 d.hover(|s| s.bg(theme.list_hover))
             })
+            .when(dimmed, |d| d.opacity(SEARCH_DIM))
             .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 let selection = if ix == 0 {
                     Selection::WorkingTree
@@ -2570,8 +2598,29 @@ impl Tab {
                 ),
             };
         }
-        out.context_menu(crate::ui::menus::full(menu))
-            .into_any_element()
+        // The row stays marked while its right-click menu is open (cleared when the menu goes).
+        let weak = cx.entity().downgrade();
+        out.on_mouse_down(
+            MouseButton::Right,
+            cx.listener(move |this, _, _, cx| {
+                this.menu_row = Some(ix);
+                cx.notify();
+            }),
+        )
+        .context_menu(crate::ui::menus::full(move |m, window, mcx| {
+            let weak = weak.clone();
+            mcx.subscribe_self(move |_, _: &DismissEvent, cx| {
+                let _ = weak.update(cx, |t, cx| {
+                    if t.menu_row == Some(ix) {
+                        t.menu_row = None;
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+            menu(m, window, mcx)
+        }))
+        .into_any_element()
     }
 
     /// The refs column: the most relevant label and "+N", tinted with the commit's lane colour.
@@ -2905,6 +2954,29 @@ impl Tab {
                                             true,
                                         )
                                     })
+                                    .when(
+                                        crate::app::file_preview::text::text_kind(source.path())
+                                            .is_some(),
+                                        |d| {
+                                            let on = self.diff_rendered;
+                                            d.child(crate::ui::toolbar::pointer(
+                                                crate::ui::button::icon(
+                                                    "diff-rendered",
+                                                    icons::VIEW,
+                                                    if on {
+                                                        s::DIFF_SHOW_CHANGES_TIP
+                                                    } else {
+                                                        s::DIFF_RENDERED_TIP
+                                                    },
+                                                    on,
+                                                )
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.toggle_rendered(cx)
+                                                })),
+                                                true,
+                                            ))
+                                        },
+                                    )
                                     .child(crate::ui::toolbar::pointer(
                                         crate::ui::button::icon(
                                             "diff-whole",
@@ -2969,7 +3041,9 @@ impl Tab {
             .children(self.render_hunk_bar(cx))
             .children(extra)
             .child({
-                let rows = if self.diff_error.is_none() && !hide_text {
+                let rows = if let Some(r) = self.render_rendered(cx) {
+                    Some(r)
+                } else if self.diff_error.is_none() && !hide_text {
                     self.render_diff_rows(cx)
                 } else {
                     None
@@ -3129,19 +3203,28 @@ impl Tab {
 
     fn view_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.entity().downgrade();
-        crate::ui::button::segmented(
+        let theme = cx.theme().clone();
+        crate::ui::button::icon_segmented(
             "file-view",
             vec![
-                crate::ui::button::Segment::new(s::PATH_VIEW, !self.tree_view),
-                crate::ui::button::Segment::new(s::TREE_VIEW, self.tree_view),
+                crate::ui::button::IconSegment {
+                    icon: icons::FILES_AS_PATHS,
+                    tip: s::PATH_VIEW.into(),
+                    chosen: !self.tree_view,
+                },
+                crate::ui::button::IconSegment {
+                    icon: icons::FILES_AS_TREE,
+                    tip: s::TREE_VIEW.into(),
+                    chosen: self.tree_view,
+                },
             ],
-            crate::ui::button::Size::Regular,
             move |i, _, cx| {
                 let _ = weak.update(cx, |this, cx| {
                     this.tree_view = i == 1;
                     cx.notify();
                 });
             },
+            theme.border,
         )
     }
 
@@ -3577,6 +3660,9 @@ impl Render for SplitDrag {
         div()
     }
 }
+
+/// How strongly a graph row that does not match the search shows (1 is full).
+const SEARCH_DIM: f32 = 0.4;
 
 /// Every left panel section's key, for "Collapse all" / "Expand all".
 const SECTIONS: [&str; 9] = [

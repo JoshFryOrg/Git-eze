@@ -160,7 +160,7 @@ pub fn gh_version(gh: &Path, log: &CommandLog) -> Option<String> {
     crate::updates::version::parse_gh(&String::from_utf8_lossy(&out))
 }
 
-// ---- Git over HTTPS through one gh account, this repository only ---------------------------
+// Git over HTTPS through one gh account, this repository only
 
 /// The repo-local key git reads github.com helpers from.
 pub const HELPER_KEY: &str = "credential.https://github.com.helper";
@@ -226,7 +226,7 @@ pub fn use_account_for_git(git: &Runner, gh: &Path, config_dir: &Path) -> Result
     git.run(helper, Mode::User).map(|_| ())
 }
 
-// ---- The check ---------------------------------------------------------------------------
+// The check
 
 /// Where gh keeps an account's token.
 #[derive(Clone, Debug, PartialEq, Eq)]

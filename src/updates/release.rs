@@ -5,12 +5,14 @@
 //! **The app's own asset names** (phase 14's packaging publishes these on every release of
 //! `Rix-Group/Git-eze`): `git-eze-<version>-<target>.<ext>` holding the program
 //! (`git-eze` on macOS and Linux) anywhere inside, with `<target>` the Rust target triple
-//! (`x86_64-pc-windows-gnu`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, ...) and
+//! (`x86_64-pc-windows-msvc`, `aarch64-apple-darwin`, `x86_64-unknown-linux-gnu`, ...) and
 //! `<ext>` `msi` on Windows (the installer, D14 answered 2026-12-15), `tar.gz` elsewhere; beside
 //! it `<asset>.sha256` whose first word is the file's SHA-256 in hex. The version is the tag
 //! without its `v`.
-//! Windows releases are built for the GNU target (mingw-w64, on the Linux runner:
-//! `packaging/Dockerfile`), so an MSVC build made locally updates to the GNU one too.
+//! Each asset is built on its own platform's runner (`packaging/package.sh`, run by
+//! `deploy.yml`). Windows was built for the GNU target up to 0.1.x; from 0.1.2 it is MSVC, and
+//! the release also carries the MSVC installer under the old `-pc-windows-gnu.msi` name so a
+//! 0.1.x app still finds its update (`deploy.yml`, "Publish").
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -161,6 +163,16 @@ impl Platform {
         format!("{}-{rest}", self.arch)
     }
 
+    /// The PDFium library's file name, shipped beside the program in every release package
+    /// (`app::file_preview::pdf_render` loads it from there).
+    pub fn pdfium_library(&self) -> &'static str {
+        match self.os {
+            Os::Windows => "pdfium.dll",
+            Os::Mac => "libpdfium.dylib",
+            Os::Linux => "libpdfium.so",
+        }
+    }
+
     pub fn exe(&self, stem: &str) -> String {
         if self.os == Os::Windows {
             format!("{stem}.exe")
@@ -208,13 +220,10 @@ pub fn pick_named_for_test(release: &Release, name: &str) -> Pick {
     pick_named(release, name, Packing::Archive).expect("asset in release")
 }
 
-/// The target the app's own releases are built for on `p`: as [`Platform::target`], except
-/// Windows, which is built with the GNU toolchain (`packaging/package.sh`).
+/// The target the app's own releases are built for on `p`: [`Platform::target`] (MSVC on
+/// Windows, `packaging/package.sh`).
 pub fn app_target(p: Platform) -> String {
-    match p.os {
-        Os::Windows => format!("{}-pc-windows-gnu", p.arch),
-        _ => p.target(),
-    }
+    p.target()
 }
 
 /// The app's own asset name for `version` on `p` (see the module notes).
@@ -350,11 +359,11 @@ mod tests {
     fn app_asset_names() {
         assert_eq!(
             app_asset("0.2.0", WIN),
-            "git-eze-0.2.0-x86_64-pc-windows-gnu.msi"
+            "git-eze-0.2.0-x86_64-pc-windows-msvc.msi"
         );
         assert_eq!(
             app_asset("0.2.0", WIN_ARM),
-            "git-eze-0.2.0-aarch64-pc-windows-gnu.msi"
+            "git-eze-0.2.0-aarch64-pc-windows-msvc.msi"
         );
         assert_eq!(
             app_asset("0.2.0", MAC),
@@ -368,15 +377,15 @@ mod tests {
             tag_name: "v0.2.0".into(),
             assets: vec![
                 Asset {
-                    name: "git-eze-0.2.0-x86_64-pc-windows-gnu.msi".into(),
+                    name: "git-eze-0.2.0-x86_64-pc-windows-msvc.msi".into(),
                     digest: None,
                 },
                 Asset {
-                    name: "git-eze-0.2.0-x86_64-pc-windows-gnu.msi.sha256".into(),
+                    name: "git-eze-0.2.0-x86_64-pc-windows-msvc.msi.sha256".into(),
                     digest: None,
                 },
                 Asset {
-                    name: "git-eze-0.2.0-x86_64-pc-windows-gnu.zip".into(),
+                    name: "git-eze-0.2.0-x86_64-pc-windows-msvc.zip".into(),
                     digest: None,
                 },
             ],
@@ -385,7 +394,7 @@ mod tests {
         assert_eq!(w.packing, Packing::Installer);
         assert_eq!(
             w.sha_asset.as_deref(),
-            Some("git-eze-0.2.0-x86_64-pc-windows-gnu.msi.sha256")
+            Some("git-eze-0.2.0-x86_64-pc-windows-msvc.msi.sha256")
         );
         assert_eq!(pick_app(&r, LINUX), None);
     }
@@ -423,6 +432,10 @@ mod tests {
                 os: Os::Windows,
                 arch: "x86_64",
             },
+            Platform {
+                os: Os::Mac,
+                arch: "aarch64",
+            },
         ];
         let wanted: Vec<String> = released.iter().map(|p| app_target(*p)).collect();
         assert_eq!(built, wanted);
@@ -430,7 +443,7 @@ mod tests {
         assert!(script.contains("name=\"git-eze-$version-$t\""));
         assert!(script.contains("asset=\"$name.msi\""));
         assert!(script.contains("asset=\"$name.tar.gz\""));
-        assert!(script.contains("sha256sum \"$asset\" > \"$asset.sha256\""));
+        assert!(script.contains("echo \"$(sha256 \"$asset\")  $asset\" > \"$asset.sha256\""));
     }
 
     #[test]

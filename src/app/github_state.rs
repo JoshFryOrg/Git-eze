@@ -157,8 +157,63 @@ pub fn age(age: Duration) -> Age {
     }
 }
 
+/// The order and depth the Issues section shows `issues` in: each issue's sub-issues right
+/// below it, one level deeper; an issue whose parent is not in the list (or has none) at the top
+/// level. Returns `(index into issues, depth)`; every issue appears once, even in a cycle.
+pub fn issue_tree(issues: &[Issue]) -> Vec<(usize, usize)> {
+    let present = |n: u64| issues.iter().any(|i| i.number == n);
+    let mut out = Vec::new();
+    let mut seen = vec![false; issues.len()];
+    fn walk(
+        issues: &[Issue],
+        ix: usize,
+        depth: usize,
+        seen: &mut Vec<bool>,
+        out: &mut Vec<(usize, usize)>,
+    ) {
+        if seen[ix] {
+            return;
+        }
+        seen[ix] = true;
+        out.push((ix, depth));
+        let n = issues[ix].number;
+        for (c, child) in issues.iter().enumerate() {
+            if child.parent == Some(n) {
+                walk(issues, c, depth + 1, seen, out);
+            }
+        }
+    }
+    for (ix, i) in issues.iter().enumerate() {
+        if !i.parent.is_some_and(present) {
+            walk(issues, ix, 0, &mut seen, &mut out);
+        }
+    }
+    // A cycle has no top: show what is left at the top level.
+    for ix in 0..issues.len() {
+        walk(issues, ix, 0, &mut seen, &mut out);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn sub_issues_sit_under_their_parent_and_orphans_at_the_top() {
+        use crate::forge::Issue;
+        let i = |number, parent| Issue {
+            number,
+            parent,
+            ..Default::default()
+        };
+        let list = [i(5, Some(1)), i(1, None), i(6, Some(5)), i(9, Some(42))];
+        assert_eq!(
+            super::issue_tree(&list),
+            vec![(1, 0), (0, 1), (2, 2), (3, 0)]
+        );
+        let cycle = [i(1, Some(2)), i(2, Some(1))];
+        assert_eq!(super::issue_tree(&cycle), vec![(0, 0), (1, 1)]);
+    }
+
     use super::*;
     use crate::forge::github::model::{neutral, parse_pr_list};
 

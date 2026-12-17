@@ -94,6 +94,13 @@ pub(super) fn explain(r: &Repo, e: GitError) -> String {
     }
 }
 
+/// Whether an error goes in the red error bar. A stop for conflicts does not (plan
+/// simple-by-default D3, maintainer 2026-12-16): the yellow in-progress bar already says it,
+/// with Resolve, Continue, Skip and Abort.
+pub(super) fn shows_as_error(e: &str) -> bool {
+    e != s::STOPPED_FOR_CONFLICTS
+}
+
 impl Tab {
     pub(super) fn commit_by_id(&self, id: &str) -> Option<crate::git::log::Commit> {
         self.repo
@@ -127,7 +134,7 @@ impl Tab {
             .map_or(oid::DEFAULT_ABBREV, |s| s.repo.abbrev)
     }
 
-    // ---- Reset, revert, cherry-pick -----------------------------------------------------
+    // Reset, revert, cherry-pick
 
     pub(super) fn reset_to(
         &mut self,
@@ -228,7 +235,7 @@ impl Tab {
         );
     }
 
-    // ---- Edit message, drop ---------------------------------------------------------------
+    // Edit message, drop
 
     /// Edits the latest commit's message; asks first when it is already pushed.
     pub(super) fn edit_message(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -358,7 +365,7 @@ impl Tab {
         .detach();
     }
 
-    // ---- Patches ------------------------------------------------------------------------
+    // Patches
 
     pub(super) fn save_patch(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let Some(state) = self.repo.as_ref() else {
@@ -466,7 +473,7 @@ impl Tab {
         .detach();
     }
 
-    // ---- Compare with the working directory ---------------------------------------------
+    // Compare with the working directory
 
     /// Selects the commit and lists the files that differ between it and the working tree.
     pub(super) fn compare_with_worktree(
@@ -509,7 +516,7 @@ impl Tab {
         .detach();
     }
 
-    // ---- Merge and rebase from a branch ---------------------------------------------------
+    // Merge and rebase from a branch
 
     pub(super) fn merge_branch(
         &mut self,
@@ -558,7 +565,7 @@ impl Tab {
         );
     }
 
-    // ---- In-progress operations -----------------------------------------------------------
+    // In-progress operations
 
     /// Continues whatever git has paused (the palette's "Continue", N2e).
     pub(super) fn continue_current(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -623,7 +630,7 @@ impl Tab {
         );
     }
 
-    // ---- Undo and redo ----------------------------------------------------------------------
+    // Undo and redo
 
     pub(super) fn undo(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy {
@@ -712,7 +719,7 @@ impl Tab {
         }
     }
 
-    // ---- Stashes ------------------------------------------------------------------------------
+    // Stashes
 
     pub(super) fn has_changes(&self) -> bool {
         self.repo
@@ -891,7 +898,7 @@ impl Tab {
         }
     }
 
-    // ---- Hooks ----------------------------------------------------------------------------------
+    // Hooks
 
     /// Shows a failed commit or push: with hooks that could have stopped it, the hook banner
     /// (their names, the output, Retry, Skip hooks and retry); otherwise the plain error.
@@ -944,7 +951,7 @@ impl Tab {
         );
     }
 
-    // ---- Rendering ------------------------------------------------------------------------------
+    // Rendering
 
     /// Undo, Redo, Stash (with its menu) and Pop, for the toolbar.
     pub(super) fn render_history_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1321,4 +1328,37 @@ pub(super) fn patch_items(menu: PopupMenu, weak: &WeakEntity<Tab>, id: &str) -> 
 /// The commit's address on GitHub, for the Copy submenu.
 pub(super) fn commit_link(github: Option<String>, id: &str) -> Option<String> {
     github.map(|repo| history::github_commit_url(&repo, id))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{explain, shows_as_error};
+    use crate::git::repo::testutil::{git, init, user_repo};
+
+    /// D3: a cherry-pick that stops for conflicts shows only the yellow bar; a plain failure
+    /// stays red.
+    #[test]
+    fn a_stop_for_conflicts_is_not_shown_as_a_red_error() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        std::fs::write(dir.join("f"), "a\n").unwrap();
+        git(dir, &["add", "f"]);
+        git(dir, &["commit", "-q", "-m", "base"]);
+        git(dir, &["checkout", "-q", "-b", "side"]);
+        std::fs::write(dir.join("f"), "side\n").unwrap();
+        git(dir, &["commit", "-q", "-am", "side"]);
+        let side = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+        git(dir, &["checkout", "-q", "-"]);
+        std::fs::write(dir.join("f"), "main\n").unwrap();
+        git(dir, &["commit", "-q", "-am", "main"]);
+        let r = user_repo(dir);
+        let e = r.cherry_pick(&[side], false).unwrap_err();
+        let text = explain(&r, e);
+        assert!(!shows_as_error(&text), "the in-progress bar says it");
+        assert!(
+            shows_as_error("fatal: not a commit"),
+            "a real error stays red"
+        );
+    }
 }

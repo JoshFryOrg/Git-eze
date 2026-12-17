@@ -36,6 +36,10 @@ pub(super) struct SettingsPage {
     search: Entity<InputState>,
     group: Group,
     programs_open: bool,
+    licences_open: bool,
+    /// The component whose licence text shows beside the list.
+    licence_pick: usize,
+    licence_search: Entity<InputState>,
     repo_more_open: bool,
     repo_details_open: bool,
     ai_more_open: bool,
@@ -207,6 +211,7 @@ impl Tab {
             cx,
         );
         let search = field(String::new(), s::SET_SEARCH, window, cx);
+        let licence_search = field(String::new(), s::LICENCES_SEARCH, window, cx);
         // Text fields save when the user leaves them or presses Enter; no Save button.
         let mut subs: Vec<Subscription> = [
             &git,
@@ -228,6 +233,13 @@ impl Tab {
             })
         })
         .collect();
+        subs.push(
+            cx.subscribe_in(&licence_search, window, |_, _, ev: &InputEvent, _, cx| {
+                if matches!(ev, InputEvent::Change) {
+                    cx.notify();
+                }
+            }),
+        );
         subs.push(
             cx.subscribe_in(&search, window, |this, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -252,6 +264,9 @@ impl Tab {
             search,
             group,
             programs_open: st.custom_programs(),
+            licences_open: false,
+            licence_pick: 0,
+            licence_search,
             repo_more_open: false,
             repo_details_open: false,
             ai_more_open: false,
@@ -448,8 +463,7 @@ impl Tab {
             )
             .child(div().flex_1())
             .child(pointer(
-                crate::ui::button::secondary("set-close", crate::ui::button::Size::Regular)
-                    .label(s::CLOSE)
+                crate::ui::button::icon("set-close", crate::ui::icons::CLOSE, s::CLOSE, false)
                     .on_click(cx.listener(|this, _, _, cx| this.close_settings_page(cx))),
                 true,
             ));
@@ -785,6 +799,29 @@ impl Tab {
                 };
                 row(s::SET_JOSH, hint(s::SETH_JOSH), control)
             }
+            Item::About => row(
+                s::SET_ABOUT,
+                hint(s::SETH_ABOUT),
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child(env!("CARGO_PKG_VERSION"))
+                    .into_any_element(),
+            ),
+            Item::Licences => {
+                let open = page.licences_open;
+                let toggle = self.disclosure("set-licences", s::SET_SHOW, open, cx, |p| {
+                    p.licences_open = !p.licences_open
+                });
+                let mut col = div().flex().flex_col().gap_2().child(row(
+                    s::SET_LICENCES,
+                    hint(s::SETH_LICENCES),
+                    toggle,
+                ));
+                if open {
+                    col = col.child(self.render_licences(page, cx));
+                }
+                col
+            }
             Item::Programs => {
                 let open = page.programs_open;
                 let custom = st.custom_programs();
@@ -1087,6 +1124,125 @@ impl Tab {
     }
 
     /// A small "Details" or "More options" button with a chevron, toggling `f` on the page.
+    /// Settings, About: every component built in, one per row, and the chosen one's licence
+    /// texts beside the list (maintainer, 2026-12-17: "individual components, rather than one
+    /// long text field").
+    fn render_licences(&self, page: &SettingsPage, cx: &mut Context<Self>) -> AnyElement {
+        let theme = cx.theme().clone();
+        let all = crate::app::licences::all();
+        let query = page.licence_search.read(cx).value().to_string();
+        let shown = Rc::new(all.matching(&query));
+        let pick = page.licence_pick;
+        let row_h = px(super::row_height(cx.theme()));
+        let list = {
+            let shown = shown.clone();
+            uniform_list(
+                "licence-list",
+                shown.len(),
+                cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                    let theme = cx.theme().clone();
+                    range
+                        .map(|k| {
+                            let i = shown[k];
+                            let c = &all.components[i];
+                            div()
+                                .id(("licence", i))
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .h(row_h)
+                                .px_2()
+                                .cursor_pointer()
+                                .when(i == pick, |d| d.bg(theme.list_active))
+                                .hover(|d| d.bg(theme.list_hover))
+                                .child(
+                                    crate::ui::labels::clip(
+                                        ("licence-name", i),
+                                        format!("{} {}", c.name, c.version),
+                                    )
+                                    .flex_1(),
+                                )
+                                .child(
+                                    crate::ui::labels::clip(("licence-spdx", i), c.licence.clone())
+                                        .flex_none()
+                                        .max_w(px(130.))
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground),
+                                )
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    if let Some(p) = this.settings_page.as_mut() {
+                                        p.licence_pick = i;
+                                    }
+                                    cx.notify();
+                                }))
+                        })
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .flex_1()
+        };
+        let detail = all.components.get(pick).map(|c| {
+            div()
+                .id("licence-text")
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap_1()
+                .p_3()
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(format!("{} {}", c.name, c.version)),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(format!("{} · {}", c.licence, c.authors)),
+                )
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(c.source.clone()),
+                )
+                .child(
+                    div()
+                        .pt_2()
+                        .text_xs()
+                        .font_family(theme.mono_font_family.clone())
+                        .whitespace_normal()
+                        .child(all.reflowed_text_of(c)),
+                )
+        });
+        div()
+            .flex()
+            .h(px(crate::ui::layout::LICENCES_H))
+            .border_1()
+            .border_color(theme.border)
+            .radius_box()
+            .overflow_hidden()
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .w(px(300.))
+                    .flex_none()
+                    .border_r_1()
+                    .border_color(theme.border)
+                    .child(
+                        div()
+                            .p_1()
+                            .child(Input::new(&page.licence_search).cleanable(true)),
+                    )
+                    .child(list),
+            )
+            .children(detail)
+            .into_any_element()
+    }
+
     fn disclosure(
         &self,
         id: &'static str,

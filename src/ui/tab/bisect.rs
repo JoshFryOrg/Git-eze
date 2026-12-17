@@ -201,6 +201,9 @@ impl Tab {
             Some(theme.danger.opacity(0.14))
         } else if b.good.iter().any(|g| g == id) {
             Some(theme.success.opacity(0.14))
+        } else if b.found.is_none() && b.range.contains(id) {
+            // Still possible: the range left between good and bad, shaded faintly.
+            Some(theme.warning.opacity(0.08))
         } else {
             None
         }

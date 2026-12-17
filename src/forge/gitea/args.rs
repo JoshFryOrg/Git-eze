@@ -131,6 +131,51 @@ pub fn review(
     a
 }
 
+/// `tea api` (tea 0.12 and later; `-d` needs 0.15): a REST call on the host's saved login,
+/// the endpoint last.
+fn api(repo: &str, login: Option<&str>, extra: &[&str], endpoint: String) -> Vec<String> {
+    let mut a = target(v(&["api"]), repo, login);
+    a.extend(v(extra));
+    a.push(endpoint);
+    a
+}
+
+/// A pull request's reviews (N3a).
+pub fn reviews(repo: &str, login: Option<&str>, index: u64) -> Vec<String> {
+    api(
+        repo,
+        login,
+        &[],
+        format!("repos/{repo}/pulls/{index}/reviews"),
+    )
+}
+
+/// One review's comments on lines.
+pub fn review_comments(repo: &str, login: Option<&str>, index: u64, review: u64) -> Vec<String> {
+    api(
+        repo,
+        login,
+        &[],
+        format!("repos/{repo}/pulls/{index}/reviews/{review}/comments"),
+    )
+}
+
+/// Submits a review from the JSON body in `body_file` (`model::review_body`).
+pub fn review_with_comments(
+    repo: &str,
+    login: Option<&str>,
+    index: u64,
+    body_file: &std::path::Path,
+) -> Vec<String> {
+    let data = format!("@{}", body_file.to_string_lossy());
+    api(
+        repo,
+        login,
+        &["-X", "POST", "-d", &data],
+        format!("repos/{repo}/pulls/{index}/reviews"),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -1,8 +1,9 @@
 name: deploy
 
-# A version tag on main (`vX.Y.Z`, pushed by the maintainer; RELEASING.md) first checks every platform (native
-# Windows MSVC and macOS gates, the aarch64 Linux and Windows GNU cross-lints), then builds every asset and
-# publishes them as a GitHub release. A manual run rebuilds an existing tag.
+# A version tag on main (`vX.Y.Z`, pushed by the maintainer; RELEASING.md), or a manual run for an existing tag.
+# Each platform checks and builds its own asset on a native runner, all at once (maintainer, 2026-12-16; free for a
+# public repository): clippy, the tests, a release build and `packaging/package.sh`. Only when every platform passed
+# does the last job publish all the assets as one GitHub release.
 on:
   push:
     tags: ["v*.*.*"]
@@ -18,61 +19,27 @@ permissions:
 env:
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
+  TAG: ${{ inputs.tag || github.ref_name }}
 
 concurrency:
   group: release-${{ inputs.tag || github.ref_name }}
   cancel-in-progress: false
 
 jobs:
-  cross:
-    # The same Docker image as a local `docker build -f ci/Dockerfile .`: the Linux gate, then clippy for
-    # aarch64 Linux (and an arm64 link) and for Windows (GNU), the target the Windows asset is built for.
-    name: Cross-lint aarch64 Linux and Windows (GNU)
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.tag || github.ref_name }}
-      - run: docker build --progress=plain -f ci/Dockerfile .
-
-  native:
-    # Windows (MSVC, what a person building from source gets) and macOS (Apple silicon), built and tested on
-    # their own runners: free for a public repository (maintainer's request, 2026-12-16).
-    name: Gate on ${{ matrix.os }}
+  platform:
+    name: ${{ matrix.target }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-latest]
+        include:
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-latest }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-24.04-arm }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-apple-darwin, os: macos-latest }
     runs-on: ${{ matrix.os }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.tag || github.ref_name }}
-      - name: Rust
-        run: rustup toolchain install stable --profile minimal -c clippy && rustup default stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: ${{ matrix.os }}
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-nextest
-      - name: Git identity for the tests' throwaway repositories
-        run: |
-          git config --global user.name ci
-          git config --global user.email ci@localhost
-          git config --global init.defaultBranch main
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo nextest run
-
-  release:
-    needs: [cross, native]
-    # GitHub's hosted Ubuntu runner (maintainer's request, 2026-12-16), which also builds Windows. The builds run
-    # inside `docker build` (packaging/Dockerfile), like the cross job; `--output` writes the assets to dist/.
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    env:
-      TAG: ${{ inputs.tag || github.ref_name }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v7
         with:
@@ -84,18 +51,84 @@ jobs:
             echo "::error::tag $TAG does not match Cargo.toml version $version (expected v$version)"
             exit 1
           fi
-      - name: Build Linux x86_64, Linux aarch64 and Windows x86_64 assets
+      - name: Linux libraries for GPUI
+        if: runner.os == 'Linux'
         run: |
-          rm -rf dist
-          docker build --progress=plain -f packaging/Dockerfile --output type=local,dest=dist .
-          ls -l dist
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
+            libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev pkg-config
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal -c clippy && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: deploy-${{ matrix.target }}
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-nextest
+      - name: WiX v5 for the installer
+        if: runner.os == 'Windows'
+        run: dotnet tool install --global wix --version 5.0.2
+      - name: Git identity for the tests' throwaway repositories
+        run: |
+          git config --global user.name ci
+          git config --global user.email ci@localhost
+          git config --global init.defaultBranch main
+      - run: cargo clippy --all-targets -- -D warnings
+      - run: cargo nextest run --no-fail-fast
+      - name: Build and package
+        run: bash packaging/package.sh "${{ matrix.target }}" dist
+      - name: PDFium loads and draws a page on this platform
+        run: |
+          mkdir -p pdfium-check
+          case "${{ matrix.target }}" in
+            *windows*) echo "skipped: the library is inside the .msi (checked by decompiling below)" ;;
+            *) tar -xzf dist/*.tar.gz -C pdfium-check
+               lib=$(find pdfium-check -name 'libpdfium.*' | head -n 1)
+               GIT_EZE_TEST_PDFIUM="$PWD/$lib" cargo nextest run draws_the_first_page_with_a_real_library ;;
+          esac
+      - name: The installer holds its screens, PATH option and PDFium
+        if: runner.os == 'Windows'
+        run: |
+          wix msi decompile dist/*.msi -o pdfium-check/installer.wxs
+          for want in 'Dialog Id="PathOptions"' 'Dialog Id="FailedDlg"' 'OnExit="success"' 'Id="CliPathEntry"' \
+                      'Name="pdfium.dll"' 'Condition="ADD_CLI_TO_PATH = 1"'; do
+            grep -q "$want" pdfium-check/installer.wxs || { echo "::error::built MSI lacks $want"; exit 1; }
+          done
+      - uses: actions/upload-artifact@v7
+        with:
+          name: asset-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    needs: [platform]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: asset-*
+          path: dist
+          merge-multiple: true
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="No macOS build: there is no Mac to build or check it on. Windows is x86_64 only for now."
+          version="${TAG#v}"
+          # 0.1.x apps look for the GNU installer's name; give them the MSVC one under it (same UpgradeCode),
+          # so they still update. Drop once no 0.1.x installs remain.
+          msi="git-eze-$version-x86_64-pc-windows-msvc.msi"
+          old="git-eze-$version-x86_64-pc-windows-gnu.msi"
+          cp "dist/$msi" "dist/$old"
+          (cd dist && echo "$(sha256sum "$old" | cut -d' ' -f1)  $old" > "$old.sha256")
+          ls -l dist
+          notes="The macOS build (Apple silicon) is not signed or notarised yet: after unpacking, run \`xattr -dr com.apple.quarantine git-eze-$version-aarch64-apple-darwin\` or open it with right-click, Open. Windows is x86_64 only for now."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber
           else
-            gh release create "$TAG" dist/* --title "Git-eze ${TAG#v}" --notes "$notes" --generate-notes --verify-tag
+            gh release create "$TAG" dist/* --title "Git-eze $version" --notes "$notes" --generate-notes --verify-tag
           fi

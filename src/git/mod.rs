@@ -3,6 +3,7 @@
 pub mod backup;
 pub mod bisect;
 pub mod blame;
+pub mod blob;
 pub mod branch_ops;
 pub mod compare;
 pub mod conflict;

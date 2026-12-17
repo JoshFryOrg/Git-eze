@@ -60,6 +60,28 @@ pub fn on_line(comments: &[ReviewComment], path: &str, line: u32) -> usize {
         .count()
 }
 
+/// The comments on each line of the new version of `path`, as the words a marker beside the
+/// line shows: one "author: first line" per comment, in thread order. Pure.
+pub fn marks(comments: &[ReviewComment], path: &str) -> std::collections::HashMap<u32, String> {
+    let mut out: std::collections::HashMap<u32, String> = std::collections::HashMap::new();
+    for c in threads(comments).into_iter().filter(|c| c.path == path) {
+        let Some(line) = c.line else {
+            continue;
+        };
+        let first = c
+            .body
+            .lines()
+            .find(|l| !l.trim().is_empty())
+            .unwrap_or_default();
+        let entry = out.entry(line).or_default();
+        if !entry.is_empty() {
+            entry.push('\n');
+        }
+        entry.push_str(&format!("{}: {first}", c.author.login));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -82,6 +104,28 @@ mod tests {
         let c = line(LineKind::Context, Some(4), Some(4), "same");
         assert_eq!(new_side(&[&a, &b, &c]), Some((3, 4, "new\nsame".into())));
         assert_eq!(new_side(&[&a]), None);
+    }
+
+    #[test]
+    fn marks_gather_each_lines_comments_in_thread_order() {
+        let c = |id, path: &str, line, reply, who: &str, body: &str| ReviewComment {
+            id,
+            path: path.into(),
+            line,
+            in_reply_to: reply,
+            author: crate::forge::ForgeUser::new(who.to_string()),
+            body: body.into(),
+            ..Default::default()
+        };
+        let all = vec![
+            c(2, "a.rs", Some(3), Some(1), "bob", "Done"),
+            c(1, "a.rs", Some(3), None, "ann", "\nRename\nmore"),
+            c(3, "a.rs", None, None, "ann", "gone"),
+            c(4, "b.rs", Some(3), None, "ann", "other file"),
+        ];
+        let m = marks(&all, "a.rs");
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[&3], "ann: Rename\nbob: Done");
     }
 
     #[test]

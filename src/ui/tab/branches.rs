@@ -19,6 +19,10 @@ use crate::ui::button::Size;
 use crate::ui::zoom::px;
 
 /// The text shown for a failed git command: git's own stderr when there is one.
+/// Unzoomed width a left panel section header spends besides its title: padding, chevron,
+/// icon, gaps and one small button.
+const SECTION_HEADER_CHROME: f32 = 120.;
+
 pub(super) fn error_text(e: &GitError) -> String {
     match e {
         GitError::Failed { stderr, .. } if !stderr.is_empty() => {
@@ -169,6 +173,20 @@ impl Tab {
         ok: &'static str,
         on_ok: impl Fn(&mut Self, Vec<String>, &mut Window, &mut Context<Self>) + 'static,
     ) {
+        self.prompt_checked(window, cx, (title, ok), fields, |_| None, on_ok);
+    }
+
+    /// [`Self::prompt`] whose OK button is disabled, saying why, while `check` (given the
+    /// trimmed values) returns a reason.
+    pub(super) fn prompt_checked(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        (title, ok): (&'static str, &'static str),
+        fields: Vec<(&'static str, String)>,
+        check: impl Fn(&[String]) -> Option<&'static str> + 'static,
+        on_ok: impl Fn(&mut Self, Vec<String>, &mut Window, &mut Context<Self>) + 'static,
+    ) {
         let inputs: Vec<(&'static str, Entity<InputState>)> = fields
             .into_iter()
             .map(|(label, init)| {
@@ -183,7 +201,8 @@ impl Tab {
         let first = inputs.first().map(|(_, i)| i.read(cx).focus_handle(cx));
         let weak = cx.entity().downgrade();
         let values = inputs.clone();
-        crate::ui::modal::ask(
+        let checked = inputs.clone();
+        crate::ui::modal::ask_checked(
             window,
             cx,
             crate::ui::modal::Ask {
@@ -203,11 +222,18 @@ impl Tab {
                             .gap_1()
                             .w_full()
                             .child(div().text_xs().child(*label))
-                            .child(Input::new(input))
+                            .child(Input::new(input).cleanable(true))
                     }))
                     .into_any_element()
             },
             first,
+            move |cx| {
+                let vals: Vec<String> = checked
+                    .iter()
+                    .map(|(_, i)| i.read(cx).value().trim().to_string())
+                    .collect();
+                check(&vals).map(SharedString::from)
+            },
             move |window, cx| {
                 let vals: Vec<String> = values
                     .iter()
@@ -218,7 +244,7 @@ impl Tab {
         );
     }
 
-    // ---- Actions -------------------------------------------------------------------------
+    // Actions
 
     pub(super) fn create_branch_at(
         &mut self,
@@ -658,9 +684,9 @@ impl Tab {
             .map(|(r, _)| r.clone())
             .unwrap_or_default();
         let label = move |w: DeleteWhere| match w {
-            DeleteWhere::Local => s::DEL_HERE.to_string(),
-            DeleteWhere::Remote => format!("{} {remote_name}", s::DEL_ON),
-            DeleteWhere::Both => s::DEL_BOTH.to_string(),
+            DeleteWhere::Local => s::LOCAL.to_string(),
+            DeleteWhere::Remote => remote_name.to_string(),
+            DeleteWhere::Both => format!("{} {} {remote_name}", s::LOCAL, s::DEL_BOTH_JOIN),
         };
         let lost_for = move |w: DeleteWhere| match w {
             DeleteWhere::Local => lost[0].clone(),
@@ -690,7 +716,7 @@ impl Tab {
                             window,
                             cx,
                             s::FORCE_DELETE_TITLE,
-                            format!("{}: {}", lost.len(), s::FORCE_DELETE_DESC),
+                            s::force_delete_desc(lost.len()),
                             s::FORCE_DELETE,
                             run,
                         );
@@ -708,6 +734,11 @@ impl Tab {
                     let chosen = chosen.clone();
                     row.child(
                         crate::ui::button::choice(("del-where", i), w == now, Size::Small)
+                            .icon(crate::ui::icons::row(match w {
+                                DeleteWhere::Local => crate::ui::icons::LOCAL,
+                                DeleteWhere::Remote => crate::ui::icons::REMOTE,
+                                DeleteWhere::Both => crate::ui::icons::LOCAL_AND_REMOTE,
+                            }))
                             .label(label(w))
                             .on_click(move |_, window, _| {
                                 chosen.set(w);
@@ -728,11 +759,12 @@ impl Tab {
                 body.child(div().text_sm().child(s::DEL_NOTHING_LOST))
             } else {
                 const SHOWN: usize = 8;
-                body.child(div().text_sm().text_color(theme.danger).child(format!(
-                    "{} {}",
-                    lost.len(),
-                    s::DEL_LOST
-                )))
+                body.child(
+                    div()
+                        .text_sm()
+                        .text_color(theme.danger)
+                        .child(s::del_lost(lost.len())),
+                )
                 .children(lost.iter().take(SHOWN).enumerate().map(|(i, c)| {
                     crate::ui::labels::clip(("del-lost", i), format!("{}  {}", c.id, c.summary))
                         .text_xs()
@@ -1105,7 +1137,7 @@ impl Tab {
             .unwrap_or_default()
     }
 
-    // ---- Rendering -----------------------------------------------------------------------
+    // Rendering
 
     /// Fetch, Pull (with its mode menu), Push (force-with-lease only from its menu), Branch.
     pub(super) fn render_remote_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -1209,48 +1241,55 @@ impl Tab {
                         )),
                 )
             })
-            .when_some(self.op_error.clone(), |d, e| {
-                d.child(
-                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
-                        .items_start()
-                        .child(
-                            div()
-                                .id("op-error")
-                                .flex_1()
-                                .min_w_0()
-                                .max_h(px(110.))
-                                .overflow_y_scrollbar()
-                                .child(e),
-                        )
-                        .when(self.ai_available(cx), |d| {
-                            d.child(crate::ui::toolbar::pointer(
-                                crate::ui::button::ghost(
-                                    "explain-error",
+            .when_some(
+                self.op_error
+                    .clone()
+                    .filter(|e| super::history::shows_as_error(e)),
+                |d, e| {
+                    d.child(
+                        crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
+                            .items_start()
+                            .child(
+                                div()
+                                    .id("op-error")
+                                    .flex_1()
+                                    .min_w_0()
+                                    .max_h(px(110.))
+                                    .overflow_y_scrollbar()
+                                    .child(e),
+                            )
+                            .when(self.ai_available(cx), |d| {
+                                d.child(crate::ui::toolbar::pointer(
+                                    crate::ui::button::ghost(
+                                        "explain-error",
+                                        crate::ui::button::Size::Small,
+                                    )
+                                    .label(s::AI_EXPLAIN)
+                                    .tooltip(s::AI_EXPLAIN_TIP)
+                                    .disabled(self.busy)
+                                    .on_click(
+                                        cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
+                                    ),
+                                    !self.busy,
+                                ))
+                            })
+                            .child(crate::ui::toolbar::pointer(
+                                crate::ui::button::secondary(
+                                    "dismiss-error",
                                     crate::ui::button::Size::Small,
                                 )
-                                .label(s::AI_EXPLAIN)
-                                .tooltip(s::AI_EXPLAIN_TIP)
-                                .disabled(self.busy)
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
-                                ),
-                                !self.busy,
-                            ))
-                        })
-                        .child(crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "dismiss-error",
-                                crate::ui::button::Size::Small,
-                            )
-                            .label(s::DISMISS)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.op_error = None;
-                                cx.notify();
-                            })),
-                            true,
-                        )),
-                )
-            })
+                                .label(s::DISMISS)
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.op_error = None;
+                                        cx.notify();
+                                    },
+                                )),
+                                true,
+                            )),
+                    )
+                },
+            )
     }
 
     /// Whether the left panel section `key` is open (sections start open; closing one is
@@ -1282,6 +1321,19 @@ impl Tab {
             if self.section_open(key) != open {
                 self.toggle_section(key, cx);
             }
+        }
+    }
+
+    /// From the folded rail: opens the panel with only the section `key` open, every other
+    /// section closed, so the click lands on what was asked for.
+    pub(super) fn open_only_section(&mut self, key: &str, cx: &mut Context<Self>) {
+        for k in SECTIONS {
+            if self.section_open(k) != (k == key) {
+                self.toggle_section(k, cx);
+            }
+        }
+        if self.panels.folded {
+            self.toggle_sidebar(cx);
         }
     }
 
@@ -1317,12 +1369,21 @@ impl Tab {
                 .text_color(theme.muted_foreground),
             )
             .child(crate::ui::icons::row(icon).text_color(theme.muted_foreground))
-            .child(
-                crate::ui::labels::clip(SharedString::from(format!("section-t-{key}")), title)
-                    .flex_1()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD),
-            )
+            .child({
+                // A tooltip only when the title may be cut off: the panel less its padding,
+                // chevron, icon and gaps, and room for a header button.
+                let avail = self.panels.sidebar - SECTION_HEADER_CHROME;
+                let id = SharedString::from(format!("section-t-{key}"));
+                let fits = crate::ui::labels::surely_fits(&title, 12., avail);
+                if fits {
+                    crate::ui::labels::clip_plain(id, title)
+                } else {
+                    crate::ui::labels::clip(id, title)
+                }
+                .flex_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+            })
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
     }
 
@@ -1367,9 +1428,17 @@ impl Tab {
                 cx,
             ));
         if self.section_open("local") {
-            for (i, r) in branches.into_iter().enumerate() {
-                panel = panel.child(self.branch_row(i, r, cx));
-            }
+            let names: Vec<String> = branches.iter().map(|r| r.name.clone()).collect();
+            panel = panel.children(self.name_tree(
+                "local",
+                &names,
+                0,
+                cx,
+                |this, i, label, depth, cx| {
+                    this.branch_row(i, branches[i].clone(), label, depth, cx)
+                        .into_any_element()
+                },
+            ));
         }
         panel = panel.child(self.section_header(
             "remote",
@@ -1402,11 +1471,28 @@ impl Tab {
                         remote.clone(),
                     )),
             );
-            for (i, r) in remote_refs.iter().enumerate().filter(|(_, r)| {
-                split_remote(&r.name, &state.remotes).is_some_and(|(rm, _)| rm == remote)
-            }) {
-                panel = panel.child(self.remote_row(i, r.clone(), remote.len(), cx));
-            }
+            let mine: Vec<(usize, String)> = remote_refs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, r)| {
+                    split_remote(&r.name, &state.remotes)
+                        .filter(|(rm, _)| rm == remote)
+                        .map(|(_, short)| (i, short.to_string()))
+                })
+                .collect();
+            let names: Vec<String> = mine.iter().map(|(_, n)| n.clone()).collect();
+            let section = format!("remote/{remote}");
+            panel = panel.children(self.name_tree(
+                &section,
+                &names,
+                1,
+                cx,
+                |this, j, label, depth, cx| {
+                    let i = mine[j].0;
+                    this.remote_row(i, remote_refs[i].clone(), label, depth, cx)
+                        .into_any_element()
+                },
+            ));
         }
         panel = panel.child(self.section_header(
             "tags",
@@ -1415,9 +1501,17 @@ impl Tab {
             cx,
         ));
         if self.section_open("tags") {
-            for (i, r) in tags.into_iter().enumerate() {
-                panel = panel.child(self.tag_row(i, r, cx));
-            }
+            let names: Vec<String> = tags.iter().map(|r| r.name.clone()).collect();
+            panel = panel.children(self.name_tree(
+                "tags",
+                &names,
+                0,
+                cx,
+                |this, i, label, depth, cx| {
+                    this.tag_row(i, tags[i].clone(), label, depth, cx)
+                        .into_any_element()
+                },
+            ));
         }
         panel
             .children(self.render_stash_and_hooks(cx))
@@ -1434,30 +1528,35 @@ impl Tab {
         let count = |k| state.refs_of(k).count();
         let items = [
             (
+                "local",
                 "rail-local",
                 crate::ui::icons::LOCAL,
                 s::LOCAL,
                 count(RefKind::Branch),
             ),
             (
+                "remote",
                 "rail-remote",
                 crate::ui::icons::REMOTE,
                 s::REMOTE,
                 state.remotes.len(),
             ),
             (
+                "tags",
                 "rail-tags",
                 crate::ui::icons::TAG,
                 s::TAGS,
                 count(RefKind::Tag),
             ),
             (
+                "stashes",
                 "rail-stashes",
                 crate::ui::icons::STASH,
                 s::STASHES,
                 state.stashes.len(),
             ),
             (
+                "prs",
                 "rail-prs",
                 crate::ui::icons::PULL_REQUEST,
                 s::PULL_REQUESTS,
@@ -1484,11 +1583,11 @@ impl Tab {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
                 true,
             ))
-            .children(items.into_iter().map(|(id, icon, label, n)| {
+            .children(items.into_iter().map(|(key, id, icon, label, n)| {
                 crate::ui::button::ghost(id, crate::ui::button::Size::Small)
                     .icon(icon)
                     .tooltip(format!("{label} ({n})"))
-                    .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_only_section(key, cx)))
             }))
             .into_any_element()
     }
@@ -1506,7 +1605,85 @@ impl Tab {
             .hover(|d| d.bg(theme.list_hover))
     }
 
-    fn branch_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Left panel rows for slash-separated names folded into folders (`app::name_tree`):
+    /// folder rows with a chevron and count open or close for this session; `leaf` draws each
+    /// name, given its index in `names`, its last part and its depth. `indent` adds levels.
+    pub(super) fn name_tree(
+        &self,
+        section: &str,
+        names: &[String],
+        indent: usize,
+        cx: &mut Context<Self>,
+        mut leaf: impl FnMut(&Self, usize, String, usize, &mut Context<Self>) -> AnyElement,
+    ) -> Vec<AnyElement> {
+        let rows = crate::app::name_tree::build(names.iter().map(String::as_str));
+        let key = |path: &str| format!("{section}:{path}");
+        let shown =
+            crate::app::name_tree::visible(&rows, |p| !self.closed_folders.contains(&key(p)));
+        let theme = cx.theme().clone();
+        let mut out = Vec::new();
+        for i in shown {
+            match &rows[i] {
+                crate::app::name_tree::NameRow::Folder {
+                    depth,
+                    name,
+                    path,
+                    count,
+                } => {
+                    let k = key(path);
+                    let open = !self.closed_folders.contains(&k);
+                    let id = SharedString::from(format!("folder-{k}"));
+                    out.push(
+                        div()
+                            .id(id.clone())
+                            .flex()
+                            .items_center()
+                            .gap_1()
+                            .px_2()
+                            .pl(px(8. + 12. * (indent + depth) as f32))
+                            .radius_row()
+                            .cursor_pointer()
+                            .hover(|d| d.bg(theme.list_hover))
+                            .text_color(theme.muted_foreground)
+                            .child(crate::ui::icons::inline(if open {
+                                crate::ui::icons::DISCLOSURE_OPEN
+                            } else {
+                                crate::ui::icons::DISCLOSURE_CLOSED
+                            }))
+                            .child(crate::ui::icons::inline(crate::ui::icons::FOLDER))
+                            .child(
+                                crate::ui::labels::clip(
+                                    SharedString::from(format!("{id}-t")),
+                                    name.clone(),
+                                )
+                                .flex_1(),
+                            )
+                            .child(div().flex_none().text_xs().child(count.to_string()))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                if !this.closed_folders.remove(&k) {
+                                    this.closed_folders.insert(k.clone());
+                                }
+                                cx.notify();
+                            }))
+                            .into_any_element(),
+                    );
+                }
+                crate::app::name_tree::NameRow::Leaf { depth, name, index } => {
+                    out.push(leaf(self, *index, name.clone(), indent + depth, cx));
+                }
+            }
+        }
+        out
+    }
+
+    fn branch_row(
+        &self,
+        ix: usize,
+        r: Ref,
+        label: String,
+        depth: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let track = if r.gone {
             s::GONE.to_string()
@@ -1528,13 +1705,14 @@ impl Tab {
             .map(|w| format!("{} {}", s::WT_ELSEWHERE, w.path.display()));
         let is_head = r.is_head;
         let text = if is_head {
-            format!("● {}", r.name)
+            format!("● {label}")
         } else {
-            r.name.clone()
+            label
         };
         let menu = ref_menu(cx.entity().downgrade(), r.clone());
         let activate = r.clone();
         self.row_base(("branch", ix), cx)
+            .pl(px(8. + 12. * depth as f32))
             .when(is_head, |d| d.font_weight(FontWeight::BOLD))
             .child(crate::ui::labels::clip(("branch-name", ix), text).flex_1())
             .when(unpushed, |d| {
@@ -1582,14 +1760,14 @@ impl Tab {
         &self,
         ix: usize,
         r: Ref,
-        remote_len: usize,
+        short: String,
+        depth: usize,
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
-        let short = r.name.get(remote_len + 1..).unwrap_or(&r.name).to_string();
         let menu = ref_menu(cx.entity().downgrade(), r.clone());
         let activate = r.clone();
         self.row_base(("remote", ix), cx)
-            .pl_4()
+            .pl(px(8. + 12. * depth as f32))
             .child(crate::ui::labels::clip(("remote-name", ix), short).flex_1())
             .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
                 if e.click_count() == 2 {
@@ -1599,7 +1777,14 @@ impl Tab {
             .context_menu(crate::ui::menus::full(menu))
     }
 
-    fn tag_row(&self, ix: usize, r: Ref, cx: &mut Context<Self>) -> impl IntoElement {
+    fn tag_row(
+        &self,
+        ix: usize,
+        r: Ref,
+        label: String,
+        depth: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let local_only = self
             .repo
@@ -1608,7 +1793,8 @@ impl Tab {
             .is_some_and(|t| !t.contains(&r.name));
         let menu = ref_menu(cx.entity().downgrade(), r.clone());
         self.row_base(("tag", ix), cx)
-            .child(crate::ui::labels::clip(("tag-name", ix), r.name.clone()).flex_1())
+            .pl(px(8. + 12. * depth as f32))
+            .child(crate::ui::labels::clip(("tag-name", ix), label).flex_1())
             .when(local_only, |d| {
                 d.child(
                     div()

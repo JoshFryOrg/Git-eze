@@ -164,6 +164,8 @@ fn removing_a_worktree_from_its_row_asks_removes_it_and_closes_its_tab(cx: &mut 
     });
     h.settle(cx);
 
+    let recent = cx.update(|cx| crate::ui::app_state::settings(cx).recent.clone());
+    assert!(recent.contains(&side), "the worktree was in Recent");
     h.with(cx, |window, cx| window.click(("wt-remove", 1usize), cx));
     h.settle(cx);
     assert!(dialog_open(&h, cx), "Remove asks first");
@@ -175,6 +177,8 @@ fn removing_a_worktree_from_its_row_asks_removes_it_and_closes_its_tab(cx: &mut 
     assert!(!side.exists(), "the worktree's folder is gone");
     assert!(!git(&dir, &["worktree", "list"]).contains("side"));
     assert_eq!(h.tab_count(cx), 1, "the tab showing it closed");
+    let recent = cx.update(|cx| crate::ui::app_state::settings(cx).recent.clone());
+    assert!(!recent.contains(&side), "the removed worktree left Recent");
     let first = h.tab(cx, 0);
     let left = cx.update(|cx| first.read(cx).root());
     assert_eq!(left.as_deref(), Some(dir.as_path()));
@@ -341,5 +345,496 @@ fn dragging_the_graph_scrollbar_to_the_bottom_loads_the_last_page(cx: &mut TestA
     assert!(
         st.base_handle.offset().y <= -st.base_handle.max_offset().y + px(1.),
         "the thumb drag reached the end"
+    );
+}
+
+/// Left panel: branch names with slashes draw as folders, and a closed folder still draws.
+#[gpui_kit::test]
+fn slashed_branch_names_draw_as_folders_open_and_closed(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["branch", "feature/a/b"]);
+    git(&dir, &["branch", "feature/c"]);
+    git(&dir, &["tag", "v/1"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.frame(cx);
+    cx.update(|cx| {
+        tab.update(cx, |t, _| {
+            t.closed_folders.insert("local:feature".into());
+            t.closed_folders.insert("tags:v".into());
+        })
+    });
+    h.settle(cx);
+    cx.update(|cx| assert!(tab.read(cx).closed_folders.contains("local:feature")));
+}
+
+/// Folded left panel: a section's icon opens the panel with only that section open.
+#[gpui_kit::test]
+fn a_rail_icon_opens_the_panel_with_only_its_section(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    cx.update(|cx| crate::ui::app_state::update_settings(cx, |s| s.layout.sidebar_folded = true));
+    h.settle(cx);
+    let tab = h.tab(cx, 0);
+    cx.update(|cx| assert!(tab.read(cx).panels.folded, "the rail shows"));
+    h.with(cx, |window, cx| window.click("rail-tags", cx));
+    h.settle(cx);
+    cx.update(|cx| {
+        let t = tab.read(cx);
+        assert!(!t.panels.folded, "the panel opened");
+        assert!(t.section_open("tags"));
+        for k in ["local", "remote", "stashes", "prs", "issues"] {
+            assert!(!t.section_open(k), "{k} is closed");
+        }
+    });
+}
+
+/// Saving a view with no name is refused: Save does nothing and the dialog stays open.
+#[gpui_kit::test]
+fn a_view_with_an_empty_name_is_not_saved(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.save_view(window, cx))
+    });
+    h.settle(cx);
+    assert!(dialog_open(&h, cx));
+    assert_eq!(label(&h, cx, "ask-ok"), s::SAVE);
+    h.with(cx, |window, cx| window.click("ask-ok", cx));
+    h.settle(cx);
+    assert!(dialog_open(&h, cx), "an empty name keeps the dialog open");
+    let saved = cx.update(|cx| {
+        crate::ui::app_state::settings(cx)
+            .repos
+            .values()
+            .any(|p| !p.views.is_empty())
+    });
+    assert!(!saved, "nothing was saved");
+}
+
+/// The graph's search box takes the keyboard when clicked, even after the graph had it.
+#[gpui_kit::test]
+fn clicking_the_search_box_focuses_it(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.open_search(window, cx))
+    });
+    h.settle(cx);
+    h.with(cx, |window, cx| {
+        let f = tab.read(cx).graph_focus.clone();
+        window.focus(&f, cx);
+    });
+    h.settle(cx);
+    h.with(cx, |window, cx| window.click("search-input", cx));
+    h.settle(cx);
+    let focused = h.with(cx, |window, cx| {
+        let t = tab.read(cx);
+        let input = t.search.as_ref().unwrap().input.clone();
+        gpui_kit::Focusable::focus_handle(input.read(cx), cx).is_focused(window)
+    });
+    assert!(focused, "the search box has the keyboard");
+}
+
+/// Searching dims the rows that do not match; Down and Up in the box step between matches.
+#[gpui_kit::test]
+fn a_search_dims_other_rows_and_arrows_step_between_matches(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    for m in ["fix one", "other", "fix two"] {
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", m]);
+    }
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.open_search(window, cx))
+    });
+    h.settle(cx);
+    h.with(cx, |window, cx| {
+        let input = tab.read(cx).search.as_ref().unwrap().input.clone();
+        input.update(cx, |i, cx| i.set_value("fix", window, cx));
+        tab.update(cx, |t, cx| t.start_search(cx));
+    });
+    h.settle(cx);
+    let ids = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let t = tab.read(cx);
+            let b = t.search.as_ref().unwrap();
+            (b.results.len(), b.current, t.search_has_matches())
+        })
+    };
+    assert_eq!(ids(cx), (2, Some(0), true), "two matches, the first shown");
+    cx.update(|cx| {
+        let t = tab.read(cx);
+        let st = t.repo.as_ref().unwrap();
+        let other = st.commits.iter().find(|c| c.subject == "other").unwrap();
+        assert_eq!(
+            t.search_hit(&other.id),
+            (false, false),
+            "not a match: dimmed"
+        );
+    });
+    h.with(cx, |window, cx| window.press("down", cx));
+    h.settle(cx);
+    assert_eq!(ids(cx).1, Some(1), "Down: the next match");
+    h.with(cx, |window, cx| window.press("up", cx));
+    h.settle(cx);
+    assert_eq!(ids(cx).1, Some(0), "Up: the previous match");
+    h.with(cx, |window, cx| window.press("escape", cx));
+    h.settle(cx);
+    cx.update(|cx| assert!(tab.read(cx).search.is_none(), "Escape clears the search"));
+}
+
+/// Applying a saved view restores its graph columns: hidden ones, order and widths.
+#[gpui_kit::test]
+fn applying_a_view_restores_its_columns(cx: &mut TestAppContext) {
+    use crate::app::settings::GraphColumn;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let view = crate::app::views::SavedView {
+        name: "narrow".into(),
+        columns: Some(crate::app::views::ViewColumns {
+            widths: crate::app::settings::ColumnWidths {
+                refs: 90.,
+                author: 150.,
+                date: 80.,
+                graph: 0.,
+                sha: 60.,
+            },
+            hidden: vec![GraphColumn::Sha],
+            order: vec![GraphColumn::Message, GraphColumn::Graph],
+        }),
+        ..Default::default()
+    };
+    let root = dir.clone();
+    cx.update(|cx| {
+        crate::ui::app_state::update_settings(cx, |s| s.update_repo(&root, |p| p.views.push(view)))
+    });
+    h.with(cx, |_, cx| {
+        tab.update(cx, |t, cx| t.apply_view("narrow", cx))
+    });
+    h.settle(cx);
+    cx.update(|cx| {
+        let t = tab.read(cx);
+        let l = t.layout_prefs(cx);
+        assert_eq!(l.hidden_columns, [GraphColumn::Sha]);
+        assert_eq!(l.author_width, 150.);
+        assert_eq!(
+            t.graph_cols[0],
+            GraphColumn::Message,
+            "the view's order is drawn"
+        );
+        assert!(!t.graph_cols.contains(&GraphColumn::Sha));
+    });
+}
+
+/// The shortcut sheet draws its rows under area headings, and its search still narrows them.
+#[gpui_kit::test]
+fn the_shortcut_sheet_draws_grouped_and_searchable(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.toggle_sheet(window, cx))
+    });
+    h.settle(cx);
+    // Close is an icon button now; it is drawn (a missing id panics in `find`).
+    h.with(cx, |window, _| {
+        window.find("sheet-close");
+    });
+    h.with(cx, |window, cx| {
+        let q = tab.read(cx).sheet_query.clone().unwrap();
+        q.update(cx, |i, cx| i.set_value("push", window, cx));
+    });
+    h.settle(cx);
+    assert!(cx.update(|cx| tab.read(cx).sheet));
+}
+
+/// A right-clicked graph row stays marked while its menu is open, and not after.
+#[gpui_kit::test]
+fn a_right_clicked_row_is_marked_while_its_menu_is_open(cx: &mut TestAppContext) {
+    use gpui_kit::{MouseButton, MouseDownEvent, MouseUpEvent};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "second"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.frame(cx);
+    let handle = cx.update(|cx| tab.read(cx).graph_scroll.clone());
+    let row_h = cx.update(|cx| super::row_height(gpui_kit::component::ActiveTheme::theme(cx)));
+    let at = {
+        let b = handle.0.borrow().base_handle.bounds();
+        // Row 2 (the first commit): past the work-in-progress row and the second commit.
+        point(b.origin.x + px(200.), b.origin.y + px(row_h * 2.5))
+    };
+    h.with(cx, |window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Right,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+                first_mouse: false,
+            }),
+            cx,
+        );
+        window.dispatch_event(
+            PlatformInput::MouseUp(MouseUpEvent {
+                button: MouseButton::Right,
+                position: at,
+                modifiers: Modifiers::default(),
+                click_count: 1,
+            }),
+            cx,
+        );
+    });
+    h.settle(cx);
+    cx.update(|cx| assert_eq!(tab.read(cx).menu_row, Some(2), "marked while open"));
+    h.with(cx, |window, cx| window.press("escape", cx));
+    h.settle(cx);
+    cx.update(|cx| assert_eq!(tab.read(cx).menu_row, None, "unmarked once closed"));
+}
+
+/// A PNG header of `w` by `h` (the test platform paints no image, so the rest need not decode).
+fn png(w: u32, h: u32, fill: u8) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+    b.extend_from_slice(&w.to_be_bytes());
+    b.extend_from_slice(&h.to_be_bytes());
+    b.extend_from_slice(&[8, 6, 0, 0, 0, 0, 0, 0, 0, fill, 0, 1]);
+    b
+}
+
+/// A changed image opens as a preview with both sizes, and the compare buttons switch to
+/// swipe and onion skin.
+#[gpui_kit::test]
+fn a_changed_image_previews_both_sides_and_switches_compare_modes(cx: &mut TestAppContext) {
+    use super::file_preview::Compare;
+    use super::worktrees::DiffExtra;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    std::fs::write(dir.join("logo.png"), png(64, 32, 1)).unwrap();
+    git(&dir, &["add", "logo.png"]);
+    git(&dir, &["commit", "-q", "-m", "logo"]);
+    std::fs::write(dir.join("logo.png"), png(128, 64, 2)).unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| {
+        t.open_diff(
+            crate::git::diff::PatchSource::Unstaged {
+                path: "logo.png".into(),
+            },
+            cx,
+        )
+    });
+    h.settle(cx);
+    let lines = cx.update(|cx| match tab.read(cx).diff_extra.as_ref() {
+        Some(DiffExtra::File(v)) => {
+            let pair = v.pair.as_ref().expect("both sides read");
+            let line = |s: &Option<Result<crate::app::file_preview::load::Loaded, _>>| {
+                super::file_preview::side_line(&s.as_ref().unwrap().as_ref().unwrap().side)
+            };
+            (line(&pair.old), line(&pair.new))
+        }
+        _ => panic!("the image opened as a file preview"),
+    });
+    assert!(lines.0.contains("64×32"), "{lines:?}");
+    assert!(lines.1.starts_with("PNG image") && lines.1.contains("128×64"));
+    assert_eq!(label(&h, cx, "fp-swipe"), s::FP_SWIPE);
+    h.with(cx, |window, cx| window.click("fp-swipe", cx));
+    h.settle(cx);
+    let mode = |cx: &mut TestAppContext| {
+        cx.update(|cx| match tab.read(cx).diff_extra.as_ref() {
+            Some(DiffExtra::File(v)) => v.mode,
+            _ => panic!(),
+        })
+    };
+    assert_eq!(mode(cx), Compare::Swipe);
+    h.with(cx, |window, cx| window.click("fp-onion", cx));
+    h.settle(cx);
+    assert_eq!(mode(cx), Compare::Onion);
+}
+
+/// An archive past the 10 MB cap says so and offers "Preview anyway"; pressing it lists the
+/// files inside.
+#[gpui_kit::test]
+fn a_large_archive_offers_preview_anyway_then_lists_its_files(cx: &mut TestAppContext) {
+    use super::worktrees::DiffExtra;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let big = vec![7u8; 11 * 1024 * 1024];
+    let bytes = crate::app::file_preview::archive::fixtures::zip(&[("big.bin", &big), ("a", b"1")]);
+    std::fs::write(dir.join("pack.zip"), bytes).unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| {
+        t.open_diff(
+            crate::git::diff::PatchSource::Untracked {
+                path: "pack.zip".into(),
+            },
+            cx,
+        )
+    });
+    h.settle(cx);
+    assert_eq!(label(&h, cx, "fp-anyway"), s::FP_PREVIEW_ANYWAY);
+    h.with(cx, |window, cx| window.click("fp-anyway", cx));
+    h.settle(cx);
+    let rows = cx.update(|cx| match tab.read(cx).diff_extra.as_ref() {
+        Some(DiffExtra::File(v)) => {
+            super::file_preview::archive_rows(v.pair.as_ref().unwrap()).map(|r| r.0.len())
+        }
+        _ => None,
+    });
+    assert_eq!(rows, Some(2));
+}
+
+/// A binary conflict's card previews the current and incoming versions side by side.
+#[gpui_kit::test]
+fn a_binary_conflict_previews_both_versions(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    std::fs::write(dir.join("logo.png"), png(10, 10, 0)).unwrap();
+    git(&dir, &["add", "logo.png"]);
+    git(&dir, &["commit", "-q", "-m", "logo"]);
+    git(&dir, &["checkout", "-q", "-b", "feature"]);
+    std::fs::write(dir.join("logo.png"), png(30, 30, 3)).unwrap();
+    git(&dir, &["commit", "-q", "-am", "theirs"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    std::fs::write(dir.join("logo.png"), png(20, 20, 2)).unwrap();
+    git(&dir, &["commit", "-q", "-am", "ours"]);
+    let merge = std::process::Command::new("git")
+        .current_dir(&dir)
+        .args([
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@e",
+            "merge",
+            "feature",
+        ])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(!merge.status.success(), "the merge conflicts");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.open_conflict("logo.png".into(), window, cx))
+    });
+    h.settle(cx);
+    let lines = cx.update(|cx| {
+        let t = tab.read(cx);
+        let v = t
+            .conflict
+            .as_ref()
+            .and_then(|c| c.preview.as_ref())
+            .expect("a binary conflict gets a preview");
+        let pair = v.pair.as_ref().expect("both stages read");
+        let line = |s: &Option<Result<crate::app::file_preview::load::Loaded, _>>| {
+            super::file_preview::side_line(&s.as_ref().unwrap().as_ref().unwrap().side)
+        };
+        (line(&pair.old), line(&pair.new))
+    });
+    assert!(lines.0.contains("20×20"), "current is ours: {lines:?}");
+    assert!(lines.1.contains("30×30"), "incoming is theirs: {lines:?}");
+    assert_eq!(label(&h, cx, "fpc-swipe"), s::FP_SWIPE);
+}
+
+/// A CSV file's diff has a rendered view: the toggle shows it as a table, and again shows the
+/// changes.
+#[gpui_kit::test]
+fn a_csv_change_can_be_shown_rendered_as_a_table(cx: &mut TestAppContext) {
+    use crate::app::file_preview::text::Rendered;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    std::fs::write(dir.join("data.csv"), "name,n\na,1\n").unwrap();
+    git(&dir, &["add", "data.csv"]);
+    git(&dir, &["commit", "-q", "-m", "csv"]);
+    std::fs::write(dir.join("data.csv"), "name,n\na,1\nb,2\n").unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| {
+        t.open_diff(
+            crate::git::diff::PatchSource::Unstaged {
+                path: "data.csv".into(),
+            },
+            cx,
+        )
+    });
+    h.settle(cx);
+    h.with(cx, |window, cx| window.click("diff-rendered", cx));
+    h.settle(cx);
+    let rows = cx.update(|cx| match tab.read(cx).diff_render.as_ref() {
+        Some((_, Some(Rendered::Table(t)))) => t.rows.len(),
+        other => panic!("not a table: {other:?}"),
+    });
+    assert_eq!(rows, 3);
+    h.with(cx, |window, cx| window.click("diff-rendered", cx));
+    h.settle(cx);
+    assert!(cx.update(|cx| tab.read(cx).diff_render.is_none()));
+}
+
+/// A changed video says its kind on both sides and offers each side to the system player.
+#[gpui_kit::test]
+fn a_changed_video_offers_the_system_player_for_each_side(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    std::fs::write(dir.join("clip.webm"), b"\x1a\x45\xdf\xa3\x84webm one").unwrap();
+    git(&dir, &["add", "clip.webm"]);
+    git(&dir, &["commit", "-q", "-m", "clip"]);
+    std::fs::write(dir.join("clip.webm"), b"\x1a\x45\xdf\xa3\x84webm two!").unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| {
+        t.open_diff(
+            crate::git::diff::PatchSource::Unstaged {
+                path: "clip.webm".into(),
+            },
+            cx,
+        )
+    });
+    h.settle(cx);
+    assert!(label(&h, cx, "fp-play-0").starts_with(s::FP_OPEN_PLAYER));
+    assert!(label(&h, cx, "fp-play-1").contains(s::IMAGE_AFTER));
+}
+
+/// A click on the dimmed layer outside the repository picker closes it.
+#[gpui_kit::test]
+fn a_click_outside_the_repository_picker_closes_it(cx: &mut TestAppContext) {
+    use gpui_kit::MouseButton;
+    use gpui_kit::test::TestEventExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| {
+            t.open_palette(super::tools::PaletteKind::Repos, window, cx)
+        })
+    });
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.palette.is_some()));
+    // Straight below the panel, in its column: a stretched panel wrapper once swallowed this
+    // press. Hover first, then press, as a person would.
+    let width = h.with(cx, |window, _| window.viewport_size().width);
+    let outside = point(width / 2., px(500.));
+    h.with(cx, |window, cx| window.pointer_move(outside, None, cx));
+    h.settle(cx);
+    h.with(cx, |window, cx| {
+        window.pointer_down(outside, MouseButton::Left, cx);
+        window.pointer_up(outside, MouseButton::Left, cx);
+    });
+    h.settle(cx);
+    assert!(
+        tab.read_with(cx, |t, _| t.palette.is_none()),
+        "the picker closed"
     );
 }

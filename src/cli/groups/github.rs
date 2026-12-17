@@ -328,6 +328,54 @@ pub(crate) fn pr_with(
                 format!("commented on {path}:{line} of #{number}"),
             ))
         }
+        PrCmd::Reply {
+            number,
+            id,
+            body,
+            body_file,
+        } => {
+            let text = match (body, body_file) {
+                (Some(b), _) => b.clone(),
+                (None, Some(f)) => std::fs::read_to_string(f).map_err(|e| {
+                    CliError::new(
+                        exit::NOT_FOUND,
+                        "not_found",
+                        format!("{}: {e}", f.display()),
+                    )
+                })?,
+                (None, None) => {
+                    return Err(CliError::new(
+                        exit::USAGE,
+                        "usage",
+                        "the answer's text is missing",
+                    )
+                    .hint("pass --body TEXT or --body-file FILE"));
+                }
+            };
+            if !gh.capabilities().review_replies {
+                return Err(CliError::new(
+                    exit::PRECONDITION,
+                    "unsupported",
+                    "this provider cannot answer a comment from Git-eze",
+                ));
+            }
+            let cs = gh.review_comments(*number).map_err(gh_err)?;
+            let Some(to) = cs.iter().find(|c| c.id == *id) else {
+                return Err(CliError::new(
+                    exit::NOT_FOUND,
+                    "not_found",
+                    format!("no comment {id} on a line of #{number}"),
+                )
+                .hint("list them with: git-eze-cli pr comments NUMBER"));
+            };
+            gh.reply_review_comment(*number, to, &text)
+                .map_err(gh_err)?;
+            Ok(Outcome::new(
+                json!({"number": number, "id": id, "thread": to.in_reply_to.unwrap_or(to.id),
+                    "dry_run": dry_run}),
+                format!("answered comment {id} on #{number}"),
+            ))
+        }
         PrCmd::Review {
             number,
             approve,
@@ -616,6 +664,25 @@ mod tests {
             ..Capabilities::ALL
         });
         let e = pr_with(&line, &none, "me", None, false).err().unwrap();
+        assert_eq!(e.exit, exit::PRECONDITION);
+        // Answering a thread: found by id, refused without the capability.
+        let reply = |id| PrCmd::Reply {
+            number: 3,
+            id,
+            body: Some("ok".into()),
+            body_file: None,
+        };
+        pr_with(&reply(1), &f, "me", None, false).unwrap();
+        assert!(f.calls().contains(&"reply 3 1".to_string()));
+        let e = pr_with(&reply(9), &f, "me", None, false).err().unwrap();
+        assert_eq!(e.exit, exit::NOT_FOUND);
+        let no_replies = FakeForge::new(Capabilities {
+            review_replies: false,
+            ..Capabilities::ALL
+        });
+        let e = pr_with(&reply(1), &no_replies, "me", None, false)
+            .err()
+            .unwrap();
         assert_eq!(e.exit, exit::PRECONDITION);
     }
 

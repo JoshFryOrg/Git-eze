@@ -170,7 +170,7 @@ pub fn stack_pr_with(forge: &dyn crate::forge::Forge, st: &Stack) -> Result<Outc
     Ok(Outcome::new(json!({ "layers": rows }), human))
 }
 
-/// `commit-help`: what the commit box's Help menu offers, for this repository and branch.
+/// `commit-help`: the commit types, issue key and template the commit box offers (the command palette in the app), for this repository and branch.
 pub fn commit_help(ty: Option<&str>, summary: &str, cx: &Context) -> Result<Outcome, CliError> {
     use crate::app::commit_help as ch;
     let (_, repo) = cx.open()?;

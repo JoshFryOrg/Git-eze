@@ -282,6 +282,7 @@ impl Repo {
 
     /// Merges `branch` into the current branch (a merge commit only when needed).
     pub fn merge(&self, branch: &str) -> Result<(), GitError> {
+        self.backup_head("merge")?;
         self.no_editor()
             .run(["merge", "--no-edit", branch], Mode::User)
             .map(|_| ())
@@ -414,6 +415,28 @@ mod tests {
             .lines()
             .map(str::to_string)
             .collect()
+    }
+
+    #[test]
+    fn merge_writes_a_backup_of_head_first() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        let base = commit(&dir, "a", "1", "one");
+        git(&dir, &["branch", "side"]);
+        commit(&dir, "b", "2", "two");
+        git(&dir, &["checkout", "-q", "side"]);
+        commit(&dir, "c", "3", "three");
+        git(&dir, &["checkout", "-q", "main"]);
+        let before = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
+        assert_ne!(before, base);
+        repo.merge("side").unwrap();
+        let backups = repo.backups().unwrap();
+        assert_eq!(backups.len(), 1);
+        assert!(backups[0].refname.ends_with("-merge/main"));
+        assert_eq!(backups[0].id, before);
     }
 
     #[test]

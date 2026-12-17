@@ -509,12 +509,16 @@ impl Tab {
                         !(busy),
                     ))
                     .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::secondary("upd-close", crate::ui::button::Size::Small)
-                            .label(s::CLOSE)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                this.updates_page = None;
-                                cx.notify();
-                            })),
+                        crate::ui::button::icon(
+                            "upd-close",
+                            crate::ui::icons::CLOSE,
+                            s::CLOSE,
+                            false,
+                        )
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.updates_page = None;
+                            cx.notify();
+                        })),
                         true,
                     )),
             )

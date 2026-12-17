@@ -215,6 +215,32 @@ impl Forge for Tea {
         .map(|_| ())
     }
 
+    /// Every review's comments on lines (`tea api`, one read per review that has any).
+    fn review_comments(&self, number: u64) -> Result<Vec<ReviewComment>, GitError> {
+        let reviews =
+            model::parse_reviews(&self.read(args::reviews(&self.repo, self.login(), number))?)?;
+        let mut out = Vec::new();
+        for r in reviews.iter().filter(|r| r.comments_count > 0) {
+            out.extend(model::parse_review_comments(&self.read(
+                args::review_comments(&self.repo, self.login(), number, r.id),
+            )?)?);
+        }
+        Ok(out)
+    }
+
+    /// A review holding the one comment, from a JSON file (`tea api -d @file`).
+    fn add_review_comment(&self, number: u64, c: &NewReviewComment) -> Result<(), GitError> {
+        let f = crate::git::ops::MessageFile::new(&model::review_body(c))
+            .map_err(|e| GitError::Other(e.to_string()))?;
+        self.act(args::review_with_comments(
+            &self.repo,
+            self.login(),
+            number,
+            &f.path,
+        ))
+        .map(|_| ())
+    }
+
     fn rerun_failed(&self, _run_id: u64) -> Result<(), GitError> {
         Err(refused("re-running jobs"))
     }
@@ -374,6 +400,13 @@ pub(crate) mod fake {
                      >>\"%~dp0args.txt\" echo %*\r\n\
                      >>\"%~dp0cfg.txt\" echo c%XDG_CONFIG_HOME%\r\n\
                      set \"k=%~1-%~2\"\r\n\
+                     if not \"%~1\"==\"api\" goto answer\r\n\
+                     :last\r\n\
+                     if not \"%~2\"==\"\" (shift /1 & goto last)\r\n\
+                     set \"p=%~1\"\r\n\
+                     set \"p=%p:/=\\%\"\r\n\
+                     for %%a in (\"%p%\") do set \"k=api-%%~nxa\"\r\n\
+                     :answer\r\n\
                      if exist \"%~dp0%k%.err\" (\r\n\
                        type \"%~dp0%k%.err\" 1>&2\r\n\
                        exit /b 1\r\n\
@@ -394,6 +427,7 @@ pub(crate) mod fake {
                      echo \"$*\" >> \"$d/args.txt\"\n\
                      echo \"c$XDG_CONFIG_HOME\" >> \"$d/cfg.txt\"\n\
                      k=\"$1-$2\"\n\
+                     if [ \"$1\" = api ]; then for l in \"$@\"; do :; done; k=\"api-${l##*/}\"; fi\n\
                      if [ -f \"$d/$k.err\" ]; then cat \"$d/$k.err\" >&2; exit 1; fi\n\
                      if [ -f \"$d/$k.json\" ]; then cat \"$d/$k.json\"; fi\n\
                      exit 0\n",
@@ -516,6 +550,56 @@ mod tests {
         assert!(calls[5].starts_with("pulls reject") && calls[5].contains("please fix"));
         assert!(calls[6].starts_with("comment --repo o/r -- 4 hi"));
         assert!(calls[7].starts_with("pulls checkout 4"));
+    }
+
+    #[test]
+    fn line_comments_are_reviews_through_tea_api() {
+        let log = CommandLog::default();
+        let f = FakeTea::new();
+        let t = tea(&f, &log);
+        f.answer(
+            "api-reviews",
+            r#"[{"id":3,"comments_count":1},{"id":4,"comments_count":0}]"#,
+        );
+        f.answer(
+            "api-comments",
+            r#"[{"id":31,"body":"Nit","user":{"login":"ann"},"path":"src/a.rs","position":4,"original_position":0,"html_url":"https://codeberg.org/o/r/pulls/9#issuecomment-31","created_at":"2026-12-01T10:00:00Z","pull_request_review_id":3}]"#,
+        );
+        let cs = t.review_comments(9).unwrap();
+        assert_eq!(cs.len(), 1, "a review with no comments is not read");
+        assert_eq!((cs[0].path.as_str(), cs[0].line), ("src/a.rs", Some(4)));
+        assert_eq!(cs[0].author.login, "ann");
+        t.add_review_comment(
+            9,
+            &NewReviewComment {
+                path: "src/a.rs".into(),
+                start_line: 4,
+                line: 4,
+                body: "secret words".into(),
+                commit: "abc".into(),
+            },
+        )
+        .unwrap();
+        assert!(
+            t.reply_review_comment(9, &cs[0], "x").is_err(),
+            "no replies"
+        );
+        let calls: Vec<String> = f.calls().iter().map(|c| c.replace('"', "")).collect();
+        let api: Vec<&String> = calls.iter().filter(|c| c.starts_with("api")).collect();
+        assert!(api[0].ends_with("repos/o/r/pulls/9/reviews"));
+        assert!(api[1].ends_with("repos/o/r/pulls/9/reviews/3/comments"));
+        assert!(api[2].contains("-X POST -d @") && api[2].ends_with("repos/o/r/pulls/9/reviews"));
+        assert!(!calls.iter().any(|c| c.contains("secret")));
+        let v: serde_json::Value = serde_json::from_str(&model::review_body(&NewReviewComment {
+            path: "p".into(),
+            line: 2,
+            body: "b".into(),
+            commit: "c".into(),
+            ..Default::default()
+        }))
+        .unwrap();
+        assert_eq!(v["event"], "COMMENT");
+        assert_eq!(v["comments"][0]["new_position"], 2);
     }
 
     #[test]

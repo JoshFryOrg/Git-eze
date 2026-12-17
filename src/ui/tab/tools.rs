@@ -74,66 +74,6 @@ pub(super) struct DiffFind {
     _sub: Subscription,
 }
 
-/// One side of an image diff: a revision's copy (`rev:path`, `:path` for the index) or the file
-/// in the work tree.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum ImageSide {
-    Rev(String),
-    WorkTree,
-}
-
-/// Where the old and new copies of an image come from, for a diff.
-pub(super) fn image_sides(source: &PatchSource) -> (Option<ImageSide>, Option<ImageSide>) {
-    use ImageSide::*;
-    match source {
-        PatchSource::Commit { id, file } => (
-            (file.status != 'A').then(|| Rev(format!("{id}^"))),
-            (file.status != 'D').then(|| Rev(id.clone())),
-        ),
-        PatchSource::Unstaged { .. } => (Some(Rev(String::new())), Some(WorkTree)),
-        PatchSource::Staged { .. } => (Some(Rev("HEAD".into())), Some(Rev(String::new()))),
-        PatchSource::Untracked { .. } => (None, Some(WorkTree)),
-        PatchSource::Compare { id, .. } => (Some(Rev(id.clone())), Some(WorkTree)),
-        PatchSource::Range { base, head, file } => (
-            (file.status != 'A').then(|| Rev(base.clone())),
-            (file.status != 'D').then(|| Rev(head.clone())),
-        ),
-        PatchSource::Between { from, to, file } => (
-            (file.status != 'A').then(|| Rev(from.clone())),
-            (file.status != 'D').then(|| Rev(to.clone())),
-        ),
-        PatchSource::Blob { rev, .. } => (None, Some(Rev(rev.clone()))),
-    }
-}
-
-/// Reads one side of an image into `dir` (named by a hash of its bytes) for display.
-pub(super) fn load_image_side(
-    repo: &Repo,
-    side: &ImageSide,
-    path: &str,
-    dir: &std::path::Path,
-) -> Result<PathBuf, String> {
-    use sha2::{Digest, Sha256};
-    let bytes = match side {
-        ImageSide::WorkTree => std::fs::read(repo.root.join(path)).map_err(|e| e.to_string())?,
-        ImageSide::Rev(rev) => repo.blob_at(rev, path).map_err(|e| e.to_string())?,
-    };
-    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    let ext = std::path::Path::new(path)
-        .extension()
-        .map(|e| e.to_string_lossy().to_ascii_lowercase())
-        .unwrap_or_default();
-    let hash: String = Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
-    let file = dir.join(format!("{hash}.{ext}"));
-    if !file.exists() {
-        std::fs::write(&file, &bytes).map_err(|e| e.to_string())?;
-    }
-    Ok(file)
-}
-
 actions!(git_eze_tools, [CloseSheet]);
 
 /// The shortcut sheet's rows that match `query` (by name or by key), in the table's order.
@@ -155,7 +95,7 @@ pub(super) fn bind_tool_keys(cx: &mut App) {
 }
 
 impl Tab {
-    // ---- Palette and switcher ---------------------------------------------------------------
+    // Palette and switcher
 
     pub(super) fn open_palette(
         &mut self,
@@ -225,10 +165,9 @@ impl Tab {
             });
         match p.kind {
             PaletteKind::Commands => {
-                // D8: the AI commands only when AI is available here.
                 let commands: Vec<_> = keymap::commands()
                     .into_iter()
-                    .filter(|c| ai || !c.id.starts_with("ai-"))
+                    .filter(|c| in_palette(c.id, ai))
                     .collect();
                 // N2e: with nothing typed yet, the next steps for this repository come first.
                 if p.query.is_empty() {
@@ -425,7 +364,7 @@ impl Tab {
         )
     }
 
-    // ---- Shortcut sheet ----------------------------------------------------------------------
+    // Shortcut sheet
 
     fn render_sheet(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.sheet {
@@ -443,24 +382,36 @@ impl Tab {
             .collect();
         let shown = sheet_matches(&query, &all);
         let empty = shown.is_empty();
-        let rows = shown
-            .into_iter()
-            .map(|i| &all[i])
-            .enumerate()
-            .map(|(i, c)| {
+        let mut rows: Vec<AnyElement> = Vec::new();
+        for (area, group) in keymap::by_area(&all, &shown) {
+            rows.push(
                 div()
-                    .flex()
-                    .gap_3()
-                    .py_1()
-                    .child(clip(("sheet-label", i), c.label.to_string()).flex_1())
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(theme.muted_foreground)
-                            .child(keymap::shown_keys(c)),
-                    )
-            })
-            .collect::<Vec<_>>();
+                    .pt_3()
+                    .pb_1()
+                    .text_xs()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(theme.muted_foreground)
+                    .child(area.label())
+                    .into_any_element(),
+            );
+            for i in group {
+                let c = &all[i];
+                rows.push(
+                    div()
+                        .flex()
+                        .gap_3()
+                        .py_1()
+                        .child(clip(("sheet-label", i), c.label.to_string()).flex_1())
+                        .child(
+                            div()
+                                .flex_none()
+                                .text_color(theme.muted_foreground)
+                                .child(keymap::shown_keys(c)),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
         let close = cx.entity().downgrade();
         Some(
             deferred(crate::ui::modal::backdrop(
@@ -504,11 +455,12 @@ impl Tab {
                                     .child(s::CMD_SHORTCUTS),
                             )
                             .child(crate::ui::toolbar::pointer(
-                                crate::ui::button::secondary(
+                                crate::ui::button::icon(
                                     "sheet-close",
-                                    crate::ui::button::Size::Regular,
+                                    crate::ui::icons::CLOSE,
+                                    s::CLOSE,
+                                    false,
                                 )
-                                .label(s::CLOSE)
                                 .on_click(cx.listener(|this, _, w, cx| this.toggle_sheet(w, cx))),
                                 true,
                             )),
@@ -516,7 +468,7 @@ impl Tab {
                     .children(
                         self.sheet_query
                             .as_ref()
-                            .map(|q| div().pb_2().child(Input::new(q))),
+                            .map(|q| div().pb_2().child(Input::new(q).cleanable(true))),
                     )
                     .when(empty, |d| {
                         d.child(crate::ui::pattern::empty(s::SHEET_NONE, cx))
@@ -562,7 +514,7 @@ impl Tab {
         cx.notify();
     }
 
-    // ---- Back and forward, and moving between panes -----------------------------------------
+    // Back and forward, and moving between panes
 
     /// Records a selected commit for back and forward.
     pub(super) fn record_visit(&mut self, id: String) {
@@ -663,7 +615,7 @@ impl Tab {
         }
     }
 
-    // ---- Diff tools --------------------------------------------------------------------------
+    // Diff tools
 
     pub(super) fn patch_context(&self) -> Option<u32> {
         self.whole_file.then_some(WHOLE_FILE_CONTEXT)
@@ -768,7 +720,12 @@ impl Tab {
                 .py_1()
                 .border_b_1()
                 .border_color(theme.border)
-                .child(div().flex_1().min_w(px(120.)).child(Input::new(&f.input)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(120.))
+                        .child(Input::new(&f.input).cleanable(true)),
+                )
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::choice(
                         "find-case",
@@ -817,7 +774,7 @@ impl Tab {
         )
     }
 
-    // ---- Opening repositories in tabs and windows -------------------------------------------
+    // Opening repositories in tabs and windows
 
     /// Opens a repository here, in a new tab or in a new window; when it is already open
     /// anywhere, that tab is brought forward instead.
@@ -861,7 +818,7 @@ impl Tab {
         }
     }
 
-    // ---- Browse a commit's files ------------------------------------------------------------
+    // Browse a commit's files
 
     pub(super) fn browse_at(&mut self, rev: String, cx: &mut Context<Self>) {
         let Some(state) = self.repo.as_ref() else {
@@ -943,10 +900,22 @@ pub(super) fn cycle_theme(cx: &mut App) {
     app_state::update_settings(cx, |s| s.theme = s.theme.next());
 }
 
+/// Whether the palette lists the command `id`: never itself (it is already open), and the AI
+/// commands only when AI is available here (D8).
+fn in_palette(id: &str, ai: bool) -> bool {
+    id != "command-palette" && (ai || !id.starts_with("ai-"))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{ImageSide, image_sides, load_image_side};
-    use crate::git::diff::{ChangedFile, PatchSource};
+    #[test]
+    fn the_palette_does_not_list_itself() {
+        assert!(!super::in_palette("command-palette", true));
+        assert!(super::in_palette("refresh", false));
+        assert!(!super::in_palette("ai-review", false));
+        assert!(super::in_palette("ai-review", true));
+    }
+    use crate::git::diff::PatchSource;
     use crate::git::repo::testutil;
 
     #[test]
@@ -971,47 +940,8 @@ mod tests {
         assert!(super::sheet_matches("zzqqxx", &all).is_empty());
     }
 
-    fn file(status: char) -> ChangedFile {
-        ChangedFile {
-            status,
-            path: "a.png".into(),
-            old_path: None,
-        }
-    }
-
     #[test]
-    fn image_sides_follow_the_source() {
-        use ImageSide::*;
-        let c = PatchSource::Commit {
-            id: "abc".into(),
-            file: file('M'),
-        };
-        assert_eq!(
-            image_sides(&c),
-            (Some(Rev("abc^".into())), Some(Rev("abc".into())))
-        );
-        let added = PatchSource::Commit {
-            id: "abc".into(),
-            file: file('A'),
-        };
-        assert_eq!(image_sides(&added).0, None);
-        let p = || "a.png".to_string();
-        assert_eq!(
-            image_sides(&PatchSource::Unstaged { path: p() }),
-            (Some(Rev(String::new())), Some(WorkTree))
-        );
-        assert_eq!(
-            image_sides(&PatchSource::Staged { path: p() }),
-            (Some(Rev("HEAD".into())), Some(Rev(String::new())))
-        );
-        assert_eq!(
-            image_sides(&PatchSource::Untracked { path: p() }),
-            (None, Some(WorkTree))
-        );
-    }
-
-    #[test]
-    fn image_sides_read_a_revision_the_index_and_the_work_tree() {
+    fn browsing_a_commit_lists_its_files_and_reads_one_whole() {
         let tmp = tempfile::tempdir().unwrap();
         let root = tmp.path().join("r");
         std::fs::create_dir_all(&root).unwrap();
@@ -1020,17 +950,6 @@ mod tests {
         std::fs::write(root.join("p.png"), b"\x89PNG one").unwrap();
         testutil::git(&root, &["add", "p.png"]);
         testutil::git(&root, &["commit", "-qm", "img"]);
-        std::fs::write(root.join("p.png"), b"\x89PNG two").unwrap();
-        let cache = tmp.path().join("cache");
-        let old = load_image_side(&repo, &ImageSide::Rev("HEAD".into()), "p.png", &cache).unwrap();
-        let index =
-            load_image_side(&repo, &ImageSide::Rev(String::new()), "p.png", &cache).unwrap();
-        let new = load_image_side(&repo, &ImageSide::WorkTree, "p.png", &cache).unwrap();
-        assert_eq!(std::fs::read(&old).unwrap(), b"\x89PNG one");
-        assert_eq!(old, index, "same bytes, one cached file");
-        assert_eq!(std::fs::read(&new).unwrap(), b"\x89PNG two");
-        assert!(new.extension().is_some_and(|e| e == "png"));
-        // Browsing a commit lists its files and reads one as a whole-file patch.
         assert_eq!(repo.tree_files("HEAD").unwrap(), ["p.png"]);
         std::fs::write(root.join("t.txt"), "a\nb\n").unwrap();
         testutil::git(&root, &["add", "t.txt"]);

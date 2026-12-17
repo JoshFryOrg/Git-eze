@@ -61,6 +61,22 @@ fn top(path: &Path, cx: &Context) -> Result<std::path::PathBuf, CliError> {
     Ok(plain_path(&root))
 }
 
+/// Each folder's repository top folder as the app keys its tabs, and the folders that are no
+/// longer a repository.
+pub fn repo_tops(
+    paths: &[std::path::PathBuf],
+    cx: &Context,
+) -> (Vec<std::path::PathBuf>, Vec<std::path::PathBuf>) {
+    let (mut found, mut missing) = (Vec::new(), Vec::new());
+    for p in paths {
+        match top(p, cx) {
+            Ok(t) => found.push(t),
+            Err(_) => missing.push(p.clone()),
+        }
+    }
+    (found, missing)
+}
+
 pub fn repo_open(path: &Path, cx: &Context) -> Result<Outcome, CliError> {
     let path = top(path, cx)?;
     let data = send(Request::TabOpen {
@@ -68,6 +84,29 @@ pub fn repo_open(path: &Path, cx: &Context) -> Result<Outcome, CliError> {
         window: None,
     })?;
     Ok(Outcome::new(data, format!("opened {}", path.display())))
+}
+
+/// Prints each command the app runs from now on, as it appears, until interrupted, the output
+/// closes, or the app stops (exit 7).
+fn follow_commands(json: bool) -> Result<Outcome, CliError> {
+    use std::io::Write as _;
+    let mut seen = std::collections::HashMap::new();
+    fresh(&mut seen, &send(Request::LogCommands)?);
+    let mut out = std::io::stdout();
+    loop {
+        std::thread::sleep(FOLLOW_EVERY);
+        for e in fresh(&mut seen, &send(Request::LogCommands)?) {
+            let line = if json {
+                e.to_string()
+            } else {
+                format!("$ {}", e["command"].as_str().unwrap_or(""))
+            };
+            if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
+                // The reader went away (a closed pipe): stop quietly.
+                return Ok(Outcome::new(json!({"following": false}), ""));
+            }
+        }
+    }
 }
 
 fn tabs_human(v: &Value) -> String {
@@ -156,7 +195,42 @@ pub fn tab(cmd: &TabCmd, cx: &Context) -> Result<Outcome, CliError> {
     }
 }
 
-pub fn log_commands() -> Result<Outcome, CliError> {
+/// How often `log-commands --follow` asks the app for new commands.
+const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_millis(400);
+
+/// The entries of a `log-commands` answer not yet in `seen`, which counts each tab's entries
+/// already shown (keyed by window and tab; a tab's log only grows, and one that shrank was
+/// replaced, so it starts over). Pure.
+pub fn fresh(seen: &mut std::collections::HashMap<(u64, u64), usize>, data: &Value) -> Vec<Value> {
+    let mut by_tab: std::collections::HashMap<(u64, u64), Vec<&Value>> = Default::default();
+    let mut order: Vec<(u64, u64)> = Vec::new();
+    for e in data["commands"].as_array().into_iter().flatten() {
+        let key = (
+            e["window"].as_u64().unwrap_or(0),
+            e["tab"].as_u64().unwrap_or(0),
+        );
+        if !order.contains(&key) {
+            order.push(key);
+        }
+        by_tab.entry(key).or_default().push(e);
+    }
+    let mut out = Vec::new();
+    for key in order {
+        let entries = &by_tab[&key];
+        let shown = seen.entry(key).or_insert(0);
+        if entries.len() < *shown {
+            *shown = 0;
+        }
+        out.extend(entries[*shown..].iter().map(|e| (*e).clone()));
+        *shown = entries.len();
+    }
+    out
+}
+
+pub fn log_commands(follow: bool, cx: &Context) -> Result<Outcome, CliError> {
+    if follow {
+        return follow_commands(cx.quiet_progress);
+    }
     let data = send(Request::LogCommands)?;
     let human = data["commands"]
         .as_array()
@@ -168,4 +242,27 @@ pub fn log_commands() -> Result<Outcome, CliError> {
         })
         .unwrap_or_default();
     Ok(Outcome::new(json!(data), human))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fresh_entries_are_the_new_ones_of_each_tab() {
+        let mut seen = std::collections::HashMap::new();
+        let e = |w: u64, t: u64, c: &str| json!({"window": w, "tab": t, "command": c});
+        let first = json!({"commands": [e(1, 1, "a"), e(1, 2, "b")]});
+        assert_eq!(fresh(&mut seen, &first).len(), 2);
+        assert!(fresh(&mut seen, &first).is_empty(), "nothing new");
+        let more = json!({"commands": [e(1, 1, "a"), e(1, 1, "c"), e(1, 2, "b"), e(2, 3, "d")]});
+        let new: Vec<String> = fresh(&mut seen, &more)
+            .iter()
+            .map(|v| v["command"].as_str().unwrap().to_string())
+            .collect();
+        assert_eq!(new, ["c", "d"]);
+        // A tab whose log shrank was replaced: its entries are new again.
+        let replaced = json!({"commands": [e(1, 1, "x")]});
+        assert_eq!(fresh(&mut seen, &replaced)[0]["command"], "x");
+    }
 }

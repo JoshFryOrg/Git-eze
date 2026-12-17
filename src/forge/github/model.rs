@@ -302,6 +302,46 @@ pub fn parse_issues(bytes: &[u8]) -> Result<Vec<Issue>, GitError> {
     parse("gh issue list", bytes)
 }
 
+/// Each open issue's parent (GitHub sub-issues), from `args::issue_parents`'s GraphQL answer:
+/// `(child, parent)` pairs; issues with no parent are left out.
+pub fn parse_issue_parents(bytes: &[u8]) -> Result<Vec<(u64, u64)>, GitError> {
+    #[derive(Deserialize)]
+    struct Answer {
+        data: Data,
+    }
+    #[derive(Deserialize)]
+    struct Data {
+        repository: Repository,
+    }
+    #[derive(Deserialize)]
+    struct Repository {
+        issues: Nodes,
+    }
+    #[derive(Deserialize)]
+    struct Nodes {
+        #[serde(default)]
+        nodes: Vec<Node>,
+    }
+    #[derive(Deserialize)]
+    struct Node {
+        number: u64,
+        #[serde(default)]
+        parent: Option<Parent>,
+    }
+    #[derive(Deserialize)]
+    struct Parent {
+        number: u64,
+    }
+    let a: Answer = parse("gh api graphql", bytes)?;
+    Ok(a.data
+        .repository
+        .issues
+        .nodes
+        .into_iter()
+        .filter_map(|n| n.parent.map(|p| (n.number, p.number)))
+        .collect())
+}
+
 /// Who `gh` is signed in as on github.com, from `gh auth status --json hosts`; `None` when no
 /// account there is signed in and working. Only the login is read: gh never prints a token here
 /// (the app never passes `--show-token`).
@@ -498,6 +538,7 @@ impl From<Issue> for t::Issue {
             labels: i.labels.into_iter().map(|l| l.name).collect(),
             url: i.url,
             updated_at: i.updated_at,
+            parent: None,
         }
     }
 }
@@ -559,6 +600,7 @@ impl From<ReviewComment> for t::ReviewComment {
             created_at: c.created_at,
             in_reply_to: c.in_reply_to_id,
             url: c.html_url,
+            thread: String::new(),
         }
     }
 }
@@ -703,6 +745,15 @@ mod tests {
         assert_eq!(issues[0].number, 12);
         assert_eq!(issues[0].labels[0].name, "enhancement");
         assert!(issues[1].labels.is_empty());
+    }
+
+    #[test]
+    fn issue_parents_from_graphql() {
+        assert_eq!(
+            parse_issue_parents(include_bytes!("fixtures/issue_parents.json")).unwrap(),
+            vec![(12, 7)]
+        );
+        assert!(parse_issue_parents(b"{}").is_err());
     }
 
     #[test]

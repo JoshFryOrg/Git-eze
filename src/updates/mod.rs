@@ -278,7 +278,7 @@ pub fn check(
     Report { gh: gh_st, tools }
 }
 
-// ---- Download and verify -----------------------------------------------------------------------
+// Download and verify
 
 /// The SHA-256 of a file, in lower-case hex.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
@@ -378,7 +378,7 @@ fn make_executable(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-// ---- josh ------------------------------------------------------------------------------------
+// josh
 
 /// Installs (or updates) josh from `release` into `tools` (`<tools>/josh[.exe]`). The download
 /// and unpacking happen in `<tools>/.download`, removed afterwards.
@@ -407,7 +407,7 @@ pub fn install_josh(
     result
 }
 
-// ---- Git-eze itself -------------------------------------------------------------------------
+// Git-eze itself
 
 /// Where the running program is moved aside to while its replacement takes its place.
 pub fn old_binary(current: &Path) -> PathBuf {
@@ -431,11 +431,13 @@ pub fn swap_binary(current: &Path, new: &Path) -> Result<PathBuf, UpdateError> {
     Ok(old)
 }
 
-/// Removes the program left aside by the last update (called at start).
+/// Removes the program (and the PDFium library) left aside by the last update (called at start).
 pub fn clean_old_binary(current: &Path) {
-    let old = old_binary(current);
-    if old.is_file() {
-        let _ = std::fs::remove_file(old);
+    let lib = current.with_file_name(Platform::current().pdfium_library());
+    for old in [old_binary(current), old_binary(&lib)] {
+        if old.is_file() {
+            let _ = std::fs::remove_file(old);
+        }
     }
 }
 
@@ -483,6 +485,17 @@ pub fn self_update(
                 make_executable(&cli).map_err(io_err)?;
             }
         }
+        // So is the PDFium library (PDF pages in file previews), when the archive has it. A
+        // loaded library can be renamed but not overwritten, as the program.
+        let lib_name = p.pdfium_library();
+        if let Some(new_lib) = find_file(&out, lib_name) {
+            let lib = current.with_file_name(lib_name);
+            if lib.is_file() {
+                swap_binary(&lib, &new_lib)?;
+            } else {
+                std::fs::copy(&new_lib, &lib).map_err(io_err)?;
+            }
+        }
         Ok(SelfUpdate::Swapped)
     });
     let _ = std::fs::remove_dir_all(work);
@@ -499,7 +512,7 @@ pub fn start_installer(msi: &Path, log: &CommandLog) -> Result<(), UpdateError> 
         .map_err(|e| UpdateError::Failed(e.to_string()))
 }
 
-// ---- git and gh through their own channel ----------------------------------------------------
+// git and gh through their own channel
 
 /// A command that updates git or gh, shown before it runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -608,7 +621,7 @@ pub fn run_update_command(
         .map_err(|e| UpdateError::Failed(e.to_string()))
 }
 
-// ---- At most daily ---------------------------------------------------------------------------
+// At most daily
 
 pub const DAY_SECS: u64 = 24 * 60 * 60;
 
@@ -868,8 +881,12 @@ mod tests {
         assert_eq!(old, d.path().join("git-eze.exe.old"));
         assert_eq!(std::fs::read(&current).unwrap(), b"new version");
         assert_eq!(std::fs::read(&old).unwrap(), b"old version");
+        let lib = d.path().join(Platform::current().pdfium_library());
+        let old_lib = old_binary(&lib);
+        std::fs::write(&old_lib, b"old library").unwrap();
         clean_old_binary(&current);
         assert!(!old.exists());
+        assert!(!old_lib.exists(), "the library left aside goes too");
         // A missing replacement leaves the running program where it was.
         assert!(swap_binary(&current, &d.path().join("absent")).is_err());
         assert_eq!(std::fs::read(&current).unwrap(), b"new version");
@@ -969,7 +986,7 @@ mod tests {
     #[test]
     fn windows_self_update_leaves_a_checked_installer() {
         let f = FakeGh::new();
-        let name = "git-eze-0.2.0-x86_64-pc-windows-gnu.msi";
+        let name = "git-eze-0.2.0-x86_64-pc-windows-msvc.msi";
         let body = b"msi bytes";
         f.asset(name, body);
         f.asset(&format!("{name}.sha256"), hex(body).as_bytes());

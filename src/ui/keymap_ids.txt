@@ -41,6 +41,7 @@ prev-hunk
 copy-diff-lines
 toggle-ignore-whitespace
 toggle-whole-file
+toggle-rendered
 cycle-word-highlight
 edit-file
 save-file
@@ -49,6 +50,8 @@ open-in-editor
 open-search
 search-next
 search-prev
+search-box-next
+search-box-prev
 close-search
 stop-auto-scroll
 commit-staged

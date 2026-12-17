@@ -131,13 +131,8 @@ pub(super) enum DiffExtra {
         /// The real content of an image, written to the cache folder for the preview.
         preview: Option<Result<PathBuf, String>>,
     },
-    /// An image file: its old and new copies side by side (`None` while loading or for a side
-    /// that does not exist).
-    Image {
-        old: Option<Result<PathBuf, String>>,
-        new: Option<Result<PathBuf, String>>,
-        loaded: bool,
-    },
+    /// Any other binary file (and every image, archive, PDF and video): what each side is.
+    File(Box<super::file_preview::FileView>),
 }
 
 /// The file path a patch source is about.
@@ -404,7 +399,7 @@ impl Tab {
             .into_any_element()
     }
 
-    // ---- Worktree actions ----------------------------------------------------------------
+    // Worktree actions
 
     /// Shows another worktree of the same repository in this window. Per-window views tied to
     /// the old one (history, blame, a diff, the editors) are closed by `open`.
@@ -575,7 +570,10 @@ impl Tab {
                         move |this, dirty: bool, window, cx| {
                             if !dirty {
                                 let path = path.clone();
-                                cx.defer(move |cx| app_state::close_repo_tabs(&path, cx));
+                                cx.defer(move |cx| {
+                                    app_state::close_repo_tabs(&path, cx);
+                                    app_state::update_settings(cx, |s| s.forget_repo(&path));
+                                });
                                 this.offer_branch_delete(branch.clone(), window, cx);
                                 return;
                             }
@@ -608,7 +606,10 @@ impl Tab {
                                         move |this, window, cx| {
                                             let path = path.clone();
                                             cx.defer(move |cx| {
-                                                app_state::close_repo_tabs(&path, cx)
+                                                app_state::close_repo_tabs(&path, cx);
+                                                app_state::update_settings(cx, |s| {
+                                                    s.forget_repo(&path)
+                                                });
                                             });
                                             this.offer_branch_delete(branch.clone(), window, cx);
                                         },
@@ -750,7 +751,7 @@ impl Tab {
         true
     }
 
-    // ---- LFS -----------------------------------------------------------------------------
+    // LFS
 
     /// The banner when the repository uses LFS and git-lfs is missing or not set up.
     pub(super) fn render_lfs_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -983,7 +984,7 @@ impl Tab {
         out
     }
 
-    // ---- Above a diff ----------------------------------------------------------------------
+    // Above a diff
 
     /// After a patch loads: a submodule change gets its commit summary, an LFS pointer change
     /// its sizes and (for an image) the real content.
@@ -991,9 +992,11 @@ impl Tab {
         &mut self,
         source: &PatchSource,
         text: &str,
+        binary: bool,
         cx: &mut Context<Self>,
     ) {
         self.diff_extra = None;
+        self.load_rendered(cx);
         let Some(state) = self.repo.as_ref() else {
             return;
         };
@@ -1025,8 +1028,13 @@ impl Tab {
             return;
         }
         let Some((old, new)) = lfs::pointer_change(text) else {
-            if lfs::is_image(&path) {
-                self.load_image_diff(source, cx);
+            if super::file_preview::wants_preview(&path, binary) {
+                self.load_file_view(
+                    super::file_preview::Target::Diff(source.clone()),
+                    false,
+                    binary,
+                    cx,
+                );
             }
             return;
         };
@@ -1050,53 +1058,6 @@ impl Tab {
                     && let Some(DiffExtra::Lfs { preview: p, .. }) = this.diff_extra.as_mut()
                 {
                     *p = Some(preview);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// Reads both copies of an image off the UI thread for the side-by-side view.
-    fn load_image_diff(&mut self, source: &PatchSource, cx: &mut Context<Self>) {
-        let (Some(state), Some(cache)) = (self.repo.as_ref(), crate::app::settings::cache_dir())
-        else {
-            return;
-        };
-        let repo = state.repo.clone();
-        let (old_side, new_side) = super::tools::image_sides(source);
-        let (path, old_path) = match source {
-            PatchSource::Commit { file, .. }
-            | PatchSource::Range { file, .. }
-            | PatchSource::Between { file, .. } => (
-                file.path.clone(),
-                file.old_path.clone().unwrap_or_else(|| file.path.clone()),
-            ),
-            other => (source_path(other), source_path(other)),
-        };
-        let dir = cache.join("image-diff");
-        self.diff_extra = Some(DiffExtra::Image {
-            old: None,
-            new: None,
-            loaded: false,
-        });
-        let wanted = source.clone();
-        cx.spawn(async move |this, cx| {
-            let (old, new) = cx
-                .background_spawn(async move {
-                    let load = |side: Option<super::tools::ImageSide>, p: &str| {
-                        side.map(|s| super::tools::load_image_side(&repo, &s, p, &dir))
-                    };
-                    (load(old_side, &old_path), load(new_side, &path))
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.diff_open.as_ref() == Some(&wanted) {
-                    this.diff_extra = Some(DiffExtra::Image {
-                        old,
-                        new,
-                        loaded: true,
-                    });
                     cx.notify();
                 }
             });
@@ -1185,49 +1146,7 @@ impl Tab {
                 };
                 Some((col, false))
             }
-            DiffExtra::Image { old, new, loaded } => {
-                let side = |label: &'static str, p: &Option<Result<PathBuf, String>>| {
-                    let body = match p {
-                        Some(Ok(p)) => img(p.clone())
-                            .max_w_full()
-                            .max_h(px(420.))
-                            .object_fit(ObjectFit::Contain)
-                            .into_any_element(),
-                        Some(Err(e)) => div()
-                            .text_color(theme.muted_foreground)
-                            .child(e.clone())
-                            .into_any_element(),
-                        None if *loaded => div()
-                            .text_color(theme.muted_foreground)
-                            .child(s::IMAGE_NONE)
-                            .into_any_element(),
-                        None => div().child(s::LOADING).into_any_element(),
-                    };
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap_1()
-                        .child(
-                            div()
-                                .text_xs()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .text_color(theme.muted_foreground)
-                                .child(label),
-                        )
-                        .child(body)
-                };
-                let row = div()
-                    .flex()
-                    .gap_3()
-                    .p_3()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(side(s::IMAGE_BEFORE, old))
-                    .child(side(s::IMAGE_AFTER, new));
-                Some((row.into_any_element(), false))
-            }
+            DiffExtra::File(view) => Some((self.render_file_view(view, cx), view.binary)),
             DiffExtra::Lfs { old, new, preview } => {
                 let size = |p: &Option<Pointer>| {
                     p.as_ref()
@@ -1288,7 +1207,7 @@ impl Tab {
         }
     }
 
-    // ---- Settings' Repository group: its data ----------------------------------------------------------
+    // Settings' Repository group: its data
 
     /// Reads what Settings' Repository group shows (LFS, sign-in, josh) into `repo_page`.
     pub(super) fn load_repo_page(&mut self, cx: &mut Context<Self>) {

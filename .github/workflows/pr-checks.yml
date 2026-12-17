@@ -17,6 +17,10 @@ env:
   CARGO_TERM_COLOR: always
   # Incremental files are never reused on a fresh runner; leaving them out keeps the cache small.
   CARGO_INCREMENTAL: "0"
+  # CI only lints and tests, so no debug info and unoptimised dependencies (the local `[profile.dev]` optimises
+  # them so the app runs smoothly): a build from an empty cache is much shorter.
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  CARGO_FLAGS: --config profile.dev.package."*".opt-level=0
 
 jobs:
   # The job is named `check`, the name branch protection requires.
@@ -44,7 +48,24 @@ jobs:
           git config --global user.email ci@localhost
           git config --global init.defaultBranch main
       - run: cargo fmt --check
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo nextest run
+      - run: cargo $CARGO_FLAGS clippy --all-targets -- -D warnings
+      - run: cargo $CARGO_FLAGS nextest run
       # nextest does not run doc tests.
-      - run: cargo test --doc
+      - run: cargo $CARGO_FLAGS test --doc
+      # The licences shown under Settings, About must list every crate built in: regenerate and compare.
+      - name: Third-party licences are current
+        run: python3 ci/licences.py && git diff --exit-code assets/licences.txt assets/licences.json
+
+  # The code-quality scanner (maintainer's request, 2026-12-17): fails only on findings that are not in
+  # .aislop/ci-baseline.json. Pinned; telemetry off (maintainer, 2026-12-17).
+  aislop:
+    runs-on: ubuntu-latest
+    env:
+      DO_NOT_TRACK: "1"
+      AISLOP_NO_TELEMETRY: "1"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - run: npx -y aislop@0.24.3 ci

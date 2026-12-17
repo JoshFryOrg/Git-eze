@@ -730,6 +730,38 @@ fn search_blame_and_compare() {
 }
 
 #[test]
+fn show_summarises_a_binary_change() {
+    let env = Env::new();
+    let r = env.repo_with_commit("p");
+    let repo = s(&r);
+    let png = |w: u32, h: u32| {
+        let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
+        b.extend_from_slice(&w.to_be_bytes());
+        b.extend_from_slice(&h.to_be_bytes());
+        b.extend_from_slice(&[8, 6, 0, 0, 0, 0]);
+        b
+    };
+    std::fs::write(r.join("logo.png"), png(16, 8)).unwrap();
+    env.git(&r, &["add", "logo.png"]);
+    env.git(&r, &["commit", "-q", "-m", "logo"]);
+    std::fs::write(r.join("logo.png"), png(32, 16)).unwrap();
+    env.git(&r, &["commit", "-q", "-am", "bigger logo"]);
+    let (code, v) = env.json(&["show", "--repo", repo, "HEAD", "--", "logo.png"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["old"]["kind"], "png");
+    assert_eq!(v["data"]["old"]["image"]["width"], 16);
+    assert_eq!(v["data"]["new"]["image"]["height"], 16);
+    assert!(v["data"]["entries"].is_null());
+    let (code, v) = env.json(&["show", "HEAD~1", "logo.png", "--repo", repo]);
+    assert_eq!(code, 0, "{v}");
+    assert!(v["data"]["old"].is_null(), "added in that commit");
+    let (code, _) = env.json(&["show", "HEAD", "nope.png", "--repo", repo]);
+    assert_eq!(code, 4);
+    let (code, _) = env.json(&["show", "nope", "logo.png", "--repo", repo]);
+    assert_eq!(code, 4);
+}
+
+#[test]
 fn submodules_lfs_and_github_without_a_github_remote() {
     let env = Env::new();
     let r = env.repo_with_commit("l");
@@ -763,6 +795,8 @@ fn window_and_tab_commands_need_the_running_app() {
     assert_eq!(code, 7, "{v}");
     assert_eq!(v["error"]["code"], "gui_not_running");
     let (code, _) = env.json(&["log-commands"]);
+    assert_eq!(code, 7);
+    let (code, _) = env.json(&["log-commands", "--follow"]);
     assert_eq!(code, 7);
 }
 
@@ -800,7 +834,15 @@ fn the_command_line_talks_to_a_headless_control_server() {
     assert_eq!(code, 0, "{v}");
     let (code, _) = env.json(&["tab", "move", "5", "--new-window"]);
     assert_eq!(code, 0);
+    // `workspace open` sends the workspace's repositories in one request.
+    let (code, v) = env.json(&["workspace", "save", "live", s(&r)]);
+    assert_eq!(code, 0, "{v}");
+    let (code, v) = env.json(&["workspace", "open", "live"]);
+    assert_eq!(code, 0, "{v}");
     let seen = seen.lock().unwrap();
+    assert!(seen.contains(&Request::WorkspaceOpen {
+        paths: vec![r.clone()]
+    }));
     let opened = seen.iter().find_map(|q| match q {
         Request::TabOpen { path, .. } => Some(path.clone()),
         _ => None,
@@ -816,6 +858,48 @@ fn the_command_line_talks_to_a_headless_control_server() {
     git_eze::control::write_info(&data, &info).unwrap();
     let (code, v) = env.json(&["tab", "list"]);
     assert_eq!(code, 1, "{v}");
+}
+
+/// `log-commands --follow` prints only the commands that appear after it starts, one JSON object
+/// per line, until it is stopped.
+#[test]
+fn log_commands_follow_streams_new_commands() {
+    use git_eze::control::{Refusal, Request};
+    use std::io::BufRead as _;
+    let env = Env::new();
+    let data = env.root.join("data");
+    let calls = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let n = calls.clone();
+    let handle: std::sync::Arc<dyn Fn(Request) -> Result<Value, Refusal> + Send + Sync> =
+        std::sync::Arc::new(move |req: Request| match req {
+            Request::LogCommands => {
+                // One more command each time it is asked.
+                let k = n.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+                let cmds: Vec<Value> = (0..k)
+                    .map(|i| {
+                        serde_json::json!({"window": 1, "tab": 1, "index": i,
+                        "command": format!("git cmd{i}"), "exit": 0, "ms": 1,
+                        "background": true})
+                    })
+                    .collect();
+                Ok(serde_json::json!({"commands": cmds}))
+            }
+            _ => Ok(serde_json::json!({})),
+        });
+    git_eze::control::start(&data, handle).unwrap();
+    let mut child = env
+        .cmd(&["--json", "log-commands", "--follow"])
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    let first: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    let second: Value = serde_json::from_str(&lines.next().unwrap().unwrap()).unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+    // The one command there at the start is not printed; the next ones are, in order.
+    assert_eq!(first["command"], "git cmd1");
+    assert_eq!(second["command"], "git cmd2");
 }
 
 #[test]
@@ -1153,6 +1237,11 @@ fn workspaces_save_status_fetch_and_remove() {
     assert_eq!(v["data"]["repos"][1]["changed"], 1);
     let (code, v) = env.json(&["workspace", "fetch", "team", "--dry-run"]);
     assert_eq!(code, 0, "{v}");
+    // Opening needs the running app.
+    let (code, v) = env.json(&["workspace", "open", "team"]);
+    assert_eq!(code, 7, "{v}");
+    let (code, _) = env.json(&["workspace", "open", "nope"]);
+    assert_eq!(code, 4);
     let (code, _) = env.json(&["workspace", "status", "nope"]);
     assert_eq!(code, 4);
     let (code, _) = env.json(&["workspace", "remove", "team"]);

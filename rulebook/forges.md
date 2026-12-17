@@ -68,8 +68,17 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
 - **The command line's `pr` and `issue` run through `forge::Target`** like the app, so every backend with change
   requests works there.
 - **Review in the app (N3a) follows `Capabilities`**: approve shows with `reviews`; asking for changes also needs `request_changes`;
-  comments on lines and suggested changes only with `inline_comments` (GitHub through `gh api`
-  `repos/{repo}/pulls/{n}/comments`; the others off until their CLIs are wired). A suggested change is a comment
+  comments on lines and suggested changes only with `inline_comments`, answers to a thread only with
+  `review_replies` (`Forge::reply_review_comment`, given any comment of the thread). GitHub: `gh api`
+  `repos/{repo}/pulls/{n}/comments`, answers to `.../comments/{root}/replies`. GitLab: `glab api` merge request
+  `discussions` (a `DiffNote` thread positioned with the merge request's `diff_refs`, one line; the JSON body from
+  `--input <file>`), answers to `discussions/{id}/notes`. Azure DevOps: `az devops invoke` `pullRequestThreads`
+  (a `threadContext` on the right-hand file), answers through `pullRequestThreadComments`; comment ids are per
+  thread, so `ReviewComment::id` is `thread << 16 | comment`. Gitea and Forgejo: `tea api` (tea 0.15 or later for
+  `-d @file`): reviews and each review's comments, a new comment as a `COMMENT` review; **no answers**
+  (`review_replies` false): Gitea's API has no way to answer one review comment. Bitbucket: off (not wired).
+  Existing comments show in the pull request view (with Reply) and beside their new-version lines in the diff (a
+  warning-coloured line number whose tooltip holds the comments; rows stay one height). A suggested change is a comment
   whose body holds a `suggestion` block (`forge::suggestion_body`, the form every provider turns into an apply
   button). The diff is our own diff view on `base...head`; a comment is made against the head commit, on the new
   side. Checks show on graph rows from the open change requests' heads and the checked-out commit's runs

@@ -184,6 +184,34 @@ fn run(req: Request, cx: &mut App) -> Result<Value, Refusal> {
             }
             Ok(json!({"path": path, "opened": true}))
         }
+        Request::WorkspaceOpen { paths } => {
+            let mut opened = Vec::new();
+            let mut already = Vec::new();
+            for p in paths {
+                if tab_showing(&p, cx).is_some() {
+                    already.push(p);
+                } else if !opened.contains(&p) {
+                    opened.push(p);
+                }
+            }
+            match shells(cx).first().map(|(h, _)| *h) {
+                Some(h) => {
+                    for p in &opened {
+                        app_state::add_tab_to(h, Some(p.clone()), cx);
+                    }
+                    let _ = h.update(cx, |_, window, _| window.activate_window());
+                }
+                None if !opened.is_empty() => app_state::open_window(
+                    WindowSession {
+                        tabs: opened.clone(),
+                        ..Default::default()
+                    },
+                    cx,
+                ),
+                None => {}
+            }
+            Ok(json!({"opened": opened, "already_open": already}))
+        }
         Request::TabFocus { id } => {
             focus_tab(id, cx)?;
             Ok(json!({"id": id}))
@@ -215,8 +243,9 @@ fn run(req: Request, cx: &mut App) -> Result<Value, Refusal> {
                 let s = s.read(cx);
                 let wid = h.window_id().as_u64();
                 for ((tab, _, _), log) in s.tab_list(cx).iter().zip(s.command_logs(cx)) {
-                    for e in log.snapshot() {
-                        entries.push(json!({"window": wid, "tab": tab, "command": e.display,
+                    for (index, e) in log.snapshot().into_iter().enumerate() {
+                        entries.push(json!({"window": wid, "tab": tab, "index": index,
+                            "command": e.display,
                             "exit": e.exit_code, "ms": e.duration.as_millis(),
                             "background": e.background}));
                     }
