@@ -27,9 +27,12 @@ public static class ReadmeWin {
 }
 "@
 
+# Only the copy this script started (the built exe), never a Git-eze the user has open.
+function Get-OurApp { Get-Process git-eze -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$exe" } }
+function Stop-OurApp { Get-OurApp | Stop-Process -Force }
 function Get-AppWindow {
   for ($i = 0; $i -lt 100; $i++) {
-    $p = Get-Process git-eze -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
+    $p = Get-OurApp | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
     if ($p) { return $p.MainWindowHandle }
     Start-Sleep -Milliseconds 200
   }
@@ -57,7 +60,7 @@ function Send-Click([int]$x, [int]$y) {
   [ReadmeWin]::PostMessage($h, 0x202, 0, (Lp $x $y)) | Out-Null; Start-Sleep -Milliseconds 700
 }
 function Start-App([string]$theme) {
-  Get-Process git-eze -ErrorAction SilentlyContinue | Stop-Process -Force
+  Stop-OurApp
   $cfg = Join-Path $work "config"
   Remove-Item $cfg, (Join-Path $work "cache"), (Join-Path $work "data") -Recurse -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force $cfg | Out-Null
@@ -84,4 +87,4 @@ Save-Picture "diff"
 
 Start-App "light"
 Save-Picture "main-window-light"
-Get-Process git-eze -ErrorAction SilentlyContinue | Stop-Process -Force
+Stop-OurApp
