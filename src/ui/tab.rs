@@ -89,6 +89,8 @@ pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
 /// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
+/// How strongly the selected graph row is tinted with the accent colour.
+const SELECTED_TINT: f32 = 0.28;
 
 mod rebase;
 mod repo_sets;
@@ -230,6 +232,9 @@ pub struct Tab {
     collapsed: std::collections::HashSet<String>,
     /// Name folders closed in the left panel (`section:path`), for this session only.
     closed_folders: std::collections::HashSet<String>,
+    /// The left panel's virtual list and the items it was last given.
+    side_list: ListState,
+    side_rows: std::rc::Rc<Vec<branches::SideItem>>,
     /// The graph row whose right-click menu is open, drawn marked meanwhile.
     menu_row: Option<usize>,
     /// The pull request shown in place of the graph, per window.
@@ -370,6 +375,8 @@ impl Tab {
             pr_filter: Default::default(),
             collapsed: Default::default(),
             closed_folders: Default::default(),
+            side_list: ListState::new(0, ListAlignment::Top, px(200.)),
+            side_rows: Default::default(),
             menu_row: None,
             pr_view: None,
             _gh_task: None,
@@ -571,11 +578,52 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_spawn(async move {
-                    let stacks = repo.migrate_stacks(&legacy_stacks);
-                    let status = repo.status()?;
-                    let refs = repo.refs()?;
-                    // One config read for the remote names, their URLs and every forge.
-                    let config = repo.remote_config()?;
+                    // The reads are independent but for stashes -> graph page -> count and
+                    // status -> extras, so each chain runs on its own thread: a git process
+                    // costs ~100 ms to start on Windows, and one after another they made
+                    // opening a large repository take seconds (plan `performance`).
+                    let repo = &repo;
+                    let (stacks, status, refs, config, chain, history) = std::thread::scope(|t| {
+                        let stacks = t.spawn(|| repo.migrate_stacks(&legacy_stacks));
+                        let status = t.spawn(|| {
+                            repo.status().map(|st| {
+                                let extras = worktrees::read_extras(repo, &st);
+                                (st, extras)
+                            })
+                        });
+                        let refs = t.spawn(|| repo.refs());
+                        let config = t.spawn(|| repo.remote_config());
+                        let history = t.spawn(|| history::read_state(repo));
+                        let chain = t.spawn(|| {
+                            let stashes = repo.stashes()?;
+                            let started = std::time::Instant::now();
+                            let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes)?;
+                            let slow =
+                                started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
+                            // A full first page means more to come: count it all for the
+                            // scrollbar.
+                            let total = (listed == PAGE)
+                                .then(|| repo.graph_total(&walk, &stashes).ok())
+                                .flatten();
+                            Ok::<_, GitError>((stashes, (commits, listed, total), slow))
+                        });
+                        fn join<T>(h: std::thread::ScopedJoinHandle<'_, T>) -> T {
+                            h.join().expect("a refresh read panicked")
+                        }
+                        (
+                            join(stacks),
+                            join(status),
+                            join(refs),
+                            join(config),
+                            join(chain),
+                            join(history),
+                        )
+                    });
+                    let (status, extras) = status?;
+                    let refs = refs?;
+                    let config = config?;
+                    let (stashes, page, slow) = chain?;
+                    let history = history?;
                     let owners: HashMap<String, String> = config
                         .urls
                         .iter()
@@ -592,17 +640,6 @@ impl Tab {
                         crate::git::repo::remote_forges_in(&config, &forge_hosts),
                     );
                     let remotes = config.names;
-                    let stashes = repo.stashes()?;
-                    let started = std::time::Instant::now();
-                    let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes)?;
-                    // A full first page means more to come: count it all for the scrollbar.
-                    let total = (listed == PAGE)
-                        .then(|| repo.graph_total(&walk, &stashes).ok())
-                        .flatten();
-                    let page = (commits, listed, total);
-                    let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
-                    let history = history::read_state(&repo)?;
-                    let extras = worktrees::read_extras(&repo, &status);
                     Ok::<_, GitError>((
                         (status, extras),
                         (refs, stashes, stacks, legacy_stacks),
@@ -1274,6 +1311,9 @@ impl Tab {
 
 impl Render for Tab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.poll_videos(cx) {
+            window.request_animation_frame();
+        }
         let theme = cx.theme().clone();
         self.window_handle = Some(window.window_handle());
         let width = crate::ui::zoom::unzoom(window.viewport_size().width);
@@ -2449,7 +2489,9 @@ impl Tab {
             .gap_2()
             .pr_3()
             .cursor_pointer()
-            .when(selected, |d| d.bg(theme.list_active))
+            // The accent colour, not `list_active`: in the dark themes the latter was no
+            // stronger than a branch tip's tint, so the selection was hard to find.
+            .when(selected, |d| d.bg(theme.primary.opacity(SELECTED_TINT)))
             .when(!selected && marked, |d| {
                 d.bg(theme.list_active.opacity(0.6))
             })
@@ -2470,6 +2512,19 @@ impl Tab {
                         .h_full()
                         .w(px(2.))
                         .bg(theme.warning),
+                )
+            })
+            // The selected row also carries a bar on its left edge in the accent colour, so it
+            // stands out among tinted branch tips (reported 2026-12-17).
+            .when(selected, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        .w(px(crate::ui::layout::SELECTED_BAR))
+                        .bg(theme.primary),
                 )
             })
             // N2h: the commit being tested and the marked ends while bisecting.
@@ -2550,9 +2605,10 @@ impl Tab {
         let palette = graph_view::lane_palette(theme);
         let lane = graph_view::lane_color(&palette, row.color);
         let tip = !labels.is_empty();
-        // The row of a branch tip carries a faint tint of its lane's colour.
+        // The row of a branch tip carries a faint tint of its lane's colour, kept well below
+        // the selection's so the selected row is the one that stands out.
         let base = base.when(tip && !selected && !marked && !hit, |d| {
-            d.bg(lane.opacity(0.10))
+            d.bg(lane.opacity(0.05))
         });
         let mut out = base;
         let mut face = Some(face);
@@ -3435,7 +3491,9 @@ impl Tab {
                 )
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::secondary("copy-sha", crate::ui::button::Size::Regular)
-                        .label(s::COPY_SHA)
+                        .icon(crate::ui::icons::COPY)
+                        .label(s::COMMIT_ID_BUTTON)
+                        .tooltip(s::COPY_SHA)
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
                         }),

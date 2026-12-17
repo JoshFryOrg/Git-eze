@@ -1387,72 +1387,158 @@ impl Tab {
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
     }
 
-    /// The left panel: local branches with ahead/behind, each remote with its branches, tags.
-    pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The left panel: local branches with ahead/behind, each remote with its branches, tags,
+    /// then the stash, worktree and GitHub sections. A virtual list (`gpui::list`): only the
+    /// rows on screen are built, so 5,000 branches cost what 40 do (plan `performance`, P5).
+    pub(super) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         if self.panels.folded {
             return self.render_rail(cx);
         }
-        let state = self.repo.as_ref().expect("repo open");
-        let branches: Vec<Ref> = state.refs_of(RefKind::Branch).cloned().collect();
-        let remote_refs: Vec<Ref> = state.refs_of(RefKind::Remote).cloned().collect();
-        let tags: Vec<Ref> = state.refs_of(RefKind::Tag).cloned().collect();
-        let pics = self.remote_pics();
-        let mut panel = div()
+        let items = self.side_items();
+        sync_list(&self.side_list, &self.side_rows, &items);
+        self.side_rows = Rc::new(items);
+        div()
             .id("sidebar")
             .w(px(self.panels.sidebar))
             .flex_none()
             .h_full()
-            .overflow_y_scrollbar()
             .px_2()
             .border_r_1()
             .border_color(theme.sidebar_border)
             .bg(theme.sidebar)
             .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .pt_1()
-                    .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::ghost("fold-sidebar", crate::ui::button::Size::Small)
-                            .icon(crate::ui::icons::FOLD_PANEL)
-                            .tooltip(s::CMD_TOGGLE_SIDEBAR)
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-                        true,
-                    )),
+                list(
+                    self.side_list.clone(),
+                    // Each row fills the panel's width, as it did in a plain column.
+                    cx.processor(|this, ix: usize, _, cx| {
+                        div()
+                            .w_full()
+                            .child(this.render_side_item(ix, cx))
+                            .into_any_element()
+                    }),
+                )
+                .size_full(),
             )
-            .child(self.section_header(
-                "local",
-                crate::ui::icons::LOCAL,
-                format!("{} ({})", s::LOCAL, branches.len()),
-                cx,
-            ));
-        if self.section_open("local") {
-            let names: Vec<String> = branches.iter().map(|r| r.name.clone()).collect();
-            panel = panel.children(self.name_tree(
-                "local",
-                &names,
-                0,
-                cx,
-                |this, i, label, depth, cx| {
-                    this.branch_row(i, branches[i].clone(), label, depth, cx)
-                        .into_any_element()
-                },
-            ));
-        }
-        panel = panel.child(self.section_header(
-            "remote",
-            crate::ui::icons::REMOTE,
-            format!("{} ({})", s::REMOTE, state.remotes.len()),
-            cx,
-        ));
-        let remotes: &[String] = if self.section_open("remote") {
-            &state.remotes
-        } else {
-            &[]
+            .vertical_scrollbar(&self.side_list)
+            .into_any_element()
+    }
+
+    /// What the left panel lists, top to bottom: cheap values, so a refresh can tell which rows
+    /// moved without building any of them.
+    fn side_items(&self) -> Vec<SideItem> {
+        let state = self.repo.as_ref().expect("repo open");
+        let mut out = vec![SideItem::Top, SideItem::Header("local")];
+        let of = |kind: RefKind| -> Vec<(usize, &Ref)> {
+            state
+                .refs
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.kind == kind)
+                .collect()
         };
-        for remote in remotes {
-            panel = panel.child(
+        if self.section_open("local") {
+            let refs = of(RefKind::Branch);
+            let names: Vec<&str> = refs.iter().map(|(_, r)| r.name.as_str()).collect();
+            self.tree_items("local", &names, 0, &mut out, |i, label, depth| {
+                SideItem::Branch {
+                    at: refs[i].0,
+                    ix: i,
+                    label,
+                    depth,
+                }
+            });
+        }
+        out.push(SideItem::Header("remote"));
+        if self.section_open("remote") {
+            let refs = of(RefKind::Remote);
+            for remote in &state.remotes {
+                out.push(SideItem::RemoteHead(remote.clone()));
+                let mine: Vec<(usize, usize, &str)> = refs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, (at, r))| {
+                        split_remote(&r.name, &state.remotes)
+                            .filter(|(rm, _)| rm == remote)
+                            .map(|(_, short)| (i, *at, short))
+                    })
+                    .collect();
+                let names: Vec<&str> = mine.iter().map(|m| m.2).collect();
+                let section = format!("remote/{remote}");
+                self.tree_items(&section, &names, 1, &mut out, |j, label, depth| {
+                    SideItem::Remote {
+                        at: mine[j].1,
+                        ix: mine[j].0,
+                        label,
+                        depth,
+                    }
+                });
+            }
+        }
+        out.push(SideItem::Header("tags"));
+        if self.section_open("tags") {
+            let refs = of(RefKind::Tag);
+            let names: Vec<&str> = refs.iter().map(|(_, r)| r.name.as_str()).collect();
+            self.tree_items("tags", &names, 0, &mut out, |i, label, depth| {
+                SideItem::Tag {
+                    at: refs[i].0,
+                    ix: i,
+                    label,
+                    depth,
+                }
+            });
+        }
+        out.extend([SideItem::Tail(0), SideItem::Tail(1), SideItem::Tail(2)]);
+        out
+    }
+
+    /// One row of the left panel, built only when it is on screen.
+    fn render_side_item(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(item) = self.side_rows.get(ix).cloned() else {
+            return div().into_any_element();
+        };
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let referred = |at: usize| state.refs.get(at).cloned();
+        match item {
+            SideItem::Top => div()
+                .flex()
+                .justify_end()
+                .pt_1()
+                .child(crate::ui::toolbar::pointer(
+                    crate::ui::button::ghost("fold-sidebar", crate::ui::button::Size::Small)
+                        .icon(crate::ui::icons::FOLD_PANEL)
+                        .tooltip(s::CMD_TOGGLE_SIDEBAR)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                    true,
+                ))
+                .into_any_element(),
+            SideItem::Header(key) => {
+                let count = |k| state.refs_of(k).count();
+                let (icon, title) = match key {
+                    "local" => (
+                        crate::ui::icons::LOCAL,
+                        format!("{} ({})", s::LOCAL, count(RefKind::Branch)),
+                    ),
+                    "remote" => (
+                        crate::ui::icons::REMOTE,
+                        format!("{} ({})", s::REMOTE, state.remotes.len()),
+                    ),
+                    _ => (
+                        crate::ui::icons::TAG,
+                        format!("{} ({})", s::TAGS, count(RefKind::Tag)),
+                    ),
+                };
+                self.section_header(key, icon, title, cx).into_any_element()
+            }
+            SideItem::Folder {
+                key,
+                name,
+                count,
+                depth,
+            } => self.folder_row(key, name, count, depth, cx),
+            SideItem::RemoteHead(remote) => {
+                let pics = self.remote_pics();
                 div()
                     .flex()
                     .items_center()
@@ -1461,7 +1547,7 @@ impl Tab {
                     .pt_1()
                     .text_color(theme.muted_foreground)
                     .child(crate::ui::labels::remote_face(
-                        remote,
+                        &remote,
                         &pics,
                         px(14.),
                         &theme,
@@ -1469,55 +1555,45 @@ impl Tab {
                     .child(crate::ui::labels::clip(
                         SharedString::from(format!("remote-head-{remote}")),
                         remote.clone(),
-                    )),
-            );
-            let mine: Vec<(usize, String)> = remote_refs
-                .iter()
-                .enumerate()
-                .filter_map(|(i, r)| {
-                    split_remote(&r.name, &state.remotes)
-                        .filter(|(rm, _)| rm == remote)
-                        .map(|(_, short)| (i, short.to_string()))
-                })
-                .collect();
-            let names: Vec<String> = mine.iter().map(|(_, n)| n.clone()).collect();
-            let section = format!("remote/{remote}");
-            panel = panel.children(self.name_tree(
-                &section,
-                &names,
-                1,
-                cx,
-                |this, j, label, depth, cx| {
-                    let i = mine[j].0;
-                    this.remote_row(i, remote_refs[i].clone(), label, depth, cx)
-                        .into_any_element()
-                },
-            ));
+                    ))
+                    .into_any_element()
+            }
+            SideItem::Branch {
+                at,
+                ix,
+                label,
+                depth,
+            } => match referred(at) {
+                Some(r) => self.branch_row(ix, r, label, depth, cx).into_any_element(),
+                None => div().into_any_element(),
+            },
+            SideItem::Remote {
+                at,
+                ix,
+                label,
+                depth,
+            } => match referred(at) {
+                Some(r) => self.remote_row(ix, r, label, depth, cx).into_any_element(),
+                None => div().into_any_element(),
+            },
+            SideItem::Tag {
+                at,
+                ix,
+                label,
+                depth,
+            } => match referred(at) {
+                Some(r) => self.tag_row(ix, r, label, depth, cx).into_any_element(),
+                None => div().into_any_element(),
+            },
+            SideItem::Tail(which) => {
+                let parts = match which {
+                    0 => self.render_stash_and_hooks(cx),
+                    1 => self.render_worktree_sections(cx),
+                    _ => self.render_github_sections(cx),
+                };
+                div().flex().flex_col().children(parts).into_any_element()
+            }
         }
-        panel = panel.child(self.section_header(
-            "tags",
-            crate::ui::icons::TAG,
-            format!("{} ({})", s::TAGS, tags.len()),
-            cx,
-        ));
-        if self.section_open("tags") {
-            let names: Vec<String> = tags.iter().map(|r| r.name.clone()).collect();
-            panel = panel.children(self.name_tree(
-                "tags",
-                &names,
-                0,
-                cx,
-                |this, i, label, depth, cx| {
-                    this.tag_row(i, tags[i].clone(), label, depth, cx)
-                        .into_any_element()
-                },
-            ));
-        }
-        panel
-            .children(self.render_stash_and_hooks(cx))
-            .children(self.render_worktree_sections(cx))
-            .children(self.render_github_sections(cx))
-            .into_any_element()
     }
 
     /// The folded left panel: one icon per section with its count in the tooltip; any of them
@@ -1605,23 +1681,21 @@ impl Tab {
             .hover(|d| d.bg(theme.list_hover))
     }
 
-    /// Left panel rows for slash-separated names folded into folders (`app::name_tree`):
-    /// folder rows with a chevron and count open or close for this session; `leaf` draws each
+    /// Left panel rows for slash-separated names folded into folders (`app::name_tree`), pushed
+    /// onto `out`: folder rows open or close for this session; `leaf` makes the item for each
     /// name, given its index in `names`, its last part and its depth. `indent` adds levels.
-    pub(super) fn name_tree(
+    fn tree_items(
         &self,
         section: &str,
-        names: &[String],
+        names: &[&str],
         indent: usize,
-        cx: &mut Context<Self>,
-        mut leaf: impl FnMut(&Self, usize, String, usize, &mut Context<Self>) -> AnyElement,
-    ) -> Vec<AnyElement> {
-        let rows = crate::app::name_tree::build(names.iter().map(String::as_str));
+        out: &mut Vec<SideItem>,
+        mut leaf: impl FnMut(usize, String, usize) -> SideItem,
+    ) {
+        let rows = crate::app::name_tree::build(names.iter().copied());
         let key = |path: &str| format!("{section}:{path}");
         let shown =
             crate::app::name_tree::visible(&rows, |p| !self.closed_folders.contains(&key(p)));
-        let theme = cx.theme().clone();
-        let mut out = Vec::new();
         for i in shown {
             match &rows[i] {
                 crate::app::name_tree::NameRow::Folder {
@@ -1629,51 +1703,57 @@ impl Tab {
                     name,
                     path,
                     count,
-                } => {
-                    let k = key(path);
-                    let open = !self.closed_folders.contains(&k);
-                    let id = SharedString::from(format!("folder-{k}"));
-                    out.push(
-                        div()
-                            .id(id.clone())
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .pl(px(8. + 12. * (indent + depth) as f32))
-                            .radius_row()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.list_hover))
-                            .text_color(theme.muted_foreground)
-                            .child(crate::ui::icons::inline(if open {
-                                crate::ui::icons::DISCLOSURE_OPEN
-                            } else {
-                                crate::ui::icons::DISCLOSURE_CLOSED
-                            }))
-                            .child(crate::ui::icons::inline(crate::ui::icons::FOLDER))
-                            .child(
-                                crate::ui::labels::clip(
-                                    SharedString::from(format!("{id}-t")),
-                                    name.clone(),
-                                )
-                                .flex_1(),
-                            )
-                            .child(div().flex_none().text_xs().child(count.to_string()))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.closed_folders.remove(&k) {
-                                    this.closed_folders.insert(k.clone());
-                                }
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                    );
-                }
+                } => out.push(SideItem::Folder {
+                    key: key(path),
+                    name: name.clone(),
+                    count: *count,
+                    depth: indent + depth,
+                }),
                 crate::app::name_tree::NameRow::Leaf { depth, name, index } => {
-                    out.push(leaf(self, *index, name.clone(), indent + depth, cx));
+                    out.push(leaf(*index, name.clone(), indent + depth));
                 }
             }
         }
-        out
+    }
+
+    /// A name folder's row: chevron, folder icon, name and count; a click opens or closes it.
+    fn folder_row(
+        &self,
+        k: String,
+        name: String,
+        count: usize,
+        depth: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let open = !self.closed_folders.contains(&k);
+        let id = SharedString::from(format!("folder-{k}"));
+        div()
+            .id(id.clone())
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .pl(px(8. + 12. * depth as f32))
+            .radius_row()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.list_hover))
+            .text_color(theme.muted_foreground)
+            .child(crate::ui::icons::inline(if open {
+                crate::ui::icons::DISCLOSURE_OPEN
+            } else {
+                crate::ui::icons::DISCLOSURE_CLOSED
+            }))
+            .child(crate::ui::icons::inline(crate::ui::icons::FOLDER))
+            .child(crate::ui::labels::clip(SharedString::from(format!("{id}-t")), name).flex_1())
+            .child(div().flex_none().text_xs().child(count.to_string()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.closed_folders.remove(&k) {
+                    this.closed_folders.insert(k.clone());
+                }
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     fn branch_row(
@@ -2133,5 +2213,93 @@ mod remote_checkout_desc_tests {
             remote_checkout_desc("main", "origin/main", 2, 1)
                 .contains("has 1 commit you don't have.")
         );
+    }
+}
+
+/// One row of the left panel's virtual list (`Tab::side_items`). Equal items have equal heights,
+/// which is all the list keeps between frames.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum SideItem {
+    /// The fold button.
+    Top,
+    /// A section header: `local`, `remote` or `tags`.
+    Header(&'static str),
+    /// A name folder (`key` is `section:path`), at `depth` levels in.
+    Folder {
+        key: String,
+        name: String,
+        count: usize,
+        depth: usize,
+    },
+    /// A remote's name above its branches.
+    RemoteHead(String),
+    /// A local branch: `at` in the repository's refs, `ix` among the local branches.
+    Branch {
+        at: usize,
+        ix: usize,
+        label: String,
+        depth: usize,
+    },
+    /// A remote branch: `at` in the repository's refs, `ix` among the remote branches.
+    Remote {
+        at: usize,
+        ix: usize,
+        label: String,
+        depth: usize,
+    },
+    /// A tag: `at` in the repository's refs, `ix` among the tags.
+    Tag {
+        at: usize,
+        ix: usize,
+        label: String,
+        depth: usize,
+    },
+    /// The stash and hooks (0), worktree (1) and GitHub (2) sections, each one item.
+    Tail(u8),
+}
+
+/// Tells the list which items changed between `old` and `new`: the run between their common
+/// start and end is spliced, so the scroll position holds when rows above it do not change.
+/// The tail sections are always measured again, as their contents change without their item.
+pub(super) fn sync_list(state: &ListState, old: &[SideItem], new: &[SideItem]) {
+    let (from, old_end, new_end) = changed_run(old, new);
+    if from < old_end || from < new_end {
+        state.splice(from..old_end, new_end - from);
+    }
+    let tails = new
+        .iter()
+        .position(|i| matches!(i, SideItem::Tail(_)))
+        .unwrap_or(new.len());
+    if tails < new.len() {
+        state.remeasure_items(tails..new.len());
+    }
+}
+
+/// The run of `old` (`from..old_end`) that becomes `new[from..new_end]`, the rest being equal.
+fn changed_run<T: PartialEq>(old: &[T], new: &[T]) -> (usize, usize, usize) {
+    let from = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[from..]
+        .iter()
+        .rev()
+        .zip(new[from..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (from, old.len() - tail, new.len() - tail)
+}
+
+#[cfg(test)]
+mod side_list_tests {
+    use super::changed_run;
+
+    #[test]
+    fn only_the_changed_run_is_replaced() {
+        assert_eq!(changed_run(&[1, 2, 3], &[1, 2, 3]), (3, 3, 3));
+        assert_eq!(changed_run(&[1, 2, 3, 4], &[1, 9, 9, 4]), (1, 3, 3));
+        assert_eq!(changed_run(&[1, 2, 3], &[1, 2, 7, 8, 3]), (2, 2, 4));
+        assert_eq!(changed_run(&[1, 2, 3, 4], &[1, 4]), (1, 3, 1));
+        assert_eq!(changed_run::<u8>(&[], &[5, 6]), (0, 0, 2));
+        assert_eq!(changed_run(&[5, 6], &[]), (0, 2, 0));
+        // A repeated value at the join is not counted twice.
+        assert_eq!(changed_run(&[1, 1], &[1]), (1, 2, 1));
     }
 }
