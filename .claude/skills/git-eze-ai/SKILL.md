@@ -74,7 +74,6 @@ message", and Settings' "Signed in to Claude as ...".
 ## Decisions and what is still owed
 
 The maintainer's answers (D1-D10) are in `decisions/ai-assist.md`; the plan `ai-assist` closed with 0.1.3.
-Still owed, and only on the maintainer's own `claude` (an agent may not spend the subscription): real
-recordings of a rate-limit retry, a budget stop, a signed-out run and a reply with no structured output, to
-replace the synthetic fixtures (`fixtures/README.md` says which). A second provider (A9) is designed in
-`rulebook/network-and-privacy.md` only.
+The synthetic streams (retry, budget, signed-out, no structured output) stay as they are: the maintainer chose
+on 2026-12-17 to keep them with no further recorded call (`fixtures/README.md` says which are recorded). A
+second provider (A9) is designed in `rulebook/network-and-privacy.md` only.

@@ -35,7 +35,8 @@ event (no retry happened in the recording, so that event's fields are from the h
 `stream-is-error` is a signed-out run reported as a `success` result with `is_error: true`, as the docs say;
 `stream-no-structured` has prose and no `structured_output`. Why derived and not recorded: the agent that wrote
 them may not spend the maintainer's subscription, and these cases (a rate limit, a budget stop, a signed-out
-run) cannot be produced on demand. A real recording of each is still owed (plan `ai-assist`, D10).
+run) cannot be produced on demand. The maintainer chose on 2026-12-17 to keep them as they are,
+with no further recorded call (`decisions/ai-assist.md`, D10; `plans/release-0.1.3.md`).
 
 Flags checked against installed `claude --help` and the official
 [headless docs](https://code.claude.com/docs/en/headless) and
