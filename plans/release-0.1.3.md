@@ -38,11 +38,14 @@ supersedes: nothing. Closes `plans/ai-assist.md`, `plans/file-preview.md`, `plan
    conflicts within a rebase"). Checked on 2026-12-17 on a throwaway repo: an interactive rebase that stops twice
    on conflicts is resolved and continued in the app to the end (cards say "the branch you are rebasing onto" /
    "your commit ..."; Continue, Skip this commit, Abort). Left to build, after the async merge (it touches
-   `src/git/history.rs`):
+   `src/git/history.rs`). **Built (2026-12-17):** all three below, tested against real git; screenshots owed (the
+   screen was locked):
    - The banner says where the rebase is: "Rebasing topic: commit 2 of 3, 'Add line 3'" (from the
      `rebase-merge` folder's `msgnum`, `end`, `head-name` and `stopped-sha`, read through
      `git rev-parse --git-path`).
    - A HEAD label on the commit a detached HEAD points at, so the rebuilt commits are visible as they land.
    - A range with merge commits (maintainer, 2026-12-17: "Offer a choice"): instead of refusing, ask once per
      rebase, "Keep the merges" (`--rebase-merges`; merges shown as fixed rows that don't move) or "Flatten them
-     into a straight line" (git's default). A stop on a merge resolves like any conflict.
+     into a straight line" (git's default). A stop on a merge resolves like any conflict. Built as: Keep runs
+     `--rebase-merges` with no list (reordering around fixed merge rows needs git's label/reset/merge todo lines,
+     a later step); Flatten opens the list with the merges left out.

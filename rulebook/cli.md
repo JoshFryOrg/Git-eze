@@ -7,6 +7,9 @@ Written by agents and can be wrong: the maintainer is the authority. From the CL
   `app::settings`, `github`, `josh`, `updates`), through the same `Runner`. Logic the command line needs that sits
   in `src/ui` moves down first. Reason: a command line that drifted from the app would tell an agent one thing works
   while the user sees another.
+- **The command line runs on its own 8 MB thread** (`cli::main_threaded`, used by both programs): Windows gives
+  the main thread 1 MB, and the whole command tree (`schema`, `help`) built inside the async executor overflowed
+  it in a debug build (2026-12-17). Never call `cli::main` from a program's main thread.
 - **Two programs** (D1): `git-eze-cli` is a console program everywhere; the app `git-eze` hands `git-eze <command>`
   to it (on Windows release builds by running `git-eze-cli.exe` beside it and passing on the exit code). Reason: a
   Windows GUI-subsystem program has no console, so a terminal sees neither its output nor its exit code. A folder
