@@ -933,7 +933,16 @@ mod tests {
             .wait()
             .unwrap();
         assert_eq!(repo.in_progress().wait().unwrap(), Some(InProgress::Rebase));
+        let at = repo.state_paths().wait().unwrap().rebase.unwrap();
+        assert_eq!(
+            (at.step, at.total),
+            (2, 3),
+            "stopped on the second of three: {at:?}"
+        );
+        assert_eq!(at.subject.as_deref(), Some("add b"));
+        assert!(at.branch.is_some());
         repo.continue_op(InProgress::Rebase).wait().unwrap();
+        assert_eq!(repo.state_paths().wait().unwrap().rebase, None);
         assert_eq!(repo.in_progress().wait().unwrap(), None);
         assert_eq!(subjects(&dir), ["add c", "add b", "add a", "base"]);
 

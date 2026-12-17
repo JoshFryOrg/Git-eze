@@ -85,6 +85,8 @@ pub struct RepoState {
     pub stashes: Vec<Stash>,
     /// The operation git has paused (conflicts, or waiting to continue).
     pub in_progress: Option<InProgress>,
+    /// Where a paused rebase is ("commit 2 of 3"), when one is.
+    pub rebase: Option<crate::git::history::RebaseProgress>,
     /// The bisect in progress, if any (N2h).
     pub bisect: Option<crate::git::bisect::Bisect>,
     /// What Undo would do now, read from HEAD's reflog.
@@ -210,6 +212,7 @@ impl RepoState {
             listed: 0,
             stashes: Vec::new(),
             in_progress: None,
+            rebase: None,
             bisect: None,
             undo: Err(NoUndo::Nothing),
             undo_pushed: false,

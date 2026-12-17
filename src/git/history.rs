@@ -75,10 +75,52 @@ pub fn in_progress_from(exists: impl Fn(&str) -> bool) -> Option<InProgress> {
     }
 }
 
+/// Where a paused rebase is: "commit 2 of 3" on which branch, and the commit it is applying.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RebaseProgress {
+    /// The commit being applied, counted from 1.
+    pub step: usize,
+    pub total: usize,
+    /// The branch being rebased (`topic`), or none on a detached HEAD.
+    pub branch: Option<String>,
+    /// The first line of the commit being applied.
+    pub subject: Option<String>,
+}
+
+/// Reads git's own rebase state files: `msgnum`/`end` in `rebase-merge`, `next`/`last` in
+/// `rebase-apply`, `head-name` (`refs/heads/topic`, or `detached HEAD`) and `message`. Pure:
+/// `read` gives a file's text by name.
+pub fn rebase_progress_from(read: impl Fn(&str) -> Option<String>) -> Option<RebaseProgress> {
+    let num = |names: [&str; 2]| {
+        names
+            .iter()
+            .find_map(|n| read(n))
+            .and_then(|t| t.trim().parse::<usize>().ok())
+    };
+    let step = num(["msgnum", "next"])?;
+    let total = num(["end", "last"])?;
+    let branch = read("head-name")
+        .map(|t| t.trim().to_string())
+        .and_then(|h| h.strip_prefix("refs/heads/").map(str::to_string));
+    let subject = read("message").and_then(|m| {
+        m.lines()
+            .find(|l| !l.trim().is_empty())
+            .map(|l| l.trim().to_string())
+    });
+    Some(RebaseProgress {
+        step: step.min(total.max(1)),
+        total,
+        branch,
+        subject,
+    })
+}
+
 /// What [`Repo::state_paths`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatePaths {
     pub in_progress: Option<InProgress>,
+    /// Where a paused rebase is, when one is.
+    pub rebase: Option<RebaseProgress>,
     pub bisecting: bool,
     pub hooks_dir: std::path::PathBuf,
 }
@@ -347,12 +389,19 @@ impl Repo {
         let mut names = OPS.to_vec();
         names.extend(["BISECT_START", "hooks"]);
         let paths = self.git_paths(&names).await?;
+        let in_progress = in_progress_from(|n| {
+            OPS.iter()
+                .position(|m| *m == n)
+                .is_some_and(|i| paths[i].exists())
+        });
+        // Files in git's own rebase folder, read only, never written.
+        let rebase = [&paths[0], &paths[2]]
+            .into_iter()
+            .filter(|d| in_progress == Some(InProgress::Rebase) && d.is_dir())
+            .find_map(|d| rebase_progress_from(|n| std::fs::read_to_string(d.join(n)).ok()));
         Ok(StatePaths {
-            in_progress: in_progress_from(|n| {
-                OPS.iter()
-                    .position(|m| *m == n)
-                    .is_some_and(|i| paths[i].exists())
-            }),
+            in_progress,
+            rebase,
             bisecting: paths[OPS.len()].exists(),
             hooks_dir: paths[OPS.len() + 1].clone(),
         })
@@ -466,6 +515,54 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rebase_progress_reads_gits_own_files() {
+        let files = |n: &str| match n {
+            "msgnum" => Some(
+                "2
+"
+                .to_string(),
+            ),
+            "end" => Some(
+                "3
+"
+                .to_string(),
+            ),
+            "head-name" => Some(
+                "refs/heads/topic
+"
+                .to_string(),
+            ),
+            "message" => Some(
+                "
+Add line 3
+
+body
+"
+                .to_string(),
+            ),
+            _ => None,
+        };
+        assert_eq!(
+            rebase_progress_from(files),
+            Some(RebaseProgress {
+                step: 2,
+                total: 3,
+                branch: Some("topic".into()),
+                subject: Some("Add line 3".into()),
+            })
+        );
+        let apply = |n: &str| match n {
+            "next" => Some("1".to_string()),
+            "last" => Some("4".to_string()),
+            "head-name" => Some("detached HEAD".to_string()),
+            _ => None,
+        };
+        let p = rebase_progress_from(apply).unwrap();
+        assert_eq!((p.step, p.total, p.branch, p.subject), (1, 4, None, None));
+        assert_eq!(rebase_progress_from(|_| None), None);
+    }
     use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 

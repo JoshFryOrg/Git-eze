@@ -34,11 +34,32 @@ pub(super) struct HookFailure {
 /// The history-related state read on each refresh (`Mode::Background`).
 pub(super) struct HistoryRead {
     in_progress: Option<InProgress>,
+    rebase: Option<crate::git::history::RebaseProgress>,
     bisect: Option<crate::git::bisect::Bisect>,
     undo: Result<Plan, NoUndo>,
     undo_pushed: bool,
     hooks: Hooks,
     merge_tool: Option<String>,
+}
+
+/// "Rebasing topic: commit 2 of 3, 'Add line 3'." for the in-progress banner.
+fn rebase_where(at: &crate::git::history::RebaseProgress) -> String {
+    let mut text = match &at.branch {
+        Some(b) => format!("{} {b}: ", s::REBASING_BRANCH),
+        None => format!("{}: ", s::REBASING_BRANCH),
+    };
+    text.push_str(&format!(
+        "{} {} {} {}",
+        s::REBASE_COMMIT,
+        at.step,
+        s::REBASE_OF,
+        at.total
+    ));
+    if let Some(subj) = &at.subject {
+        text.push_str(&format!(", '{subj}'"));
+    }
+    text.push('.');
+    text
 }
 
 pub(super) async fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
@@ -50,6 +71,7 @@ pub(super) async fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
     };
     Ok(HistoryRead {
         in_progress: paths.in_progress,
+        rebase: paths.rebase,
         bisect: repo.bisect_state_if(paths.bisecting).await.ok().flatten(),
         undo,
         undo_pushed,
@@ -61,6 +83,7 @@ pub(super) async fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
 impl HistoryRead {
     pub(super) fn apply(self, state: &mut RepoState) {
         state.in_progress = self.in_progress;
+        state.rebase = self.rebase;
         state.bisect = self.bisect;
         state.undo = self.undo;
         state.undo_pushed = self.undo_pushed;
@@ -1163,12 +1186,19 @@ impl Tab {
                     InProgress::Rebase => s::IN_PROGRESS_REBASE,
                     InProgress::Am => s::IN_PROGRESS_AM,
                 };
+                let text = match state.and_then(|s| s.rebase.as_ref()) {
+                    Some(at) if text == s::IN_PROGRESS_REBASE => rebase_where(at),
+                    Some(at) if op == InProgress::Rebase => {
+                        format!("{} {text}", rebase_where(at))
+                    }
+                    _ => text.to_string(),
+                };
                 let text = if conflicts > 0 {
                     format!("{text} {need_you}")
                 } else if resolved_some {
                     format!("{text} {}", s::ALL_RESOLVED)
                 } else {
-                    text.to_string()
+                    text
                 };
                 d.child(
                     crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
@@ -1416,9 +1446,29 @@ pub(super) fn commit_link(github: Option<String>, id: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{explain, shows_as_error};
+    use super::{explain, rebase_where, shows_as_error};
     use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn the_banner_says_where_the_rebase_is() {
+        let at = crate::git::history::RebaseProgress {
+            step: 2,
+            total: 3,
+            branch: Some("topic".into()),
+            subject: Some("Add line 3".into()),
+        };
+        assert_eq!(
+            rebase_where(&at),
+            "Rebasing topic: commit 2 of 3, 'Add line 3'."
+        );
+        let bare = crate::git::history::RebaseProgress {
+            branch: None,
+            subject: None,
+            ..at
+        };
+        assert_eq!(rebase_where(&bare), "Rebasing: commit 2 of 3.");
+    }
 
     /// D3: a cherry-pick that stops for conflicts shows only the yellow bar; a plain failure
     /// stays red.
