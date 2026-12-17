@@ -7,7 +7,11 @@
 use std::rc::Rc;
 
 use gpui_kit::component::input::{Input, InputEvent, InputState};
+use gpui_kit::component::select::{SearchableVec, Select, SelectEvent, SelectState};
 use gpui_kit::component::{Disableable as _, Selectable as _};
+
+/// A searchable list of the installed fonts, "The theme's own" first.
+type FontSelect = Entity<SelectState<SearchableVec<String>>>;
 
 use super::branches::error_text;
 use super::*;
@@ -29,8 +33,8 @@ pub(super) struct SettingsPage {
     glab: Entity<InputState>,
     az: Entity<InputState>,
     tea: Entity<InputState>,
-    ui_font: Entity<InputState>,
-    mono_font: Entity<InputState>,
+    ui_font: FontSelect,
+    mono_font: FontSelect,
     pr_base: Entity<InputState>,
     forge_hosts: Entity<InputState>,
     search: Entity<InputState>,
@@ -48,6 +52,14 @@ pub(super) struct SettingsPage {
     /// so a click that re-renders it never sends it back to the top.
     scroll: ScrollHandle,
     _subs: Vec<Subscription>,
+}
+
+/// A font dropdown: searchable, as wide as a text field.
+fn font_picker(sel: &FontSelect) -> AnyElement {
+    div()
+        .w(px(crate::ui::layout::SETTING_FIELD_W))
+        .child(Select::new(sel).menu_width(px(crate::ui::layout::SETTING_FIELD_W)))
+        .into_any_element()
 }
 
 /// A text field with its saved value and a placeholder.
@@ -186,18 +198,31 @@ impl Tab {
         let glab = field(path(&st.glab_path), s::SET_GLAB_HINT, window, cx);
         let az = field(path(&st.az_path), s::SET_AZ_HINT, window, cx);
         let tea = field(path(&st.tea_path), s::SET_TEA_HINT, window, cx);
-        let ui_font = field(
-            st.ui_font.clone().unwrap_or_default(),
-            s::SET_FONT_HINT,
-            window,
-            cx,
-        );
-        let mono_font = field(
-            st.mono_font.clone().unwrap_or_default(),
-            s::SET_FONT_HINT,
-            window,
-            cx,
-        );
+        // Every font the system has, once each, in order; the theme's own first.
+        let mut fonts: Vec<String> = window.text_system().all_font_names();
+        fonts.sort_by_key(|f| f.to_lowercase());
+        fonts.dedup();
+        let fonts: Vec<String> = std::iter::once(s::SET_FONT_HINT.to_string())
+            .chain(fonts)
+            .collect();
+        let font_select = |chosen: &Option<String>, window: &mut Window, cx: &mut Context<Tab>| {
+            let fonts = fonts.clone();
+            let at = chosen
+                .as_ref()
+                .and_then(|c| fonts.iter().position(|f| f == c))
+                .unwrap_or(0);
+            cx.new(|cx| {
+                SelectState::new(
+                    SearchableVec::new(fonts),
+                    Some(gpui_kit::component::IndexPath::new(at)),
+                    window,
+                    cx,
+                )
+                .searchable(true)
+            })
+        };
+        let ui_font = font_select(&st.ui_font, window, cx);
+        let mono_font = font_select(&st.mono_font, window, cx);
         let pr_base = field(
             st.default_pr_base.clone().unwrap_or_default(),
             s::SET_PR_BASE_HINT,
@@ -213,26 +238,36 @@ impl Tab {
         let search = field(String::new(), s::SET_SEARCH, window, cx);
         let licence_search = field(String::new(), s::LICENCES_SEARCH, window, cx);
         // Text fields save when the user leaves them or presses Enter; no Save button.
-        let mut subs: Vec<Subscription> = [
-            &git,
-            &gh,
-            &glab,
-            &az,
-            &tea,
-            &ui_font,
-            &mono_font,
-            &pr_base,
-            &forge_hosts,
-        ]
-        .into_iter()
-        .map(|f| {
-            cx.subscribe_in(f, window, |this, _, ev: &InputEvent, _, cx| {
-                if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
-                    this.save_settings_page(cx);
-                }
+        let mut subs: Vec<Subscription> = [&git, &gh, &glab, &az, &tea, &pr_base, &forge_hosts]
+            .into_iter()
+            .map(|f| {
+                cx.subscribe_in(f, window, |this, _, ev: &InputEvent, _, cx| {
+                    if matches!(ev, InputEvent::Blur | InputEvent::PressEnter { .. }) {
+                        this.save_settings_page(cx);
+                    }
+                })
             })
-        })
-        .collect();
+            .collect();
+        // A font saves as soon as it is picked.
+        for (sel, mono) in [(&ui_font, false), (&mono_font, true)] {
+            subs.push(cx.subscribe_in(
+                sel,
+                window,
+                move |_, _, ev: &SelectEvent<SearchableVec<String>>, _, cx| {
+                    let SelectEvent::Confirm(Some(v)) = ev else {
+                        return;
+                    };
+                    let v = (v != s::SET_FONT_HINT).then(|| v.clone());
+                    app_state::update_settings(cx, move |s| {
+                        if mono {
+                            s.mono_font = v;
+                        } else {
+                            s.ui_font = v;
+                        }
+                    });
+                },
+            ));
+        }
         subs.push(
             cx.subscribe_in(&licence_search, window, |_, _, ev: &InputEvent, _, cx| {
                 if matches!(ev, InputEvent::Change) {
@@ -327,11 +362,9 @@ impl Tab {
         let glab = opt(text(&page.glab)).map(PathBuf::from);
         let az = opt(text(&page.az)).map(PathBuf::from);
         let tea = opt(text(&page.tea)).map(PathBuf::from);
-        let (git, gh, ui, mono, base) = (
+        let (git, gh, base) = (
             opt(text(&page.git)).map(PathBuf::from),
             opt(text(&page.gh)).map(PathBuf::from),
-            opt(text(&page.ui_font)),
-            opt(text(&page.mono_font)),
             opt(text(&page.pr_base)),
         );
         // Unreadable parts are dropped; the field then shows what was kept.
@@ -342,8 +375,6 @@ impl Tab {
             && st.glab_path == glab
             && st.az_path == az
             && st.tea_path == tea
-            && st.ui_font == ui
-            && st.mono_font == mono
             && st.default_pr_base == base
             && st.forge_hosts == hosts
         {
@@ -355,8 +386,6 @@ impl Tab {
             s.glab_path = glab;
             s.az_path = az;
             s.tea_path = tea;
-            s.ui_font = ui;
-            s.mono_font = mono;
             s.default_pr_base = base;
             s.forge_hosts = hosts;
         });
@@ -522,7 +551,7 @@ impl Tab {
         let hint = |t: &'static str| Some(SharedString::from(t));
         let input = |i: &Entity<InputState>| {
             div()
-                .w(px(240.))
+                .w(px(crate::ui::layout::SETTING_FIELD_W))
                 .child(Input::new(i).cleanable(true))
                 .into_any_element()
         };
@@ -715,8 +744,8 @@ impl Tab {
                 None,
                 super::tools::scale_controls(st.scale(), "set").into_any_element(),
             ),
-            Item::UiFont => row(s::SET_UI_FONT, None, input(&page.ui_font)),
-            Item::MonoFont => row(s::SET_MONO_FONT, None, input(&page.mono_font)),
+            Item::UiFont => row(s::SET_UI_FONT, None, font_picker(&page.ui_font)),
+            Item::MonoFont => row(s::SET_MONO_FONT, None, font_picker(&page.mono_font)),
             Item::Unusual => row(
                 s::SET_UNUSUAL,
                 hint(s::SETH_UNUSUAL),

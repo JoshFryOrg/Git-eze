@@ -15,6 +15,8 @@ pub const PROGRESS_BAR: f32 = 6.;
 pub const TOAST_INSET: f32 = 8.;
 /// A toolbar button's "something waits" dot (Updates): its size and its inset from the corner.
 pub const BADGE_DOT: f32 = 9.;
+/// A Settings row's text field or dropdown.
+pub const SETTING_FIELD_W: f32 = 240.;
 /// The diff's overview strip: its width, and its gap from the pane's right and bottom edges
 /// (the scrollbars' room).
 pub const OVERVIEW_W: f32 = 8.;
