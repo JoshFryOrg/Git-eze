@@ -16,6 +16,12 @@ every Git operation runs **your own `git`**, and every GitHub operation runs **y
 credential helpers, SSH keys, signing, hooks and `gh auth` work exactly as they do in a terminal. Every command
 it runs is shown in the command log, ready to paste.
 
+![Git-eze showing a repository's history, branches and uncommitted changes](docs/images/main-window.png)
+
+| A commit's diff | The light theme |
+| --- | --- |
+| ![A commit's change shown as a diff](docs/images/diff.png) | ![The main window in the light theme](docs/images/main-window-light.png) |
+
 ## Build and run
 
 Needs Rust (stable, via [rustup](https://rustup.rs)) and `git` 2.35 or newer on `PATH`.

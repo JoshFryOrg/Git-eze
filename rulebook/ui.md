@@ -203,3 +203,11 @@ counts what is in use today and lists the migration.
   tabs of a window; opening it fills an empty tab with the first repository and adds the others as tabs of the same
   window, leaving any already open where they are. The status overview and Fetch all read each repository in turn
   off the UI thread; one that fails is named and the rest go on. Removing a set never touches the repositories.
+
+## The README's pictures (maintainer, 2026-12-17)
+
+The README shows the real app (`docs/images/`), and they are kept up to date: a change to a pictured screen (the
+main window, the diff, the light theme) re-runs `ci/readme/capture.ps1` in the same change, and every release
+refreshes them (`RELEASING.md`). The pictures show only the made-up repository from `ci/readme/demo-repo.sh`
+(people at `example.com`): never a real repository, account, email or path. Look at each picture before
+committing it.

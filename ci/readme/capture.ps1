@@ -1,0 +1,87 @@
+# Refreshes the README's pictures from the real app (Windows): `pwsh ci/readme/capture.ps1 [-Exe <git-eze.exe>]`.
+# Builds the made-up repository (demo-repo.sh, through Git Bash), runs the app on it with throwaway settings (no
+# author pictures, so nothing is fetched), sizes the window, drives it with posted window messages (never the real
+# mouse) and saves each picture to docs/images/. Run it before each release and after any change to a pictured
+# screen (RELEASING.md); then look at every picture before committing it.
+param(
+  [string]$Exe = "target\release\git-eze.exe",
+  [int]$Width = 1400,
+  [int]$Height = 860
+)
+$ErrorActionPreference = "Stop"
+$root = Resolve-Path "$PSScriptRoot\..\.."
+$exe = Resolve-Path (Join-Path $root $Exe)
+$out = Join-Path $root "docs\images"
+$work = Join-Path ([IO.Path]::GetTempPath()) "git-eze-readme"
+New-Item -ItemType Directory -Force $out | Out-Null
+
+Add-Type -AssemblyName System.Drawing
+Add-Type @"
+using System; using System.Runtime.InteropServices;
+public static class ReadmeWin {
+  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint f);
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+}
+"@
+
+function Get-AppWindow {
+  for ($i = 0; $i -lt 100; $i++) {
+    $p = Get-Process git-eze -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
+    if ($p) { return $p.MainWindowHandle }
+    Start-Sleep -Milliseconds 200
+  }
+  throw "the app's window did not open"
+}
+function Save-Picture([string]$name) {
+  $h = Get-AppWindow
+  $r = New-Object ReadmeWin+RECT
+  [ReadmeWin]::GetWindowRect($h, [ref]$r) | Out-Null
+  $bmp = New-Object System.Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T)
+  $g = [System.Drawing.Graphics]::FromImage($bmp)
+  $dc = $g.GetHdc()
+  [ReadmeWin]::PrintWindow($h, $dc, 2) | Out-Null
+  $g.ReleaseHdc($dc)
+  $bmp.Save((Join-Path $out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+  $g.Dispose(); $bmp.Dispose()
+  Write-Host "saved docs/images/$name.png"
+}
+function Lp([int]$x, [int]$y) { [IntPtr](($y -shl 16) -bor ($x -band 0xffff)) }
+# Client coordinates: (0, 0) is the top left of the window's content, below its title bar.
+function Send-Click([int]$x, [int]$y) {
+  $h = Get-AppWindow
+  [ReadmeWin]::PostMessage($h, 0x200, 0, (Lp $x $y)) | Out-Null; Start-Sleep -Milliseconds 150
+  [ReadmeWin]::PostMessage($h, 0x201, 1, (Lp $x $y)) | Out-Null; Start-Sleep -Milliseconds 60
+  [ReadmeWin]::PostMessage($h, 0x202, 0, (Lp $x $y)) | Out-Null; Start-Sleep -Milliseconds 700
+}
+function Start-App([string]$theme) {
+  Get-Process git-eze -ErrorAction SilentlyContinue | Stop-Process -Force
+  $cfg = Join-Path $work "config"
+  Remove-Item $cfg, (Join-Path $work "cache"), (Join-Path $work "data") -Recurse -Force -ErrorAction SilentlyContinue
+  New-Item -ItemType Directory -Force $cfg | Out-Null
+  "theme = `"$theme`"`nno_avatars = true`nwelcome_done = true`n" | Set-Content -NoNewline (Join-Path $cfg "settings.toml")
+  $env:GIT_EZE_CONFIG_DIR = $cfg
+  $env:GIT_EZE_CACHE_DIR = Join-Path $work "cache"
+  $env:GIT_EZE_DATA_DIR = Join-Path $work "data"
+  Start-Process $exe -ArgumentList "`"$(Join-Path $work 'demo\weather-station')`""
+  $h = Get-AppWindow
+  [ReadmeWin]::SetWindowPos($h, [IntPtr]::Zero, 40, 40, $Width, $Height, 0x0044) | Out-Null # SHOWWINDOW | NOZORDER
+  Start-Sleep -Seconds 6
+}
+
+& "$env:ProgramFiles\Git\bin\bash.exe" (Join-Path $PSScriptRoot "demo-repo.sh") ((Join-Path $work "demo") -replace '\\', '/')
+if ($LASTEXITCODE -ne 0) { throw "demo-repo.sh failed" }
+
+Start-App "dark"
+Save-Picture "main-window"
+# "Round readings to one decimal place" (eighth row of the graph), then its changed file: the diff.
+Send-Click 600 377
+Send-Click 1150 342
+Start-Sleep -Seconds 2
+Save-Picture "diff"
+
+Start-App "light"
+Save-Picture "main-window-light"
+Get-Process git-eze -ErrorAction SilentlyContinue | Stop-Process -Force
