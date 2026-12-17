@@ -209,6 +209,9 @@ impl Splitter {
     }
 }
 
+/// The height of Settings, About's licence browser (the component list and its text).
+pub const LICENCES_H: f32 = 440.;
+
 #[cfg(test)]
 mod tests {
     use super::*;

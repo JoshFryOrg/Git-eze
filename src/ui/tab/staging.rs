@@ -1361,37 +1361,6 @@ impl Tab {
 
     /// The "Message help" menu (N2g): a conventional type, the branch's issue key, git's commit
     /// template.
-    fn render_message_help(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        use gpui_kit::component::menu::DropdownMenu as _;
-        let weak = cx.entity().downgrade();
-        crate::ui::button::ghost("commit-help", crate::ui::button::Size::Small)
-            .label(s::COMMIT_HELP)
-            .tooltip(s::COMMIT_HELP_TIP)
-            .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
-                let mut menu = menu;
-                for (ty, what) in crate::app::commit_help::TYPES {
-                    let weak = weak.clone();
-                    menu = menu.item(PopupMenuItem::new(format!("{ty}: {what}")).on_click(
-                        move |_, w, cx| {
-                            let _ = weak.update(cx, |this, cx| this.set_commit_type(ty, w, cx));
-                        },
-                    ));
-                }
-                let (w1, w2) = (weak.clone(), weak.clone());
-                menu.separator()
-                    .item(
-                        PopupMenuItem::new(s::CMD_INSERT_ISSUE_KEY).on_click(move |_, w, cx| {
-                            let _ = w1.update(cx, |this, cx| this.insert_issue_key(w, cx));
-                        }),
-                    )
-                    .item(
-                        PopupMenuItem::new(s::CMD_USE_TEMPLATE).on_click(move |_, w, cx| {
-                            let _ = w2.update(cx, |this, cx| this.use_commit_template(w, cx));
-                        }),
-                    )
-            }))
-    }
-
     fn render_commit_box(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let show_ai = self.ai_available(cx);
         let theme = cx.theme().clone();
@@ -1421,24 +1390,6 @@ impl Tab {
                             .text_color(theme.muted_foreground)
                             .child(s::COMMIT_MESSAGE),
                     )
-                    .child(div().mr_2().child(self.render_message_help(cx)))
-                    .when(show_ai, |d| {
-                        d.child(
-                            div().mr_2().child(crate::ui::toolbar::pointer(
-                                crate::ui::button::ghost(
-                                    "ai-message",
-                                    crate::ui::button::Size::Small,
-                                )
-                                .label(s::AI_MESSAGE)
-                                .tooltip(s::AI_MESSAGE_TIP)
-                                .disabled(busy)
-                                .on_click(
-                                    cx.listener(|this, _, w, cx| this.ai_commit_message(w, cx)),
-                                ),
-                                !busy,
-                            )),
-                        )
-                    })
                     .child(
                         div()
                             .text_xs()
@@ -1451,7 +1402,32 @@ impl Tab {
                     ),
             )
             .children(self.render_ai_draft(&theme, cx))
-            .child(Input::new(&b.summary))
+            // The AI draft sits beside the summary it writes, as an icon (maintainer, 2026-12-17).
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(Input::new(&b.summary).cleanable(true)),
+                    )
+                    .when(show_ai, |d| {
+                        d.child(crate::ui::toolbar::pointer(
+                            crate::ui::button::icon(
+                                "ai-message",
+                                crate::ui::icons::AI,
+                                format!("{}: {}", s::AI_MESSAGE, s::AI_MESSAGE_TIP),
+                                false,
+                            )
+                            .disabled(busy)
+                            .on_click(cx.listener(|this, _, w, cx| this.ai_commit_message(w, cx))),
+                            !busy,
+                        ))
+                    }),
+            )
             .child(Textarea::new(&b.description))
             // Amend and skip-checks sit behind "Options", closed by default; it stays open while
             // either is ticked so a choice in effect is never hidden.

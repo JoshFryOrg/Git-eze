@@ -308,8 +308,8 @@ mod tests {
         for g in Group::ALL {
             assert!(!items_in(g).is_empty(), "{g:?}");
         }
-        assert_eq!(Group::General.step(false), Group::Advanced);
-        assert_eq!(Group::Advanced.step(true), Group::General);
+        assert_eq!(Group::General.step(false), Group::About);
+        assert_eq!(Group::About.step(true), Group::General);
         assert_eq!(Group::General.step(true), Group::Appearance);
     }
 }

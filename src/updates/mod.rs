@@ -278,7 +278,7 @@ pub fn check(
     Report { gh: gh_st, tools }
 }
 
-// ---- Download and verify -----------------------------------------------------------------------
+// Download and verify
 
 /// The SHA-256 of a file, in lower-case hex.
 pub fn sha256_file(path: &Path) -> std::io::Result<String> {
@@ -378,7 +378,7 @@ fn make_executable(_: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-// ---- josh ------------------------------------------------------------------------------------
+// josh
 
 /// Installs (or updates) josh from `release` into `tools` (`<tools>/josh[.exe]`). The download
 /// and unpacking happen in `<tools>/.download`, removed afterwards.
@@ -407,7 +407,7 @@ pub fn install_josh(
     result
 }
 
-// ---- Git-eze itself -------------------------------------------------------------------------
+// Git-eze itself
 
 /// Where the running program is moved aside to while its replacement takes its place.
 pub fn old_binary(current: &Path) -> PathBuf {
@@ -512,7 +512,7 @@ pub fn start_installer(msi: &Path, log: &CommandLog) -> Result<(), UpdateError> 
         .map_err(|e| UpdateError::Failed(e.to_string()))
 }
 
-// ---- git and gh through their own channel ----------------------------------------------------
+// git and gh through their own channel
 
 /// A command that updates git or gh, shown before it runs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -621,7 +621,7 @@ pub fn run_update_command(
         .map_err(|e| UpdateError::Failed(e.to_string()))
 }
 
-// ---- At most daily ---------------------------------------------------------------------------
+// At most daily
 
 pub const DAY_SECS: u64 = 24 * 60 * 60;
 

@@ -739,7 +739,7 @@ mod tests {
         assert_eq!(helper_main(&["git-eze".into(), "C:/repo".into()]), None);
     }
 
-    // ---- In temp repos, driving the real binary as the sequence editor -------------------
+    // In temp repos, driving the real binary as the sequence editor
 
     /// The app's binary, built by `cargo test` (the integration test in `tests/` needs it), copied
     /// into a folder whose name has spaces and a quote so the quoting is exercised.

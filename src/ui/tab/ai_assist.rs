@@ -421,7 +421,7 @@ impl Tab {
                                 .flex_col()
                                 .gap_1()
                                 .child(div().text_xs().child(label))
-                                .child(Input::new(&input)),
+                                .child(Input::new(&input).cleanable(true)),
                         )
                         .child(
                             ai.assist

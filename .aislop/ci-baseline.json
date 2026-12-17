@@ -9,13 +9,6 @@
       "count": 1
     },
     {
-      "rule": "ruff/I001",
-      "engine": "lint",
-      "file": "assets/themes/generate.py",
-      "fingerprint": "33e13d47c72c0ad8",
-      "count": 1
-    },
-    {
       "rule": "ai-slop/rust-non-test-unwrap",
       "engine": "ai-slop",
       "file": "src/app/word_diff.rs",
@@ -37,122 +30,10 @@
       "count": 1
     },
     {
-      "rule": "ai-slop/meta-comment",
-      "engine": "ai-slop",
-      "file": "src/forge/bitbucket/mod.rs",
-      "fingerprint": "9c55e39957f05c49",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/forge/github/accounts.rs",
-      "fingerprint": "ae40182fbab62836",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/forge/github/token_login.rs",
-      "fingerprint": "74cb1888877ee0df",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/forge/github/token_login.rs",
-      "fingerprint": "e3afcb02dc3339ab",
-      "count": 1
-    },
-    {
       "rule": "complexity/file-too-large",
       "engine": "code-quality",
       "file": "src/git/branch_ops.rs",
       "fingerprint": "message:f0d194b7e90d96a1",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/git/conflict.rs",
-      "fingerprint": "39f655824bba2e45",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/git/rebase.rs",
-      "fingerprint": "a829798255371732",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "17a04f6b2a59db1d",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "2d0514a69f74c347",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "5efbc7a49a6adbdf",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "63abe6e37a244c5d",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "72bba6614d9b6e02",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "76887cc98b4b7356",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "841e4ba2caba47fc",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "b53a5d28a25fd349",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "b731515109782e10",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/icons.rs",
-      "fingerprint": "f0def76ec7ac3954",
       "count": 1
     },
     {
@@ -167,195 +48,6 @@
       "engine": "code-quality",
       "file": "src/ui/remote.rs",
       "fingerprint": "7f46bafc78cdadc3",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "07c4780c0c09ec54",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "09dfde93f168c55e",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "0e9f7bb664391ea2",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "142318e8be49a9d5",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "149f0686abc52abf",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "22fbbd0bc36751c0",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "3cafc36651e9bf72",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "43bb5295f73f2257",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "4c4345eba51b8c10",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "521db44e1cf01dc2",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "5b3144ad96975e18",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "6d6c2afc0ff9261c",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "763f63c9d6aeffcd",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "813bf0a7948969b5",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "881cef9f0014328f",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "95a49c88a6c638a9",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "9a2003705f45b14f",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "a1ec0bc2fb4b1763",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "a2529cd2586f32fc",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "a5ad7874cf79e851",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "ad3dde997df63c94",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "ce25f4a2cada9bcc",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "d3af4f4d3e622758",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "e5774b146f06b501",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "e9068d7e6d340039",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "e982e98b8237185a",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/strings.rs",
-      "fingerprint": "ef6be90f1d166083",
       "count": 1
     },
     {
@@ -429,27 +121,6 @@
       "count": 1
     },
     {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/accounts.rs",
-      "fingerprint": "597a769eb0cb5c41",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/branches.rs",
-      "fingerprint": "b93d21584141fa13",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/branches.rs",
-      "fingerprint": "d0c034bdea99f4a6",
-      "count": 1
-    },
-    {
       "rule": "complexity/file-too-large",
       "engine": "code-quality",
       "file": "src/ui/tab/branches.rs",
@@ -478,48 +149,6 @@
       "count": 1
     },
     {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/explore.rs",
-      "fingerprint": "23eba4a2d4606d42",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/explore.rs",
-      "fingerprint": "6dce71e0f16f6164",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/explore.rs",
-      "fingerprint": "93690cf092c78840",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/explore.rs",
-      "fingerprint": "b77879af11f43f88",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/explore.rs",
-      "fingerprint": "d3b810dce73d430c",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/explore.rs",
-      "fingerprint": "dda13340bd2c4313",
-      "count": 1
-    },
-    {
       "rule": "complexity/file-too-large",
       "engine": "code-quality",
       "file": "src/ui/tab/explore.rs",
@@ -534,101 +163,10 @@
       "count": 1
     },
     {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/github.rs",
-      "fingerprint": "6db20a7941709793",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/github.rs",
-      "fingerprint": "843dac06fc6fe90b",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/github.rs",
-      "fingerprint": "b61f78b48b530682",
-      "count": 1
-    },
-    {
       "rule": "complexity/file-too-large",
       "engine": "code-quality",
       "file": "src/ui/tab/github.rs",
       "fingerprint": "message:f0d194b7e90d96a1",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "083178164d85dbe1",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "2116e3da96f0e9b1",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "2791da7da81b5826",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "36b79b6bd3dd23a5",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "4cc54e600dee32e1",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "58665ca65db8b08e",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "8fcbd544e47c83b5",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "9951d3986b8ba571",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "d56b92948d9a3277",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/history.rs",
-      "fingerprint": "f22e2154c52c4aee",
       "count": 1
     },
     {
@@ -681,48 +219,6 @@
       "count": 1
     },
     {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/tools.rs",
-      "fingerprint": "20725fd5367ad008",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/tools.rs",
-      "fingerprint": "39f8292921db8664",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/tools.rs",
-      "fingerprint": "4e31eb2077a2ec1a",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/tools.rs",
-      "fingerprint": "9d306e02c8a78b45",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/tools.rs",
-      "fingerprint": "c6f0f4a592e3d933",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/tools.rs",
-      "fingerprint": "ca2e539e43f302d7",
-      "count": 1
-    },
-    {
       "rule": "complexity/function-too-long",
       "engine": "code-quality",
       "file": "src/ui/tab/tools.rs",
@@ -737,73 +233,10 @@
       "count": 1
     },
     {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/worktrees.rs",
-      "fingerprint": "4c4adbef24abe8e0",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/worktrees.rs",
-      "fingerprint": "4e0d20b0e6c1cd8e",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/worktrees.rs",
-      "fingerprint": "eb9b6a43a9fdda63",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/ui/tab/worktrees.rs",
-      "fingerprint": "ff4011c812cdf149",
-      "count": 1
-    },
-    {
       "rule": "complexity/file-too-large",
       "engine": "code-quality",
       "file": "src/ui/tab/worktrees.rs",
       "fingerprint": "message:f0d194b7e90d96a1",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/updates/mod.rs",
-      "fingerprint": "37348520019329de",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/updates/mod.rs",
-      "fingerprint": "487d92bd12fd8888",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/updates/mod.rs",
-      "fingerprint": "a75729b54205d8c2",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/updates/mod.rs",
-      "fingerprint": "c7b1307a9c2d768d",
-      "count": 1
-    },
-    {
-      "rule": "ai-slop/narrative-comment",
-      "engine": "ai-slop",
-      "file": "src/updates/mod.rs",
-      "fingerprint": "f13f6c2609344252",
       "count": 1
     }
   ]

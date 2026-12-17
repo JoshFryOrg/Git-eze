@@ -399,7 +399,7 @@ impl Tab {
             .into_any_element()
     }
 
-    // ---- Worktree actions ----------------------------------------------------------------
+    // Worktree actions
 
     /// Shows another worktree of the same repository in this window. Per-window views tied to
     /// the old one (history, blame, a diff, the editors) are closed by `open`.
@@ -751,7 +751,7 @@ impl Tab {
         true
     }
 
-    // ---- LFS -----------------------------------------------------------------------------
+    // LFS
 
     /// The banner when the repository uses LFS and git-lfs is missing or not set up.
     pub(super) fn render_lfs_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -984,7 +984,7 @@ impl Tab {
         out
     }
 
-    // ---- Above a diff ----------------------------------------------------------------------
+    // Above a diff
 
     /// After a patch loads: a submodule change gets its commit summary, an LFS pointer change
     /// its sizes and (for an image) the real content.
@@ -1207,7 +1207,7 @@ impl Tab {
         }
     }
 
-    // ---- Settings' Repository group: its data ----------------------------------------------------------
+    // Settings' Repository group: its data
 
     /// Reads what Settings' Repository group shows (LFS, sign-in, josh) into `repo_page`.
     pub(super) fn load_repo_page(&mut self, cx: &mut Context<Self>) {

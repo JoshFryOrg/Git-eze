@@ -10,7 +10,7 @@ use crate::app::settings::GhAccount;
 use crate::forge::github::accounts::{self, Account};
 
 impl Tab {
-    // ---- The account switcher in the top bar (phase 13e) ------------------------------------
+    // The account switcher in the top bar
 
     /// Origin's provider, for reading the accounts of every open repository's host.
     pub(crate) fn origin_remote(&self) -> Option<crate::forge::RemoteForge> {

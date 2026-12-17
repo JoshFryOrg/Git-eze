@@ -222,7 +222,7 @@ impl Tab {
                             .gap_1()
                             .w_full()
                             .child(div().text_xs().child(*label))
-                            .child(Input::new(input))
+                            .child(Input::new(input).cleanable(true))
                     }))
                     .into_any_element()
             },
@@ -244,7 +244,7 @@ impl Tab {
         );
     }
 
-    // ---- Actions -------------------------------------------------------------------------
+    // Actions
 
     pub(super) fn create_branch_at(
         &mut self,
@@ -684,9 +684,9 @@ impl Tab {
             .map(|(r, _)| r.clone())
             .unwrap_or_default();
         let label = move |w: DeleteWhere| match w {
-            DeleteWhere::Local => s::DEL_HERE.to_string(),
-            DeleteWhere::Remote => format!("{} {remote_name}", s::DEL_ON),
-            DeleteWhere::Both => s::DEL_BOTH.to_string(),
+            DeleteWhere::Local => s::LOCAL.to_string(),
+            DeleteWhere::Remote => remote_name.to_string(),
+            DeleteWhere::Both => format!("{} {} {remote_name}", s::LOCAL, s::DEL_BOTH_JOIN),
         };
         let lost_for = move |w: DeleteWhere| match w {
             DeleteWhere::Local => lost[0].clone(),
@@ -734,6 +734,11 @@ impl Tab {
                     let chosen = chosen.clone();
                     row.child(
                         crate::ui::button::choice(("del-where", i), w == now, Size::Small)
+                            .icon(crate::ui::icons::row(match w {
+                                DeleteWhere::Local => crate::ui::icons::LOCAL,
+                                DeleteWhere::Remote => crate::ui::icons::REMOTE,
+                                DeleteWhere::Both => crate::ui::icons::LOCAL_AND_REMOTE,
+                            }))
                             .label(label(w))
                             .on_click(move |_, window, _| {
                                 chosen.set(w);
@@ -1132,7 +1137,7 @@ impl Tab {
             .unwrap_or_default()
     }
 
-    // ---- Rendering -----------------------------------------------------------------------
+    // Rendering
 
     /// Fetch, Pull (with its mode menu), Push (force-with-lease only from its menu), Branch.
     pub(super) fn render_remote_buttons(&self, cx: &mut Context<Self>) -> impl IntoElement {

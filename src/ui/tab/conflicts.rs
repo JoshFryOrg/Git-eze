@@ -563,8 +563,7 @@ impl Tab {
                 ))
             })
             .child(crate::ui::toolbar::pointer(
-                crate::ui::button::secondary("conflict-close", crate::ui::button::Size::Small)
-                    .label(s::CLOSE)
+                crate::ui::button::icon("conflict-close", crate::ui::icons::CLOSE, s::CLOSE, false)
                     .on_click(cx.listener(|t, _, _, cx| t.close_conflict(cx))),
                 true,
             ));

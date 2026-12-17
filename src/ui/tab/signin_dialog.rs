@@ -831,9 +831,12 @@ impl Tab {
                     );
                 if let Some(input) = &f.input {
                     body = body.child(
-                        row()
-                            .child(div().text_sm().child(s::SI_TOKEN))
-                            .child(div().flex_1().min_w_0().child(Input::new(input))),
+                        row().child(div().text_sm().child(s::SI_TOKEN)).child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .child(Input::new(input).cleanable(true)),
+                        ),
                     );
                 }
                 if let Some(d) = &f.folder {

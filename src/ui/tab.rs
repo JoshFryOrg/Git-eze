@@ -3203,19 +3203,28 @@ impl Tab {
 
     fn view_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.entity().downgrade();
-        crate::ui::button::segmented(
+        let theme = cx.theme().clone();
+        crate::ui::button::icon_segmented(
             "file-view",
             vec![
-                crate::ui::button::Segment::new(s::PATH_VIEW, !self.tree_view),
-                crate::ui::button::Segment::new(s::TREE_VIEW, self.tree_view),
+                crate::ui::button::IconSegment {
+                    icon: icons::FILES_AS_PATHS,
+                    tip: s::PATH_VIEW.into(),
+                    chosen: !self.tree_view,
+                },
+                crate::ui::button::IconSegment {
+                    icon: icons::FILES_AS_TREE,
+                    tip: s::TREE_VIEW.into(),
+                    chosen: self.tree_view,
+                },
             ],
-            crate::ui::button::Size::Regular,
             move |i, _, cx| {
                 let _ = weak.update(cx, |this, cx| {
                     this.tree_view = i == 1;
                     cx.notify();
                 });
             },
+            theme.border,
         )
     }
 

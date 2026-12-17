@@ -547,7 +547,10 @@ fn the_shortcut_sheet_draws_grouped_and_searchable(cx: &mut TestAppContext) {
         tab.update(cx, |t, cx| t.toggle_sheet(window, cx))
     });
     h.settle(cx);
-    assert_eq!(label(&h, cx, "sheet-close"), s::CLOSE);
+    // Close is an icon button now; it is drawn (a missing id panics in `find`).
+    h.with(cx, |window, _| {
+        window.find("sheet-close");
+    });
     h.with(cx, |window, cx| {
         let q = tab.read(cx).sheet_query.clone().unwrap();
         q.update(cx, |i, cx| i.set_value("push", window, cx));

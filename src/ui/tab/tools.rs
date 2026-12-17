@@ -95,7 +95,7 @@ pub(super) fn bind_tool_keys(cx: &mut App) {
 }
 
 impl Tab {
-    // ---- Palette and switcher ---------------------------------------------------------------
+    // Palette and switcher
 
     pub(super) fn open_palette(
         &mut self,
@@ -364,7 +364,7 @@ impl Tab {
         )
     }
 
-    // ---- Shortcut sheet ----------------------------------------------------------------------
+    // Shortcut sheet
 
     fn render_sheet(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !self.sheet {
@@ -455,11 +455,12 @@ impl Tab {
                                     .child(s::CMD_SHORTCUTS),
                             )
                             .child(crate::ui::toolbar::pointer(
-                                crate::ui::button::secondary(
+                                crate::ui::button::icon(
                                     "sheet-close",
-                                    crate::ui::button::Size::Regular,
+                                    crate::ui::icons::CLOSE,
+                                    s::CLOSE,
+                                    false,
                                 )
-                                .label(s::CLOSE)
                                 .on_click(cx.listener(|this, _, w, cx| this.toggle_sheet(w, cx))),
                                 true,
                             )),
@@ -467,7 +468,7 @@ impl Tab {
                     .children(
                         self.sheet_query
                             .as_ref()
-                            .map(|q| div().pb_2().child(Input::new(q))),
+                            .map(|q| div().pb_2().child(Input::new(q).cleanable(true))),
                     )
                     .when(empty, |d| {
                         d.child(crate::ui::pattern::empty(s::SHEET_NONE, cx))
@@ -513,7 +514,7 @@ impl Tab {
         cx.notify();
     }
 
-    // ---- Back and forward, and moving between panes -----------------------------------------
+    // Back and forward, and moving between panes
 
     /// Records a selected commit for back and forward.
     pub(super) fn record_visit(&mut self, id: String) {
@@ -614,7 +615,7 @@ impl Tab {
         }
     }
 
-    // ---- Diff tools --------------------------------------------------------------------------
+    // Diff tools
 
     pub(super) fn patch_context(&self) -> Option<u32> {
         self.whole_file.then_some(WHOLE_FILE_CONTEXT)
@@ -719,7 +720,12 @@ impl Tab {
                 .py_1()
                 .border_b_1()
                 .border_color(theme.border)
-                .child(div().flex_1().min_w(px(120.)).child(Input::new(&f.input)))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w(px(120.))
+                        .child(Input::new(&f.input).cleanable(true)),
+                )
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::choice(
                         "find-case",
@@ -768,7 +774,7 @@ impl Tab {
         )
     }
 
-    // ---- Opening repositories in tabs and windows -------------------------------------------
+    // Opening repositories in tabs and windows
 
     /// Opens a repository here, in a new tab or in a new window; when it is already open
     /// anywhere, that tab is brought forward instead.
@@ -812,7 +818,7 @@ impl Tab {
         }
     }
 
-    // ---- Browse a commit's files ------------------------------------------------------------
+    // Browse a commit's files
 
     pub(super) fn browse_at(&mut self, rev: String, cx: &mut Context<Self>) {
         let Some(state) = self.repo.as_ref() else {

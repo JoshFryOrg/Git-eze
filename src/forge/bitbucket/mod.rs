@@ -334,7 +334,7 @@ impl Forge for Bitbucket {
             })
             .collect())
     }
-    // Native issue tracking was removed from Bitbucket Cloud; no releases API either.
+    // Bitbucket Cloud has no issue tracker and no releases API.
     fn issues(&self) -> Result<Vec<Issue>, GitError> {
         Ok(Vec::new())
     }

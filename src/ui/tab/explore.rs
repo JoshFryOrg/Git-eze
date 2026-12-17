@@ -114,7 +114,7 @@ fn short(id: &str) -> String {
 }
 
 impl Tab {
-    // ---- Search -------------------------------------------------------------------------------
+    // Search
 
     pub(super) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.repo.is_none() {
@@ -354,7 +354,7 @@ impl Tab {
                     div()
                         .flex_1()
                         .min_w(px(120.))
-                        .child(Input::new(&bar.input).id("search-input")),
+                        .child(Input::new(&bar.input).cleanable(true).id("search-input")),
                 )
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::secondary("search-field", crate::ui::button::Size::Regular)
@@ -483,7 +483,7 @@ impl Tab {
         (hit, current)
     }
 
-    // ---- Jumping to a commit ------------------------------------------------------------------
+    // Jumping to a commit
 
     /// Selects a commit in the graph and scrolls to it, loading more pages until it is there.
     /// `id` is a full id. With `say`, a commit the graph does not have is reported.
@@ -546,7 +546,7 @@ impl Tab {
         .detach();
     }
 
-    // ---- Graph filters ------------------------------------------------------------------------
+    // Graph filters
 
     pub(super) fn set_walk(&mut self, walk: Walk, cx: &mut Context<Self>) {
         let Some(state) = self.repo.as_mut() else {
@@ -613,7 +613,7 @@ impl Tab {
         self.set_walk(w, cx);
     }
 
-    // ---- Saved views (N2f) --------------------------------------------------------------------
+    // Saved views (N2f)
 
     /// The saved views of this repository.
     pub(super) fn saved_views(&self) -> Vec<crate::app::views::SavedView> {
@@ -806,22 +806,22 @@ impl Tab {
             .border_b_1()
             .border_color(theme.border)
             .child(crate::ui::toolbar::pointer(
-                crate::ui::button::choice(
+                crate::ui::button::icon(
                     "graph-search",
+                    crate::ui::icons::FIND,
+                    s::SEARCH,
                     self.search.is_some(),
-                    crate::ui::button::Size::Regular,
                 )
-                .label(s::SEARCH)
                 .on_click(cx.listener(|this, _, w, cx| this.open_search(w, cx))),
                 true,
             ))
             .child(crate::ui::toolbar::pointer(
-                crate::ui::button::choice(
+                crate::ui::button::icon(
                     "graph-filter",
+                    crate::ui::icons::FILTER,
+                    s::FILTER,
                     filtered,
-                    crate::ui::button::Size::Regular,
                 )
-                .label(s::FILTER)
                 .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                     let (a, b, c) = (wa.clone(), wb.clone(), wc.clone());
                     let (d, e) = (wa.clone(), wa.clone());
@@ -900,43 +900,47 @@ impl Tab {
         let views = self.saved_views();
         let weak = cx.entity().downgrade();
         crate::ui::toolbar::pointer(
-            crate::ui::button::choice("graph-views", false, crate::ui::button::Size::Regular)
-                .label(s::VIEWS)
-                .tooltip(s::VIEWS_TIP)
-                .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
-                    let mut menu = menu;
-                    for v in &views {
-                        let (weak, name) = (weak.clone(), v.name.clone());
-                        menu = menu.item(PopupMenuItem::new(v.name.clone()).on_click(
-                            move |_, _, cx| {
-                                let _ = weak.update(cx, |t, cx| t.apply_view(&name, cx));
-                            },
-                        ));
-                    }
-                    if !views.is_empty() {
-                        menu = menu.separator();
-                    }
-                    let w = weak.clone();
-                    menu = menu.item(PopupMenuItem::new(s::VIEW_SAVE).on_click(
-                        move |_, win, cx| {
-                            let _ = w.update(cx, |t, cx| t.save_view(win, cx));
+            crate::ui::button::icon(
+                "graph-views",
+                crate::ui::icons::SAVED_VIEWS,
+                s::VIEWS,
+                false,
+            )
+            .tooltip(s::VIEWS_TIP)
+            .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
+                let mut menu = menu;
+                for v in &views {
+                    let (weak, name) = (weak.clone(), v.name.clone());
+                    menu = menu.item(PopupMenuItem::new(v.name.clone()).on_click(
+                        move |_, _, cx| {
+                            let _ = weak.update(cx, |t, cx| t.apply_view(&name, cx));
                         },
                     ));
-                    for v in &views {
-                        let (weak, name) = (weak.clone(), v.name.clone());
-                        menu = menu.item(PopupMenuItem::new(s::view_delete(&v.name)).on_click(
-                            move |_, _, cx| {
-                                let _ = weak.update(cx, |t, cx| t.delete_view(name.clone(), cx));
-                            },
-                        ));
-                    }
-                    menu
-                })),
+                }
+                if !views.is_empty() {
+                    menu = menu.separator();
+                }
+                let w = weak.clone();
+                menu = menu.item(
+                    PopupMenuItem::new(s::VIEW_SAVE).on_click(move |_, win, cx| {
+                        let _ = w.update(cx, |t, cx| t.save_view(win, cx));
+                    }),
+                );
+                for v in &views {
+                    let (weak, name) = (weak.clone(), v.name.clone());
+                    menu = menu.item(PopupMenuItem::new(s::view_delete(&v.name)).on_click(
+                        move |_, _, cx| {
+                            let _ = weak.update(cx, |t, cx| t.delete_view(name.clone(), cx));
+                        },
+                    ));
+                }
+                menu
+            })),
             true,
         )
     }
 
-    // ---- File history, blame, compare ---------------------------------------------------------
+    // File history, blame, compare
 
     pub(super) fn open_file_history(&mut self, path: String, cx: &mut Context<Self>) {
         let Some(state) = self.repo.as_ref() else {
@@ -1318,11 +1322,12 @@ impl Tab {
                     )
                     .children(extra)
                     .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::secondary(
+                        crate::ui::button::icon(
                             "explore-close",
-                            crate::ui::button::Size::Regular,
+                            crate::ui::icons::CLOSE,
+                            s::CLOSE,
+                            false,
                         )
-                        .label(s::CLOSE)
                         .on_click(cx.listener(|this, _, _, cx| {
                             this.explore = None;
                             this.close_diff(cx);
@@ -1867,7 +1872,7 @@ impl Tab {
         pane.into_any_element()
     }
 
-    // ---- Links in messages --------------------------------------------------------------------
+    // Links in messages
 
     /// A commit message with its web addresses, commit ids and `#n` clickable.
     pub(super) fn render_message(

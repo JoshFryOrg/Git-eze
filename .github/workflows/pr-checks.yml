@@ -54,7 +54,7 @@ jobs:
       - run: cargo $CARGO_FLAGS test --doc
       # The licences shown under Settings, About must list every crate built in: regenerate and compare.
       - name: Third-party licences are current
-        run: python3 ci/licences.py && git diff --exit-code assets/licences.txt
+        run: python3 ci/licences.py && git diff --exit-code assets/licences.txt assets/licences.json
 
   # The code-quality scanner (maintainer's request, 2026-12-17): fails only on findings that are not in
   # .aislop/ci-baseline.json. Pinned; telemetry off (maintainer, 2026-12-17).

@@ -11,7 +11,7 @@ use gpui_kit::Styled as _;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::Icon;
 
-// ---- Sizes ------------------------------------------------------------------------------
+// Sizes
 // In rems (gpui's spacing scale), so they follow the font size and the zoom.
 
 /// The main toolbar's icons (1em).
@@ -29,7 +29,7 @@ pub fn inline(icon: IconName) -> Icon {
     Icon::new(icon).size_3()
 }
 
-// ---- Repositories and windows -------------------------------------------------------------
+// Repositories and windows
 
 /// A worktree: a pine tree, which reads as a tree at small sizes where the round one looks like
 /// a bell (maintainer's request, 2026-12-15). Sidebar section and rows, the graph's "checked out
@@ -55,7 +55,7 @@ pub const MORE: IconName = IconName::Ellipsis;
 /// Fold or unfold the left panel.
 pub const FOLD_PANEL: IconName = IconName::PanelLeft;
 
-// ---- Git actions --------------------------------------------------------------------------
+// Git actions
 
 /// Fetch from the remotes.
 pub const FETCH: IconName = IconName::CloudDownload;
@@ -81,12 +81,14 @@ pub const STASH_POP: IconName = IconName::ArchiveRestore;
 /// The hooks section.
 pub const HOOKS: IconName = IconName::Workflow;
 
-// ---- Places and refs ----------------------------------------------------------------------
+// Places and refs
 
 /// On this computer: local branches (section, rail, ref labels).
 pub const LOCAL: IconName = IconName::Laptop;
 /// On a remote: the Remotes section and rail.
 pub const REMOTE: IconName = IconName::Cloud;
+/// A branch here and on its remote together (the delete dialog's "Local and origin").
+pub const LOCAL_AND_REMOTE: IconName = IconName::MonitorCloud;
 /// Not on any remote yet (a branch or tag never pushed).
 pub const LOCAL_ONLY: IconName = IconName::CloudOff;
 /// Commits waiting to be pushed.
@@ -102,7 +104,7 @@ pub const GRAPH: IconName = IconName::GitFork;
 /// A quiet note that the app is saving work (large repository hints).
 pub const QUICK: IconName = IconName::Zap;
 
-// ---- GitHub -------------------------------------------------------------------------------
+// GitHub
 
 /// Pull requests.
 pub const PULL_REQUEST: IconName = IconName::GitPullRequest;
@@ -113,7 +115,7 @@ pub const ADD_ACCOUNT: IconName = IconName::UserPlus;
 /// Done, signed in.
 pub const SIGNED_IN: IconName = IconName::CircleCheck;
 
-// ---- General ------------------------------------------------------------------------------
+// General
 
 /// The chosen option among several (the welcome's theme previews).
 pub const CHOSEN: IconName = IconName::Check;
@@ -137,7 +139,7 @@ pub const DISCLOSURE_OPEN: IconName = IconName::ChevronDown;
 /// The caret that opens a split button's menu: the same "more below" as an open disclosure.
 pub const MENU_CARET: IconName = DISCLOSURE_OPEN;
 
-// ---- Files in a change --------------------------------------------------------------------
+// Files in a change
 
 pub const FILE_MODIFIED: IconName = IconName::FilePen;
 pub const FILE_ADDED: IconName = IconName::FilePlus;
@@ -146,7 +148,7 @@ pub const FILE_RENAMED: IconName = IconName::FileInput;
 pub const FILE_CONFLICTED: IconName = IconName::FileX;
 pub const FILE_UNCHANGED: IconName = IconName::File;
 
-// ---- The diff view's header (N2j) ---------------------------------------------------------
+// The diff view's header (N2j)
 
 /// Unified diff: old and new lines in one column.
 pub const DIFF_UNIFIED: IconName = IconName::Rows2;
@@ -166,6 +168,12 @@ pub const WHITESPACE_MORE: IconName = IconName::SlidersHorizontal;
 pub const WHOLE_FILE: IconName = IconName::FileText;
 /// Find text.
 pub const FIND: IconName = IconName::Search;
+/// Changed files as one list of paths (the detail pane's Path view).
+pub const FILES_AS_PATHS: IconName = IconName::List;
+/// Changed files as a folder tree (the detail pane's Tree view).
+pub const FILES_AS_TREE: IconName = IconName::ListTree;
+/// Saved graph views (the graph header's Views menu).
+pub const SAVED_VIEWS: IconName = IconName::Bookmark;
 /// Close a pane.
 pub const CLOSE: IconName = IconName::X;
 /// Stage (a hunk, the selected lines).
@@ -175,7 +183,7 @@ pub const UNSTAGE: IconName = IconName::Minus;
 /// Discard changes in the working tree.
 pub const DISCARD: IconName = IconName::RotateCcw;
 
-// ---- Editing a file in place (N2l) --------------------------------------------------------
+// Editing a file in place (N2l)
 
 /// Edit a file.
 pub const EDIT: IconName = IconName::Pencil;
@@ -186,7 +194,7 @@ pub const OPEN_EXTERNAL: IconName = IconName::SquareArrowOutUpRight;
 /// Back to the view the editor covers.
 pub const BACK: IconName = IconName::ArrowLeft;
 
-// ---- Right-click menus (2026-12-16: every item has an icon) -------------------------------
+// Right-click menus (2026-12-16: every item has an icon)
 
 /// Delete or drop something (a branch, a tag, a stash, a worktree, a commit).
 pub const DELETE: IconName = IconName::Trash;
