@@ -182,7 +182,10 @@ counts what is in use today and lists the migration.
   heading, empty, loading, error, dialog_footer, badge}`; a sidebar section is `Tab::section_header`; all
   titles in sentence case. Bars that hold controls take `ui::size::{tab_bar, header_row, pane_header,
   dense_row}`; other fixed heights are named constants in `ui::layout`. Hover tooltips we build go through
-  `ui::menus::tip`, hidden while a menu is open. `ui::scan` fails a view that uses gpui-kit button sizes or
+  `ui::menus::tip`, hidden while a menu is open. **A tooltip never repeats text already on screen**
+  (maintainer, 2026-12-17: "why does a button with text have a tooltip"): a button showing its label has no
+  tooltip unless the tooltip says more (a shortcut, what it will do); an icon-only button keeps one;
+  `labels::clip` shows its text as a tooltip only when that text was cut short. `ui::scan` fails a view that uses gpui-kit button sizes or
   variants, `Button::new`, `IconName::`/`Icon::new` outside `icons.rs`, a literal control height or its own
   banner tint, and fails when the icon map gives one picture to two constants.
 - **Switch, segmented, radius and spacing (S4c, 2026-12-15).** An on/off setting is `ui::button::switch`; a group

@@ -152,7 +152,12 @@ impl RenderOnce for ToolbarButton {
                     .hover(|s| s.bg(theme.secondary_hover))
                     .active(|s| s.bg(theme.secondary_active))
             })
-            .tooltip(crate::ui::menus::tip(tip.clone()))
+            // A tooltip only when it tells the user something the button does not already show:
+            // the label in a narrow window (where it is hidden), or more than the label
+            // (maintainer, 2026-12-17: "why does a button with text have a tooltip").
+            .when(self.narrow || tip != self.label, |d| {
+                d.tooltip(crate::ui::menus::tip(tip.clone()))
+            })
             .child(crate::ui::icons::toolbar(self.icon))
             .when(!self.narrow, |d| {
                 d.child(

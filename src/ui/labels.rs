@@ -67,20 +67,54 @@ pub fn clip(id: impl Into<ElementId>, text: impl Into<SharedString>) -> Stateful
 }
 
 /// As [`clip`], with a different tooltip.
+///
+/// A tooltip that only repeats the text shows only when the text was cut short (maintainer,
+/// 2026-12-17): a canvas behind the text measures it at paint time against the box it got, and
+/// the tooltip reads that when the pointer rests on it. A different tooltip always shows.
 pub fn clip_with_tip(
     id: impl Into<ElementId>,
     text: impl Into<SharedString>,
     tip: impl Into<SharedString>,
 ) -> Stateful<Div> {
     let (text, tip): (SharedString, SharedString) = (text.into(), tip.into());
+    let repeats = text == tip;
+    let cut = std::rc::Rc::new(std::cell::Cell::new(!repeats));
+    let (measured, shown) = (text.clone(), cut.clone());
+    let tooltip = crate::ui::menus::tip(tip);
     div()
         .id(id)
+        .relative()
         .min_w_0()
         .overflow_hidden()
         .text_ellipsis()
         .whitespace_nowrap()
+        .when(repeats, |d| {
+            d.child(
+                canvas(
+                    move |bounds, window, _| {
+                        let style = window.text_style();
+                        let size = style.font_size.to_pixels(window.rem_size());
+                        let run = style.to_run(measured.len());
+                        let width = window
+                            .text_system()
+                            .shape_line(measured.clone(), size, &[run], None)
+                            .width;
+                        cut.set(width > bounds.size.width + gpui_kit::px(0.5));
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+        })
         .child(text)
-        .tooltip(crate::ui::menus::tip(tip.clone()))
+        .tooltip(move |window, cx| {
+            if shown.get() {
+                tooltip(window, cx)
+            } else {
+                cx.new(|_| EmptyView).into()
+            }
+        })
 }
 
 /// As [`clip`] with no tooltip: for text that is known to fit, where a tooltip repeating it
