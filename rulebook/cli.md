@@ -63,7 +63,7 @@ Written by agents and can be wrong: the maintainer is the authority. From the CL
   `the_manifests_follow_the_documented_schema` checks both manifests and the skill's frontmatter against the
   documented fields (code.claude.com plugins manifest and marketplace references, read 2026-12-16), stricter than
   the loader: an unknown key fails. Re-read those pages when Claude Code adds fields (2026-12-16).
-- **AI commands send only with `--yes`** (`ai.*`, plan `ai-assist`): without it they stop with exit 3 and say
+- **AI commands send only with `--yes`** (`ai.*`, `decisions/ai-assist.md`): without it they stop with exit 3 and say
   exactly which files would be sent and which were held back (the command line's preview); `--dry-run` answers
   the same preview with exit 0. They resolve the profile with `ai::ready` (the app's switches, D1; folder policy,
   D4; cost only for API-key sign-ins, D6), never write anything (`ai commit-message` prints a message, it never

@@ -87,7 +87,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   recorded fixtures, check argument vectors and run flows through a fake `gh` script (`github::fake::FakeGh`).
   Nothing is created, commented, merged or closed on GitHub by a test or an agent's check.
 - Never log a credential, a token or the user's file contents, or a prompt or AI answer.
-- **AI assistance through provider programs** (maintainer's request, 2026-12-15; plan `ai-assist`, D1-D7). Code:
+- **AI assistance through provider programs** (maintainer's request, 2026-12-15; `decisions/ai-assist.md`, D1-D7). Code:
   `src/ai/`.
   - The provider is the user's own program (`claude` first), found in settings then on `PATH` (`ai::locate`), run
     through `Runner` as an argument vector; the app has no AI SDK and no HTTP of its own to any AI service.

@@ -3,7 +3,7 @@ name: git-eze-ai
 description: Use in Git-eze before changing AI assistance (src/ai/, the AI commands in src/cli/groups/ai.rs, src/ui/tab/ai.rs): adding a task, changing what is sent, the claude CLI flags, sign-in folders, or tests that need a provider.
 ---
 
-last-verified: 2026-12-16
+last-verified: 2026-12-17
 
 # AI assistance: the reasoning
 
@@ -61,3 +61,20 @@ With `--json-schema` and `--tools ""`, 2.1.346 still advertises the internal `St
 It streams `input_json_delta` chunks, with no prose text deltas in the captured call. Read the final
 `structured_output`; never require a text event for success. Safe mode preserves auth and permissions and can
 still apply admin-managed policy/hooks (installed `--help`); it disables ordinary user/repository customizations.
+
+## Seeing it in the running app without a model
+
+Copy the script `FakeClaude::new` writes (`src/ai/fake.rs`) into a scratch folder as `claude.cmd` (or
+`claude`), put `fixtures/auth-status-subscription.json` beside it as `status.out` and a stream such as
+`stream-ok.jsonl` as `reply.out` (a `sleep` file holding `3` shows the progress state), and start the app with
+that folder first on `PATH` and throwaway `GIT_EZE_*` folders. Checked this way on 2026-12-17: the commit
+box's preview (binaries held back), "Writing a message..." with Cancel, the streamed draft, "Use this
+message", and Settings' "Signed in to Claude as ...".
+
+## Decisions and what is still owed
+
+The maintainer's answers (D1-D10) are in `decisions/ai-assist.md`; the plan `ai-assist` closed with 0.1.3.
+Still owed, and only on the maintainer's own `claude` (an agent may not spend the subscription): real
+recordings of a rate-limit retry, a budget stop, a signed-out run and a reply with no structured output, to
+replace the synthetic fixtures (`fixtures/README.md` says which). A second provider (A9) is designed in
+`rulebook/network-and-privacy.md` only.
