@@ -51,12 +51,17 @@ pub struct DiffRows {
     pub longest: usize,
     /// The largest line number, to size the gutters.
     pub max_no: usize,
+    /// Set when the change only touches line endings: the view says so instead of rows.
+    pub line_endings: Option<crate::git::patch::LineEndings>,
 }
 
 impl DiffRows {
     /// The rows for `patch`, word changes found at `unit` (`None`: whole lines only).
     pub fn build(patch: &FilePatch, unit: Option<Unit>) -> Self {
-        let mut out = Self::default();
+        let mut out = Self {
+            line_endings: patch.only_line_endings(),
+            ..Self::default()
+        };
         for (h, hunk) in patch.hunks.iter().enumerate() {
             out.unified.push(Row::Hunk(h));
             out.split.push(SplitRow::Hunk(h));

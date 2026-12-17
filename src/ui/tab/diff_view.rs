@@ -18,6 +18,7 @@ use crate::app::diff_rows::{self, Cell, DiffRows, Paint, Row, SplitRow};
 use crate::app::word_diff::Unit;
 use crate::git::diff::Whitespace;
 use crate::git::patch::LineKind;
+use crate::ui::zoom::px;
 
 /// A line in the open diff: its hunk and its index in that hunk.
 pub(super) type LineAt = (usize, usize);
@@ -30,6 +31,9 @@ struct LineMarks {
     selected: bool,
     comments: Option<String>,
 }
+
+/// The least room a split half keeps for its text, before the pane scrolls sideways.
+const SPLIT_TEXT_MIN: f32 = 160.;
 
 /// Sizes measured once per frame for laying rows out.
 #[derive(Clone, Copy)]
@@ -206,6 +210,15 @@ impl Tab {
         if rows.unified.is_empty() {
             return None;
         }
+        if let Some(eol) = rows.line_endings {
+            use crate::git::patch::LineEndings;
+            let text = match eol {
+                LineEndings::ToLf => s::EOL_ONLY_TO_LF,
+                LineEndings::ToCrlf => s::EOL_ONLY_TO_CRLF,
+                LineEndings::Mixed => s::EOL_ONLY_MIXED,
+            };
+            return Some(crate::ui::pattern::empty(text, cx).into_any_element());
+        }
         let split = self.diff_split;
         let count = if split {
             rows.split.len()
@@ -274,7 +287,11 @@ impl Tab {
                                         .id(("diff-row", ix))
                                         .map(crate::ui::size::diff_row)
                                         .w_full()
-                                        .min_w((m.gutter + m.sign + m.text) * 2.)
+                                        // Each half takes half the pane and clips its own
+                                        // long lines: sized to the longest line, the right
+                                        // half started past the pane's edge and a file with
+                                        // one long line showed only an empty left half.
+                                        .min_w((m.gutter + m.sign) * 2. + px(SPLIT_TEXT_MIN * 2.))
                                         .flex()
                                         .child(left)
                                         .child(right)
@@ -547,7 +564,8 @@ impl Tab {
             .relative()
             .flex_1()
             .flex_basis(relative(0.))
-            .min_w(m.gutter + m.sign + m.text)
+            .min_w(m.gutter + m.sign + px(SPLIT_TEXT_MIN))
+            .overflow_hidden()
             .h_full()
             .flex()
             .items_center()
