@@ -1,13 +1,12 @@
 # Plans
 
-Checked against the code on 2026-12-16. `forges`, `rename-git-eze`, `cli-and-plugin` and `next-features` were fully
-built and are deleted (in the history; the last two's answers are in `decisions/`). `file-preview`, `ai-assist` and `simple-by-default` closed on
-2026-12-17 (answers in `decisions/`; the S5 usability script is `docs/usability-script.md`). Still owed for those two: the
-screenshots (the Timeline panel, previews, the bell, the review diff and its comment markers and Reply, the bisect
-banner and range shading, the conflict cards' boxes, the workspace overview), the CLI's not-verified items (install
-from the pushed branch, `update install`, `pr create` against GitHub), and the new review comments against real
-GitLab, Azure DevOps and Gitea servers (tested on fake CLIs only). What each plan below still owes, besides screenshots:
+Work in flight, one file per plan, deleted when it lands (its answers move to `decisions/`, its lasting
+knowledge to `rulebook/` and the skills). Checked on 2026-12-17: every plan before 0.1.3 is closed (`git-eze`,
+`file-preview`, `ai-assist`, `simple-by-default`, `performance`, and earlier `forges`, `rename-git-eze`,
+`cli-and-plugin`, `next-features`); they are in the history. What still wants a person at the window is
+`docs/manual-checks.md`; the usability script is `docs/usability-script.md`.
 
 | Plan | State | Left to build | Open decisions |
 | --- | --- | --- | --- |
-| [git-eze](git-eze.md) | 0.1.0 released; 0.1.1 in review (`next/0.1.1`); `next/0.1.2` moves the deploy to native runners (four platforms, MSVC + WiX installer, a macOS asset) | The queued list in the plan; the first real deploy run (aarch64 Linux and macOS are proved only there) | `decisions/release-pipeline.md` D1, D2 |
+| [release-0.1.3](release-0.1.3.md) | in progress on `next/0.1.3` | async merge, rebase progress, version bump, the pull request | the merges-in-a-rebase question |
+| [async](async.md) | A0-A1 built; A2-A6 in progress | see the plan | none |

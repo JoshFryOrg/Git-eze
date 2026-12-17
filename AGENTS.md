@@ -2,7 +2,7 @@
 
 Guidance for Claude Code, Codex and any other agent here. (`CLAUDE.md` imports this file via `@AGENTS.md`.) An index
 here, the full rules in `rulebook/`, the reasoning in skills, the maintainer's answers in `decisions/`. Work in
-flight: [plans/git-eze.md](plans/git-eze.md); tracking per the gitignored `PROJECT.md`.
+flight: [plans/README.md](plans/README.md); tracking per the gitignored `PROJECT.md`.
 
 **This file is the INDEX. Every rule it names is written out in full, with its reason, in `rulebook/<topic>.md`.
 Before working in an area, READ ITS RULEBOOK FILE AND ITS SKILL** (the map below).
