@@ -55,14 +55,14 @@ git-eze-cli repo open C:/code/project
 ## Claude Code plugin
 
 The `git-eze` plugin teaches Claude to drive Git-eze through `git-eze-cli` safely. It is installed from this
-repository (private, so your git needs access, e.g. `gh auth login && gh auth setup-git`), never published:
+repository, not a plugin registry:
 
 ```
 claude plugin marketplace add Rix-Group/Git-eze
 claude plugin install git-eze@git-eze
 ```
 
-Or in one step: `/plugin install git-eze --marketplace Rix-Group/Git-eze`. Without git access to the repository,
+Or in one step: `/plugin install git-eze --marketplace Rix-Group/Git-eze`. Offline,
 `git-eze-cli skill install` writes the same skill into `~/.claude/skills/git-eze`.
 
 ## AI assistance (optional)
@@ -73,9 +73,34 @@ ignored, binary, very large and secret-looking files are never sent. Turn it off
 repository. From the command line: `git-eze-cli ai status` and `git-eze-cli ai commit-message` (sends only with
 `--yes`).
 
-## Status
+## Built entirely by AI agents
 
-Under construction; see [plans/git-eze.md](plans/git-eze.md).
+Every line of Git-eze (the Rust code, tests, CI, installers, this README) was written by AI coding agents, chiefly
+Claude Code. One person, the maintainer, decides what is built, answers the agents' questions, looks at the
+running app and merges. Nobody types the code by hand.
+
+How that is kept honest:
+
+- **Written rules the agents read first.** [AGENTS.md](AGENTS.md) is the index; [rulebook/](rulebook) holds every
+  rule with its reason (privacy, how git is called, the UI rules); `.claude/skills/` holds the reasoning behind
+  each part of the app. When an agent finds a rule wrong it asks, and the fix lands in the same change.
+- **The maintainer's answers are kept.** Each choice an agent can't make alone (a new dependency, a change of
+  direction, anything a user would notice) is asked as a short question with options and a recommendation, and
+  the answer is recorded in [decisions/](decisions) or the plan in flight. Work moves on around open questions.
+- **Plans for larger work.** Each feature is planned in [plans/](plans) before it is built, phase by phase, and
+  the plan is deleted when it lands.
+- **Checked like any code.** Every pull request runs `cargo fmt`, `clippy` with warnings as errors, the full test
+  suite (tests never touch a real repository) and an [aislop](https://scanaislop.com) scan. A release tag builds
+  and tests on native Linux, Windows and macOS runners before anything is published.
+- **Run and looked at.** Agents run the real app with throwaway settings, drive it and attach screenshots to the
+  pull request as evidence before it is merged.
+- **Our own code.** MIT; code under copyleft licences is never copied, and every bundled component's licence is
+  shown in Settings, About.
+
+## Contributing
+
+Pull requests are welcome, written by you, by an AI agent, or both. See [CONTRIBUTING.md](CONTRIBUTING.md) and
+the [code of conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

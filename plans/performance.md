@@ -1,7 +1,7 @@
 # Speed: measure, then make the app faster
 
-status: planned (2026-12-17); nothing built. D1-D3 need the maintainer's answers before the parts that depend on them.
-branch: the release branch after `next/0.1.2`, one commit per phase.
+status: in progress on `next/0.1.3` (2026-12-17). D1-D3 answered (A, A, A).
+branch: `next/0.1.3`, one commit per phase.
 supersedes: nothing.
 
 ## Why (the maintainer's direction)
@@ -56,7 +56,7 @@ answer (D1).
 
 ### D1. Should Git-eze read repositories in-process with gix, as well as through `git`?
 
-status: open
+status: answered
 
 **Evidence:**
 - `rulebook/project-and-stack.md` rules out libgit2 and gitoxide for identical behaviour to the terminal. It
@@ -76,11 +76,11 @@ status: open
 **Recommendation:** A, because P3 and P4 remove most process starts without a second reader, and the benchmark says
 whether B is worth its cost.
 
-**Answer:**
+**Answer:** A, measure first; keep `git` only unless the numbers say otherwise (maintainer, 2026-12-17).
 
 ### D2. Should release builds use full link-time optimisation?
 
-status: open
+status: answered
 
 **Evidence:** `Cargo.toml` has no `[profile.release]`. Fat LTO with one codegen unit usually gives 10-20% faster
 code and a smaller binary, at several times the release build time.
@@ -92,11 +92,11 @@ code and a smaller binary, at several times the release build time.
 
 **Recommendation:** A, because it costs nothing at run time and only the tag build pays.
 
-**Answer:**
+**Answer:** A, fat LTO and one codegen unit for release builds (maintainer, 2026-12-17).
 
 ### D3. May the app add `smol`'s process crate for async child processes?
 
-status: open
+status: answered
 
 **Evidence:** Today a thread is started per pipe (`src/git/runner.rs`). GPUI runs its own executor; the async
 process crates from the smol family (`async-process`) work on any executor.
@@ -109,4 +109,4 @@ process crates from the smol family (`async-process`) work on any executor.
 **Recommendation:** A, because it is the standard way to run child processes on GPUI's kind of executor and removes
 the per-pipe threads.
 
-**Answer:**
+**Answer:** A, add `async-process`, vetted (maintainer, 2026-12-17).

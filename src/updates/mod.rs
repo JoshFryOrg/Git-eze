@@ -2,7 +2,7 @@
 //! the user's `gh` (`gh release view/download`), every spawn through [`Runner`] (logged), and
 //! nothing is installed until the user confirms in the UI (`ui::tab::updates`).
 //!
-//! - **Git-eze** comes from the private repository's releases ([`release::APP_REPOS`]),
+//! - **Git-eze** comes from the app repository's releases ([`release::APP_REPOS`]),
 //!   checked against its published SHA-256. On Windows it is the `.msi` installer, started with
 //!   `msiexec /i <file> /passive` while the app quits ([`self_update`] returns
 //!   [`SelfUpdate::Installer`]). On macOS and Linux it is unpacked with the system `tar` and swapped
@@ -149,8 +149,8 @@ pub fn account_dir(gh: &Path, log: &CommandLog, data_dir: Option<&Path>) -> Opti
         .find(|d| gh_state_in(gh, log, Some(d)) == GhState::Ready)
 }
 
-/// Whether gh can fetch updates: started, and signed in to github.com (the app's repository
-/// is private).
+/// Whether gh can fetch updates: started, and signed in to github.com (gh's
+/// release commands need a sign-in).
 #[cfg(test)]
 pub fn gh_state(gh: &Path, log: &CommandLog) -> GhState {
     gh_state_in(gh, log, None)

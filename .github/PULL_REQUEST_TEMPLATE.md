@@ -19,6 +19,11 @@
 
 <!-- Attach screenshots as evidence of unit and visual testing -->
 
+## AI use
+<!-- Git-eze is built by AI agents and welcomes AI-written changes: just say so. -->
+- [ ] No AI tools wrote any of this change
+- [ ] AI tools wrote some or all of it: <!-- which tools and models, e.g. Claude Code (Claude Opus 5.5) -->
+
 ## Types of changes
 <!-- What types of changes does your code introduce? Put an `x` in all the boxes that apply: -->
 - [ ] Bug fix (non-breaking change which fixes an issue)

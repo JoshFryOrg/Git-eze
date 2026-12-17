@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use crate::git::GitError;
 
-/// The app's own (private) repository.
+/// The app's own (public) repository.
 pub const APP_REPO: &str = "Rix-Group/Git-eze";
 /// Where the app's releases are looked for: the one repository.
 pub const APP_REPOS: [&str; 1] = [APP_REPO];

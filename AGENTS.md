@@ -89,7 +89,7 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   sent, can be turned off globally and per repository, and never sends ignored, binary or secret-looking files.
   Filtered history views (a folder as its own repo) run the `josh` program the same way, through `Runner`
   (maintainer's decision, 2026-12-15, replacing the built-in `josh-core`). Updates to the app itself and to
-  `git`, `gh` and `josh` are fetched through `gh` (the repo is private), after the user confirms.
+  `git`, `gh` and `josh` are fetched through `gh`, after the user confirms.
   **Bitbucket Cloud is the explicit exception** (maintainer, 2026-12-16): its API uses a saved credential
   from the user's `git credential fill` for one HTTPS exchange to `api.bitbucket.org`, with no token storage,
   credential logging or redirects (`rulebook/network-and-privacy.md`). Git owns account selection per repo.
