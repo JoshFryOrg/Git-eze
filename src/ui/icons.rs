@@ -183,6 +183,21 @@ pub const UNSTAGE: IconName = IconName::Minus;
 /// Discard changes in the working tree.
 pub const DISCARD: IconName = IconName::RotateCcw;
 
+// Playing a video in a file preview (P7b)
+
+/// Play a video.
+pub const PLAY: IconName = IconName::Play;
+/// Pause a video.
+pub const PAUSE: IconName = IconName::Pause;
+/// The video's sound is on (a click mutes it).
+pub const SOUND_ON: IconName = IconName::Volume2;
+/// The video's sound is off (a click turns it on).
+pub const SOUND_OFF: IconName = IconName::VolumeX;
+/// Jump back a few seconds.
+pub const REWIND: IconName = IconName::Rewind;
+/// Jump forward a few seconds.
+pub const FAST_FORWARD: IconName = IconName::FastForward;
+
 // Editing a file in place (N2l)
 
 /// Edit a file.

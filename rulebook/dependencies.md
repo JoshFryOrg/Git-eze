@@ -56,6 +56,16 @@ Written by agents and can be wrong: the maintainer is the authority.
   checked on crates.io, none yanked: `maybe-owned` 0.3.4, `utf16string` 0.2.0 (MIT OR Apache-2.0), `vecmath`
   1.0.0, `piston-float` 1.0.1 (MIT), and `console_log` 1.1.0 (MIT/Apache-2.0, wasm only, never built here).
   `libloading`, `bytemuck`, `bitflags` were already in the tree.
+- **Video playback uses each OS's own media framework, and no decoder ships with the app** (maintainer,
+  2026-12-17: "full playback, with no bundled decoder that needs licensing"). The crates only call the OS
+  (vetted 2026-12-17, none yanked): `windows` 0.62 and `windows-core` 0.62 (MIT OR Apache-2.0; Media Foundation's
+  Media Engine and WIC on Windows; already in the tree through gpui's accessibility layer, so 0.62 rather than
+  the newest 0.101, which would be a second copy); `libloading` 0.8 (ISC; Linux opens GStreamer at run time,
+  already in the tree through `pdfium-render`); on macOS `objc2` 0.6, `objc2-foundation`, `objc2-core-foundation`,
+  `objc2-core-video` 0.3 and `dispatch2` 0.3 (in the tree through gpui) plus `objc2-av-foundation` 0.3.2 and
+  `objc2-core-media` 0.3.2 (new; Zlib OR Apache-2.0 OR MIT, same author as objc2); `image` 0.25 with no formats
+  (MIT OR Apache-2.0, in the tree through gpui; gpui's `RenderImage` takes its frames). Never add `ffmpeg`,
+  `gstreamer-rs` (links GStreamer at build time, so the app would not start without it) or a codec crate.
 - **`flate2`** (MIT OR Apache-2.0, vetted 2026-12-16 at 1.1.11, the latest, not yanked; already in the tree
   through gpui): file previews list a `.tar.gz` by unpacking it as a stream, its contents thrown away and the
   unpacked bytes capped (`app::file_preview::archive::MAX_UNPACKED`). Zip lists need no decompression (our own

@@ -60,6 +60,10 @@ clap = { version = "4.6", default-features = false, features = ["std", "derive",
 # channel's per-start token (CLI plan D3), from the OS's random source.
 getrandom = "0.4"
 
+# Video pictures handed to gpui (`RenderImage` takes the image crate's frames). MIT OR Apache-2.0,
+# vetted 2026-12-17 at 0.25.10, not yanked, already in the tree through gpui; no formats enabled.
+image = { version = "0.25", default-features = false }
+
 # MIT OR Apache-2.0 (vetted 2026-12-16 at 0.9.7, not yanked; tree in rulebook/dependencies.md). Draws PDF
 # pages in file previews from the PDFium library shipped beside the executable, loaded at run time.
 pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfium_latest", "thread_safe"] }
@@ -79,8 +83,40 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_Threading",
 ] }
 
+# In-app video playback through Windows' own Media Foundation (plan file-preview P7b; MIT OR
+# Apache-2.0, Microsoft; vetted 2026-12-17 at 0.62.2, not yanked, already in the tree through gpui's
+# accessibility layer, so no new crate is added).
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Imaging",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+] }
+# The `implement` macro for the engine's event callback names this crate directly.
+windows-core = "0.62"
+
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+
+# In-app video playback on Linux: GStreamer is loaded at run time, so the app starts without it
+# (plan file-preview P7b; ISC, vetted 2026-12-17 at 0.8.9, not yanked, already in the tree
+# through pdfium-render).
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+libloading = "0.8"
+
+# In-app video playback on macOS through AVFoundation (plan file-preview P7b). The objc2 family
+# (Zlib OR Apache-2.0 OR MIT, vetted 2026-12-17, none yanked); objc2, objc2-foundation,
+# objc2-core-foundation, objc2-core-video and dispatch2 are already in the tree through gpui;
+# objc2-av-foundation 0.3.2 and objc2-core-media 0.3.2 are new.
+[target.'cfg(target_os = "macos")'.dependencies]
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", features = ["NSDictionary", "NSValue", "NSString", "NSURL", "NSError"] }
+objc2-av-foundation = { version = "0.3", features = ["AVPlayer", "AVPlayerItem", "AVPlayerItemOutput", "objc2-core-media", "objc2-core-video"] }
+objc2-core-media = { version = "0.3", features = ["CMTime"] }
+objc2-core-video = { version = "0.3", features = ["CVPixelBuffer", "CVImageBuffer", "CVBuffer", "CVReturn"] }
+objc2-core-foundation = { version = "0.3", features = ["CFString"] }
 
 [build-dependencies]
 # MIT; already in the tree (through gpui). Compiles the Windows icon resource in build.rs.
