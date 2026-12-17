@@ -2110,6 +2110,8 @@ impl Tab {
                         self.render_diff(cx).into_any_element()
                     } else if self.pr_view.is_some() {
                         self.render_pr(cx)
+                    } else if self.repo.as_ref().is_some_and(|s| s.status.is_none()) {
+                        crate::ui::pattern::waiting(s::OPENING_REPO, cx).into_any_element()
                     } else {
                         self.render_graph(window, cx).into_any_element()
                     })

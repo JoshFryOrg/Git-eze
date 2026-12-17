@@ -14,6 +14,7 @@ pub const SHOW_LOG: &str = "Show command log";
 pub const HIDE_LOG: &str = "Hide command log";
 pub const DETACHED: &str = "detached HEAD";
 pub const LOADING: &str = "Loading…";
+pub const OPENING_REPO: &str = "Opening the repository…";
 pub const LOADING_MORE: &str = "Loading more commits…";
 pub const NO_COMMITS: &str = "No commits yet.";
 pub const COMMIT: &str = "Commit";
