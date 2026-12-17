@@ -177,6 +177,8 @@ pub struct Tab {
     toolbar_h: ScrollHandle,
     /// The diff header's buttons scroll sideways when the pane is narrow.
     diff_head_h: ScrollHandle,
+    /// Scroll of the file preview above the diff (pictures, archive lists).
+    diff_extra_scroll: ScrollHandle,
     /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
     linked_worktree: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
@@ -355,6 +357,7 @@ impl Tab {
             graph_h: ScrollHandle::new(),
             toolbar_h: ScrollHandle::new(),
             diff_head_h: ScrollHandle::new(),
+            diff_extra_scroll: ScrollHandle::new(),
             linked_worktree: false,
             open_folders: HashMap::new(),
             all_files: false,
@@ -3137,8 +3140,25 @@ impl Tab {
             )
             .children(find_bar)
             .children(self.render_hunk_bar(cx))
-            .children(extra)
-            .child({
+            .children(extra.map(|e| {
+                // The preview keeps its own height and scrolls: in a flex column it was squeezed
+                // by the diff text below it, and its pictures spilled over the slider. With the
+                // text hidden it fills the pane; with text it stops at a share of the pane.
+                div()
+                    .relative()
+                    .min_h_0()
+                    .map(|d| if hide_text { d.flex_1() } else { d.flex_none().max_h(relative(0.6)) })
+                    .child(
+                        div()
+                            .id("diff-extra")
+                            .size_full()
+                            .track_scroll(&self.diff_extra_scroll)
+                            .overflow_y_scroll()
+                            .child(e),
+                    )
+                    .vertical_scrollbar(&self.diff_extra_scroll)
+            }))
+            .when(!hide_text || self.diff_error.is_some(), |d| d.child({
                 let rows = if let Some(r) = self.render_rendered(cx) {
                     Some(r)
                 } else if self.diff_error.is_none() && !hide_text {
@@ -3158,7 +3178,7 @@ impl Tab {
                         .when(!hide_text, |d| d.child(s::NO_DIFF))
                         .into_any_element(),
                 })
-            })
+            }))
     }
 
     /// A clickable file list, as paths or as a folder tree. Each entry: (badge, path, source).

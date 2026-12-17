@@ -1066,13 +1066,30 @@ impl Tab {
                     .or(view.page_dims[0])
                     .map_or((MAX_W, MAX_H), |(w, h)| fit(w, h, MAX_W, MAX_H));
                 let v = view.slider.read(cx).value().start() / 100.;
+                // Each version is fitted to the stage by its own shape and centred in a clipped
+                // box the stage's size: an `img` given the stage's box grows to its own aspect
+                // ratio (a 160x120 picture on a 200x120 stage drew taller than the stage).
+                let sized = |image: &Arc<gpui_kit::Image>, d: Option<(u32, u32)>| {
+                    let (iw, ih) = d.map_or((w, h), |(a, b)| fit(a, b, w, h));
+                    div()
+                        .w(px(w))
+                        .h(px(h))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .overflow_hidden()
+                        .child(picture(image, iw, ih))
+                };
+                let o_dims = dims(&pair.old).or(view.page_dims[0]);
+                let n_dims = dims(&pair.new).or(view.page_dims[1]);
                 let mut stage = div()
                     .relative()
                     .w(px(w))
                     .h(px(h))
                     .flex_none()
                     .bg(theme.muted)
-                    .child(div().absolute().top_0().left_0().child(picture(o, w, h)));
+                    .overflow_hidden()
+                    .child(div().absolute().top_0().left_0().child(sized(o, o_dims)));
                 stage = if mode == Compare::Swipe {
                     stage
                         .child(
@@ -1083,7 +1100,7 @@ impl Tab {
                                 .w(px(w * v))
                                 .h(px(h))
                                 .overflow_hidden()
-                                .child(div().absolute().top_0().left_0().child(picture(n, w, h))),
+                                .child(div().absolute().top_0().left_0().child(sized(n, n_dims))),
                         )
                         .child(
                             div()
@@ -1101,7 +1118,7 @@ impl Tab {
                             .top_0()
                             .left_0()
                             .opacity(v)
-                            .child(picture(n, w, h)),
+                            .child(sized(n, n_dims)),
                     )
                 };
                 let (before, after) = view.target.labels();
