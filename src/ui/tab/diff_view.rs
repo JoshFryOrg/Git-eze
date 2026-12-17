@@ -254,6 +254,24 @@ impl Tab {
         };
         let digits = rows.max_no.max(1).to_string().len();
         let longest = rows.longest;
+        // The overview strips: one beside the scrollbar (the new side in split view) and, in
+        // split view, one down the middle for the old side.
+        let overview = {
+            let found = self.found();
+            let hit = |at: LineAt| {
+                found
+                    .get(&at)
+                    .map(|v| v.iter().any(|(_, current)| *current))
+            };
+            if split {
+                vec![
+                    (diff_rows::overview(&rows, true, Some(0), hit), true),
+                    (diff_rows::overview(&rows, true, Some(1), hit), false),
+                ]
+            } else {
+                vec![(diff_rows::overview(&rows, false, None, hit), false)]
+            }
+        };
         let list = uniform_list(
             "diff-rows",
             count,
@@ -365,6 +383,11 @@ impl Tab {
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_sm()
                 .child(list)
+                .children(
+                    overview
+                        .into_iter()
+                        .map(|(marks, middle)| self.render_overview(marks, count, middle, cx)),
+                )
                 .scrollbar(&self.diff_scroll, ScrollbarAxis::Both)
                 .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let (weak, w2, w3) = (weak.clone(), weak.clone(), weak.clone());
@@ -580,6 +603,79 @@ impl Tab {
     }
 
     /// One side of a split row; an empty side is shaded so the gap reads as "nothing here".
+    /// An overview strip: every changed line and Find match as a tick at its place in the
+    /// file, so a long diff shows where its changes are; a press jumps there. `middle` puts it
+    /// down the split view's centre line (the old side's), else beside the scrollbar.
+    fn render_overview(
+        &self,
+        marks: Vec<(usize, diff_rows::Mark)>,
+        count: usize,
+        middle: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let bounds: Rc<std::cell::Cell<Bounds<Pixels>>> = Rc::default();
+        let at = bounds.clone();
+        let width = px(crate::ui::layout::OVERVIEW_W);
+        div()
+            .id(if middle {
+                "diff-overview-old"
+            } else {
+                "diff-overview"
+            })
+            .absolute()
+            .top_0()
+            .bottom(px(crate::ui::layout::OVERVIEW_END))
+            .w(width)
+            .map(|d| {
+                if middle {
+                    d.left(relative(0.5)).ml(-width / 2.)
+                } else {
+                    d.right(px(crate::ui::layout::OVERVIEW_END))
+                }
+            })
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    let b = at.get();
+                    if b.size.height <= Pixels::ZERO || count == 0 {
+                        return;
+                    }
+                    let f = ((e.position.y - b.origin.y) / b.size.height).clamp(0., 1.);
+                    let ix = ((f * count as f32) as usize).min(count - 1);
+                    this.diff_scroll.scroll_to_item(ix, ScrollStrategy::Center);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .child(
+                canvas(
+                    move |b, _, _| bounds.set(b),
+                    move |b, _, window, _| {
+                        if count == 0 {
+                            return;
+                        }
+                        let step = b.size.height / count as f32;
+                        let tall = step.max(gpui::px(3.));
+                        for (row, m) in &marks {
+                            let color = match m {
+                                diff_rows::Mark::Added => theme.success,
+                                diff_rows::Mark::Removed => theme.danger,
+                                diff_rows::Mark::Found(true) => theme.warning,
+                                diff_rows::Mark::Found(false) => theme.warning.opacity(0.7),
+                            };
+                            let origin = point(b.origin.x, b.origin.y + step * *row as f32);
+                            let size = size(b.size.width, tall);
+                            window.paint_quad(fill(Bounds { origin, size }, color));
+                        }
+                    },
+                )
+                .size_full(),
+            )
+            .into_any_element()
+    }
+
     fn render_half(
         &self,
         c: Option<&Cell>,
@@ -602,7 +698,7 @@ impl Tab {
             .h_full()
             .flex()
             .items_center()
-            .when(side == 1, |d| d.border_l_1().border_color(theme.border));
+            .when(side == 1, |d| d.border_l_2().border_color(theme.border));
         let Some(c) = c else {
             return base.bg(theme.muted.opacity(0.5)).into_any_element();
         };
