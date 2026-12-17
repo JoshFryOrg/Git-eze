@@ -53,8 +53,10 @@ Asked how far for 0.1.3 (providers only, everything, or the pool fix only), the 
   The trait returns boxed futures (`forge::ForgeFuture`), so it stays `dyn Forge`; the views await them on the
   foreground (`cx.spawn`), and `ui::network` is gone. Bitbucket's HTTPS (ureq, no async form) and author pictures
   run on smol's blocking pool through `offload::unblock` (no async TLS client in the tree; no new dependency).
-- **A5:** `josh`, `updates`, `ai::claude`, avatars (async download).
-- **A6:** remove `ui::network`; every `background_spawn` left does CPU work only (a test lists them).
+- **A5 (done):** `josh`, `updates`, `ai::claude` (its time limit races a `smol::Timer`), AI context gathering,
+  avatars (async download, in A4); the command line awaits the same functions.
+- **A6 (done):** `ui::network` removed (A4); program and network work is awaited on the foreground, and each
+  `background_spawn` left does CPU or local-disk work, listed with its reason in `ui::background_work`'s test.
 - **Checks:** the gates; the app run on Environmind and on a repo whose GitHub remote is unreachable (pulled
   network) with screenshots: git stays usable while the provider read waits; the command line run by hand.
 

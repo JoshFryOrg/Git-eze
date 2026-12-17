@@ -950,9 +950,7 @@ impl Tab {
         let repo = state.repo.clone();
         let root = repo.root.clone();
         cx.spawn(async move |this, cx| {
-            let locks = cx
-                .background_spawn(async move { repo.lfs_locks().await })
-                .await;
+            let locks = async move { repo.lfs_locks().await }.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut()
                     && state.repo.root == root
@@ -1048,12 +1046,11 @@ impl Tab {
                 summary: None,
             });
             cx.spawn(async move |this, cx| {
-                let summary = cx
-                    .background_spawn(async move {
-                        repo.submodule_summary(&path, old.as_deref(), new.as_deref())
-                            .await
-                    })
-                    .await;
+                let summary = async move {
+                    repo.submodule_summary(&path, old.as_deref(), new.as_deref())
+                        .await
+                }
+                .await;
                 let _ = this.update(cx, |this, cx| {
                     if this.diff_open.as_ref() == Some(&wanted)
                         && let Some(DiffExtra::Submodule { summary: s, .. }) =
@@ -1090,9 +1087,7 @@ impl Tab {
         }
         let src = source.clone();
         cx.spawn(async move |this, cx| {
-            let preview = cx
-                .background_spawn(async move { lfs_preview(&repo, &src, &path, &oid).await })
-                .await;
+            let preview = async move { lfs_preview(&repo, &src, &path, &oid).await }.await;
             let _ = this.update(cx, |this, cx| {
                 if this.diff_open.as_ref() == Some(&wanted)
                     && let Some(DiffExtra::Lfs { preview: p, .. }) = this.diff_extra.as_mut()
@@ -1260,11 +1255,8 @@ impl Tab {
         if let Some(program) = state.josh.program.clone() {
             let log = state.repo.git.log.clone();
             cx.spawn(async move |this, cx| {
-                let v = cx
-                    .background_spawn(
-                        async move { crate::josh::Josh::new(program, log).version().ok() },
-                    )
-                    .await;
+                let v =
+                    async move { crate::josh::Josh::new(program, log).version().await.ok() }.await;
                 let _ = this.update(cx, |this, cx| {
                     if let Some(p) = this.repo_page.as_mut() {
                         p.josh_version = v;
@@ -1280,14 +1272,15 @@ impl Tab {
         }
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
-            let bytes = cx
-                .background_spawn(async move {
-                    repo.lfs_store()
+            let store = repo.lfs_store().await;
+            // Walking the store adds up file sizes on disk: the background pool, no program.
+            let bytes = match store {
+                Ok(p) => {
+                    cx.background_spawn(async move { lfs::folder_size(&p) })
                         .await
-                        .map(|p| lfs::folder_size(&p))
-                        .unwrap_or(0)
-                })
-                .await;
+                }
+                Err(_) => 0,
+            };
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this.repo_page.as_mut() {
                     p.store_bytes = Some(bytes);

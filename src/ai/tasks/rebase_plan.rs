@@ -27,20 +27,23 @@ pub struct Commit {
 }
 
 /// The commits after `base` up to HEAD, oldest first, first parent only.
-pub fn gather(repo: &Repo, base: &str) -> Result<Vec<Commit>, GitError> {
-    let out = repo.git.run(
-        [
-            "log",
-            "--no-color",
-            "--reverse",
-            "--first-parent",
-            "--format=\u{1e}%h %s",
-            "--shortstat",
-            &format!("{base}..HEAD"),
-            "--",
-        ],
-        Mode::Background,
-    )?;
+pub async fn gather(repo: &Repo, base: &str) -> Result<Vec<Commit>, GitError> {
+    let out = repo
+        .git
+        .run_async(
+            [
+                "log",
+                "--no-color",
+                "--reverse",
+                "--first-parent",
+                "--format=\u{1e}%h %s",
+                "--shortstat",
+                &format!("{base}..HEAD"),
+                "--",
+            ],
+            Mode::Background,
+        )
+        .await?;
     let text = String::from_utf8_lossy(&out);
     Ok(text
         .split('\u{1e}')
@@ -181,6 +184,7 @@ pub fn todo(steps: &[Step], commits: &[Commit]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait as _;
     use crate::git::repo::testutil::{git, init, user_repo};
     use serde_json::json;
 
@@ -267,7 +271,7 @@ mod tests {
         std::fs::write(d.join("a"), "3").unwrap();
         git(d, &["add", "a"]);
         c("one file");
-        let list = gather(&user_repo(d), "HEAD~2").unwrap();
+        let list = gather(&user_repo(d), "HEAD~2").wait().unwrap();
         assert_eq!(list.len(), 2);
         assert_eq!(list[0].subject, "two files");
         assert_eq!(list[0].files, 2);

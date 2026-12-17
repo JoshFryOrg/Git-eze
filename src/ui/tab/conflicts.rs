@@ -226,9 +226,7 @@ impl Tab {
         });
         cx.spawn_in(window, async move |this, cx| {
             let p = path.clone();
-            let read = cx
-                .background_spawn(async move { repo.conflict(&p).await })
-                .await;
+            let read = async move { repo.conflict(&p).await }.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let op = this.repo.as_ref().and_then(|s| s.in_progress);
                 let branch = this

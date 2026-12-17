@@ -114,26 +114,34 @@ pub fn check_updates(log: crate::git::CommandLog, cx: &mut App) {
     let (git, gh) = (state.settings.git(), state.settings.gh());
     let claude_setting = state.settings.ai.claude_path.clone();
     cx.spawn(async move |cx| {
-        let report = cx
+        // Finding josh and claude looks through folders on disk: the background pool. The checks
+        // themselves run programs and are awaited.
+        let (josh, claude) = cx
             .background_spawn(async move {
-                let josh = crate::josh::locate();
-                let claude = crate::ai::locate::claude(claude_setting.as_deref());
-                let data = crate::app::settings::data_dir();
-                let acct = crate::updates::account_dir(&gh, &log, data.as_deref());
-                let r = crate::updates::check(
-                    &git,
-                    &gh,
-                    josh.as_deref(),
-                    claude.as_deref(),
-                    &log,
-                    acct.as_deref(),
-                );
-                if let Some(f) = crate::updates::stamp_file() {
-                    crate::updates::write_stamp(&f, crate::updates::now_secs());
-                }
-                r
+                (
+                    crate::josh::locate(),
+                    crate::ai::locate::claude(claude_setting.as_deref()),
+                )
             })
             .await;
+        let report = async move {
+            let data = crate::app::settings::data_dir();
+            let acct = crate::updates::account_dir(&gh, &log, data.as_deref()).await;
+            let r = crate::updates::check(
+                &git,
+                &gh,
+                josh.as_deref(),
+                claude.as_deref(),
+                &log,
+                acct.as_deref(),
+            )
+            .await;
+            if let Some(f) = crate::updates::stamp_file() {
+                crate::updates::write_stamp(&f, crate::updates::now_secs());
+            }
+            r
+        }
+        .await;
         cx.update(|cx| {
             let state = cx.global_mut::<AppState>();
             state.updates = Some(report);

@@ -528,7 +528,7 @@ impl Tab {
                     .insert(root.clone())
                 {
                     let r = repo.clone();
-                    cx.background_spawn(async move {
+                    cx.spawn(async move |_, _| {
                         if let Err(e) = r.prune_backups().await {
                             tracing::warn!("pruning backups: {e}");
                         }
@@ -616,76 +616,75 @@ impl Tab {
         let legacy_stacks = self.settings.repo(&repo.root).stacks;
         let forge_hosts = self.settings.forge_hosts.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    // The reads are independent but for stashes -> graph page -> count and
-                    // status -> extras, so each chain is its own future and all of them are
-                    // awaited together: a git process costs ~100 ms to start on Windows, and one
-                    // after another they made opening a large repository take seconds (plan
-                    // `performance`). Awaiting holds no thread while git runs (plan `async`).
-                    let repo = &repo;
-                    let stacks = repo.migrate_stacks(&legacy_stacks);
-                    let status = async {
-                        let st = repo.status().await?;
-                        let extras = worktrees::read_extras(repo, &st).await;
-                        Ok::<_, GitError>((st, extras))
+            let result = async move {
+                // The reads are independent but for stashes -> graph page -> count and
+                // status -> extras, so each chain is its own future and all of them are
+                // awaited together: a git process costs ~100 ms to start on Windows, and one
+                // after another they made opening a large repository take seconds (plan
+                // `performance`). Awaiting holds no thread while git runs (plan `async`).
+                let repo = &repo;
+                let stacks = repo.migrate_stacks(&legacy_stacks);
+                let status = async {
+                    let st = repo.status().await?;
+                    let extras = worktrees::read_extras(repo, &st).await;
+                    Ok::<_, GitError>((st, extras))
+                };
+                let refs = repo.refs();
+                let config = repo.remote_config();
+                let history = history::read_state(repo);
+                let chain = async {
+                    let stashes = repo.stashes().await?;
+                    let started = std::time::Instant::now();
+                    let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes).await?;
+                    let slow =
+                        started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph().await;
+                    // A full first page means more to come: count it all for the
+                    // scrollbar.
+                    let total = if listed == PAGE {
+                        repo.graph_total(&walk, &stashes).await.ok()
+                    } else {
+                        None
                     };
-                    let refs = repo.refs();
-                    let config = repo.remote_config();
-                    let history = history::read_state(repo);
-                    let chain = async {
-                        let stashes = repo.stashes().await?;
-                        let started = std::time::Instant::now();
-                        let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes).await?;
-                        let slow =
-                            started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph().await;
-                        // A full first page means more to come: count it all for the
-                        // scrollbar.
-                        let total = if listed == PAGE {
-                            repo.graph_total(&walk, &stashes).await.ok()
-                        } else {
-                            None
-                        };
-                        Ok::<_, GitError>((stashes, (commits, listed, total), slow))
-                    };
-                    use smol::future::zip;
-                    let (((stacks, status), (refs, config)), (chain, history)) = zip(
-                        zip(zip(stacks, status), zip(refs, config)),
-                        zip(chain, history),
-                    )
-                    .await;
-                    let (status, extras) = status?;
-                    let refs = refs?;
-                    let config = config?;
-                    let (stashes, page, slow) = chain?;
-                    let history = history?;
-                    let owners: HashMap<String, String> = config
-                        .urls
-                        .iter()
-                        .filter_map(|(name, url)| {
-                            Some((name.clone(), avatar::github_owner_from_url(url)?))
-                        })
-                        .collect();
-                    let forge = crate::git::repo::origin_forge_in(&config, &forge_hosts);
-                    let github =
-                        (forge.kind == crate::forge::ForgeKind::GitHub).then(|| forge.repo.clone());
-                    let github = (
-                        github,
-                        forge,
-                        crate::git::repo::remote_forges_in(&config, &forge_hosts),
-                    );
-                    let remotes = config.names;
-                    Ok::<_, GitError>((
-                        (status, extras),
-                        (refs, stashes, stacks, legacy_stacks),
-                        (remotes, owners),
-                        page,
-                        slow,
-                        github,
-                        history,
-                    ))
-                })
+                    Ok::<_, GitError>((stashes, (commits, listed, total), slow))
+                };
+                use smol::future::zip;
+                let (((stacks, status), (refs, config)), (chain, history)) = zip(
+                    zip(zip(stacks, status), zip(refs, config)),
+                    zip(chain, history),
+                )
                 .await;
+                let (status, extras) = status?;
+                let refs = refs?;
+                let config = config?;
+                let (stashes, page, slow) = chain?;
+                let history = history?;
+                let owners: HashMap<String, String> = config
+                    .urls
+                    .iter()
+                    .filter_map(|(name, url)| {
+                        Some((name.clone(), avatar::github_owner_from_url(url)?))
+                    })
+                    .collect();
+                let forge = crate::git::repo::origin_forge_in(&config, &forge_hosts);
+                let github =
+                    (forge.kind == crate::forge::ForgeKind::GitHub).then(|| forge.repo.clone());
+                let github = (
+                    github,
+                    forge,
+                    crate::git::repo::remote_forges_in(&config, &forge_hosts),
+                );
+                let remotes = config.names;
+                Ok::<_, GitError>((
+                    (status, extras),
+                    (refs, stashes, stacks, legacy_stacks),
+                    (remotes, owners),
+                    page,
+                    slow,
+                    github,
+                    history,
+                ))
+            }
+            .await;
             let _ = this.update(cx, |this, cx| {
                 // A tab may have opened another repository while the read/import ran.
                 if this.root().as_ref() != Some(&refreshed_root) {
@@ -798,9 +797,7 @@ impl Tab {
         let mut walk = state.walk.clone();
         walk.private_refs = self.settings.show_private_refs;
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { repo.graph_page(&walk, skip, PAGE, &stashes).await })
-                .await;
+            let result = async move { repo.graph_page(&walk, skip, PAGE, &stashes).await }.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
                     state.loading_page = false;
@@ -945,13 +942,13 @@ impl Tab {
         self._commit_task = Some(cx.spawn(async move |this, cx| {
             let (files, message, sigs) = {
                 let id = id.clone();
-                cx.background_spawn(async move {
+                async move {
                     (
                         repo.commit_files(&id).await,
                         repo.commit_message(&id).await,
                         repo.signatures(std::slice::from_ref(&id)).await,
                     )
-                })
+                }
                 .await
             };
             let _ = this.update(cx, |this, cx| {
@@ -983,14 +980,13 @@ impl Tab {
         };
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    if !repo.may_write_commit_graph().await {
-                        return None;
-                    }
-                    Some(repo.write_commit_graph().await.map_err(|e| e.to_string()))
-                })
-                .await;
+            let result = async move {
+                if !repo.may_write_commit_graph().await {
+                    return None;
+                }
+                Some(repo.write_commit_graph().await.map_err(|e| e.to_string()))
+            }
+            .await;
             let done = matches!(result, Some(Ok(())));
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
@@ -1035,7 +1031,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let list = {
                 let id = id.clone();
-                cx.background_spawn(async move { repo.tree_files(&id).await })
+                async move { repo.tree_files(&id).await }
                     .await
                     .map_err(|e| e.to_string())
             };
@@ -1133,12 +1129,13 @@ impl Tab {
         let started = std::time::Instant::now();
         self._diff_task = Some(cx.spawn(async move |this, cx| {
             let wanted = source.clone();
-            // Parsing a large patch and laying out its rows is real work too: it happens off the
-            // UI thread with the read.
-            let patch = cx
-                .background_spawn(async move {
-                    let read = repo.patch_with_context(&source, context, ws).await;
-                    read.map(|text| {
+            // The read is awaited (no thread waits on git); parsing a large patch and laying out
+            // its rows is real work, so that alone runs on the background pool.
+            let read = repo.patch_with_context(&source, context, ws).await;
+            let patch = match read {
+                Err(e) => Err(e),
+                Ok(text) => Ok(cx
+                    .background_spawn(async move {
                         let fp = crate::git::patch::FilePatch::parse(&text);
                         let rows = fp
                             .as_ref()
@@ -1146,8 +1143,8 @@ impl Tab {
                             .map(|p| crate::app::diff_rows::DiffRows::build(p, unit));
                         (text, fp, rows)
                     })
-                })
-                .await;
+                    .await),
+            };
             let _ = this.update(cx, |this, cx| {
                 if this.diff_open.as_ref() != Some(&wanted) {
                     return; // Another file was opened meanwhile.

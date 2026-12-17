@@ -242,11 +242,7 @@ impl Tab {
             .map_or_else(Default::default, |f| f.kind);
         let (gh, log) = (self.settings.forge_program(kind), self.log.clone());
         cx.spawn(async move |this, cx| {
-            let found = cx
-                .background_spawn(
-                    async move { crate::forge::signin::cli_found(kind, &gh, &log).await },
-                )
-                .await;
+            let found = async move { crate::forge::signin::cli_found(kind, &gh, &log).await }.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(f) = this.flow() {
                     f.gh_found = Some(found);
@@ -357,19 +353,11 @@ impl Tab {
         }
         cx.notify();
         cx.spawn_in(w, async move |this, cx| {
-            let r = cx
-                .background_spawn(async move {
-                    crate::forge::signin::paste_login(
-                        kind,
-                        &gh,
-                        &log,
-                        &folder,
-                        host.as_deref(),
-                        token,
-                    )
+            let r = async move {
+                crate::forge::signin::paste_login(kind, &gh, &log, &folder, host.as_deref(), token)
                     .await
-                })
-                .await;
+            }
+            .await;
             let _ = this.update_in(cx, |this, w, cx| this.signin_signed_in(r, w, cx));
         })
         .detach();
@@ -422,11 +410,7 @@ impl Tab {
         })
         .detach();
         cx.spawn_in(w, async move |this, cx| {
-            let r = cx
-                .background_spawn(
-                    async move { tl::browser_login(&gh, &log, &folder, &progress).await },
-                )
-                .await;
+            let r = async move { tl::browser_login(&gh, &log, &folder, &progress).await }.await;
             let _ = this.update_in(cx, |this, w, cx| {
                 if matches!(r, Err(GitError::Cancelled)) {
                     return;
@@ -576,18 +560,11 @@ impl Tab {
         let (program, log) = (self.settings.forge_program(kind), self.log.clone());
         cx.spawn_in(w, async move |this, cx| {
             let dir = folder.clone();
-            let login = cx
-                .background_spawn(async move {
-                    crate::forge::signin::signed_in_login(
-                        kind,
-                        &program,
-                        &log,
-                        &dir,
-                        host.as_deref(),
-                    )
+            let login = async move {
+                crate::forge::signin::signed_in_login(kind, &program, &log, &dir, host.as_deref())
                     .await
-                })
-                .await;
+            }
+            .await;
             let _ = this.update_in(cx, |this, w, cx| {
                 let then = this.signin_flow.as_ref().and_then(|f| f.then.clone());
                 if let (Some(st), Some(l)) = (this.repo.as_ref(), login.as_ref()) {
@@ -658,7 +635,7 @@ impl Tab {
         let note = match tl::install_argv(os) {
             Some(argv) => {
                 let log = self.log.clone();
-                cx.background_spawn(async move {
+                cx.spawn(async move |_, _| {
                     let _ = accounts::start_in_terminal(&argv, None, &log).await;
                 })
                 .detach();

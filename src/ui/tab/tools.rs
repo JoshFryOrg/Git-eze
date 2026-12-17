@@ -837,7 +837,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let files = {
                 let rev = rev.clone();
-                cx.background_spawn(async move { repo.tree_files(&rev).await })
+                async move { repo.tree_files(&rev).await }
                     .await
                     .map_err(|e| e.to_string())
             };

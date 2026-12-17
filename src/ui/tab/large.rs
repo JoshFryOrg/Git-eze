@@ -28,11 +28,9 @@ impl Tab {
             return;
         };
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx
-                .background_spawn(async move {
-                    Ok::<_, GitError>((repo.sparse().await?, repo.top_folders().await?))
-                })
-                .await;
+            let read =
+                async move { Ok::<_, GitError>((repo.sparse().await?, repo.top_folders().await?)) }
+                    .await;
             let _ = this.update_in(cx, |this, w, cx| match read {
                 Ok((sp, tops)) => this.sparse_dialog(sp, tops, w, cx),
                 Err(e) => {
@@ -182,9 +180,7 @@ impl Tab {
             return;
         };
         cx.spawn(async move |this, cx| {
-            let tunes = cx
-                .background_spawn(async move { repo.tunes().await.unwrap_or_default() })
-                .await;
+            let tunes = async move { repo.tunes().await.unwrap_or_default() }.await;
             if !tunes.is_empty() {
                 let _ = this.update(cx, |this, cx| {
                     if this.op_notice.is_none() {
@@ -204,7 +200,7 @@ impl Tab {
             return;
         };
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx.background_spawn(async move { repo.tunes().await }).await;
+            let read = async move { repo.tunes().await }.await;
             let _ = this.update_in(cx, |this, w, cx| match read {
                 Ok(t) => this.tunes_dialog(t, w, cx),
                 Err(e) => {

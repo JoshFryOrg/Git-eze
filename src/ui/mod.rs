@@ -5,6 +5,8 @@
 pub mod keymap;
 pub mod app_state;
 pub mod autoscroll;
+#[cfg(test)]
+mod background_work;
 pub mod button;
 pub mod contrast;
 pub mod cursor_scan;

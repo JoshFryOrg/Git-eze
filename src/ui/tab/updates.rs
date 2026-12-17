@@ -107,21 +107,23 @@ impl Tab {
         cx.notify();
     }
 
-    /// Runs `work` off the UI thread with the page marked busy; `done` gets its result.
-    fn run_update<T: Send + 'static>(
+    /// Awaits `work` with the page marked busy (no thread waits on it); `done` gets its result.
+    fn run_update<T: 'static, F>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        work: impl FnOnce() -> Result<T, UpdateError> + Send + 'static,
+        work: impl FnOnce() -> F + 'static,
         done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    ) {
+    ) where
+        F: std::future::Future<Output = Result<T, UpdateError>> + 'static,
+    {
         let page = self.updates_page.get_or_insert_with(Default::default);
         page.busy = true;
         page.error = None;
         page.notice = Some(s::UPD_WORKING.into());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx.background_spawn(async move { work() }).await;
+            let result = work().await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Some(p) = this.updates_page.as_mut() {
                     p.busy = false;
@@ -181,7 +183,7 @@ impl Tab {
                 this.run_update(
                     w,
                     cx,
-                    move || crate::josh::request_install(&gh, &log),
+                    move || async move { crate::josh::request_install(&gh, &log).await },
                     |this, path, _, cx| {
                         if let Some(p) = this.updates_page.as_mut() {
                             p.notice = Some(format!("{} {}", s::UPD_JOSH_DONE, path.display()));
@@ -219,17 +221,18 @@ impl Tab {
                 this.run_update(
                     w,
                     cx,
-                    move || {
+                    move || async move {
                         let data = crate::app::settings::data_dir();
-                        let acct = updates::account_dir(&gh, &log, data.as_deref());
+                        let acct = updates::account_dir(&gh, &log, data.as_deref()).await;
                         let runner = updates::gh_runner_in(
                             &gh,
                             &std::env::temp_dir(),
                             &log,
                             acct.as_deref(),
                         );
-                        let (repo, rel) =
-                            updates::latest_app_release(&runner)?.ok_or(UpdateError::NoRelease)?;
+                        let (repo, rel) = updates::latest_app_release(&runner)
+                            .await?
+                            .ok_or(UpdateError::NoRelease)?;
                         let exe = std::env::current_exe()
                             .map_err(|e| UpdateError::Failed(e.to_string()))?;
                         let work = crate::app::settings::data_dir()
@@ -243,9 +246,10 @@ impl Tab {
                             &exe,
                             &work,
                             &updates::tar_program(),
-                        )?;
+                        )
+                        .await?;
                         if let updates::SelfUpdate::Installer(msi) = &done {
-                            updates::start_installer(msi, &log)?;
+                            updates::start_installer(msi, &log).await?;
                         }
                         Ok((exe, done))
                     },
@@ -283,7 +287,7 @@ impl Tab {
                 this.run_update(
                     w,
                     cx,
-                    move || updates::run_update_command(&c, &git, &log),
+                    move || async move { updates::run_update_command(&c, &git, &log).await },
                     move |this, (), _, cx| {
                         if let Some(p) = this.updates_page.as_mut() {
                             p.notice = Some(format!("{} {shown}", s::UPD_CMD_DONE));

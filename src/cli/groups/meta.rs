@@ -26,8 +26,13 @@ pub async fn version(cx: &Context) -> Result<Outcome, CliError> {
             })
             .map_or(Value::Null, Value::String)
     };
-    let josh = crate::josh::locate()
-        .and_then(|p| crate::josh::Josh::new(p, cx.log.clone()).version().ok());
+    let josh = match crate::josh::locate() {
+        Some(p) => crate::josh::Josh::new(p, cx.log.clone())
+            .version()
+            .await
+            .ok(),
+        None => None,
+    };
     let data = json!({
         "app": env!("CARGO_PKG_VERSION"),
         "cli_schema": SCHEMA,

@@ -319,6 +319,7 @@ mod tests {
         };
         let out = cli
             .run(&req, &mut |_| {}, &crate::git::runner::Progress::default())
+            .wait()
             .unwrap();
         let s = parse(&out.json, input.doc.conflicts()).unwrap();
         let before = std::fs::read(d.join("f.txt")).unwrap();

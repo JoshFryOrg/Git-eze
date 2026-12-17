@@ -179,7 +179,7 @@ async fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Blame(a) => Box::pin(groups::inspect::blame(a, cx)).await,
         Cmd::Show(a) => Box::pin(groups::inspect::show(a, cx)).await,
         Cmd::Compare { a, b } => Box::pin(groups::inspect::compare(a, b, cx)).await,
-        Cmd::Update(c) => groups::folders::update(c, cx),
+        Cmd::Update(c) => groups::folders::update(c, cx).await,
         Cmd::Account(c) => Box::pin(groups::github::account(c, cx)).await,
         Cmd::Ai(c) => Box::pin(groups::ai::run(c, cx)).await,
         Cmd::Window(c) => Box::pin(control::window(c, cx)).await,

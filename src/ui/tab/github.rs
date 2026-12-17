@@ -795,15 +795,14 @@ impl Tab {
             },
         );
         cx.spawn_in(window, async move |this, cx| {
-            let msgs = cx
-                .background_spawn(async move {
-                    match repo.messages_between(&from, &b).await {
-                        Ok(m) => Ok(m),
-                        Err(_) => repo.messages_between(&base_only(&from), &b).await,
-                    }
-                })
-                .await
-                .unwrap_or_default();
+            let msgs = async move {
+                match repo.messages_between(&from, &b).await {
+                    Ok(m) => Ok(m),
+                    Err(_) => repo.messages_between(&base_only(&from), &b).await,
+                }
+            }
+            .await
+            .unwrap_or_default();
             let _ = this.update_in(cx, |this, window, cx| {
                 let subjects: Vec<String> = msgs.iter().map(|m| m.subject.clone()).collect();
                 let single = msgs.first().map(|m| m.body.clone()).unwrap_or_default();
@@ -870,26 +869,29 @@ impl Tab {
                     me,
                     window,
                     cx,
-                    move |repo| {
-                        let i = crate::ai::tasks::pr_text::gather(
-                            repo,
-                            &base,
-                            &head,
-                            &crate::ai::context::Limits::default(),
-                        )
-                        .or_else(|_| {
-                            crate::ai::tasks::pr_text::gather(
-                                repo,
-                                &base_only(&base),
-                                &head,
-                                &crate::ai::context::Limits::default(),
-                            )
-                        })
-                        .map_err(|e| super::branches::error_text(&e))?;
+                    move |repo| async move {
+                        let repo = &repo;
+                        let limits = crate::ai::context::Limits::default();
+                        let i =
+                            match crate::ai::tasks::pr_text::gather(repo, &base, &head, &limits)
+                                .await
+                            {
+                                Ok(i) => Ok(i),
+                                Err(_) => {
+                                    crate::ai::tasks::pr_text::gather(
+                                        repo,
+                                        &base_only(&base),
+                                        &head,
+                                        &limits,
+                                    )
+                                    .await
+                                }
+                            }
+                            .map_err(|e| super::branches::error_text(&e))?;
                         let req = crate::ai::tasks::pr_text::request(&i);
                         Ok((req, super::ai_assist::Sends::Files(i.diff), ()))
                     },
-                    |v, ()| crate::ai::tasks::pr_text::parse(v),
+                    |v, ()| async move { crate::ai::tasks::pr_text::parse(&v) },
                     move |ws, pr, cost, window, cx| {
                         t.update(cx, |i, cx| i.set_value(pr.title.clone(), window, cx));
                         b.update(cx, |i, cx| i.set_value(pr.body.clone(), window, cx));

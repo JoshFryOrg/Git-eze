@@ -72,17 +72,18 @@ pub fn locate() -> Option<PathBuf> {
 /// "Install josh" (phase 13c): the latest josh-project/josh release for this computer,
 /// downloaded through the user's `gh`, checked against its SHA-256 and put in [`tools_dir`].
 /// The UI asks first.
-pub fn request_install(
+pub async fn request_install(
     gh: &Path,
     log: &CommandLog,
 ) -> Result<PathBuf, crate::updates::UpdateError> {
     use crate::updates::{self, UpdateError, release};
     let tools = tools_dir().ok_or_else(|| UpdateError::Failed("no data folder".into()))?;
     let data = crate::app::settings::data_dir();
-    let acct = updates::account_dir(gh, log, data.as_deref());
+    let acct = updates::account_dir(gh, log, data.as_deref()).await;
     let runner = updates::gh_runner_in(gh, &std::env::temp_dir(), log, acct.as_deref());
-    let rel =
-        updates::latest_release(&runner, release::JOSH_REPO)?.ok_or(UpdateError::NoRelease)?;
+    let rel = updates::latest_release(&runner, release::JOSH_REPO)
+        .await?
+        .ok_or(UpdateError::NoRelease)?;
     updates::install_josh(
         &runner,
         &rel,
@@ -90,6 +91,7 @@ pub fn request_install(
         &tools,
         &updates::tar_program(),
     )
+    .await
 }
 
 /// A short stable key (first 16 hex digits of SHA-256): folder names that are the same on every
@@ -300,14 +302,19 @@ impl Josh {
         r
     }
 
-    fn run(&self, dir: &Path, git: &Runner, args: Vec<OsString>) -> Result<Vec<u8>, GitError> {
-        self.runner(dir, git).run(args, Mode::User)
+    async fn run_josh(
+        &self,
+        dir: &Path,
+        git: &Runner,
+        args: Vec<OsString>,
+    ) -> Result<Vec<u8>, GitError> {
+        self.runner(dir, git).run_async(args, Mode::User).await
     }
 
     /// `josh --version`, as `26.12.04`.
-    pub fn version(&self) -> Result<String, GitError> {
+    pub async fn version(&self) -> Result<String, GitError> {
         let r = Runner::new(&self.program, std::env::temp_dir(), self.log.clone());
-        let out = r.run(args::version(), Mode::Background)?;
+        let out = r.run_async(args::version(), Mode::Background).await?;
         let text = String::from_utf8_lossy(&out);
         args::parse_version(&text).ok_or_else(|| {
             GitError::Other(format!("could not read the josh version from {text:?}"))
@@ -315,7 +322,7 @@ impl Josh {
     }
 
     /// Makes (or updates) the view of `folders` at `branch` of `repo`, under `views_root`.
-    pub fn open_view(
+    pub async fn open_view(
         &self,
         repo: &Repo,
         views_root: &Path,
@@ -327,23 +334,24 @@ impl Josh {
         std::fs::create_dir_all(&view.dir).map_err(|e| GitError::Other(e.to_string()))?;
         std::fs::write(view.dir.join(META), render_meta(&view))
             .map_err(|e| GitError::Other(e.to_string()))?;
-        self.refresh_staging(repo, &view)?;
+        self.refresh_staging(repo, &view).await?;
         if !view.work().join(".git").exists() {
             let _ = std::fs::remove_dir_all(view.work());
-            self.run(
+            self.run_josh(
                 &view.dir,
                 &repo.git,
                 args::clone(&view.staging(), &view.filter(), branch, &view.work()),
-            )?;
+            )
+            .await?;
             return Ok((view, Sync::Current { ahead: 0 }));
         }
-        let sync = self.update(repo, &view)?;
+        let sync = self.update(repo, &view).await?;
         Ok((view, sync))
     }
 
     /// The staging copy: made by the user's git as a bare clone borrowing the repository's objects
     /// (`--shared`), then kept level with every branch by a fetch run inside it.
-    fn refresh_staging(&self, repo: &Repo, view: &View) -> Result<(), GitError> {
+    async fn refresh_staging(&self, repo: &Repo, view: &View) -> Result<(), GitError> {
         let staging = view.staging();
         if !staging.exists() {
             let mut g = repo.git.clone();
@@ -353,7 +361,7 @@ impl Josh {
                 .to_vec();
             a.push(repo.root.clone().into());
             a.push(staging.clone().into());
-            g.run(a, Mode::User)?;
+            g.run_async(a, Mode::User).await?;
             return Ok(());
         }
         let mut g = repo.git.clone();
@@ -361,22 +369,23 @@ impl Josh {
         let mut a: Vec<OsString> = vec!["fetch".into(), "-q".into(), "--prune".into()];
         a.push(repo.root.clone().into());
         a.push("+refs/heads/*:refs/heads/*".into());
-        g.run(a, Mode::User).map(|_| ())
+        g.run_async(a, Mode::User).await.map(|_| ())
     }
 
     /// Refreshes the view from the repository: staging fetched, josh fetch, then a fast-forward of
     /// the view's branch when it has nothing of its own.
-    pub fn update(&self, repo: &Repo, view: &View) -> Result<Sync, GitError> {
-        self.refresh_staging(repo, view)?;
+    pub async fn update(&self, repo: &Repo, view: &View) -> Result<Sync, GitError> {
+        self.refresh_staging(repo, view).await?;
         let work = view.work();
-        self.run(&work, &repo.git, args::fetch(&view.branch))?;
-        let (ahead, behind) = self.counts(repo, view)?;
+        self.run_josh(&work, &repo.git, args::fetch(&view.branch))
+            .await?;
+        let (ahead, behind) = self.counts(repo, view).await?;
         match (ahead, behind) {
             (_, 0) => Ok(Sync::Current { ahead }),
             (0, _) => {
                 let mut g = repo.git.clone();
                 g.dir = work;
-                g.run(
+                g.run_async(
                     [
                         "merge",
                         "--ff-only",
@@ -384,26 +393,29 @@ impl Josh {
                         &format!("refs/remotes/origin/{}", view.branch),
                     ],
                     Mode::User,
-                )?;
+                )
+                .await?;
                 Ok(Sync::Updated)
             }
             (ahead, behind) => Ok(Sync::Diverged { ahead, behind }),
         }
     }
 
-    fn counts(&self, repo: &Repo, view: &View) -> Result<(u32, u32), GitError> {
+    async fn counts(&self, repo: &Repo, view: &View) -> Result<(u32, u32), GitError> {
         let mut g = repo.git.clone();
         g.dir = view.work();
-        let out = g.run(
-            [
-                "rev-list",
-                "--left-right",
-                "--count",
-                &format!("HEAD...refs/remotes/origin/{}", view.branch),
-                "--",
-            ],
-            Mode::Background,
-        )?;
+        let out = g
+            .run_async(
+                [
+                    "rev-list",
+                    "--left-right",
+                    "--count",
+                    &format!("HEAD...refs/remotes/origin/{}", view.branch),
+                    "--",
+                ],
+                Mode::Background,
+            )
+            .await?;
         parse_counts(&out).ok_or_else(|| GitError::Parse {
             what: "rev-list --count",
             detail: String::from_utf8_lossy(&out).into_owned(),
@@ -414,8 +426,8 @@ impl Josh {
     /// into the staging copy; then the user's git fetches that branch into the repository as a
     /// fast-forward (`merge --ff-only` when it is checked out). Refuses when the repository's
     /// folder moved on since the view was updated.
-    pub fn write_back(&self, repo: &Repo, view: &View) -> Result<WriteBack, GitError> {
-        match self.update(repo, view)? {
+    pub async fn write_back(&self, repo: &Repo, view: &View) -> Result<WriteBack, GitError> {
+        match self.update(repo, view).await? {
             Sync::Current { ahead: 0 } | Sync::Updated => return Ok(WriteBack::Nothing),
             Sync::Diverged { .. } => {
                 return Err(GitError::Other(format!(
@@ -425,40 +437,49 @@ impl Josh {
             }
             Sync::Current { .. } => {}
         }
-        let (ahead, _) = self.counts(repo, view)?;
-        self.run(&view.work(), &repo.git, args::push(&view.branch))?;
+        let (ahead, _) = self.counts(repo, view).await?;
+        self.run_josh(&view.work(), &repo.git, args::push(&view.branch))
+            .await?;
         let staging: OsString = view.staging().into();
         let src = format!("refs/heads/{}", view.branch);
-        let current = repo.git.run_accepting(
-            ["symbolic-ref", "--quiet", "HEAD"],
-            Mode::Background,
-            None,
-            &[0, 1],
-        )?;
+        let current = repo
+            .git
+            .run_accepting_with_input_async(
+                ["symbolic-ref", "--quiet", "HEAD"],
+                Mode::Background,
+                None,
+                &[0, 1],
+            )
+            .await?;
         if String::from_utf8_lossy(&current).trim() == src {
-            repo.git.run(
-                [OsString::from("fetch"), "-q".into(), staging, src.into()],
-                Mode::User,
-            )?;
             repo.git
-                .run(["merge", "--ff-only", "-q", "FETCH_HEAD"], Mode::User)?;
+                .run_async(
+                    [OsString::from("fetch"), "-q".into(), staging, src.into()],
+                    Mode::User,
+                )
+                .await?;
+            repo.git
+                .run_async(["merge", "--ff-only", "-q", "FETCH_HEAD"], Mode::User)
+                .await?;
         } else {
-            repo.git.run(
-                [
-                    OsString::from("fetch"),
-                    "-q".into(),
-                    staging,
-                    format!("{src}:{src}").into(),
-                ],
-                Mode::User,
-            )?;
+            repo.git
+                .run_async(
+                    [
+                        OsString::from("fetch"),
+                        "-q".into(),
+                        staging,
+                        format!("{src}:{src}").into(),
+                    ],
+                    Mode::User,
+                )
+                .await?;
         }
         Ok(WriteBack::Written { commits: ahead })
     }
 
     /// Makes `dest` a new repository holding only the folders' history (the view's branch), by
     /// the user's git cloning the view; it keeps no remote and no josh refs.
-    pub fn split(
+    pub async fn split(
         &self,
         repo: &Repo,
         views_root: &Path,
@@ -473,7 +494,7 @@ impl Josh {
         {
             return Err(GitError::Other(format!("{} is not empty", dest.display())));
         }
-        let (view, _) = self.open_view(repo, views_root, branch, folders)?;
+        let (view, _) = self.open_view(repo, views_root, branch, folders).await?;
         let g = Runner {
             dir: view.dir.clone(),
             ..repo.git.clone()
@@ -491,37 +512,43 @@ impl Josh {
         .to_vec();
         a.push(view.work().into());
         a.push(dest.into());
-        g.run(a, Mode::User)?;
+        g.run_async(a, Mode::User).await?;
         let d = Runner {
             dir: dest.to_path_buf(),
             ..repo.git.clone()
         };
-        d.run(["remote", "remove", "origin"], Mode::User)?;
+        d.run_async(["remote", "remove", "origin"], Mode::User)
+            .await?;
         Ok(view)
     }
 }
 
 /// The `refs/josh/` refs in the repository (left by josh run inside it at any time).
-pub fn josh_refs(repo: &Repo) -> Result<Vec<String>, GitError> {
-    let out = repo.git.run(
-        ["for-each-ref", "--format=%(refname)%00", "refs/josh/"],
-        Mode::Background,
-    )?;
+pub async fn josh_refs(repo: &Repo) -> Result<Vec<String>, GitError> {
+    let out = repo
+        .git
+        .run_async(
+            ["for-each-ref", "--format=%(refname)%00", "refs/josh/"],
+            Mode::Background,
+        )
+        .await?;
     Ok(parse_refs(&out))
 }
 
 /// "Clear josh data": deletes every `refs/josh/` ref through the user's git (one `update-ref
 /// --stdin`) and removes the app's views of this repository (with any commits not written back).
 /// Returns how many refs were deleted.
-pub fn clear(repo: &Repo, views_root: Option<&Path>) -> Result<usize, GitError> {
-    let refs = josh_refs(repo)?;
+pub async fn clear(repo: &Repo, views_root: Option<&Path>) -> Result<usize, GitError> {
+    let refs = josh_refs(repo).await?;
     if !refs.is_empty() {
         let input: String = refs.iter().map(|r| format!("delete {r}\n")).collect();
-        repo.git.run_with_input(
-            ["update-ref", "--stdin"],
-            Mode::User,
-            Some(input.as_bytes()),
-        )?;
+        repo.git
+            .run_with_input_async(
+                ["update-ref", "--stdin"],
+                Mode::User,
+                Some(input.as_bytes()),
+            )
+            .await?;
     }
     if let Some(root) = views_root {
         let dir = repo_dir(root, &repo.root);
@@ -607,6 +634,7 @@ pub(crate) mod fake {
 mod tests {
     use super::fake::FakeJosh;
     use super::*;
+    use crate::git::Wait as _;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     /// A josh binary for the real round-trip test (`GIT_EZE_TEST_JOSH=<path to josh>`).
@@ -736,11 +764,12 @@ mod tests {
         let f = FakeJosh::new();
         let log = CommandLog::default();
         let josh = Josh::new(&f.program, log.clone());
-        assert_eq!(josh.version().unwrap(), "26.12.04");
+        assert_eq!(josh.version().wait().unwrap(), "26.12.04");
         f.fail("clone", "Failed to parse filter");
         let views = t.path().join("views");
         let e = josh
             .open_view(&repo, &views, "main", &v(&["frontend"]))
+            .wait()
             .unwrap_err();
         assert!(e.to_string().contains("Failed to parse filter"), "{e}");
         let calls = f.calls();
@@ -774,7 +803,7 @@ mod tests {
         assert_eq!(git(&rd, &["for-each-ref"]), before);
         // A missing program is a spawn error.
         let none = Josh::new(t.path().join("no-josh"), log);
-        assert!(matches!(none.version(), Err(GitError::Spawn { .. })));
+        assert!(matches!(none.version().wait(), Err(GitError::Spawn { .. })));
     }
 
     #[test]
@@ -796,13 +825,13 @@ mod tests {
         let mine = repo_dir(&views, &repo.root);
         std::fs::create_dir_all(mine.join("a-1")).unwrap();
         std::fs::create_dir_all(views.join("someone-else")).unwrap();
-        assert_eq!(josh_refs(&repo).unwrap().len(), 2);
-        assert_eq!(clear(&repo, Some(&views)).unwrap(), 2);
-        assert!(josh_refs(&repo).unwrap().is_empty());
+        assert_eq!(josh_refs(&repo).wait().unwrap().len(), 2);
+        assert_eq!(clear(&repo, Some(&views)).wait().unwrap(), 2);
+        assert!(josh_refs(&repo).wait().unwrap().is_empty());
         assert!(git(&rd, &["for-each-ref", "refs/other/"]).contains("refs/other/keep"));
         assert!(git(&rd, &["branch", "--list", "main"]).contains("main"));
         assert!(!mine.exists() && views.join("someone-else").exists());
-        assert_eq!(clear(&repo, Some(&views)).unwrap(), 0);
+        assert_eq!(clear(&repo, Some(&views)).wait().unwrap(), 0);
     }
 
     /// The real round trip, with the josh binary named by `GIT_EZE_TEST_JOSH`: open a view of
@@ -820,11 +849,12 @@ mod tests {
         let repo = monorepo(&rd);
         let log = CommandLog::default();
         let josh = Josh::new(PathBuf::from(program), log.clone());
-        josh.version().unwrap();
+        josh.version().wait().unwrap();
         let views = t.path().join("views");
 
         let (view, sync) = josh
             .open_view(&repo, &views, "main", &v(&["frontend"]))
+            .wait()
             .unwrap();
         assert_eq!(sync, Sync::Current { ahead: 0 });
         let work = view.work();
@@ -841,7 +871,7 @@ mod tests {
         git(&work, &["add", "new.txt"]);
         git(&work, &["commit", "-q", "-m", "view change"]);
         assert_eq!(
-            josh.write_back(&repo, &view).unwrap(),
+            josh.write_back(&repo, &view).wait().unwrap(),
             WriteBack::Written { commits: 1 }
         );
         let subjects = git(&rd, &["log", "--format=%s"]);
@@ -855,13 +885,16 @@ mod tests {
         );
         assert_eq!(git(&rd, &["status", "--porcelain"]), "");
         // josh left nothing in the user's repository.
-        assert!(josh_refs(&repo).unwrap().is_empty());
-        assert_eq!(josh.write_back(&repo, &view).unwrap(), WriteBack::Nothing);
+        assert!(josh_refs(&repo).wait().unwrap().is_empty());
+        assert_eq!(
+            josh.write_back(&repo, &view).wait().unwrap(),
+            WriteBack::Nothing
+        );
 
         // A commit in the repository's folder reaches the view on update.
         std::fs::write(rd.join("frontend/app.txt"), "three\n").unwrap();
         git(&rd, &["commit", "-q", "-am", "front three"]);
-        assert_eq!(josh.update(&repo, &view).unwrap(), Sync::Updated);
+        assert_eq!(josh.update(&repo, &view).wait().unwrap(), Sync::Updated);
         assert_eq!(
             std::fs::read_to_string(work.join("app.txt")).unwrap(),
             "three\n"
@@ -870,6 +903,7 @@ mod tests {
         // Combined view keeps each folder at its path.
         let (both, _) = josh
             .open_view(&repo, &views, "main", &v(&["frontend", "backend"]))
+            .wait()
             .unwrap();
         assert!(both.work().join("frontend/new.txt").is_file());
         assert!(both.work().join("backend/api.txt").is_file());
@@ -877,6 +911,7 @@ mod tests {
         // Split: a new repository with only the folder's history and no remote.
         let dest = t.path().join("split out");
         josh.split(&repo, &views, "main", &v(&["frontend"]), &dest)
+            .wait()
             .unwrap();
         assert!(dest.join("new.txt").is_file());
         assert_eq!(git(&dest, &["remote"]), "");
@@ -884,6 +919,7 @@ mod tests {
         assert!(git(&dest, &["log", "--format=%s"]).contains("view change"));
         assert!(
             josh.split(&repo, &views, "main", &v(&["frontend"]), &dest)
+                .wait()
                 .is_err()
         );
 

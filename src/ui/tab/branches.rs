@@ -315,8 +315,10 @@ impl Tab {
                     me,
                     window,
                     cx,
-                    move |repo| {
-                        let prefixes = branch_name::prefixes(&branch_name::local_branches(repo));
+                    move |repo| async move {
+                        let repo = &repo;
+                        let prefixes =
+                            branch_name::prefixes(&branch_name::local_branches(repo).await);
                         let req = branch_name::request(&description, &prefixes);
                         Ok((
                             req,
@@ -324,7 +326,9 @@ impl Tab {
                             repo.clone(),
                         ))
                     },
-                    |v, repo| branch_name::parse(v).map(|n| branch_name::valid(&repo, n)),
+                    |v, repo| async move {
+                        Ok(branch_name::valid(&repo, branch_name::parse(&v)?).await)
+                    },
                     move |ws, list, cost, window, cx| {
                         if list.is_empty() {
                             ws.op_error = Some(s::AI_BRANCH_NONE.into());
@@ -462,13 +466,12 @@ impl Tab {
         };
         let (rb, lb) = (remote_branch.clone(), local.clone());
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx
-                .background_spawn(async move {
-                    let plan = repo.remote_checkout_plan(&rb, &lb).await?;
-                    let dirty = repo.has_tracked_changes().await?;
-                    Ok::<_, GitError>((plan, dirty))
-                })
-                .await;
+            let read = async move {
+                let plan = repo.remote_checkout_plan(&rb, &lb).await?;
+                let dirty = repo.has_tracked_changes().await?;
+                Ok::<_, GitError>((plan, dirty))
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| match read {
                 Err(e) => {
                     this.op_error = Some(error_text(&e));
@@ -683,18 +686,17 @@ impl Tab {
         let repo = state.repo.clone();
         let from_remote = remote.is_some();
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx
-                .background_spawn(async move {
-                    let plan = repo
-                        .delete_plan(&name, remote.as_deref().map(|r| (r, name.as_str())))
-                        .await?;
-                    let mut lost: [Vec<_>; 3] = Default::default();
-                    for (slot, w) in lost.iter_mut().zip([Local, Remote, Both]) {
-                        *slot = repo.lost_commits(&plan, w).await.unwrap_or_default();
-                    }
-                    Ok::<_, GitError>((plan, lost))
-                })
-                .await;
+            let read = async move {
+                let plan = repo
+                    .delete_plan(&name, remote.as_deref().map(|r| (r, name.as_str())))
+                    .await?;
+                let mut lost: [Vec<_>; 3] = Default::default();
+                for (slot, w) in lost.iter_mut().zip([Local, Remote, Both]) {
+                    *slot = repo.lost_commits(&plan, w).await.unwrap_or_default();
+                }
+                Ok::<_, GitError>((plan, lost))
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| match read {
                 Ok((plan, lost)) => this.show_delete_branch(plan, lost, from_remote, window, cx),
                 Err(e) => {
@@ -1138,11 +1140,9 @@ impl Tab {
         self.open_error = None;
         cx.spawn_in(window, async move |this, cx| {
             let target = dest.clone();
-            let result = cx
-                .background_spawn(async move {
-                    branch_ops::clone_with(&git, &url, &target, opts, &log, &p).await
-                })
-                .await;
+            let result =
+                async move { branch_ops::clone_with(&git, &url, &target, opts, &log, &p).await }
+                    .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 this.progress = None;
@@ -1182,11 +1182,9 @@ impl Tab {
                 });
                 let Ok(repo) = repo else { break };
                 let Some(repo) = repo else { continue };
-                let result = cx
-                    .background_spawn(async move {
-                        repo.fetch_all(Mode::Background, &Progress::default()).await
-                    })
-                    .await;
+                let result =
+                    async move { repo.fetch_all(Mode::Background, &Progress::default()).await }
+                        .await;
                 if let Err(e) = &result {
                     tracing::info!("background fetch failed: {e}");
                 }
@@ -2030,9 +2028,7 @@ impl Tab {
         let repo = state.repo.clone();
         let root = repo.root.clone();
         cx.spawn(async move |this, cx| {
-            let tags = cx
-                .background_spawn(async move { repo.remote_tags(&remote).await })
-                .await;
+            let tags = async move { repo.remote_tags(&remote).await }.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut()
                     && state.repo.root == root

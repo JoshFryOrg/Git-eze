@@ -270,14 +270,13 @@ impl Tab {
         };
         let repo = state.repo.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (pushed, message) = cx
-                .background_spawn(async move {
-                    (
-                        repo.is_pushed(&id).await.unwrap_or(false),
-                        repo.last_message().await.unwrap_or_default(),
-                    )
-                })
-                .await;
+            let (pushed, message) = async move {
+                (
+                    repo.is_pushed(&id).await.unwrap_or(false),
+                    repo.last_message().await.unwrap_or_default(),
+                )
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let (summary, body) = super::staging::split_message(&message);
                 let ask = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
@@ -340,10 +339,10 @@ impl Tab {
         cx.spawn_in(window, async move |this, cx| {
             let check = {
                 let id = id.clone();
-                cx.background_spawn(async move {
+                async move {
                     let blocker = repo.drop_blocker(&id).await?;
                     Ok::<_, GitError>((blocker, repo.is_pushed(&id).await.unwrap_or(false)))
-                })
+                }
                 .await
             };
             let _ = this.update_in(cx, |this, window, cx| {
@@ -452,8 +451,7 @@ impl Tab {
             };
             let preview = {
                 let file = file.clone();
-                cx.background_spawn(async move { repo.preview_patch(&file).await })
-                    .await
+                async move { repo.preview_patch(&file).await }.await
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 let preview = match preview {
@@ -538,8 +536,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let files = {
                 let id = id.clone();
-                cx.background_spawn(async move { repo.compare_files(&id).await })
-                    .await
+                async move { repo.compare_files(&id).await }.await
             };
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut()
@@ -855,15 +852,17 @@ impl Tab {
                 me,
                 window,
                 cx,
-                |repo| {
-                    let diff = stash_message::gather(repo).map_err(|e| error_text(&e))?;
+                |repo| async move {
+                    let diff = stash_message::gather(&repo)
+                        .await
+                        .map_err(|e| error_text(&e))?;
                     if diff.files.is_empty() {
                         return Err(s::AI_NOTHING_CHANGED.into());
                     }
                     let req = stash_message::request(&diff);
                     Ok((req, super::ai_assist::Sends::Files(diff), ()))
                 },
-                |v, ()| stash_message::parse(v),
+                |v, ()| async move { stash_message::parse(&v) },
                 move |ws, m, cost, window, cx| {
                     field.update(cx, |i, cx| i.set_value(m, window, cx));
                     ws.ai_cost_notice(cost, cx);
