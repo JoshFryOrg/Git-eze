@@ -36,6 +36,7 @@ pub(super) struct SettingsPage {
     search: Entity<InputState>,
     group: Group,
     programs_open: bool,
+    licences_open: bool,
     repo_more_open: bool,
     repo_details_open: bool,
     ai_more_open: bool,
@@ -252,6 +253,7 @@ impl Tab {
             search,
             group,
             programs_open: st.custom_programs(),
+            licences_open: false,
             repo_more_open: false,
             repo_details_open: false,
             ai_more_open: false,
@@ -784,6 +786,60 @@ impl Tab {
                     .into_any_element()
                 };
                 row(s::SET_JOSH, hint(s::SETH_JOSH), control)
+            }
+            Item::About => row(
+                s::SET_ABOUT,
+                hint(s::SETH_ABOUT),
+                div()
+                    .text_color(theme.muted_foreground)
+                    .child(env!("CARGO_PKG_VERSION"))
+                    .into_any_element(),
+            ),
+            Item::Licences => {
+                let open = page.licences_open;
+                let toggle = self.disclosure("set-licences", s::SET_SHOW, open, cx, |p| {
+                    p.licences_open = !p.licences_open
+                });
+                let mut col = div().flex().flex_col().child(row(
+                    s::SET_LICENCES,
+                    hint(s::SETH_LICENCES),
+                    toggle,
+                ));
+                if open {
+                    // About 20,000 lines: a virtual list draws only those on screen.
+                    let lines = crate::app::licences::lines();
+                    let line_h = px(super::row_height(cx.theme()) * 0.8);
+                    col = col.child(
+                        div()
+                            .h(px(420.))
+                            .border_1()
+                            .border_color(theme.border)
+                            .rounded_md()
+                            .bg(theme.secondary)
+                            .child(
+                                uniform_list(
+                                    "licences",
+                                    lines.len(),
+                                    cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                                        let theme = cx.theme().clone();
+                                        range
+                                            .map(|i| {
+                                                div()
+                                                    .h(line_h)
+                                                    .px_3()
+                                                    .whitespace_nowrap()
+                                                    .text_xs()
+                                                    .font_family(theme.mono_font_family.clone())
+                                                    .child(lines[i])
+                                            })
+                                            .collect::<Vec<_>>()
+                                    }),
+                                )
+                                .size_full(),
+                            ),
+                    );
+                }
+                col
             }
             Item::Programs => {
                 let open = page.programs_open;

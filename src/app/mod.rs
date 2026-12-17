@@ -11,6 +11,7 @@ pub mod file_tree;
 pub mod find;
 pub mod github_state;
 pub mod hub;
+pub mod licences;
 pub mod links;
 pub mod name_tree;
 pub mod nav;

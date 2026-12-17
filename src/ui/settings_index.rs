@@ -13,15 +13,17 @@ pub enum Group {
     Accounts,
     Repository,
     Advanced,
+    About,
 }
 
 impl Group {
-    pub const ALL: [Group; 5] = [
+    pub const ALL: [Group; 6] = [
         Group::General,
         Group::Appearance,
         Group::Accounts,
         Group::Repository,
         Group::Advanced,
+        Group::About,
     ];
 
     pub fn label(self) -> &'static str {
@@ -31,6 +33,7 @@ impl Group {
             Group::Accounts => s::SETG_ACCOUNTS,
             Group::Repository => s::SETG_REPOSITORY,
             Group::Advanced => s::SETG_ADVANCED,
+            Group::About => s::SETG_ABOUT,
         }
     }
 
@@ -73,6 +76,8 @@ pub enum Item {
     ForgeHosts,
     RepoForges,
     Backups,
+    About,
+    Licences,
 }
 
 /// An item's group and the words search looks through.
@@ -196,6 +201,20 @@ pub fn entries() -> Vec<Entry> {
             s::SET_PROGRAMS,
             s::SETH_PROGRAMS,
             s::SETK_PROGRAMS,
+        ),
+        e(
+            Item::About,
+            Group::About,
+            s::SET_ABOUT,
+            s::SETH_ABOUT,
+            s::SETK_ABOUT,
+        ),
+        e(
+            Licences,
+            Group::About,
+            s::SET_LICENCES,
+            s::SETH_LICENCES,
+            s::SETK_LICENCES,
         ),
     ]
 }

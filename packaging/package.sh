@@ -57,6 +57,7 @@ case "$t" in
     mkdir -p "$stage"
     cp "$out/git-eze" "$out/git-eze-cli" "$pdfium_lib" LICENSE README.md "$stage/"
     cp "$pdfium_licence" "$stage/LICENSE-pdfium"
+    cp assets/licences.txt "$stage/THIRD-PARTY-LICENCES.txt"
     tar -C "$work/stage" -czf "$dist/$name.tar.gz" "$name"
     asset="$name.tar.gz" ;;
 esac
