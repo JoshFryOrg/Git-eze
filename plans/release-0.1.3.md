@@ -43,5 +43,6 @@ supersedes: nothing. Closes `plans/ai-assist.md`, `plans/file-preview.md`, `plan
      `rebase-merge` folder's `msgnum`, `end`, `head-name` and `stopped-sha`, read through
      `git rev-parse --git-path`).
    - A HEAD label on the commit a detached HEAD points at, so the rebuilt commits are visible as they land.
-   - A range with merge commits: today the editor refuses with a plain message. Ask the maintainer whether to
-     offer `--rebase-merges` (keeps the merges) instead.
+   - A range with merge commits (maintainer, 2026-12-17: "Offer a choice"): instead of refusing, ask once per
+     rebase, "Keep the merges" (`--rebase-merges`; merges shown as fixed rows that don't move) or "Flatten them
+     into a straight line" (git's default). A stop on a merge resolves like any conflict.

@@ -8,5 +8,5 @@ knowledge to `rulebook/` and the skills). Checked on 2026-12-17: every plan befo
 
 | Plan | State | Left to build | Open decisions |
 | --- | --- | --- | --- |
-| [release-0.1.3](release-0.1.3.md) | in progress on `next/0.1.3` | async merge, rebase progress, version bump, the pull request | the merges-in-a-rebase question |
+| [release-0.1.3](release-0.1.3.md) | in progress on `next/0.1.3` | async merge, rebase progress and the merges choice, version bump, the pull request | none |
 | [async](async.md) | A0-A1 built; A2-A6 in progress | see the plan | none |
