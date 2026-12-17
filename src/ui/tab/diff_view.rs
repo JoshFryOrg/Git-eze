@@ -46,6 +46,33 @@ struct Metrics {
     text: Pixels,
     /// The sideways scroll, to keep a divider's words in view.
     scroll_x: Pixels,
+    /// The pane's visible width.
+    view: Pixels,
+    /// Split rows (two halves) rather than unified ones.
+    split: bool,
+}
+
+impl Metrics {
+    /// A split half's width: half the pane, never less than room for some text.
+    fn half(&self) -> Pixels {
+        (self.view / 2.).max(self.gutter + self.sign + px(SPLIT_TEXT_MIN))
+    }
+
+    /// A row's full width. Every row, the hunk dividers too, is at least this wide: the list
+    /// takes its sideways extent from its first row, which is a divider, so a divider only the
+    /// pane's width left long lines with no sideways scroll at all.
+    fn row(&self) -> Pixels {
+        if self.split {
+            self.half() * 2. + self.split_overflow()
+        } else {
+            self.gutter * 2. + self.sign + self.text
+        }
+    }
+
+    /// How far a split half's longest line runs past its half: the shared sideways scroll.
+    fn split_overflow(&self) -> Pixels {
+        (self.text - (self.half() - self.gutter - self.sign)).max(Pixels::ZERO)
+    }
 }
 
 impl Tab {
@@ -247,6 +274,8 @@ impl Tab {
                     sign: ch * 2.,
                     text: ch * longest as f32 + pad,
                     scroll_x: -this.diff_scroll.0.borrow().base_handle.offset().x,
+                    view: this.diff_scroll.0.borrow().base_handle.bounds().size.width,
+                    split,
                 };
                 let found = this.found();
                 // N3a: a pull request file's comments, beside their new-version lines.
@@ -283,18 +312,23 @@ impl Tab {
                                         };
                                     let left = half(l, 0, cx);
                                     let right = half(r, 1, cx);
+                                    // The halves stay pinned to the pane (`ml(scroll_x)`)
+                                    // and their text slides by the shared sideways scroll,
+                                    // so scrolling one half scrolls the other. The row is
+                                    // as wide as the pane plus that scroll's range.
                                     div()
                                         .id(("diff-row", ix))
                                         .map(crate::ui::size::diff_row)
-                                        .w_full()
-                                        // Each half takes half the pane and clips its own
-                                        // long lines: sized to the longest line, the right
-                                        // half started past the pane's edge and a file with
-                                        // one long line showed only an empty left half.
-                                        .min_w((m.gutter + m.sign) * 2. + px(SPLIT_TEXT_MIN * 2.))
-                                        .flex()
-                                        .child(left)
-                                        .child(right)
+                                        .w(m.row())
+                                        .child(
+                                            div()
+                                                .ml(m.scroll_x)
+                                                .w(m.half() * 2.)
+                                                .h_full()
+                                                .flex()
+                                                .child(left)
+                                                .child(right),
+                                        )
                                         .into_any_element()
                                 }
                             }
@@ -516,7 +550,7 @@ impl Tab {
             .relative()
             .map(crate::ui::size::diff_row)
             .w_full()
-            .min_w(m.gutter * 2. + m.sign + m.text)
+            .min_w(m.row())
             .flex()
             .items_center()
             .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
@@ -562,9 +596,8 @@ impl Tab {
         let theme = cx.theme().clone();
         let base = div()
             .relative()
-            .flex_1()
-            .flex_basis(relative(0.))
-            .min_w(m.gutter + m.sign + px(SPLIT_TEXT_MIN))
+            .flex_none()
+            .w(m.half())
             .overflow_hidden()
             .h_full()
             .flex()
@@ -589,17 +622,28 @@ impl Tab {
             ))
             .child(Self::sign(c.kind, m, &theme))
             .child(
+                // The text alone slides with the shared sideways scroll; the line number and
+                // sign stay put. Its own clip keeps the slid text off the gutter.
                 div()
-                    .flex_none()
-                    .whitespace_nowrap()
-                    .pr_2()
-                    .child(Self::line_text(
-                        c,
-                        found,
-                        &theme,
-                        self.settings.show_unusual_chars,
-                        cx,
-                    )),
+                    .flex_1()
+                    .h_full()
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_none()
+                            .ml(-m.scroll_x)
+                            .whitespace_nowrap()
+                            .pr_2()
+                            .child(Self::line_text(
+                                c,
+                                found,
+                                &theme,
+                                self.settings.show_unusual_chars,
+                                cx,
+                            )),
+                    ),
             );
         Self::line_events(half, c.at, cx).into_any_element()
     }
@@ -625,6 +669,7 @@ impl Tab {
             .id(("diff-row", ix))
             .map(crate::ui::size::diff_row)
             .w_full()
+            .min_w(m.row())
             .flex()
             .items_center()
             .bg(theme.border.opacity(0.45))
