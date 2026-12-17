@@ -1,4 +1,4 @@
-//! Every `background_spawn` left in the app, and why it is there (plans/async.md, A6). Waiting
+//! Every `background_spawn` left in the app, and why it is there (`rulebook/ui.md`). Waiting
 //! on a program or the network is awaited on the foreground executor, holding no thread; GPUI's
 //! background pool (about one thread per core) is only for work that computes or reads the
 //! local disk and never waits on `git`, a provider, `claude` or the network. A new

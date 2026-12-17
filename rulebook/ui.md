@@ -5,9 +5,21 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 
 - **GPUI through `gpui-kit` only** (`gpui_kit::component` for widgets). Use a `gpui-kit` component before writing
   one. Reason: one UI dependency, moved on purpose (see `rulebook/dependencies.md`).
-- **No blocking work on the UI thread**: every git or network call runs in `cx.background_spawn`; writes go
-  through `Tab::run_write`, confirmations through `Tab::confirm`. Reason: a slow repo or network must
-  never freeze the window.
+- **No blocking work on the UI thread, and no pool thread held while waiting** (maintainer, 2026-12-17: async
+  everywhere): every program the app runs (`git`, `gh`, `glab`, `tea`, `az`, `josh`, `claude`) is started by
+  `Runner`'s async forms, and the typed reads and writes in `src/git`, `src/forge` (the `Forge` trait returns a
+  boxed `ForgeFuture`, so it stays `dyn Forge`), `src/josh`, `src/updates` and `src/ai` are `async fn`s the
+  views await in `cx.spawn` / `cx.spawn_in`, so a waiting read holds no thread. Blocking HTTPS (`ureq`, for
+  Bitbucket and author pictures; the tree has no async TLS client) runs on smol's blocking pool through
+  `offload::unblock`. `cx.background_spawn` is only for CPU or local-disk work (rendering, parsing, the
+  editor's file I/O), each listed with its reason in `ui::background_work`, whose test fails on a new one.
+  Writes go through `Tab::run_write`, confirmations through `Tab::confirm`. The command line blocks once, at
+  its top (`smol::block_on` in `cli::main`); library tests call the async functions with `.wait()` (test-only
+  `git::Wait`); under `cfg(test)` the runner's async forms run the blocking ones, as GPUI's UI-test scheduler
+  allows no wakeups from other threads. Reason: GPUI's background pool has about one thread per core, so a few
+  slow provider reads (offline, a hung remote) used to stop every git read; a slow repo or network must never
+  freeze the window. Watch for a dropped future: a call that became async but is not awaited does nothing, and
+  clippy only warns on `let _ =` of one (two were found in the conversion, 2026-12-17).
 - **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
   added later. Reason: the i18n bar, adapted to a desktop app.
 - **Dark theme by default; Light, Midnight, Paper and follow-the-system available** (`ThemeChoice`), maintainer's

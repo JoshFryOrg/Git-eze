@@ -17,6 +17,20 @@ and record here what they saw; the rest is for the maintainer. When a check is d
 - The empty window and a repository at 900 px; the shortcut sheet; the Clone dialog.
 - AI: the commit box's Write with AI against a fake `claude` (preview, progress, draft, Use this message).
 
+## Owed from 0.1.3 (built 2026-12-17 while the screen was locked; every capture came out black)
+
+Each on a throwaway repo, debug or release build, both themes where colour is touched:
+- **Rebase position**: a rebase stopped on a conflict shows "Rebasing topic: commit 2 of 3, 'Add line 3'." in
+  the banner; after Continue it moves on, and it goes when the rebase ends.
+- **HEAD label**: during that rebase the graph shows a HEAD label on the commit HEAD points at; right-click,
+  double-click and drag on it do nothing branch-like.
+- **Keep or flatten merges**: "Interactive rebase from here" over a range with a merge asks once; Keep the
+  merges rebases with the merge kept (`git log --graph` agrees); Flatten opens the list without the merge.
+- **Async everywhere**: the app on a large real repo, and on a repo whose GitHub remote cannot be reached
+  (network pulled): history, staging and diffs stay usable while the provider read waits; author pictures and
+  the GitHub panel fill in when it returns. Sign-in, an update check and Write with AI each run once.
+- **README pictures**: `pwsh ci/readme/capture.ps1` for 0.1.3, each picture looked at before committing.
+
 ## Still to check, by phase (from the plan, 2026-12-14 to 2026-12-15)
 
 The phases below were built while the session's screen was locked, so their screenshots came out black. Many

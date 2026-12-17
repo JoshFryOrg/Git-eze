@@ -99,7 +99,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   run at the same time (Environmind: graph in about 0.4 s, 5 s in 0.1.2).
 - **`git` only, no in-process reader** (maintainer, 2026-12-17, D1 A): gix is revisited only if the numbers
   above stop being enough. **Release builds use fat LTO and one codegen unit** (D2 A). **Child processes are
-  async** through smol's process crate (D3 A); the plan `async.md` carries that through every call.
+  async** through smol's process crate (D3 A); since 0.1.3 every program call is async (`rulebook/ui.md`).
 - **Long lists are virtual**: the graph and the diff use `uniform_list`; the left panel uses `list` with
   `ListState` and splices only the rows that changed (`branches::sync_list`), 28-45 ms down to about 3 ms per
   frame with 5k branches.

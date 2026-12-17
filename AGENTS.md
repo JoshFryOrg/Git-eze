@@ -113,7 +113,8 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   Stack parents are repository-local `branch.<name>.stackParent`, read and written only through the user's
   git; old app settings migrate without being cleared until the import succeeds (maintainer, 2026-12-16).
 - **Tests never touch a real repo**: they use `tempfile` repos built by `git::repo::testutil`.
-- **No blocking work on the UI thread**: git calls run in `cx.background_spawn`.
+- **No blocking work on the UI thread**: git, provider and network calls are `async fn`s awaited in `cx.spawn`;
+  `background_spawn` is for CPU or local-disk work only (`ui::background_work` lists each; `rulebook/ui.md`).
 
 ## Rules every change is bound by
 

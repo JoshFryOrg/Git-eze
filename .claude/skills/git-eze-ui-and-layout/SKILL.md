@@ -80,7 +80,9 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   and `.vertical_scrollbar(&handle)` from `gpui_kit::component::scroll::ScrollableElement`. The row closure
   (`cx.processor`) only builds the visible range: it also triggers `load_more` near the end and
   `request_avatars` for the visible rows, so paging and pictures follow the scroll.
-- **Background work**: `cx.spawn_in(window, async move |this, cx| { cx.background_spawn(...).await; this.update_in(...) })`.
+- **Waiting work**: `cx.spawn_in(window, async move |this, cx| { let r = repo.status().await; this.update_in(...) })`:
+  git, provider and network calls are awaited on the foreground; `cx.background_spawn` only for CPU or disk work
+  (`ui::background_work` lists each, `rulebook/ui.md`).
   Writes use `Tab::run_write(window, cx, f, on_ok)`: sets `busy`, runs `f(&Repo)` off the thread, records
   `op_error`, calls `refresh_soon` (which queues behind a running refresh) and reopens a working-tree diff.
 - **Long commands**: `Tab::run_long(label, ...)` shows the progress banner (git's last `--progress` line,

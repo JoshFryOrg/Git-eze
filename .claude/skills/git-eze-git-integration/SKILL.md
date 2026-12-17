@@ -204,8 +204,8 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 3. Add the typed method on `Repo` (read, `Mode::Background`) or in `git::ops` (write, `Mode::User`), args as a
    vector, paths after `--`.
 4. Test it against a `testutil` temp repo.
-5. Call it from the UI through `cx.background_spawn` (reads), `Tab::run_write` (writes) or
-   `Tab::run_long` (network: progress banner and Cancel).
+5. Make it an `async fn` and await it from the UI in `cx.spawn` (reads), `Tab::run_write` (writes) or
+   `Tab::run_long` (network: progress banner and Cancel); tests call it with `.wait()` (`git::Wait`).
 
 ## Deliberately not done
 
@@ -230,8 +230,8 @@ missing local refs and a fork above a layer before using the chain. Several inde
 may share a base. Validate all legacy links before any write; accept identical links on retry,
 refuse a differing link, and keep settings until all writes succeed. Dry runs keep settings too.
 
-The UI caches stacks in `RepoState`; refresh imports legacy settings and reads config inside
-`background_spawn`. Never read git while rendering a branch menu. Both front ends use the same
+The UI caches stacks in `RepoState`; refresh imports legacy settings and reads config in the
+awaited refresh. Never read git while rendering a branch menu. Both front ends use the same
 typed writes. Git renames/deletes the branch's own config section, but it does not rewrite values
 in other branches: `rename_branch` repairs child links. A parent delete is refused until the
 stack is forgotten, avoiding dangling links. External edits that leave stale metadata are reported.
