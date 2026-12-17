@@ -33,7 +33,11 @@ Commands: `ui::keymap::commands` is the one table (label, keys, key context, act
 the palette (gpui-kit `command::Command`, ranked by `app::palette`, `filterable(false)`) and the shortcut
 sheet. Add a command there and handle its action in `Tab::render` (or `Shell::render` for tab and window
 commands). The graph, file list and diff each track their own focus handle with key contexts `Graph`, `Files`,
-`Diff`. The palette, sheet, settings page, Find bar, image diffs, browse and `open_repo_in` live in
+`Diff`. File previews (binary changes, images with Side by side / Swipe / Onion skin, archive lists, PDF and video
+summaries, "Open in player", and the rendered Markdown/CSV/JSON view behind the diff header's eye button) live in
+`ui::tab::file_preview`: a `FileView` on `DiffExtra::File` (diff panel) or `ConflictEditor::preview` (binary
+conflicts), found again through its `Target` (`file_view_mut`), whose prefix (`fp`, `fpc`) keeps element ids apart.
+The palette, sheet, settings page, Find bar, browse and `open_repo_in` live in
 `ui::tab::tools`.
 
 ## Tab structure
@@ -235,6 +239,10 @@ phase 10 pushed the same way. How to apply them when building a view:
 Each of these was reported by the maintainer after an agent shipped it wrong. Check a change against them
 before calling it done, and add the next one here in the same change that fixes it.
 
+- **No tooltip that repeats what is on screen** (2026-12-17): a toolbar button with its label showing had a
+  tooltip saying the same word. `ToolbarButton` shows one only in a narrow window (label hidden) or when it was
+  given different words; `labels::clip` measures its text at paint time and shows the full text only when it was
+  cut short. Before adding `.tooltip(..)`, ask what it tells the user that they cannot already read.
 - **Both halves of a split button are one height.** `button::split` takes `button::split_part`, never
   `secondary`: our sizes (`ui::size`) set `min_h` and padding while the kit sizes the caret half itself, so a
   `secondary` main half stood taller than its caret (the Checks button, twice: 2026-12-15 and 2026-12-16).

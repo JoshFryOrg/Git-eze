@@ -28,6 +28,8 @@ actions!(
         ToggleTimeline,
         SelectNext,
         SelectPrev,
+        SearchBoxNext,
+        SearchBoxPrev,
         StopAutoScroll,
         CommitStaged,
         StageAllAndCommit,
@@ -70,6 +72,7 @@ actions!(
         ToggleIgnoreWhitespace,
         CopyDiffLines,
         ToggleWholeFile,
+        ToggleRendered,
         CycleWordHighlight,
         EditFile,
         SaveFile,
@@ -141,6 +144,122 @@ pub struct Command {
     pub keys: &'static [&'static str],
     pub context: Option<&'static str>,
     pub action: fn() -> Box<dyn Action>,
+    /// The heading the shortcut sheet lists it under.
+    pub area: Area,
+}
+
+/// The shortcut sheet's headings, in the order it shows them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum Area {
+    General,
+    Tabs,
+    View,
+    Graph,
+    Search,
+    Files,
+    Diff,
+    Commit,
+    Branches,
+    Operations,
+    GitHub,
+    Ai,
+}
+
+impl Area {
+    pub fn label(self) -> &'static str {
+        match self {
+            Area::General => s::AREA_GENERAL,
+            Area::Tabs => s::AREA_TABS,
+            Area::View => s::AREA_VIEW,
+            Area::Graph => s::AREA_GRAPH,
+            Area::Search => s::AREA_SEARCH,
+            Area::Files => s::AREA_FILES,
+            Area::Diff => s::AREA_DIFF,
+            Area::Commit => s::AREA_COMMIT,
+            Area::Branches => s::AREA_BRANCHES,
+            Area::Operations => s::AREA_OPERATIONS,
+            Area::GitHub => s::AREA_GITHUB,
+            Area::Ai => s::AREA_AI,
+        }
+    }
+}
+
+/// The area a command id belongs to (one place, so a new command is filed by adding its id).
+pub fn area_of(id: &str) -> Area {
+    match id {
+        "open-repo"
+        | "switch-repo"
+        | "new-repo"
+        | "new-tab"
+        | "close-tab"
+        | "next-tab"
+        | "prev-tab"
+        | "new-window"
+        | "move-tab-to-new-window"
+        | "workspaces"
+        | "save-workspace" => Area::Tabs,
+        "toggle-log" | "toggle-timeline" | "toggle-theme" | "zoom-in" | "zoom-out"
+        | "zoom-reset" | "focus-graph" | "focus-files" | "focus-diff" | "go-back"
+        | "go-forward" | "toggle-sidebar" | "collapse-sections" | "expand-sections"
+        | "show-notices" => Area::View,
+        "select-next"
+        | "select-prev"
+        | "stop-auto-scroll"
+        | "toggle-first-parent"
+        | "toggle-merges-only"
+        | "switch-view"
+        | "save-view"
+        | "choose-folders"
+        | "make-faster" => Area::Graph,
+        "open-search" | "search-next" | "search-prev" | "search-box-next" | "search-box-prev"
+        | "close-search" => Area::Search,
+        "file-next" | "file-prev" | "open-file" | "collapse-folders" | "expand-folders"
+        | "stage-all" | "unstage-all" | "edit-file" | "save-file" | "back-to-diff"
+        | "open-in-editor" => Area::Files,
+        "close-diff"
+        | "find-in-diff"
+        | "next-hunk"
+        | "prev-hunk"
+        | "copy-diff-lines"
+        | "toggle-ignore-whitespace"
+        | "toggle-whole-file"
+        | "toggle-rendered"
+        | "cycle-word-highlight"
+        | "stage-selected-lines"
+        | "select-line-down"
+        | "select-line-up"
+        | "what-happened"
+        | "comment-on-line"
+        | "suggest-change" => Area::Diff,
+        "commit-staged"
+        | "stage-all-and-commit"
+        | "pick-commit-type"
+        | "insert-issue-key"
+        | "use-commit-template"
+        | "set-up-signing"
+        | "undo"
+        | "redo" => Area::Commit,
+        "fetch" | "pull" | "push" | "new-branch" | "stash" | "pop-stash" => Area::Branches,
+        "open-resolver" | "continue-operation" | "abort-operation" | "bisect-good"
+        | "bisect-bad" | "bisect-skip" | "bisect-run" | "bisect-stop" => Area::Operations,
+        "switch-account"
+        | "sign-in"
+        | "pr-filter-assigned"
+        | "pr-filter-review-requested"
+        | "pr-filter-all" => Area::GitHub,
+        id if id.starts_with("ai-") => Area::Ai,
+        _ => Area::General,
+    }
+}
+
+/// `shown` (indexes into `cmds`) grouped under their areas, areas in sheet order, each
+/// group keeping `shown`'s order. Empty areas are left out.
+pub fn by_area(cmds: &[Command], shown: &[usize]) -> Vec<(Area, Vec<usize>)> {
+    let mut groups: std::collections::BTreeMap<Area, Vec<usize>> = Default::default();
+    for &i in shown {
+        groups.entry(cmds[i].area).or_default().push(i);
+    }
+    groups.into_iter().collect()
 }
 
 macro_rules! cmd {
@@ -151,6 +270,7 @@ macro_rules! cmd {
             keys: &[$($k),*],
             context: $ctx,
             action: || Box::new($action),
+            area: area_of($id),
         }
     };
 }
@@ -297,7 +417,7 @@ pub fn commands() -> Vec<Command> {
             "zoom-out",
             s::CMD_ZOOM_OUT,
             ZoomOut,
-            [concat!(MOD!(), "--"), concat!(MOD!(), "-shift-_")],
+            [concat!(MOD!(), "--"), concat!(MOD!(), "-_")],
             None
         ),
         cmd!(
@@ -378,6 +498,7 @@ pub fn commands() -> Vec<Command> {
             [],
             None
         ),
+        cmd!("toggle-rendered", s::CMD_RENDERED, ToggleRendered, [], None),
         cmd!(
             "cycle-word-highlight",
             s::CMD_WORD_HIGHLIGHT,
@@ -427,6 +548,21 @@ pub fn commands() -> Vec<Command> {
             SearchPrev,
             ["shift-f3"],
             None
+        ),
+        // In the box itself ("SearchBar > Input"), so they outrank the box's own Up and Down.
+        cmd!(
+            "search-box-next",
+            s::CMD_SEARCH_BOX_NEXT,
+            SearchBoxNext,
+            ["down"],
+            Some("SearchBar > Input")
+        ),
+        cmd!(
+            "search-box-prev",
+            s::CMD_SEARCH_BOX_PREV,
+            SearchBoxPrev,
+            ["up", "shift-enter"],
+            Some("SearchBar > Input")
         ),
         cmd!(
             "close-search",
@@ -748,6 +884,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "copy-diff-lines" => Cli::UiOnly("the clipboard"),
         "toggle-ignore-whitespace" => Cli::UiOnly("a view option"),
         "toggle-whole-file" => Cli::UiOnly("a view option"),
+        "toggle-rendered" => Cli::UiOnly("a view option"),
         "cycle-word-highlight" => Cli::UiOnly("a view option"),
         "edit-file" => Cli::UiOnly("the in-app editor"),
         "save-file" => Cli::UiOnly("the in-app editor"),
@@ -757,6 +894,9 @@ pub fn cli(id: &str) -> Option<Cli> {
         "search-next" => Cli::UiOnly("moving through search results in the view"),
         "search-prev" => Cli::UiOnly("moving through search results in the view"),
         "close-search" => Cli::UiOnly("what the window shows"),
+        "search-box-next" | "search-box-prev" => {
+            Cli::UiOnly("moving through search results in the view")
+        }
         "stop-auto-scroll" => Cli::UiOnly("scrolling the view"),
         "commit-staged" => Cli::Command("commit"),
         "stage-all-and-commit" => Cli::Command("commit --all"),
@@ -905,7 +1045,38 @@ pub fn tip_with_keys(id: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{commands, pretty};
+    use super::{Area, area_of, by_area, commands, pretty};
+
+    #[test]
+    fn the_sheet_groups_every_command_under_an_area() {
+        let cmds = commands();
+        let general: Vec<&str> = cmds
+            .iter()
+            .filter(|c| c.area == Area::General)
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(
+            general,
+            [
+                "command-palette",
+                "shortcut-sheet",
+                "refresh",
+                "open-settings",
+                "settings-search",
+                "settings-next-group",
+                "settings-prev-group",
+                "open-updates",
+                "show-welcome",
+            ],
+            "a new command is filed under an area in area_of"
+        );
+        let all: Vec<usize> = (0..cmds.len()).collect();
+        let groups = by_area(&cmds, &all);
+        assert_eq!(groups[0].0, Area::General);
+        assert!(groups.windows(2).all(|w| w[0].0 < w[1].0));
+        assert_eq!(groups.iter().map(|g| g.1.len()).sum::<usize>(), cmds.len());
+        assert_eq!(area_of("ai-review"), Area::Ai);
+    }
 
     #[test]
     fn no_key_is_bound_twice_in_one_context() {

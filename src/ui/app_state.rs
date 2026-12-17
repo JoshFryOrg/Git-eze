@@ -354,7 +354,7 @@ pub fn apply_appearance(cx: &mut App) {
     });
 }
 
-// ---- Repositories shared across windows --------------------------------------------------------
+// Repositories shared across windows
 
 /// Registers `view` as showing the repository at `root`; the first view starts its watcher.
 pub fn acquire_repo(root: &Path, view: WeakEntity<Tab>, cx: &mut App) {
@@ -440,7 +440,7 @@ fn start_watch(root: PathBuf, cx: &mut App) -> Option<(notify::RecommendedWatche
     Some((watcher, task))
 }
 
-// ---- Windows and the session -------------------------------------------------------------------
+// Windows and the session
 
 /// Opens a window with one tab per folder (a welcome tab when none).
 pub fn open_window(win: WindowSession, cx: &mut App) {

@@ -236,7 +236,7 @@ impl RebaseEditor {
 }
 
 impl Tab {
-    // ---- Opening the editor ------------------------------------------------------------------
+    // Opening the editor
 
     /// Reads the commits after `base` and runs `then` with them; a refusal is said in plain words.
     fn with_range(
@@ -369,7 +369,7 @@ impl Tab {
         }
     }
 
-    // ---- Editing ------------------------------------------------------------------------------
+    // Editing
 
     fn rebase_edit(
         &mut self,
@@ -495,7 +495,7 @@ impl Tab {
         }
     }
 
-    // ---- The one-click rewrites --------------------------------------------------------------
+    // The one-click rewrites
 
     /// The base `back` commits below `id` along first parents, from the loaded graph: the root
     /// when the walk runs out of parents.
@@ -675,7 +675,7 @@ impl Tab {
         });
     }
 
-    // ---- The view ------------------------------------------------------------------------------
+    // The view
 
     /// Sends the range's subjects and file counts; the plan shows over the list until used.
     fn ai_rebase_plan(

@@ -288,7 +288,17 @@ mod win {
             // One allow ACE, for this user's SID, nothing inherited.
             assert_eq!(sddl.matches("(A;").count(), 1, "{sddl}");
             assert!(sddl.starts_with("D:P"), "{sddl}");
-            assert!(sddl.contains(&sid), "{sddl}");
+            // SDDL writes a few well-known accounts as an alias rather than their SID: the
+            // built-in Administrator (RID 500, which CI runners use) as LA, Guest (501) as LG.
+            let alias = if sid.ends_with("-500") {
+                Some("LA")
+            } else if sid.ends_with("-501") {
+                Some("LG")
+            } else {
+                None
+            };
+            let trustee = alias.map_or(sid.clone(), |a| a.to_string());
+            assert!(sddl.contains(&format!(";;;{trustee})")), "{sddl}");
         }
     }
 }

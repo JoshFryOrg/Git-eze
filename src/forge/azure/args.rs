@@ -240,6 +240,35 @@ pub fn pr_thread(r: &AzRepo, id: u64, body_file: &Path) -> Vec<String> {
     a
 }
 
+/// Every comment thread of a pull request (N3a).
+pub fn pr_threads(r: &AzRepo, id: u64) -> Vec<String> {
+    invoke(
+        r,
+        "git",
+        "pullRequestThreads",
+        &route(r, &[("pullRequestId", id.to_string())]),
+    )
+}
+
+/// Adds a comment to thread `thread` from the JSON body in `body_file`.
+pub fn pr_thread_reply(r: &AzRepo, id: u64, thread: &str, body_file: &Path) -> Vec<String> {
+    let mut a = invoke(
+        r,
+        "git",
+        "pullRequestThreadComments",
+        &route(
+            r,
+            &[
+                ("pullRequestId", id.to_string()),
+                ("threadId", thread.to_string()),
+            ],
+        ),
+    );
+    a.extend(v(&["--http-method", "POST", "--in-file"]));
+    a.push(body_file.to_string_lossy().into_owned());
+    a
+}
+
 pub fn pr_checkout(id: u64) -> Vec<String> {
     v(&["repos", "pr", "checkout", "--id", &id.to_string()])
 }

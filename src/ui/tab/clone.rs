@@ -64,90 +64,88 @@ impl Tab {
             let label = |text: &'static str| div().text_sm().child(text);
             let (wc, wo, wb) = (weak.clone(), weak.clone(), weak.clone());
             let (uc, fc, fb) = (u.clone(), f.clone(), f.clone());
-            let body = div()
-                .flex()
-                .flex_col()
-                .gap(rems(0.75))
-                .w_full()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(rems(0.25))
-                        .child(label(s::CLONE_URL))
-                        .child(crate::ui::size::field(Input::new(&u))),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(rems(0.25))
-                        .child(label(s::CLONE_SAVE_IN))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(rems(0.5))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(crate::ui::size::field(Input::new(&f))),
-                                )
-                                .child(
-                                    button::secondary("clone-choose", Size::Regular)
-                                        .label(s::CLONE_CHOOSE)
-                                        .on_click(move |_, w, cx| {
-                                            let fb = fb.clone();
-                                            let _ = wb.update(cx, |this, cx| {
-                                                this.clone_choose(fb, w, cx)
-                                            });
-                                        }),
-                                ),
-                        ),
-                )
-                .child({
-                    let o = x.open.clone();
-                    button::secondary("clone-more", Size::Small)
-                        .label(if x.open.get() {
-                            format!("▾ {}", s::SET_MORE)
-                        } else {
-                            format!("▸ {}", s::SET_MORE)
-                        })
-                        .on_click(move |_, w, _| {
-                            o.set(!o.get());
-                            w.refresh();
-                        })
-                })
-                .when(x.open.get(), |d| {
-                    let (p, sp) = (x.partial.clone(), x.sparse.clone());
-                    d.child(
-                        Checkbox::new("clone-partial")
-                            .label(s::CLONE_PARTIAL)
-                            .checked(x.partial.get())
-                            .on_click(move |c: &bool, w, _| {
-                                p.set(*c);
-                                w.refresh();
-                            }),
+            let body =
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(rems(0.75))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(rems(0.25))
+                            .child(label(s::CLONE_URL))
+                            .child(crate::ui::size::field(Input::new(&u).cleanable(true))),
                     )
                     .child(
-                        Checkbox::new("clone-sparse")
-                            .label(s::CLONE_SPARSE)
-                            .checked(x.sparse.get())
-                            .on_click(move |c: &bool, w, _| {
-                                sp.set(*c);
-                                w.refresh();
-                            }),
-                    )
-                })
-                .when(!address.is_empty() && !save_in.is_empty(), |d| {
-                    d.child(
                         div()
-                            .text_sm()
-                            .text_color(theme.muted_foreground)
-                            .child(format!("{} {}", s::CLONE_INTO, target.display())),
+                            .flex()
+                            .flex_col()
+                            .gap(rems(0.25))
+                            .child(label(s::CLONE_SAVE_IN))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(rems(0.5))
+                                    .child(div().flex_1().min_w_0().child(crate::ui::size::field(
+                                        Input::new(&f).cleanable(true),
+                                    )))
+                                    .child(
+                                        button::secondary("clone-choose", Size::Regular)
+                                            .label(s::CLONE_CHOOSE)
+                                            .on_click(move |_, w, cx| {
+                                                let fb = fb.clone();
+                                                let _ = wb.update(cx, |this, cx| {
+                                                    this.clone_choose(fb, w, cx)
+                                                });
+                                            }),
+                                    ),
+                            ),
                     )
-                });
+                    .child({
+                        let o = x.open.clone();
+                        button::secondary("clone-more", Size::Small)
+                            .label(if x.open.get() {
+                                format!("▾ {}", s::SET_MORE)
+                            } else {
+                                format!("▸ {}", s::SET_MORE)
+                            })
+                            .on_click(move |_, w, _| {
+                                o.set(!o.get());
+                                w.refresh();
+                            })
+                    })
+                    .when(x.open.get(), |d| {
+                        let (p, sp) = (x.partial.clone(), x.sparse.clone());
+                        d.child(
+                            Checkbox::new("clone-partial")
+                                .label(s::CLONE_PARTIAL)
+                                .checked(x.partial.get())
+                                .on_click(move |c: &bool, w, _| {
+                                    p.set(*c);
+                                    w.refresh();
+                                }),
+                        )
+                        .child(
+                            Checkbox::new("clone-sparse")
+                                .label(s::CLONE_SPARSE)
+                                .checked(x.sparse.get())
+                                .on_click(move |c: &bool, w, _| {
+                                    sp.set(*c);
+                                    w.refresh();
+                                }),
+                        )
+                    })
+                    .when(!address.is_empty() && !save_in.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .text_sm()
+                                .text_color(theme.muted_foreground)
+                                .child(format!("{} {}", s::CLONE_INTO, target.display())),
+                        )
+                    });
             let footer = crate::ui::pattern::dialog_footer()
                 .child(
                     button::secondary("clone-cancel", Size::Regular)
@@ -267,48 +265,46 @@ impl Tab {
             let label = |text: &'static str| div().text_sm().child(text);
             let (wc, wo, wb) = (weak.clone(), weak.clone(), weak.clone());
             let (fc, bc, fb) = (f.clone(), b.clone(), f.clone());
-            let body = div()
-                .flex()
-                .flex_col()
-                .gap(rems(0.75))
-                .w_full()
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(rems(0.25))
-                        .child(label(s::NEW_REPO_FOLDER))
-                        .child(
-                            div()
-                                .flex()
-                                .items_center()
-                                .gap(rems(0.5))
-                                .child(
-                                    div()
-                                        .flex_1()
-                                        .min_w_0()
-                                        .child(crate::ui::size::field(Input::new(&f))),
-                                )
-                                .child(
-                                    button::secondary("new-repo-choose", Size::Regular)
-                                        .label(s::CLONE_CHOOSE)
-                                        .on_click(move |_, w, cx| {
-                                            let fb = fb.clone();
-                                            let _ = wb.update(cx, |this, cx| {
-                                                this.clone_choose(fb, w, cx)
-                                            });
-                                        }),
-                                ),
-                        ),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .gap(rems(0.25))
-                        .child(label(s::NEW_REPO_BRANCH))
-                        .child(crate::ui::size::field(Input::new(&b))),
-                );
+            let body =
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(rems(0.75))
+                    .w_full()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(rems(0.25))
+                            .child(label(s::NEW_REPO_FOLDER))
+                            .child(
+                                div()
+                                    .flex()
+                                    .items_center()
+                                    .gap(rems(0.5))
+                                    .child(div().flex_1().min_w_0().child(crate::ui::size::field(
+                                        Input::new(&f).cleanable(true),
+                                    )))
+                                    .child(
+                                        button::secondary("new-repo-choose", Size::Regular)
+                                            .label(s::CLONE_CHOOSE)
+                                            .on_click(move |_, w, cx| {
+                                                let fb = fb.clone();
+                                                let _ = wb.update(cx, |this, cx| {
+                                                    this.clone_choose(fb, w, cx)
+                                                });
+                                            }),
+                                    ),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(rems(0.25))
+                            .child(label(s::NEW_REPO_BRANCH))
+                            .child(crate::ui::size::field(Input::new(&b).cleanable(true))),
+                    );
             let footer = crate::ui::pattern::dialog_footer()
                 .child(
                     button::secondary("new-repo-cancel", Size::Regular)

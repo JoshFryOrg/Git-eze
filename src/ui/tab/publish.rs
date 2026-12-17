@@ -253,7 +253,7 @@ impl Tab {
                         .flex_col()
                         .gap(rems(0.25))
                         .child(div().text_sm().child(label))
-                        .child(Input::new(input))
+                        .child(Input::new(input).cleanable(true))
                 };
                 body = if f.github {
                     body.child(field(s::PUB_NAME, &f.name)).child(

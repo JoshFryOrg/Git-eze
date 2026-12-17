@@ -1,35 +1,54 @@
-//! The Windows installer's screens, checked as source: `packaging/windows/git-eze.wxs` (built by
-//! wixl) and the native MSI tables `finalize-msi.sh` imports (`packaging/windows/tables/*.idt`),
-//! since wixl 0.101 cannot compile UI. Clicking through the built `.msi` still needs a person.
+//! The Windows installer's screens and options, checked as source: `packaging/windows/git-eze.wxs`,
+//! built by WiX v5 in `packaging/package.sh`. Each element is found by its tag and `Id` and its
+//! attributes read, so a renamed dialog, an unwired button or a lost option fails here. The built
+//! `.msi` is checked by decompiling it (RELEASING.md); clicking through it still needs a person.
 
 use std::path::Path;
 
-fn read(rel: &str) -> String {
-    std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(rel))
-        .unwrap_or_else(|e| panic!("{rel}: {e}"))
+fn wxs() -> String {
+    std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/windows/git-eze.wxs"),
+    )
+    .expect("git-eze.wxs")
 }
 
-/// An `.idt` table's rows (after its three header lines), each split on tabs.
-fn table(name: &str) -> Vec<Vec<String>> {
-    read(&format!("packaging/windows/tables/{name}.idt"))
-        .lines()
-        .skip(3)
-        .filter(|l| !l.trim().is_empty())
-        .map(|l| {
-            l.trim_end_matches('\r')
-                .split('\t')
-                .map(String::from)
-                .collect()
-        })
-        .collect()
+/// The text of the first `<tag ...>` start tag (attributes only) after `from` whose attributes
+/// contain every `needle`, and its offset.
+fn find_tag(src: &str, from: usize, tag: &str, needles: &[&str]) -> Option<(usize, String)> {
+    let open = format!("<{tag} ");
+    let mut at = from;
+    while let Some(i) = src[at..].find(&open) {
+        let start = at + i;
+        let end = start + src[start..].find('>')?;
+        let attrs = &src[start + open.len()..end];
+        if needles.iter().all(|n| attrs.contains(n)) {
+            return Some((start, attrs.to_string()));
+        }
+        at = end;
+    }
+    None
 }
 
-fn row<'a>(rows: &'a [Vec<String>], key: &[&str]) -> Option<&'a Vec<String>> {
-    rows.iter().find(|r| {
-        key.iter()
-            .enumerate()
-            .all(|(i, k)| r.get(i).map(String::as_str) == Some(k))
-    })
+/// An attribute's value in a start tag's text.
+fn attr(attrs: &str, name: &str) -> Option<String> {
+    let key = format!("{name}=\"");
+    let i = attrs.find(&key)? + key.len();
+    Some(attrs[i..i + attrs[i..].find('"')?].to_string())
+}
+
+/// The source of the element `<tag ... Id="id"...>` up to its closing tag.
+fn element(src: &str, tag: &str, id: &str) -> String {
+    let (start, _) = find_tag(src, 0, tag, &[&format!("Id=\"{id}\"")])
+        .unwrap_or_else(|| panic!("<{tag} Id=\"{id}\"> missing"));
+    let close = format!("</{tag}>");
+    let rest = &src[start..];
+    let self_closed = rest.find("/>").unwrap_or(usize::MAX) < rest.find('>').map_or(0, |i| i + 1);
+    let end = if self_closed {
+        rest.find("/>").unwrap() + 2
+    } else {
+        rest.find(&close).expect("closing tag") + close.len()
+    };
+    rest[..end].to_string()
 }
 
 const DIALOGS: &[&str] = &[
@@ -42,38 +61,52 @@ const DIALOGS: &[&str] = &[
 
 #[test]
 fn every_installer_screen_exists_and_is_in_the_ui_sequence() {
-    let dialogs = table("Dialog");
+    let src = wxs();
     for d in DIALOGS {
-        assert!(row(&dialogs, &[d]).is_some(), "dialog {d} missing");
+        element(&src, "Dialog", d);
     }
-    let seq = table("InstallUISequence");
-    let at = |a: &str| -> i32 {
-        row(&seq, &[a])
-            .unwrap_or_else(|| panic!("{a} not in InstallUISequence"))
-            .get(2)
-            .and_then(|s| s.parse().ok())
-            .unwrap_or_else(|| panic!("{a} has no sequence"))
+    let seq = &src[src.find("<InstallUISequence>").expect("InstallUISequence")..];
+    let seq = &seq[..seq.find("</InstallUISequence>").expect("its end")];
+    let show = |d: &str| {
+        find_tag(seq, 0, "Show", &[&format!("Dialog=\"{d}\"")])
+            .unwrap_or_else(|| panic!("{d} not in InstallUISequence"))
+            .1
     };
-    // The end-of-install screens are the negative sequence numbers MSI reserves for them.
-    assert_eq!(at("DoneDlg"), -1, "finished");
-    assert_eq!(at("CancelledDlg"), -2, "cancelled");
-    assert_eq!(at("FailedDlg"), -3, "failed");
-    let execute = at("ExecuteAction");
-    assert!(at("PathOptions") > 0 && at("PathOptions") < execute);
-    assert!(
-        at("ProgressDlg") > 0 && at("ProgressDlg") < execute,
+    // The end-of-install screens are the ones MSI shows on success, cancel and failure (-1, -2, -3).
+    assert_eq!(attr(&show("DoneDlg"), "OnExit").as_deref(), Some("success"));
+    assert_eq!(
+        attr(&show("CancelledDlg"), "OnExit").as_deref(),
+        Some("cancel")
+    );
+    assert_eq!(attr(&show("FailedDlg"), "OnExit").as_deref(), Some("error"));
+    let options = show("PathOptions");
+    assert_eq!(attr(&options, "After").as_deref(), Some("FileCost"));
+    assert_eq!(
+        attr(&options, "Condition").as_deref(),
+        Some("NOT Installed"),
+        "the options screen only on a first install"
+    );
+    assert_eq!(
+        attr(&show("ProgressDlg"), "Before").as_deref(),
+        Some("ExecuteAction"),
         "progress before execute"
     );
     assert_eq!(
-        row(&seq, &["PathOptions"]).unwrap()[1],
-        "NOT Installed",
-        "the options screen only on a first install"
+        attr(
+            &find_tag(&src, 0, "Dialog", &["Id=\"ProgressDlg\""])
+                .unwrap()
+                .1,
+            "Modeless"
+        )
+        .as_deref(),
+        Some("yes"),
+        "the progress screen stays up while the install runs"
     );
 }
 
 #[test]
 fn every_screen_button_is_wired_and_progress_is_reported() {
-    let events = table("ControlEvent");
+    let src = wxs();
     for (dialog, control, arg) in [
         ("PathOptions", "Install", "Return"),
         ("PathOptions", "Cancel", "Exit"),
@@ -82,64 +115,124 @@ fn every_screen_button_is_wired_and_progress_is_reported() {
         ("CancelledDlg", "Finish", "Return"),
         ("FailedDlg", "Finish", "Return"),
     ] {
-        let r = row(&events, &[dialog, control, "EndDialog"])
+        let d = element(&src, "Dialog", dialog);
+        let c = element(&d, "Control", control);
+        let (_, publish) = find_tag(&c, 0, "Publish", &["Event=\"EndDialog\""])
             .unwrap_or_else(|| panic!("{dialog}.{control} publishes no EndDialog"));
-        assert_eq!(r[3], arg, "{dialog}.{control}");
-    }
-    let mapping = table("EventMapping");
-    assert!(row(&mapping, &["ProgressDlg", "Bar", "SetProgress"]).is_some());
-    assert!(row(&mapping, &["ProgressDlg", "ActionText", "ActionText"]).is_some());
-    let controls = table("Control");
-    for (dialog, control) in [
-        ("ProgressDlg", "Bar"),
-        ("DoneDlg", "Finish"),
-        ("CancelledDlg", "Finish"),
-        ("FailedDlg", "Finish"),
-        ("PathOptions", "AddPath"),
-    ] {
-        assert!(
-            row(&controls, &[dialog, control]).is_some(),
+        assert_eq!(
+            attr(&publish, "Value").as_deref(),
+            Some(arg),
             "{dialog}.{control}"
         );
     }
-    let failed = row(&controls, &["FailedDlg", "Body"]).expect("failure text");
+    let progress = element(&src, "Dialog", "ProgressDlg");
+    let bar = element(&progress, "Control", "Bar");
+    assert!(bar.contains("Type=\"ProgressBar\""));
     assert!(
-        failed[9].contains("[MsiLogFileLocation]"),
+        find_tag(
+            &bar,
+            0,
+            "Subscribe",
+            &["Event=\"SetProgress\"", "Attribute=\"Progress\""]
+        )
+        .is_some()
+    );
+    let action = element(&progress, "Control", "ActionText");
+    assert!(
+        find_tag(
+            &action,
+            0,
+            "Subscribe",
+            &["Event=\"ActionText\"", "Attribute=\"Text\""]
+        )
+        .is_some()
+    );
+    let failed = element(&src, "Dialog", "FailedDlg");
+    let body = element(&failed, "Control", "Body");
+    assert!(
+        attr(&body, "Text").is_some_and(|t| t.contains("[MsiLogFileLocation]")),
         "the failure screen shows where the log is"
     );
 }
 
 #[test]
 fn logging_is_on_and_the_path_feature_is_present_and_on_by_default() {
-    let wxs = read("packaging/windows/git-eze.wxs");
+    let src = wxs();
     assert!(
-        wxs.contains(r#"<Property Id="MsiLogging" Value="#),
+        src.contains(r#"<Property Id="MsiLogging" Value="#),
         "MsiLogging writes a log on every run"
     );
     assert!(
-        wxs.contains(r#"<Property Id="ADD_CLI_TO_PATH" Value="1" />"#),
+        src.contains(r#"<Property Id="ADD_CLI_TO_PATH" Value="1" />"#),
         "on by default"
     );
-    assert!(wxs.contains(r#"<Component Id="CliPath""#));
-    let feature = &wxs[wxs.find("<Feature ").expect("a feature")..];
-    let feature = &feature[..feature.find("</Feature>").expect("feature end")];
-    assert!(feature.contains(r#"Level="1""#), "installed by default");
-    assert!(feature.contains(r#"<ComponentRef Id="CliPath" />"#));
-
-    let checkbox = table("CheckBox");
+    let package = find_tag(&src, 0, "Package", &["Name=\"Git-eze\""])
+        .expect("package")
+        .1;
     assert_eq!(
-        row(&checkbox, &["ADD_CLI_TO_PATH"]).expect("checkbox")[1],
-        "1"
+        attr(&package, "Scope").as_deref(),
+        Some("perUser"),
+        "no admin prompt"
     );
-    let env = table("Environment");
-    let path = row(&env, &["CliPathEntry"]).expect("PATH entry");
-    assert!(path[1].ends_with("PATH") && path[2].contains("[INSTALLDIR]"));
-    assert_eq!(path[3], "CliPath");
-    let finalize = read("packaging/windows/finalize-msi.sh");
+    assert_eq!(
+        attr(&package, "UpgradeCode").as_deref(),
+        Some("6B0F2E7A-4C1D-4E8B-9A57-3D2C1B0E9F41"),
+        "the UpgradeCode never changes, so a new version replaces the old"
+    );
+
+    let feature = element(&src, "Feature", "Main");
+    assert!(feature.contains(r#"Level="1""#), "installed by default");
+    for c in ["App", "Pdfium", "Shortcut", "CliPath"] {
+        assert!(
+            feature.contains(&format!(r#"<ComponentRef Id="{c}" />"#)),
+            "{c}"
+        );
+    }
+
+    let options = element(&src, "Dialog", "PathOptions");
+    let checkbox = element(&options, "Control", "AddPath");
+    assert_eq!(
+        attr(&checkbox, "Property").as_deref(),
+        Some("ADD_CLI_TO_PATH")
+    );
+    assert_eq!(attr(&checkbox, "CheckBoxValue").as_deref(), Some("1"));
+
+    let cli = element(&src, "Component", "CliPath");
     assert!(
-        finalize.contains("SET \\`Condition\\` = 'ADD_CLI_TO_PATH = 1'")
-            && finalize.contains("= 'CliPath'")
+        cli.contains(r#"Condition="ADD_CLI_TO_PATH = 1""#),
+        "unticked skips only the PATH entry"
     );
-    assert!(finalize.contains("WriteEnvironmentStrings"));
-    assert!(finalize.contains("RemoveEnvironmentStrings"));
+    let (_, env) = find_tag(&cli, 0, "Environment", &["Id=\"CliPathEntry\""]).expect("PATH entry");
+    for (k, v) in [
+        ("Name", "PATH"),
+        ("Value", "[INSTALLDIR]"),
+        ("Action", "set"),
+        ("Part", "last"),
+        ("System", "no"),
+        ("Permanent", "no"),
+    ] {
+        assert_eq!(
+            attr(&env, k).as_deref(),
+            Some(v),
+            "PATH entry {k}: one user segment, removed on uninstall"
+        );
+    }
+}
+
+#[test]
+fn pdfium_ships_beside_the_app_with_its_licence() {
+    let src = wxs();
+    let pdfium = element(&src, "Component", "Pdfium");
+    let (_, dll) = find_tag(&pdfium, 0, "File", &["Id=\"PdfiumDll\""]).expect("pdfium.dll");
+    assert_eq!(
+        attr(&dll, "Name").as_deref(),
+        Some("pdfium.dll"),
+        "the name pdf_render loads"
+    );
+    assert!(find_tag(&pdfium, 0, "File", &["Name=\"LICENSE-pdfium.txt\""]).is_some());
+    let app = element(&src, "Component", "App");
+    assert!(app.contains("Name=\"git-eze.exe\""));
+    // Both components install into the same folder, so the library sits beside the program.
+    let dir = element(&src, "DirectoryRef", "INSTALLDIR");
+    assert!(dir.contains(r#"<Component Id="App""#) && dir.contains(r#"<Component Id="Pdfium""#));
 }

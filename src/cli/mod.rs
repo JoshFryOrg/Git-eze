@@ -158,13 +158,14 @@ fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Workspace(c) => groups::repo_sets::run(c, cx),
         Cmd::Search(a) => groups::inspect::search(a, cx),
         Cmd::Blame(a) => groups::inspect::blame(a, cx),
+        Cmd::Show(a) => groups::inspect::show(a, cx),
         Cmd::Compare { a, b } => groups::inspect::compare(a, b, cx),
         Cmd::Update(c) => groups::folders::update(c, cx),
         Cmd::Account(c) => groups::github::account(c, cx),
         Cmd::Ai(c) => groups::ai::run(c, cx),
         Cmd::Window(c) => control::window(c, cx),
         Cmd::Tab(c) => control::tab(c, cx),
-        Cmd::LogCommands => control::log_commands(),
+        Cmd::LogCommands { follow } => control::log_commands(*follow, cx),
         Cmd::Skill(c) => skill::run(c, cx),
     }
 }

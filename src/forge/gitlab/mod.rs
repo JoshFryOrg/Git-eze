@@ -218,6 +218,47 @@ impl Forge for Gl {
         self.act(args::pipeline_retry(&self.host, &self.repo, run_id))
     }
 
+    fn review_comments(&self, number: u64) -> Result<Vec<ReviewComment>, GitError> {
+        let out = self.read(args::mr_discussions(&self.host, &self.repo, number))?;
+        if out.iter().all(u8::is_ascii_whitespace) {
+            return Ok(Vec::new());
+        }
+        let web = self
+            .read(args::mr_view(&self.repo, number))
+            .ok()
+            .and_then(|v| model::parse_mr_view(&v).ok())
+            .map(|m| m.web_url)
+            .unwrap_or_default();
+        model::parse_discussions(&out, &web)
+    }
+
+    /// A thread on the line, positioned with the merge request's `diff_refs`.
+    fn add_review_comment(&self, number: u64, c: &NewReviewComment) -> Result<(), GitError> {
+        let m = model::parse_mr_view(&self.read(args::mr_view(&self.repo, number))?)?;
+        let refs = m.diff_refs.ok_or_else(|| {
+            GitError::Other("GitLab did not say what this merge request's diff is".into())
+        })?;
+        let f = Self::file(&model::new_diff_note(c, &refs))?;
+        self.act(args::mr_new_discussion(
+            &self.host, &self.repo, number, &f.path,
+        ))
+    }
+
+    fn reply_review_comment(
+        &self,
+        number: u64,
+        to: &ReviewComment,
+        body: &str,
+    ) -> Result<(), GitError> {
+        if to.thread.is_empty() {
+            return Err(GitError::Other("this comment has no GitLab thread".into()));
+        }
+        let f = Self::file(body)?;
+        self.act(args::mr_reply(
+            &self.host, &self.repo, number, &to.thread, &f.path,
+        ))
+    }
+
     fn problem(&self, e: &GitError) -> Problem {
         problem(e)
     }
@@ -589,6 +630,68 @@ mod tests {
             "{calls:?}"
         );
         assert!(log.snapshot().iter().all(|e| !e.background));
+    }
+
+    #[test]
+    fn line_comments_and_replies_go_through_discussions() {
+        let log = CommandLog::default();
+        let f = FakeGlab::new();
+        let g = gl(&f, &log, None);
+        f.answer("api-discussions", include_str!("fixtures/discussions.json"));
+        f.answer("mr-view", include_str!("fixtures/mr_view.json"));
+        let cs = g.review_comments(42).unwrap();
+        assert_eq!(
+            cs.len(),
+            2,
+            "the plain comment thread and system notes are left out"
+        );
+        assert_eq!((cs[0].path.as_str(), cs[0].line), ("src/a.rs", Some(4)));
+        assert_eq!(cs[0].author.login, "ann");
+        assert_eq!(cs[1].in_reply_to, Some(101));
+        assert_eq!(cs[1].thread, "6a9c1750b37d513a43987b574953fceb50b03ce7");
+        assert!(cs[0].url.ends_with("#note_101"));
+        g.add_review_comment(
+            42,
+            &NewReviewComment {
+                path: "src/a.rs".into(),
+                start_line: 5,
+                line: 5,
+                body: "secret words".into(),
+                commit: String::new(),
+            },
+        )
+        .unwrap();
+        g.reply_review_comment(42, &cs[1], "more secret").unwrap();
+        assert!(
+            g.reply_review_comment(42, &ReviewComment::default(), "x")
+                .is_err()
+        );
+        let calls: Vec<String> = f.calls().iter().map(|c| c.replace('"', "")).collect();
+        assert!(calls[0].ends_with("projects/g%2Fp/merge_requests/42/discussions --paginate"));
+        let post = calls.iter().find(|c| c.contains("--input")).unwrap();
+        assert!(post.contains("-X POST projects/g%2Fp/merge_requests/42/discussions"));
+        let reply = calls.last().unwrap();
+        assert!(
+            reply.contains("discussions/6a9c1750b37d513a43987b574953fceb50b03ce7/notes -F body=@")
+        );
+        assert!(!calls.iter().any(|c| c.contains("secret")));
+        let body = model::new_diff_note(
+            &NewReviewComment {
+                path: "p".into(),
+                line: 3,
+                body: "b".into(),
+                ..Default::default()
+            },
+            &model::DiffRefs {
+                base_sha: "b".into(),
+                head_sha: "h".into(),
+                start_sha: "s".into(),
+            },
+        );
+        let v: serde_json::Value = serde_json::from_str(&body).unwrap();
+        assert_eq!(v["position"]["head_sha"], "h");
+        assert_eq!(v["position"]["new_line"], 3);
+        assert_eq!(v["position"]["position_type"], "text");
     }
 
     #[test]

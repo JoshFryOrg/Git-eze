@@ -201,7 +201,7 @@ pub fn staged(repo: &Repo) -> Result<Vec<FileChange>, GitError> {
 /// The changes `git diff <spec>` shows (`--staged`, `A B`, `HEAD`), one [`FileChange`] per
 /// file. Binary and ignored files are listed but never read.
 pub fn changes(repo: &Repo, spec: &[&str]) -> Result<Vec<FileChange>, GitError> {
-    // --numstat -z: "added\tremoved\tpath\0", "-\t-\tpath" for binary.
+    // numstat -z: "added\tremoved\tpath\0", "-\t-\tpath" for binary.
     let mut args: Vec<&str> = vec!["diff"];
     args.extend_from_slice(spec);
     args.extend(["--numstat", "-z", "--no-renames", "--no-ext-diff"]);

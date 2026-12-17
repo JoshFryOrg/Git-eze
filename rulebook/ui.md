@@ -110,6 +110,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   applies a named set of filters remembered per repository (`RepoPrefs::views`); ref patterns with `*` are
   expanded against the refs that exist when applied, "the last N days" counts from that day, and a pattern that
   matches nothing shows nothing rather than everything (`app::views::SavedView::to_walk`). `git-eze-cli view`.
+  A view saved in the app also keeps the graph columns (widths, hidden, order) and restores them; an older view
+  without them leaves the columns alone; a view needs a name (Save is disabled, saying why) (2026-12-16).
+- **Graph search dims, never hides** (2026-12-16): while a search has matches the other rows show at 40%;
+  "1 of N", Up/Down (and Enter / Shift+Enter) in the box step between matches, Escape clears.
+- **Branch and tag names fold by slash** in the left panel (`app::name_tree`, 2026-12-16): one folder per slash
+  with its count, opened and closed for the session. A rail icon opens the panel with only its section open.
 - **"What happened here?"** (N2d, 2026-12-16): from a blame line's menu, the diff's menu or Alt+W in the diff,
   one panel names the line's last change, the pull request that brought it in, and every commit that changed
   the line (`git log -L`), with Show in graph and Open the pull request. The number comes from git alone (the
@@ -176,7 +182,10 @@ counts what is in use today and lists the migration.
   heading, empty, loading, error, dialog_footer, badge}`; a sidebar section is `Tab::section_header`; all
   titles in sentence case. Bars that hold controls take `ui::size::{tab_bar, header_row, pane_header,
   dense_row}`; other fixed heights are named constants in `ui::layout`. Hover tooltips we build go through
-  `ui::menus::tip`, hidden while a menu is open. `ui::scan` fails a view that uses gpui-kit button sizes or
+  `ui::menus::tip`, hidden while a menu is open. **A tooltip never repeats text already on screen**
+  (maintainer, 2026-12-17: "why does a button with text have a tooltip"): a button showing its label has no
+  tooltip unless the tooltip says more (a shortcut, what it will do); an icon-only button keeps one;
+  `labels::clip` shows its text as a tooltip only when that text was cut short. `ui::scan` fails a view that uses gpui-kit button sizes or
   variants, `Button::new`, `IconName::`/`Icon::new` outside `icons.rs`, a literal control height or its own
   banner tint, and fails when the icon map gives one picture to two constants.
 - **Switch, segmented, radius and spacing (S4c, 2026-12-15).** An on/off setting is `ui::button::switch`; a group

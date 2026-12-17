@@ -137,9 +137,19 @@ impl crate::forge::Forge for Gh {
     }
 
     fn issues(&self) -> Result<Vec<crate::forge::Issue>, GitError> {
-        Ok(model::neutral(model::parse_issues(
+        let mut issues: Vec<crate::forge::Issue> = model::neutral(model::parse_issues(
             &self.read(args::issue_list(&self.repo))?,
-        )?))
+        )?);
+        // Sub-issues are extra: when the query fails (an old GitHub Enterprise) the list is flat.
+        if let Ok(pairs) = self
+            .read(args::issue_parents(&self.repo))
+            .and_then(|b| model::parse_issue_parents(&b))
+        {
+            for i in &mut issues {
+                i.parent = pairs.iter().find(|(c, _)| *c == i.number).map(|(_, p)| *p);
+            }
+        }
+        Ok(issues)
     }
 
     fn releases(&self) -> Result<Vec<crate::forge::Release>, GitError> {
@@ -209,6 +219,20 @@ impl crate::forge::Forge for Gh {
     ) -> Result<(), GitError> {
         let f = MessageFile::new(&c.body).map_err(|e| GitError::Other(e.to_string()))?;
         self.act(args::add_review_comment(&self.repo, number, c, &f.path))
+    }
+
+    /// GitHub answers the thread's first comment; an answer to an answer goes there too.
+    fn reply_review_comment(
+        &self,
+        number: u64,
+        to: &crate::forge::ReviewComment,
+        body: &str,
+    ) -> Result<(), GitError> {
+        let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
+        let root = to.in_reply_to.unwrap_or(to.id);
+        self.act(args::reply_review_comment(
+            &self.repo, number, root, &f.path,
+        ))
     }
 }
 
@@ -431,7 +455,11 @@ mod tests {
         assert!(g.checks(15330).unwrap().is_empty());
         let calls = f.calls();
         assert!(calls[0].starts_with("pr list -R o/r --state open"));
-        assert!(calls.iter().all(|c| c.contains("o/r")));
+        assert!(
+            calls
+                .iter()
+                .all(|c| c.contains("o/r") || c.contains("owner=o"))
+        );
         assert!(log.snapshot().iter().all(|e| e.background));
     }
 
@@ -509,8 +537,15 @@ mod tests {
             "api -X POST repos/o/r/pulls/7/comments -f commit_id=abc -f path=src/a.rs -F line=5 -f side=RIGHT -F start_line=3"
         ));
         assert!(calls[1].contains("-F body=@"));
+        // A reply to an answer goes to the thread's first comment.
+        g.reply_review_comment(7, &cs[1], "Thanks").unwrap();
+        let calls: Vec<String> = f.calls().iter().map(|c| c.replace('"', "")).collect();
+        assert!(
+            calls[2].starts_with("api -X POST repos/o/r/pulls/7/comments/11/replies -F body=@")
+        );
+        assert!(!calls[2].contains("Thanks"));
         let snap = log.snapshot();
-        assert!(snap[0].background && !snap[1].background);
+        assert!(snap[0].background && !snap[1].background && !snap[2].background);
     }
 
     #[test]

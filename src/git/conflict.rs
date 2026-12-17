@@ -827,7 +827,7 @@ mod tests {
         assert!(to_display(b"\xff\xfe").is_none());
     }
 
-    // ---- In temp repos ----
+    // In temp repos
 
     fn repo_with(dir: &Path, base: &[u8], ours: &[u8], theirs: &[u8]) -> Repo {
         init(dir);

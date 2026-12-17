@@ -74,7 +74,11 @@ step (`cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo t
   plan, release notes, settings rows, conflict cards) in dark and light, and a click-through of each: PrintWindow
   returned a black client area and input injection was refused (screen locked); a real call by the maintainer (no
   model was called by any test or check).
-- **Owed by design**: the `stream-*.jsonl` fixtures are built from the documented shapes, not recorded (D10).
+- **Fixtures (D10)**: `stream-subscription.jsonl` and `auth-status-subscription.json` are recorded (2026-12-16).
+  The other five streams were rewritten on `next/0.1.2` to the recorded events' exact field names, order and types
+  (`src/ai/claude/fixtures/README.md` says which and why). **Proof owed:** a real recording of a rate-limit retry,
+  a budget stop, a signed-out run and a reply with no structured output, on the maintainer's own `claude` (an
+  agent may not spend the subscription).
 
 ## Goals
 

@@ -26,10 +26,10 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Base images: rust:1-bookworm (ci/Dockerfile, packaging/Dockerfile), debian:bookworm-slim (packaging/Dockerfile's
-  # vkd3d stage). VKD3D_COMMIT there is a hand pin (rulebook/dependencies.md).
+  # Base image: rust:1-bookworm (ci/Dockerfile, the local Linux gate). PDFium and WiX in packaging/package.sh and
+  # deploy.yml are hand pins (rulebook/dependencies.md).
   - package-ecosystem: "docker"
-    directories: ["/ci", "/packaging"]
+    directories: ["/ci"]
     target-branch: "develop"
     schedule: { interval: "daily", time: "06:00", timezone: "Europe/London" }
     commit-message: { prefix: "ci(deps)", include: "scope" }

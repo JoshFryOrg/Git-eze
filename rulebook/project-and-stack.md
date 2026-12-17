@@ -39,13 +39,22 @@ Written by agents and can be wrong: the maintainer is the authority.
   hosted runner, whose cache mounts never survive). Only two workflows exist, and only they start CI (maintainer, 2026-12-16):
   `pr-checks.yml` on a pull request, and `deploy.yml` on a version tag (or the maintainer re-running a tag).
   An agent never starts a run by hand (`gh workflow run`, a re-run, `workflow_dispatch`) on a branch with no
-  PR. Before a release, `deploy.yml` runs `ci/Dockerfile`: the Linux gate again, then clippy `--all-targets -D warnings` for
-  `aarch64-unknown-linux-gnu` (plus a linked `cargo build`) and for `x86_64-pc-windows-gnu`, and native jobs on
-  `windows-latest` (MSVC) and `macos-latest` run clippy and nextest; the release is built only when they pass (maintainer, 2026-12-16, for going public:
-  hosted Windows and macOS runners are free for a public repository). A change that
-  touches platform code runs `docker build -f ci/Dockerfile .` locally before its PR. The MSVC and Apple targets cannot be checked from Linux
-  without Microsoft's or Apple's SDKs, which is why they run on their own runners. Reason: one gate everywhere means a green CI is the same claim as a green
-  local run.
+  PR. On a tag, `deploy.yml` runs one job per platform on its own native runner, all at once: x86_64 Linux
+  (`ubuntu-latest`), aarch64 Linux (`ubuntu-24.04-arm`), Windows MSVC (`windows-latest`) and macOS Apple silicon
+  (`macos-latest`). Each runs clippy `--all-targets -D warnings` and `cargo nextest run --no-fail-fast`, then builds
+  and packages its asset (`packaging/package.sh`); the release is published only when all four pass (maintainer,
+  2026-12-16, for going public: hosted runners are free for a public repository). A change that touches platform
+  code runs `docker build -f ci/Dockerfile .` (the Linux gate) locally before its PR. Reason: one gate everywhere
+  means a green CI is the same claim as a green local run.
+- **aislop scans every pull request** (maintainer's request, 2026-12-17): a second `pr-checks.yml` job runs
+  `aislop ci` at a pinned version (Dependabot does not see an `npx` pin: move it by hand, on purpose), with
+  telemetry off in `.aislop/config.yml` and the environment. It fails on any finding not in
+  `.aislop/ci-baseline.json`; fix the finding, or switch a rule off for named files in the config with the
+  reason beside it. Never grow the baseline to pass; `aislop baseline prune` shrinks it as findings are fixed.
+- **CI builds light, the app runs smooth**: `pr-checks.yml` sets `CARGO_PROFILE_DEV_DEBUG=0` and unoptimised
+  dependencies (`--config profile.dev.package."*".opt-level=0`), since CI only lints and tests; the local
+  `[profile.dev]` keeps optimised dependencies so a debug app is usable (maintainer, 2026-12-16). PR caches stay
+  per branch: nothing runs on `develop` to warm one (maintainer's choice, the same day).
 - **Fast inner loop, full gate before the PR** (maintainer, 2026-12-16, to cut minutes off every item): while
   working through a batch, each commit runs `cargo fmt --check`, `cargo clippy --lib --bins -- -D warnings`
   (`--tests` too when test code changed) and only the touched modules' tests (`cargo test --lib <module>`, or
@@ -54,6 +63,10 @@ Written by agents and can be wrong: the maintainer is the authority.
   `debug = "line-tables-only"` for dev builds (`Cargo.toml`), and `cargo-nextest` (prebuilt, local only; CI keeps
   `cargo test`). Measured 2026-12-16: an incremental test build fell from 29 s to 18 s; the test run (~50 s) is
   bound by a few git-heavy tests that each take about 30 s on Windows.
+- **Worktrees share the main checkout's build folder** (maintainer's request, 2026-12-16): in a worktree, set
+  `CARGO_TARGET_DIR` to the main checkout's `target/` (Git Bash: `export CARGO_TARGET_DIR=/c/repos/Git-eze/target`)
+  before building. Reason: a worktree's own `target/` starts cold, and a GPUI build from nothing takes many minutes;
+  cargo's lock on the folder makes concurrent builds wait rather than collide.
 - **An agent's app run never touches the user's real settings** (maintainer's request, 2026-12-14, after phase 6
   testing put scratch repos into the real recent list): every agent's app run sets `GIT_EZE_CONFIG_DIR` and
   `GIT_EZE_CACHE_DIR` (and `GIT_EZE_DATA_DIR`, phase 12b: installed tools and folder views) to a throwaway folder

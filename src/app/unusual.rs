@@ -176,9 +176,93 @@ pub fn pieces(len: usize, found: &[Found]) -> Vec<(Range<usize>, Option<usize>)>
     out
 }
 
+/// A whole-text layout difference a conflict view points out (N2k), since the boxes above
+/// only see one line at a time and a conflict's two sides are shown with line ends dropped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// One side mixes CRLF and LF line ends.
+    MixedEndings,
+    /// One side ends its lines with CRLF and the other with LF.
+    EndingsDiffer,
+    /// One side indents some lines with tabs and others with spaces.
+    MixedIndent,
+    /// One side indents with tabs and the other with spaces.
+    IndentDiffers,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Style {
+    None,
+    A,
+    B,
+    Mixed,
+}
+
+fn add(st: Style, next: Style) -> Style {
+    match (st, next) {
+        (s, Style::None) => s,
+        (Style::None, n) => n,
+        (s, n) if s == n => s,
+        _ => Style::Mixed,
+    }
+}
+
+/// (line ends: A = LF, B = CRLF; indentation: A = tabs, B = spaces) of one text.
+fn styles(text: &[u8]) -> (Style, Style) {
+    let (mut ends, mut indent) = (Style::None, Style::None);
+    for line in text.split_inclusive(|b| *b == b'\n') {
+        if line.ends_with(b"\r\n") {
+            ends = add(ends, Style::B);
+        } else if line.ends_with(b"\n") {
+            ends = add(ends, Style::A);
+        }
+        indent = add(
+            indent,
+            match line.first() {
+                Some(b'\t') => Style::A,
+                Some(b' ') => Style::B,
+                _ => Style::None,
+            },
+        );
+    }
+    (ends, indent)
+}
+
+/// What to point out about the layout of a conflict's two sides, mixed first. Pure.
+pub fn layout(ours: &[u8], theirs: &[u8]) -> Vec<Layout> {
+    let (oe, oi) = styles(ours);
+    let (te, ti) = styles(theirs);
+    let mut out = Vec::new();
+    if oe == Style::Mixed || te == Style::Mixed {
+        out.push(Layout::MixedEndings);
+    } else if oe != Style::None && te != Style::None && oe != te {
+        out.push(Layout::EndingsDiffer);
+    }
+    if oi == Style::Mixed || ti == Style::Mixed {
+        out.push(Layout::MixedIndent);
+    } else if oi != Style::None && ti != Style::None && oi != ti {
+        out.push(Layout::IndentDiffers);
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn layout_differences_between_two_sides() {
+        assert!(layout(b"a\nb\n", b"c\n").is_empty());
+        assert_eq!(layout(b"a\r\nb\n", b"c\n"), [Layout::MixedEndings]);
+        assert_eq!(layout(b"a\r\n", b"c\n"), [Layout::EndingsDiffer]);
+        assert_eq!(layout(b"\ta\n  b\n", b"c\n"), [Layout::MixedIndent]);
+        assert_eq!(
+            layout(b"\ta\r\n", b"    a\n"),
+            [Layout::EndingsDiffer, Layout::IndentDiffers]
+        );
+        // A side with no line end or no indentation says nothing about it.
+        assert!(layout(b"a", b"\tb\r\n").is_empty());
+    }
 
     fn kinds(s: &str) -> Vec<Kind> {
         find(s).into_iter().map(|f| f.kind).collect()

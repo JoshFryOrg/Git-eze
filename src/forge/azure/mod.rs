@@ -207,6 +207,38 @@ impl Forge for Az {
         self.act(args::pr_thread(self.repo()?, number, &f.path))
     }
 
+    fn review_comments(&self, number: u64) -> Result<Vec<ReviewComment>, GitError> {
+        let r = self.repo()?;
+        model::parse_threads(&self.read(args::pr_threads(r, number))?, r, number)
+    }
+
+    /// A new thread anchored on the lines of the new version.
+    fn add_review_comment(&self, number: u64, c: &NewReviewComment) -> Result<(), GitError> {
+        let f = Self::file(&model::line_thread_body(c))?;
+        self.act(args::pr_thread(self.repo()?, number, &f.path))
+    }
+
+    /// Answers under the thread's first comment.
+    fn reply_review_comment(
+        &self,
+        number: u64,
+        to: &ReviewComment,
+        body: &str,
+    ) -> Result<(), GitError> {
+        if to.thread.is_empty() {
+            return Err(GitError::Other(
+                "this comment has no Azure DevOps thread".into(),
+            ));
+        }
+        let f = Self::file(&model::reply_body(body, 1))?;
+        self.act(args::pr_thread_reply(
+            self.repo()?,
+            number,
+            &to.thread,
+            &f.path,
+        ))
+    }
+
     /// Approve is the `approve` vote; "request changes" is `wait-for-author`. Text goes as a
     /// comment.
     fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
@@ -520,6 +552,61 @@ mod tests {
         assert!(calls[5].contains("--vote wait-for-author"));
         assert_eq!(calls[6], "repos pr checkout --id 4");
         assert!(log.snapshot().iter().all(|e| !e.background));
+    }
+
+    #[test]
+    fn line_comments_and_replies_are_threads() {
+        let log = CommandLog::default();
+        let f = FakeAz::new();
+        let a = az(&f, &log);
+        f.answer(
+            "invoke-pullRequestThreads",
+            include_str!("fixtures/threads.json"),
+        );
+        let cs = a.review_comments(12).unwrap();
+        assert_eq!(
+            cs.len(),
+            2,
+            "a general thread and system comments are left out"
+        );
+        assert_eq!((cs[0].path.as_str(), cs[0].line), ("src/a.rs", Some(7)));
+        assert_eq!(cs[0].author.login, "ann@contoso.com");
+        assert_eq!(cs[1].in_reply_to, Some(cs[0].id));
+        assert_eq!(cs[1].thread, "5");
+        assert_ne!(cs[0].id, cs[1].id);
+        a.add_review_comment(
+            12,
+            &NewReviewComment {
+                path: "src/a.rs".into(),
+                start_line: 6,
+                line: 7,
+                body: "secret words".into(),
+                commit: String::new(),
+            },
+        )
+        .unwrap();
+        a.reply_review_comment(12, &cs[1], "more secret").unwrap();
+        assert!(
+            a.reply_review_comment(12, &ReviewComment::default(), "x")
+                .is_err()
+        );
+        let calls = f.calls();
+        assert!(calls[0].contains("pullRequestThreads") && calls[0].contains("pullRequestId=12"));
+        assert!(calls[1].contains("pullRequestThreads") && calls[1].contains("--in-file"));
+        assert!(calls[2].contains("pullRequestThreadComments") && calls[2].contains("threadId=5"));
+        assert!(!calls.iter().any(|c| c.contains("secret")));
+        let body: serde_json::Value =
+            serde_json::from_str(&model::line_thread_body(&NewReviewComment {
+                path: "src/a.rs".into(),
+                start_line: 6,
+                line: 7,
+                body: "b".into(),
+                commit: String::new(),
+            }))
+            .unwrap();
+        assert_eq!(body["threadContext"]["filePath"], "/src/a.rs");
+        assert_eq!(body["threadContext"]["rightFileStart"]["line"], 6);
+        assert_eq!(body["threadContext"]["rightFileEnd"]["line"], 7);
     }
 
     #[test]

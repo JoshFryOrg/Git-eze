@@ -1,8 +1,0 @@
-Dialog	HCentering	VCentering	Width	Height	Attributes	Title	Control_First	Control_Default	Control_Cancel
-s72	i2	i2	i2	i2	i4	L128	s50	S50	S50
-Dialog	Dialog
-PathOptions	50	50	310	140	3	Git-eze Setup	AddPath	Install	Cancel
-ProgressDlg	50	50	310	140	1	Git-eze Setup	Cancel	Cancel	Cancel
-DoneDlg	50	50	310	140	3	Git-eze Setup	Finish	Finish	Finish
-CancelledDlg	50	50	310	140	3	Git-eze Setup	Finish	Finish	Finish
-FailedDlg	50	50	310	140	3	Git-eze Setup	Finish	Finish	Finish

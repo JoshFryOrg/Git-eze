@@ -253,7 +253,7 @@ pub fn config_dir_for(prefs: &crate::app::settings::RepoPrefs) -> Option<PathBuf
     prefs.gh_account.as_ref().and_then(|a| a.config_dir.clone())
 }
 
-// ---- The account switcher in the top bar (phase 13e) -----------------------------------------
+// The account switcher in the top bar
 
 /// One row of the account switcher's list.
 #[derive(Clone, Debug, PartialEq, Eq)]

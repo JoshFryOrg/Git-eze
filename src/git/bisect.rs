@@ -38,6 +38,21 @@ pub struct Bisect {
     pub good: Vec<String>,
     /// The first bad commit, once git has found it.
     pub found: Option<String>,
+    /// Every commit still possible: reachable from the bad commit and from no good one, the
+    /// bad end included (`git rev-list <bad> --not <good>...`), at most [`MAX_RANGE`].
+    pub range: std::collections::HashSet<String>,
+}
+
+/// The most commits kept in [`Bisect::range`] for shading; a larger range is shaded in part.
+pub const MAX_RANGE: usize = 50_000;
+
+/// Object ids from `git rev-list` output, one per line. Pure.
+pub fn parse_ids(text: &str) -> std::collections::HashSet<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && l.bytes().all(|b| b.is_ascii_hexdigit()))
+        .map(str::to_string)
+        .collect()
 }
 
 /// `git rev-list --bisect-vars` output: `bisect_rev=...`, `bisect_nr=N` (left after this step),
@@ -108,7 +123,12 @@ impl Repo {
                 "--not".into(),
             ];
             args.extend(st.good.iter().cloned());
-            let vars = self.git.run(args, Mode::Background)?;
+            let vars = self.git.run(args.clone(), Mode::Background)?;
+            args.remove(1);
+            args.insert(1, format!("--max-count={MAX_RANGE}"));
+            st.range = parse_ids(&String::from_utf8_lossy(
+                &self.git.run(args, Mode::Background)?,
+            ));
             let (rev, all, steps) = parse_vars(&String::from_utf8_lossy(&vars));
             st.remaining = all;
             st.steps = steps;
@@ -172,6 +192,9 @@ mod tests {
             Some("0123abcd")
         );
         assert_eq!(parse_found("Bisecting: 3 revisions left"), None);
+        let ids = parse_ids("abc1\n\nnot an id\ndef2\n");
+        assert_eq!(ids.len(), 2);
+        assert!(ids.contains("abc1") && ids.contains("def2"));
     }
 
     /// Ten commits; commit 6 writes "bad" into f.
@@ -204,6 +227,10 @@ mod tests {
                 break;
             }
             assert!(st.remaining > 1);
+            // The range holds the bad end and never a good one.
+            assert!(st.range.contains(st.bad.as_ref().unwrap()));
+            assert!(st.good.iter().all(|g| !st.range.contains(g)));
+            assert!(st.range.len() >= st.remaining);
             let text = std::fs::read_to_string(dir.join("f")).unwrap();
             let mark = if text.starts_with("bad") {
                 Mark::Bad

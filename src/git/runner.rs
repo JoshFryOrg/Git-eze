@@ -239,6 +239,101 @@ impl Runner {
         }
     }
 
+    /// As [`Runner::run_with_input`], but reads at most `max` bytes of stdout and then stops the
+    /// program: the second value is `true` when it was stopped early. Used to read a blob's
+    /// header and its first bytes (`git cat-file --batch`) without holding a whole large file in
+    /// memory. Logged like every other command; a program stopped early is not an error.
+    pub fn run_head<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        input: &[u8],
+        max: usize,
+    ) -> Result<(Vec<u8>, bool), GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        use std::io::{Read, Write};
+        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+        let mut cmd = self.command(&args, mode);
+        cmd.stdin(Stdio::piped());
+        let display = display_command(&self.program, &args);
+        let started = Instant::now();
+        let spawn_error = |e: std::io::Error| {
+            self.log.push(LogEntry {
+                display: display.clone(),
+                exit_code: None,
+                stderr: e.to_string(),
+                duration: started.elapsed(),
+                background: mode == Mode::Background,
+                dry_run: false,
+                at: unix_now(),
+            });
+            GitError::Spawn {
+                program: self.program.clone(),
+                source: e,
+            }
+        };
+        let mut child = cmd.spawn().map_err(spawn_error)?;
+        let mut stdin = child.stdin.take().expect("stdin was piped");
+        let bytes = input.to_vec();
+        // Written on a thread, and stdin closed after, so the program sees the end of its input.
+        let writer = std::thread::spawn(move || {
+            let _ = stdin.write_all(&bytes);
+        });
+        let mut err = child.stderr.take().expect("stderr was piped");
+        let err_thread = std::thread::spawn(move || {
+            let mut buf = Vec::new();
+            let _ = err.read_to_end(&mut buf);
+            buf
+        });
+        let mut out = child.stdout.take().expect("stdout was piped");
+        let mut stdout = Vec::new();
+        let mut buf = vec![0u8; 64 * 1024];
+        let mut stopped = false;
+        loop {
+            match out.read(&mut buf) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    let room = max - stdout.len();
+                    stdout.extend_from_slice(&buf[..n.min(room)]);
+                    if stdout.len() >= max {
+                        stopped = true;
+                        let _ = child.kill();
+                        break;
+                    }
+                }
+            }
+        }
+        drop(out);
+        let status = child.wait();
+        let _ = writer.join();
+        let stderr_bytes = err_thread.join().unwrap_or_default();
+        let stderr = String::from_utf8_lossy(&stderr_bytes)
+            .trim_end()
+            .to_string();
+        let code = status.as_ref().ok().and_then(|s| s.code());
+        self.log.push(LogEntry {
+            display: display.clone(),
+            exit_code: code,
+            stderr: stderr.clone(),
+            duration: started.elapsed(),
+            background: mode == Mode::Background,
+            dry_run: false,
+            at: unix_now(),
+        });
+        if stopped || code == Some(0) {
+            Ok((stdout, stopped))
+        } else {
+            Err(GitError::Failed {
+                command: display,
+                code,
+                stderr,
+            })
+        }
+    }
+
     /// Runs a long command (fetch, pull, push, clone), keeping `progress` up to date with the last
     /// line git wrote to stderr (its `--progress` output) and killing the process when
     /// `progress.cancel()` is called. Logged like every other command.

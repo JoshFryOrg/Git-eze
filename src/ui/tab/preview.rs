@@ -51,7 +51,16 @@ pub(super) fn preview_text(action: &Risky, p: &Preview, abbrev: usize) -> String
         };
         let files: Vec<&str> = p.conflicts.iter().take(NAMED).map(String::as_str).collect();
         let more = p.conflicts.len().saturating_sub(NAMED);
-        let mut t = format!("{head}\n  {}", files.join("\n  "));
+        let mut t = match &p.stops_at {
+            Some(c) => format!(
+                "{} {} {}\n{head}\n  {}",
+                s::PV_STOPS_AT,
+                oid::short(&c.id, abbrev),
+                c.subject,
+                files.join("\n  ")
+            ),
+            None => format!("{head}\n  {}", files.join("\n  ")),
+        };
         if more > 0 {
             t.push_str(&format!("\n  {more} {}", s::PV_MORE));
         }
@@ -136,6 +145,13 @@ mod tests {
         };
         let t = preview_text(&Risky::Rebase("x".into()), &rebase, 7);
         assert!(t.contains(s::PV_REPLAYED) && t.contains(s::PV_MAY_CONFLICT));
+        assert!(!t.contains(s::PV_STOPS_AT));
+        let stops = Preview {
+            stops_at: Some(c(3)),
+            ..rebase.clone()
+        };
+        let t = preview_text(&Risky::Rebase("x".into()), &stops, 7);
+        assert!(t.contains(s::PV_STOPS_AT) && t.contains("c3"));
         let push = Preview {
             lost: vec![c(2)],
             remote_moved: true,

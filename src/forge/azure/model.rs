@@ -455,6 +455,7 @@ pub fn parse_work_items(bytes: &[u8], r: &AzRepo) -> Result<Vec<t::Issue>, GitEr
                 labels,
                 url: r.work_item_url(w.id),
                 updated_at: w.text("System.ChangedDate"),
+                parent: None,
             }
         })
         .collect())
@@ -516,6 +517,112 @@ pub fn comment_body(text: &str) -> String {
         "status": 1,
     })
     .to_string()
+}
+
+/// One comment thread from `pullRequestThreads` (N3a).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Thread {
+    pub id: u64,
+    pub thread_context: Option<ThreadContext>,
+    pub comments: Vec<ThreadComment>,
+    pub is_deleted: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ThreadContext {
+    pub file_path: String,
+    pub right_file_start: Option<FilePosition>,
+    pub right_file_end: Option<FilePosition>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct FilePosition {
+    pub line: u32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct ThreadComment {
+    pub id: u64,
+    pub parent_comment_id: u64,
+    pub author: Option<Identity>,
+    pub content: String,
+    pub published_date: String,
+    pub comment_type: String,
+    pub is_deleted: bool,
+}
+
+/// A comment's id across threads: Azure DevOps numbers comments 1, 2, ... inside each thread,
+/// so the thread id goes in the high bits. Pure.
+pub fn comment_key(thread: u64, comment: u64) -> u64 {
+    (thread << 16) | (comment & 0xFFFF)
+}
+
+/// The comments on lines: every live thread on a file line (its `threadContext`), system
+/// comments left out; an answer points at its parent's key. Pure.
+pub fn parse_threads(bytes: &[u8], r: &AzRepo, pr: u64) -> Result<Vec<t::ReviewComment>, GitError> {
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok(Vec::new());
+    }
+    let w: Wrapped<Thread> = parse_object("az devops invoke pullRequestThreads", bytes)?;
+    let mut out = Vec::new();
+    for th in w.value.into_iter().filter(|t| !t.is_deleted) {
+        let Some(ctx) = th.thread_context else {
+            continue;
+        };
+        let line = ctx
+            .right_file_end
+            .or(ctx.right_file_start)
+            .map(|p| p.line)
+            .filter(|l| *l > 0);
+        let path = ctx.file_path.trim_start_matches('/').to_string();
+        for c in th
+            .comments
+            .iter()
+            .filter(|c| !c.is_deleted && c.comment_type != "system")
+        {
+            out.push(t::ReviewComment {
+                id: comment_key(th.id, c.id),
+                author: t::ForgeUser::new(c.author.clone().unwrap_or_default().login()),
+                path: path.clone(),
+                line,
+                body: c.content.clone(),
+                created_at: c.published_date.clone(),
+                in_reply_to: (c.parent_comment_id != 0)
+                    .then(|| comment_key(th.id, c.parent_comment_id)),
+                url: format!("{}?discussionId={}", r.pr_web_url(pr), th.id),
+                thread: th.id.to_string(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// A new thread on lines `c.start_line..=c.line` of the new version. Pure.
+pub fn line_thread_body(c: &t::NewReviewComment) -> String {
+    let start = if c.start_line == 0 || c.start_line > c.line {
+        c.line
+    } else {
+        c.start_line
+    };
+    serde_json::json!({
+        "comments": [{"parentCommentId": 0, "content": c.body, "commentType": 1}],
+        "status": 1,
+        "threadContext": {
+            "filePath": format!("/{}", c.path.trim_start_matches('/')),
+            "rightFileStart": {"line": start, "offset": 1},
+            "rightFileEnd": {"line": c.line, "offset": 1},
+        },
+    })
+    .to_string()
+}
+
+/// An answer in a thread, under comment `parent` (its number inside the thread). Pure.
+pub fn reply_body(text: &str, parent: u64) -> String {
+    serde_json::json!({"content": text, "parentCommentId": parent, "commentType": 1}).to_string()
 }
 
 /// The pull request id in the `pullRequests` POST answer.

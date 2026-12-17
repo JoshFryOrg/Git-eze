@@ -268,17 +268,17 @@ pub const COMMANDS: &[Spec] = &[
     repo(spec(
         "preview.merge",
         "The commits merging REV brings in, and the files that would conflict",
-        "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
+        "{safe, lost, moved: [commit], conflicts: [path], stops_at: commit|null, remote_moved}",
     )),
     repo(spec(
         "preview.rebase",
         "The commits rebasing onto REV replays, and the files that may conflict",
-        "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
+        "{safe, lost, moved: [commit], conflicts: [path], stops_at: commit|null, remote_moved}",
     )),
     repo(spec(
         "preview.cherry-pick",
         "The commit cherry-picking REV copies, and the files that would conflict",
-        "{safe, lost, moved: [commit], conflicts: [path], remote_moved}",
+        "{safe, lost, moved: [commit], conflicts: [path], stops_at: commit|null, remote_moved}",
     )),
     repo(spec(
         "preview.force-push",
@@ -605,6 +605,11 @@ pub const COMMANDS: &[Spec] = &[
         "{number, path, line, start_line, suggestion}",
     )),
     repo(spec(
+        "pr.reply",
+        "Answers a thread of comments on a line of a pull request's diff (the ID from pr comments)",
+        "{number, id, thread}",
+    )),
+    repo(spec(
         "pr.review",
         "Approves a pull request (--approve) or requests changes (--request-changes --body)",
         "{number, verdict}",
@@ -654,6 +659,11 @@ pub const COMMANDS: &[Spec] = &[
         "Fetches every remote of each repository of a workspace",
         "{name, repos: [{path, ok, error}]}",
     ),
+    gui(spec(
+        "workspace.open",
+        "Opens a workspace's repositories in the running app, one tab each (exit 7 when it is not running)",
+        "{name, opened, already_open, missing}",
+    )),
     repo(spec(
         "signing.status",
         "Whether new commits are signed here, and with which format and key",
@@ -708,6 +718,11 @@ pub const COMMANDS: &[Spec] = &[
         "blame",
         "Which commit last changed each line of a file",
         "{path, rev, lines: [{line, id, author, author_time, summary, text}]}",
+    )),
+    repo(spec(
+        "show",
+        "What one file's change in a commit is: kind, size, image or video size, PDF pages, archive entries",
+        "{rev, path, old: Preview|null, new: Preview|null, entries: [{path, change, old_size, new_size}]|null}",
     )),
     repo(spec(
         "compare",
@@ -833,8 +848,8 @@ pub const COMMANDS: &[Spec] = &[
     )),
     gui(spec(
         "log-commands",
-        "Every git, gh and josh command the running app's tabs have run this session",
-        "{commands: [{window, tab, command, exit, ms, background}]}",
+        "Every git, gh and josh command the running app's tabs have run this session; --follow streams new ones until interrupted (JSON lines with --json)",
+        "{commands: [{window, tab, index, command, exit, ms, background}]}",
     )),
     spec(
         "skill.print",

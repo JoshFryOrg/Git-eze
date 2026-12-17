@@ -407,7 +407,7 @@ impl Tab {
         self.refresh_github(true, cx);
     }
 
-    // ---- The pull request view ------------------------------------------------------------
+    // The pull request view
 
     pub(super) fn open_pr(&mut self, number: u64, cx: &mut Context<Self>) {
         let Some(gh) = self.gh(cx) else {
@@ -716,7 +716,7 @@ impl Tab {
         self.gh_action(window, cx, done, move |gh| gh.rerun_failed(run.id));
     }
 
-    // ---- Start a pull request ---------------------------------------------------------------
+    // Start a pull request
 
     /// From a branch's menu: reads the commits it would contain, then opens the dialog with the
     /// title and description filled in from them.
@@ -911,12 +911,27 @@ impl Tab {
                         .w_full()
                         .child(clip("pr-head", branch.clone()).font_weight(FontWeight::SEMIBOLD))
                         .children(ai_row)
-                        .child(field(s::PR_TITLE, Input::new(&t).into_any_element()))
+                        .child(field(
+                            s::PR_TITLE,
+                            Input::new(&t).cleanable(true).into_any_element(),
+                        ))
                         .child(field(s::PR_BODY, Textarea::new(&b).into_any_element()))
-                        .child(field(s::PR_BASE, Input::new(&ba).into_any_element()))
-                        .child(field(s::PR_REVIEWERS, Input::new(&rv).into_any_element()))
-                        .child(field(s::PR_LABELS, Input::new(&lb).into_any_element()))
-                        .child(field(s::PR_ISSUES, Input::new(&is).into_any_element()))
+                        .child(field(
+                            s::PR_BASE,
+                            Input::new(&ba).cleanable(true).into_any_element(),
+                        ))
+                        .child(field(
+                            s::PR_REVIEWERS,
+                            Input::new(&rv).cleanable(true).into_any_element(),
+                        ))
+                        .child(field(
+                            s::PR_LABELS,
+                            Input::new(&lb).cleanable(true).into_any_element(),
+                        ))
+                        .child(field(
+                            s::PR_ISSUES,
+                            Input::new(&is).cleanable(true).into_any_element(),
+                        ))
                         .child(
                             Checkbox::new("pr-draft")
                                 .label(s::PR_DRAFT)
@@ -1019,7 +1034,7 @@ impl Tab {
         );
     }
 
-    // ---- Rendering --------------------------------------------------------------------------
+    // Rendering
 
     /// A small badge for the graph: `#123` with its checks glyph, for a branch with an open pull
     /// request. Clicking it opens the pull request.
@@ -1354,7 +1369,8 @@ impl Tab {
         } else {
             &[]
         };
-        for (i, issue) in issues.iter().enumerate() {
+        for (i, depth) in crate::app::github_state::issue_tree(issues) {
+            let issue = &issues[i];
             let url = issue.url.clone();
             let (u1, u2, n) = (url.clone(), url.clone(), issue.number);
             out.push(
@@ -1364,6 +1380,7 @@ impl Tab {
                     .items_center()
                     .gap_1()
                     .px_2()
+                    .pl(px(8. + 12. * depth as f32))
                     .radius_row()
                     .cursor_pointer()
                     .hover(|d| d.bg(theme.list_hover))
@@ -1520,8 +1537,7 @@ impl Tab {
             .flex()
             .flex_col()
             .gap_2();
-        let close = crate::ui::button::secondary("pr-close", crate::ui::button::Size::Small)
-            .label(s::CLOSE)
+        let close = crate::ui::button::icon("pr-close", crate::ui::icons::CLOSE, s::CLOSE, false)
             .on_click(cx.listener(|this, _, _, cx| this.close_pr(cx)));
         let Some(d) = view.detail.as_ref() else {
             let text = view.error.clone().unwrap_or_else(|| s::PR_LOADING.into());

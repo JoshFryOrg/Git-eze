@@ -192,6 +192,47 @@ pub fn mr_note(host: &str, repo: &str, iid: u64, body_file: &Path) -> Vec<String
     a
 }
 
+/// Every thread of a merge request, every page (N3a).
+pub fn mr_discussions(host: &str, repo: &str, iid: u64) -> Vec<String> {
+    let mut a = api_get(
+        host,
+        &format!("{}/merge_requests/{iid}/discussions", project(repo)),
+    );
+    a.push("--paginate".into());
+    a
+}
+
+/// Starts a thread on a line from the JSON body in `body_file` (`model::new_diff_note`).
+pub fn mr_new_discussion(host: &str, repo: &str, iid: u64, body_file: &Path) -> Vec<String> {
+    let mut a = api_post(
+        host,
+        &format!("{}/merge_requests/{iid}/discussions", project(repo)),
+    );
+    a.extend(v(&["-H", "Content-Type: application/json", "--input"]));
+    a.push(body_file.to_string_lossy().into_owned());
+    a
+}
+
+/// Answers thread `discussion` with the text in `body_file`.
+pub fn mr_reply(
+    host: &str,
+    repo: &str,
+    iid: u64,
+    discussion: &str,
+    body_file: &Path,
+) -> Vec<String> {
+    let mut a = api_post(
+        host,
+        &format!(
+            "{}/merge_requests/{iid}/discussions/{discussion}/notes",
+            project(repo)
+        ),
+    );
+    a.push("-F".into());
+    a.push(format!("body=@{}", body_file.to_string_lossy()));
+    a
+}
+
 pub fn mr_approve(repo: &str, iid: u64) -> Vec<String> {
     v(&["mr", "approve", &iid.to_string(), "-R", repo])
 }

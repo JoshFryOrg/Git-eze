@@ -25,6 +25,12 @@ pub(super) type LineAt = (usize, usize);
 /// Find matches by line, each with whether it is the current one.
 type Found = HashMap<LineAt, Vec<(Range<usize>, bool)>>;
 
+/// What is drawn over a line besides its text: the selection, and its comments' words (N3a).
+struct LineMarks {
+    selected: bool,
+    comments: Option<String>,
+}
+
 /// Sizes measured once per frame for laying rows out.
 #[derive(Clone, Copy)]
 struct Metrics {
@@ -230,6 +236,13 @@ impl Tab {
                     scroll_x: -this.diff_scroll.0.borrow().base_handle.offset().x,
                 };
                 let found = this.found();
+                // N3a: a pull request file's comments, beside their new-version lines.
+                let marks = this.review_marks();
+                let mark = |c: &Cell| {
+                    (c.kind != LineKind::Removed)
+                        .then(|| marks.get(&(c.no as u32)).cloned())
+                        .flatten()
+                };
                 let selected = this.selected_lines();
                 let sel = |c: &Cell| selected.binary_search(&c.at).is_ok();
                 range
@@ -245,7 +258,13 @@ impl Tab {
                                                 side,
                                                 m,
                                                 &found,
-                                                c.as_ref().is_some_and(sel),
+                                                LineMarks {
+                                                    selected: c.as_ref().is_some_and(sel),
+                                                    comments: c
+                                                        .as_ref()
+                                                        .filter(|_| side == 1)
+                                                        .and_then(mark),
+                                                },
                                                 cx,
                                             )
                                         };
@@ -265,7 +284,17 @@ impl Tab {
                         } else {
                             match &rows.unified[ix] {
                                 Row::Hunk(h) => this.render_divider(ix, *h, m, cx),
-                                Row::Line(c) => this.render_line(ix, c, m, &found, sel(c), cx),
+                                Row::Line(c) => this.render_line(
+                                    ix,
+                                    c,
+                                    m,
+                                    &found,
+                                    LineMarks {
+                                        selected: sel(c),
+                                        comments: mark(c),
+                                    },
+                                    cx,
+                                ),
                             }
                         }
                     })
@@ -403,6 +432,27 @@ impl Tab {
     }
 
     /// A selected line's overlay, over its tint.
+    /// A line with comments on it (N3a): a bar at the row's start and the comments in a tooltip
+    /// over the new line number.
+    fn comment_mark(
+        gutter: Div,
+        id: ElementId,
+        words: Option<String>,
+        theme: &gpui_kit::component::Theme,
+    ) -> AnyElement {
+        match words {
+            None => gutter.into_any_element(),
+            Some(w) => gutter
+                .id(id)
+                .relative()
+                .border_l_2()
+                .border_color(theme.warning)
+                .bg(theme.warning.opacity(0.18))
+                .tooltip(crate::ui::menus::tip(format!("{}\n{w}", s::LINE_COMMENTS)))
+                .into_any_element(),
+        }
+    }
+
     fn selection_mark(theme: &gpui_kit::component::Theme) -> Div {
         div()
             .absolute()
@@ -431,9 +481,13 @@ impl Tab {
         c: &Cell,
         m: Metrics,
         found: &Found,
-        selected: bool,
+        marks: LineMarks,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let LineMarks {
+            selected,
+            comments: mark,
+        } = marks;
         let theme = cx.theme().clone();
         let (old, new) = match c.kind {
             LineKind::Removed => (Some(c.no), None),
@@ -451,7 +505,12 @@ impl Tab {
             .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
             .when(selected, |d| d.child(Self::selection_mark(&theme)))
             .child(Self::gutter(old, m, &theme))
-            .child(Self::gutter(new, m, &theme))
+            .child(Self::comment_mark(
+                Self::gutter(new, m, &theme),
+                ("diff-mark", ix).into(),
+                mark,
+                &theme,
+            ))
             .child(Self::sign(c.kind, m, &theme))
             .child(
                 div()
@@ -476,9 +535,13 @@ impl Tab {
         side: usize,
         m: Metrics,
         found: &Found,
-        selected: bool,
+        marks: LineMarks,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let LineMarks {
+            selected,
+            comments: mark,
+        } = marks;
         let theme = cx.theme().clone();
         let base = div()
             .relative()
@@ -496,7 +559,16 @@ impl Tab {
             .id(("diff-half", side * 1_000_000 + c.at.0 * 100_000 + c.at.1))
             .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
             .when(selected, |d| d.child(Self::selection_mark(&theme)))
-            .child(Self::gutter(Some(c.no), m, &theme))
+            .child(Self::comment_mark(
+                Self::gutter(Some(c.no), m, &theme),
+                (
+                    "diff-half-mark",
+                    side * 1_000_000 + c.at.0 * 100_000 + c.at.1,
+                )
+                    .into(),
+                mark,
+                &theme,
+            ))
             .child(Self::sign(c.kind, m, &theme))
             .child(
                 div()

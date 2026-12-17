@@ -101,6 +101,11 @@ pub enum Request {
     },
     /// The commands every tab has run this session, oldest first.
     LogCommands,
+    /// A workspace's repositories, each in a tab of one window (the first window, else a new
+    /// one); a repository already open in a tab stays where it is (N3e).
+    WorkspaceOpen {
+        paths: Vec<PathBuf>,
+    },
 }
 
 /// A request on the wire: `{"v":1,"token":"...","id":1,"cmd":"tab-open","args":{...}}`.
@@ -198,13 +203,12 @@ pub fn check(line: &str, token: &str) -> Result<(u64, Request), Box<Response>> {
     }
     let wire: Wire = serde_json::from_str(line)
         .map_err(|e| Box::new(Response::refused(head.id, "bad_request", e.to_string())))?;
-    let path = match &wire.request {
-        Request::WindowNew { path: Some(p) } | Request::TabOpen { path: p, .. } => Some(p),
-        _ => None,
+    let paths: Vec<&PathBuf> = match &wire.request {
+        Request::WindowNew { path: Some(p) } | Request::TabOpen { path: p, .. } => vec![p],
+        Request::WorkspaceOpen { paths } => paths.iter().collect(),
+        _ => Vec::new(),
     };
-    if let Some(p) = path
-        && !is_repo_folder(p)
-    {
+    if let Some(p) = paths.into_iter().find(|p| !is_repo_folder(p)) {
         return Err(Box::new(Response::refused(
             head.id,
             "not_a_repo",
@@ -330,6 +334,11 @@ mod tests {
             serde_json::to_string(&not_repo).unwrap()
         );
         assert_eq!(code(check(&line(1, t, &open), t)), "not_a_repo");
+        let ws = format!(
+            r#""cmd":"workspace-open","args":{{"paths":[{}]}}"#,
+            serde_json::to_string(&not_repo).unwrap()
+        );
+        assert_eq!(code(check(&line(1, t, &ws), t)), "not_a_repo");
     }
 
     #[test]

@@ -33,9 +33,9 @@ code or gives no reason is asked about, and an upheld challenge is fixed here in
   first. Never `gh pr merge --auto`: with auto-merge off for the repo it merges at once, before CI (a pull request
   once merged failing this way). A release tag goes only on a `main` commit whose CI passed. Reason: `develop` held failing
   code and the maintainer asked why we shipped.
-- **Run every gate locally that CI runs**, including the Windows GNU lint (`rustup target add
-  x86_64-pc-windows-gnu` plus MinGW's `gcc` on PATH); install a missing toolchain rather than skip its gate
-  (maintainer, 2026-12-16).
+- **Run every gate locally that CI runs** on the platforms this machine has (Windows MSVC natively, Linux through
+  `docker build -f ci/Dockerfile .`); install a missing toolchain rather than skip its gate (maintainer,
+  2026-12-16). macOS and aarch64 Linux are checked only by `deploy.yml`'s native runners.
 - **One branch and one PR per release, not one per fix** (maintainer, 2026-12-16): work for the next release
   collects on `next/<version>`, gated locally (the CI image in Docker runs the same gate), and gets a single PR
   when it is ready. Reason: every PR runs CI, and a stream of small PRs

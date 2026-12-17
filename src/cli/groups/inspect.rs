@@ -1,11 +1,11 @@
-//! Conflicts, submodules, Git LFS, commit search, blame and compare: the same `git::conflict`,
-//! `git::submodule`, `git::lfs`, `git::search`, `git::blame` and `git::compare` calls the app
-//! makes.
+//! Conflicts, submodules, Git LFS, commit search, blame, compare and a file's preview summary:
+//! the same `git::conflict`, `git::submodule`, `git::lfs`, `git::search`, `git::blame`,
+//! `git::compare` and `app::file_preview` calls the app makes.
 
 use serde_json::{Value, json};
 
 use crate::cli::args::{
-    BlameArgs, ConflictCmd, LfsCmd, SearchArgs, SearchField, SideArg, SubmoduleCmd,
+    BlameArgs, ConflictCmd, LfsCmd, SearchArgs, SearchField, ShowArgs, SideArg, SubmoduleCmd,
 };
 use crate::cli::context::Context;
 use crate::cli::exit;
@@ -379,6 +379,112 @@ pub fn blame(a: &BlameArgs, cx: &Context) -> Result<Outcome, CliError> {
     Ok(Outcome::new(
         json!({"path": a.path, "rev": a.rev, "lines": lines}),
         human.join("\n"),
+    ))
+}
+
+/// One side of a preview, for `--json`: built here, never the internal type as is.
+fn preview_json(side: &crate::app::file_preview::Side) -> Value {
+    use crate::app::file_preview::Detail;
+    let mut v = json!({"kind": side.kind.name(), "size": side.size, "complete": side.complete});
+    match &side.detail {
+        Detail::None => {}
+        Detail::Lfs { oid, size } => v["lfs"] = json!({"oid": oid, "size": size}),
+        Detail::Image { width, height } => v["image"] = json!({"width": width, "height": height}),
+        Detail::Video(i) => {
+            v["video"] = json!({"duration_ms": i.duration_ms, "width": i.width, "height": i.height})
+        }
+        Detail::Pdf(p) => {
+            v["pdf"] = json!({"pages": p.pages, "title": p.title, "version": p.version})
+        }
+        Detail::Archive(Ok(l)) => {
+            v["archive"] = json!({"files": l.entries.len(), "cut_short": l.cut_short})
+        }
+        Detail::Archive(Err(e)) => {
+            v["archive"] = json!({"error": match e {
+                crate::app::file_preview::archive::ArchiveError::Truncated => "truncated",
+                crate::app::file_preview::archive::ArchiveError::Damaged => "damaged",
+            }})
+        }
+    }
+    v
+}
+
+/// What one file's change in a commit is, as the app's preview summarises it.
+pub fn show(a: &ShowArgs, cx: &Context) -> Result<Outcome, CliError> {
+    use crate::app::file_preview::archive::{Change, diff_entries};
+    use crate::app::file_preview::load::{Source, load_pair_at};
+    use crate::app::file_preview::{Detail, Side};
+    let (_, repo) = cx.open()?;
+    check_rev(&a.rev)?;
+    check_path(&a.path)?;
+    let commit = one_commit(&repo, &a.rev).ok_or_else(|| {
+        CliError::new(
+            exit::NOT_FOUND,
+            "not_found",
+            format!("no commit {:?}", a.rev),
+        )
+    })?;
+    let pair = load_pair_at(
+        &repo,
+        Some((Source::Rev(format!("{}^", commit.id)), a.path.clone())),
+        Some((Source::Rev(commit.id.clone()), a.path.clone())),
+        a.whole,
+    );
+    let side = |s: &Option<Result<crate::app::file_preview::load::Loaded, _>>| -> Result<Option<Side>, CliError> {
+        match s {
+            None => Ok(None),
+            Some(Ok(l)) => Ok(Some(l.side.clone())),
+            Some(Err(crate::app::file_preview::load::ReadError::Git(e))) => {
+                Err(CliError::new(exit::REFUSED, "refused", e.clone()))
+            }
+            Some(Err(crate::app::file_preview::load::ReadError::File(r))) => Err(CliError::new(
+                exit::REFUSED,
+                "refused",
+                format!("{r:?}"),
+            )),
+        }
+    };
+    let (old, new) = (side(&pair.old)?, side(&pair.new)?);
+    if old.is_none() && new.is_none() {
+        return Err(CliError::new(
+            exit::NOT_FOUND,
+            "not_found",
+            format!("{} is not in {} or its parent", a.path, a.rev),
+        ));
+    }
+    let entries = match (
+        old.as_ref().map(|s| &s.detail),
+        new.as_ref().map(|s| &s.detail),
+    ) {
+        (Some(Detail::Archive(Ok(o))), Some(Detail::Archive(Ok(n)))) => Some(
+            diff_entries(&o.entries, &n.entries)
+                .into_iter()
+                .map(|c| {
+                    json!({"path": c.path, "change": match c.change {
+                        Change::Added => "added",
+                        Change::Removed => "removed",
+                        Change::Modified => "modified",
+                    }, "old_size": c.old_size, "new_size": c.new_size})
+                })
+                .collect::<Vec<_>>(),
+        ),
+        _ => None,
+    };
+    let line = |s: &Option<Side>| {
+        s.as_ref().map_or("-".to_string(), |s| {
+            format!("{} {}", s.kind.name(), crate::git::lfs::human_size(s.size))
+        })
+    };
+    let human = format!("{}: {} -> {}", a.path, line(&old), line(&new));
+    Ok(Outcome::new(
+        json!({
+            "rev": commit.id,
+            "path": a.path,
+            "old": old.as_ref().map(preview_json),
+            "new": new.as_ref().map(preview_json),
+            "entries": entries,
+        }),
+        human,
     ))
 }
 

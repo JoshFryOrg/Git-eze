@@ -72,6 +72,33 @@ pub fn run(cmd: &WorkspaceCmd, cx: &Context) -> Result<Outcome, CliError> {
                 format!("removed {name} (the repositories stay)"),
             ))
         }
+        WorkspaceCmd::Open { name } => {
+            let paths = s
+                .repo_sets
+                .get(name)
+                .ok_or_else(|| not_found(name))?
+                .clone();
+            let (found, missing) = crate::cli::control::repo_tops(&paths, cx);
+            if found.is_empty() {
+                return Err(CliError::new(
+                    exit::NOT_FOUND,
+                    "not_found",
+                    format!("none of {name:?}'s repositories can be found"),
+                ));
+            }
+            let data =
+                crate::cli::control::send(crate::control::Request::WorkspaceOpen { paths: found })?;
+            let n = data["opened"].as_array().map_or(0, Vec::len);
+            let mut human = format!("opened {n} repositories of {name}");
+            if !missing.is_empty() {
+                human.push_str(&format!("; not found: {}", missing.len()));
+            }
+            Ok(Outcome::new(
+                json!({"name": name, "opened": data["opened"], "already_open": data["already_open"],
+                    "missing": missing}),
+                human,
+            ))
+        }
         WorkspaceCmd::Status { name } => {
             let paths = s.repo_sets.get(name).ok_or_else(|| not_found(name))?;
             let lines = repo_sets::overview(&s.git(), paths, &cx.log);

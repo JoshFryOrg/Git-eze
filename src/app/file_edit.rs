@@ -239,6 +239,27 @@ pub fn load(root: &Path, rel: &str) -> Result<(PathBuf, Loaded), Refusal> {
     Ok((path.clone(), decode(&bytes)?))
 }
 
+/// Reads the first `cap` bytes of the work-tree file `rel` under `root` for a preview, checked
+/// like [`load`] (inside the work tree, not under `.git`). Read-only.
+pub fn read_head(root: &Path, rel: &str, cap: u64) -> Result<crate::git::blob::Blob, Refusal> {
+    use std::io::Read as _;
+    let path = resolve(root, rel)?;
+    let file = std::fs::File::open(&path).map_err(|e| Refusal::Io(e.to_string()))?;
+    let size = file
+        .metadata()
+        .map_err(|e| Refusal::Io(e.to_string()))?
+        .len();
+    let mut bytes = Vec::new();
+    file.take(cap)
+        .read_to_end(&mut bytes)
+        .map_err(|e| Refusal::Io(e.to_string()))?;
+    Ok(crate::git::blob::Blob {
+        complete: bytes.len() as u64 == size,
+        size,
+        bytes,
+    })
+}
+
 /// Writes `text` to `path` in `format`: into a temporary file in the same folder, flushed to
 /// disk, given the old file's permissions, then renamed over the file. On any error the old
 /// file is left as it was and the temporary file is removed.
@@ -278,6 +299,27 @@ mod tests {
         std::fs::create_dir_all(dir.path().join("src")).unwrap();
         std::fs::write(dir.path().join("src/a.txt"), "hello\n").unwrap();
         dir
+    }
+
+    #[test]
+    fn a_preview_reads_only_the_start_of_a_work_tree_file() {
+        let dir = tree();
+        let whole = read_head(dir.path(), "src/a.txt", 100).unwrap();
+        assert!(whole.complete);
+        assert_eq!(whole.bytes, b"hello\n");
+        let head = read_head(dir.path(), "src/a.txt", 2).unwrap();
+        assert_eq!(
+            (head.size, head.bytes.as_slice(), head.complete),
+            (6, &b"he"[..], false)
+        );
+        assert!(matches!(
+            read_head(dir.path(), ".git/config", 10),
+            Err(Refusal::GitDir)
+        ));
+        assert!(matches!(
+            read_head(dir.path(), "../x", 10),
+            Err(Refusal::Outside)
+        ));
     }
 
     #[test]

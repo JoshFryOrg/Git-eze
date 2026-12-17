@@ -57,7 +57,7 @@ that makes one wrong updates it in the same commit.
 | `src/git/` | `runner.rs` (spawning, `Mode`, `CommandLog`), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`, `patch.rs`), `repo.rs` (typed reads, `testutil`), `ops.rs` and `branch_ops.rs` (typed writes), `history.rs` (reset, revert, cherry-pick, drop, patches, in-progress operations), `reflog.rs` (undo/redo), `stash.rs`, `hooks.rs`, `oid.rs` (object ids of any length, `ObjectFormat`), `rebase.rs` (interactive rebase; the binary is its own sequence editor, `--sequence-editor`), `conflict.rs` (unmerged stages, conflict markers as bytes, resolutions), `search.rs` (commit search), `blame.rs`, `file_history.rs`, `compare.rs` (two revisions, checkout a file from one), `worktree.rs`, `submodule.rs`, `lfs.rs` (Git LFS through `git lfs`), `credentials.rs` (per-repo saved login and identity, local config only); `repo.rs` also writes the commit-graph cache for slow repos (the one automatic write, `rulebook/git-integration.md`). |
 | `src/ai/` | AI assistance through the user's `claude` (plan `ai-assist`): `mod.rs` (`Profile`, `AiSettings`, `RepoAi`, `profile_for`, `ready`), `claude/` (`args.rs` argv with no tools, `model.rs` `auth status` and `stream-json` parsers, fixtures), `context.rs` (privacy filter, `Limits`, `Prepared`), `secrets.rs`, `tasks/` (one per feature: instructions, schema, `parse`), `locate.rs`, `fake.rs` (`FakeClaude`). |
 | `src/graph/` | Pure lane layout, paged. |
-| `packaging/`, `RELEASING.md` | Release builds: `Dockerfile` + `package.sh` (Linux x86_64/aarch64 `.tar.gz`, Windows x86_64 `.msi` via mingw and wixl, `<asset>.sha256`), `windows/git-eze.wxs`, gpui's Direct3D shaders compiled on Linux by a pinned `vkd3d-compiler` (D16); run by `.github/workflows/deploy.yml` on a `vX.Y.Z` tag. |
+| `packaging/`, `RELEASING.md` | Release builds: `package.sh <target> <dist>` on each platform's own runner (Linux x86_64/aarch64 and macOS aarch64 `.tar.gz`, Windows x86_64 MSVC `.msi` by WiX v5 from `windows/git-eze.wxs`, `<asset>.sha256`), each with the pinned PDFium library beside the program; run by `.github/workflows/deploy.yml` on a `vX.Y.Z` tag. |
 | `src/forge/` | Providers behind one `Forge` trait (`mod.rs`: `ForgeKind`, `Target`; `types.rs` neutral types; `capabilities.rs`). `forge/github/`: GitHub through the user's `gh`: `signin_flow.rs` (the sign-in dialog's screens, suggested permissions, one-time code, one problem), `token_login.rs` (paste to gh's stdin, browser sign-in without a terminal, repo-local `gh auth git-credential` helper, `auth status` check), `permissions.rs` (fine-grained permissions per feature, refused-write reading), `args.rs` (argv), `model.rs` (`--json` parsers, fixtures in `fixtures/`), `text.rs`, `signin.rs` (`gh auth status --json`, sign out), `accounts.rs` (accounts per repo: `GH_CONFIG_DIR` folders, D15; the top-bar switcher's entries and opt-in terminal follow, `gh auth switch`), `Gh` and `availability`. `forge/gitlab/`: GitLab through the user's `glab` (`args.rs`, `model.rs` REST JSON parsers with fixtures, `permissions.rs` token scopes, `Gl`, `fake::FakeGlab`). `signin.rs`: the sign-in dialog's per-provider calls. |
 | `src/josh/` | Folder views through the `josh` program: `locate` (app tools folder, then `PATH`), `args.rs` (argv, filter text), views in an app folder (`staging.git` + josh's `work` clone), `open_view`, `update`, `write_back`, `split`, `clear`; `fake::FakeJosh`. UI in `ui/tab/folders.rs`. |
 | `src/control/`, `src/ui/remote.rs` | The control channel to the running app (no network): a per-user named pipe (DACL for the current user only) or Unix socket (peer uid checked), a per-start token in `control.json`, the closed `Request` enum; `ui::remote` runs requests on the main thread. Also single instance. |
@@ -109,7 +109,7 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   object store and keep private refs under `refs/josh/` (never shown as branches, clearable by the app)
   (maintainer's decision, 2026-12-14; reason in `rulebook/git-integration.md`). Before a destructive action the
   app writes a backup ref `refs/git-eze/backup/<time>-<action>/<what>` with the user's `git update-ref`: hidden,
-  listed in the timeline, removed after 30 days, clearable (plans/next-features.md D1, D2, 2026-12-15).
+  listed in the timeline, removed after 30 days, clearable (decisions/next-features.md D1, D2, 2026-12-15).
   Stack parents are repository-local `branch.<name>.stackParent`, read and written only through the user's
   git; old app settings migrate without being cleared until the import succeeds (maintainer, 2026-12-16).
 - **Tests never touch a real repo**: they use `tempfile` repos built by `git::repo::testutil`.
@@ -126,8 +126,8 @@ lines.
 
 **Running and checking** (full text in `rulebook/project-and-stack.md`)
 - **The gates**: `cargo fmt --check`, `cargo clippy --all-targets -- -D warnings`, `cargo test`. A pull request's CI runs
-  them on x86_64 Linux only (GitHub's `ubuntu-latest`, cargo cache); a version tag (`deploy.yml`) first runs
-  native Windows (MSVC) and macOS gates and `ci/Dockerfile`'s aarch64 and Windows (GNU) clippy, then releases.
+  them on x86_64 Linux only (GitHub's `ubuntu-latest`, cargo cache); a version tag (`deploy.yml`) runs clippy and
+  nextest on native x86_64/aarch64 Linux, Windows (MSVC) and macOS runners, each building its asset, then releases.
   Only those two workflows start CI: never start a run by hand on a branch with no PR.
 - **App runs use throwaway data**: set `GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` under the scratchpad; a
   leak into the real data is removed at once and the maintainer told (`rulebook/project-and-stack.md`).

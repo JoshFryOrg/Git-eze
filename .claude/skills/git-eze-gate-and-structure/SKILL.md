@@ -29,12 +29,14 @@ cargo test
 - `[profile.dev.package."*"] opt-level = 2` in `Cargo.toml` keeps GPUI usable in debug builds; the first build is
   slow (minutes), later ones are incremental.
 - CI on a pull request (`.github/workflows/pr-checks.yml`) runs the same three on Linux, natively with a cargo
-  cache; a version tag (`deploy.yml`) first runs Windows (MSVC) and macOS gates and, inside
-  `docker build -f ci/Dockerfile .`, clippy for `aarch64-unknown-linux-gnu` (plus an arm64 link) and
-  `x86_64-pc-windows-gnu`, then builds the release. Linux needs the GPUI packages the Dockerfile installs (xkbcommon, wayland, vulkan, xcb,
-  fontconfig, freetype), and the arm64 build their `:arm64` twins; a cross-only failure is usually a missing
-  `:arm64` package or a `cfg(windows)` path. MSVC is checked locally; macOS nowhere yet (plan's "Platform support").
-  Why it is a `docker build` and how to prove a CI change before pushing: `git-eze-ci-and-release`.
+  cache; a version tag (`deploy.yml`) runs clippy and nextest on native runners for x86_64 and aarch64 Linux,
+  Windows (MSVC) and macOS (Apple silicon), each then building its own release asset. Linux needs the GPUI packages
+  `ci/Dockerfile` installs (xkbcommon, wayland, vulkan, xcb, fontconfig, freetype); `docker build -f ci/Dockerfile .`
+  runs the Linux gate from a Windows machine. How to prove a CI change before pushing: `git-eze-ci-and-release`.
+- **Worktrees share one build folder**: a fresh worktree's own `target/` means a cold GPUI build (many minutes).
+  Point it at the main checkout's instead: `export CARGO_TARGET_DIR=/c/repos/Git-eze/target` (Git Bash; the main
+  checkout's absolute path) before any cargo command in the worktree. Cargo locks the folder, so two worktrees
+  building at once wait for each other rather than corrupt it; a branch switch rebuilds only what changed.
 - Platform-specific behaviour is a pure function taking the OS (`&str` from `std::env::consts::OS`, or
   `updates::release::Platform`) rather than `cfg`, so every OS's branch is tested on every host
   (`github::accounts::terminal_launches`, `release::pick_app`).
@@ -100,6 +102,14 @@ Two levels. **Typed-call tests** run the exact functions a view calls, on temp r
 | Graph long history through the view: wheel to the end, and drag the scrollbar thumb to the bottom; last page loads, last row is a commit | `ui_tests` `scrolling_a_long_graph_to_the_end_loads_and_draws_the_last_commit`, `dragging_the_graph_scrollbar_to_the_bottom_loads_the_last_page` | the feel of a real mouse (OS input) |
 | The four themes define every token the app reads, gpui-kit reads the file, WCAG AA | `ui::contrast` `all_four_themes_define_every_token_the_app_reads`, `every_theme_meets_wcag_aa` | |
 | Each of the four themes applied, a repo tab and two dialogs laid out and painted without a panic | `ui_tests` `every_screen_draws_in_{git_eze_dark,git_eze_light,midnight,paper}` | the pixels: the test platform paints no image, so colours are seen only in the running app |
+| Left panel: slashed branch and tag names as folders, open and closed | `ui_tests` `slashed_branch_names_draw_as_folders_open_and_closed`, `app::name_tree` tests | how deep folders read |
+| Folded rail: an icon opens the panel with only its section | `ui_tests` `a_rail_icon_opens_the_panel_with_only_its_section` | |
+| Save view with no name refused | `ui_tests` `a_view_with_an_empty_name_is_not_saved` | the disabled button and its reason, seen |
+| Graph search: click focuses the box; non-matches dimmed; Up/Down step; Escape clears | `ui_tests` `clicking_the_search_box_focuses_it`, `a_search_dims_other_rows_and_arrows_step_between_matches` | how the dimming looks in each theme |
+| Saved view restores columns (hidden, order, widths) | `ui_tests` `applying_a_view_restores_its_columns` | |
+| Right-clicked graph row marked while its menu is open | `ui_tests` `a_right_clicked_row_is_marked_while_its_menu_is_open` | |
+| Shortcut sheet grouped by area, searchable | `ui_tests` `the_shortcut_sheet_draws_grouped_and_searchable` | the headings, seen |
+| File previews: a changed PNG with both sizes and the compare modes; an 11 MB zip with "Preview anyway" then its list; a binary conflict's two stages; a CSV rendered and back; a video's "Open in player" buttons | `ui_tests` `a_changed_image_previews_both_sides_and_switches_compare_modes`, `a_large_archive_offers_preview_anyway_then_lists_its_files`, `a_binary_conflict_previews_both_versions`, `a_csv_change_can_be_shown_rendered_as_a_table`, `a_changed_video_offers_the_system_player_for_each_side`; parsers in `app::file_preview` (random-bytes test included) | the pictures, swipe and onion skin drawn (the test platform paints no image), the system player opening |
 | Windows installer screens, logging, PATH option | `tests/installer.rs` (source tables; `msiinfo` steps in `RELEASING.md`) | running the `.msi` on Windows and clicking through (no headless Windows Installer) |
 
 A new end-to-end flow test goes in this table.
@@ -126,6 +136,9 @@ A new end-to-end flow test goes in this table.
   The vertical scrollbar is drawn on the outer area (`graph_h.bounds()`, header included), not the list's: the
   thumb is at its right edge. **Hover before pressing**: the bar takes a press only once a pointer move has told it
   the pointer is over it.
+- **A row with no id to click** (graph rows): dispatch `PlatformInput::MouseDown`/`MouseUp` at a point from `graph_scroll` bounds plus `row_height` times the row (`a_right_clicked_row_is_marked_while_its_menu_is_open`).
+- **Keys inside a kit `Input`**: GPUI dispatches key bindings before any `on_key_down`/`capture_key_down`, and the `Input` context binds Up, Down and Enter itself. To take a key in a box, bind a command in `"<Parent> > Input"` (the search box's Up/Down, 2026-12-16).
+- **A press inside a child that a focusing parent also handles**: GPUI runs mouse-down from the innermost element out, so a parent that calls `window.focus` on press steals the focus back; stop the press in the child (the graph search box, 2026-12-16).
 - Opening a dialog from code (`t.new_repo_dialog(window, cx)`) stands in for its menu item; everything after is
   real clicks. Opening one needs its method visible to `ui::tab` (`pub(super)`).
 - `ui_tests.rs` uses gpui's raw `px` (window pixels), so it is on `ui::zoom`'s skip list.

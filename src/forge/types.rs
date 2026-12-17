@@ -228,6 +228,8 @@ pub struct Issue {
     pub labels: Vec<String>,
     pub url: String,
     pub updated_at: String,
+    /// The parent issue's number, where the provider has sub-issues (GitHub) and one is set.
+    pub parent: Option<u64>,
 }
 
 /// One published (or draft) release.
@@ -280,6 +282,9 @@ pub struct ReviewComment {
     /// The comment this one answers, if any.
     pub in_reply_to: Option<u64>,
     pub url: String,
+    /// The provider's own id of the thread the comment is in, where replies go to the thread
+    /// rather than to a comment (a GitLab discussion, an Azure DevOps thread); empty otherwise.
+    pub thread: String,
 }
 
 impl ReviewComment {

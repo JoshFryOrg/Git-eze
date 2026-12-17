@@ -112,6 +112,9 @@ pub fn preview(cmd: &PreviewCmd, cx: &Context) -> Result<Outcome, CliError> {
         (!p.lost.is_empty()).then(|| format!("lost: {}", p.lost.len())),
         (!p.moved.is_empty()).then(|| format!("moved: {}", p.moved.len())),
         (!p.conflicts.is_empty()).then(|| format!("conflicts: {}", p.conflicts.join(", "))),
+        p.stops_at
+            .as_ref()
+            .map(|c| format!("stops at: {} {}", c.id, c.subject)),
         p.remote_moved
             .then(|| "the remote branch moved since the last fetch".to_string()),
     ]
@@ -129,6 +132,7 @@ pub fn preview(cmd: &PreviewCmd, cx: &Context) -> Result<Outcome, CliError> {
             "lost": list(&p.lost),
             "moved": list(&p.moved),
             "conflicts": p.conflicts,
+            "stops_at": p.stops_at.as_ref().map(commit_json),
             "remote_moved": p.remote_moved,
         }),
         human,

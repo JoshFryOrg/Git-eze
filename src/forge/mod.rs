@@ -60,27 +60,27 @@ impl ForgeKind {
             ForgeKind::GitHub => Capabilities::ALL,
             // No browser sign-in: glab's web flow needs its own terminal prompts.
             // One account per host: glab's keyring token is per host (plan D5, B).
-            // Line comments are read and written through `gh api` only so far (N3a).
+            // Line comments and replies through `glab api` discussions (N3a).
             ForgeKind::GitLab => Capabilities {
                 request_changes: false,
-                inline_comments: false,
                 browser_signin: false,
                 many_accounts_per_host: false,
                 ..Capabilities::ALL
             },
             // No releases or re-runs (no `az` command with machine output for them); sign-in by
             // a pasted personal access token only.
+            // Line comments and replies are threads through `az devops invoke` (N3a).
             ForgeKind::AzureDevOps => Capabilities {
-                inline_comments: false,
                 releases: false,
                 check_reruns: false,
                 browser_signin: false,
                 ..Capabilities::ALL
             },
             // tea has no machine output for checks or runs, no drafts, and takes a token or any
-            // typed text only as an argument (`forge::gitea`).
+            // typed text only as an argument (`forge::gitea`). Line comments go through
+            // `tea api` as a review; Gitea's API has no way to answer one comment (N3a).
             ForgeKind::Gitea => Capabilities {
-                inline_comments: false,
+                review_replies: false,
                 drafts: false,
                 checks: false,
                 check_reruns: false,
@@ -172,6 +172,18 @@ pub trait Forge: Send + Sync {
     fn add_review_comment(&self, _number: u64, _c: &NewReviewComment) -> Result<(), GitError> {
         Err(GitError::Other(
             "this provider does not take comments on lines from the app".into(),
+        ))
+    }
+    /// Answers the thread `to` is in (`to` is any comment of it, as read by
+    /// [`Forge::review_comments`]). Refused without `review_replies`.
+    fn reply_review_comment(
+        &self,
+        _number: u64,
+        _to: &ReviewComment,
+        _body: &str,
+    ) -> Result<(), GitError> {
+        Err(GitError::Other(
+            "this provider cannot answer a comment from the app".into(),
         ))
     }
 }

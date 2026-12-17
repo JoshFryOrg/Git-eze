@@ -165,6 +165,7 @@ pub fn parse_issues(bytes: &[u8]) -> Result<Vec<t::Issue>, GitError> {
                 labels: names(&r.labels),
                 url: r.url,
                 updated_at: r.updated,
+                parent: None,
             })
         })
         .collect()
@@ -251,6 +252,70 @@ pub fn parse_created_url(bytes: &[u8]) -> String {
                 .map(str::to_string)
         })
         .unwrap_or_default()
+}
+
+/// One review from `GET repos/{o}/{r}/pulls/{n}/reviews` (only its id is read; N3a).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Review {
+    pub id: u64,
+    pub comments_count: u64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct Poster {
+    pub login: String,
+}
+
+/// One comment from `GET .../reviews/{id}/comments`: `position` is the line in the new
+/// version, 0 for a comment on the old side.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct ReviewCommentRow {
+    pub id: u64,
+    pub body: String,
+    pub user: Option<Poster>,
+    pub path: String,
+    pub position: u32,
+    pub html_url: String,
+    pub created_at: String,
+}
+
+pub fn parse_reviews(bytes: &[u8]) -> Result<Vec<Review>, GitError> {
+    parse("tea api reviews", bytes)
+}
+
+/// A review's comments on lines. Gitea's API has no "answers this comment", so each is its
+/// own; the app groups comments by file and line. Pure.
+pub fn parse_review_comments(bytes: &[u8]) -> Result<Vec<t::ReviewComment>, GitError> {
+    let rows: Vec<ReviewCommentRow> = parse("tea api review comments", bytes)?;
+    Ok(rows
+        .into_iter()
+        .map(|c| t::ReviewComment {
+            id: c.id,
+            author: t::ForgeUser::new(c.user.map(|u| u.login).unwrap_or_default()),
+            path: c.path,
+            line: (c.position > 0).then_some(c.position),
+            body: c.body,
+            created_at: c.created_at,
+            in_reply_to: None,
+            url: c.html_url,
+            thread: String::new(),
+        })
+        .collect())
+}
+
+/// A review holding one comment on line `c.line` of the new version, made against
+/// `c.commit`. Pure.
+pub fn review_body(c: &t::NewReviewComment) -> String {
+    serde_json::json!({
+        "event": "COMMENT",
+        "commit_id": c.commit,
+        "body": "",
+        "comments": [{"path": c.path, "body": c.body, "new_position": c.line, "old_position": 0}],
+    })
+    .to_string()
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 //! Backup refs: before every destructive action the app writes
 //! `refs/git-eze/backup/<unix time>-<action>/<what>` with the user's git (`git update-ref`), so
-//! the work it would drop stays reachable whatever the reflog's expiry (plans/next-features.md
-//! N1c, D1 and D2: hidden, listed in the timeline, kept 30 days, clearable). `<what>` is the
+//! the work it would drop stays reachable whatever the reflog's expiry (decisions/next-features.md
+//! D1 and D2, N1c: hidden, listed in the timeline, kept 30 days, clearable). `<what>` is the
 //! branch moved or deleted, `HEAD` on a detached HEAD, `stash` for a dropped stash, or
 //! `remotes/<remote>/<branch>` for what a force-push replaces. They sit outside `refs/heads`
 //! and `refs/tags`, so they are never pushed or shown as branches.

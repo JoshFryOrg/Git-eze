@@ -1,5 +1,14 @@
 # Git-eze
 
+[![PR checks](https://github.com/Rix-Group/Git-eze/actions/workflows/pr-checks.yml/badge.svg)](https://github.com/Rix-Group/Git-eze/actions/workflows/pr-checks.yml)
+[![Release](https://github.com/Rix-Group/Git-eze/actions/workflows/deploy.yml/badge.svg)](https://github.com/Rix-Group/Git-eze/actions/workflows/deploy.yml)
+[![Latest release](https://img.shields.io/github/v/release/Rix-Group/Git-eze)](https://github.com/Rix-Group/Git-eze/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/Rix-Group/Git-eze/total)](https://github.com/Rix-Group/Git-eze/releases)
+[![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue.svg)](LICENSE)
+[![aislop](https://badges.scanaislop.com/score/Rix-Group/Git-eze.svg)](https://scanaislop.com/Rix-Group/Git-eze)
+[![Platforms](https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-informational)](https://github.com/Rix-Group/Git-eze/releases)
+[![Built with Rust](https://img.shields.io/badge/built%20with-Rust-orange?logo=rust)](https://www.rust-lang.org)
+
 Git made easy.
 
 A fast desktop Git client written in Rust with [GPUI](https://www.gpui.rs/). It has no accounts and no sign-in:

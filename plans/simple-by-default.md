@@ -398,7 +398,7 @@ C2 icons, C3 patterns) in `rulebook/ui.md`.
 | 18 | Strings with commands in them (code) | | | `SLOW_GRAPH` ("Running `git commit-graph write --reachable`"), `GH_SIGNED_OUT` ("Run `gh auth login` in a terminal"), `UPD_GH_SIGNED_OUT`, `JOSH_CLEAR_BODY` ("refs/josh/ ... git update-ref"), `ACCT_ADD_BODY` ("separate gh config folder"), `ACCTS_GIT_GH_OK` ("Change git config"), `MERGE_TOOL_TIP`, `FORCE_PUSH_DESC` | R1, R4, R7 | Each becomes an action ("Speed up" button, "Sign in" flow) with the command only in Details or the command log. **Done (S4c).** | (code) |
 | 19 | Josh folder views (code, `ui/workspace/folders.rs`) | open a view: 3+ | | filter text, "josh program", the view banner | R3, R4, R7 | Hide the whole feature until josh is installed; call it "Folder as its own repo"; filter text behind Details. **Done (S4c).** | (code) |
 | 20 | Worktrees (code, `ui/workspace/worktrees.rs`) | add: 3 | | full paths in every row, "Copy path" | R4 | Show the folder name with the path in the tooltip. **Done (S4c).** | (code) |
-| 21 | Shortcut sheet | | ~120 | | C3 | Fine as is; group by area with headers, and close on Esc (posted Esc did not close it; check with a real key in S4). **Done (S4c).** | `11-shortcut-sheet.png` |
+| 21 | Shortcut sheet | | ~120 | | C3 | Fine as is; group by area with headers, and close on Esc (posted Esc did not close it; check with a real key in S4). Esc **done (S4c)**; grouped under area headings **done** (2026-12-16, `next/0.1.2`, `keymap::Area`). | `11-shortcut-sheet.png` |
 
 ### Consistency inventory (C1 to C3)
 
@@ -545,11 +545,15 @@ commit" was clipped at the default width).
 
 Small, left: the removed worktree stays in Recent; the right-clicked graph row is not marked while its menu is
 open; a section header shows a tooltip even when its text fits; "Command palette" is listed inside the palette.
+**Done** (2026-12-16, `next/0.1.2`): a removed worktree leaves Recent (`Settings::forget_repo`); the right-clicked row is
+marked while its menu is open (`Tab::menu_row`); a section header keeps its tooltip only when its title may be cut
+(estimated, `labels::surely_fits`: the real width is not known while building the element); the palette leaves
+itself out (`tools::in_palette`).
 Not run: creating a worktree through the app (it needs the OS folder picker), josh (not installed).
 
 ### D3. When git stops for conflicts, should the window show one bar or two?
 
-status: answered
+status: applied
 
 **Evidence:** shots `47` and `52`: a red bar ("Stopped for conflicts. Press Resolve ... or press Abort ...") sits
 above the yellow bar ("A cherry-pick is in progress. 1 file needs you." with Resolve, Continue, Skip, Abort);
@@ -570,6 +574,9 @@ B:  [ Stopped for conflicts. Press Resolve ... or press Abort ...           Dism
 **Recommendation:** A, because the buttons already say the next step and one bar keeps the graph higher.
 
 **Answer:** A, only the yellow bar (maintainer, 2026-12-16).
+
+**Applied** (2026-12-16, `next/0.1.2`): the red bar no longer shows a stop for conflicts
+(`history::shows_as_error`); a real error stays red. Test: `a_stop_for_conflicts_is_not_shown_as_a_red_error`.
 
 ### D2. How should the diff show where one hunk ends and the next begins?
 
