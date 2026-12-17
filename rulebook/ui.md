@@ -156,8 +156,8 @@ eight rules bind every new screen and every change to an old one. Reasoning and 
 
 ## Consistent by default (maintainer, 2026-12-15)
 
-The app must hang together: one look for one job, everywhere. The S0 audit (`simple-by-default.md`, "Audit (S0)")
-counts what is in use today and lists the migration.
+The app must hang together: one look for one job, everywhere. The S0 audit (in the history of `plans/simple-by-default.md`, closed
+2026-12-17; answers in `decisions/simple-by-default.md`) counted what was in use and listed the migration.
 
 - **A small fixed set of buttons.** Variants: primary, secondary, ghost-icon and danger. Sizes: small and regular,
   plus the toolbar size. Each is a shared component in `src/ui`; a call site picks a variant and a size and never
