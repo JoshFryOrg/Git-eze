@@ -147,9 +147,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let who = login.clone();
             let r = cx
-                .background_spawn(
-                    async move { accounts::follow_terminals(&gh, &log, enabled, &who) },
-                )
+                .network(move || accounts::follow_terminals(&gh, &log, enabled, &who))
                 .await;
             let _ = this.update(cx, |this, cx| {
                 match r {
@@ -178,7 +176,7 @@ impl Tab {
         let log = self.log.clone();
         cx.spawn(async move |this, cx| {
             let (list, signin) = cx
-                .background_spawn(async move {
+                .network(move || {
                     let data = crate::app::settings::data_dir();
                     (
                         accounts::list(&gh, &log, data.as_deref()),

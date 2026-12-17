@@ -23,7 +23,7 @@ impl Tab {
         let (gh, log) = (self.settings.gh(), self.log.clone());
         cx.spawn(async move |this, cx| {
             let list = cx
-                .background_spawn(async move {
+                .network(move || {
                     let data = crate::app::settings::data_dir();
                     signin::statuses(&gh, &log, data.as_deref())
                 })
@@ -48,7 +48,7 @@ impl Tab {
     ) {
         let (gh, log) = (self.settings.gh(), self.log.clone());
         cx.spawn(async move |this, cx| {
-            let r = cx.background_spawn(async move { f(&gh, &log) }).await;
+            let r = cx.network(move || f(&gh, &log)).await;
             let _ = this.update(cx, |this, cx| {
                 this.accounts_info.note = Some(match r {
                     Ok(()) => Ok(done.to_string()),

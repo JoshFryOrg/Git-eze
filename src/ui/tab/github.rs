@@ -255,7 +255,7 @@ impl Tab {
             .collect();
         cx.spawn(async move |this, cx| {
             let read = cx
-                .background_spawn(async move {
+                .network(move || {
                     let availability = target.availability();
                     if !matches!(availability, Availability::Ready { .. }) {
                         return GhRead {
@@ -375,7 +375,7 @@ impl Tab {
             cx.spawn(async move |this, cx| {
                 let result = {
                     let login = login.clone();
-                    cx.background_spawn(async move { avatar::resolve_owner(&login, &dir) })
+                    cx.network(move || avatar::resolve_owner(&login, &dir))
                         .await
                 };
                 avatars.finish(&key, result);
@@ -434,7 +434,7 @@ impl Tab {
         let kind = gh.kind();
         cx.spawn(async move |this, cx| {
             let result = cx
-                .background_spawn(async move {
+                .network(move || {
                     let detail = gh.change_request(number)?;
                     let checks = gh.checks(number).unwrap_or_default();
                     let comments = if gh.capabilities().inline_comments {

@@ -5,6 +5,7 @@
 pub mod keymap;
 pub mod app_state;
 pub mod autoscroll;
+pub mod network;
 pub mod button;
 pub mod contrast;
 pub mod cursor_scan;
