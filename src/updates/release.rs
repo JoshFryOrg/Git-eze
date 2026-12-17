@@ -433,6 +433,10 @@ mod tests {
                 arch: "x86_64",
             },
             Platform {
+                os: Os::Windows,
+                arch: "aarch64",
+            },
+            Platform {
                 os: Os::Mac,
                 arch: "aarch64",
             },

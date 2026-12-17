@@ -11,7 +11,7 @@ The maintainer picks every version (maintainer's answer, 2026-12-15). The first 
 3. On `main`, tag and push: `git tag v0.1.0 && git push origin v0.1.0`. Only the maintainer pushes tags.
 
 The tag starts `.github/workflows/deploy.yml`. One job per platform runs at once, each on its own native runner:
-x86_64 Linux (`ubuntu-latest`), aarch64 Linux (`ubuntu-24.04-arm`), Windows x86_64 MSVC (`windows-latest`) and
+x86_64 Linux (`ubuntu-latest`), aarch64 Linux (`ubuntu-24.04-arm`), Windows x86_64 MSVC (`windows-latest`), Windows arm64 MSVC (`windows-11-arm`) and
 macOS Apple silicon (`macos-latest`). Each refuses a tag that is not `v` + the `Cargo.toml` version, runs clippy and
 `cargo nextest run --no-fail-fast`, then `packaging/package.sh <target> dist` (a `--release` build, the pinned
 PDFium downloaded and its SHA-256 checked, the package), draws a PDF page with the packaged PDFium (Linux and macOS)
@@ -29,11 +29,13 @@ pass does the `publish` job publish one GitHub release with:
   offers "Add git-eze-cli to PATH", checked by default. Uncheck it to opt out, or pass `ADD_CLI_TO_PATH=0` to an
   unattended install. The PATH entry is per-user and MSI removes its segment on uninstall; open a new terminal
   after installation. Every run logs to `%TEMP%\MSI*.LOG`;
+- `git-eze-<version>-aarch64-pc-windows-msvc.msi`, the same installer built natively for Windows on Arm, with
+  PDFium's arm64 library;
 - the same `.msi` again as `git-eze-<version>-x86_64-pc-windows-gnu.msi`, so a 0.1.x app (built for the GNU
   target, whose updater asks for that name) still finds its update. Drop it once no 0.1.x installs remain;
 - beside each, `<asset>.sha256` (`<hex>  <asset>`), which the in-app updater checks before installing.
 
-No Windows arm64 or Intel Mac yet; nothing is code-signed yet. To rebuild an existing tag, run the workflow by hand
+No Intel Mac yet; nothing is code-signed yet (how Windows signing would be added: `decisions/release-pipeline.md`). To rebuild an existing tag, run the workflow by hand
 with that tag: it replaces the assets of the release.
 
 To try a package locally, on the same OS as the target: `bash packaging/package.sh <target> <scratch>/dist`. On

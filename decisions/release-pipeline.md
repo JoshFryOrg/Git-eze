@@ -44,3 +44,22 @@ status: open
 **Recommendation:** A, because nobody on 0.1.0 is left behind, and it is one line to remove later.
 
 **Answer:**
+
+### D3. How would Git-eze's Windows installer be signed?
+
+status: deferred (maintainer, 2026-12-17: "regarding signing we're not doing that at the moment")
+
+**Evidence:** an unsigned `.msi` makes SmartScreen warn "unknown publisher". Signing adds one step to the Windows
+deploy jobs: sign `git-eze.exe` and `git-eze-cli.exe`, build the `.msi`, sign the `.msi`.
+
+- **A. Azure Trusted Signing.** Example: about $10 a month; Microsoft checks the publisher's identity once, then
+  `azure/trusted-signing-action` signs in CI with no certificate file kept anywhere. Drawback: identity check, and
+  individuals only in some regions.
+- **B. An OV or EV certificate from a certificate authority.** Example: about $200-600 a year; the key lives on a
+  hardware token or the authority's cloud HSM, which CI calls. Drawback: cost, and the HSM tooling.
+- **C. SignPath.io's free open-source plan.** Example: apply once; CI hands the files to SignPath to sign.
+  Drawback: approval and their release rules.
+
+**Recommendation:** A, the cheapest and simplest when signing starts.
+
+**Answer:** not now (2026-12-17).
