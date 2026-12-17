@@ -174,6 +174,64 @@ impl Runner {
         I: IntoIterator<Item = S>,
         S: Into<OsString>,
     {
+        // One code path: the blocking form waits on the async one (the command line, tests).
+        smol::block_on(self.run_inner_async(args, mode, input, ok, sensitive))
+    }
+
+    /// Runs and returns stdout, awaited: the calling thread is free while the program runs.
+    pub async fn run_async<I, S>(&self, args: I, mode: Mode) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.run_inner_async(args, mode, None, &[0], false).await
+    }
+
+    /// As [`Runner::run_async`], feeding `input` on stdin.
+    pub async fn run_with_input_async<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        input: Option<&[u8]>,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.run_inner_async(args, mode, input, &[0], false).await
+    }
+
+    /// As [`Runner::run_accepting`] with no stdin, but awaited: the program runs as an async
+    /// child (smol's process) and is killed if the future is dropped. A view that drops its task
+    /// when a newer request replaces it stops the stale `git` at once instead of letting it run
+    /// to the end. Logged like every command; a dropped run is not logged, as it never finished.
+    pub async fn run_accepting_async<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        ok: &[i32],
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.run_inner_async(args, mode, None, ok, false).await
+    }
+
+    /// The one place a program is run to its end: an async child, stdin written alongside the
+    /// output read so a large patch cannot deadlock against a full stdout pipe.
+    async fn run_inner_async<I, S>(
+        &self,
+        args: I,
+        mode: Mode,
+        input: Option<&[u8]>,
+        ok: &[i32],
+        sensitive: bool,
+    ) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
         let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
         if self.skip(&args, mode) {
             return Ok(Vec::new());
@@ -186,50 +244,33 @@ impl Runner {
         });
         let display = display_command(&self.program, &args);
         let started = Instant::now();
-        let output = (|| -> std::io::Result<std::process::Output> {
-            let mut child = cmd.spawn()?;
-            if let Some(bytes) = input {
-                use std::io::Write;
-                // Write on a thread so a large patch cannot deadlock against a full stdout pipe.
-                let mut stdin = child.stdin.take().expect("stdin was piped");
-                let bytes = bytes.to_vec();
-                let writer = std::thread::spawn(move || stdin.write_all(&bytes));
-                let out = child.wait_with_output();
-                let _ = writer.join();
-                return out;
-            }
-            child.wait_with_output()
-        })();
-        self.finish(display, mode, started, output, ok, sensitive)
-    }
-
-    /// As [`Runner::run_accepting`] with no stdin, but awaited: the program runs as an async
-    /// child (smol's process, already part of GPUI's executor family) and is killed if the
-    /// future is dropped. A view that drops its task when a newer request replaces it stops the
-    /// stale `git` at once instead of letting it run to the end. Logged like every command; a
-    /// dropped run is not logged, as it never finished.
-    pub async fn run_accepting_async<I, S>(
-        &self,
-        args: I,
-        mode: Mode,
-        ok: &[i32],
-    ) -> Result<Vec<u8>, GitError>
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<OsString>,
-    {
-        let args: Vec<OsString> = args.into_iter().map(Into::into).collect();
-        if self.skip(&args, mode) {
-            return Ok(Vec::new());
-        }
-        let mut cmd = self.command(&args, mode);
-        cmd.stdin(Stdio::null());
-        let display = display_command(&self.program, &args);
-        let started = Instant::now();
         let mut cmd = smol::process::Command::from(cmd);
-        cmd.kill_on_drop(true);
-        let output = cmd.output().await;
-        self.finish(display, mode, started, output, ok, false)
+        // `From` keeps the program, arguments, folder and environment but not the pipes: set them
+        // here, or the output goes to the app's own stdout and the read comes back empty.
+        cmd.stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .kill_on_drop(true);
+        let output = async {
+            let mut child = cmd.spawn()?;
+            let stdin = child.stdin.take();
+            let write = async move {
+                if let (Some(mut stdin), Some(bytes)) = (stdin, input) {
+                    use smol::io::AsyncWriteExt;
+                    // A program that stops reading early closes the pipe: not an error here.
+                    let _ = stdin.write_all(bytes).await;
+                    let _ = stdin.close().await;
+                }
+            };
+            let (_, out) = smol::future::zip(write, child.output()).await;
+            out
+        }
+        .await;
+        self.finish(display, mode, started, output, ok, sensitive)
     }
 
     /// Logs a finished (or unstartable) command and turns its exit code into the result.
