@@ -306,18 +306,33 @@ impl Tab {
             .tool(
                 "updates",
                 crate::ui::icons::WHATS_NEW,
-                if waiting {
-                    format!("{} •", s::TB_UPDATES)
-                } else {
-                    s::TB_UPDATES.to_string()
-                },
+                s::TB_UPDATES.to_string(),
             )
             .tooltip(s::CMD_UPDATES)
             .on_click(cx.listener(|this, _, _, cx| this.open_updates_page(cx)));
         if waiting {
             b = b.tooltip(s::UPD_BADGE_TIP);
         }
-        b.into_any_element()
+        // A filled dot on the button's corner while an update waits (a "•" after the word was
+        // too small to notice, 2026-12-17).
+        let theme = cx.theme();
+        div()
+            .relative()
+            .child(b)
+            .when(waiting, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(crate::ui::layout::BADGE_DOT_INSET))
+                        .right(px(crate::ui::layout::BADGE_DOT_INSET))
+                        .size(px(crate::ui::layout::BADGE_DOT))
+                        .rounded_full()
+                        .bg(theme.danger)
+                        .border_1()
+                        .border_color(theme.background),
+                )
+            })
+            .into_any_element()
     }
 
     pub(super) fn render_updates_page(&mut self, cx: &mut Context<Self>) -> AnyElement {

@@ -534,7 +534,12 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window.set_window_title(&format!("{} - {}", self.title(cx), s::APP_NAME));
+        window.set_window_title(&format!(
+            "{} - {} {}",
+            self.title(cx),
+            s::APP_NAME,
+            env!("CARGO_PKG_VERSION")
+        ));
         let body = self.tabs.get(self.active).cloned();
         div()
             .id("shell")

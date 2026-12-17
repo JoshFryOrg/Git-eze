@@ -13,6 +13,9 @@ pub const PROGRESS_BAR: f32 = 6.;
 /// The floating progress notice: its gap below the top of the panes, its widest, and the widest
 /// of git's progress line inside it.
 pub const TOAST_INSET: f32 = 8.;
+/// A toolbar button's "something waits" dot (Updates): its size and its inset from the corner.
+pub const BADGE_DOT: f32 = 9.;
+pub const BADGE_DOT_INSET: f32 = 2.;
 pub const TOAST_MAX_W: f32 = 640.;
 pub const TOAST_LINE_W: f32 = 360.;
 /// The bar on the selected graph row's left edge.
