@@ -99,8 +99,7 @@ How that is kept honest:
 
 ## Contributing
 
-Pull requests are welcome, written by you, by an AI agent, or both. See [CONTRIBUTING.md](CONTRIBUTING.md) and
-the [code of conduct](CODE_OF_CONDUCT.md).
+Pull requests are welcome, written by you, by an AI agent, or both. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

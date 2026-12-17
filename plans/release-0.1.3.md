@@ -19,7 +19,7 @@ supersedes: nothing. Closes `plans/ai-assist.md`, `plans/file-preview.md`, `plan
   decisions, how releases are checked).
 - **Contributors:** any pull request is welcome, from people or AI. `CONTRIBUTING.md` points at `AGENTS.md`, the
   rulebook and the gates. The pull request template asks whether and which AI tools wrote the change. No DCO.
-- **Code of conduct:** Contributor Covenant 2.1; reports go privately through GitHub (no email address).
+- **Code of conduct:** none (maintainer, 2026-12-17, after first choosing one).
 - **Windows arm64:** build it (`aarch64-pc-windows-msvc` `.msi`). Code signing is not done now; how it would be
   done is recorded in `decisions/release-pipeline.md`.
 - **Video:** aim for full playback, with no bundled decoder that needs licensing: use each OS's own media
@@ -29,7 +29,7 @@ supersedes: nothing. Closes `plans/ai-assist.md`, `plans/file-preview.md`, `plan
 ## Work
 
 1. Speed plan P1-P5 (P6 only if P1 shows a cost P3/P4 can't fix).
-2. README section, `CONTRIBUTING.md`, `CODE_OF_CONDUCT.md`, the template's AI question.
+2. README section, `CONTRIBUTING.md`, the template's AI question.
 3. Windows arm64 asset.
 4. Video playback through the OS.
 5. Each old plan's leftovers and owed screenshots, then delete the plan.

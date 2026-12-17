@@ -43,7 +43,3 @@ the running app in the pull request: run it with throwaway settings by setting `
 - A new dependency needs its licence and its reason stated; `rulebook/dependencies.md` says how it is vetted.
 
 By contributing you agree your contribution is licensed under the MIT licence of this project.
-
-## Conduct
-
-Everyone taking part follows the [code of conduct](CODE_OF_CONDUCT.md).
