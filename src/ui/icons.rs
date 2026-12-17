@@ -116,6 +116,16 @@ pub const ADD_ACCOUNT: IconName = IconName::UserPlus;
 pub const SIGNED_IN: IconName = IconName::CircleCheck;
 /// A long command (fetch, pull, push) finished.
 pub const DONE: IconName = SIGNED_IN;
+/// Search: match upper and lower case exactly.
+pub const MATCH_CASE: IconName = IconName::CaseSensitive;
+/// Search: the text is a regular expression.
+pub const REGEX: IconName = IconName::Regex;
+/// Search: whole words only.
+pub const WHOLE_WORD: IconName = IconName::Baseline;
+/// Search and Find: go to the previous match.
+pub const PREV_MATCH: IconName = IconName::ArrowUp;
+/// Search and Find: go to the next match.
+pub const NEXT_MATCH: IconName = IconName::ArrowDown;
 
 // General
 

@@ -25,6 +25,8 @@ pub struct SavedView {
     /// The graph columns as they were when saved; `None` in views saved before columns were
     /// kept (and from the command line), which leave the columns as they are.
     pub columns: Option<ViewColumns>,
+    /// The graph search open when the view was saved, reopened with it.
+    pub search: Option<crate::git::search::Query>,
 }
 
 /// A view's graph columns: widths, which are hidden, and their order left to right.
@@ -118,6 +120,7 @@ impl SavedView {
             first_parent: w.first_parent,
             merges_only: w.merges_only,
             columns: None,
+            search: None,
         }
     }
 

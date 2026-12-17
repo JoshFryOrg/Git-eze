@@ -329,11 +329,6 @@ impl Tab {
             )
         };
         let field = bar.field;
-        let toggle = |id: &'static str, label: &'static str, tip: &'static str, on: bool| {
-            crate::ui::button::choice(id, on, crate::ui::button::Size::Regular)
-                .label(label)
-                .tooltip(tip)
-        };
         Some(
             div()
                 .key_context("SearchBar")
@@ -359,6 +354,7 @@ impl Tab {
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::secondary("search-field", crate::ui::button::Size::Regular)
                         .label(field_label(field))
+                        .dropdown_caret(true)
                         .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                             let mut menu = menu;
                             for f in Field::ALL {
@@ -381,9 +377,9 @@ impl Tab {
                     true,
                 ))
                 .child(
-                    toggle(
+                    crate::ui::button::icon(
                         "search-case",
-                        s::MATCH_CASE,
+                        crate::ui::icons::MATCH_CASE,
                         s::MATCH_CASE_TIP,
                         bar.match_case,
                     )
@@ -395,22 +391,27 @@ impl Tab {
                     })),
                 )
                 .child(
-                    toggle("search-regex", s::REGEX, s::REGEX_TIP, bar.regex)
-                        .disabled(matches!(
-                            field,
-                            Field::Id | Field::Path | Field::ChangedLines
-                        ))
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(b) = this.search.as_mut() {
-                                b.regex = !b.regex;
-                            }
-                            this.start_search(cx);
-                        })),
+                    crate::ui::button::icon(
+                        "search-regex",
+                        crate::ui::icons::REGEX,
+                        s::REGEX_TIP,
+                        bar.regex,
+                    )
+                    .disabled(matches!(
+                        field,
+                        Field::Id | Field::Path | Field::ChangedLines
+                    ))
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        if let Some(b) = this.search.as_mut() {
+                            b.regex = !b.regex;
+                        }
+                        this.start_search(cx);
+                    })),
                 )
                 .child(
-                    toggle(
+                    crate::ui::button::icon(
                         "search-word",
-                        s::WHOLE_WORD,
+                        crate::ui::icons::WHOLE_WORD,
                         s::WHOLE_WORD_TIP,
                         bar.whole_word,
                     )
@@ -436,26 +437,35 @@ impl Tab {
                         }),
                 )
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("search-prev", crate::ui::button::Size::Regular)
-                        .label("↑")
-                        .tooltip(s::PREV_MATCH)
-                        .disabled(bar.results.is_empty())
-                        .on_click(cx.listener(|this, _, _, cx| this.search_step(-1, cx))),
+                    crate::ui::button::icon(
+                        "search-prev",
+                        crate::ui::icons::PREV_MATCH,
+                        s::PREV_MATCH,
+                        false,
+                    )
+                    .disabled(bar.results.is_empty())
+                    .on_click(cx.listener(|this, _, _, cx| this.search_step(-1, cx))),
                     !(bar.results.is_empty()),
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("search-next", crate::ui::button::Size::Regular)
-                        .label("↓")
-                        .tooltip(s::NEXT_MATCH)
-                        .disabled(bar.results.is_empty())
-                        .on_click(cx.listener(|this, _, _, cx| this.search_step(1, cx))),
+                    crate::ui::button::icon(
+                        "search-next",
+                        crate::ui::icons::NEXT_MATCH,
+                        s::NEXT_MATCH,
+                        false,
+                    )
+                    .disabled(bar.results.is_empty())
+                    .on_click(cx.listener(|this, _, _, cx| this.search_step(1, cx))),
                     !(bar.results.is_empty()),
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("search-close", crate::ui::button::Size::Regular)
-                        .label("×")
-                        .tooltip(s::CLOSE_SEARCH)
-                        .on_click(cx.listener(|this, _, w, cx| this.close_search(w, cx))),
+                    crate::ui::button::icon(
+                        "search-close",
+                        crate::ui::icons::CLOSE,
+                        s::CLOSE_SEARCH,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, w, cx| this.close_search(w, cx))),
                     true,
                 ))
                 .into_any_element(),
@@ -648,7 +658,33 @@ impl Tab {
             let prefs = c.apply(self.layout_prefs(cx));
             self.save_layout(prefs, cx);
         }
+        // The search reopens on the next frame, where a window is at hand for its box.
+        self.view_search = Some(v.search.clone());
         self.set_walk(w, cx);
+        cx.notify();
+    }
+
+    /// Opens (or closes) the graph search as a saved view left it.
+    pub(super) fn restore_view_search(
+        &mut self,
+        q: Option<crate::git::search::Query>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(q) = q else {
+            self.close_search(window, cx);
+            return;
+        };
+        self.open_search(window, cx);
+        if let Some(bar) = self.search.as_mut() {
+            bar.field = q.field;
+            bar.match_case = q.match_case;
+            bar.regex = q.regex;
+            bar.whole_word = q.whole_word;
+            let input = bar.input.clone();
+            input.update(cx, |i, cx| i.set_value(q.text.clone(), window, cx));
+        }
+        self.start_search(cx);
     }
 
     /// Saves the filters in force as a named view (asking for its name).
@@ -668,6 +704,7 @@ impl Tab {
                     return;
                 };
                 let mut view = crate::app::views::SavedView::from_walk(&name, &this.walk());
+                view.search = this.query(cx);
                 view.columns = Some(crate::app::views::ViewColumns::from_layout(
                     &this.layout_prefs(cx),
                 ));
@@ -909,13 +946,41 @@ impl Tab {
             .tooltip(s::VIEWS_TIP)
             .dropdown_menu(crate::ui::menus::full(move |menu: Menu, _, _| {
                 let mut menu = menu;
-                for v in &views {
-                    let (weak, name) = (weak.clone(), v.name.clone());
-                    menu = menu.item(PopupMenuItem::new(v.name.clone()).on_click(
-                        move |_, _, cx| {
-                            let _ = weak.update(cx, |t, cx| t.apply_view(&name, cx));
-                        },
-                    ));
+                // Each view: its name loads it; the bin on its right deletes it (the press on the
+                // bin stops there, so it never also loads the view).
+                for (i, v) in views.iter().enumerate() {
+                    let (open, name) = (weak.clone(), v.name.clone());
+                    let (del, label) = (weak.clone(), v.name.clone());
+                    menu = menu.item(
+                        PopupMenuItem::element(move |_, _| {
+                            let (del, gone) = (del.clone(), label.clone());
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap_2()
+                                .w_full()
+                                .child(clip(("view-name", i), label.clone()).flex_1())
+                                .child(crate::ui::toolbar::pointer(
+                                    crate::ui::button::icon(
+                                        ("view-delete", i),
+                                        crate::ui::icons::DELETE,
+                                        s::view_delete(&label),
+                                        false,
+                                    )
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            cx.stop_propagation();
+                                            let gone = gone.clone();
+                                            let _ = del.update(cx, |t, cx| t.delete_view(gone, cx));
+                                        },
+                                    ),
+                                    true,
+                                ))
+                        })
+                        .on_click(move |_, _, cx| {
+                            let _ = open.update(cx, |t, cx| t.apply_view(&name, cx));
+                        }),
+                    );
                 }
                 if !views.is_empty() {
                     menu = menu.separator();
@@ -926,14 +991,6 @@ impl Tab {
                         let _ = w.update(cx, |t, cx| t.save_view(win, cx));
                     }),
                 );
-                for v in &views {
-                    let (weak, name) = (weak.clone(), v.name.clone());
-                    menu = menu.item(PopupMenuItem::new(s::view_delete(&v.name)).on_click(
-                        move |_, _, cx| {
-                            let _ = weak.update(cx, |t, cx| t.delete_view(name.clone(), cx));
-                        },
-                    ));
-                }
                 menu
             })),
             true,

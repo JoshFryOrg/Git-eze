@@ -727,13 +727,12 @@ impl Tab {
                         .child(Input::new(&f.input).cleanable(true)),
                 )
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::choice(
+                    crate::ui::button::icon(
                         "find-case",
+                        crate::ui::icons::MATCH_CASE,
+                        s::MATCH_CASE_TIP,
                         f.match_case,
-                        crate::ui::button::Size::Regular,
                     )
-                    .label(s::MATCH_CASE)
-                    .tooltip(s::MATCH_CASE_TIP)
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(f) = this.diff_find.as_mut() {
                             f.match_case = !f.match_case;
@@ -743,17 +742,23 @@ impl Tab {
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("find-prev", crate::ui::button::Size::Regular)
-                        .label("↑")
-                        .tooltip(s::FIND_PREV)
-                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(-1, cx))),
+                    crate::ui::button::icon(
+                        "find-prev",
+                        crate::ui::icons::PREV_MATCH,
+                        s::FIND_PREV,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(-1, cx))),
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("find-next", crate::ui::button::Size::Regular)
-                        .label("↓")
-                        .tooltip(s::FIND_NEXT)
-                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(1, cx))),
+                    crate::ui::button::icon(
+                        "find-next",
+                        crate::ui::icons::NEXT_MATCH,
+                        s::FIND_NEXT,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(1, cx))),
                     true,
                 ))
                 .child(
@@ -764,9 +769,7 @@ impl Tab {
                         .text_color(theme.muted_foreground),
                 )
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("find-close", crate::ui::button::Size::Regular)
-                        .label("×")
-                        .tooltip(s::CLOSE)
+                    crate::ui::button::icon("find-close", crate::ui::icons::CLOSE, s::CLOSE, false)
                         .on_click(cx.listener(|this, _, w, cx| this.close_diff_find(w, cx))),
                     true,
                 ))
