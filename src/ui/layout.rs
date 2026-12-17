@@ -21,6 +21,9 @@ pub const SETTING_FIELD_W: f32 = 240.;
 /// (the scrollbars' room).
 pub const OVERVIEW_W: f32 = 8.;
 pub const OVERVIEW_END: f32 = 12.;
+/// The strip shows nothing when each row would get this much of its height or more: the whole
+/// diff is then on screen (a diff row is taller than this).
+pub const OVERVIEW_FITS: f32 = 14.;
 pub const BADGE_DOT_INSET: f32 = 2.;
 pub const TOAST_MAX_W: f32 = 640.;
 pub const TOAST_LINE_W: f32 = 360.;

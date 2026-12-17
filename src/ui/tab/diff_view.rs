@@ -657,6 +657,10 @@ impl Tab {
                             return;
                         }
                         let step = b.size.height / count as f32;
+                        // A diff that fits on screen needs no map: every change is in view.
+                        if step >= gpui::px(crate::ui::layout::OVERVIEW_FITS) {
+                            return;
+                        }
                         let tall = step.max(gpui::px(3.));
                         for (row, m) in &marks {
                             let color = match m {
