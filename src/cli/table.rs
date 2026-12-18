@@ -145,8 +145,8 @@ pub const COMMANDS: &[Spec] = &[
     )),
     repo(spec(
         "diff",
-        "Unstaged (or --staged) changes as a patch",
-        "{staged, files: [{path, patch}]}",
+        "Unstaged (or --staged) changes as a patch, or --between A B: a run of commits together",
+        "{staged, files: [{path, patch}]} or {from, to, files: [{path, status, patch}]}",
     )),
     repo(spec(
         "stage",

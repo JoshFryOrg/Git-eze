@@ -64,6 +64,9 @@ impl Tab {
                 .text_color(theme.muted_foreground)
                 .child(t)
         };
+        if let Some(picked) = self.render_picked(cx) {
+            return pane.child(picked).into_any_element();
+        }
         match state.selected_commit() {
             Some(c) => {
                 let id = c.id.clone();

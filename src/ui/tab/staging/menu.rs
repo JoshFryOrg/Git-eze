@@ -172,6 +172,13 @@ impl Tab {
         let has_tool = state.merge_tool.is_some();
         // A commit's file list belongs to the selected commit; the others to the working tree.
         let (rev, gone) = match kind {
+            // With several commits picked, the list is the run's: the newest picked commit.
+            ListKind::Commit if self.marked.len() > 1 && self.picked.is_some() => {
+                let p = self.picked.as_ref().expect("checked");
+                let gone = matches!(&p.files, Some(Ok(a))
+                    if a.files.iter().any(|f| f.path == path && f.status == 'D'));
+                (Some(p.newest.clone()), gone)
+            }
             ListKind::Commit => {
                 let id = state.selected_commit().map(|c| c.id.clone());
                 let gone = state.commit_files.as_ref().is_some_and(|(cid, files)| {

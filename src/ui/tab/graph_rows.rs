@@ -413,7 +413,7 @@ impl Tab {
             // greyed tint of the others (maintainer, 2026-12-18).
             .when(selected, |d| d.child(row_band(lane.opacity(SELECTED_TINT))))
             .when(!selected && marked, |d| {
-                d.bg(theme.list_active.opacity(0.6))
+                d.child(row_band(lane.opacity(PICKED_TINT)))
             })
             .when(!selected && self.menu_row == Some(ix), |d| {
                 d.bg(theme.list_active.opacity(0.6))
@@ -462,6 +462,7 @@ impl Tab {
                 let m = ev.modifiers();
                 this.mark(ix, m.secondary(cx), m.shift);
                 this.select(selection, cx);
+                this.load_picked(cx);
             }));
         if ix == 0 {
             let base = base.when(!selected && !marked && !hit, |d| {
