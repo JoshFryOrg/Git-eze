@@ -15,8 +15,9 @@ use crate::ui::zoom::px;
 
 const LANE: f32 = 20.;
 const PAD: f32 = 14.;
-/// The author's picture, inside a ring of the lane's colour.
-const FACE: f32 = 18.;
+/// The author's picture, inside a ring of the lane's colour: small enough to leave a clear gap
+/// above and below it in its row (maintainer, 2026-12-18).
+pub const FACE: f32 = 15.;
 const RING: f32 = 2.;
 /// The radius of the rounded corner where a line changes lane: 45% of a lane, a clear
 /// quarter circle (capped by `elbow` to the room there is: half a row, the gap between lanes).
