@@ -207,6 +207,9 @@ pub fn area_of(id: &str) -> Area {
         | "show-notices" => Area::View,
         "select-next"
         | "select-prev"
+        | "grow-pick-next"
+        | "grow-pick-prev"
+        | "clear-picks"
         | "stop-auto-scroll"
         | "toggle-first-parent"
         | "toggle-merges-only"
@@ -893,6 +896,9 @@ pub fn cli(id: &str) -> Option<Cli> {
         "go-forward" => Cli::UiOnly("the view history"),
         "select-next" => Cli::UiOnly("selection"),
         "select-prev" => Cli::UiOnly("selection"),
+        "grow-pick-next" => Cli::UiOnly("selection"),
+        "grow-pick-prev" => Cli::UiOnly("selection"),
+        "clear-picks" => Cli::UiOnly("selection"),
         "file-next" => Cli::UiOnly("selection"),
         "file-prev" => Cli::UiOnly("selection"),
         "open-file" => Cli::Command("diff"),

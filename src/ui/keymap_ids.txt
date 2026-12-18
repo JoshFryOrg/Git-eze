@@ -31,6 +31,9 @@ go-back
 go-forward
 select-next
 select-prev
+grow-pick-next
+grow-pick-prev
+clear-picks
 file-next
 file-prev
 open-file

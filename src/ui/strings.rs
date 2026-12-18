@@ -1024,7 +1024,7 @@ pub const DETACH_OK: &str = "Go there";
 
 // The paused operation's box, in the commit box's place (plan `switching-and-conflicts`).
 pub const OP_BOX_MERGE: &str = "Merging";
-pub const OP_BOX_REBASE: &str = "Rebasing";
+pub const OP_BOX_REBASE: &str = "Putting your commits on top (rebasing)";
 pub const OP_BOX_CHERRY_PICK: &str = "Copying a commit here";
 pub const OP_BOX_REVERT: &str = "Undoing a commit";
 pub const OP_BOX_AM: &str = "Applying patches";
