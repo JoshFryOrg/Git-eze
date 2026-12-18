@@ -576,10 +576,33 @@ impl Tab {
                 self.settings_page = None;
                 self.nav.clear();
                 let prefs = app_state::settings(cx).repo(&root);
-                self.pr_filter = prefs.pr_filter;
-                self.collapsed = prefs.collapsed.iter().cloned().collect();
-                let mut state = RepoState::new(repo);
-                state.pinned_branch = prefs.pinned_branch;
+                // Another worktree of the repository already open here shares its commits,
+                // branches and remotes: keep them on screen and swap only what belongs to the
+                // folder, so the switch feels like a checkout rather than a reopen (maintainer,
+                // 2026-12-18). The refresh below brings the new folder's status and HEAD.
+                let sibling = self.repo.take().filter(|s| {
+                    s.worktrees
+                        .iter()
+                        .any(|w| crate::git::worktree::same_path(&w.path, &root))
+                });
+                let state = match sibling {
+                    Some(mut state) => {
+                        state.repo = repo;
+                        state.status = None;
+                        state.in_progress = None;
+                        state.resolved.clear();
+                        state.selection = Selection::WorkingTree;
+                        state
+                    }
+                    None => {
+                        self.pr_filter = prefs.pr_filter;
+                        self.collapsed = prefs.collapsed.iter().cloned().collect();
+                        let mut state = RepoState::new(repo);
+                        state.pinned_branch = prefs.pinned_branch;
+                        state
+                    }
+                };
+                self.wip_chosen = false;
                 self.repo = Some(state);
                 self.follow_terminal_account(cx);
                 self.refresh(cx);
@@ -2167,7 +2190,13 @@ impl Tab {
                         self.render_diff(cx).into_any_element()
                     } else if self.pr_view.is_some() {
                         self.render_pr(cx)
-                    } else if self.repo.as_ref().is_some_and(|s| s.status.is_none()) {
+                    } else if self
+                        .repo
+                        .as_ref()
+                        .is_some_and(|s| s.status.is_none() && s.commits.is_empty())
+                    {
+                        // Only before anything is read: a worktree switch keeps the graph on
+                        // screen while the new folder's status is read.
                         crate::ui::pattern::waiting(s::OPENING_REPO, cx).into_any_element()
                     } else {
                         self.render_graph(window, cx).into_any_element()
@@ -2515,13 +2544,11 @@ impl Tab {
                     .vertical_scrollbar(&self.graph_scroll),
             )
             .when_some(footer, |d, f| {
-                d.child(
-                    div()
-                        .px_3()
-                        .py_1()
-                        .text_color(theme.muted_foreground)
-                        .child(f),
-                )
+                d.child(if f == s::NO_COMMITS {
+                    crate::ui::pattern::empty(f, cx)
+                } else {
+                    crate::ui::pattern::loading(f, cx)
+                })
             })
     }
 
