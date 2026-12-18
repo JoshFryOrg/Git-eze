@@ -9,3 +9,6 @@ knowledge to `rulebook/` and the skills). Checked on 2026-12-17: every plan is c
 Open (0.1.5): [pr-and-issue-views](pr-and-issue-views.md), pull requests and issues rendered and usable on every
 provider (questions D1-D8 open); [plain-words](plain-words.md), git's words replaced with what happens to your
 work (D1 open).
+
+Shipping in 0.1.4, with follow-ups left: [multi-commit-diff](multi-commit-diff.md) (phase 3: keys and manual
+checks); [syntax-colours](syntax-colours.md) (file views beyond diffs and blame).

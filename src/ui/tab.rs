@@ -182,6 +182,8 @@ pub struct Tab {
     /// The diff shown in place of the graph, and where it came from.
     /// The open diff's rows as drawn, and the patch they came from (for copying and labels).
     diff_rows: Option<std::rc::Rc<crate::app::diff_rows::DiffRows>>,
+    /// The open diff's syntax colours, kept so a change of word marks rebuilds the rows with them.
+    diff_colours: Option<std::sync::Arc<crate::app::diff_rows::Colours>>,
     diff_shown: Option<std::rc::Rc<crate::git::patch::FilePatch>>,
     /// Old and new side by side rather than one column.
     diff_split: bool,
