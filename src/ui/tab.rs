@@ -3080,7 +3080,7 @@ impl Tab {
         let source = self.diff_open.clone().expect("diff open");
         let split = self.diff_split;
         let ws = self.diff_ws();
-        // A submodule's summary sits above its diff; an LFS file's view replaces the pointer text.
+        // Submodule summary above the diff; LFS view in place of the pointer text.
         let (extra, hide_text) = match self.render_diff_extra(cx) {
             Some((e, hide)) => (Some(e), hide),
             None => (None, false),

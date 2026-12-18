@@ -256,8 +256,7 @@ impl Tab {
                     |_, (exe, done), _, cx| match done {
                         // The installer replaces the program once this app has quit.
                         updates::SelfUpdate::Installer(_) => cx.quit(),
-                        // The new program starts with the same session; this one quits. Not
-                        // git, gh or josh: the app relaunching itself, so not through Runner.
+                        // Relaunch (the app itself, so not through Runner), then quit.
                         updates::SelfUpdate::Swapped => {
                             if std::process::Command::new(&exe).spawn().is_ok() {
                                 cx.quit();
