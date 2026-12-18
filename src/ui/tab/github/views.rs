@@ -110,69 +110,70 @@ impl Tab {
                 .tooltip(tip)
                 .on_click(cx.listener(move |this, _, _, cx| this.set_pr_filter(f, cx)))
         };
-        out.push(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap_1()
-                .px_1()
-                .child(filter_button(
-                    "prf-assigned",
-                    s::PR_ASSIGNED,
-                    s::PR_ASSIGNED_TIP,
-                    PrFilter::Assigned,
-                    cx,
-                ))
-                .child(filter_button(
-                    "prf-review",
-                    s::PR_REVIEW,
-                    s::PR_REVIEW_TIP,
-                    PrFilter::ReviewRequested,
-                    cx,
-                ))
-                .child(filter_button(
-                    "prf-all",
-                    s::PR_ALL,
-                    s::PR_ALL_TIP,
-                    PrFilter::All,
-                    cx,
-                ))
-                .into_any_element(),
-        );
-        let mut age = g
-            .updated
-            .map(|u| age_text(github_state::age(u.elapsed())))
-            .unwrap_or_default();
-        if g.loading && g.updated.is_none() {
-            age = s::GH_LOADING.into();
-        }
-        if !age.is_empty() {
+        // A folded section hides its filters, age and notes with its rows (maintainer,
+        // 2026-12-18).
+        let prs_open = self.section_open("prs");
+        if prs_open {
             out.push(
-                clip("gh-age", age)
-                    .px_2()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    .px_1()
+                    .child(filter_button(
+                        "prf-assigned",
+                        s::PR_ASSIGNED,
+                        s::PR_ASSIGNED_TIP,
+                        PrFilter::Assigned,
+                        cx,
+                    ))
+                    .child(filter_button(
+                        "prf-review",
+                        s::PR_REVIEW,
+                        s::PR_REVIEW_TIP,
+                        PrFilter::ReviewRequested,
+                        cx,
+                    ))
+                    .child(filter_button(
+                        "prf-all",
+                        s::PR_ALL,
+                        s::PR_ALL_TIP,
+                        PrFilter::All,
+                        cx,
+                    ))
                     .into_any_element(),
             );
-        }
-        if let Some(e) = &g.error {
-            out.push(
-                clip("gh-error", e.clone())
-                    .px_2()
-                    .text_xs()
-                    .text_color(theme.danger)
-                    .into_any_element(),
-            );
-        }
-        if filtered.is_empty() && g.updated.is_some() {
-            out.push(note("gh-no-prs", s::NO_PRS).into_any_element());
+            let mut age = g
+                .updated
+                .map(|u| age_text(github_state::age(u.elapsed())))
+                .unwrap_or_default();
+            if g.loading && g.updated.is_none() {
+                age = s::GH_LOADING.into();
+            }
+            if !age.is_empty() {
+                out.push(
+                    clip("gh-age", age)
+                        .px_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .into_any_element(),
+                );
+            }
+            if let Some(e) = &g.error {
+                out.push(
+                    clip("gh-error", e.clone())
+                        .px_2()
+                        .text_xs()
+                        .text_color(theme.danger)
+                        .into_any_element(),
+                );
+            }
+            if filtered.is_empty() && g.updated.is_some() {
+                out.push(note("gh-no-prs", s::NO_PRS).into_any_element());
+            }
         }
         let open = self.pr_view.as_ref().map(|v| v.number);
-        let filtered = if self.section_open("prs") {
-            filtered
-        } else {
-            Vec::new()
-        };
+        let filtered = if prs_open { filtered } else { Vec::new() };
         for (i, pr) in filtered.into_iter().enumerate() {
             out.push(self.pr_row(i, pr, open == Some(pr.number), cx));
         }
@@ -185,7 +186,7 @@ impl Tab {
             )
             .into_any_element(),
         );
-        if g.issues.is_empty() && g.updated.is_some() {
+        if g.issues.is_empty() && g.updated.is_some() && self.section_open("issues") {
             out.push(note("gh-no-issues", s::NO_ISSUES).into_any_element());
         }
         let issues: &[forge_api::Issue] = if self.section_open("issues") {

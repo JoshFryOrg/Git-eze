@@ -418,6 +418,9 @@ impl Shell {
                 };
                 div()
                     .id(("tab", ix))
+                    // The title bar is the window's drag area: a tab blocks it, so a press drags
+                    // the tab rather than the window (maintainer, 2026-12-18: tab moves glitched).
+                    .occlude()
                     .flex()
                     .items_center()
                     .gap_1()
@@ -495,13 +498,20 @@ impl Shell {
                         menu
                     }))
             }))
-            .child(crate::ui::toolbar::pointer(
-                crate::ui::button::ghost("tab-new", crate::ui::button::Size::Small)
-                    .label("+")
-                    .tooltip(s::CMD_NEW_TAB)
-                    .on_click(cx.listener(|this, _, w, cx| this.add_tab(None, w, cx))),
-                true,
-            ))
+            // Blocks the title bar's drag area too, or a real click moves the window instead
+            // (0.1.3: "+" did nothing).
+            .child(
+                div()
+                    .id("tab-new-wrap")
+                    .occlude()
+                    .child(crate::ui::toolbar::pointer(
+                        crate::ui::button::ghost("tab-new", crate::ui::button::Size::Small)
+                            .label("+")
+                            .tooltip(s::CMD_NEW_TAB)
+                            .on_click(cx.listener(|this, _, w, cx| this.add_tab(None, w, cx))),
+                        true,
+                    )),
+            )
     }
 
     fn close_others(&mut self, keep: usize, window: &mut Window, cx: &mut Context<Self>) {
