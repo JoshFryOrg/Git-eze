@@ -4,14 +4,14 @@
 use std::path::Path;
 
 pub const PR_LIST_FIELDS: &str = "number,title,author,assignees,state,isDraft,reviewDecision,reviewRequests,statusCheckRollup,headRefName,headRefOid,headRepositoryOwner,baseRefName,isCrossRepository,url,updatedAt";
-pub const PR_VIEW_FIELDS: &str = "number,title,body,author,state,isDraft,reviewDecision,reviewRequests,latestReviews,labels,commits,files,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,mergeable,url";
+pub const PR_VIEW_FIELDS: &str = "number,title,body,author,assignees,state,isDraft,reviewDecision,reviewRequests,latestReviews,labels,commits,files,headRefName,headRefOid,baseRefName,baseRefOid,isCrossRepository,mergeable,url";
 pub const PR_CHECKS_FIELDS: &str = "name,workflow,bucket,state,link,description";
 pub const RUN_LIST_FIELDS: &str =
     "databaseId,workflowName,displayTitle,status,conclusion,headBranch,headSha,url,attempt";
 pub const PR_TIMELINE_FIELDS: &str = "comments,reviews";
 pub const ISSUE_VIEW_FIELDS: &str =
     "number,title,body,author,state,labels,assignees,createdAt,comments,url";
-pub const ISSUE_LIST_FIELDS: &str = "number,title,author,labels,url,updatedAt";
+pub const ISSUE_LIST_FIELDS: &str = "number,title,author,labels,assignees,url,updatedAt";
 pub const RELEASE_LIST_FIELDS: &str = "tagName,name,isDraft,isPrerelease,publishedAt";
 
 /// How many open pull requests and issues are listed.
@@ -110,13 +110,18 @@ pub fn issue_parents(repo: &str) -> Vec<String> {
 }
 
 pub fn issue_list(repo: &str) -> Vec<String> {
+    issue_list_in(repo, "open")
+}
+
+/// `gh issue list` in one state (`open` or `closed`).
+pub fn issue_list_in(repo: &str, state: &str) -> Vec<String> {
     v(&[
         "issue",
         "list",
         "-R",
         repo,
         "--state",
-        "open",
+        state,
         "--limit",
         LIST_LIMIT,
         "--json",
@@ -226,6 +231,75 @@ pub fn pr_merge(repo: &str, number: u64, method: MergeMethod, delete_branch: boo
     a
 }
 
+/// The repository's labels with their colours.
+pub fn label_list(repo: &str) -> Vec<String> {
+    v(&[
+        "label",
+        "list",
+        "-R",
+        repo,
+        "--limit",
+        "200",
+        "--json",
+        "name,color",
+    ])
+}
+
+/// Who can be assigned (and so asked to review): every page of the repository's assignees.
+pub fn assignees(repo: &str) -> Vec<String> {
+    v(&[
+        "api",
+        "--paginate",
+        &format!("repos/{repo}/assignees?per_page=100"),
+        "--jq",
+        ".[].login",
+    ])
+}
+
+/// `gh pr edit` or `gh issue edit` with one flag per name: `--add-<what>` and
+/// `--remove-<what>` (`label`, `assignee`, `reviewer`).
+pub fn edit(
+    repo: &str,
+    on: crate::forge::Item,
+    what: &str,
+    c: &crate::forge::Change,
+) -> Vec<String> {
+    let (noun, n) = match on {
+        crate::forge::Item::ChangeRequest(n) => ("pr", n),
+        crate::forge::Item::Issue(n) => ("issue", n),
+    };
+    let mut a = v(&[noun, "edit", &n.to_string(), "-R", repo]);
+    for x in &c.add {
+        a.push(format!("--add-{what}"));
+        a.push(x.clone());
+    }
+    for x in &c.remove {
+        a.push(format!("--remove-{what}"));
+        a.push(x.clone());
+    }
+    a
+}
+
+/// `gh pr close` or `gh pr reopen`.
+pub fn pr_state(repo: &str, number: u64, open: bool) -> Vec<String> {
+    let verb = if open { "reopen" } else { "close" };
+    v(&["pr", verb, &number.to_string(), "-R", repo])
+}
+
+/// Replaces a comment's text (pull request and issue comments are both issue comments to
+/// GitHub's API).
+pub fn comment_edit(repo: &str, id: &str, body_file: &Path) -> Vec<String> {
+    let mut a = v(&[
+        "api",
+        "-X",
+        "PATCH",
+        &format!("repos/{repo}/issues/comments/{id}"),
+    ]);
+    a.push("-F".into());
+    a.push(format!("body=@{}", body_file.to_string_lossy()));
+    a
+}
+
 /// Marks a draft ready for review, or (`to_draft`) turns it back into a draft.
 pub fn pr_ready(repo: &str, number: u64, to_draft: bool) -> Vec<String> {
     let mut a = v(&["pr", "ready", &number.to_string(), "-R", repo]);
@@ -261,6 +335,20 @@ pub fn pr_review(
         a.push("--body-file".into());
         a.push(f.to_string_lossy().into_owned());
     }
+    a
+}
+
+/// One review with its comments, from a JSON file (`model::review_json`): `gh api` POST to the
+/// pull request's reviews.
+pub fn pr_review_submit(repo: &str, number: u64, json_file: &Path) -> Vec<String> {
+    let mut a = v(&[
+        "api",
+        "-X",
+        "POST",
+        &format!("repos/{repo}/pulls/{number}/reviews"),
+        "--input",
+    ]);
+    a.push(json_file.to_string_lossy().into_owned());
     a
 }
 
@@ -339,6 +427,48 @@ pub fn add_review_comment(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn edits_name_each_label_person_and_reviewer() {
+        use crate::forge::{Change, Item};
+        let c = Change {
+            add: vec!["bug".into()],
+            remove: vec!["wontfix".into()],
+        };
+        assert_eq!(
+            edit("o/r", Item::Issue(3), "label", &c),
+            [
+                "issue",
+                "edit",
+                "3",
+                "-R",
+                "o/r",
+                "--add-label",
+                "bug",
+                "--remove-label",
+                "wontfix"
+            ]
+        );
+        let a = edit("o/r", Item::ChangeRequest(4), "reviewer", &c);
+        assert_eq!(a[..2], ["pr", "edit"]);
+        assert!(a.windows(2).any(|w| w == ["--add-reviewer", "bug"]));
+        assert_eq!(pr_state("o/r", 4, false)[1], "close");
+        assert_eq!(pr_state("o/r", 4, true)[1], "reopen");
+        let e = comment_edit("o/r", "99", Path::new("b.md"));
+        assert_eq!(e[3], "repos/o/r/issues/comments/99");
+        assert_eq!(e[5], "body=@b.md");
+        assert!(label_list("o/r").contains(&"name,color".to_string()));
+        assert!(assignees("o/r").contains(&"repos/o/r/assignees?per_page=100".to_string()));
+    }
+
+    #[test]
+    fn a_review_posts_its_json_and_closed_issues_ask_for_closed() {
+        let a = pr_review_submit("o/r", 4, Path::new("r.json"));
+        assert_eq!(a[..4], ["api", "-X", "POST", "repos/o/r/pulls/4/reviews"]);
+        assert_eq!(a[4..], ["--input", "r.json"]);
+        let c = issue_list_in("o/r", "closed");
+        assert!(c.windows(2).any(|w| w == ["--state", "closed"]));
+    }
 
     #[test]
     fn reads_name_the_repo_and_ask_for_json() {

@@ -990,6 +990,18 @@ Data: `{number, id, thread}`
 - `--body`
 - `--body-file`
 
+### `pr submit-review`
+
+Sends comments on lines (--comments-file JSON) and an optional verdict as one review. (works on a repository)
+
+Data: `{number, comments, verdict, dry_run}`
+
+- `<number>` (required)
+- `--approve` one of true, false
+- `--request-changes` one of true, false
+- `--body`
+- `--comments-file`
+
 ### `pr review`
 
 Approves a pull request (--approve) or requests changes (--request-changes --body). (works on a repository)
@@ -1128,9 +1140,12 @@ Data: `{login, notifications: [{kind, number, title, url}]}`
 
 ### `issue list`
 
-Open issues. (works on a repository)
+Open issues; --closed the latest closed, --mine yours (written or assigned). (works on a repository)
 
-Data: `{issues: [{number, title, author, labels, url}]}`
+Data: `{issues: [{number, title, author, labels, assignees, url}]}`
+
+- `--closed` one of true, false
+- `--mine` one of true, false
 
 ### `issue view`
 

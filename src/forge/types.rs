@@ -137,6 +137,8 @@ pub struct CommitAuthor {
 pub struct ChangeCommit {
     pub id: String,
     pub subject: String,
+    /// The message after its first line, trimmed; empty when there is none.
+    pub body: String,
     pub authors: Vec<CommitAuthor>,
     pub date: String,
 }
@@ -170,6 +172,9 @@ pub enum TimelineKind {
 /// One entry of a change request's or an issue's conversation, oldest first.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct TimelineItem {
+    /// The provider's id of a comment, for editing it; empty where it cannot be edited (a
+    /// review).
+    pub id: String,
     pub kind: TimelineKind,
     pub author: ForgeUser,
     /// Markdown as written; may be empty (an approval with no words).
@@ -197,6 +202,58 @@ pub struct IssueDetail {
     pub url: String,
 }
 
+/// What a label, assignee, comment edit or state change acts on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Item {
+    ChangeRequest(u64),
+    Issue(u64),
+}
+
+impl Item {
+    pub fn number(self) -> u64 {
+        match self {
+            Item::ChangeRequest(n) | Item::Issue(n) => n,
+        }
+    }
+}
+
+/// One of the repository's labels, with the colour its provider keeps for it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct LabelInfo {
+    pub name: String,
+    /// Six hex digits, no `#`; empty when the provider gives none.
+    pub color: String,
+}
+
+/// Names to add and to take away, for labels, assignees and reviewers.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Change {
+    pub add: Vec<String>,
+    pub remove: Vec<String>,
+}
+
+impl Change {
+    /// What turns `before` into `after`, keeping each list in `after`'s order.
+    pub fn between(before: &[String], after: &[String]) -> Change {
+        Change {
+            add: after
+                .iter()
+                .filter(|a| !before.contains(a))
+                .cloned()
+                .collect(),
+            remove: before
+                .iter()
+                .filter(|b| !after.contains(b))
+                .cloned()
+                .collect(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.add.is_empty() && self.remove.is_empty()
+    }
+}
+
 /// A new issue.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct NewIssue {
@@ -217,6 +274,7 @@ pub struct ChangeRequestDetail {
     pub review_requests: Vec<Reviewer>,
     pub reviews: Vec<Review>,
     pub labels: Vec<String>,
+    pub assignees: Vec<ForgeUser>,
     pub commits: Vec<ChangeCommit>,
     pub files: Vec<ChangeFile>,
     pub head_branch: String,
@@ -273,6 +331,8 @@ pub struct Issue {
     pub title: String,
     pub author: ForgeUser,
     pub labels: Vec<String>,
+    /// Who it is assigned to, where the list gives it.
+    pub assignees: Vec<ForgeUser>,
     pub url: String,
     pub updated_at: String,
     /// The parent issue's number, where the provider has sub-issues (GitHub) and one is set.
@@ -314,6 +374,26 @@ pub enum MergeMethod {
 pub enum ReviewKind {
     Approve,
     RequestChanges,
+}
+
+/// A review gathered in the app and sent as one (D4): its comments on lines, a summary, and an
+/// optional verdict (`None` sends the comments only).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NewReview {
+    pub verdict: Option<ReviewKind>,
+    /// The summary; may be empty (asking for changes needs one on most providers).
+    pub body: String,
+    /// The head commit the comments were made against.
+    pub commit: String,
+    pub comments: Vec<NewReviewComment>,
+}
+
+/// A commit message's body: everything after the first line, trimmed.
+pub fn message_body(message: &str) -> String {
+    message
+        .split_once('\n')
+        .map(|(_, rest)| rest.trim().to_string())
+        .unwrap_or_default()
 }
 
 /// One comment on a line of a change request's diff (N3a).
@@ -399,6 +479,21 @@ pub fn suggestion_of(body: &str) -> Option<String> {
 #[cfg(test)]
 mod review_tests {
     use super::*;
+
+    #[test]
+    fn a_change_says_what_to_add_and_take_away() {
+        let s = |v: &[&str]| v.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        let c = Change::between(&s(&["a", "b"]), &s(&["b", "c"]));
+        assert_eq!((c.add, c.remove), (s(&["c"]), s(&["a"])));
+        assert!(Change::between(&s(&["a"]), &s(&["a"])).is_empty());
+        assert_eq!(Item::Issue(4).number(), 4);
+    }
+
+    #[test]
+    fn a_message_body_is_what_follows_its_first_line() {
+        assert_eq!(message_body("Fix it\n\nBecause.\n"), "Because.");
+        assert_eq!(message_body("Only a subject"), "");
+    }
 
     #[test]
     fn a_suggestion_round_trips_through_its_comment_body() {

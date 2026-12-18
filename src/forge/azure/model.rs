@@ -230,6 +230,7 @@ pub fn parse_commits(bytes: &[u8]) -> Result<Vec<Commit>, GitError> {
 /// One pull request in full: `pr show` and its commits.
 pub fn detail(p: PullRequest, commits: Vec<Commit>, r: &AzRepo) -> t::ChangeRequestDetail {
     t::ChangeRequestDetail {
+        assignees: Vec::new(),
         number: p.pull_request_id,
         title: p.title.clone(),
         body: p.description.clone().unwrap_or_default(),
@@ -258,6 +259,7 @@ pub fn detail(p: PullRequest, commits: Vec<Commit>, r: &AzRepo) -> t::ChangeRequ
             .into_iter()
             .map(|c| t::ChangeCommit {
                 subject: c.comment.lines().next().unwrap_or_default().to_string(),
+                body: t::message_body(&c.comment),
                 id: c.commit_id,
                 authors: vec![t::CommitAuthor {
                     login: String::new(),
@@ -456,6 +458,7 @@ pub fn parse_work_items(bytes: &[u8], r: &AzRepo) -> Result<Vec<t::Issue>, GitEr
                 url: r.work_item_url(w.id),
                 updated_at: w.text("System.ChangedDate"),
                 parent: None,
+                assignees: Vec::new(),
             }
         })
         .collect())

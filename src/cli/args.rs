@@ -521,6 +521,19 @@ pub enum PrCmd {
         #[arg(long)]
         body_file: Option<PathBuf>,
     },
+    /// Sends comments on lines and an optional verdict as one review (one notice for the
+    /// author). --comments-file is JSON: [{"path", "line", "start_line"?, "body"}].
+    SubmitReview {
+        number: u64,
+        #[arg(long, group = "verdict")]
+        approve: bool,
+        #[arg(long, group = "verdict")]
+        request_changes: bool,
+        #[arg(long)]
+        body: Option<String>,
+        #[arg(long)]
+        comments_file: Option<PathBuf>,
+    },
     /// Approves the pull request, or requests changes (which needs a comment).
     Review {
         number: u64,
@@ -763,6 +776,7 @@ impl Cmd {
                 PrCmd::Comment { .. } => "pr.comment",
                 PrCmd::Reply { .. } => "pr.reply",
                 PrCmd::Review { .. } => "pr.review",
+                PrCmd::SubmitReview { .. } => "pr.submit-review",
             },
             Cmd::Sparse(c) => match c {
                 SparseCmd::Status => "sparse.status",
@@ -792,7 +806,7 @@ impl Cmd {
                 NotificationsCmd::List => "notifications.list",
             },
             Cmd::Issue(c) => match c {
-                IssueCmd::List => "issue.list",
+                IssueCmd::List { .. } => "issue.list",
                 IssueCmd::View { .. } => "issue.view",
                 IssueCmd::Comment { .. } => "issue.comment",
                 IssueCmd::Close { .. } => "issue.close",

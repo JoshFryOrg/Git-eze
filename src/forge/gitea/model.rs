@@ -166,6 +166,7 @@ pub fn parse_issues(bytes: &[u8]) -> Result<Vec<t::Issue>, GitError> {
                 url: r.url,
                 updated_at: r.updated,
                 parent: None,
+                assignees: Vec::new(),
             })
         })
         .collect()
@@ -308,6 +309,26 @@ pub fn parse_review_comments(bytes: &[u8]) -> Result<Vec<t::ReviewComment>, GitE
 
 /// A review holding one comment on line `c.line` of the new version, made against
 /// `c.commit`. Pure.
+/// One review with all its comments (D4): Gitea's event words, each comment on its new line.
+pub fn review_json(r: &t::NewReview) -> String {
+    let event = match r.verdict {
+        Some(t::ReviewKind::Approve) => "APPROVED",
+        Some(t::ReviewKind::RequestChanges) => "REQUEST_CHANGES",
+        None => "COMMENT",
+    };
+    let comments: Vec<serde_json::Value> = r
+        .comments
+        .iter()
+        .map(|c| {
+            serde_json::json!({"path": c.path, "body": c.body, "new_position": c.line,
+                "old_position": 0})
+        })
+        .collect();
+    serde_json::json!({"event": event, "commit_id": r.commit, "body": r.body,
+        "comments": comments})
+    .to_string()
+}
+
 pub fn review_body(c: &t::NewReviewComment) -> String {
     serde_json::json!({
         "event": "COMMENT",
@@ -321,6 +342,35 @@ pub fn review_body(c: &t::NewReviewComment) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_review_carries_gitea_event_words_and_new_positions() {
+        let r = crate::forge::NewReview {
+            verdict: Some(t::ReviewKind::Approve),
+            body: "Looks good".into(),
+            commit: "abc".into(),
+            comments: vec![
+                crate::forge::NewReviewComment {
+                    path: "a.rs".into(),
+                    start_line: 3,
+                    line: 5,
+                    body: "range".into(),
+                    commit: "abc".into(),
+                },
+                crate::forge::NewReviewComment {
+                    path: "b.rs".into(),
+                    start_line: 7,
+                    line: 7,
+                    body: "one".into(),
+                    commit: "abc".into(),
+                },
+            ],
+        };
+        let v: serde_json::Value = serde_json::from_str(&review_json(&r)).unwrap();
+        assert_eq!(v["event"], "APPROVED");
+        assert_eq!(v["comments"][1]["new_position"], 7);
+        assert_eq!(v["comments"].as_array().unwrap().len(), 2);
+    }
 
     #[test]
     fn pulls_read_forks_ci_and_people() {

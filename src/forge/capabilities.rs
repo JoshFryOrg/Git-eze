@@ -16,6 +16,18 @@ pub struct Capabilities {
     pub inline_comments: bool,
     /// An answer can be added to a thread of comments on a line (N3a).
     pub review_replies: bool,
+    /// Comments on lines can be gathered and sent as one review (D4): one notice for the author.
+    pub pending_review: bool,
+    /// Labels can be added to and taken from change requests and issues.
+    pub labels: bool,
+    /// People can be assigned and unassigned.
+    pub assignees: bool,
+    /// Reviewers can be asked by name.
+    pub reviewer_requests: bool,
+    /// A change request can be closed without merging, and reopened.
+    pub close_reopen: bool,
+    /// Your own comments can be edited.
+    pub edit_comments: bool,
     /// Merge, squash and rebase from the app.
     pub merge: bool,
     /// CI results for a commit or change request.
@@ -50,6 +62,12 @@ impl Capabilities {
         request_changes: false,
         inline_comments: false,
         review_replies: false,
+        pending_review: false,
+        labels: false,
+        assignees: false,
+        reviewer_requests: false,
+        close_reopen: false,
+        edit_comments: false,
         merge: false,
         checks: false,
         check_reruns: false,
@@ -70,6 +88,12 @@ impl Capabilities {
         request_changes: true,
         inline_comments: true,
         review_replies: true,
+        pending_review: true,
+        labels: true,
+        assignees: true,
+        reviewer_requests: true,
+        close_reopen: true,
+        edit_comments: true,
         merge: true,
         checks: true,
         check_reruns: true,

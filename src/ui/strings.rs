@@ -1,7 +1,9 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
 mod features;
+mod reviews;
 pub use features::*;
+pub use reviews::*;
 
 pub const APP_NAME: &str = "Git-eze";
 pub const OPEN_REPO: &str = "Open repository…";

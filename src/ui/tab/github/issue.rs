@@ -2,7 +2,7 @@
 //! body as Markdown, its comments, and Comment, Close / Reopen and New issue. Shown when the
 //! provider's `Capabilities::issue_view` is on; otherwise an issue opens in the browser.
 
-use super::pr::{CardHead, label_chip, state_pill, when};
+use super::pr::{CardHead, state_pill, when};
 use super::*;
 use crate::ui::zoom::px;
 
@@ -41,6 +41,7 @@ impl Tab {
             error: None,
         });
         self.load_issue(gh, number, cx);
+        self.load_forge_meta(cx);
         cx.notify();
     }
 
@@ -178,7 +179,18 @@ impl Tab {
                 .text_color(theme.muted_foreground),
             );
         for (i, l) in d.labels.iter().enumerate() {
-            meta = meta.child(label_chip(("issue-label", i), l.clone(), &theme));
+            meta = meta.child(self.colored_label_chip(("issue-label", i), l.clone(), &theme));
+        }
+        let caps = self.forge_capabilities();
+        let on = forge_api::Item::Issue(d.number);
+        if caps.labels {
+            meta = meta.child(self.pick_button(
+                "issue-pick-labels",
+                on,
+                super::pickers::PickWhat::Labels,
+                d.labels.clone(),
+                cx,
+            ));
         }
         if !d.assignees.is_empty() {
             meta = meta.child(
@@ -200,6 +212,25 @@ impl Tab {
                         .child(div().text_xs().child(a.login.clone())),
                 );
             }
+        }
+        if caps.assignees {
+            if d.assignees.is_empty() {
+                meta = meta.child(
+                    div()
+                        .flex_none()
+                        .pl_2()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .child(s::ASSIGNEES),
+                );
+            }
+            meta = meta.child(self.pick_button(
+                "issue-pick-assignees",
+                on,
+                super::pickers::PickWhat::Assignees,
+                d.assignees.iter().map(|a| a.login.clone()).collect(),
+                cx,
+            ));
         }
         let url = d.url.clone();
         let actions = div()
@@ -282,14 +313,16 @@ impl Tab {
                 time: when(&d.created_at),
                 verdict: None,
                 edited: false,
+                action: None,
             },
             body,
             &theme,
         ));
         for (i, c) in d.comments.iter().enumerate() {
-            pane = pane.child(self.timeline_item(("issue-item", i), c, &router, &theme));
+            pane = pane.child(self.timeline_item(("issue-item", i), on, c, &router, cx));
         }
-        pane.into_any_element()
+        pane.children(self.render_comment_box(cx))
+            .into_any_element()
     }
 
     /// "New issue…": a title and a description; the new issue opens in the app.

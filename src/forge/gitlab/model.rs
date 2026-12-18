@@ -177,6 +177,58 @@ pub fn new_diff_note(c: &t::NewReviewComment, refs: &DiffRefs) -> String {
     .to_string()
 }
 
+/// A draft note on a line: as [`new_diff_note`], with GitLab's `note` field for the text.
+pub fn new_draft_note(c: &t::NewReviewComment, refs: &DiffRefs) -> String {
+    let mut v: serde_json::Value =
+        serde_json::from_str(&new_diff_note(c, refs)).unwrap_or_default();
+    if let Some(o) = v.as_object_mut()
+        && let Some(body) = o.remove("body")
+    {
+        o.insert("note".into(), body);
+    }
+    v.to_string()
+}
+
+/// Every page of a paginated `glab api` list (one JSON array per page), as one list.
+fn pages<T: for<'de> Deserialize<'de>>(
+    what: &'static str,
+    bytes: &[u8],
+) -> Result<Vec<T>, GitError> {
+    let mut out = Vec::new();
+    for page in serde_json::Deserializer::from_slice(bytes).into_iter::<Vec<T>>() {
+        out.extend(page.map_err(|e| GitError::Parse {
+            what,
+            detail: e.to_string(),
+        })?);
+    }
+    Ok(out)
+}
+
+/// The project's labels, from `args::label_list`.
+pub fn parse_labels(bytes: &[u8]) -> Result<Vec<t::LabelInfo>, GitError> {
+    #[derive(Deserialize)]
+    struct L {
+        name: String,
+        #[serde(default)]
+        color: String,
+    }
+    Ok(pages::<L>("glab api labels", bytes)?
+        .into_iter()
+        .map(|l| t::LabelInfo {
+            name: l.name,
+            color: l.color.trim_start_matches('#').to_string(),
+        })
+        .collect())
+}
+
+/// The project's members, from `args::members`.
+pub fn parse_members(bytes: &[u8]) -> Result<Vec<t::ForgeUser>, GitError> {
+    Ok(pages::<User>("glab api members", bytes)?
+        .into_iter()
+        .map(Into::into)
+        .collect())
+}
+
 /// One merge request, from `glab mr list` / `glab mr view --output json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -294,6 +346,7 @@ pub fn parse_approvals(bytes: &[u8]) -> Result<Approvals, GitError> {
 pub struct Commit {
     pub id: String,
     pub title: String,
+    pub message: String,
     pub author_name: String,
     pub author_email: String,
     pub authored_date: String,
@@ -322,6 +375,7 @@ pub fn detail(m: MergeRequest, a: &Approvals, commits: Vec<Commit>) -> t::Change
         state: cr_state(&m.state),
         is_draft: m.draft || m.work_in_progress,
         review_decision: a.decision(),
+        assignees: m.assignees.iter().cloned().map(Into::into).collect(),
         // Asked reviewers who have not approved yet.
         review_requests: reviewers(
             m.reviewers
@@ -342,6 +396,7 @@ pub fn detail(m: MergeRequest, a: &Approvals, commits: Vec<Commit>) -> t::Change
             .into_iter()
             .map(|c| t::ChangeCommit {
                 id: c.id,
+                body: t::message_body(&c.message),
                 subject: c.title,
                 authors: vec![t::CommitAuthor {
                     login: String::new(),
@@ -428,6 +483,7 @@ pub struct GlIssue {
     pub title: String,
     pub author: User,
     pub labels: Vec<String>,
+    pub assignees: Vec<User>,
     pub web_url: String,
     pub updated_at: String,
 }
@@ -441,6 +497,7 @@ pub fn parse_issues(bytes: &[u8]) -> Result<Vec<t::Issue>, GitError> {
             title: i.title,
             author: i.author.into(),
             labels: i.labels,
+            assignees: i.assignees.into_iter().map(Into::into).collect(),
             url: i.web_url,
             updated_at: i.updated_at,
             parent: None,
@@ -470,6 +527,7 @@ pub struct GlRelease {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 struct PlainNote {
+    id: u64,
     #[serde(rename = "type")]
     kind: Option<String>,
     author: Option<Author>,
@@ -494,6 +552,7 @@ pub fn parse_notes(bytes: &[u8]) -> Result<Vec<t::TimelineItem>, GitError> {
                 continue;
             }
             out.push(t::TimelineItem {
+                id: n.id.to_string(),
                 kind: t::TimelineKind::Comment,
                 author: t::ForgeUser::new(n.author.map(|a| a.username).unwrap_or_default()),
                 edited: !n.updated_at.is_empty() && n.updated_at != n.created_at,
@@ -595,6 +654,40 @@ pub fn parse_default_branch(bytes: &[u8]) -> Result<String, GitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_and_members_read_every_page() {
+        let l = parse_labels(
+            br##"[{"name":"bug","color":"#d9534f"}][{"name":"ui","color":"#428bca"}]"##,
+        )
+        .unwrap();
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0].color, "d9534f");
+        let m = parse_members(br#"[{"username":"ann"},{"username":"bob"}]"#).unwrap();
+        assert_eq!(m[1].login, "bob");
+        assert!(parse_labels(b"nope").is_err());
+        assert!(parse_labels(b"").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_draft_note_names_its_text_note() {
+        let c = t::NewReviewComment {
+            path: "a.rs".into(),
+            line: 4,
+            body: "hm".into(),
+            ..Default::default()
+        };
+        let refs = DiffRefs {
+            base_sha: "b".into(),
+            head_sha: "h".into(),
+            start_sha: "s".into(),
+        };
+        let v: serde_json::Value = serde_json::from_str(&new_draft_note(&c, &refs)).unwrap();
+        assert_eq!(v["note"], "hm");
+        assert!(v.get("body").is_none());
+        assert_eq!(v["position"]["new_line"], 4);
+        assert_eq!(v["position"]["head_sha"], "h");
+    }
 
     #[test]
     fn merge_requests_read_drafts_forks_pipelines_and_people() {

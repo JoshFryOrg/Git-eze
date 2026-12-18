@@ -126,6 +126,14 @@ impl Tab {
                     body,
                     commit: commit.clone(),
                 };
+                // D4: gathered into one review where the provider can, else sent at once.
+                if this.forge_capabilities().pending_review {
+                    let list = this.pending_reviews.entry(number).or_default();
+                    list.push(c);
+                    this.op_notice = Some(s::review_pending_count(list.len()));
+                    cx.notify();
+                    return;
+                }
                 this.gh_action(w, cx, s::GH_DONE.into(), move |gh| async move {
                     gh.add_review_comment(number, &c).await
                 });

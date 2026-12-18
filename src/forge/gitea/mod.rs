@@ -328,6 +328,25 @@ impl Forge for Tea {
         })
     }
 
+    fn submit_review<'a>(
+        &'a self,
+        number: u64,
+        r: &'a crate::forge::NewReview,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = crate::git::ops::MessageFile::new(&model::review_json(r))
+                .map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::review_with_comments(
+                &self.repo,
+                self.login().await,
+                number,
+                &f.path,
+            ))
+            .await
+            .map(|_| ())
+        })
+    }
+
     fn rerun_failed(&self, _run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
         Box::pin(async move { Err(refused("re-running jobs")) })
     }

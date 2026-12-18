@@ -70,7 +70,16 @@ impl ForgeKind {
             // No releases or re-runs (no `az` command with machine output for them); sign-in by
             // a pasted personal access token only.
             // Line comments and replies are threads through `az devops invoke` (N3a).
+            // Azure DevOps threads have no pending state: each comment is sent at once (D4).
+            // Labels, assignees, reviewers, closing and comment edits are built for GitHub and
+            // GitLab first (plan phase 5); the other providers keep them off until theirs are.
             ForgeKind::AzureDevOps => Capabilities {
+                pending_review: false,
+                labels: false,
+                assignees: false,
+                reviewer_requests: false,
+                close_reopen: false,
+                edit_comments: false,
                 releases: false,
                 timeline: false,
                 issue_view: false,
@@ -82,6 +91,11 @@ impl ForgeKind {
             // typed text only as an argument (`forge::gitea`). Line comments go through
             // `tea api` as a review; Gitea's API has no way to answer one comment (N3a).
             ForgeKind::Gitea => Capabilities {
+                labels: false,
+                assignees: false,
+                reviewer_requests: false,
+                close_reopen: false,
+                edit_comments: false,
                 review_replies: false,
                 timeline: false,
                 issue_view: false,
@@ -156,6 +170,11 @@ pub trait Forge: Send + Sync {
     /// The newest CI run of each pipeline for commit `head` on `branch`.
     fn runs<'a>(&'a self, branch: &'a str, head: &'a str) -> ForgeFuture<'a, Vec<CheckRun>>;
     fn issues(&self) -> ForgeFuture<'_, Vec<Issue>>;
+    /// The most recently closed issues, read only when asked for (the Closed filter). Empty
+    /// without `issue_view`.
+    fn closed_issues(&self) -> ForgeFuture<'_, Vec<Issue>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
     /// The newest releases; none (or no capability) is an empty list.
     fn releases(&self) -> ForgeFuture<'_, Vec<Release>>;
     /// Sorts one of this backend's failed commands into what the UI acts on, by its CLI's own
@@ -210,6 +229,50 @@ pub trait Forge: Send + Sync {
             Err(GitError::Other(
                 "this provider does not take comments on lines from the app".into(),
             ))
+        })
+    }
+    /// The repository's labels with their colours; none, or no capability, is an empty list.
+    fn labels(&self) -> ForgeFuture<'_, Vec<LabelInfo>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Who can be assigned or asked to review. Empty without `assignees`.
+    fn assignable_users(&self) -> ForgeFuture<'_, Vec<ForgeUser>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Adds and takes away labels. Refused without `labels`.
+    fn set_labels<'a>(&'a self, _on: Item, _c: &'a Change) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("labels")) })
+    }
+    /// Assigns and unassigns people. Refused without `assignees`.
+    fn set_assignees<'a>(&'a self, _on: Item, _c: &'a Change) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("assignees")) })
+    }
+    /// Asks people to review, or takes the request back. Refused without `reviewer_requests`.
+    fn request_reviewers<'a>(&'a self, _number: u64, _c: &'a Change) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("review requests")) })
+    }
+    /// Closes a change request without merging (`open` false), or reopens it. Refused without
+    /// `close_reopen`.
+    fn set_change_request_open(&self, _number: u64, _open: bool) -> ForgeFuture<'_, ()> {
+        Box::pin(async { Err(unsupported("closing pull requests")) })
+    }
+    /// Replaces the text of comment `id` (a [`TimelineItem::id`]). Refused without
+    /// `edit_comments`.
+    fn edit_comment<'a>(&'a self, _on: Item, _id: &'a str, _body: &'a str) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("editing comments")) })
+    }
+    /// Sends comments on lines and a verdict as one review (D4). Without `pending_review` each
+    /// comment is sent on its own, then the verdict (or the summary as a comment).
+    fn submit_review<'a>(&'a self, number: u64, r: &'a NewReview) -> ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            for c in &r.comments {
+                self.add_review_comment(number, c).await?;
+            }
+            match r.verdict {
+                Some(kind) => self.review(number, kind, &r.body).await,
+                None if !r.body.trim().is_empty() => self.comment(number, &r.body).await,
+                None => Ok(()),
+            }
         })
     }
     /// Answers the thread `to` is in (`to` is any comment of it, as read by

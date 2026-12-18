@@ -150,6 +150,7 @@ pub fn parse_pr_list(bytes: &[u8]) -> Result<Vec<PullRequest>, GitError> {
 pub struct PrCommit {
     pub oid: String,
     pub message_headline: String,
+    pub message_body: String,
     pub authors: Vec<CommitAuthor>,
     pub authored_date: String,
 }
@@ -182,6 +183,39 @@ pub struct Review {
 #[serde(default)]
 pub struct Label {
     pub name: String,
+    #[serde(default)]
+    pub color: String,
+}
+
+/// The labels from `gh label list --json name,color`.
+pub fn parse_labels(bytes: &[u8]) -> Result<Vec<t::LabelInfo>, GitError> {
+    let list: Vec<Label> = parse("gh label list", bytes)?;
+    Ok(list
+        .into_iter()
+        .map(|l| t::LabelInfo {
+            name: l.name,
+            color: l.color.trim_start_matches('#').to_string(),
+        })
+        .collect())
+}
+
+/// One login per line, from `gh api ... --jq '.[].login'` (every page).
+pub fn parse_logins(bytes: &[u8]) -> Vec<t::ForgeUser> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(t::ForgeUser::new)
+        .collect()
+}
+
+/// A comment's number from its address (`...#issuecomment-123`); empty when it has none.
+pub fn comment_id(url: &str) -> String {
+    url.rsplit_once("#issuecomment-")
+        .map(|(_, n)| n)
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// One pull request in full, from `gh pr view --json` (fields in `args::PR_VIEW_FIELDS`).
@@ -192,6 +226,7 @@ pub struct PrDetail {
     pub title: String,
     pub body: String,
     pub author: Login,
+    pub assignees: Vec<Login>,
     pub state: String,
     pub is_draft: bool,
     pub review_decision: String,
@@ -294,6 +329,7 @@ pub struct Issue {
     pub title: String,
     pub author: Login,
     pub labels: Vec<Label>,
+    pub assignees: Vec<Login>,
     pub url: String,
     pub updated_at: String,
 }
@@ -464,12 +500,14 @@ impl From<PrDetail> for t::ChangeRequestDetail {
                 })
                 .collect(),
             labels: d.labels.into_iter().map(|l| l.name).collect(),
+            assignees: d.assignees.into_iter().map(Into::into).collect(),
             commits: d
                 .commits
                 .into_iter()
                 .map(|c| t::ChangeCommit {
                     id: c.oid,
                     subject: c.message_headline,
+                    body: c.message_body.trim().to_string(),
                     authors: c
                         .authors
                         .into_iter()
@@ -536,6 +574,7 @@ impl From<Issue> for t::Issue {
             title: i.title,
             author: i.author.into(),
             labels: i.labels.into_iter().map(|l| l.name).collect(),
+            assignees: i.assignees.into_iter().map(Into::into).collect(),
             url: i.url,
             updated_at: i.updated_at,
             parent: None,
@@ -586,6 +625,7 @@ pub struct Comment {
 impl From<Comment> for t::TimelineItem {
     fn from(c: Comment) -> Self {
         t::TimelineItem {
+            id: comment_id(&c.url),
             kind: t::TimelineKind::Comment,
             author: t::ForgeUser::new(c.author.login),
             body: c.body,
@@ -637,6 +677,7 @@ pub fn parse_timeline(bytes: &[u8]) -> Result<Vec<t::TimelineItem>, GitError> {
             .filter(|r| r.state != "PENDING")
             .filter(|r| r.state != "COMMENTED" || !r.body.trim().is_empty())
             .map(|r| t::TimelineItem {
+                id: String::new(),
                 kind: t::TimelineKind::Review(r.state),
                 author: t::ForgeUser::new(r.author.login),
                 body: r.body,
@@ -742,9 +783,88 @@ pub fn parse_review_comments(bytes: &[u8]) -> Result<Vec<t::ReviewComment>, GitE
     Ok(out)
 }
 
+/// The body of `args::pr_review_submit`: the verdict as GitHub's event word, the summary, and
+/// each comment on the new side of its line or range.
+pub fn review_json(r: &t::NewReview) -> String {
+    let event = match r.verdict {
+        Some(t::ReviewKind::Approve) => "APPROVE",
+        Some(t::ReviewKind::RequestChanges) => "REQUEST_CHANGES",
+        None => "COMMENT",
+    };
+    let comments: Vec<serde_json::Value> = r
+        .comments
+        .iter()
+        .map(|c| {
+            let mut o = serde_json::json!({
+                "path": c.path, "line": c.line, "side": "RIGHT", "body": c.body,
+            });
+            if c.start_line != 0 && c.start_line < c.line {
+                o["start_line"] = c.start_line.into();
+                o["start_side"] = "RIGHT".into();
+            }
+            o
+        })
+        .collect();
+    serde_json::json!({
+        "commit_id": r.commit, "event": event, "body": r.body, "comments": comments,
+    })
+    .to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn labels_logins_and_comment_ids_read() {
+        let l =
+            parse_labels(br##"[{"name":"bug","color":"d73a4a"},{"name":"x","color":"#00ff00"}]"##)
+                .unwrap();
+        assert_eq!(l[0].color, "d73a4a");
+        assert_eq!(l[1].color, "00ff00");
+        assert_eq!(parse_logins(b"ann\n\nbob\n").len(), 2);
+        assert_eq!(
+            comment_id("https://github.com/o/r/pull/1#issuecomment-99"),
+            "99"
+        );
+        assert_eq!(comment_id("https://github.com/o/r/pull/1"), "");
+        assert_eq!(comment_id("x#issuecomment-1a"), "");
+        let d = parse_pr_view(br#"{"assignees":[{"login":"ann"}]}"#).unwrap();
+        assert_eq!(t::ChangeRequestDetail::from(d).assignees[0].login, "ann");
+    }
+
+    #[test]
+    fn a_review_is_one_json_with_every_comment() {
+        let r = crate::forge::NewReview {
+            verdict: Some(t::ReviewKind::RequestChanges),
+            body: "Looks good".into(),
+            commit: "abc".into(),
+            comments: vec![
+                crate::forge::NewReviewComment {
+                    path: "a.rs".into(),
+                    start_line: 3,
+                    line: 5,
+                    body: "range".into(),
+                    commit: "abc".into(),
+                },
+                crate::forge::NewReviewComment {
+                    path: "b.rs".into(),
+                    start_line: 7,
+                    line: 7,
+                    body: "one".into(),
+                    commit: "abc".into(),
+                },
+            ],
+        };
+        let v: serde_json::Value = serde_json::from_str(&review_json(&r)).unwrap();
+        assert_eq!(v["event"], "REQUEST_CHANGES");
+        assert_eq!(v["commit_id"], "abc");
+        assert_eq!(v["comments"][0]["start_line"], 3);
+        assert_eq!(v["comments"][0]["line"], 5);
+        assert!(v["comments"][1].get("start_line").is_none());
+        let plain = crate::forge::NewReview::default();
+        assert!(review_json(&plain).contains("\"COMMENT\""));
+    }
 
     const PR_LIST: &str = include_str!("fixtures/pr_list.json");
     const PR_VIEW: &str = include_str!("fixtures/pr_view.json");

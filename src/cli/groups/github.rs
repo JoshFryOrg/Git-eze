@@ -397,6 +397,63 @@ pub(crate) async fn pr_with(
                 format!("answered comment {id} on #{number}"),
             ))
         }
+        PrCmd::SubmitReview {
+            number,
+            approve,
+            request_changes,
+            body,
+            comments_file,
+        } => {
+            let comments = match comments_file {
+                Some(f) => {
+                    let text = std::fs::read_to_string(f).map_err(|e| {
+                        CliError::new(
+                            exit::NOT_FOUND,
+                            "not_found",
+                            format!("{}: {e}", f.display()),
+                        )
+                    })?;
+                    review_comments_arg(&text)?
+                }
+                None => Vec::new(),
+            };
+            let body = body.clone().unwrap_or_default();
+            let verdict = if *approve {
+                Some(crate::forge::ReviewKind::Approve)
+            } else if *request_changes {
+                Some(crate::forge::ReviewKind::RequestChanges)
+            } else {
+                None
+            };
+            if comments.is_empty() && verdict.is_none() && body.trim().is_empty() {
+                return Err(CliError::new(exit::USAGE, "usage", "the review is empty")
+                    .hint("pass --comments-file, --body, --approve or --request-changes"));
+            }
+            let head = gh.change_request(*number).await.map_err(gh_err)?.head_sha;
+            let n = comments.len();
+            let review = crate::forge::NewReview {
+                verdict,
+                body,
+                commit: head.clone(),
+                comments: comments
+                    .into_iter()
+                    .map(|mut c| {
+                        c.commit = head.clone();
+                        c
+                    })
+                    .collect(),
+            };
+            gh.submit_review(*number, &review).await.map_err(gh_err)?;
+            let word = match verdict {
+                Some(crate::forge::ReviewKind::Approve) => "approve",
+                Some(crate::forge::ReviewKind::RequestChanges) => "request_changes",
+                None => "comment",
+            };
+            Ok(Outcome::new(
+                json!({"number": number, "comments": n, "verdict": word, "dry_run": dry_run}),
+                format!("sent a review of #{number} with {n} comments"),
+            ))
+        }
         PrCmd::Review {
             number,
             approve,
@@ -460,8 +517,50 @@ pub(crate) async fn notifications_with(
 }
 
 pub async fn issue(cmd: &IssueCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (gh, _, _) = open_forge(cx).await?;
+    let (gh, login, _) = open_forge(cx).await?;
+    if let IssueCmd::List { closed, mine } = cmd {
+        return issue_list_with(gh.as_ref(), *closed, *mine, &login).await;
+    }
     issue_with(cmd, gh.as_ref(), cx.dry_run).await
+}
+
+/// The Issues section's list with its filter (the same `filter_issues` the app uses).
+pub(crate) async fn issue_list_with(
+    gh: &dyn Forge,
+    closed: bool,
+    mine: bool,
+    login: &str,
+) -> Result<Outcome, CliError> {
+    use crate::app::github_state::{IssueFilter, filter_issues};
+    let filter = if closed {
+        IssueFilter::Closed
+    } else if mine {
+        IssueFilter::Mine
+    } else {
+        IssueFilter::Open
+    };
+    let (open, gone) = if closed {
+        (Vec::new(), gh.closed_issues().await.map_err(gh_err)?)
+    } else {
+        (gh.issues().await.map_err(gh_err)?, Vec::new())
+    };
+    let issues = filter_issues(&open, &gone, login, filter);
+    let human = issues
+        .iter()
+        .map(|i| format!("#{} {}", i.number, i.title))
+        .collect::<Vec<_>>()
+        .join("\n");
+    Ok(Outcome::new(
+        json!({"issues": issues.iter().map(|i| issue_row(i)).collect::<Vec<_>>()}),
+        human,
+    ))
+}
+
+fn issue_row(i: &crate::forge::Issue) -> Value {
+    json!({"number": i.number, "title": i.title, "author": i.author.login,
+        "labels": i.labels.clone(),
+        "assignees": i.assignees.iter().map(|a| a.login.clone()).collect::<Vec<_>>(),
+        "url": i.url, "updated_at": i.updated_at})
 }
 
 /// Text from `--body` or `--body-file`; `what` names it in the error.
@@ -495,6 +594,38 @@ fn timeline_row(i: &crate::forge::TimelineItem) -> Value {
         "created_at": i.created_at, "edited": i.edited, "url": i.url})
 }
 
+/// The comments of `pr submit-review --comments-file`: `[{"path", "line", "start_line"?,
+/// "body"}]`.
+pub(crate) fn review_comments_arg(
+    text: &str,
+) -> Result<Vec<crate::forge::NewReviewComment>, CliError> {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        path: String,
+        line: u32,
+        #[serde(default)]
+        start_line: Option<u32>,
+        body: String,
+    }
+    let rows: Vec<Row> = serde_json::from_str(text).map_err(|e| {
+        CliError::new(
+            exit::USAGE,
+            "usage",
+            format!("the comments file is not valid: {e}"),
+        )
+    })?;
+    Ok(rows
+        .into_iter()
+        .map(|r| crate::forge::NewReviewComment {
+            path: r.path,
+            start_line: r.start_line.unwrap_or(r.line),
+            line: r.line,
+            body: r.body,
+            commit: String::new(),
+        })
+        .collect())
+}
+
 /// Refused in plain terms when the provider does not open issues in Git-eze.
 fn needs_issue_view(gh: &dyn Forge) -> Result<(), CliError> {
     if gh.capabilities().issue_view {
@@ -513,24 +644,9 @@ pub(crate) async fn issue_with(
     gh: &dyn Forge,
     dry_run: bool,
 ) -> Result<Outcome, CliError> {
-    let row = |i: &crate::forge::Issue| {
-        json!({"number": i.number, "title": i.title, "author": i.author.login,
-            "labels": i.labels.clone(),
-            "url": i.url, "updated_at": i.updated_at})
-    };
+    let row = issue_row;
     match cmd {
-        IssueCmd::List => {
-            let issues = gh.issues().await.map_err(gh_err)?;
-            let human = issues
-                .iter()
-                .map(|i| format!("#{} {}", i.number, i.title))
-                .collect::<Vec<_>>()
-                .join("\n");
-            Ok(Outcome::new(
-                json!({"issues": issues.iter().map(row).collect::<Vec<_>>()}),
-                human,
-            ))
-        }
+        IssueCmd::List { closed, mine } => issue_list_with(gh, *closed, *mine, "").await,
         IssueCmd::View { number } if gh.capabilities().issue_view => {
             let i = gh.issue(*number).await.map_err(gh_err)?;
             let mut human = format!(
@@ -686,6 +802,17 @@ pub async fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_comments_file_reads_lines_and_ranges() {
+        let c = review_comments_arg(
+            r#"[{"path":"a.rs","line":5,"start_line":3,"body":"x"},{"path":"b","line":2,"body":"y"}]"#,
+        )
+        .unwrap();
+        assert_eq!((c[0].start_line, c[0].line), (3, 5));
+        assert_eq!((c[1].start_line, c[1].line), (2, 2));
+        assert!(review_comments_arg("{").is_err());
+    }
     use crate::forge::github::Gh;
     use crate::forge::github::fake::FakeGh;
     use crate::git::CommandLog;
@@ -750,7 +877,16 @@ mod tests {
             include_str!("../../forge/github/fixtures/issue_view.json"),
         );
         let g = gh(&f);
-        let out = issue_with(&IssueCmd::List, &g, false).wait().unwrap();
+        let out = issue_with(
+            &IssueCmd::List {
+                closed: false,
+                mine: false,
+            },
+            &g,
+            false,
+        )
+        .wait()
+        .unwrap();
         assert!(out.data["issues"][0]["number"].as_u64().is_some());
         let one = issue_with(&IssueCmd::View { number: 12 }, &g, false)
             .wait()
@@ -956,7 +1092,16 @@ mod tests {
             .wait()
             .unwrap();
         assert_eq!(out.data["pull_requests"].as_array().unwrap().len(), 2);
-        let out = issue_with(&IssueCmd::List, &g, false).wait().unwrap();
+        let out = issue_with(
+            &IssueCmd::List {
+                closed: false,
+                mine: false,
+            },
+            &g,
+            false,
+        )
+        .wait()
+        .unwrap();
         assert_eq!(out.data["issues"][0]["number"], 3);
         assert!(f.calls().iter().all(|c| c.contains("g/p")));
     }

@@ -4,11 +4,16 @@ use super::*;
 
 #[derive(Subcommand, Debug)]
 pub enum IssueCmd {
-    List,
-    /// One issue: its body, labels, assignees and comments where the provider gives them.
-    View {
-        number: u64,
+    /// Open issues; --closed the most recently closed, --mine open ones you wrote or are
+    /// assigned to.
+    List {
+        #[arg(long, group = "which")]
+        closed: bool,
+        #[arg(long, group = "which")]
+        mine: bool,
     },
+    /// One issue: its body, labels, assignees and comments where the provider gives them.
+    View { number: u64 },
     /// Comments on an issue.
     Comment {
         number: u64,
@@ -18,13 +23,9 @@ pub enum IssueCmd {
         body_file: Option<PathBuf>,
     },
     /// Closes an issue.
-    Close {
-        number: u64,
-    },
+    Close { number: u64 },
     /// Reopens a closed issue.
-    Reopen {
-        number: u64,
-    },
+    Reopen { number: u64 },
     /// Opens a new issue.
     Create {
         #[arg(long)]

@@ -28,10 +28,14 @@ use crate::forge::{
 use crate::forge::{ChangeRequestDetail as PrDetail, Check};
 use crate::git::GitError;
 use crate::ui::labels::clip_with_tip;
+mod composer;
 mod dialogs;
 mod issue;
+mod pending;
+mod pickers;
 mod pr;
 mod views;
+pub(super) use composer::comment_box;
 pub(super) use issue::IssueView;
 pub(super) use pr::PrTab;
 
@@ -56,6 +60,10 @@ pub(super) struct PrView {
     pub timeline: Vec<forge_api::TimelineItem>,
     /// The tab shown (D2).
     pub tab: PrTab,
+    /// The commits whose whole message is unfolded, by id.
+    pub unfolded: std::collections::HashSet<String>,
+    /// The newest CI run of each pipeline for its head commit, for Re-run failed.
+    pub runs: Vec<Run>,
 }
 
 /// What one background read found.
@@ -492,8 +500,11 @@ impl Tab {
             comments: Vec::new(),
             timeline: Vec::new(),
             tab: PrTab::default(),
+            unfolded: Default::default(),
+            runs: Vec::new(),
         });
         self.load_pr(gh, number, cx);
+        self.load_forge_meta(cx);
         cx.notify();
     }
 
@@ -516,11 +527,18 @@ impl Tab {
                 } else {
                     Vec::new()
                 };
-                Ok::<_, GitError>((detail, checks, comments, timeline))
+                let runs = if gh.capabilities().check_reruns && !detail.from_fork {
+                    gh.runs(&detail.head_branch, &detail.head_sha)
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                Ok::<_, GitError>((detail, checks, comments, timeline, runs))
             }
             .await;
             let result = match result {
-                Ok((detail, checks, comments, timeline)) => {
+                Ok((detail, checks, comments, timeline, runs)) => {
                     let local = repo.has_commit(&detail.head_sha).await
                         && repo.has_commit(&detail.base_sha).await;
                     let files = if local {
@@ -530,7 +548,7 @@ impl Tab {
                     } else {
                         None
                     };
-                    Ok((detail, checks, files, comments, timeline))
+                    Ok((detail, checks, files, comments, timeline, runs))
                 }
                 Err(e) => Err(e),
             };
@@ -539,7 +557,8 @@ impl Tab {
                     return;
                 };
                 match result {
-                    Ok((detail, checks, files, comments, timeline)) => {
+                    Ok((detail, checks, files, comments, timeline, runs)) => {
+                        view.runs = runs;
                         view.comments = comments;
                         view.timeline = timeline;
                         view.needs_fetch = files.is_none();

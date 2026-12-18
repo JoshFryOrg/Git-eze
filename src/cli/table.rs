@@ -615,6 +615,11 @@ pub const COMMANDS: &[Spec] = &[
         "{number, id, thread}",
     )),
     repo(spec(
+        "pr.submit-review",
+        "Sends comments on lines (--comments-file JSON) and an optional verdict as one review",
+        "{number, comments, verdict, dry_run}",
+    )),
+    repo(spec(
         "pr.review",
         "Approves a pull request (--approve) or requests changes (--request-changes --body)",
         "{number, verdict}",
@@ -706,8 +711,8 @@ pub const COMMANDS: &[Spec] = &[
     )),
     repo(spec(
         "issue.list",
-        "Open issues",
-        "{issues: [{number, title, author, labels, url}]}",
+        "Open issues; --closed the latest closed, --mine yours (written or assigned)",
+        "{issues: [{number, title, author, labels, assignees, url}]}",
     )),
     repo(spec(
         "issue.view",

@@ -995,6 +995,8 @@ fn the_pull_request_and_issue_views_draw_and_switch_tabs(cx: &mut TestAppContext
                 comments: Vec::new(),
                 timeline,
                 tab: PrTab::Conversation,
+                unfolded: Default::default(),
+                runs: Vec::new(),
             });
             cx.notify();
         })
@@ -1003,7 +1005,7 @@ fn the_pull_request_and_issue_views_draw_and_switch_tabs(cx: &mut TestAppContext
     h.with(cx, |window, _| {
         assert!(window.try_find("pr-more").is_some(), "the actions drew");
         assert!(
-            window.try_find("pr-comment-end").is_some(),
+            window.try_find("comment-send").is_some(),
             "the conversation drew to its end"
         );
     });
