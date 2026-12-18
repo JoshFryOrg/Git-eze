@@ -238,6 +238,13 @@ phase 10 pushed the same way. How to apply them when building a view:
 
 ## The maintainer's corrections (keep them fixed)
 
+- **Ref labels** (2026-12-18): the tick first, then the name, then every other icon and count at
+  the end; solid fills (`labels::chip_fill`, `on_color` for a filled chip) so the text reads; the
+  hover stack sits flush under the cell, chips at their own size with no gap, no box around them,
+  and the chip under the pointer fills with its lane colour. Worktrees go by folder name: one
+  named like its branch marks that label, any other is its own entry (`ref_labels::place_worktrees`).
+  Dark lane colours are vivid (`assets/themes/generate.py`).
+
 Each of these was reported by the maintainer after an agent shipped it wrong. Check a change against them
 before calling it done, and add the next one here in the same change that fixes it.
 

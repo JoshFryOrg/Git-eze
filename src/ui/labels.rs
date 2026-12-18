@@ -160,7 +160,11 @@ fn color(label: &Label, theme: &Theme) -> Hsla {
 /// The icons for where a ref exists: a laptop for this computer, a lettered circle per remote, a
 /// tag icon for tags, and a crossed-out cloud for a tag the remote does not have.
 pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyElement> {
-    let c = color(label, theme);
+    place_icons_in(label, theme, pics, color(label, theme))
+}
+
+/// [`place_icons`] in colour `c` (a filled chip draws them in its text colour).
+fn place_icons_in(label: &Label, theme: &Theme, pics: &RemotePics, c: Hsla) -> Vec<AnyElement> {
     let mut out: Vec<AnyElement> = Vec::new();
     if label.kind == LabelKind::Stash {
         out.push(
@@ -277,17 +281,51 @@ fn chip(
         .border_color(c)
         // The checked-out branch is filled with its colour and ticked, so it stands out among
         // the other labels (the maintainer's reference, 2026-12-18).
-        .bg(c.opacity(if label.is_head { 0.60 } else { 0.16 }))
-        .text_color(if tint.is_some() || label.is_head {
-            theme.foreground
-        } else {
+        .bg(if label.is_head {
             c
+        } else {
+            chip_fill(c, theme)
+        })
+        .text_color(if label.is_head {
+            on_color(c)
+        } else {
+            theme.foreground
         })
         .when(label.is_head, |d| {
             d.font_weight(FontWeight::BOLD)
                 .child(crate::ui::icons::inline(crate::ui::icons::CURRENT).flex_none())
         })
-        .children(place_icons(label, theme, pics))
+        // The tick, then the text, then every other icon and count at the chip's end
+        // (maintainer, 2026-12-18).
+        .map(|d| {
+            if tipped {
+                d.child(clip_with_tip(id, label.text.clone(), tip).flex_1())
+            } else {
+                d.child(
+                    div()
+                        .id(id)
+                        .flex_1()
+                        .min_w_0()
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(label.text.clone()),
+                )
+            }
+        })
+        .when(!counts.is_empty(), |d| {
+            d.child(div().flex_none().child(counts))
+        })
+        .children(place_icons_in(
+            label,
+            theme,
+            pics,
+            if label.is_head {
+                on_color(c)
+            } else {
+                color(label, theme)
+            },
+        ))
         // One tree per label: "held by another worktree" only when it is not already marked as
         // the worktree open here.
         .when(label.elsewhere.is_some() && !label.in_worktree, |d| {
@@ -302,29 +340,43 @@ fn chip(
                     .child(format!("✎{}", label.elsewhere_changes)),
             )
         })
-        .map(|d| {
-            if tipped {
-                d.child(clip_with_tip(id, label.text.clone(), tip))
-            } else {
-                d.child(
-                    div()
-                        .id(id)
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(label.text.clone()),
-                )
-            }
-        })
-        .when(!counts.is_empty(), |d| {
-            d.child(div().flex_none().child(counts))
-        })
+}
+
+/// A label's own fill: a solid, deep shade of its colour in a dark theme and a pale one in a
+/// light theme, so the name in the text colour reads clearly on it (maintainer, 2026-12-18).
+pub fn chip_fill(c: Hsla, theme: &Theme) -> Hsla {
+    let dark = theme.mode.is_dark();
+    gpui::hsla(c.h, c.s.min(0.65), if dark { 0.24 } else { 0.90 }, 1.)
+}
+
+/// Black or white, whichever reads at AA on a filled chip of `c` (maintainer, 2026-12-18:
+/// "text is quite hard to read" on the tinted fills).
+pub fn on_color(c: Hsla) -> Hsla {
+    let rgb = c.to_rgb();
+    let lin = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lum = 0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b);
+    if lum > 0.179 {
+        gpui::black()
+    } else {
+        gpui::white()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::surely_fits;
+    use super::{on_color, surely_fits};
+
+    #[test]
+    fn filled_chips_pick_the_readable_text_colour() {
+        assert_eq!(on_color(gpui_kit::hsla(0.15, 0.9, 0.6, 1.)), gpui_kit::black());
+        assert_eq!(on_color(gpui_kit::hsla(0.66, 0.8, 0.3, 1.)), gpui_kit::white());
+    }
 
     #[test]
     fn short_titles_fit_and_long_ones_may_not() {

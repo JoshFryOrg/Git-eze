@@ -2988,11 +2988,9 @@ impl Tab {
             return cell.into_any_element();
         }
         let weak = cx.entity().downgrade();
-        // Maintainer, 2026-12-15: the other labels stack BELOW the cell in one clean panel
-        // (popover background, one border, aligned), drawn above the rows under it. A clear
-        // cover over the cell keeps the pointer "inside" while it moves down into the panel, and
-        // acts as the cell itself: click selects, double-click checks out the first label.
-        let row_h = row_height(&theme);
+        // Maintainer, 2026-12-15 and 2026-12-18: every label stacks down from the cell itself,
+        // one row's height each, flush, no border or shadow, each in its lane colour, drawn
+        // above the rows under it. The first sits where the cell is, so the pointer stays inside.
         // Every label, the first included: the cell clips its name, the panel shows it whole.
         let listed: Vec<&Label> = labels.iter().collect();
         // Full names in the panel: it floats over the next columns, so it is not held to the cell.
@@ -3004,22 +3002,27 @@ impl Tab {
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
                 .flex()
                 .items_center()
-                .px_1()
-                .py_1()
-                .radius_row()
+                .pl_1()
                 .cursor_pointer()
-                .hover(|d| d.bg(theme.list_hover))
+                // Flush, one under the next, with no gap (maintainer, 2026-12-18).
+                // A solid backing under the chip's wash, so the rows beneath do not show through.
                 .child(
-                    label_chip_plain(
-                        SharedString::from(format!("ref-chip-{ix}-{i}")),
-                        l,
-                        &theme,
-                        &pics,
-                        chip_max,
-                        None,
-                    )
-                    // The panel carries the one border; each label keeps only its colour wash.
-                    .border_0(),
+                    div().radius_row().bg(theme.background).child(
+                        label_chip_plain(
+                            SharedString::from(format!("ref-chip-{ix}-{i}")),
+                            l,
+                            &theme,
+                            &pics,
+                            chip_max,
+                            Some(lane),
+                        )
+                        // As wide as the cell at least, so the stack lines up as one column.
+                        .min_w(px(width - 8.))
+                        .hover(|d| {
+                            d.bg(lane.opacity(0.90))
+                                .text_color(crate::ui::labels::on_color(lane))
+                        }),
+                    ),
                 )
                 .on_click(cx.listener({
                     let r = r.clone();
@@ -3040,41 +3043,13 @@ impl Tab {
             }
         });
         // The first label a checkout or menu can act on (a detached HEAD's label cannot).
-        let Some(first) = labels.iter().find(|l| l.acts()).map(|l| l.r#ref.clone()) else {
+        if !labels.iter().any(|l| l.acts()) {
             return cell.into_any_element();
-        };
-        let cover = div()
-            .id(("refs-cover", ix))
-            .w(px(width))
-            .h(px(row_h))
-            .cursor_pointer()
-            .on_click(cx.listener({
-                let r = first.clone();
-                move |this, e: &ClickEvent, w, cx| {
-                    cx.stop_propagation();
-                    if e.click_count() == 2 {
-                        this.activate_ref(r.clone(), w, cx);
-                    } else {
-                        this.select(Selection::Commit(ix - 1), cx);
-                    }
-                }
-            }))
-            .context_menu(crate::ui::menus::full(branches::ref_menu(
-                weak.clone(),
-                first,
-            )));
+        }
         let panel = div()
             .id(("refs-panel", ix))
-            .min_w(px(width))
             .flex()
             .flex_col()
-            .gap_1()
-            .p_1()
-            .bg(theme.popover)
-            .border_1()
-            .border_color(theme.border)
-            .rounded(theme.radius)
-            .shadow_lg()
             .children(items);
         let expansion = div()
             .id(("refs-pop", ix))
@@ -3095,7 +3070,6 @@ impl Tab {
                     cx.notify();
                 }
             }))
-            .child(cover)
             .child(panel);
         cell.child(deferred(expansion).with_priority(1))
             .into_any_element()
