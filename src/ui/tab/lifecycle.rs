@@ -102,6 +102,7 @@ impl Tab {
             side_rows: Default::default(),
             menu_row: None,
             pr_view: None,
+            issue_view: None,
             _gh_task: None,
             search: None,
             explore: None,
@@ -226,6 +227,7 @@ impl Tab {
                 self.open_error = None;
                 self.missing_recent = None;
                 self.pr_view = None;
+                self.issue_view = None;
                 self.explore = None;
                 self.search = None;
                 self.pending_jump = None;

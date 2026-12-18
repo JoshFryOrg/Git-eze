@@ -839,3 +839,85 @@ fn a_click_outside_the_repository_picker_closes_it(cx: &mut TestAppContext) {
         "the picker closed"
     );
 }
+
+/// The pull request view (plan "pull request and issue views", phases 0 to 2): a Dependabot
+/// body with a table draws through the Markdown view, the conversation draws its cards, and
+/// the tabs switch by Alt+number. The issue view draws an issue with comments.
+#[gpui_kit::test]
+fn the_pull_request_and_issue_views_draw_and_switch_tabs(cx: &mut TestAppContext) {
+    use crate::forge::github::model;
+    use crate::ui::tab::github::{IssueView, PrTab, PrView};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let mut detail: crate::forge::ChangeRequestDetail =
+        model::parse_pr_view(include_bytes!("../../forge/github/fixtures/pr_view.json"))
+            .unwrap()
+            .into();
+    detail.body = include_str!("../../forge/github/fixtures/dependabot_body.md").into();
+    let timeline = model::parse_timeline(include_bytes!(
+        "../../forge/github/fixtures/pr_timeline.json"
+    ))
+    .unwrap();
+    cx.update(|cx| {
+        tab.update(cx, |t, cx| {
+            t.pr_view = Some(PrView {
+                number: detail.number,
+                detail: Some(detail),
+                checks: Vec::new(),
+                error: None,
+                files: None,
+                needs_fetch: false,
+                comments: Vec::new(),
+                timeline,
+                tab: PrTab::Conversation,
+            });
+            cx.notify();
+        })
+    });
+    h.settle(cx);
+    h.with(cx, |window, _| {
+        assert!(window.try_find("pr-more").is_some(), "the actions drew");
+        assert!(
+            window.try_find("pr-comment-end").is_some(),
+            "the conversation drew to its end"
+        );
+    });
+    h.with(cx, |window, cx| window.press("alt-2", cx));
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.pr_view.as_ref().unwrap().tab == PrTab::Commits));
+    h.with(cx, |window, cx| window.press("alt-4", cx));
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.pr_view.as_ref().unwrap().tab == PrTab::Checks));
+    h.with(cx, |window, cx| window.press("alt-3", cx));
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.pr_view.as_ref().unwrap().tab == PrTab::Files));
+
+    let issue = model::parse_issue_view(include_bytes!(
+        "../../forge/github/fixtures/issue_view.json"
+    ))
+    .unwrap();
+    cx.update(|cx| {
+        tab.update(cx, |t, cx| {
+            t.pr_view = None;
+            t.issue_view = Some(IssueView {
+                number: issue.number,
+                detail: Some(issue),
+                error: None,
+            });
+            cx.notify();
+        })
+    });
+    h.settle(cx);
+    h.with(cx, |window, _| {
+        assert!(window.try_find("issue-comment").is_some(), "the issue drew");
+    });
+    assert_eq!(label(&h, cx, "issue-state-btn"), s::ISSUE_CLOSE);
+    h.with(cx, |window, cx| window.click("issue-close", cx));
+    h.settle(cx);
+    assert!(
+        tab.read_with(cx, |t, _| t.issue_view.is_none()),
+        "Close closed it"
+    );
+}

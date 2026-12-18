@@ -243,3 +243,14 @@ committing it.
   code spans, fenced or indented code, existing links, web addresses and HTML tags are left as
   written. Only `http(s)` addresses ever reach the browser (`ui::markdown::is_web`).
 - **Checklists are read-only** (D6): a box shows its state; ticking needs the website.
+
+## Pull request and issue views
+
+- **The pull request view is tabs** (D2, agent's choice 2026-12-18, to confirm): Conversation,
+  Commits, Files changed, Checks, under a header that stays put; Alt+1 to Alt+4 (Ctrl+1 to Ctrl+3
+  already focus the panes). The title wraps to two lines, then ends in "…" with the whole title as
+  its tooltip.
+- **Actions are grouped, never one flat row**: one primary action chosen by state, then Review,
+  Comment and Check out, and everything else in the "More actions" menu. An action the provider
+  cannot do is hidden through `Capabilities`.
+- **An issue opens in the app** where `Capabilities::issue_view` allows, else in the browser.

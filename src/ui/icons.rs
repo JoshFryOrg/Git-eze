@@ -65,6 +65,7 @@ pub const PULL: IconName = IconName::ArrowDownToLine;
 pub const PUSH: IconName = IconName::ArrowUpFromLine;
 /// Create a branch.
 pub const NEW_BRANCH: IconName = IconName::GitBranchPlus;
+pub const NEW_ISSUE: IconName = IconName::SquarePlus;
 /// Undo the last git action.
 pub const UNDO: IconName = IconName::Undo2;
 /// Redo it.

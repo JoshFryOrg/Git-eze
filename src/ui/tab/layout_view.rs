@@ -278,6 +278,8 @@ impl Tab {
                         self.render_diff(cx).into_any_element()
                     } else if self.pr_view.is_some() {
                         self.render_pr(cx)
+                    } else if self.issue_view.is_some() {
+                        self.render_issue(cx)
                     } else if self
                         .repo
                         .as_ref()

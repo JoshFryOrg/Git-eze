@@ -29,7 +29,11 @@ use crate::forge::{ChangeRequestDetail as PrDetail, Check};
 use crate::git::GitError;
 use crate::ui::labels::clip_with_tip;
 mod dialogs;
+mod issue;
+mod pr;
 mod views;
+pub(super) use issue::IssueView;
+pub(super) use pr::PrTab;
 
 /// How often the timer looks whether a read is due (the interval itself is
 /// `github_state::INTERVAL`).
@@ -48,6 +52,10 @@ pub(super) struct PrView {
     pub needs_fetch: bool,
     /// Comments on lines of its diff (N3a).
     pub comments: Vec<forge_api::ReviewComment>,
+    /// Its conversation: comments and reviews, oldest first.
+    pub timeline: Vec<forge_api::TimelineItem>,
+    /// The tab shown (D2).
+    pub tab: PrTab,
 }
 
 /// What one background read found.
@@ -468,26 +476,12 @@ impl Tab {
         }
     }
 
-    /// An issue of this repository: its page in the browser (the in-app issue view replaces this).
-    pub(super) fn open_issue(&mut self, number: u64, cx: &mut Context<Self>) {
-        let url = self.repo.as_ref().and_then(|s| {
-            s.github
-                .issues
-                .iter()
-                .find(|i| i.number == number)
-                .map(|i| i.url.clone())
-        });
-        match url {
-            Some(u) => cx.open_url(&u),
-            None => self.open_pr(number, cx),
-        }
-    }
-
     pub(super) fn open_pr(&mut self, number: u64, cx: &mut Context<Self>) {
         let Some(gh) = self.gh(cx) else {
             return;
         };
         self.close_diff(cx);
+        self.issue_view = None;
         self.pr_view = Some(PrView {
             number,
             detail: None,
@@ -496,6 +490,8 @@ impl Tab {
             files: None,
             needs_fetch: false,
             comments: Vec::new(),
+            timeline: Vec::new(),
+            tab: PrTab::default(),
         });
         self.load_pr(gh, number, cx);
         cx.notify();
@@ -515,11 +511,16 @@ impl Tab {
                 } else {
                     Vec::new()
                 };
-                Ok::<_, GitError>((detail, checks, comments))
+                let timeline = if gh.capabilities().timeline {
+                    gh.timeline(number).await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                Ok::<_, GitError>((detail, checks, comments, timeline))
             }
             .await;
             let result = match result {
-                Ok((detail, checks, comments)) => {
+                Ok((detail, checks, comments, timeline)) => {
                     let local = repo.has_commit(&detail.head_sha).await
                         && repo.has_commit(&detail.base_sha).await;
                     let files = if local {
@@ -529,7 +530,7 @@ impl Tab {
                     } else {
                         None
                     };
-                    Ok((detail, checks, files, comments))
+                    Ok((detail, checks, files, comments, timeline))
                 }
                 Err(e) => Err(e),
             };
@@ -538,8 +539,9 @@ impl Tab {
                     return;
                 };
                 match result {
-                    Ok((detail, checks, files, comments)) => {
+                    Ok((detail, checks, files, comments, timeline)) => {
                         view.comments = comments;
+                        view.timeline = timeline;
                         view.needs_fetch = files.is_none();
                         view.files = files;
                         view.detail = Some(detail);
@@ -558,6 +560,9 @@ impl Tab {
     fn reload_pr(&mut self, cx: &mut Context<Self>) {
         if let (Some(gh), Some(n)) = (self.gh(cx), self.pr_view.as_ref().map(|v| v.number)) {
             self.load_pr(gh, n, cx);
+        }
+        if let (Some(gh), Some(n)) = (self.gh(cx), self.issue_view.as_ref().map(|v| v.number)) {
+            self.load_issue(gh, n, cx);
         }
         self.refresh_github(true, cx);
     }
@@ -602,7 +607,7 @@ impl Tab {
         });
     }
 
-    fn set_pr_draft(
+    pub(super) fn set_pr_draft(
         &mut self,
         number: u64,
         draft: bool,
@@ -615,7 +620,12 @@ impl Tab {
     }
 
     /// Fetches the pull request's head so its files can be diffed here.
-    fn fetch_pr_commits(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn fetch_pr_commits(
+        &mut self,
+        number: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(remote) = self.repo.as_ref().and_then(|s| s.default_remote()) else {
             return;
         };
@@ -632,7 +642,7 @@ impl Tab {
     }
 
     /// A dialog with one multi-line text box; `required` refuses an empty text.
-    fn text_dialog(
+    pub(super) fn text_dialog(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -643,7 +653,7 @@ impl Tab {
         self.text_dialog_filled(window, cx, words, required, None, on_ok);
     }
 
-    fn comment_pr(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn comment_pr(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.text_dialog(
             window,
             cx,
