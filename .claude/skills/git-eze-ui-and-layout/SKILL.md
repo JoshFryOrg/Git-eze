@@ -57,12 +57,20 @@ and retry"). Interactive rebase lives in `ui::tab::rebase`: `RebaseEditor` (on `
 replaces the graph while open (`render_rebase`), with rows newest first, an action dropdown, drag (`on_drag` /
 `on_drop` with `DraggedRow`), keys in the `"Rebase"` key context (Up/Down, Alt+Up/Down, P R E S F D,
 Ctrl+Enter, Escape) and a message box for a reword or a squash group; the commit menu's rebase items come from
-`commit_rebase_items`. Conflicts live in `ui::tab::conflicts`: `ConflictEditor` (on `Tab`, per window) replaces the graph
-(`render_conflict`) with one choice card per conflict ("Keep current (main)" / "Take incoming (feature)" / "Keep
+`commit_rebase_items`. Conflicts live in `ui::tab::conflicts`: `ConflictEditor` (on `Tab`, per window) opens from the right
+panel's Conflicted list and sits in the centre below the graph, which keeps `layout::CONFLICT_GRAPH_SHARE` of the
+height (`render_conflict`, laid out in `layout_view`) with one choice card per conflict ("Keep current (main)" / "Take incoming (feature)" / "Keep
 both", names from `short_names`), and behind Details the current and incoming `EditorState` panes and the editable result
 with conflict rows coloured by a `LineDecorationProvider`; then the save footer; other kinds get a card (`render_special`).
 Resolving goes through `resolve_path`, which records the path on `RepoState::resolved` and opens the next
-conflicted file. GitHub lives in `ui::tab::github`: the PULL REQUESTS and ISSUES sections (`render_github_sections`,
+conflicted file. While git has paused an operation the commit box gives way to `render_op_box` (Continue, Skip,
+Abort; ids `op-continue`, `op-skip`, `op-abort`), the working tree stays selected (`merge_graph` does not jump to
+HEAD), and the in-progress banner keeps only its summary and Resolve. Switching: `checkout_local` and a remote
+checkout onto an existing branch call `show_switch` (`RepoState::show_switch`: the label bold, the WIP row on the
+new tip) before git runs and `switch_refused` (`undo_switch`) when git refuses; a worktree switch keeps the old
+folder's status dimmed behind an occluding layer (`RepoState::status_stale`) until the new one is read; a refresh
+keeps a selected commit still in the graph and otherwise selects and scrolls to the new HEAD, and never closes an
+open working-tree diff to do so. GitHub lives in `ui::tab::github`: the PULL REQUESTS and ISSUES sections (`render_github_sections`,
 filter `Tab::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`), the pull request view
 (`PrView` on `Tab`, per window, `render_pr`, shown after the diff in `render_repo`'s order), the toolbar
 Checks button (`render_checks_button`), dialogs for merge, comments, reviews and "Start a pull request…"

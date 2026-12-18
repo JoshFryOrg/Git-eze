@@ -1009,6 +1009,15 @@ pub const SETK_JOSH: &str = "josh folder subfolder filter split monorepo";
 pub const SETK_PROGRAMS: &str =
     "git gh glab gitlab az azure tea gitea forgejo program path executable";
 
+// The paused operation's box, in the commit box's place (plan `switching-and-conflicts`).
+pub const OP_BOX_MERGE: &str = "Merging";
+pub const OP_BOX_REBASE: &str = "Rebasing";
+pub const OP_BOX_CHERRY_PICK: &str = "Copying a commit here";
+pub const OP_BOX_REVERT: &str = "Undoing a commit";
+pub const OP_BOX_AM: &str = "Applying patches";
+pub const OP_BOX_RESOLVE_FIRST: &str = "Resolve the files in conflict above, then continue.";
+pub const OP_BOX_READY: &str = "Nothing left in conflict. Continue when you are ready.";
+
 #[cfg(test)]
 mod count_tests {
     use super::*;

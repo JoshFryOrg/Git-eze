@@ -37,6 +37,27 @@ Status: in progress on `next/0.1.4` (folded into 0.1.4 by the maintainer, 2026-1
    Continue / Skip / Abort in the commit box's place; the graph stays visible.
 5. Proof: screenshots of each step at desktop and narrow widths, both themes; the usability script run.
 
+## Progress (2026-12-18, branch `feat/switching-and-conflicts`)
+
+- Phase 1 **done** (measured by reading the code paths, not timed on a large repository): a branch switch
+  only refreshed after git answered, so the bold label and WIP row moved late, and the refresh's
+  `merge_graph` re-selected HEAD (closing an open working-tree diff); a worktree switch set `status = None`
+  (right panel "Loading", WIP row gone) until the new status was read. UI tests now pin the fixed
+  behaviour (`a_branch_switch_shows_at_once_and_never_blanks`, `a_refused_branch_switch_is_put_back`).
+- Phase 2 **done**: `RepoState::show_switch` / `undo_switch`, called by `checkout_local` and a remote
+  checkout onto an existing local branch (a branch created from a remote has no label to move yet and
+  appears with the refresh). Selection kept when the commit is still in the graph, else HEAD selected and
+  scrolled into view (`ScrollStrategy::Nearest`; the list has no animated scroll).
+- Phase 3 **done**: the old folder's status stays on screen, dimmed and click-blocked
+  (`RepoState::status_stale`), until the new one is read; the sidebar already marked the current worktree
+  bold. The open diff, rebase and conflict views still close on a worktree switch (they belong to the old
+  folder).
+- Phase 4 **done**: the Conflicted list was already above the changed files; the conflict editor now sits
+  below the graph (30% kept, `layout::CONFLICT_GRAPH_SHARE`); Continue / Skip / Abort moved from the banner
+  to `render_op_box` in the commit box's place; the banner keeps the summary and Resolve. While an
+  operation is paused the working tree stays selected. Test: `a_merge_conflict_sits_in_the_right_panel_with_the_graph_kept`.
+- Phase 5: open (screenshots and the usability script).
+
 ## Maintainer decisions
 
 None yet.
