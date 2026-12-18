@@ -999,7 +999,7 @@ impl Tab {
         };
         if let Some(ix) = state.commits.iter().position(|c| c.id == id) {
             self.graph_scroll
-                .scroll_to_item(ix + 1, ScrollStrategy::Center);
+                .scroll_to_item(ix + 1 - state.wip_offset(), ScrollStrategy::Center);
             self.select(Selection::Commit(ix), cx);
         }
     }

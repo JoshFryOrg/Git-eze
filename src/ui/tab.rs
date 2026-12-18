@@ -1339,8 +1339,9 @@ impl Tab {
                 Selection::WorkingTree => 0,
                 Selection::Commit(i) => i + 1,
             };
+            let at = ix.saturating_sub(state.wip_offset());
             self.graph_scroll
-                .scroll_to_item(ix, ScrollStrategy::Nearest);
+                .scroll_to_item(at, ScrollStrategy::Nearest);
             self.select(selection, cx);
         }
     }
@@ -2309,7 +2310,9 @@ impl Tab {
         let table_w = layout::table_width(centre, &self.graph_cols, self.graph_width, &prefs);
         let header = self.render_graph_header(cx);
         let state = self.repo.as_ref().expect("repo open");
-        let count = state.row_count();
+        // While the work-in-progress row is hidden the list starts at the first commit.
+        let skip = state.wip_offset();
+        let count = state.row_count() - skip;
         let footer = if state.loading_page {
             Some(s::LOADING_MORE)
         } else if state.commits.is_empty() && state.status.is_some() {
@@ -2449,6 +2452,7 @@ impl Tab {
                             count,
                             cx.processor(
                                 move |this, range: std::ops::Range<usize>, _window, cx| {
+                                    let range = range.start + skip..range.end + skip;
                                     let near_end = this
                                         .repo
                                         .as_ref()

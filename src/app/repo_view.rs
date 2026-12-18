@@ -270,6 +270,24 @@ impl RepoState {
         commits + 1
     }
 
+    /// The work-in-progress row is left out of the graph while there is nothing in flight: a
+    /// clean working tree and no merge, rebase or other operation under way (maintainer,
+    /// 2026-12-18). Shown until the first status read, so it never flickers in on open.
+    pub fn wip_hidden(&self) -> bool {
+        self.in_progress.is_none()
+            && self.status.as_ref().is_some_and(|s| {
+                s.files
+                    .iter()
+                    .all(|f| matches!(f.state, crate::git::status::FileState::Ignored))
+            })
+    }
+
+    /// How many list positions come before graph row `ix`: the graph list skips the
+    /// work-in-progress row while it is hidden, so list position = row - this.
+    pub fn wip_offset(&self) -> usize {
+        usize::from(self.wip_hidden())
+    }
+
     /// Row `ix` of the graph list is counted but its commit not read yet: it shows as an empty
     /// placeholder row until its page arrives.
     pub fn is_placeholder(&self, ix: usize) -> bool {
