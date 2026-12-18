@@ -84,8 +84,8 @@ on a throwaway repo and the result confirmed with `git log`:
 - phase 12 (2026-12-14: still Disc, `p12/s12_00.png` black), on throwaway repos: the WORKTREES section (path,
   branch, ✎ count, lock and prunable marks, tooltips, rows clipping), double-click and "Switch to this
   worktree" (the graph, WIP row and status follow; history / blame closed); the folder mark on a branch held
-  elsewhere in the left panel and on its graph label; double-click on such a branch (the "Switch there"
-  dialog); "Create worktree from here…" from a branch (existing branch, and one already checked out asking
+  elsewhere in the left panel and on its graph label; double-click on such a branch (switches straight to
+  that worktree); "Create worktree from here…" from a branch (existing branch, and one already checked out asking
   for a new name) and from a commit, the folder picker then the dialog, opening after; Lock… / Unlock;
   Remove… on a clean and a dirty worktree (both confirms); Prune after deleting a folder. SUBMODULES: the
   states (○ not set up, ↕ out of date, ✎ dirty), Update / Update all with progress, double-click opening it

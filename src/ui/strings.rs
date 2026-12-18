@@ -702,9 +702,6 @@ pub const WT_CREATE_OK: &str = "Create and open";
 pub const WT_NEEDS_BRANCH: &str =
     "That branch is already checked out in a worktree: give a new branch name for this one.";
 pub const WT_HELD_TITLE: &str = "This branch is open in another worktree";
-pub const WT_HELD_BODY: &str =
-    "A branch can be open in only one worktree at a time, and this one is open in";
-pub const WT_HELD_OK: &str = "Switch there";
 pub const WT_ELSEWHERE: &str = "Checked out in another worktree:";
 pub const SUB_UP_TO_DATE: &str = "Up to date";
 pub const SUB_NOT_INIT: &str = "Not set up: Update downloads it";

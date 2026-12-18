@@ -424,7 +424,7 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.explain_held_branch(&name, window, cx) {
+        if self.follow_held_branch(&name, window, cx) {
             return;
         }
         self.run_write(
