@@ -279,6 +279,15 @@ fn chip(
         .when(label.elsewhere.is_some(), |d| {
             d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())
         })
+        // Work in flight in the other worktree: its changed-file count, as on the WIP row.
+        .when(label.elsewhere_changes > 0, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_color(theme.yellow)
+                    .child(format!("✎{}", label.elsewhere_changes)),
+            )
+        })
         .map(|d| {
             if tipped {
                 d.child(clip_with_tip(id, label.text.clone(), tip))

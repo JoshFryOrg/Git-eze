@@ -2627,9 +2627,11 @@ impl Tab {
                     if l.kind == ref_labels::LabelKind::Branch
                         && l.places.contains(&ref_labels::Place::Local)
                     {
-                        l.elsewhere = state
-                            .held_elsewhere(&l.r#ref.name)
-                            .map(|w| w.path.display().to_string());
+                        if let Some(w) = state.held_elsewhere(&l.r#ref.name) {
+                            l.elsewhere = Some(w.path.display().to_string());
+                            l.elsewhere_changes =
+                                state.worktree_changes.get(&w.path).copied().unwrap_or(0);
+                        }
                     }
                 }
                 labels
@@ -2648,7 +2650,7 @@ impl Tab {
         let face = avatar_face(
             self.avatars.get(&commit.author_email),
             &commit.author_name,
-            px(18.),
+            px(graph_view::FACE),
             theme,
         );
         let state = self.repo.as_ref().expect("repo open");
