@@ -464,6 +464,12 @@ impl Settings {
         self.recent.iter().filter(|p| !self.pinned.contains(p))
     }
 
+    /// Takes `repo` off the recent and pinned lists (a moved or deleted folder).
+    pub fn forget_recent(&mut self, repo: &Path) {
+        self.recent.retain(|p| p != repo);
+        self.pinned.retain(|p| p != repo);
+    }
+
     /// Moves `repo` to the front of the recent list.
     pub fn touch_recent(&mut self, repo: &Path) {
         self.recent.retain(|p| p != repo);

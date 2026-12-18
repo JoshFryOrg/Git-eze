@@ -777,6 +777,8 @@ pub const BARE_NO_WORK_TREE: &str = "Needs working files: this repository is bar
 // Tabs, windows, palette, keyboard, settings, diff tools
 pub const NEW_TAB: &str = "New tab";
 pub const PIN: &str = "Pin";
+/// Takes a folder off the Recent list.
+pub const RECENT_FORGET: &str = "Remove from recent";
 pub const UNPIN: &str = "Unpin";
 pub const OPEN_HERE: &str = "Open here";
 pub const OPEN_NEW_TAB: &str = "Open in new tab";
