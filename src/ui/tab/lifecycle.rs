@@ -39,6 +39,7 @@ impl Tab {
             _autoscroll_task: None,
             avatars: Avatars::default(),
             diff_rows: None,
+            diff_colours: None,
             diff_shown: None,
             diff_split,
             diff_words: Some(crate::app::word_diff::Unit::Words),
@@ -615,16 +616,47 @@ impl Tab {
             // The read is awaited (no thread waits on git); parsing a large patch and laying out
             // its rows is real work, so that alone runs on the background pool.
             let read = repo.patch_with_context(&source, context, ws).await;
+            // Both sides of the whole file, for syntax colours (plans/syntax-colours.md, D2).
+            let path = source.path().to_string();
+            // git's sides are awaited here; a working-tree side is read with the layout below,
+            // off the UI thread.
+            let cap = crate::app::syntax::MAX_BYTES as u64;
+            let (old, new, disk) = if crate::app::syntax::known(&path) {
+                let (o, n) = source.sides();
+                let on_disk = |s: &crate::git::diff::Side| match s {
+                    crate::git::diff::Side::WorkTree(p) => Some(repo.root.join(p)),
+                    _ => None,
+                };
+                let disk = (on_disk(&o), on_disk(&n));
+                (
+                    repo.side_text(&o, cap).await,
+                    repo.side_text(&n, cap).await,
+                    disk,
+                )
+            } else {
+                (None, None, (None, None))
+            };
             let patch = match read {
                 Err(e) => Err(e),
                 Ok(text) => Ok(cx
                     .background_spawn(async move {
+                        use crate::app::diff_rows::{Colours, DiffRows};
                         let fp = crate::git::patch::FilePatch::parse(&text);
+                        let side = |known: Option<String>, file: Option<std::path::PathBuf>| {
+                            known.or_else(|| {
+                                file.and_then(|f| crate::git::blob::worktree_text(&f, cap))
+                            })
+                        };
+                        let (old, new) = (side(old, disk.0), side(new, disk.1));
+                        let colours = fp.as_ref().ok().and_then(|p| {
+                            Colours::build(&path, p, old.as_deref(), new.as_deref())
+                                .map(std::sync::Arc::new)
+                        });
                         let rows = fp
                             .as_ref()
                             .ok()
-                            .map(|p| crate::app::diff_rows::DiffRows::build(p, unit));
-                        (text, fp, rows)
+                            .map(|p| DiffRows::build(p, unit, colours.as_deref()));
+                        (text, fp, rows, colours)
                     })
                     .await),
             };
@@ -634,7 +666,8 @@ impl Tab {
                 }
                 this.diff_loading = false;
                 match patch {
-                    Ok((text, fp, rows)) => {
+                    Ok((text, fp, rows, colours)) => {
+                        this.diff_colours = colours;
                         use crate::git::patch::PatchError;
                         let binary = matches!(fp, Err(PatchError::Binary));
                         this.load_diff_extra(&wanted, &text, binary, cx);

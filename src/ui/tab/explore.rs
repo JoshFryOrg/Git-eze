@@ -66,6 +66,8 @@ pub(super) enum Explore {
         path: String,
         ignore_ws: bool,
         blame: Option<Result<Blame, String>>,
+        /// Syntax colours for each line, once worked out (plans/syntax-colours.md).
+        colours: Option<std::sync::Arc<Vec<crate::app::syntax::LineSpans>>>,
     },
     Compare {
         a: String,
@@ -684,11 +686,33 @@ impl Tab {
             path: path.clone(),
             ignore_ws,
             blame: None,
+            colours: None,
         });
         cx.spawn(async move |this, cx| {
             let result = {
                 let (rev, path) = (rev.clone(), path.clone());
                 async move { repo.blame(rev.as_deref(), &path, ignore_ws).await }.await
+            };
+            // The file's lines, coloured as one text so comments and strings that span lines
+            // come out right.
+            let text = match &result {
+                Ok(b) if crate::app::syntax::known(&path) => Some(
+                    b.lines
+                        .iter()
+                        .map(|l| l.text.as_str())
+                        .collect::<Vec<_>>()
+                        .join("\n"),
+                ),
+                _ => None,
+            };
+            let colours = match text {
+                Some(text) => {
+                    let p = path.clone();
+                    cx.background_spawn(async move { crate::app::syntax::lines(&p, &text) })
+                        .await
+                        .map(std::sync::Arc::new)
+                }
+                None => None,
             };
             let _ = this.update(cx, |this, cx| {
                 if let Some(Explore::Blame {
@@ -696,12 +720,14 @@ impl Tab {
                     path: p,
                     ignore_ws: w,
                     blame,
+                    colours: c,
                 }) = this.explore.as_mut()
                     && *r == rev
                     && *p == path
                     && *w == ignore_ws
                 {
                     *blame = Some(result.map_err(|e| super::branches::error_text(&e)));
+                    *c = colours;
                     let wanted = match blame {
                         Some(Ok(b)) => b
                             .commits

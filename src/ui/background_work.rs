@@ -18,6 +18,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "the editor's file load, checked save and on-disk change check",
     ),
     (
+        "ui/tab/explore.rs",
+        1,
+        "syntax colours for a blamed file, after the awaited read",
+    ),
+    (
         "ui/tab/file_preview.rs",
         2,
         "rendering PDF pages and highlighted text after the awaited read",
@@ -40,7 +45,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "ui/tab/lifecycle.rs",
         1,
-        "parsing a patch and laying out its rows after the awaited read",
+        "parsing a patch, reading its working-tree side for syntax colours and laying out its rows after the awaited read",
     ),
 ];
 

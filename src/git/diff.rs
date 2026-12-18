@@ -93,7 +93,75 @@ pub enum PatchSource {
     Blob { rev: String, path: String },
 }
 
+/// Where one side of a diff's whole file is read from, for syntax colours (plans/syntax-colours.md,
+/// D2): a revision's blob (empty `rev`: the staging area), the working tree, or nothing (an added
+/// file's old side).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Side {
+    Rev { rev: String, path: String },
+    WorkTree(String),
+    Nothing,
+}
+
 impl PatchSource {
+    /// The old and new sides of the file this patch compares.
+    pub fn sides(&self) -> (Side, Side) {
+        let rev = |r: &str, p: &str| Side::Rev {
+            rev: r.to_string(),
+            path: p.to_string(),
+        };
+        let old_of = |f: &ChangedFile| f.old_path.clone().unwrap_or_else(|| f.path.clone());
+        let added = |f: &ChangedFile| f.status == 'A';
+        let gone = |f: &ChangedFile| f.status == 'D';
+        match self {
+            PatchSource::Commit { id, file } => (
+                if added(file) {
+                    Side::Nothing
+                } else {
+                    rev(&format!("{id}^"), &old_of(file))
+                },
+                if gone(file) {
+                    Side::Nothing
+                } else {
+                    rev(id, &file.path)
+                },
+            ),
+            PatchSource::Compare { id, file } => {
+                (rev(id, &old_of(file)), Side::WorkTree(file.path.clone()))
+            }
+            // The pull request's own changes start where its head left the base; the base's tip
+            // is close enough for colours.
+            PatchSource::Range { base, head, file } => (
+                if added(file) {
+                    Side::Nothing
+                } else {
+                    rev(base, &old_of(file))
+                },
+                if gone(file) {
+                    Side::Nothing
+                } else {
+                    rev(head, &file.path)
+                },
+            ),
+            PatchSource::Between { from, to, file } => (
+                if added(file) {
+                    Side::Nothing
+                } else {
+                    rev(from, &old_of(file))
+                },
+                if gone(file) {
+                    Side::Nothing
+                } else {
+                    rev(to, &file.path)
+                },
+            ),
+            PatchSource::Unstaged { path } => (rev("", path), Side::WorkTree(path.clone())),
+            PatchSource::Staged { path } => (rev("HEAD", path), rev("", path)),
+            PatchSource::Untracked { path } => (Side::Nothing, Side::WorkTree(path.clone())),
+            PatchSource::Blob { rev: r, path } => (Side::Nothing, rev(r, path)),
+        }
+    }
+
     /// Arguments for the patch, and whether exit code 1 also means success (`--no-index` exits 1
     /// when the files differ).
     /// The file the patch is about.
