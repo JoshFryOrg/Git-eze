@@ -151,6 +151,7 @@ fn color(label: &Label, theme: &Theme) -> Hsla {
         LabelKind::Tag => theme.warning,
         LabelKind::Stash => theme.muted_foreground,
         LabelKind::Head => theme.primary,
+        LabelKind::Worktree => theme.muted_foreground,
         LabelKind::Branch if label.places.contains(&Place::Local) => theme.success,
         LabelKind::Branch => theme.info,
     }
@@ -168,6 +169,13 @@ pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyEl
                 .into_any_element(),
         );
         return out;
+    }
+    if label.kind == LabelKind::Worktree {
+        out.push(
+            crate::ui::icons::inline(crate::ui::icons::WORKTREE)
+                .text_color(c)
+                .into_any_element(),
+        );
     }
     if label.kind == LabelKind::Tag {
         out.push(
@@ -280,7 +288,9 @@ fn chip(
                 .child(crate::ui::icons::inline(crate::ui::icons::CURRENT).flex_none())
         })
         .children(place_icons(label, theme, pics))
-        .when(label.elsewhere.is_some(), |d| {
+        // One tree per label: "held by another worktree" only when it is not already marked as
+        // the worktree open here.
+        .when(label.elsewhere.is_some() && !label.in_worktree, |d| {
             d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())
         })
         // Work in flight in the other worktree: its changed-file count, as on the WIP row.

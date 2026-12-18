@@ -239,18 +239,24 @@ impl Tab {
                 d.text_color(theme.muted_foreground)
             })
             .child(
-                crate::ui::icons::inline(crate::ui::icons::WORKTREE).text_color(if current {
-                    theme.primary
+                // The tree marks a linked worktree only; the main checkout (first in git's
+                // list) is plain local work. The current row is told by its bold name, not by
+                // colour (maintainer, 2026-12-18).
+                crate::ui::icons::inline(if ix == 0 {
+                    crate::ui::icons::LOCAL
                 } else {
-                    theme.muted_foreground
-                }),
+                    crate::ui::icons::WORKTREE
+                })
+                .text_color(theme.muted_foreground),
             )
+            // The branch first, as everywhere else; the worktree's folder after it, faded, so
+            // the two names are not mistaken for each other (maintainer, 2026-12-18).
             .child(
-                crate::ui::labels::clip_with_tip(("wt-name", ix), w.name(), tip.clone())
+                crate::ui::labels::clip_with_tip(("wt-branch", ix), branch, tip.clone())
                     .flex_shrink(1.),
             )
             .child(
-                crate::ui::labels::clip_with_tip(("wt-branch", ix), branch, tip)
+                crate::ui::labels::clip_with_tip(("wt-name", ix), w.name(), tip)
                     .flex_1()
                     .text_xs()
                     .text_color(theme.muted_foreground),
