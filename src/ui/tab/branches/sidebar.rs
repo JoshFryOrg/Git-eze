@@ -112,6 +112,7 @@ impl Tab {
         self.side_rows = Rc::new(items);
         div()
             .id("sidebar")
+            .on_hover(Self::closes_label_stack(cx))
             .w(px(self.panels.sidebar))
             .flex_none()
             .h_full()
@@ -372,6 +373,7 @@ impl Tab {
         ];
         div()
             .id("sidebar")
+            .on_hover(Self::closes_label_stack(cx))
             .w(px(self.panels.sidebar))
             .flex_none()
             .h_full()
@@ -528,8 +530,13 @@ impl Tab {
         let activate = r.clone();
         self.row_base(("branch", ix), cx)
             .pl(px(8. + 12. * depth as f32))
-            .when(is_head, |d| d.font_weight(FontWeight::BOLD))
-            .child(crate::ui::labels::clip(("branch-name", ix), text).flex_1())
+            // Bold on the name only: a style on the row passes down into its right-click menu
+            // (maintainer, 2026-12-18: the menu came out bold).
+            .child(
+                crate::ui::labels::clip(("branch-name", ix), text)
+                    .flex_1()
+                    .when(is_head, |d| d.font_weight(FontWeight::BOLD)),
+            )
             .when(unpushed, |d| {
                 d.child(
                     div()

@@ -4,6 +4,22 @@ use super::*;
 use crate::ui::zoom::px;
 
 impl Tab {
+    /// For the panels around the graph (sidebar, details, toolbar, column header): the pointer
+    /// entering one closes a row's stacked labels, whose own hover-out is missed on fast moves.
+    /// Never put on the graph itself: the open stack blocks the mouse over the graph, so the
+    /// graph would read "left", close the stack, and the label under the pointer would reopen
+    /// it, again and again (it hung the screen tests, 2026-12-18).
+    pub(super) fn closes_label_stack(
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+        cx.listener(|this, hovered: &bool, _, cx| {
+            if *hovered && this.hovered_refs.is_some() && !this.refs_held {
+                this.hovered_refs = None;
+                cx.notify();
+            }
+        })
+    }
+
     /// The column headers over the graph: right-click picks the columns, the edges between
     /// headers drag to resize (both remembered).
     pub(in crate::ui::tab) fn render_graph_header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -25,6 +41,7 @@ impl Tab {
         };
         let mut row = div()
             .id("graph-header")
+            .on_hover(Self::closes_label_stack(cx))
             .flex_none()
             .w_full()
             .map(crate::ui::size::header_row)
@@ -283,13 +300,6 @@ impl Tab {
                 div()
                     .id("graph-scroll")
                     .relative()
-                    // Leaving the graph closes any stacked labels.
-                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
-                        if !*hovered && this.hovered_refs.is_some() && !this.refs_held {
-                            this.hovered_refs = None;
-                            cx.notify();
-                        }
-                    }))
                     .flex_1()
                     .min_h_0()
                     .on_mouse_down(

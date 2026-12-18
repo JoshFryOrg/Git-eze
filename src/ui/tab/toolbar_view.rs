@@ -5,6 +5,7 @@ use crate::ui::zoom::px;
 
 impl Tab {
     pub(in crate::ui::tab) fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let close_stack = Self::closes_label_stack(cx);
         let theme = cx.theme();
         let mut title = s::APP_NAME.to_string();
         let mut branch = None;
@@ -26,6 +27,7 @@ impl Tab {
         let shades = crate::ui::edges::shades(off > 0.5, off < max - 0.5, theme);
         let bar = div()
             .id("toolbar")
+            .on_hover(close_stack)
             // At high zoom even the icon-only toolbar is wider than the window: it scrolls
             // sideways rather than pushing Settings past the edge.
             .overflow_x_scroll()
