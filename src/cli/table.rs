@@ -615,6 +615,51 @@ pub const COMMANDS: &[Spec] = &[
         "{number, id, thread}",
     )),
     repo(spec(
+        "pr.labels",
+        "Adds (--add) and takes away (--remove) labels on a pull request",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "pr.assign",
+        "Assigns (--add) and unassigns (--remove) people on a pull request",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "pr.request-review",
+        "Asks people to review a pull request (--add), or takes the request back (--remove)",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(destructive(spec(
+        "pr.close",
+        "Closes a pull request without merging (its branch stays)",
+        "{number, state, dry_run}",
+    ))),
+    repo(spec(
+        "pr.reopen",
+        "Reopens a closed pull request",
+        "{number, state, dry_run}",
+    )),
+    repo(spec(
+        "pr.edit-comment",
+        "Replaces the text of one of your comments on a pull request",
+        "{number, id, dry_run}",
+    )),
+    repo(spec(
+        "issue.labels",
+        "Adds (--add) and takes away (--remove) labels on an issue",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "issue.assign",
+        "Assigns (--add) and unassigns (--remove) people on an issue",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "issue.edit-comment",
+        "Replaces the text of one of your comments on an issue",
+        "{number, id, dry_run}",
+    )),
+    repo(spec(
         "pr.submit-review",
         "Sends comments on lines (--comments-file JSON) and an optional verdict as one review",
         "{number, comments, verdict, dry_run}",

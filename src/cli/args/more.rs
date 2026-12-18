@@ -22,6 +22,36 @@ pub enum IssueCmd {
         #[arg(long)]
         body_file: Option<PathBuf>,
     },
+    /// Adds and takes away labels.
+    Labels {
+        number: u64,
+        /// A name to add (repeat for more).
+        #[arg(long)]
+        add: Vec<String>,
+        /// A name to take away (repeat for more).
+        #[arg(long)]
+        remove: Vec<String>,
+    },
+    /// Assigns and unassigns people.
+    Assign {
+        number: u64,
+        /// A name to add (repeat for more).
+        #[arg(long)]
+        add: Vec<String>,
+        /// A name to take away (repeat for more).
+        #[arg(long)]
+        remove: Vec<String>,
+    },
+    /// Replaces the text of one of your comments.
+    EditComment {
+        number: u64,
+        /// The comment's id (from `view --json` or `timeline --json`).
+        id: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+    },
     /// Closes an issue.
     Close { number: u64 },
     /// Reopens a closed issue.

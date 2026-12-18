@@ -990,6 +990,94 @@ Data: `{number, id, thread}`
 - `--body`
 - `--body-file`
 
+### `pr labels`
+
+Adds (--add) and takes away (--remove) labels on a pull request. (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `pr assign`
+
+Assigns (--add) and unassigns (--remove) people on a pull request. (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `pr request-review`
+
+Asks people to review a pull request (--add), or takes the request back (--remove). (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `pr close`
+
+Closes a pull request without merging (its branch stays). (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{number, state, dry_run}`
+
+- `<number>` (required)
+
+### `pr reopen`
+
+Reopens a closed pull request. (works on a repository)
+
+Data: `{number, state, dry_run}`
+
+- `<number>` (required)
+
+### `pr edit-comment`
+
+Replaces the text of one of your comments on a pull request. (works on a repository)
+
+Data: `{number, id, dry_run}`
+
+- `<number>` (required)
+- `<id>` (required): The comment's id (from `view --json` or `timeline --json`)
+- `--body`
+- `--body-file`
+
+### `issue labels`
+
+Adds (--add) and takes away (--remove) labels on an issue. (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `issue assign`
+
+Assigns (--add) and unassigns (--remove) people on an issue. (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `issue edit-comment`
+
+Replaces the text of one of your comments on an issue. (works on a repository)
+
+Data: `{number, id, dry_run}`
+
+- `<number>` (required)
+- `<id>` (required): The comment's id (from `view --json` or `timeline --json`)
+- `--body`
+- `--body-file`
+
 ### `pr submit-review`
 
 Sends comments on lines (--comments-file JSON) and an optional verdict as one review. (works on a repository)

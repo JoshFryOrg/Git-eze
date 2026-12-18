@@ -397,6 +397,85 @@ pub(crate) async fn pr_with(
                 format!("answered comment {id} on #{number}"),
             ))
         }
+        PrCmd::Labels {
+            number,
+            add,
+            remove,
+        } => {
+            change_with(
+                gh,
+                Item::ChangeRequest(*number),
+                Edits::Labels,
+                add,
+                remove,
+                dry_run,
+            )
+            .await
+        }
+        PrCmd::Assign {
+            number,
+            add,
+            remove,
+        } => {
+            change_with(
+                gh,
+                Item::ChangeRequest(*number),
+                Edits::Assignees,
+                add,
+                remove,
+                dry_run,
+            )
+            .await
+        }
+        PrCmd::RequestReview {
+            number,
+            add,
+            remove,
+        } => {
+            change_with(
+                gh,
+                Item::ChangeRequest(*number),
+                Edits::Reviewers,
+                add,
+                remove,
+                dry_run,
+            )
+            .await
+        }
+        PrCmd::Close { number } | PrCmd::Reopen { number } => {
+            if !gh.capabilities().close_reopen {
+                return Err(unsupported_here("closing pull requests"));
+            }
+            let open = matches!(cmd, PrCmd::Reopen { .. });
+            gh.set_change_request_open(*number, open)
+                .await
+                .map_err(gh_err)?;
+            let state = if open {
+                crate::forge::state::OPEN
+            } else {
+                crate::forge::state::CLOSED
+            };
+            Ok(Outcome::new(
+                json!({"number": number, "state": state, "dry_run": dry_run}),
+                format!("#{number} is {}", state.to_lowercase()),
+            ))
+        }
+        PrCmd::EditComment {
+            number,
+            id,
+            body,
+            body_file,
+        } => {
+            edit_comment_with(
+                gh,
+                Item::ChangeRequest(*number),
+                id,
+                body,
+                body_file,
+                dry_run,
+            )
+            .await
+        }
         PrCmd::SubmitReview {
             number,
             approve,
@@ -590,7 +669,7 @@ fn timeline_row(i: &crate::forge::TimelineItem) -> Value {
         crate::forge::TimelineKind::Comment => ("comment", String::new()),
         crate::forge::TimelineKind::Review(s) => ("review", s.clone()),
     };
-    json!({"kind": kind, "state": state, "author": i.author.login, "body": i.body,
+    json!({"id": i.id, "kind": kind, "state": state, "author": i.author.login, "body": i.body,
         "created_at": i.created_at, "edited": i.edited, "url": i.url})
 }
 
@@ -624,6 +703,83 @@ pub(crate) fn review_comments_arg(
             commit: String::new(),
         })
         .collect())
+}
+
+use crate::forge::Item;
+
+/// Which list `change_with` edits.
+#[derive(Clone, Copy)]
+enum Edits {
+    Labels,
+    Assignees,
+    Reviewers,
+}
+
+fn unsupported_here(what: &str) -> CliError {
+    CliError::new(
+        exit::PRECONDITION,
+        "unsupported",
+        format!("this provider does not offer {what} from Git-eze"),
+    )
+}
+
+/// Labels, assignees or reviewers: the same `Forge` calls the pickers make.
+async fn change_with(
+    gh: &dyn Forge,
+    on: Item,
+    what: Edits,
+    add: &[String],
+    remove: &[String],
+    dry_run: bool,
+) -> Result<Outcome, CliError> {
+    let caps = gh.capabilities();
+    let (allowed, name) = match what {
+        Edits::Labels => (caps.labels, "labels"),
+        Edits::Assignees => (caps.assignees, "assignees"),
+        Edits::Reviewers => (caps.reviewer_requests, "review requests"),
+    };
+    if !allowed {
+        return Err(unsupported_here(name));
+    }
+    let c = crate::forge::Change {
+        add: add.to_vec(),
+        remove: remove.to_vec(),
+    };
+    if c.is_empty() {
+        return Err(CliError::new(exit::USAGE, "usage", "nothing to change")
+            .hint("pass --add NAME or --remove NAME"));
+    }
+    match what {
+        Edits::Labels => gh.set_labels(on, &c).await,
+        Edits::Assignees => gh.set_assignees(on, &c).await,
+        Edits::Reviewers => gh.request_reviewers(on.number(), &c).await,
+    }
+    .map_err(gh_err)?;
+    let n = on.number();
+    Ok(Outcome::new(
+        json!({"number": n, "add": c.add, "remove": c.remove, "dry_run": dry_run}),
+        format!("changed the {name} of #{n}"),
+    ))
+}
+
+async fn edit_comment_with(
+    gh: &dyn Forge,
+    on: Item,
+    id: &str,
+    body: &Option<String>,
+    body_file: &Option<std::path::PathBuf>,
+    dry_run: bool,
+) -> Result<Outcome, CliError> {
+    if !gh.capabilities().edit_comments {
+        return Err(unsupported_here("editing comments"));
+    }
+    let text = text_arg(body, body_file, "the comment's text")?;
+    gh.edit_comment(on, id, &text).await.map_err(gh_err)?;
+    let n = on.number();
+    Ok(Outcome::new(
+        json!({"number": n, "id": id, "dry_run": dry_run}),
+        format!("edited comment {id} on #{n}"),
+    ))
 }
 
 /// Refused in plain terms when the provider does not open issues in Git-eze.
@@ -692,6 +848,42 @@ pub(crate) async fn issue_with(
                 format!("commented on #{number}"),
             ))
         }
+        IssueCmd::Labels {
+            number,
+            add,
+            remove,
+        } => {
+            change_with(
+                gh,
+                Item::Issue(*number),
+                Edits::Labels,
+                add,
+                remove,
+                dry_run,
+            )
+            .await
+        }
+        IssueCmd::Assign {
+            number,
+            add,
+            remove,
+        } => {
+            change_with(
+                gh,
+                Item::Issue(*number),
+                Edits::Assignees,
+                add,
+                remove,
+                dry_run,
+            )
+            .await
+        }
+        IssueCmd::EditComment {
+            number,
+            id,
+            body,
+            body_file,
+        } => edit_comment_with(gh, Item::Issue(*number), id, body, body_file, dry_run).await,
         IssueCmd::Close { number } | IssueCmd::Reopen { number } => {
             needs_issue_view(gh)?;
             let open = matches!(cmd, IssueCmd::Reopen { .. });
@@ -825,6 +1017,45 @@ mod tests {
 
     fn gh(f: &FakeGh) -> Gh {
         Gh::new(&f.program, f.dir.path(), CommandLog::default(), "o/r")
+    }
+
+    #[test]
+    fn labels_people_closing_and_comment_edits_go_through_forge() {
+        let f = FakeGh::new();
+        let g = gh(&f);
+        let labels = PrCmd::Labels {
+            number: 4,
+            add: vec!["bug".into()],
+            remove: vec![],
+        };
+        let out = pr_with(&labels, &g, "me", None, false).wait().unwrap();
+        assert_eq!(out.data["add"][0], "bug");
+        let empty = IssueCmd::Assign {
+            number: 4,
+            add: vec![],
+            remove: vec![],
+        };
+        assert!(
+            issue_with(&empty, &g, false).wait().is_err(),
+            "nothing to change"
+        );
+        let close = PrCmd::Close { number: 4 };
+        let out = pr_with(&close, &g, "me", None, false).wait().unwrap();
+        assert_eq!(out.data["state"], "CLOSED");
+        let edit = IssueCmd::EditComment {
+            number: 4,
+            id: "99".into(),
+            body: Some("better".into()),
+            body_file: None,
+        };
+        issue_with(&edit, &g, false).wait().unwrap();
+        let bad = PrCmd::EditComment {
+            number: 4,
+            id: "IC_node".into(),
+            body: Some("x".into()),
+            body_file: None,
+        };
+        assert!(pr_with(&bad, &g, "me", None, false).wait().is_err());
     }
 
     #[test]
