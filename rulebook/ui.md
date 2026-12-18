@@ -252,3 +252,29 @@ main window, the diff, the light theme) re-runs `ci/readme/capture.ps1` in the s
 refreshes them (`RELEASING.md`). The pictures show only the made-up repository from `ci/readme/demo-repo.sh`
 (people at `example.com`): never a real repository, account, email or path. Look at each picture before
 committing it.
+
+## Markdown
+
+- **All Markdown is drawn by `ui::markdown::view`** (the kit's `TextView::markdown` through
+  `app::markdown::prepare`): pull request and issue bodies, comments and the file preview. No second
+  renderer. Reason: one place for the picture policy and link routing (plan "pull request and issue
+  views", phase 0, 2026-12-18).
+- **Pictures are never fetched** (D1): `![alt](url)` and `<img>` become a link "alt ↗" that opens the
+  browser; the image source always answers nothing. Reason: the app's only network of its own is
+  author pictures.
+- **References are links only outside code**: `#12`, `!12`, `AB#12` and `@login` in a provider body
+  become `git-eze:` links (`app::markdown::route`) that open the pull request or issue in the app;
+  code spans, fenced or indented code, existing links, web addresses and HTML tags are left as
+  written. Only `http(s)` addresses ever reach the browser (`ui::markdown::is_web`).
+- **Checklists are read-only** (D6): a box shows its state; ticking needs the website.
+
+## Pull request and issue views
+
+- **The pull request view is tabs** (D2, agent's choice 2026-12-18, to confirm): Conversation,
+  Commits, Files changed, Checks, under a header that stays put; Alt+1 to Alt+4 (Ctrl+1 to Ctrl+3
+  already focus the panes). The title wraps to two lines, then ends in "…" with the whole title as
+  its tooltip.
+- **Actions are grouped, never one flat row**: one primary action chosen by state, then Review,
+  Comment and Check out, and everything else in the "More actions" menu. An action the provider
+  cannot do is hidden through `Capabilities`.
+- **An issue opens in the app** where `Capabilities::issue_view` allows, else in the browser.

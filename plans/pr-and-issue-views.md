@@ -36,24 +36,24 @@ Each phase keeps the gates green, puts words in `strings.rs` and colours from th
 adds a `git-eze-cli` command for each new `Forge` call, uses fixture tests for each parser, and is run and
 screenshotted (Dark and Light) with throwaway data.
 
-0. **One Markdown view** (`src/ui/markdown.rs`): wraps `TextView::markdown` with link routing
+0. **(Done, GitHub.)** **One Markdown view** (`src/ui/markdown.rs`): wraps `TextView::markdown` with link routing
    (`app::links::classify`: this repo's PR or issue opens in the app, commit jumps to the graph, else
    browser), the image policy (D1), inline parsers for `@login`, `#123`, `!123`, `AB#123` that skip code and
    URLs. The file preview moves to it; `markdown_lite` is deleted. Test: the #475 Dependabot body renders a
    3-column table with no `|` text.
-1. **Header, actions and tabs**: split `views.rs` into `github/pr/{header,conversation,commits,files,checks}`
+1. **(Done; tabs are Alt+1..4, Ctrl+1..3 being taken; the files moved to `github/pr.rs`, not five files.)** **Header, actions and tabs**: split `views.rs` into `github/pr/{header,conversation,commits,files,checks}`
    (no behaviour change, own commit). Title wraps to 2 lines; a state pill with icon and word; branch chips;
    one facts strip (reviewers, assignees, labels, checks; empty groups hidden). One primary action chosen by
    state (Merge split button with allowed methods, Mark ready, Approve), a Review split button, Check out, and
    an overflow menu. Tabs (D2), Ctrl+1..4.
-2. **Conversation timeline**: `TimelineItem` (comment, review, event) and `Forge::timeline` per backend
+2. **(Done for GitHub and GitLab: read-only cards plus Comment in a dialog; other providers keep `timeline: false`; inline composer not built.)** **Conversation timeline**: `TimelineItem` (comment, review, event) and `Forge::timeline` per backend
    (gh `pr view --json comments,reviews`, glab notes, tea comments, az threads, Bitbucket comments). Cards with
    face, login, time, edited mark, Markdown body; line comments grouped in place with Reply; an inline
    composer (Ctrl+Enter).
 3. **Commits, Files changed, Checks tabs**: commits by day with unfolding messages; files as path or tree
    opening the centre diff with line comments and a pending review (D4); checks grouped by pipeline with Re-run
    failed.
-4. **Issue view**: `IssueDetail`, `Forge::issue`, `issue_comment`, `set_issue_state`, `create_issue` per
+4. **(Done for GitHub and GitLab, with CLI; no Open / Closed / Mine filter yet; Azure, Gitea and Bitbucket keep `issue_view: false`.)** **Issue view**: `IssueDetail`, `Forge::issue`, `issue_comment`, `set_issue_state`, `create_issue` per
    backend (gh issue, glab, tea, az boards work items (D5)); sidebar click opens it; New issue in the section
    header; Open / Closed / Mine filter. CLI `issue.comment|close|reopen|create`.
 5. **Labels, assignees, reviewers, close and reopen, edit comments**: `set_labels`, `set_assignees`,

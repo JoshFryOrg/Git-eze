@@ -233,6 +233,58 @@ pub fn mr_reply(
     a
 }
 
+/// A merge request's comments ("notes"), every page (sorted oldest first by the parser).
+pub fn mr_notes(host: &str, repo: &str, iid: u64) -> Vec<String> {
+    let mut a = api_get(
+        host,
+        &format!("{}/merge_requests/{iid}/notes", project(repo)),
+    );
+    a.push("--paginate".into());
+    a
+}
+
+/// One issue.
+pub fn issue_view(host: &str, repo: &str, iid: u64) -> Vec<String> {
+    api_get(host, &format!("{}/issues/{iid}", project(repo)))
+}
+
+/// An issue's comments, every page (sorted by the parser).
+pub fn issue_notes(host: &str, repo: &str, iid: u64) -> Vec<String> {
+    let mut a = api_get(host, &format!("{}/issues/{iid}/notes", project(repo)));
+    a.push("--paginate".into());
+    a
+}
+
+/// A comment on an issue, its text read from `body_file`.
+pub fn issue_note(host: &str, repo: &str, iid: u64, body_file: &Path) -> Vec<String> {
+    let mut a = api_post(host, &format!("{}/issues/{iid}/notes", project(repo)));
+    a.push("-F".into());
+    a.push(format!("body=@{}", body_file.to_string_lossy()));
+    a
+}
+
+/// Closes or reopens an issue.
+pub fn issue_state(host: &str, repo: &str, iid: u64, open: bool) -> Vec<String> {
+    let mut a = v(&["api", "--hostname", host, "-X", "PUT"]);
+    a.push(format!("{}/issues/{iid}", project(repo)));
+    a.push("-f".into());
+    a.push(format!(
+        "state_event={}",
+        if open { "reopen" } else { "close" }
+    ));
+    a
+}
+
+/// A new issue, title and description each read from a file.
+pub fn issue_create(host: &str, repo: &str, title_file: &Path, body_file: &Path) -> Vec<String> {
+    let mut a = api_post(host, &format!("{}/issues", project(repo)));
+    a.push("-F".into());
+    a.push(format!("title=@{}", title_file.to_string_lossy()));
+    a.push("-F".into());
+    a.push(format!("description=@{}", body_file.to_string_lossy()));
+    a
+}
+
 pub fn mr_approve(repo: &str, iid: u64) -> Vec<String> {
     v(&["mr", "approve", &iid.to_string(), "-R", repo])
 }
@@ -317,6 +369,43 @@ mod tests {
         assert!(!a.iter().any(|x| x.contains("secret")));
         let n = mr_note("gitlab.com", "g/p", 3, f);
         assert!(n.contains(&"POST".to_string()) && n.last().unwrap().starts_with("body=@"));
+    }
+
+    #[test]
+    fn issues_and_notes() {
+        let f = Path::new("/tmp/b.md");
+        assert_eq!(
+            issue_view("gitlab.com", "g/p", 3),
+            ["api", "--hostname", "gitlab.com", "projects/g%2Fp/issues/3"]
+        );
+        assert_eq!(
+            mr_notes("h", "g/p", 3).last().map(String::as_str),
+            Some("--paginate")
+        );
+        assert!(issue_notes("h", "g/p", 3).contains(&"projects/g%2Fp/issues/3/notes".to_string()));
+        assert!(
+            issue_note("h", "g/p", 3, f)
+                .last()
+                .unwrap()
+                .starts_with("body=@")
+        );
+        assert_eq!(
+            issue_state("h", "g/p", 3, false),
+            [
+                "api",
+                "--hostname",
+                "h",
+                "-X",
+                "PUT",
+                "projects/g%2Fp/issues/3",
+                "-f",
+                "state_event=close"
+            ]
+        );
+        assert!(issue_state("h", "g/p", 3, true).contains(&"state_event=reopen".to_string()));
+        let c = issue_create("h", "g/p", f, f);
+        assert!(c.iter().any(|a| a.starts_with("title=@")));
+        assert!(c.iter().any(|a| a.starts_with("description=@")));
     }
 
     #[test]

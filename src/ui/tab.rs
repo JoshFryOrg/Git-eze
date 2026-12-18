@@ -304,6 +304,8 @@ pub struct Tab {
     menu_row: Option<usize>,
     /// The pull request shown in place of the graph, per window.
     pr_view: Option<github::PrView>,
+    /// The issue shown in place of the graph, per window.
+    issue_view: Option<github::IssueView>,
     /// The timer that reads GitHub again while the window is focused.
     _gh_task: Option<Task<()>>,
     /// The commit search over the graph (Ctrl+F), per window.
@@ -709,6 +711,20 @@ impl Tab {
         .on_action(cx.listener(|this, _: &PrFilterAll, _, cx| {
             this.set_pr_filter(crate::app::github_state::PrFilter::All, cx)
         }))
+        .on_action(cx.listener(|this, _: &PrTabConversation, _, cx| {
+            this.set_pr_tab(github::PrTab::Conversation, cx)
+        }))
+        .on_action(
+            cx.listener(|this, _: &PrTabCommits, _, cx| {
+                this.set_pr_tab(github::PrTab::Commits, cx)
+            }),
+        )
+        .on_action(
+            cx.listener(|this, _: &PrTabFiles, _, cx| this.set_pr_tab(github::PrTab::Files, cx)),
+        )
+        .on_action(
+            cx.listener(|this, _: &PrTabChecks, _, cx| this.set_pr_tab(github::PrTab::Checks, cx)),
+        )
         .on_action(cx.listener(|this, _: &OpenResolver, w, cx| {
             if let Some(p) = this.next_conflicted(None) {
                 this.open_conflict(p, w, cx);

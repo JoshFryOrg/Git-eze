@@ -552,6 +552,7 @@ impl Tab {
             && self.explore.is_none()
             && self.diff_open.is_none()
             && self.pr_view.is_none()
+            && self.issue_view.is_none()
     }
 
     /// The running command's name, git's last progress line and Cancel, then what it finished.

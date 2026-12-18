@@ -949,6 +949,14 @@ Data: `{number, state, checks: [{name, workflow, state, link}]}`
 
 - `<number>` (required)
 
+### `pr timeline`
+
+A pull request's conversation: its comments and reviews, oldest first. (works on a repository)
+
+Data: `{number, items: [{kind, state, author, body, created_at, edited, url}]}`
+
+- `<number>` (required)
+
 ### `pr comments`
 
 The comments on lines of a pull request's diff, by file and line. (works on a repository)
@@ -1126,11 +1134,47 @@ Data: `{issues: [{number, title, author, labels, url}]}`
 
 ### `issue view`
 
-One open issue. (works on a repository)
+One issue: body, state, labels, assignees and comments where the provider gives them. (works on a repository)
 
-Data: `{number, title, author, labels, url, updated_at}`
+Data: `{number, title, author, labels, url, updated_at, body?, state?, assignees?, comments?}`
 
 - `<number>` (required)
+
+### `issue comment`
+
+Comments on an issue (--body or --body-file). (works on a repository)
+
+Data: `{number, dry_run}`
+
+- `<number>` (required)
+- `--body`
+- `--body-file`
+
+### `issue close`
+
+Closes an issue. (works on a repository)
+
+Data: `{number, state, dry_run}`
+
+- `<number>` (required)
+
+### `issue reopen`
+
+Reopens a closed issue. (works on a repository)
+
+Data: `{number, state, dry_run}`
+
+- `<number>` (required)
+
+### `issue create`
+
+Opens a new issue (--title, --body or --body-file). (works on a repository)
+
+Data: `{url, dry_run}`
+
+- `--title` (required)
+- `--body`
+- `--body-file`
 
 ### `search`
 

@@ -109,6 +109,10 @@ actions!(
         PrFilterAssigned,
         PrFilterReviewRequested,
         PrFilterAll,
+        PrTabConversation,
+        PrTabCommits,
+        PrTabFiles,
+        PrTabChecks,
         OpenResolver,
         ContinueOperation,
         AbortOperation,
@@ -252,7 +256,11 @@ pub fn area_of(id: &str) -> Area {
         | "sign-in"
         | "pr-filter-assigned"
         | "pr-filter-review-requested"
-        | "pr-filter-all" => Area::GitHub,
+        | "pr-filter-all"
+        | "pr-tab-conversation"
+        | "pr-tab-commits"
+        | "pr-tab-files"
+        | "pr-tab-checks" => Area::GitHub,
         id if id.starts_with("ai-") => Area::Ai,
         _ => Area::General,
     }
@@ -745,6 +753,34 @@ pub fn commands() -> Vec<Command> {
         ),
         cmd!("pr-filter-all", s::CMD_PR_ALL, PrFilterAll, [], None),
         cmd!(
+            "pr-tab-conversation",
+            s::CMD_PR_TAB_CONVERSATION,
+            PrTabConversation,
+            ["alt-1"],
+            None
+        ),
+        cmd!(
+            "pr-tab-commits",
+            s::CMD_PR_TAB_COMMITS,
+            PrTabCommits,
+            ["alt-2"],
+            None
+        ),
+        cmd!(
+            "pr-tab-files",
+            s::CMD_PR_TAB_FILES,
+            PrTabFiles,
+            ["alt-3"],
+            None
+        ),
+        cmd!(
+            "pr-tab-checks",
+            s::CMD_PR_TAB_CHECKS,
+            PrTabChecks,
+            ["alt-4"],
+            None
+        ),
+        cmd!(
             "open-resolver",
             s::CMD_OPEN_RESOLVER,
             OpenResolver,
@@ -952,6 +988,9 @@ pub fn cli(id: &str) -> Option<Cli> {
         "pr-filter-assigned" => Cli::Command("pr list --assigned"),
         "pr-filter-review-requested" => Cli::Command("pr list --review-requested"),
         "pr-filter-all" => Cli::Command("pr list --all"),
+        "pr-tab-conversation" => Cli::Command("pr timeline"),
+        "pr-tab-commits" | "pr-tab-files" => Cli::Command("pr view"),
+        "pr-tab-checks" => Cli::Command("pr checks"),
         "open-resolver" => Cli::Command("conflict list"),
         "continue-operation" => Cli::Command("continue"),
         "abort-operation" => Cli::Command("abort"),

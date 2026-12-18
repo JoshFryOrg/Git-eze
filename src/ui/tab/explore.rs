@@ -637,6 +637,7 @@ impl Tab {
         let repo = state.repo.clone();
         self.close_diff(cx);
         self.pr_view = None;
+        self.issue_view = None;
         self.explore = Some(Explore::History {
             path: path.clone(),
             items: None,
@@ -682,6 +683,7 @@ impl Tab {
         let repo = state.repo.clone();
         self.close_diff(cx);
         self.pr_view = None;
+        self.issue_view = None;
         self.explore = Some(Explore::Blame {
             rev: rev.clone(),
             path: path.clone(),
@@ -754,6 +756,7 @@ impl Tab {
         let repo = state.repo.clone();
         self.close_diff(cx);
         self.pr_view = None;
+        self.issue_view = None;
         self.explore = Some(Explore::Compare {
             a: a.clone(),
             b: b.clone(),

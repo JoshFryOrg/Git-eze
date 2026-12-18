@@ -157,6 +157,53 @@ pub struct Review {
     pub state: String,
 }
 
+/// What one entry of a conversation is.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum TimelineKind {
+    /// A comment on the change request or issue as a whole.
+    #[default]
+    Comment,
+    /// A submitted review; its state is one of [`review`] or the provider's word lower-cased.
+    Review(String),
+}
+
+/// One entry of a change request's or an issue's conversation, oldest first.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct TimelineItem {
+    pub kind: TimelineKind,
+    pub author: ForgeUser,
+    /// Markdown as written; may be empty (an approval with no words).
+    pub body: String,
+    /// When it was written, RFC 3339.
+    pub created_at: String,
+    /// Edited after it was written.
+    pub edited: bool,
+    pub url: String,
+}
+
+/// One issue in full (the in-app issue view).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct IssueDetail {
+    pub number: u64,
+    pub title: String,
+    pub body: String,
+    pub author: ForgeUser,
+    /// [`state::OPEN`] or [`state::CLOSED`].
+    pub state: String,
+    pub labels: Vec<String>,
+    pub assignees: Vec<ForgeUser>,
+    pub created_at: String,
+    pub comments: Vec<TimelineItem>,
+    pub url: String,
+}
+
+/// A new issue.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct NewIssue {
+    pub title: String,
+    pub body: String,
+}
+
 /// One change request in full.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ChangeRequestDetail {

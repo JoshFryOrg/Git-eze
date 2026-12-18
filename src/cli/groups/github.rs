@@ -239,6 +239,25 @@ pub(crate) async fn pr_with(
                 human,
             ))
         }
+        PrCmd::Timeline { number } => {
+            let items = gh.timeline(*number).await.map_err(gh_err)?;
+            let human = items
+                .iter()
+                .map(|i| {
+                    format!(
+                        "{} {}: {}",
+                        i.created_at,
+                        i.author.login,
+                        i.body.lines().next().unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Outcome::new(
+                json!({"number": number, "items": items.iter().map(timeline_row).collect::<Vec<_>>()}),
+                human,
+            ))
+        }
         PrCmd::Comments { number } => {
             let cs = gh.review_comments(*number).await.map_err(gh_err)?;
             let ordered = crate::app::review::threads(&cs);
@@ -442,11 +461,58 @@ pub(crate) async fn notifications_with(
 
 pub async fn issue(cmd: &IssueCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (gh, _, _) = open_forge(cx).await?;
-    issue_with(cmd, gh.as_ref()).await
+    issue_with(cmd, gh.as_ref(), cx.dry_run).await
 }
 
-pub(crate) async fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome, CliError> {
-    let issues = gh.issues().await.map_err(gh_err)?;
+/// Text from `--body` or `--body-file`; `what` names it in the error.
+fn text_arg(
+    body: &Option<String>,
+    body_file: &Option<std::path::PathBuf>,
+    what: &str,
+) -> Result<String, CliError> {
+    match (body, body_file) {
+        (Some(b), _) => Ok(b.clone()),
+        (None, Some(f)) => std::fs::read_to_string(f).map_err(|e| {
+            CliError::new(
+                exit::NOT_FOUND,
+                "not_found",
+                format!("{}: {e}", f.display()),
+            )
+        }),
+        (None, None) => Err(
+            CliError::new(exit::USAGE, "usage", format!("{what} is missing"))
+                .hint("pass --body TEXT or --body-file FILE"),
+        ),
+    }
+}
+
+fn timeline_row(i: &crate::forge::TimelineItem) -> Value {
+    let (kind, state) = match &i.kind {
+        crate::forge::TimelineKind::Comment => ("comment", String::new()),
+        crate::forge::TimelineKind::Review(s) => ("review", s.clone()),
+    };
+    json!({"kind": kind, "state": state, "author": i.author.login, "body": i.body,
+        "created_at": i.created_at, "edited": i.edited, "url": i.url})
+}
+
+/// Refused in plain terms when the provider does not open issues in Git-eze.
+fn needs_issue_view(gh: &dyn Forge) -> Result<(), CliError> {
+    if gh.capabilities().issue_view {
+        Ok(())
+    } else {
+        Err(CliError::new(
+            exit::PRECONDITION,
+            "unsupported",
+            "this provider does not offer issue changes from Git-eze",
+        ))
+    }
+}
+
+pub(crate) async fn issue_with(
+    cmd: &IssueCmd,
+    gh: &dyn Forge,
+    dry_run: bool,
+) -> Result<Outcome, CliError> {
     let row = |i: &crate::forge::Issue| {
         json!({"number": i.number, "title": i.title, "author": i.author.login,
             "labels": i.labels.clone(),
@@ -454,6 +520,7 @@ pub(crate) async fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome
     };
     match cmd {
         IssueCmd::List => {
+            let issues = gh.issues().await.map_err(gh_err)?;
             let human = issues
                 .iter()
                 .map(|i| format!("#{} {}", i.number, i.title))
@@ -464,7 +531,26 @@ pub(crate) async fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome
                 human,
             ))
         }
+        IssueCmd::View { number } if gh.capabilities().issue_view => {
+            let i = gh.issue(*number).await.map_err(gh_err)?;
+            let mut human = format!(
+                "#{} {} [{}]\n{}\n\n{}",
+                i.number, i.title, i.state, i.url, i.body
+            );
+            for c in &i.comments {
+                human.push_str(&format!("\n\n{}: {}", c.author.login, c.body));
+            }
+            Ok(Outcome::new(
+                json!({"number": i.number, "title": i.title, "author": i.author.login,
+                    "labels": i.labels, "url": i.url, "updated_at": i.created_at,
+                    "body": i.body, "state": i.state,
+                    "assignees": i.assignees.iter().map(|a| a.login.clone()).collect::<Vec<_>>(),
+                    "comments": i.comments.iter().map(timeline_row).collect::<Vec<_>>()}),
+                human,
+            ))
+        }
         IssueCmd::View { number } => {
+            let issues = gh.issues().await.map_err(gh_err)?;
             let i = issues.iter().find(|i| i.number == *number).ok_or_else(|| {
                 CliError::new(
                     exit::NOT_FOUND,
@@ -476,6 +562,56 @@ pub(crate) async fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome
                 row(i),
                 format!("#{} {}\n{}", i.number, i.title, i.url),
             ))
+        }
+        IssueCmd::Comment {
+            number,
+            body,
+            body_file,
+        } => {
+            needs_issue_view(gh)?;
+            let text = text_arg(body, body_file, "the comment's text")?;
+            gh.issue_comment(*number, &text).await.map_err(gh_err)?;
+            Ok(Outcome::new(
+                json!({"number": number, "dry_run": dry_run}),
+                format!("commented on #{number}"),
+            ))
+        }
+        IssueCmd::Close { number } | IssueCmd::Reopen { number } => {
+            needs_issue_view(gh)?;
+            let open = matches!(cmd, IssueCmd::Reopen { .. });
+            gh.set_issue_state(*number, open).await.map_err(gh_err)?;
+            let state = if open {
+                crate::forge::state::OPEN
+            } else {
+                crate::forge::state::CLOSED
+            };
+            Ok(Outcome::new(
+                json!({"number": number, "state": state, "dry_run": dry_run}),
+                format!("#{number} is {}", state.to_lowercase()),
+            ))
+        }
+        IssueCmd::Create {
+            title,
+            body,
+            body_file,
+        } => {
+            needs_issue_view(gh)?;
+            if title.trim().is_empty() {
+                return Err(CliError::new(exit::USAGE, "usage", "the title is empty"));
+            }
+            let body = if body.is_none() && body_file.is_none() {
+                String::new()
+            } else {
+                text_arg(body, body_file, "the description")?
+            };
+            let url = gh
+                .create_issue(&crate::forge::NewIssue {
+                    title: title.clone(),
+                    body,
+                })
+                .await
+                .map_err(gh_err)?;
+            Ok(Outcome::new(json!({"url": url, "dry_run": dry_run}), url))
         }
     }
 }
@@ -606,17 +742,69 @@ mod tests {
     }
 
     #[test]
-    fn issues_list_and_view_one_and_a_missing_one_is_not_found() {
+    fn issues_list_view_comment_close_and_create() {
         let f = FakeGh::new();
         f.answer("issue-list", ISSUES);
+        f.answer(
+            "issue-view",
+            include_str!("../../forge/github/fixtures/issue_view.json"),
+        );
         let g = gh(&f);
-        let out = issue_with(&IssueCmd::List, &g).wait().unwrap();
-        let first = out.data["issues"][0]["number"].as_u64().unwrap();
-        let one = issue_with(&IssueCmd::View { number: first }, &g)
+        let out = issue_with(&IssueCmd::List, &g, false).wait().unwrap();
+        assert!(out.data["issues"][0]["number"].as_u64().is_some());
+        let one = issue_with(&IssueCmd::View { number: 12 }, &g, false)
             .wait()
             .unwrap();
-        assert_eq!(one.data["number"], first);
-        let e = issue_with(&IssueCmd::View { number: 999_999 }, &g)
+        assert_eq!(one.data["number"], 12);
+        assert_eq!(one.data["state"], "OPEN");
+        assert_eq!(one.data["assignees"][0], "ann");
+        assert_eq!(one.data["comments"][0]["kind"], "comment");
+        let comment = IssueCmd::Comment {
+            number: 12,
+            body: Some("Thanks".into()),
+            body_file: None,
+        };
+        issue_with(&comment, &g, false).wait().unwrap();
+        let closed = issue_with(&IssueCmd::Close { number: 12 }, &g, false)
+            .wait()
+            .unwrap();
+        assert_eq!(closed.data["state"], "CLOSED");
+        let empty = IssueCmd::Comment {
+            number: 12,
+            body: None,
+            body_file: None,
+        };
+        let e = issue_with(&empty, &g, false).wait().err().unwrap();
+        assert_eq!(e.exit, exit::USAGE);
+        let create = IssueCmd::Create {
+            title: "New".into(),
+            body: None,
+            body_file: None,
+        };
+        issue_with(&create, &g, false).wait().unwrap();
+        let calls = f.calls();
+        assert!(calls.iter().any(|c| c.starts_with("issue close 12")));
+        assert!(
+            calls
+                .iter()
+                .any(|c| c.starts_with("issue create -R o/r --title New"))
+        );
+    }
+
+    #[test]
+    fn a_provider_without_the_issue_view_refuses_issue_changes_and_lists_for_view() {
+        use crate::forge::Capabilities;
+        use crate::forge::fake::FakeForge;
+        let f = FakeForge::new(Capabilities {
+            issue_view: false,
+            ..Capabilities::ALL
+        });
+        let e = issue_with(&IssueCmd::Close { number: 1 }, &f, false)
+            .wait()
+            .err()
+            .unwrap();
+        assert_eq!(e.exit, exit::PRECONDITION);
+        let e = issue_with(&IssueCmd::View { number: 999_999 }, &f, false)
             .wait()
             .err()
             .unwrap();
@@ -768,7 +956,7 @@ mod tests {
             .wait()
             .unwrap();
         assert_eq!(out.data["pull_requests"].as_array().unwrap().len(), 2);
-        let out = issue_with(&IssueCmd::List, &g).wait().unwrap();
+        let out = issue_with(&IssueCmd::List, &g, false).wait().unwrap();
         assert_eq!(out.data["issues"][0]["number"], 3);
         assert!(f.calls().iter().all(|c| c.contains("g/p")));
     }

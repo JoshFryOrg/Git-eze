@@ -85,6 +85,10 @@ expand-folders
 pr-filter-assigned
 pr-filter-review-requested
 pr-filter-all
+pr-tab-conversation
+pr-tab-commits
+pr-tab-files
+pr-tab-checks
 open-resolver
 continue-operation
 abort-operation

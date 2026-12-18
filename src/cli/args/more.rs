@@ -5,7 +5,35 @@ use super::*;
 #[derive(Subcommand, Debug)]
 pub enum IssueCmd {
     List,
-    View { number: u64 },
+    /// One issue: its body, labels, assignees and comments where the provider gives them.
+    View {
+        number: u64,
+    },
+    /// Comments on an issue.
+    Comment {
+        number: u64,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+    },
+    /// Closes an issue.
+    Close {
+        number: u64,
+    },
+    /// Reopens a closed issue.
+    Reopen {
+        number: u64,
+    },
+    /// Opens a new issue.
+    Create {
+        #[arg(long)]
+        title: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+    },
 }
 
 #[derive(Args, Debug)]

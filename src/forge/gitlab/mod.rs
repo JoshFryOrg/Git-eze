@@ -279,6 +279,73 @@ impl Forge for Gl {
         })
     }
 
+    fn timeline(
+        &self,
+        number: u64,
+    ) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::TimelineItem>> {
+        Box::pin(async move {
+            model::parse_notes(
+                &self
+                    .read(args::mr_notes(&self.host, &self.repo, number))
+                    .await?,
+            )
+        })
+    }
+
+    fn issue(&self, number: u64) -> crate::forge::ForgeFuture<'_, crate::forge::IssueDetail> {
+        Box::pin(async move {
+            let one = self
+                .read(args::issue_view(&self.host, &self.repo, number))
+                .await?;
+            let notes = model::parse_notes(
+                &self
+                    .read(args::issue_notes(&self.host, &self.repo, number))
+                    .await?,
+            )?;
+            model::parse_issue(&one, notes)
+        })
+    }
+
+    fn issue_comment<'a>(
+        &'a self,
+        number: u64,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = Self::file(body)?;
+            self.act(args::issue_note(&self.host, &self.repo, number, &f.path))
+                .await
+        })
+    }
+
+    fn set_issue_state(&self, number: u64, open: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(args::issue_state(&self.host, &self.repo, number, open))
+                .await
+        })
+    }
+
+    /// Title and description each reach GitLab from a file; returns the new issue's address.
+    fn create_issue<'a>(
+        &'a self,
+        new: &'a crate::forge::NewIssue,
+    ) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move {
+            let (title, body) = (Self::file(&new.title)?, Self::file(&new.body)?);
+            let out = self
+                .runner
+                .run_async(
+                    args::issue_create(&self.host, &self.repo, &title.path, &body.path),
+                    Mode::User,
+                )
+                .await?;
+            if self.runner.dry_run {
+                return Ok(String::new());
+            }
+            model::parse_web_url(&out)
+        })
+    }
+
     fn review_comments(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<ReviewComment>> {
         Box::pin(async move {
             let out = self

@@ -72,6 +72,8 @@ impl ForgeKind {
             // Line comments and replies are threads through `az devops invoke` (N3a).
             ForgeKind::AzureDevOps => Capabilities {
                 releases: false,
+                timeline: false,
+                issue_view: false,
                 check_reruns: false,
                 browser_signin: false,
                 ..Capabilities::ALL
@@ -81,6 +83,8 @@ impl ForgeKind {
             // `tea api` as a review; Gitea's API has no way to answer one comment (N3a).
             ForgeKind::Gitea => Capabilities {
                 review_replies: false,
+                timeline: false,
+                issue_view: false,
                 drafts: false,
                 checks: false,
                 check_reruns: false,
@@ -168,6 +172,27 @@ pub trait Forge: Send + Sync {
     fn comment<'a>(&'a self, number: u64, body: &'a str) -> ForgeFuture<'a, ()>;
     fn review<'a>(&'a self, number: u64, kind: ReviewKind, body: &'a str) -> ForgeFuture<'a, ()>;
     fn rerun_failed(&self, run_id: u64) -> ForgeFuture<'_, ()>;
+    /// A change request's conversation (comments and reviews), oldest first. Empty without
+    /// `timeline`.
+    fn timeline(&self, _number: u64) -> ForgeFuture<'_, Vec<TimelineItem>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// One issue with its comments. Refused without `issue_view`.
+    fn issue(&self, _number: u64) -> ForgeFuture<'_, IssueDetail> {
+        Box::pin(async { Err(unsupported("issues")) })
+    }
+    /// Comments on an issue. Refused without `issue_view`.
+    fn issue_comment<'a>(&'a self, _number: u64, _body: &'a str) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("issues")) })
+    }
+    /// Closes (`open` false) or reopens an issue. Refused without `issue_view`.
+    fn set_issue_state(&self, _number: u64, _open: bool) -> ForgeFuture<'_, ()> {
+        Box::pin(async { Err(unsupported("issues")) })
+    }
+    /// Opens an issue; returns its address. Refused without `issue_view`.
+    fn create_issue<'a>(&'a self, _new: &'a NewIssue) -> ForgeFuture<'a, String> {
+        Box::pin(async { Err(unsupported("issues")) })
+    }
     /// The comments on lines of a change request's diff (N3a); none, or no capability, is an
     /// empty list.
     fn review_comments(&self, _number: u64) -> ForgeFuture<'_, Vec<ReviewComment>> {
@@ -201,6 +226,11 @@ pub trait Forge: Send + Sync {
             ))
         })
     }
+}
+
+/// The error a backend gives for a call its provider cannot make from the app.
+pub fn unsupported(what: &str) -> GitError {
+    GitError::Other(format!("this provider does not offer {what} in the app"))
 }
 
 /// Everything needed to reach one provider repository from one local repo folder.

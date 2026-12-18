@@ -258,6 +258,55 @@ impl crate::forge::Forge for Gh {
         Box::pin(async move { self.act(args::run_rerun_failed(&self.repo, run_id)).await })
     }
 
+    fn timeline(
+        &self,
+        number: u64,
+    ) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::TimelineItem>> {
+        Box::pin(async move {
+            model::parse_timeline(&self.read(args::pr_timeline(&self.repo, number)).await?)
+        })
+    }
+
+    fn issue(&self, number: u64) -> crate::forge::ForgeFuture<'_, crate::forge::IssueDetail> {
+        Box::pin(async move {
+            model::parse_issue_view(&self.read(args::issue_view(&self.repo, number)).await?)
+        })
+    }
+
+    fn issue_comment<'a>(
+        &'a self,
+        number: u64,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::issue_comment(&self.repo, number, &f.path))
+                .await
+        })
+    }
+
+    fn set_issue_state(&self, number: u64, open: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::issue_state(&self.repo, number, open)).await })
+    }
+
+    /// Opens an issue; returns its URL (gh prints it on stdout).
+    fn create_issue<'a>(
+        &'a self,
+        new: &'a crate::forge::NewIssue,
+    ) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move {
+            let body = MessageFile::new(&new.body).map_err(|e| GitError::Other(e.to_string()))?;
+            let out = self
+                .runner
+                .run_async(
+                    args::issue_create(&self.repo, &new.title, &body.path),
+                    Mode::User,
+                )
+                .await?;
+            Ok(String::from_utf8_lossy(&out).trim().to_string())
+        })
+    }
+
     fn review_comments(
         &self,
         number: u64,
@@ -529,6 +578,35 @@ mod tests {
                 .all(|c| c.contains("o/r") || c.contains("owner=o"))
         );
         assert!(log.snapshot().iter().all(|e| e.background));
+    }
+
+    #[test]
+    fn issues_and_conversations_read_and_write_through_gh() {
+        let log = CommandLog::default();
+        let f = FakeGh::new();
+        let g = gh(&f, &log);
+        f.answer("issue-view", include_str!("fixtures/issue_view.json"));
+        f.answer("pr-view", include_str!("fixtures/pr_timeline.json"));
+        assert_eq!(g.issue(12).wait().unwrap().title, "Crash on click");
+        assert_eq!(g.timeline(7).wait().unwrap().len(), 4);
+        g.issue_comment(12, "Thanks").wait().unwrap();
+        g.set_issue_state(12, false).wait().unwrap();
+        g.set_issue_state(12, true).wait().unwrap();
+        g.create_issue(&crate::forge::NewIssue {
+            title: "New".into(),
+            body: "Text".into(),
+        })
+        .wait()
+        .unwrap();
+        let calls = f.calls();
+        assert!(calls[0].starts_with("issue view 12 -R o/r --json"));
+        assert!(calls[1].starts_with("pr view 7 -R o/r --json"), "{calls:?}");
+        assert!(calls[2].starts_with("issue comment 12 -R o/r --body-file"));
+        assert_eq!(calls[3], "issue close 12 -R o/r");
+        assert_eq!(calls[4], "issue reopen 12 -R o/r");
+        assert!(calls[5].starts_with("issue create -R o/r --title New --body-file"));
+        let user: Vec<bool> = log.snapshot().iter().map(|e| e.background).collect();
+        assert_eq!(user, [true, true, false, false, false, false]);
     }
 
     #[test]
