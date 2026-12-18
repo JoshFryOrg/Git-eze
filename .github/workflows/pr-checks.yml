@@ -28,32 +28,59 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # A change to words only (Markdown, docs/, plans/, decisions/, issues/, rulebook/, .claude/) runs no Rust
+      # steps; the job still passes, so the required check is never left waiting (maintainer, 2026-12-18).
+      - name: Does the change touch code
+        id: changed
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if git diff --name-only "$BASE...$HEAD" \
+            | grep -qvE '^(docs|plans|decisions|issues|rulebook|\.claude)/|\.md$'; then
+            echo "code=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "code=false" >> "$GITHUB_OUTPUT"
+            echo "Only words changed: the Rust steps are skipped."
+          fi
       - name: System packages (the list in ci/Dockerfile)
+        if: steps.changed.outputs.code == 'true'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev \
             libvulkan-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev libfreetype-dev libssl-dev pkg-config
       - name: Rust
+        if: steps.changed.outputs.code == 'true'
         run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
       # The registry and target/ from the last run of this branch, else develop's: only what changed rebuilds.
       - uses: Swatinem/rust-cache@v2
+        if: steps.changed.outputs.code == 'true'
         with:
           shared-key: linux
       - uses: taiki-e/install-action@v2
+        if: steps.changed.outputs.code == 'true'
         with:
           tool: cargo-nextest
       - name: Git identity for the tests' throwaway repositories
+        if: steps.changed.outputs.code == 'true'
         run: |
           git config --global user.name ci
           git config --global user.email ci@localhost
           git config --global init.defaultBranch main
       - run: cargo fmt --check
+        if: steps.changed.outputs.code == 'true'
       - run: cargo $CARGO_FLAGS clippy --all-targets -- -D warnings
+        if: steps.changed.outputs.code == 'true'
       - run: cargo $CARGO_FLAGS nextest run
+        if: steps.changed.outputs.code == 'true'
       # nextest does not run doc tests.
       - run: cargo $CARGO_FLAGS test --doc
+        if: steps.changed.outputs.code == 'true'
       # The licences shown under Settings, About must list every crate built in: regenerate and compare.
       - name: Third-party licences are current
+        if: steps.changed.outputs.code == 'true'
         run: python3 ci/licences.py && git diff --exit-code assets/licences.txt assets/licences.json
 
   # The code-quality scanner (maintainer's request, 2026-12-17): fails only on findings that are not in

@@ -36,7 +36,9 @@ Written by agents and can be wrong: the maintainer is the authority.
   that claims something works; CI (`.github/workflows/pr-checks.yml`, GitHub's hosted x64 Linux runner)
   runs all three on x86_64 Linux for every pull request, directly on the runner with `Swatinem/rust-cache`, and
   nothing else, so a PR's check is quick (maintainer, 2026-12-16: the Docker gate took 25 minutes cold on a
-  hosted runner, whose cache mounts never survive). Only two workflows exist, and only they start CI (maintainer, 2026-12-16):
+  hosted runner, whose cache mounts never survive). A pull request that changes only words (Markdown, `docs/`,
+  `plans/`, `decisions/`, `issues/`, `rulebook/`, `.claude/`) skips the Rust steps and still passes
+  `check` (maintainer, 2026-12-18). Only two workflows exist, and only they start CI (maintainer, 2026-12-16):
   `pr-checks.yml` on a pull request, and `deploy.yml` on a version tag (or the maintainer re-running a tag).
   An agent never starts a run by hand (`gh workflow run`, a re-run, `workflow_dispatch`) on a branch with no
   PR. On a tag, `deploy.yml` runs one job per platform on its own native runner, all at once: x86_64 Linux
