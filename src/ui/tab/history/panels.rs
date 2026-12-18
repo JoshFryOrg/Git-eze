@@ -305,39 +305,10 @@ impl Tab {
                 d.child(
                     crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
                         .child(clip("in-progress", text).flex_1())
-                        .when(conflicts > 0, |d| d.child(resolve_btn(cx)))
-                        .child(crate::ui::toolbar::pointer(
-                            crate::ui::button::primary(
-                                "op-continue",
-                                crate::ui::button::Size::Small,
-                            )
-                            .label(s::CONTINUE)
-                            .disabled(busy || conflicts > 0)
-                            .on_click(cx.listener(move |t, _, w, cx| t.continue_op(op, w, cx))),
-                            !(busy || conflicts > 0),
-                        ))
-                        .when(op != InProgress::Merge, |d| {
-                            d.child(crate::ui::toolbar::pointer(
-                                crate::ui::button::secondary(
-                                    "op-skip",
-                                    crate::ui::button::Size::Small,
-                                )
-                                .label(s::SKIP)
-                                .disabled(busy)
-                                .on_click(cx.listener(move |t, _, w, cx| t.skip_op(op, w, cx))),
-                                !(busy),
-                            ))
-                        })
-                        .child(crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "op-abort",
-                                crate::ui::button::Size::Small,
-                            )
-                            .label(s::ABORT)
-                            .disabled(busy)
-                            .on_click(cx.listener(move |t, _, w, cx| t.abort_op(op, w, cx))),
-                            !(busy),
-                        )),
+                        // Continue / Skip / Abort sit in the right panel, where the commit
+                        // button is, while the operation is paused (plan
+                        // `switching-and-conflicts`); the banner keeps the summary.
+                        .when(conflicts > 0, |d| d.child(resolve_btn(cx))),
                 )
             })
             .when_some(self.hook_failure.as_ref(), |d, f| {
@@ -479,5 +450,77 @@ impl Tab {
             }
         }
         (stashes, out)
+    }
+}
+
+impl Tab {
+    /// In the commit box's place while git has paused a merge, rebase, cherry-pick, revert or
+    /// patch series: what is under way, then Continue (once nothing is left in conflict), Skip
+    /// (not for a merge) and Abort, which asks first.
+    pub(in crate::ui::tab) fn render_op_box(
+        &self,
+        op: InProgress,
+        conflicts: usize,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let busy = self.busy || self.progress.is_some();
+        let title = match op {
+            InProgress::Merge => s::OP_BOX_MERGE,
+            InProgress::Rebase => s::OP_BOX_REBASE,
+            InProgress::CherryPick => s::OP_BOX_CHERRY_PICK,
+            InProgress::Revert => s::OP_BOX_REVERT,
+            InProgress::Am => s::OP_BOX_AM,
+        };
+        let hint = if conflicts > 0 {
+            s::OP_BOX_RESOLVE_FIRST
+        } else {
+            s::OP_BOX_READY
+        };
+        div()
+            .id("op-box")
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .border_t_1()
+            .border_color(theme.border)
+            .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+            .child(
+                div()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(hint),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap_2()
+                    .child(crate::ui::toolbar::pointer(
+                        crate::ui::button::primary("op-continue", crate::ui::button::Size::Small)
+                            .label(s::CONTINUE)
+                            .disabled(busy || conflicts > 0)
+                            .on_click(cx.listener(move |t, _, w, cx| t.continue_op(op, w, cx))),
+                        !(busy || conflicts > 0),
+                    ))
+                    .when(op != InProgress::Merge, |d| {
+                        d.child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary("op-skip", crate::ui::button::Size::Small)
+                                .label(s::SKIP)
+                                .disabled(busy)
+                                .on_click(cx.listener(move |t, _, w, cx| t.skip_op(op, w, cx))),
+                            !busy,
+                        ))
+                    })
+                    .child(crate::ui::toolbar::pointer(
+                        crate::ui::button::secondary("op-abort", crate::ui::button::Size::Small)
+                            .label(s::ABORT)
+                            .disabled(busy)
+                            .on_click(cx.listener(move |t, _, w, cx| t.abort_op(op, w, cx))),
+                        !busy,
+                    )),
+            )
     }
 }

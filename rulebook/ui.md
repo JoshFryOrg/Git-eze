@@ -113,6 +113,15 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   (`app::drop::choices`). The preview compares those branches before switching; typed writes refuse dirty
   work and in-progress operations, and git refuses a branch held in another worktree. Reason: the checkout
   is explicit and confirmed, and edits are never carried to another branch silently.
+- **Switching never blanks** (plan `switching-and-conflicts`, maintainer, 2026-12-18): a branch switch shows
+  the new branch checked out at once and puts it back with git's reason if git refuses; a worktree switch keeps
+  the graph and the old folder's files (dimmed, not clickable) until the new status is read. No step of a
+  switch sets `status = None`, resets the selection of a commit still in the graph, or closes an open diff
+  whose file still exists. Reason: a switch should feel like the same view changing in place, not a reload.
+- **Conflicts sit in the right panel** (plan `switching-and-conflicts`, maintainer, 2026-12-18): the
+  Conflicted list is above the changed files; a click opens the file's cards and editor in the centre below
+  the graph; Continue / Skip / Abort replace the commit box while the operation is paused, and the banner
+  only summarises. Reason: resolving is the same flow as making a commit.
 - **Single lines stage from the keyboard** (N2c, 2026-12-16): Shift+Up/Down moves the diff's line selection over
   changed lines, `s` stages it (unstages in a staged diff), the diff's right-click menu has the same item, in the
   unified and split layouts; `git-eze-cli stage PATH --lines A-B` builds the same patch (`Repo::stage_lines`).

@@ -1022,6 +1022,15 @@ pub const POP_TIP: &str = "Pop: bring back the changes you last set aside";
 pub const DETACH_AT: &str = "Commit:";
 pub const DETACH_OK: &str = "Go there";
 
+// The paused operation's box, in the commit box's place (plan `switching-and-conflicts`).
+pub const OP_BOX_MERGE: &str = "Merging";
+pub const OP_BOX_REBASE: &str = "Rebasing";
+pub const OP_BOX_CHERRY_PICK: &str = "Copying a commit here";
+pub const OP_BOX_REVERT: &str = "Undoing a commit";
+pub const OP_BOX_AM: &str = "Applying patches";
+pub const OP_BOX_RESOLVE_FIRST: &str = "Resolve the files in conflict above, then continue.";
+pub const OP_BOX_READY: &str = "Nothing left in conflict. Continue when you are ready.";
+
 #[cfg(test)]
 mod count_tests {
     use super::*;

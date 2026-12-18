@@ -246,7 +246,10 @@ impl Tab {
                 let state = match sibling {
                     Some(mut state) => {
                         state.repo = repo;
-                        state.status = None;
+                        // The old folder's status stays on screen, dimmed and not acted on,
+                        // until the refresh below reads the new one: the right panel and the
+                        // WIP row never blank during a worktree switch.
+                        state.status_stale = state.status.is_some();
                         state.in_progress = None;
                         state.resolved.clear();
                         state.selection = Selection::WorkingTree;
@@ -405,6 +408,7 @@ impl Tab {
                             read_accounts = app_state::accounts_unasked(&state.forge, cx);
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);
+                            state.status_stale = false;
                             state.set_refs(refs, stashes);
                             match stacks {
                                 Ok(stacks) => {
@@ -495,6 +499,7 @@ impl Tab {
                     return;
                 }
                 let wip_chosen = this.wip_chosen;
+                let diff_open = this.diff_open.is_some();
                 let mut show_head = None;
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
@@ -502,15 +507,33 @@ impl Tab {
                     if !count {
                         state.total = None;
                     }
-                    if let Some(id) = keep
-                        && let Some(i) = state.commits.iter().position(|c| c.id == id)
-                    {
-                        state.selection = Selection::Commit(i);
+                    // A selected commit still in the graph stays selected (and the list keeps
+                    // its scroll); one gone after a switch gives way to the new HEAD, scrolled
+                    // into view.
+                    let mut lost = false;
+                    if let Some(id) = keep {
+                        match state.commits.iter().position(|c| c.id == id) {
+                            Some(i) => state.selection = Selection::Commit(i),
+                            None => lost = true,
+                        }
+                    }
+                    if lost {
+                        show_head = state
+                            .status
+                            .as_ref()
+                            .and_then(|s| s.branch.oid.clone())
+                            .and_then(|id| state.commits.iter().position(|c| c.id == id));
                     }
                     // The working tree is shown only when picked and still in flight;
                     // otherwise the checked-out commit.
+                    // An open working-tree diff stays open across a switch: the selection
+                    // moves only when nothing is open in the centre.
                     if matches!(state.selection, Selection::WorkingTree)
                         && (!wip_chosen || state.wip_hidden())
+                        && !diff_open
+                        // While git has paused an operation the working tree stays shown: its
+                        // conflicts and Continue / Abort are in the right panel.
+                        && state.in_progress.is_none()
                     {
                         show_head = state
                             .status
@@ -520,6 +543,11 @@ impl Tab {
                     }
                 }
                 if let Some(i) = show_head {
+                    if let Some(state) = this.repo.as_ref() {
+                        let at = (i + 1).saturating_sub(state.wip_offset());
+                        this.graph_scroll
+                            .scroll_to_item(at, ScrollStrategy::Nearest);
+                    }
                     this.select(Selection::Commit(i), cx);
                 }
                 if count {

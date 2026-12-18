@@ -271,7 +271,35 @@ impl Tab {
                     } else if self.rebase.is_some() {
                         self.render_rebase(cx)
                     } else if self.conflict.is_some() {
-                        self.render_conflict(cx)
+                        // The graph stays in view above the file being resolved (plan
+                        // `switching-and-conflicts`): the conflict opens like a diff, from the
+                        // right panel's list, and closes back to the full graph.
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .id("conflict-graph")
+                                    .h(relative(layout::CONFLICT_GRAPH_SHARE))
+                                    .flex_none()
+                                    .min_h_0()
+                                    .overflow_hidden()
+                                    .flex()
+                                    .border_b_1()
+                                    .border_color(cx.theme().border)
+                                    .child(self.render_graph(window, cx)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .child(self.render_conflict(cx)),
+                            )
+                            .into_any_element()
                     } else if self.explore.is_some() {
                         self.render_explore(cx)
                     } else if self.diff_open.is_some() {

@@ -123,6 +123,16 @@ pub struct RepoState {
     pub josh: JoshState,
     /// The full ref pinned to the graph's leftmost lane ("Pin to left", D9), from the settings.
     pub pinned_branch: Option<String>,
+    /// The status shown is the folder's before a worktree switch, kept on screen (dimmed, not
+    /// acted on) until the new folder's status is read, so the right panel never blanks.
+    pub status_stale: bool,
+}
+
+/// What a switch shown before git answers replaced, to put back if git refuses.
+#[derive(Clone, Debug)]
+pub struct SwitchBackup {
+    branch: crate::git::status::BranchInfo,
+    refs: Vec<Ref>,
 }
 
 /// What the app knows about folder views (josh) for this repository.
@@ -234,6 +244,7 @@ impl RepoState {
             lfs: LfsState::default(),
             josh: JoshState::default(),
             pinned_branch: None,
+            status_stale: false,
         }
     }
 
@@ -392,6 +403,51 @@ impl RepoState {
         self.refs_by_target = Arc::new(crate::git::refs::by_target(&refs));
         self.refs = refs;
         self.stashes = stashes;
+    }
+
+    /// Shows a switch to local branch `name` at once, before git runs: the branch's label
+    /// becomes the checked-out one and the work-in-progress row moves to its tip. Returns what
+    /// was replaced, for [`RepoState::undo_switch`] when git refuses; `None` (nothing changed)
+    /// when the branch or the status is not known.
+    pub fn show_switch(&mut self, name: &str) -> Option<SwitchBackup> {
+        let target = self
+            .refs
+            .iter()
+            .find(|r| r.kind == RefKind::Branch && r.name == name)?
+            .clone();
+        let status = self.status.as_mut()?;
+        let backup = SwitchBackup {
+            branch: status.branch.clone(),
+            refs: self.refs.clone(),
+        };
+        status.branch.head = Some(target.name.clone());
+        status.branch.oid = Some(target.target.clone());
+        status.branch.upstream = target.upstream.clone();
+        status.branch.ahead = target.ahead;
+        status.branch.behind = target.behind;
+        let mut refs: Vec<Ref> = self
+            .refs
+            .iter()
+            .filter(|r| r.kind != RefKind::Stash)
+            .cloned()
+            .collect();
+        for r in &mut refs {
+            if r.kind == RefKind::Branch {
+                r.is_head = r.name == name;
+            }
+        }
+        let stashes = std::mem::take(&mut self.stashes);
+        self.set_refs(refs, stashes);
+        Some(backup)
+    }
+
+    /// Puts back what [`RepoState::show_switch`] replaced (git refused the switch).
+    pub fn undo_switch(&mut self, backup: SwitchBackup) {
+        if let Some(status) = self.status.as_mut() {
+            status.branch = backup.branch;
+        }
+        self.refs_by_target = Arc::new(crate::git::refs::by_target(&backup.refs));
+        self.refs = backup.refs;
     }
 
     /// The redo that applies now: the newest, while HEAD is still where its undo left it.
@@ -762,5 +818,47 @@ mod tests {
         s.pinned_branch = None;
         s.refs[0].is_head = true;
         assert_eq!(s.pinned_tip(), Some("b".repeat(40)));
+    }
+
+    fn branch(name: &str, target: &str, head: bool) -> Ref {
+        Ref {
+            kind: RefKind::Branch,
+            name: name.into(),
+            target: target.into(),
+            is_head: head,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            gone: false,
+        }
+    }
+
+    #[test]
+    fn a_switch_shows_at_once_and_is_put_back_when_git_refuses() {
+        let mut s = state();
+        s.status = Some(Status {
+            branch: crate::git::status::BranchInfo {
+                oid: Some("a1".into()),
+                head: Some("main".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        s.set_refs(
+            vec![branch("main", "a1", true), branch("topic", "b2", false)],
+            Vec::new(),
+        );
+        let backup = s.show_switch("topic").expect("known branch");
+        let st = s.status.as_ref().expect("status kept, never blanked");
+        assert_eq!(st.branch.head.as_deref(), Some("topic"));
+        assert_eq!(st.branch.oid.as_deref(), Some("b2"));
+        assert!(s.refs.iter().any(|r| r.name == "topic" && r.is_head));
+        assert!(s.refs.iter().any(|r| r.name == "main" && !r.is_head));
+        assert!(s.refs_by_target["b2"][0].is_head);
+        s.undo_switch(backup);
+        let st = s.status.as_ref().expect("status kept");
+        assert_eq!(st.branch.head.as_deref(), Some("main"));
+        assert!(s.refs_by_target["a1"][0].is_head);
+        assert!(s.show_switch("nowhere").is_none());
     }
 }
