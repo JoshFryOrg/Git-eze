@@ -94,6 +94,8 @@ const SELECTED_TINT: f32 = 0.40;
 /// How strongly the checked-out commit's row is tinted with its lane's colour: between the
 /// others' faint tint and the selection (the maintainer's reference, 2026-12-18).
 const HEAD_TINT: f32 = 0.22;
+/// A row picked with Ctrl or Shift: between the selected row and the head (multi-commit diff).
+const PICKED_TINT: f32 = 0.30;
 /// Every graph row's tint: its lane's colour, dimmed and mostly greyed (maintainer, 2026-12-18:
 /// the full-colour bands were too bright).
 const LANE_TINT: f32 = 0.10;
@@ -129,6 +131,7 @@ mod graph_rows;
 mod layout_view;
 mod lifecycle;
 mod loading;
+mod picked;
 mod rebase;
 mod repo_sets;
 mod settings;
@@ -227,6 +230,8 @@ pub struct Tab {
     all_files: bool,
     /// Every file at the commit shown, once read (`git ls-tree`).
     all_files_list: Option<(String, Result<Vec<String>, String>)>,
+    /// What the commits picked with Ctrl or Shift change together, for the right panel.
+    picked: Option<picked::Picked>,
     /// The open diff's patch, parsed for hunk and line staging (working-tree diffs).
     diff_patch: Option<crate::git::patch::FilePatch>,
     commit_box: CommitBox,

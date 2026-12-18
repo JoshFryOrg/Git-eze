@@ -22,6 +22,47 @@ pub fn in_order<'a>(picked: &[String], commits: &'a [Commit]) -> Vec<&'a Commit>
     commits.iter().filter(|c| picked.contains(&c.id)).collect()
 }
 
+/// How many commits the run from `newest` back to `oldest` holds, following first parents
+/// through `commits`; `None` when `oldest` is not reached that way (or not loaded).
+pub fn run_len(newest: &str, oldest: &str, commits: &[Commit]) -> Option<usize> {
+    let mut id = newest;
+    let mut len = 1;
+    while id != oldest {
+        let c = commits.iter().find(|c| c.id == id)?;
+        id = c.parents.first()?;
+        len += 1;
+    }
+    Some(len)
+}
+
+/// The commits of a Shift+click run between graph rows `a` and `b` (indexes into `commits`, in
+/// either order): the rows between them that the newer one reaches through its parents, so a
+/// commit of another branch drawn in between is left out and a merged branch's commits are in.
+pub fn run_between(a: usize, b: usize, commits: &[Commit]) -> Vec<String> {
+    let (newest, oldest) = (a.min(b), a.max(b));
+    let Some(slice) = commits.get(newest..=oldest) else {
+        return Vec::new();
+    };
+    let mut reached = vec![false; slice.len()];
+    reached[0] = true;
+    for i in 0..slice.len() {
+        if !reached[i] {
+            continue;
+        }
+        for p in &slice[i].parents {
+            if let Some(j) = slice.iter().position(|c| c.id == *p) {
+                reached[j] = true;
+            }
+        }
+    }
+    slice
+        .iter()
+        .zip(reached)
+        .filter(|(_, r)| *r)
+        .map(|(c, _)| c.id.clone())
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -66,5 +107,56 @@ mod tests {
             .map(|c| c.id.as_str())
             .collect();
         assert_eq!(order, ["e", "c"]);
+    }
+
+    #[test]
+    fn a_run_follows_first_parents_not_the_graph_order() {
+        let c = |id: &str, parent: &str| Commit {
+            id: id.into(),
+            parents: if parent.is_empty() {
+                vec![]
+            } else {
+                vec![parent.into()]
+            },
+            ..Commit::default()
+        };
+        // Graph order: d, side (another branch), c, b, a.
+        let list = vec![
+            c("d", "c"),
+            c("side", "b"),
+            c("c", "b"),
+            c("b", "a"),
+            c("a", ""),
+        ];
+        assert_eq!(run_len("d", "c", &list), Some(2));
+        assert_eq!(run_len("d", "b", &list), Some(3));
+        assert_eq!(run_len("d", "d", &list), Some(1));
+        assert_eq!(run_len("d", "side", &list), None);
+    }
+
+    #[test]
+    fn a_shift_run_leaves_out_other_branches_and_keeps_merged_ones() {
+        let c = |id: &str, parents: &[&str]| Commit {
+            id: id.into(),
+            parents: parents.iter().map(|p| p.to_string()).collect(),
+            ..Commit::default()
+        };
+        // Graph order: top, other (another branch off base), merge, side (merged), main1, base.
+        let list = vec![
+            c("top", &["merge"]),
+            c("other", &["base"]),
+            c("merge", &["main1", "side"]),
+            c("side", &["base"]),
+            c("main1", &["base"]),
+            c("base", &[]),
+        ];
+        assert_eq!(
+            run_between(0, 5, &list),
+            ["top", "merge", "side", "main1", "base"]
+        );
+        assert_eq!(run_between(5, 0, &list), run_between(0, 5, &list));
+        // Starting from the other branch: only it and the base.
+        assert_eq!(run_between(1, 5, &list), ["other", "base"]);
+        assert!(run_between(0, 9, &list).is_empty());
     }
 }
