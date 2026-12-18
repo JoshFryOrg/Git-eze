@@ -280,7 +280,9 @@ fn chip(
                 .child(crate::ui::icons::inline(crate::ui::icons::CURRENT).flex_none())
         })
         .children(place_icons(label, theme, pics))
-        .when(label.elsewhere.is_some(), |d| {
+        // One tree per label: "held by another worktree" only when it is not already marked as
+        // the worktree open here.
+        .when(label.elsewhere.is_some() && !label.in_worktree, |d| {
             d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())
         })
         // Work in flight in the other worktree: its changed-file count, as on the WIP row.

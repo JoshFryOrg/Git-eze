@@ -2685,7 +2685,10 @@ impl Tab {
                         continue;
                     }
                     l.in_worktree = linked && l.is_head;
-                    if let Some(w) = state.held_elsewhere(&l.r#ref.name) {
+                    if let Some(w) = state
+                        .held_elsewhere(&l.r#ref.name)
+                        .filter(|_| !l.in_worktree)
+                    {
                         l.elsewhere = Some(w.path.display().to_string());
                         l.elsewhere_changes =
                             state.worktree_changes.get(&w.path).copied().unwrap_or(0);
