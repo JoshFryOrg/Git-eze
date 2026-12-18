@@ -119,6 +119,10 @@ pub const NEED_SUMMARY: &str = "Write a summary first.";
 pub const NOTHING_STAGED: &str =
     "Nothing is staged. Stage some changes, or use Stage all and commit.";
 pub const WIP: &str = "// WIP";
+/// Above a commit's details while the working tree has changes: "1 file change in working directory".
+pub const WD_CHANGES_ONE: &str = "file change in working directory";
+pub const WD_CHANGES_MANY: &str = "file changes in working directory";
+pub const WD_VIEW: &str = "View change";
 pub const CONFLICT_TITLE: &str = "Stage a file with conflict markers?";
 pub const CONFLICT_DESC: &str =
     "These files still contain conflict markers (<<<<<<<, =======, >>>>>>>):";

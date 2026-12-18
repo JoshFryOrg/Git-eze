@@ -208,6 +208,9 @@ pub struct Tab {
     diff_extra_scroll: ScrollHandle,
     /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
     linked_worktree: bool,
+    /// The user picked the work-in-progress row; otherwise a refresh shows the checked-out
+    /// commit in the right panel (maintainer, 2026-12-18: WIP's panel only when clicked).
+    wip_chosen: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
     /// other folder starts closed.
     open_folders: HashMap<(&'static str, String), bool>,
@@ -397,6 +400,7 @@ impl Tab {
             diff_head_h: ScrollHandle::new(),
             diff_extra_scroll: ScrollHandle::new(),
             linked_worktree: false,
+            wip_chosen: false,
             open_folders: HashMap::new(),
             all_files: false,
             all_files_list: None,
@@ -720,6 +724,8 @@ impl Tab {
                 }
                 let mut start_speedup = false;
                 let mut read_accounts = false;
+                let mut show_head = None;
+                let wip_chosen = this.wip_chosen;
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
                     match result {
@@ -777,10 +783,24 @@ impl Tab {
                             {
                                 state.selection = Selection::Commit(i);
                             }
+                            // The working tree is shown only when picked and still in flight;
+                            // otherwise the checked-out commit.
+                            if matches!(state.selection, Selection::WorkingTree)
+                                && (!wip_chosen || state.wip_hidden())
+                            {
+                                show_head = state
+                                    .status
+                                    .as_ref()
+                                    .and_then(|s| s.branch.oid.clone())
+                                    .and_then(|id| state.commits.iter().position(|c| c.id == id));
+                            }
                             state.error = None;
                         }
                         Err(e) => state.error = Some(e.to_string()),
                     }
+                }
+                if let Some(i) = show_head {
+                    this.select(Selection::Commit(i), cx);
                 }
                 this.request_owner_pictures(cx);
                 if start_speedup {
@@ -942,6 +962,7 @@ impl Tab {
     fn select(&mut self, selection: Selection, cx: &mut Context<Self>) {
         self.close_diff(cx);
         self.close_conflict(cx);
+        self.wip_chosen = matches!(selection, Selection::WorkingTree);
         let Some(state) = self.repo.as_mut() else {
             return;
         };
@@ -3522,6 +3543,37 @@ impl Tab {
             .gap_2()
             .border_l_1()
             .border_color(theme.border);
+        // While a commit is shown and the working tree has changes, one line says so with a way
+        // back to them (maintainer, 2026-12-18).
+        let in_flight = state.status.as_ref().map_or(0, |s| s.files.len());
+        let pane = pane.when(
+            state.selected_commit().is_some() && !state.wip_hidden() && in_flight > 0,
+            |d| {
+                d.child(
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
+                        // Edge to edge across the top of the panel: out past its padding.
+                        .mx(rems(-0.75))
+                        .mt(rems(-0.75))
+                        .rounded_none()
+                        .child(div().flex_1().min_w_0().child(format!(
+                            "{in_flight} {}",
+                            if in_flight == 1 {
+                                s::WD_CHANGES_ONE
+                            } else {
+                                s::WD_CHANGES_MANY
+                            }
+                        )))
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary("wd-view", crate::ui::button::Size::Small)
+                                .label(s::WD_VIEW)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.select(Selection::WorkingTree, cx)
+                                })),
+                            true,
+                        )),
+                )
+            },
+        );
         let heading = |t: String| {
             div()
                 .pt_2()
