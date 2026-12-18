@@ -1263,7 +1263,7 @@ impl Tab {
             |id: &'static str, text: &'static str| crate::ui::pattern::note(id, text, &theme);
         match &g.availability {
             None => {
-                out.push(note("gh-loading", s::GH_LOADING).into_any_element());
+                out.push(crate::ui::pattern::loading(s::GH_LOADING, cx).into_any_element());
                 return out;
             }
             Some(Availability::Ready { .. }) => {}
@@ -1578,7 +1578,11 @@ impl Tab {
                         .flex()
                         .items_center()
                         .gap_2()
-                        .child(div().flex_1().child(text))
+                        .child(if view.error.is_some() {
+                            div().flex_1().child(text)
+                        } else {
+                            crate::ui::pattern::loading(text, cx).flex_1()
+                        })
                         .child(close),
                 )
                 .into_any_element();
