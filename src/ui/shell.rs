@@ -446,13 +446,22 @@ impl Shell {
                             .when(!active, |d| d.text_color(theme.muted_foreground)),
                     )
                     .tooltip(crate::ui::menus::tip(tip.clone()))
-                    .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::ghost(("tab-close", ix), crate::ui::button::Size::Small)
-                            .label("×")
-                            .tooltip(s::CMD_CLOSE_TAB)
-                            .on_click(cx.listener(move |this, _, w, cx| this.close(ix, w, cx))),
-                        true,
-                    ))
+                    // The press on × stops here, so it closes the tab without also starting the
+                    // tab's drag (maintainer, 2026-12-18).
+                    .child(
+                        div()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(crate::ui::toolbar::pointer(
+                                crate::ui::button::ghost(
+                                    ("tab-close", ix),
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label("×")
+                                .tooltip(s::CMD_CLOSE_TAB)
+                                .on_click(cx.listener(move |this, _, w, cx| this.close(ix, w, cx))),
+                                true,
+                            )),
+                    )
                     .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, w, cx)))
                     .on_mouse_down(
                         MouseButton::Middle,
@@ -574,6 +583,18 @@ impl Render for Shell {
                 canvas(
                     |_, _, _| {},
                     |_, _, window, _| {
+                        // A drag lasts only while the left button is held. GPUI starts one on
+                        // any move after a press whose release it missed (a click on a tab,
+                        // then the tab followed the pointer: maintainer, 2026-12-18), so a move
+                        // with the button up ends it.
+                        window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Capture
+                                && e.pressed_button != Some(MouseButton::Left)
+                                && cx.has_active_drag()
+                            {
+                                cx.stop_active_drag(window);
+                            }
+                        });
                         window.on_mouse_event(|e: &ScrollEvent, phase, _, cx| {
                             if phase != DispatchPhase::Capture || !e.modifiers.secondary(cx) {
                                 return;
