@@ -13,7 +13,7 @@ use crate::ui::zoom::px;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -111,6 +111,25 @@ impl ToolbarButton {
     }
 }
 
+/// The action's icon, with its count beside it when there is one ("↑2" on Push).
+fn icon_and_count(icon: IconName, count: Option<SharedString>, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_0p5()
+        .child(crate::ui::icons::toolbar(icon))
+        .when_some(count, |d, n| {
+            d.child(
+                div()
+                    .text_size(px(10.))
+                    .line_height(px(12.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme.primary)
+                    .child(n),
+            )
+        })
+}
+
 impl RenderOnce for ToolbarButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = cx.theme().clone();
@@ -166,23 +185,7 @@ impl RenderOnce for ToolbarButton {
             .when(self.narrow || tip != self.label, |d| {
                 d.tooltip(crate::ui::menus::tip(tip.clone()))
             })
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_0p5()
-                    .child(crate::ui::icons::toolbar(self.icon))
-                    .when_some(self.count.clone(), |d, n| {
-                        d.child(
-                            div()
-                                .text_size(px(10.))
-                                .line_height(px(12.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(theme.primary)
-                                .child(n),
-                        )
-                    }),
-            )
+            .child(icon_and_count(self.icon, self.count.clone(), &theme))
             .when(!self.narrow, |d| {
                 d.child(
                     div()
