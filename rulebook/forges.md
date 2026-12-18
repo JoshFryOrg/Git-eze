@@ -109,4 +109,8 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   comments,reviews` (hidden comments and pending reviews left out, a wordless COMMENTED review too),
   `gh issue view --json`, `gh issue comment --body-file`, `gh issue close|reopen`, `gh issue create
   --body-file`. The command line has `pr timeline` and `issue view|comment|close|reopen|create`.
-  GitLab, Azure DevOps, Gitea and Bitbucket: off for now (not wired).
+  GitLab: `glab api` `.../merge_requests/{iid}/notes` and `.../issues/{iid}/notes` (`--paginate`;
+  system notes and `DiffNote`s left out, sorted oldest first by the parser), `.../issues/{iid}`
+  (GET, PUT `state_event=close|reopen`), new comments and issues with every typed text from a file
+  (`-F body=@`, `-F title=@`, `-F description=@`). Azure DevOps, Gitea and Bitbucket: off for now
+  (not wired).

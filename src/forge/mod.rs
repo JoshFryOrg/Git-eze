@@ -63,8 +63,6 @@ impl ForgeKind {
             // Line comments and replies through `glab api` discussions (N3a).
             ForgeKind::GitLab => Capabilities {
                 request_changes: false,
-                timeline: false,
-                issue_view: false,
                 browser_signin: false,
                 many_accounts_per_host: false,
                 ..Capabilities::ALL

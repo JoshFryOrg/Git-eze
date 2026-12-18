@@ -466,6 +466,97 @@ pub struct GlRelease {
     pub links: Links,
 }
 
+/// One note as GitLab's REST API gives it for `.../notes` (the fields read here).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct PlainNote {
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    author: Option<Author>,
+    body: String,
+    created_at: String,
+    updated_at: String,
+    system: bool,
+}
+
+/// The conversation from `glab api .../notes --paginate` (one array per page): comments only;
+/// system notes ("added 2 commits") and comments on lines (`DiffNote`, shown with the diff)
+/// are left out. Pure.
+pub fn parse_notes(bytes: &[u8]) -> Result<Vec<t::TimelineItem>, GitError> {
+    let mut out = Vec::new();
+    for page in serde_json::Deserializer::from_slice(bytes).into_iter::<Vec<PlainNote>>() {
+        let page = page.map_err(|e| GitError::Parse {
+            what: "glab api notes",
+            detail: e.to_string(),
+        })?;
+        for n in page {
+            if n.system || n.kind.as_deref() == Some("DiffNote") {
+                continue;
+            }
+            out.push(t::TimelineItem {
+                kind: t::TimelineKind::Comment,
+                author: t::ForgeUser::new(n.author.map(|a| a.username).unwrap_or_default()),
+                edited: !n.updated_at.is_empty() && n.updated_at != n.created_at,
+                body: n.body,
+                created_at: n.created_at,
+                url: String::new(),
+            });
+        }
+    }
+    out.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct IssueObject {
+    iid: u64,
+    title: String,
+    description: Option<String>,
+    author: Option<Author>,
+    /// `opened` or `closed`.
+    state: String,
+    labels: Vec<String>,
+    assignees: Vec<Author>,
+    created_at: String,
+    web_url: String,
+}
+
+/// One issue from `glab api projects/:id/issues/:iid`, with its comments read separately.
+pub fn parse_issue(bytes: &[u8], notes: Vec<t::TimelineItem>) -> Result<t::IssueDetail, GitError> {
+    let i: IssueObject = parse_object("glab api issue", bytes)?;
+    Ok(t::IssueDetail {
+        number: i.iid,
+        title: i.title,
+        body: i.description.unwrap_or_default(),
+        author: t::ForgeUser::new(i.author.map(|a| a.username).unwrap_or_default()),
+        state: if i.state == "opened" {
+            state::OPEN
+        } else {
+            state::CLOSED
+        }
+        .into(),
+        labels: i.labels,
+        assignees: i
+            .assignees
+            .into_iter()
+            .map(|a| t::ForgeUser::new(a.username))
+            .collect(),
+        created_at: i.created_at,
+        comments: notes,
+        url: i.web_url,
+    })
+}
+
+/// The address of an issue GitLab just made (`web_url`).
+pub fn parse_web_url(bytes: &[u8]) -> Result<String, GitError> {
+    #[derive(Deserialize)]
+    struct Made {
+        web_url: String,
+    }
+    Ok(parse_object::<Made>("glab api", bytes)?.web_url)
+}
+
 pub fn parse_releases(bytes: &[u8]) -> Result<Vec<t::Release>, GitError> {
     let list: Vec<GlRelease> = parse("glab release list", bytes)?;
     Ok(list
@@ -581,6 +672,30 @@ mod tests {
         assert_eq!(
             parse_default_branch(include_bytes!("fixtures/project.json")).unwrap(),
             "trunk"
+        );
+    }
+
+    #[test]
+    fn notes_are_the_conversation_without_system_and_line_notes() {
+        let items = parse_notes(include_bytes!("fixtures/notes.json")).unwrap();
+        let who: Vec<&str> = items.iter().map(|i| i.author.login.as_str()).collect();
+        assert_eq!(who, ["ann", "bob"]);
+        assert!(items[1].edited);
+        assert!(!items[0].edited);
+        assert!(parse_notes(b"").unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_issue_in_full() {
+        let i = parse_issue(include_bytes!("fixtures/issue_view.json"), Vec::new()).unwrap();
+        assert_eq!(i.number, 3);
+        assert_eq!(i.state, state::OPEN);
+        assert_eq!(i.labels, ["bug"]);
+        assert_eq!(i.assignees, [t::ForgeUser::new("ann")]);
+        assert_eq!(i.body, "It breaks when clicked.");
+        assert_eq!(
+            parse_web_url(br#"{"iid":4,"web_url":"https://gitlab.com/g/p/-/issues/4"}"#).unwrap(),
+            "https://gitlab.com/g/p/-/issues/4"
         );
     }
 }
