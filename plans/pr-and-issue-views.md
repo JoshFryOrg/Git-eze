@@ -1,6 +1,6 @@
 # Plan: pull request and issue views, rendered and usable on every provider (0.1.5)
 
-Status: draft, questions open (D1 to D8). Asked for by the maintainer, 2026-12-18.
+Status: in progress on `next/0.1.4` (folded into 0.1.4 by the maintainer, 2026-12-18). Asked for by the maintainer, 2026-12-18.
 
 ## Goal
 
@@ -100,7 +100,7 @@ screenshotted (Dark and Light) with throwaway data.
 
 ### D1. Should pictures inside pull request and issue descriptions be shown?
 
-status: open
+status: answered
 
 **Evidence:** The file preview refuses every image (`src/ui/tab/file_preview.rs:389`); the app's only own
 network is author pictures (AGENTS.md). PR pictures are usually private attachments that need the user's
@@ -115,11 +115,11 @@ session.
 
 **Recommendation:** A, because it keeps the network rule as written and costs one click.
 
-**Answer:**
+**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
 
 ### D2. How should the pull request view split its parts?
 
-status: open
+status: answered
 
 **Evidence:** Today it is one long scroll (`views.rs`); #475 has 84 files and a long body, so checks and
 commits sit far below.
@@ -133,11 +133,11 @@ commits sit far below.
 
 **Recommendation:** A, because it matches what users know and keeps each part short.
 
-**Answer:**
+**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
 
 ### D3. When a provider has a feature only on newer servers, or none at all, what should the app do?
 
-status: open
+status: answered
 
 **Evidence:** Gitea Actions needs a recent server; Bitbucket has no re-run, only a new pipeline; Gitea drafts
 are a `WIP:` title prefix (`rulebook/forges.md`: no machine output means unsupported).
@@ -150,11 +150,11 @@ are a `WIP:` title prefix (`rulebook/forges.md`: no machine output means unsuppo
 
 **Recommendation:** A for availability, and C only for Gitea drafts, since `WIP:` is Gitea's own convention.
 
-**Answer:**
+**Answer:** A, and C for Gitea drafts only (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
 
 ### D4. Should comments on lines be sent at once, or gathered into one review?
 
-status: open
+status: answered
 
 **Evidence:** `comment_on_lines` (`src/ui/tab/review.rs`) posts each at once. GitHub, GitLab and Gitea
 support a pending review; Azure and Bitbucket do not.
@@ -165,11 +165,11 @@ support a pending review; Azure and Bitbucket do not.
 
 **Recommendation:** A, because the author should get one notice per review.
 
-**Answer:**
+**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
 
 ### D5. On Azure DevOps, which work item type and states should "New issue" and "Close" use?
 
-status: open
+status: answered
 
 **Evidence:** Types and states depend on the project's process (Basic: Issue, To Do/Done; Agile: Bug,
 Active/Closed).
@@ -181,11 +181,11 @@ Active/Closed).
 
 **Recommendation:** A, because it needs no question.
 
-**Answer:**
+**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
 
 ### D6. Should ticking a checklist box in a description edit the description?
 
-status: open
+status: answered
 
 **Evidence:** The kit's text view can report a toggle; every provider accepts a body edit.
 
@@ -195,11 +195,11 @@ status: open
 
 **Recommendation:** A, then B later with a check that the body is unchanged since it was read.
 
-**Answer:**
+**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
 
 ### D7. Should labels show in the provider's own colours?
 
-status: open
+status: answered
 
 **Evidence:** Providers return a colour per label; the app's rule is colours from the theme, and
 `labels::chip_fill` / `on_color` already tint chips with readable text.
@@ -210,11 +210,11 @@ status: open
 
 **Recommendation:** A, because label colours carry meaning users chose.
 
-**Answer:**
+**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
 
 ### D8. How much of a CI log should the app show?
 
-status: open
+status: answered
 
 **Evidence:** GitHub job logs can be tens of megabytes; the app has no streaming log reader.
 
@@ -225,4 +225,4 @@ status: open
 
 **Recommendation:** A, because the failure is almost always at the end.
 
-**Answer:**
+**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).

@@ -1,6 +1,6 @@
 # Plan: plain words everywhere (0.1.5)
 
-Status: not started. Asked for by the maintainer, 2026-12-18.
+Status: in progress on `next/0.1.4` (folded into 0.1.4 by the maintainer, 2026-12-18). Asked for by the maintainer, 2026-12-18.
 
 ## Goal
 
@@ -53,7 +53,7 @@ What it should say instead, for example:
 
 ### D1. Should well-known git words stay as button labels, with the plain meaning in the tooltip?
 
-status: open
+status: answered
 
 **Evidence:** The toolbar says Stash, Pop, Fetch, Pull, Push (`src/ui/strings.rs`); people who already
 know git look for these words, and other git tools use them.
@@ -67,4 +67,4 @@ know git look for these words, and other git tools use them.
 **Recommendation:** A, because those five are also what tutorials teach, and the confusing ones are the
 dialogs and states.
 
-**Answer:**
+**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
