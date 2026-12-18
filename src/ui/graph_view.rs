@@ -177,6 +177,76 @@ pub fn shift_path(xa: f32, xb: f32, mid: f32, bottom: f32, radius: f32) -> Vec<(
     pts
 }
 
+/// Where lane 0 starts in the graph column: after the spare room when wide; at the right edge,
+/// before the lane bar, when narrow.
+fn lane0_offset(mode: GraphMode, col_w: f32) -> f32 {
+    match mode {
+        GraphMode::Full { margin } => margin,
+        GraphMode::Narrow => col_w - NARROW_BAR - 2. - (PAD + FACE / 2. + RING),
+        _ => 0.,
+    }
+}
+
+/// Length of one dash (and of the gap after it) in the work-in-progress marks.
+const DASH: f32 = 3.;
+
+/// A dashed vertical line at `x` from `y0` to `y1` (unzoomed, from the cell's origin `o`).
+fn dashes(window: &mut Window, o: Point<Pixels>, x: f32, y0: f32, y1: f32, color: Hsla) {
+    let mut y = y0;
+    while y < y1 {
+        let mut path = PathBuilder::stroke(px(LINE));
+        path.move_to(point(o.x + px(x), o.y + px(y)));
+        path.line_to(point(o.x + px(x), o.y + px((y + DASH).min(y1))));
+        if let Ok(path) = path.build() {
+            window.paint_path(path, color);
+        }
+        y += DASH * 2.;
+    }
+}
+
+/// The work-in-progress row's graph cell: a dashed ring in the checked-out branch's lane
+/// (`column`, `color`), with a dotted line down to that branch's commit (the maintainer's
+/// reference, 2026-12-18).
+pub fn wip_cell(
+    column: usize,
+    color: Hsla,
+    theme: &Theme,
+    mode: GraphMode,
+    col_w: f32,
+) -> impl IntoElement {
+    let column = if mode.single() { 0 } else { column };
+    let offset = lane0_offset(mode, col_w);
+    let row_h = row_height(theme);
+    div().w(px(col_w)).h(px(row_h)).flex_none().child(
+        canvas(
+            |_, _, _| {},
+            move |bounds, _, window, _| {
+                let o = bounds.origin;
+                let (cx, cy) = (offset + PAD + LANE * column as f32, row_h / 2.);
+                let r = FACE / 2. + RING / 2.;
+                // The ring as twelve dashes.
+                let n = 12;
+                for i in 0..n {
+                    let a0 = std::f32::consts::TAU * i as f32 / n as f32;
+                    let a1 = a0 + std::f32::consts::TAU / n as f32 * 0.55;
+                    let mut path = PathBuilder::stroke(px(LINE));
+                    let at = |a: f32| point(o.x + px(cx + r * a.cos()), o.y + px(cy + r * a.sin()));
+                    path.move_to(at(a0));
+                    for k in 1..=4 {
+                        path.line_to(at(a0 + (a1 - a0) * k as f32 / 4.));
+                    }
+                    if let Ok(path) = path.build() {
+                        window.paint_path(path, color);
+                    }
+                }
+                dashes(window, o, cx, cy + r + 1., row_h, color);
+            },
+        )
+        .w(px(col_w))
+        .h(px(row_h)),
+    )
+}
+
 pub fn cell_width(lanes: usize) -> f32 {
     PAD * 2. + LANE * (lanes.max(1) - 1) as f32
 }
@@ -192,17 +262,14 @@ pub fn graph_cell(
     face: AnyElement,
     mode: GraphMode,
     col_w: f32,
+    wip_above: bool,
 ) -> impl IntoElement {
     // Compact and narrow: one column of dots, every commit at the first lane, and no lines.
     let compact = mode.single();
     let lanes_w = cell_width(if compact { 1 } else { row.width });
     // Where lane 0 starts: after the spare room when wide; at the right edge, before the lane
     // bar, when narrow.
-    let offset = match mode {
-        GraphMode::Full { margin } => margin,
-        GraphMode::Narrow => col_w - NARROW_BAR - 2. - (PAD + FACE / 2. + RING),
-        _ => 0.,
-    };
+    let offset = lane0_offset(mode, col_w);
     let width = (lanes_w + offset).max(col_w);
     let row_h = row_height(theme);
     let commit_color = lane_color(palette, row.color);
@@ -282,6 +349,10 @@ pub fn graph_cell(
                                 color,
                             );
                         }
+                    }
+                    // The checked-out commit under a work-in-progress row: a dotted line up to it.
+                    if wip_above {
+                        dashes(window, o, lx(column), top_e, mid_e, commit_color);
                     }
                     let (size_px, inset) = (FACE + RING * 2., RING);
                     let dot = Bounds::new(

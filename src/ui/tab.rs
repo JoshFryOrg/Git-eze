@@ -2609,10 +2609,7 @@ impl Tab {
                 this.select(selection, cx);
             }));
         if ix == 0 {
-            return base
-                .pl_2()
-                .children(self.wip_row_content(cx))
-                .into_any_element();
+            return self.render_wip_row(base, cx);
         }
         let commit = &state.commits[ix - 1];
         let row = state.rows[ix - 1].clone();
@@ -2709,6 +2706,7 @@ impl Tab {
                             face.take().unwrap_or_else(|| div().into_any_element()),
                             self.graph_mode,
                             self.graph_width,
+                            on_head && !state.wip_hidden(),
                         ))
                         // Clipped lanes fade into a shade at the column's right edge.
                         .children(crate::ui::edges::shades(
@@ -2777,6 +2775,64 @@ impl Tab {
             menu(m, window, mcx)
         }))
         .into_any_element()
+    }
+
+    /// The work-in-progress row laid out in the graph's columns: nothing under the labels, a
+    /// dashed ring in the checked-out branch's lane, and what is in flight under the message.
+    fn render_wip_row(&self, base: Stateful<Div>, cx: &mut Context<Self>) -> AnyElement {
+        let theme = &cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let prefs = self.layout_prefs(cx);
+        let head = state.status.as_ref().and_then(|s| s.branch.oid.clone());
+        let (column, color) = head
+            .and_then(|id| state.commits.iter().position(|c| c.id == id))
+            .map_or((0, theme.muted_foreground), |i| {
+                let row = &state.rows[i];
+                (
+                    row.column,
+                    graph_view::lane_color(&graph_view::lane_palette(theme), row.color),
+                )
+            });
+        let content = self.wip_row_content(cx);
+        let mut content = Some(content);
+        let mut out = base;
+        for col in self.graph_cols.clone() {
+            let width = match col {
+                GraphColumn::Refs => prefs.refs_width,
+                GraphColumn::Author => prefs.author_width,
+                GraphColumn::Date => prefs.date_width,
+                GraphColumn::Sha => prefs.sha_width,
+                GraphColumn::Graph | GraphColumn::Message => 0.,
+            };
+            out = match col {
+                GraphColumn::Graph => out.child(
+                    div()
+                        .flex_none()
+                        .w(px(self.graph_width))
+                        .h_full()
+                        .overflow_hidden()
+                        .child(graph_view::wip_cell(
+                            column,
+                            color,
+                            theme,
+                            self.graph_mode,
+                            self.graph_width,
+                        )),
+                ),
+                GraphColumn::Message => out.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_1()
+                        .min_w(px(layout::MESSAGE_MIN / 2.))
+                        .pl_2()
+                        .children(content.take().unwrap_or_default()),
+                ),
+                _ => out.child(div().flex_none().w(px(width))),
+            };
+        }
+        out.into_any_element()
     }
 
     /// The refs column: the most relevant label and "+N", tinted with the commit's lane colour.

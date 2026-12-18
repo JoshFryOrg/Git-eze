@@ -300,12 +300,21 @@ impl RepoState {
         range_end + 200 > self.commits.len() + 1
     }
 
-    /// The commit the pinned branch points at, if it is pinned and still exists.
+    /// The commit whose first-parent chain keeps lane 0: the pinned branch's, if one is pinned
+    /// and still exists, else the checked-out branch's, so the branch you are on sits on the
+    /// left (maintainer, 2026-12-18).
     pub fn pinned_tip(&self) -> Option<String> {
-        let pinned = self.pinned_branch.as_deref()?;
-        self.refs
-            .iter()
-            .find(|r| full_branch_ref(r).as_deref() == Some(pinned))
+        let pinned = self.pinned_branch.as_deref().and_then(|pinned| {
+            self.refs
+                .iter()
+                .find(|r| full_branch_ref(r).as_deref() == Some(pinned))
+        });
+        pinned
+            .or_else(|| {
+                self.refs
+                    .iter()
+                    .find(|r| r.is_head && r.kind == RefKind::Branch)
+            })
             .map(|r| r.target.clone())
     }
 
@@ -540,5 +549,9 @@ mod tests {
         assert_eq!(s.rows[1].column, 0, "a refresh keeps the pin");
         s.pinned_branch = Some("refs/heads/gone".into());
         assert_eq!(s.pinned_tip(), None);
+        // With no pin, the checked-out branch keeps lane 0.
+        s.pinned_branch = None;
+        s.refs[0].is_head = true;
+        assert_eq!(s.pinned_tip(), Some("b".repeat(40)));
     }
 }
