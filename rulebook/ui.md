@@ -171,6 +171,21 @@ eight rules bind every new screen and every change to an old one. Reasoning and 
    an existing flow needs a reason. Reason: screens grow a line at a time unless someone counts (maintainer,
    2026-12-15).
 
+## Plain words (2026-12-18, `plans/plain-words.md`)
+
+- **Say what happens to the user's files and branches, not git's word for it.** Each of git's own words (HEAD,
+  detached, checkout, upstream, rebase, stash, fast-forward, cherry-pick, reflog, ref, index) has one UI word in
+  `GLOSSARY.md`, "Plain words", which is the list's only home. Git's word may stay beside the plain one in brackets
+  ("Edit commits from here (rebase)…"), in a `_TIP` tooltip or in the command log, never alone. Reason: the app is
+  for people who use git, not people who know its internals (maintainer, 2026-12-18).
+- **The five toolbar words stay**: Stash, Pop, Fetch, Pull, Push, each with a plain tooltip
+  (`decisions/plain-words.md` D1).
+- **A confirmation** says in one or two sentences what changes, the risky part last, and names a commit by its
+  message (`Tab::describe`), not its id alone.
+- Enforced by `ui::scan`'s `git_words_come_with_a_plain_one` over `src/ui/strings.rs` and `src/ui/strings/`: a
+  new string with a listed word needs the plain word beside it, a `_TIP` name, or a reasoned `PLAIN_ALLOW` entry;
+  each listed word needs its glossary row. Strings built by `format!` in functions are checked by hand.
+
 ## Consistent by default (maintainer, 2026-12-15)
 
 The app must hang together: one look for one job, everywhere. The S0 audit (in the history of `plans/simple-by-default.md`, closed

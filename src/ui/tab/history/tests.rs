@@ -12,14 +12,20 @@ fn the_banner_says_where_the_rebase_is() {
     };
     assert_eq!(
         rebase_where(&at),
-        "Rebasing topic: commit 2 of 3, 'Add line 3'."
+        format!(
+            "{} topic: commit 2 of 3, 'Add line 3'.",
+            crate::ui::strings::REBASING_BRANCH
+        )
     );
     let bare = crate::git::history::RebaseProgress {
         branch: None,
         subject: None,
         ..at
     };
-    assert_eq!(rebase_where(&bare), "Rebasing: commit 2 of 3.");
+    assert_eq!(
+        rebase_where(&bare),
+        format!("{}: commit 2 of 3.", crate::ui::strings::REBASING_BRANCH)
+    );
 }
 
 /// D3: a cherry-pick that stops for conflicts shows only the yellow bar; a plain failure

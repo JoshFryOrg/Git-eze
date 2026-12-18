@@ -37,16 +37,16 @@ What it should say instead, for example:
 
 ## Phases
 
-1. **Inventory and word list.** List every string in `strings.rs` that uses a git word. Agree one plain word
+1. (done 2026-12-18) **Inventory and word list.** List every string in `strings.rs` that uses a git word. Agree one plain word
    for each idea in `GLOSSARY.md` (the "UI word" column), for example "switch to" for checkout, "not on a
    branch" for detached HEAD, "where it syncs" for upstream, "set aside" for stash (keeping "Stash" as the
    button label if the maintainer prefers; D1).
-2. **Dialogs and errors first.** Every confirmation says what will happen to the user's files and branches,
+2. (done 2026-12-18) **Dialogs and errors first.** Every confirmation says what will happen to the user's files and branches,
    in one or two sentences, with the risky part last, and names the commit by its message, not its id.
    Errors from `git::problem::classify` get the same treatment.
-3. **Menus, buttons and tooltips.** Then the rest of `strings.rs`, with `ui::scan` gaining a check that a
+3. (done 2026-12-18) **Menus, buttons and tooltips.** Then the rest of `strings.rs`, with `ui::scan` gaining a check that a
    new string with a listed git word also has a plain explanation (a tooltip or a glossary row).
-4. **Check with a new person.** Run `docs/usability-script.md` with someone who has not used git; note every
+4. **Check with a new person** (for the maintainer, still to do). Run `docs/usability-script.md` with someone who has not used git; note every
    word they stopped at.
 
 ## Maintainer decisions

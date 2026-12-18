@@ -189,7 +189,7 @@ impl Tab {
             .child(crate::ui::toolbar::separator(cx))
             .child(
                 self.tool("stash-main", crate::ui::icons::STASH, s::STASH)
-                    .tooltip(s::STASH_ALL)
+                    .tooltip(s::STASH_TIP)
                     .menu_tip(s::STASH_OPTIONS)
                     .on_click(cx.listener(|this, _, w, cx| this.stash(String::new(), true, w, cx)))
                     .disabled(busy || bare)
@@ -222,6 +222,7 @@ impl Tab {
             )
             .child(
                 self.tool("pop", crate::ui::icons::STASH_POP, s::POP)
+                    .tooltip(s::POP_TIP)
                     .disabled(busy || !can_pop || bare)
                     .on_click(
                         cx.listener(|this, _, w, cx| this.stash_pop("stash@{0}".into(), w, cx)),

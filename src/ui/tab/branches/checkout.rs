@@ -192,8 +192,8 @@ impl Tab {
             window,
             cx,
             s::DETACH_TITLE,
-            format!("{} {}", s::DETACH_DESC, &id[..id.len().min(8)]),
-            s::CHECKOUT,
+            format!("{} {} {}", s::DETACH_DESC, s::DETACH_AT, self.describe(&id)),
+            s::DETACH_OK,
             move |this, window, cx| {
                 let id = id.clone();
                 this.run_write(
