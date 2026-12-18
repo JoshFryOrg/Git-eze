@@ -837,6 +837,9 @@ impl Tab {
             .children(items);
         let expansion = div()
             .id(("refs-pop", ix))
+            // Blocks the rows beneath: moving down the stack hovered the next row's labels,
+            // which took the stack over (maintainer, 2026-12-18).
+            .occlude()
             .absolute()
             .top_0()
             .left_0()
