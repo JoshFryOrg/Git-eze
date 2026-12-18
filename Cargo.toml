@@ -1,6 +1,6 @@
 [package]
 name = "git-eze"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 description = "A desktop Git client that drives your own git and gh CLIs"
 license = "MIT"
