@@ -105,7 +105,7 @@ pub const STAGING_OFF_WHITESPACE: &str = "Staging by line or hunk is off while w
 pub const COPY_LINES: &str = "Copy selected lines";
 pub const SUMMARY: &str = "Summary";
 pub const DESCRIPTION: &str = "Description";
-pub const AMEND: &str = "Change the last commit instead";
+pub const AMEND: &str = "Amend the last commit";
 pub const SKIP_HOOKS: &str = "Skip checks before commit";
 pub const SKIP_HOOKS_TIP: &str =
     "Commits without running this repository's commit checks (git commit --no-verify).";

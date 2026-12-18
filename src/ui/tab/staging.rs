@@ -1410,7 +1410,7 @@ impl Tab {
         let b = &self.commit_box;
         let len = b.summary.read(cx).value().chars().count();
         let amend = b.amend;
-        let options = b.options_open || amend || b.skip_hooks;
+        let options = b.options_open || b.skip_hooks;
         let busy = self.busy;
         // Shrinks and scrolls on a short panel rather than squeezing the file lists above it
         // (they keep `FILES_MIN`).
@@ -1472,8 +1472,8 @@ impl Tab {
                     }),
             )
             .child(Textarea::new(&b.description))
-            // Amend and skip-checks sit behind "Options", closed by default; it stays open while
-            // either is ticked so a choice in effect is never hidden.
+            // Skip-checks sits behind "Options", closed by default; it stays open while ticked
+            // so a choice in effect is never hidden.
             // In a row of its own so the column does not stretch it and centre its label.
             .child(
                 div().flex().child(
@@ -1492,14 +1492,6 @@ impl Tab {
             )
             .when(options, |d| {
                 d.child(
-                    Checkbox::new("amend")
-                        .label(s::AMEND)
-                        .checked(amend)
-                        .on_click(cx.listener(|this, checked: &bool, w, cx| {
-                            this.set_amend(*checked, w, cx)
-                        })),
-                )
-                .child(
                     div()
                         .id("skip-hooks-wrap")
                         .tooltip(crate::ui::menus::tip(s::SKIP_HOOKS_TIP))
@@ -1514,6 +1506,15 @@ impl Tab {
                         ),
                 )
             })
+            // Amend is always in view, right above the button it changes (maintainer, 2026-12-18).
+            .child(
+                Checkbox::new("amend")
+                    .label(s::AMEND)
+                    .checked(amend)
+                    .on_click(
+                        cx.listener(|this, checked: &bool, w, cx| this.set_amend(*checked, w, cx)),
+                    ),
+            )
             .child(
                 crate::ui::toolbar::pointer(
                     crate::ui::button::primary("commit", crate::ui::button::Size::Regular)
