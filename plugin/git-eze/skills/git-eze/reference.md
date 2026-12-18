@@ -180,11 +180,12 @@ Data: `{commits: [{id, parents, author_name, author_email, author_time, subject}
 
 ### `diff`
 
-Unstaged (or --staged) changes as a patch. (works on a repository)
+Unstaged (or --staged) changes as a patch, or --between A B: a run of commits together. (works on a repository)
 
-Data: `{staged, files: [{path, patch}]}`
+Data: `{staged, files: [{path, patch}]} or {from, to, files: [{path, status, patch}]}`
 
 - `--staged` one of true, false: Staged changes (HEAD against the index) instead of unstaged ones
+- `--between`: The changes of a run of commits, oldest to newest together (as picking them in the graph)
 - `<paths>`: Only these files
 
 ### `stage`

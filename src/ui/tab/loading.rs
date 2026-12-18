@@ -110,8 +110,7 @@ impl Tab {
             Selection::WorkingTree => None,
         };
         if range && let Some((i, _)) = current {
-            let (a, b) = if i < ix - 1 { (i, ix - 1) } else { (ix - 1, i) };
-            self.marked = state.commits[a..=b].iter().map(|c| c.id.clone()).collect();
+            self.marked = crate::app::picked::run_between(i, ix - 1, &state.commits);
         } else if toggle {
             if self.marked.is_empty()
                 && let Some((_, cur)) = current

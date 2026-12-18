@@ -8,7 +8,7 @@ use super::GitError;
 const FS: char = '\u{1f}';
 const RS: char = '\u{1e}';
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Commit {
     pub id: String,
     pub parents: Vec<String>,

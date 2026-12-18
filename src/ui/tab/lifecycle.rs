@@ -70,6 +70,7 @@ impl Tab {
             open_folders: HashMap::new(),
             all_files: false,
             all_files_list: None,
+            picked: None,
             diff_patch: None,
             commit_box,
             busy: false,

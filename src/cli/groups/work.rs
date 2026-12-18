@@ -149,10 +149,52 @@ fn matching<'a>(st: &'a Status, path: &str) -> Vec<&'a FileEntry> {
         .collect()
 }
 
+/// `diff --between A B`: the changes of the run of commits from A to B together, the same read
+/// the app's right panel makes for picked commits (`Repo::files_across`).
+async fn diff_between(
+    repo: &Repo,
+    a: &str,
+    b: &str,
+    paths: &[String],
+    ws: crate::git::diff::Whitespace,
+) -> Result<Outcome, CliError> {
+    let (oldest, newest) = repo.run_of(a, b).await.map_err(CliError::git)?;
+    let across = repo
+        .files_across(&oldest, &newest)
+        .await
+        .map_err(CliError::git)?;
+    let mut files = Vec::new();
+    let mut human = String::new();
+    for f in across
+        .files
+        .iter()
+        .filter(|f| paths.is_empty() || paths.contains(&f.path))
+    {
+        let source = PatchSource::Between {
+            from: across.from.clone(),
+            to: across.to.clone(),
+            file: f.clone(),
+        };
+        let patch = repo
+            .patch_with_context(&source, None, ws)
+            .await
+            .map_err(CliError::git)?;
+        human.push_str(&patch);
+        files.push(json!({"path": f.path, "status": f.status.to_string(), "patch": patch}));
+    }
+    Ok(Outcome::new(
+        json!({"from": across.from, "to": across.to, "files": files}),
+        human,
+    ))
+}
+
 pub async fn diff(a: &DiffArgs, cx: &Context) -> Result<Outcome, CliError> {
     let (settings, repo) = cx.open().await?;
     // The whitespace the app's diffs leave out in this repository.
     let ws = settings.repo(&repo.root).diff_whitespace;
+    if let Some([from, to]) = a.between.as_deref() {
+        return diff_between(&repo, from, to, &a.paths, ws).await;
+    }
     let st = read_status(&repo).await?;
     let mut picked: Vec<&FileEntry> = if a.paths.is_empty() {
         st.files.iter().collect()

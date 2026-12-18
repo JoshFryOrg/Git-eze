@@ -17,6 +17,7 @@ pub mod name_tree;
 pub mod nav;
 pub mod notify;
 pub mod palette;
+pub mod picked;
 pub mod ref_labels;
 pub mod repo_sets;
 pub mod repo_view;

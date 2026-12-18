@@ -39,6 +39,13 @@ pub const SPEED_UP_TIP: &str = "Runs git commit-graph write --reachable (shown i
 pub const COPY_SHORT_SHA: &str = "Copy short commit id";
 pub const COPY_SUBJECT: &str = "Copy commit message";
 pub const CHANGED_FILES: &str = "Changed files";
+/// The right panel with several commits picked (Ctrl+click, Shift+click): "3 commits selected".
+pub const PICKED_SELECTED: &str = "commits selected";
+pub const PICKED_SHOWING: &str = "Showing their changes together, oldest to newest";
+pub const PICKED_GAPS: &str = "Includes the commits between them";
+pub const PICKED_ONE: &str = "Clear selection";
+pub const PICKED_MORE: &str = "more";
+pub const PICKED_CARD_TIP: &str = "Show just this commit";
 pub const ALL_FILES: &str = "All files";
 pub const FILES_CHANGED_ONLY: &str = "Changed";
 pub const FILES_ALL: &str = "All files";

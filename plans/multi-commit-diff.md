@@ -1,6 +1,6 @@
 # Plan: see the changes across several commits
 
-Status: ready to build (D1, D2 answered 2026-12-18). Asked for by the maintainer, 2026-12-18.
+Status: phases 1 and 2 built (branch `feat/multi-commit-diff`); phase 3 (Shift+Up/Down, Escape, manual-checks) open. Asked for by the maintainer, 2026-12-18.
 
 ## Goal
 
