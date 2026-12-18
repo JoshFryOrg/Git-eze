@@ -1499,7 +1499,7 @@ impl Tab {
             return div().into_any_element();
         };
         let list = match files {
-            None => return self.message_line(s::LOADING, cx),
+            None => return crate::ui::pattern::loading(s::LOADING, cx).into_any_element(),
             Some(Err(e)) => return self.message_line(e, cx),
             Some(Ok(list)) if list.is_empty() => return self.message_line(s::NO_FILES, cx),
             Some(Ok(list)) => Rc::new(list.clone()),
@@ -1552,7 +1552,7 @@ impl Tab {
             return div().into_any_element();
         };
         let list = match items {
-            None => return self.message_line(s::LOADING, cx),
+            None => return crate::ui::pattern::loading(s::LOADING, cx).into_any_element(),
             Some(Err(e)) => return self.message_line(e, cx),
             Some(Ok(list)) if list.is_empty() => return self.message_line(s::NO_HISTORY, cx),
             Some(Ok(list)) => list.clone(),
@@ -1622,7 +1622,7 @@ impl Tab {
             return div().into_any_element();
         };
         let b = match blame {
-            None => return self.message_line(s::LOADING, cx),
+            None => return crate::ui::pattern::loading(s::LOADING, cx).into_any_element(),
             Some(Err(e)) => return self.message_line(e, cx),
             Some(Ok(b)) => Rc::new(b.clone()),
         };
@@ -1845,7 +1845,7 @@ impl Tab {
             return div().into_any_element();
         };
         let c = match result {
-            None => return self.message_line(s::LOADING, cx),
+            None => return crate::ui::pattern::loading(s::LOADING, cx).into_any_element(),
             Some(Err(e)) => return self.message_line(e, cx),
             Some(Ok(c)) => c.clone(),
         };
