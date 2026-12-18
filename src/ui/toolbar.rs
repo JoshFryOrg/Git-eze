@@ -41,6 +41,7 @@ pub struct ToolbarButton {
     on_click: Option<OnClick>,
     menu: Option<MenuFn>,
     menu_tip: SharedString,
+    count: Option<SharedString>,
 }
 
 impl ToolbarButton {
@@ -62,6 +63,7 @@ impl ToolbarButton {
             on_click: None,
             menu: None,
             menu_tip: SharedString::from(crate::ui::strings::TOOLBAR_OPTIONS),
+            count: None,
         }
     }
 
@@ -84,6 +86,12 @@ impl ToolbarButton {
     /// Shown as on (the command log while it is open).
     pub fn selected(mut self, on: bool) -> Self {
         self.selected = on;
+        self
+    }
+
+    /// A small count beside the icon ("↑2" on Push): what the action would move.
+    pub fn count(mut self, count: Option<String>) -> Self {
+        self.count = count.map(SharedString::from);
         self
     }
 
@@ -158,7 +166,23 @@ impl RenderOnce for ToolbarButton {
             .when(self.narrow || tip != self.label, |d| {
                 d.tooltip(crate::ui::menus::tip(tip.clone()))
             })
-            .child(crate::ui::icons::toolbar(self.icon))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_0p5()
+                    .child(crate::ui::icons::toolbar(self.icon))
+                    .when_some(self.count.clone(), |d, n| {
+                        d.child(
+                            div()
+                                .text_size(px(10.))
+                                .line_height(px(12.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(theme.primary)
+                                .child(n),
+                        )
+                    }),
+            )
             .when(!self.narrow, |d| {
                 d.child(
                     div()
