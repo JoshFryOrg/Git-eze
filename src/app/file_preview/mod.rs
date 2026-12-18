@@ -11,6 +11,7 @@ pub mod kind;
 pub mod load;
 pub mod pdf;
 pub mod pdf_render;
+pub mod playback;
 pub mod player;
 pub mod text;
 pub mod video;

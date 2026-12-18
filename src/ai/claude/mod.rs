@@ -4,7 +4,6 @@ pub mod args;
 pub mod model;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
@@ -71,19 +70,21 @@ impl Provider for ClaudeCli {
         ProviderKind::Claude
     }
 
-    fn version(&self) -> Result<String, AiError> {
+    async fn version(&self) -> Result<String, AiError> {
         let out = self
             .runner(&self.app_dir)
-            .run(["--version"], Mode::Background)
+            .run_async(["--version"], Mode::Background)
+            .await
             .map_err(spawn_error)?;
         Ok(String::from_utf8_lossy(&out).trim().to_string())
     }
 
-    fn status(&self) -> Result<SignIn, AiError> {
+    async fn status(&self) -> Result<SignIn, AiError> {
         // Signed out exits 1 with the same JSON.
         let out = self
             .runner(&self.app_dir)
-            .run_accepting(args::status(), Mode::Background, None, &[0, 1])
+            .run_accepting_with_input_async(args::status(), Mode::Background, None, &[0, 1])
+            .await
             .map_err(spawn_error)?;
         model::parse_status(&out)
     }
@@ -94,10 +95,10 @@ impl Provider for ClaudeCli {
         c
     }
 
-    fn run(
+    async fn run(
         &self,
         req: &Request,
-        on_event: &mut dyn FnMut(Event),
+        on_event: &mut (dyn FnMut(Event) + Send),
         cancel: &Progress,
     ) -> Result<Outcome, AiError> {
         if req.input.len() > MAX_INPUT {
@@ -107,37 +108,44 @@ impl Provider for ClaudeCli {
             ));
         }
         let dir = self.call_dir();
-        // The wall-clock limit: a watcher cancels the run, and the flag tells Timeout from Cancel.
-        let timed_out = Arc::new(AtomicBool::new(false));
-        let (done_tx, done_rx) = std::sync::mpsc::channel::<()>();
-        let watcher = {
-            let timed_out = timed_out.clone();
-            let cancel = cancel.clone();
-            let limit = Duration::from_secs(u64::from(self.profile.timeout_secs.max(1)));
+        // The wall-clock limit: a timer raced with the run cancels it, and the flag tells Timeout
+        // from Cancel. No thread waits for it.
+        let timed_out = std::sync::Arc::new(AtomicBool::new(false));
+        let limit = Duration::from_secs(u64::from(self.profile.timeout_secs.max(1)));
+        let timer = async {
+            smol::Timer::after(limit).await;
+            timed_out.store(true, Ordering::Relaxed);
+            cancel.cancel();
+            // The run sees the cancel and ends, which decides the race.
+            std::future::pending().await
+        };
+        // The crate's tests run programs to their end inside the first poll (the runner's
+        // test path), so the timer could never fire there: a watcher thread stands in for it.
+        #[cfg(test)]
+        let _watcher = {
+            let (timed_out, cancel) = (timed_out.clone(), cancel.clone());
+            let (done, wait) = std::sync::mpsc::channel::<()>();
             std::thread::spawn(move || {
-                if let Err(std::sync::mpsc::RecvTimeoutError::Timeout) = done_rx.recv_timeout(limit)
-                {
+                if wait.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
                     timed_out.store(true, Ordering::Relaxed);
                     cancel.cancel();
                 }
-            })
+            });
+            done
         };
         let mut result = None;
-        let ran = self.runner(&dir).run_piped(
-            self.call_args(req),
-            req.input.as_bytes(),
-            &mut |line| match model::parse_line(line) {
-                Some(model::Line::Text(t)) => on_event(Event::Text(t)),
-                Some(model::Line::Retry { attempt, kind }) => {
-                    on_event(Event::Retrying { attempt, kind })
-                }
-                Some(model::Line::Result(r)) => result = Some(r),
-                None => {}
-            },
-            cancel,
-        );
-        drop(done_tx);
-        let _ = watcher.join();
+        let args = self.call_args(req);
+        let runner = self.runner(&dir);
+        let mut on_line = |line: &str| match model::parse_line(line) {
+            Some(model::Line::Text(t)) => on_event(Event::Text(t)),
+            Some(model::Line::Retry { attempt, kind }) => {
+                on_event(Event::Retrying { attempt, kind })
+            }
+            Some(model::Line::Result(r)) => result = Some(r),
+            None => {}
+        };
+        let run = runner.run_piped_async(args, req.input.as_bytes(), &mut on_line, cancel);
+        let ran = smol::future::or(run, timer).await;
         if timed_out.load(Ordering::Relaxed) {
             return Err(AiError::new(
                 ErrorKind::Timeout,
@@ -183,6 +191,7 @@ mod tests {
     use super::*;
     use crate::ai::fake::FakeClaude;
     use crate::ai::{Request, Task};
+    use crate::git::Wait as _;
 
     fn cli(fake: &FakeClaude, profile: Profile) -> ClaudeCli {
         ClaudeCli {
@@ -219,6 +228,7 @@ mod tests {
                 },
                 &Progress::default(),
             )
+            .wait()
             .unwrap();
         assert_eq!(o.json["subject"], "Add the status parser");
         assert_eq!(texts.concat(), "Add the parser");
@@ -246,7 +256,9 @@ mod tests {
                 ..Profile::default()
             },
         );
-        c.run(&req("x"), &mut |_| {}, &Progress::default()).unwrap();
+        c.run(&req("x"), &mut |_| {}, &Progress::default())
+            .wait()
+            .unwrap();
         let env = fake.env();
         assert!(
             env.contains(&format!("CLAUDE_CONFIG_DIR={}", acct.display())),
@@ -262,6 +274,7 @@ mod tests {
         fake.exit_code(1);
         let e = cli(&fake, Profile::default())
             .run(&req("x"), &mut |_| {}, &Progress::default())
+            .wait()
             .unwrap_err();
         assert_eq!(e.kind, ErrorKind::SignedOut);
     }
@@ -272,6 +285,7 @@ mod tests {
         fake.exit_code(143);
         let e = cli(&fake, Profile::default())
             .run(&req("x"), &mut |_| {}, &Progress::default())
+            .wait()
             .unwrap_err();
         assert_eq!(e.kind, ErrorKind::Other);
         assert!(e.detail.contains("143"), "{}", e.detail);
@@ -290,6 +304,7 @@ mod tests {
         );
         let e = c
             .run(&req("x"), &mut |_| {}, &Progress::default())
+            .wait()
             .unwrap_err();
         assert_eq!(e.kind, ErrorKind::Timeout);
     }
@@ -305,7 +320,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(300));
             p2.cancel();
         });
-        let e = c.run(&req("x"), &mut |_| {}, &p).unwrap_err();
+        let e = c.run(&req("x"), &mut |_| {}, &p).wait().unwrap_err();
         assert_eq!(e.kind, ErrorKind::Cancelled);
     }
 
@@ -316,6 +331,7 @@ mod tests {
         let big = "a".repeat(MAX_INPUT + 1);
         let e = c
             .run(&req(&big), &mut |_| {}, &Progress::default())
+            .wait()
             .unwrap_err();
         assert_eq!(e.kind, ErrorKind::InputTooLarge);
         assert!(c.log.is_empty());
@@ -326,10 +342,16 @@ mod tests {
     fn status_reads_signed_out_from_exit_1() {
         let fake = FakeClaude::new();
         fake.status(include_str!("fixtures/auth-status-signed-out.json"), 1);
-        let s = cli(&fake, Profile::default()).status().unwrap();
+        let s = cli(&fake, Profile::default()).status().wait().unwrap();
         assert!(!s.logged_in);
         fake.status(include_str!("fixtures/auth-status-subscription.json"), 0);
-        assert!(cli(&fake, Profile::default()).status().unwrap().logged_in);
+        assert!(
+            cli(&fake, Profile::default())
+                .status()
+                .wait()
+                .unwrap()
+                .logged_in
+        );
     }
 
     #[test]

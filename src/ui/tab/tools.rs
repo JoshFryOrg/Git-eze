@@ -727,13 +727,12 @@ impl Tab {
                         .child(Input::new(&f.input).cleanable(true)),
                 )
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::choice(
+                    crate::ui::button::icon(
                         "find-case",
+                        crate::ui::icons::MATCH_CASE,
+                        s::MATCH_CASE_TIP,
                         f.match_case,
-                        crate::ui::button::Size::Regular,
                     )
-                    .label(s::MATCH_CASE)
-                    .tooltip(s::MATCH_CASE_TIP)
                     .on_click(cx.listener(|this, _, _, cx| {
                         if let Some(f) = this.diff_find.as_mut() {
                             f.match_case = !f.match_case;
@@ -743,17 +742,23 @@ impl Tab {
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("find-prev", crate::ui::button::Size::Regular)
-                        .label("↑")
-                        .tooltip(s::FIND_PREV)
-                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(-1, cx))),
+                    crate::ui::button::icon(
+                        "find-prev",
+                        crate::ui::icons::PREV_MATCH,
+                        s::FIND_PREV,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(-1, cx))),
                     true,
                 ))
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("find-next", crate::ui::button::Size::Regular)
-                        .label("↓")
-                        .tooltip(s::FIND_NEXT)
-                        .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(1, cx))),
+                    crate::ui::button::icon(
+                        "find-next",
+                        crate::ui::icons::NEXT_MATCH,
+                        s::FIND_NEXT,
+                        false,
+                    )
+                    .on_click(cx.listener(|this, _, _, cx| this.diff_find_step(1, cx))),
                     true,
                 ))
                 .child(
@@ -764,9 +769,7 @@ impl Tab {
                         .text_color(theme.muted_foreground),
                 )
                 .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("find-close", crate::ui::button::Size::Regular)
-                        .label("×")
-                        .tooltip(s::CLOSE)
+                    crate::ui::button::icon("find-close", crate::ui::icons::CLOSE, s::CLOSE, false)
                         .on_click(cx.listener(|this, _, w, cx| this.close_diff_find(w, cx))),
                     true,
                 ))
@@ -834,7 +837,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let files = {
                 let rev = rev.clone();
-                cx.background_spawn(async move { repo.tree_files(&rev) })
+                async move { repo.tree_files(&rev).await }
                     .await
                     .map_err(|e| e.to_string())
             };
@@ -908,6 +911,7 @@ fn in_palette(id: &str, ai: bool) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use crate::git::Wait;
     #[test]
     fn the_palette_does_not_list_itself() {
         assert!(!super::in_palette("command-palette", true));
@@ -950,7 +954,7 @@ mod tests {
         std::fs::write(root.join("p.png"), b"\x89PNG one").unwrap();
         testutil::git(&root, &["add", "p.png"]);
         testutil::git(&root, &["commit", "-qm", "img"]);
-        assert_eq!(repo.tree_files("HEAD").unwrap(), ["p.png"]);
+        assert_eq!(repo.tree_files("HEAD").wait().unwrap(), ["p.png"]);
         std::fs::write(root.join("t.txt"), "a\nb\n").unwrap();
         testutil::git(&root, &["add", "t.txt"]);
         testutil::git(&root, &["commit", "-qm", "text"]);
@@ -959,6 +963,7 @@ mod tests {
                 rev: "HEAD".into(),
                 path: "t.txt".into(),
             })
+            .wait()
             .unwrap();
         assert!(patch.contains("+a\n+b\n"));
     }

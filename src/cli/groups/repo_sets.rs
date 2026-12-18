@@ -20,7 +20,7 @@ fn not_found(name: &str) -> CliError {
     )
 }
 
-pub fn run(cmd: &WorkspaceCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn run(cmd: &WorkspaceCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (file, mut s) = cx.settings()?;
     match cmd {
         WorkspaceCmd::List => {
@@ -40,7 +40,7 @@ pub fn run(cmd: &WorkspaceCmd, cx: &Context) -> Result<Outcome, CliError> {
                 .ok_or_else(|| CliError::new(exit::USAGE, "usage", "the name is empty"))?;
             let mut roots: Vec<PathBuf> = Vec::new();
             for p in paths {
-                let repo = crate::cli::context::open_repo(&s.git(), p, &cx.log)?;
+                let repo = crate::cli::context::open_repo(&s.git(), p, &cx.log).await?;
                 roots.push(repo.root);
             }
             let roots = repo_sets::dedup(roots);
@@ -78,7 +78,7 @@ pub fn run(cmd: &WorkspaceCmd, cx: &Context) -> Result<Outcome, CliError> {
                 .get(name)
                 .ok_or_else(|| not_found(name))?
                 .clone();
-            let (found, missing) = crate::cli::control::repo_tops(&paths, cx);
+            let (found, missing) = crate::cli::control::repo_tops(&paths, cx).await;
             if found.is_empty() {
                 return Err(CliError::new(
                     exit::NOT_FOUND,
@@ -101,7 +101,7 @@ pub fn run(cmd: &WorkspaceCmd, cx: &Context) -> Result<Outcome, CliError> {
         }
         WorkspaceCmd::Status { name } => {
             let paths = s.repo_sets.get(name).ok_or_else(|| not_found(name))?;
-            let lines = repo_sets::overview(&s.git(), paths, &cx.log);
+            let lines = repo_sets::overview(&s.git(), paths, &cx.log).await;
             let human = lines
                 .iter()
                 .map(|l| match &l.error {
@@ -127,7 +127,7 @@ pub fn run(cmd: &WorkspaceCmd, cx: &Context) -> Result<Outcome, CliError> {
         }
         WorkspaceCmd::Fetch { name } => {
             let paths = s.repo_sets.get(name).ok_or_else(|| not_found(name))?;
-            let results = repo_sets::fetch_all(&s.git(), paths, &cx.log, cx.dry_run);
+            let results = repo_sets::fetch_all(&s.git(), paths, &cx.log, cx.dry_run).await;
             let failed = results.iter().filter(|(_, r)| r.is_err()).count();
             let out = Outcome::new(
                 json!({"name": name, "dry_run": cx.dry_run, "repos": results.iter().map(|(p, r)| json!({

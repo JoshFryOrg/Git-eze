@@ -24,7 +24,8 @@ use crate::git::history::InProgress;
 use crate::git::repo::Repo;
 
 /// A resolving write for one path, shared by the buttons that offer it.
-type ResolveFn = Arc<dyn Fn(&Repo, &str) -> Result<(), GitError> + Send + Sync>;
+type ResolveFn =
+    Arc<dyn Fn(Repo, String) -> smol::future::Boxed<Result<(), GitError>> + Send + Sync>;
 
 /// The open conflict. Per window, so it lives on the `Tab`.
 pub(super) struct ConflictEditor {
@@ -225,7 +226,7 @@ impl Tab {
         });
         cx.spawn_in(window, async move |this, cx| {
             let p = path.clone();
-            let read = cx.background_spawn(async move { repo.conflict(&p) }).await;
+            let read = async move { repo.conflict(&p).await }.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let op = this.repo.as_ref().and_then(|s| s.in_progress);
                 let branch = this
@@ -408,11 +409,11 @@ impl Tab {
 
     /// Runs a resolving write for the open file, remembers it as resolved here (so it can be put
     /// back in conflict before Continue), then opens the next file in conflict, if any.
-    pub(super) fn resolve_with(
+    pub(super) fn resolve_with<F: Future<Output = Result<(), GitError>> + Send + 'static>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo, &str) -> Result<(), GitError> + Send + 'static,
+        f: impl FnOnce(Repo, String) -> F + Send + 'static,
     ) {
         let Some(path) = self.conflict.as_ref().map(|e| e.path.clone()) else {
             return;
@@ -420,18 +421,18 @@ impl Tab {
         self.resolve_path(path, window, cx, f);
     }
 
-    pub(super) fn resolve_path(
+    pub(super) fn resolve_path<F: Future<Output = Result<(), GitError>> + Send + 'static>(
         &mut self,
         path: String,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo, &str) -> Result<(), GitError> + Send + 'static,
+        f: impl FnOnce(Repo, String) -> F + Send + 'static,
     ) {
         let p = path.clone();
         self.run_write(
             window,
             cx,
-            move |r| f(r, &p).map_err(|e| error_text(&e)),
+            move |r| async move { f(r, p).await.map_err(|e| error_text(&e)) },
             move |this, window, cx| {
                 if let Some(state) = this.repo.as_mut()
                     && !state.resolved.contains(&path)
@@ -455,7 +456,9 @@ impl Tab {
         };
         let bytes = doc.render();
         if doc.conflicts() == 0 {
-            self.resolve_with(window, cx, move |r, p| r.save_resolution(p, &bytes, true));
+            self.resolve_with(window, cx, move |r, p| async move {
+                r.save_resolution(&p, &bytes, true).await
+            });
             return;
         }
         self.confirm_as(
@@ -472,9 +475,13 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| {
-                        r.save_resolution(&path, &bytes, false)
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.save_resolution(&path, &bytes, false)
+                                .await
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     |_, _, _| {},
                 );
@@ -502,7 +509,10 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.reopen_conflict(&p).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.reopen_conflict(&p).await.map_err(|e| error_text(&e))
+                    },
                     move |this, window, cx| {
                         if let Some(state) = this.repo.as_mut() {
                             state.resolved.retain(|x| *x != q);
@@ -523,7 +533,10 @@ impl Tab {
         let Some(tool) = self.repo.as_ref().and_then(|s| s.merge_tool.clone()) else {
             return;
         };
-        self.resolve_path(path, window, cx, move |r, p| r.run_merge_tool(p, &tool));
+        self.resolve_path(path, window, cx, move |r, p| async move {
+            let (r, p) = (&r, &p);
+            r.run_merge_tool(p, &tool).await
+        });
     }
 
     /// The editor in place of the graph.
@@ -857,7 +870,10 @@ impl Tab {
                     .tooltip(s::TAKE_FILE_TIP)
                     .disabled(busy)
                     .on_click(cx.listener(move |t, _, w, cx| {
-                        t.resolve_path(p1.clone(), w, cx, |r, p| r.take_side(p, Side::Ours))
+                        t.resolve_path(p1.clone(), w, cx, move |r, p| async move {
+                            let (r, p) = (&r, &p);
+                            r.take_side(p, Side::Ours).await
+                        })
                     })),
                 !(busy),
             ))
@@ -867,7 +883,10 @@ impl Tab {
                     .tooltip(s::TAKE_FILE_TIP)
                     .disabled(busy)
                     .on_click(cx.listener(move |t, _, w, cx| {
-                        t.resolve_path(p2.clone(), w, cx, |r, p| r.take_side(p, Side::Theirs))
+                        t.resolve_path(p2.clone(), w, cx, move |r, p| async move {
+                            let (r, p) = (&r, &p);
+                            r.take_side(p, Side::Theirs).await
+                        })
                     })),
                 !(busy),
             ));
@@ -1040,10 +1059,18 @@ impl Tab {
                     .into_any_element(),
             );
         };
-        let keep = |r: &Repo, p: &str| r.keep_file(p);
-        let delete = |r: &Repo, p: &str| r.delete_file(p);
-        let ours = |r: &Repo, p: &str| r.take_side(p, Side::Ours);
-        let theirs = |r: &Repo, p: &str| r.take_side(p, Side::Theirs);
+        let keep = |r: Repo, p: String| -> smol::future::Boxed<Result<(), GitError>> {
+            Box::pin(async move { r.keep_file(&p).await })
+        };
+        let delete = |r: Repo, p: String| -> smol::future::Boxed<Result<(), GitError>> {
+            Box::pin(async move { r.delete_file(&p).await })
+        };
+        let ours = |r: Repo, p: String| -> smol::future::Boxed<Result<(), GitError>> {
+            Box::pin(async move { r.take_side(&p, Side::Ours).await })
+        };
+        let theirs = |r: Repo, p: String| -> smol::future::Boxed<Result<(), GitError>> {
+            Box::pin(async move { r.take_side(&p, Side::Theirs).await })
+        };
         let u = &c.unmerged;
         match c.kind {
             ConflictKind::DeletedByUs
@@ -1091,7 +1118,10 @@ impl Tab {
                             id,
                             format!("{label} {}", short(side)),
                             false,
-                            Arc::new(move |r: &Repo, p: &str| r.take_submodule(p, &oid)),
+                            Arc::new(move |r: Repo, p: String| -> smol::future::Boxed<Result<(), GitError>> {
+                                let oid = oid.clone();
+                                Box::pin(async move { r.take_submodule(&p, &oid).await })
+                            }),
                         );
                     }
                 }

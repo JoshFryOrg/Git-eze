@@ -5,9 +5,21 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 
 - **GPUI through `gpui-kit` only** (`gpui_kit::component` for widgets). Use a `gpui-kit` component before writing
   one. Reason: one UI dependency, moved on purpose (see `rulebook/dependencies.md`).
-- **No blocking work on the UI thread**: every git or network call runs in `cx.background_spawn`; writes go
-  through `Tab::run_write`, confirmations through `Tab::confirm`. Reason: a slow repo or network must
-  never freeze the window.
+- **No blocking work on the UI thread, and no pool thread held while waiting** (maintainer, 2026-12-17: async
+  everywhere): every program the app runs (`git`, `gh`, `glab`, `tea`, `az`, `josh`, `claude`) is started by
+  `Runner`'s async forms, and the typed reads and writes in `src/git`, `src/forge` (the `Forge` trait returns a
+  boxed `ForgeFuture`, so it stays `dyn Forge`), `src/josh`, `src/updates` and `src/ai` are `async fn`s the
+  views await in `cx.spawn` / `cx.spawn_in`, so a waiting read holds no thread. Blocking HTTPS (`ureq`, for
+  Bitbucket and author pictures; the tree has no async TLS client) runs on smol's blocking pool through
+  `offload::unblock`. `cx.background_spawn` is only for CPU or local-disk work (rendering, parsing, the
+  editor's file I/O), each listed with its reason in `ui::background_work`, whose test fails on a new one.
+  Writes go through `Tab::run_write`, confirmations through `Tab::confirm`. The command line blocks once, at
+  its top (`smol::block_on` in `cli::main`); library tests call the async functions with `.wait()` (test-only
+  `git::Wait`); under `cfg(test)` the runner's async forms run the blocking ones, as GPUI's UI-test scheduler
+  allows no wakeups from other threads. Reason: GPUI's background pool has about one thread per core, so a few
+  slow provider reads (offline, a hung remote) used to stop every git read; a slow repo or network must never
+  freeze the window. Watch for a dropped future: a call that became async but is not awaited does nothing, and
+  clippy only warns on `let _ =` of one (two were found in the conversion, 2026-12-17).
 - **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
   added later. Reason: the i18n bar, adapted to a desktop app.
 - **Dark theme by default; Light, Midnight, Paper and follow-the-system available** (`ThemeChoice`), maintainer's
@@ -65,6 +77,9 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `layout::BUTTON_ROW_MIN` (2026-12-15).
 - **Graph edges turn with rounded right angles** out of and into the dot, never diagonals (maintainer,
   2026-12-15); geometry is pure in `ui::graph_view`.
+- **The graph reads like the reference client's** (maintainer, 2026-12-17, after comparing screenshots): commits
+  in date order (`git log --date-order`, so the most recently committed branch sits leftmost), every row tinted
+  with its lane's colour (`LANE_TINT`, 7%), and the author's picture kept inside each dot, merge dots included.
 - **Diffs are our own view** (maintainer, D2, 2026-12-15): `ui::tab::diff_view`, never gpui-kit's
   `Diff`. Tints fill the pane width, hunks are split by a divider in a theme colour, changed words get a stronger
   tint. Reason: the kit's unified tints stopped at the longest line and its divider could not be seen.
@@ -112,6 +127,8 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   matches nothing shows nothing rather than everything (`app::views::SavedView::to_walk`). `git-eze-cli view`.
   A view saved in the app also keeps the graph columns (widths, hidden, order) and restores them; an older view
   without them leaves the columns alone; a view needs a name (Save is disabled, saying why) (2026-12-16).
+  Clicking a view loads it whole, its search included (`SavedView.search`); each view in the menu has its own
+  delete icon on the right (maintainer, 2026-12-17).
 - **Graph search dims, never hides** (2026-12-16): while a search has matches the other rows show at 40%;
   "1 of N", Up/Down (and Enter / Shift+Enter) in the box step between matches, Escape clears.
 - **Branch and tag names fold by slash** in the left panel (`app::name_tree`, 2026-12-16): one folder per slash
@@ -156,8 +173,8 @@ eight rules bind every new screen and every change to an old one. Reasoning and 
 
 ## Consistent by default (maintainer, 2026-12-15)
 
-The app must hang together: one look for one job, everywhere. The S0 audit (`simple-by-default.md`, "Audit (S0)")
-counts what is in use today and lists the migration.
+The app must hang together: one look for one job, everywhere. The S0 audit (in the history of `plans/simple-by-default.md`, closed
+2026-12-17; answers in `decisions/simple-by-default.md`) counted what was in use and listed the migration.
 
 - **A small fixed set of buttons.** Variants: primary, secondary, ghost-icon and danger. Sizes: small and regular,
   plus the toolbar size. Each is a shared component in `src/ui`; a call site picks a variant and a size and never
@@ -203,3 +220,11 @@ counts what is in use today and lists the migration.
   tabs of a window; opening it fills an empty tab with the first repository and adds the others as tabs of the same
   window, leaving any already open where they are. The status overview and Fetch all read each repository in turn
   off the UI thread; one that fails is named and the rest go on. Removing a set never touches the repositories.
+
+## The README's pictures (maintainer, 2026-12-17)
+
+The README shows the real app (`docs/images/`), and they are kept up to date: a change to a pictured screen (the
+main window, the diff, the light theme) re-runs `ci/readme/capture.ps1` in the same change, and every release
+refreshes them (`RELEASING.md`). The pictures show only the made-up repository from `ci/readme/demo-repo.sh`
+(people at `example.com`): never a real repository, account, email or path. Look at each picture before
+committing it.

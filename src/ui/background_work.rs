@@ -1,0 +1,90 @@
+//! Every `background_spawn` left in the app, and why it is there (`rulebook/ui.md`). Waiting
+//! on a program or the network is awaited on the foreground executor, holding no thread; GPUI's
+//! background pool (about one thread per core) is only for work that computes or reads the
+//! local disk and never waits on `git`, a provider, `claude` or the network. A new
+//! `background_spawn` is added to this list with its reason, or the test fails.
+
+/// (file under `src/`, how many `background_spawn(` calls, what they do).
+#[cfg(test)]
+const ALLOWED: &[(&str, usize, &str)] = &[
+    (
+        "ui/app_state.rs",
+        1,
+        "finding josh and claude on disk (PATH and the tools folder)",
+    ),
+    (
+        "ui/tab/editor.rs",
+        3,
+        "the editor's file load, checked save and on-disk change check",
+    ),
+    (
+        "ui/tab/file_preview.rs",
+        2,
+        "rendering PDF pages and highlighted text after the awaited read",
+    ),
+    (
+        "ui/tab/signing.rs",
+        1,
+        "listing SSH keys in the .ssh folder",
+    ),
+    (
+        "ui/tab/staging.rs",
+        1,
+        "scanning working-tree files for conflict markers",
+    ),
+    (
+        "ui/tab/worktrees.rs",
+        1,
+        "adding up the LFS store's size on disk",
+    ),
+    (
+        "ui/tab.rs",
+        1,
+        "parsing a patch and laying out its rows after the awaited read",
+    ),
+];
+
+#[cfg(test)]
+mod tests {
+    use super::ALLOWED;
+
+    fn count_in(dir: &std::path::Path, root: &std::path::Path, out: &mut Vec<(String, usize)>) {
+        for e in std::fs::read_dir(dir).unwrap().flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                count_in(&p, root, out);
+            } else if p.extension().is_some_and(|x| x == "rs")
+                && p.file_name() != Some("background_work.rs".as_ref())
+            {
+                let text = std::fs::read_to_string(&p).unwrap();
+                let n = text.matches("background_spawn(").count();
+                if n > 0 {
+                    let rel = p
+                        .strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/");
+                    out.push((rel, n));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn every_background_spawn_does_cpu_or_disk_work_only() {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        let mut found = Vec::new();
+        count_in(&root, &root, &mut found);
+        found.sort();
+        let mut allowed: Vec<(String, usize)> = ALLOWED
+            .iter()
+            .map(|(f, n, _)| (f.to_string(), *n))
+            .collect();
+        allowed.sort();
+        assert_eq!(
+            found, allowed,
+            "a background_spawn was added or removed: await program and network work on the \
+             foreground (cx.spawn) and list only CPU or disk work in ALLOWED, with its reason"
+        );
+    }
+}

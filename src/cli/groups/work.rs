@@ -35,13 +35,13 @@ pub(crate) fn file_json(f: &FileEntry) -> Value {
     })
 }
 
-fn read_status(repo: &Repo) -> Result<Status, CliError> {
-    repo.status().map_err(CliError::git)
+async fn read_status(repo: &Repo) -> Result<Status, CliError> {
+    repo.status().await.map_err(CliError::git)
 }
 
-pub fn status(cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let st = read_status(&repo)?;
+pub async fn status(cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let st = read_status(&repo).await?;
     let b = &st.branch;
     let mut human = format!("on {}", b.head.as_deref().unwrap_or("(detached HEAD)"));
     if let Some(up) = &b.upstream {
@@ -93,26 +93,27 @@ pub(crate) fn commit_json(c: &Commit) -> Value {
 }
 
 /// The commit `rev` names (`HEAD` for the new commit), read like a log page of one.
-pub(crate) fn one_commit(repo: &Repo, rev: &str) -> Option<Commit> {
+pub(crate) async fn one_commit(repo: &Repo, rev: &str) -> Option<Commit> {
     let walk = Walk {
         only: vec![rev.to_string()],
         ..Walk::default()
     };
     repo.log_page_with(&walk, 0, 1, &[])
+        .await
         .ok()?
         .into_iter()
         .next()
 }
 
-pub fn log(a: &LogArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn log(a: &LogArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     let mut walk = Walk::default();
     if !a.all {
         let rev = a.rev.clone().unwrap_or_else(|| "HEAD".into());
         check_rev(&rev)?;
         walk.only = vec![rev];
     }
-    let commits = match repo.log_page_with(&walk, a.skip, a.limit, &[]) {
+    let commits = match repo.log_page_with(&walk, a.skip, a.limit, &[]).await {
         Ok(c) => c,
         // An unborn HEAD has no commits yet.
         Err(crate::git::GitError::Failed { stderr, .. })
@@ -148,11 +149,11 @@ fn matching<'a>(st: &'a Status, path: &str) -> Vec<&'a FileEntry> {
         .collect()
 }
 
-pub fn diff(a: &DiffArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (settings, repo) = cx.open()?;
+pub async fn diff(a: &DiffArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (settings, repo) = cx.open().await?;
     // The whitespace the app's diffs leave out in this repository.
     let ws = settings.repo(&repo.root).diff_whitespace;
-    let st = read_status(&repo)?;
+    let st = read_status(&repo).await?;
     let mut picked: Vec<&FileEntry> = if a.paths.is_empty() {
         st.files.iter().collect()
     } else {
@@ -182,6 +183,7 @@ pub fn diff(a: &DiffArgs, cx: &Context) -> Result<Outcome, CliError> {
         };
         let patch = repo
             .patch_with_context(&source, None, ws)
+            .await
             .map_err(CliError::git)?;
         human.push_str(&patch);
         files.push(json!({"path": f.path, "patch": patch}));
@@ -192,10 +194,10 @@ pub fn diff(a: &DiffArgs, cx: &Context) -> Result<Outcome, CliError> {
     ))
 }
 
-pub fn stage(a: &PathsArgs, stage: bool, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn stage(a: &PathsArgs, stage: bool, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     if let Some(range) = &a.lines {
-        return stage_lines(a, range, stage, &repo, cx);
+        return stage_lines(a, range, stage, &repo, cx).await;
     }
     if !a.all && a.paths.is_empty() {
         return Err(CliError::usage(
@@ -203,7 +205,7 @@ pub fn stage(a: &PathsArgs, stage: bool, cx: &Context) -> Result<Outcome, CliErr
             "name the files, or pass --all",
         ));
     }
-    let st = read_status(&repo)?;
+    let st = read_status(&repo).await?;
     let wanted = |f: &&FileEntry| {
         if stage {
             f.is_unstaged()
@@ -257,10 +259,10 @@ pub fn stage(a: &PathsArgs, stage: bool, cx: &Context) -> Result<Outcome, CliErr
     let changed = !paths.is_empty();
     if changed {
         let r = match (stage, a.all) {
-            (true, true) => repo.stage_all(),
-            (true, false) => repo.stage(&paths),
-            (false, true) => repo.unstage_all(),
-            (false, false) => repo.unstage(&paths),
+            (true, true) => repo.stage_all().await,
+            (true, false) => repo.stage(&paths).await,
+            (false, true) => repo.unstage_all().await,
+            (false, false) => repo.unstage(&paths).await,
         };
         r.map_err(CliError::git)?;
     }
@@ -276,9 +278,9 @@ pub fn stage(a: &PathsArgs, stage: bool, cx: &Context) -> Result<Outcome, CliErr
     ))
 }
 
-pub fn discard(a: &DiscardArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let st = read_status(&repo)?;
+pub async fn discard(a: &DiscardArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let st = read_status(&repo).await?;
     let mut entries: Vec<&FileEntry> = Vec::new();
     for p in &a.paths {
         let m: Vec<&FileEntry> = matching(&st, p)
@@ -306,7 +308,7 @@ pub fn discard(a: &DiscardArgs, cx: &Context) -> Result<Outcome, CliError> {
         json!({"paths": names, "lost": lost}),
     )?;
     for f in &entries {
-        repo.discard(f, a.staged).map_err(CliError::git)?;
+        repo.discard(f, a.staged).await.map_err(CliError::git)?;
     }
     Ok(Outcome::new(
         json!({"paths": names, "lost": lost, "dry_run": cx.dry_run}),
@@ -322,8 +324,8 @@ pub fn discard(a: &DiscardArgs, cx: &Context) -> Result<Outcome, CliError> {
     ))
 }
 
-pub fn commit(a: &CommitArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn commit(a: &CommitArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     let message = match (&a.message, &a.file) {
         (Some(m), _) => m.clone(),
         (None, Some(f)) => std::fs::read_to_string(f).map_err(|e| {
@@ -333,7 +335,7 @@ pub fn commit(a: &CommitArgs, cx: &Context) -> Result<Outcome, CliError> {
                 format!("could not read {}: {e}", f.display()),
             )
         })?,
-        (None, None) if a.amend => repo.last_message().map_err(CliError::git)?,
+        (None, None) if a.amend => repo.last_message().await.map_err(CliError::git)?,
         (None, None) => {
             return Err(CliError::usage(
                 "missing_message",
@@ -353,10 +355,10 @@ pub fn commit(a: &CommitArgs, cx: &Context) -> Result<Outcome, CliError> {
         cx.confirm(what, json!({"amend": a.amend, "no_verify": a.no_verify}))?;
     }
     if a.all {
-        repo.stage_all().map_err(CliError::git)?;
+        repo.stage_all().await.map_err(CliError::git)?;
     }
     if !a.amend && !a.all && !cx.dry_run {
-        let st = read_status(&repo)?;
+        let st = read_status(&repo).await?;
         if st.staged().next().is_none() {
             return Err(CliError::new(
                 exit::PRECONDITION,
@@ -372,6 +374,7 @@ pub fn commit(a: &CommitArgs, cx: &Context) -> Result<Outcome, CliError> {
     };
     let progress = Progress::default();
     repo.commit_streamed(&message, opts, &progress)
+        .await
         .map_err(CliError::git)?;
     if cx.dry_run {
         return Ok(Outcome::new(
@@ -379,7 +382,7 @@ pub fn commit(a: &CommitArgs, cx: &Context) -> Result<Outcome, CliError> {
             "would commit",
         ));
     }
-    let head = one_commit(&repo, "HEAD");
+    let head = one_commit(&repo, "HEAD").await;
     let id = head.as_ref().map(|c| c.id.clone());
     let subject = head.as_ref().map(|c| c.subject.clone());
     let human = format!(
@@ -404,7 +407,7 @@ pub fn parse_lines(s: &str) -> Option<(usize, usize)> {
 
 /// `stage PATH --lines A-B` / `unstage PATH --lines A-B` (N2c): the same partial patch the
 /// app's line selection applies.
-fn stage_lines(
+async fn stage_lines(
     a: &PathsArgs,
     range: &str,
     stage: bool,
@@ -425,6 +428,7 @@ fn stage_lines(
     };
     let n = repo
         .stage_lines(path, from, to, stage)
+        .await
         .map_err(CliError::git)?;
     let verb = if stage { "staged" } else { "unstaged" };
     let data = serde_json::json!({

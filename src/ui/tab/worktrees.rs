@@ -31,15 +31,19 @@ pub(super) struct Extras {
     josh: JoshState,
 }
 
-pub(super) fn read_extras(repo: &Repo, status: &crate::git::status::Status) -> Extras {
-    let worktrees = repo.worktrees().unwrap_or_default();
-    let changes = worktrees
+pub(super) async fn read_extras(repo: &Repo, status: &crate::git::status::Status) -> Extras {
+    let worktrees = repo.worktrees().await.unwrap_or_default();
+    let mut changes = HashMap::new();
+    for w in worktrees
         .iter()
         .filter(|w| !w.bare && w.prunable.is_none() && !worktree::same_path(&w.path, &repo.root))
         .take(MAX_WORKTREE_STATUS)
-        .filter_map(|w| Some((w.path.clone(), repo.worktree_changes(&w.path).ok()?)))
-        .collect();
-    let mut submodules = repo.submodules().unwrap_or_default();
+    {
+        if let Ok(n) = repo.worktree_changes(&w.path).await {
+            changes.insert(w.path.clone(), n);
+        }
+    }
+    let mut submodules = repo.submodules().await.unwrap_or_default();
     for s in &mut submodules {
         s.dirty = status.dirty_submodules.contains(&s.path);
     }
@@ -51,11 +55,12 @@ pub(super) fn read_extras(repo: &Repo, status: &crate::git::status::Status) -> E
         ..Default::default()
     };
     if l.used && !repo.bare {
-        l.version = repo.lfs_version();
+        l.version = repo.lfs_version().await;
         if l.version.is_some() {
-            l.ready = repo.lfs_filter_ready();
+            l.ready = repo.lfs_filter_ready().await;
             l.files = repo
                 .lfs_files()
+                .await
                 .unwrap_or_default()
                 .into_iter()
                 .map(|f| f.name)
@@ -502,8 +507,9 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_long(s::SUB_UPDATING, window, cx, move |r, p| {
-            r.update_submodules(path.as_deref(), p)
+        self.run_long(s::SUB_UPDATING, window, cx, move |r, p| async move {
+            let (r, p) = (&r, &p);
+            r.update_submodules(path.as_deref(), p).await
         });
     }
 
@@ -519,7 +525,12 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.lock_worktree(&path, &reason).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.lock_worktree(&path, &reason)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -530,7 +541,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.unlock_worktree(&path).map_err(|e| error_text(&e)),
+            move |r| async move {
+                let r = &r;
+                r.unlock_worktree(&path).await.map_err(|e| error_text(&e))
+            },
             |_, _, _| {},
         );
     }
@@ -539,7 +553,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            |r| r.prune_worktrees().map_err(|e| error_text(&e)),
+            move |r| async move {
+                let r = &r;
+                r.prune_worktrees().await.map_err(|e| error_text(&e))
+            },
             |_, _, _| {},
         );
     }
@@ -559,10 +576,13 @@ impl Tab {
                 this.run_write_with(
                     window,
                     cx,
-                    move |r| match r.remove_worktree(&path, false) {
-                        Ok(()) => Ok(false),
-                        Err(e) if worktree::is_dirty_error(&e) => Ok(true),
-                        Err(e) => Err(error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        match r.remove_worktree(&path, false).await {
+                            Ok(()) => Ok(false),
+                            Err(e) if worktree::is_dirty_error(&e) => Ok(true),
+                            Err(e) => Err(error_text(&e)),
+                        }
                     },
                     {
                         let path = w.path.clone();
@@ -598,8 +618,9 @@ impl Tab {
                                         cx,
                                         {
                                             let path = path.clone();
-                                            move |r| {
+                                            move |r| async move {
                                                 r.remove_worktree(&path, true)
+                                                    .await
                                                     .map_err(|e| error_text(&e))
                                             }
                                         },
@@ -708,11 +729,18 @@ impl Tab {
                         this.run_write(
                             window,
                             cx,
-                            move |r| {
-                                if let Start::NewBranch { name, .. } = &start {
-                                    r.check_branch_name(name).map_err(|e| error_text(&e))?;
+                            move |r| async move {
+                                let r = &r;
+                                {
+                                    if let Start::NewBranch { name, .. } = &start {
+                                        r.check_branch_name(name)
+                                            .await
+                                            .map_err(|e| error_text(&e))?;
+                                    }
+                                    r.add_worktree(&path, &start)
+                                        .await
+                                        .map_err(|e| error_text(&e))
                                 }
-                                r.add_worktree(&path, &start).map_err(|e| error_text(&e))
                             },
                             move |this, w, cx| this.offer_open_worktree(open.clone(), w, cx),
                         );
@@ -784,7 +812,10 @@ impl Tab {
                                 this.run_write(
                                     w,
                                     cx,
-                                    |r| r.lfs_install().map_err(|e| error_text(&e)),
+                                    move |r| async move {
+                                        let r = &r;
+                                        r.lfs_install().await.map_err(|e| error_text(&e))
+                                    },
                                     |_, _, _| {},
                                 );
                             })),
@@ -879,7 +910,10 @@ impl Tab {
                     this.run_write(
                         window,
                         cx,
-                        move |r| r.lfs_unlock(&p, true).map_err(|e| error_text(&e)),
+                        move |r| async move {
+                            let r = &r;
+                            r.lfs_unlock(&p, true).await.map_err(|e| error_text(&e))
+                        },
                         reread,
                     );
                 },
@@ -887,15 +921,18 @@ impl Tab {
             other => self.run_write(
                 window,
                 cx,
-                move |r| {
-                    match &other {
-                        LfsItem::Track(_, p) => r.lfs_track(p),
-                        LfsItem::Untrack(p) => r.lfs_untrack(p),
-                        LfsItem::Lock(p) => r.lfs_lock(p),
-                        LfsItem::Unlock(p) => r.lfs_unlock(p, false),
-                        LfsItem::Break(..) => Ok(()),
+                move |r| async move {
+                    let r = &r;
+                    {
+                        match &other {
+                            LfsItem::Track(_, p) => r.lfs_track(p).await,
+                            LfsItem::Untrack(p) => r.lfs_untrack(p).await,
+                            LfsItem::Lock(p) => r.lfs_lock(p).await,
+                            LfsItem::Unlock(p) => r.lfs_unlock(p, false).await,
+                            LfsItem::Break(..) => Ok(()),
+                        }
+                        .map_err(|e| error_text(&e))
                     }
-                    .map_err(|e| error_text(&e))
                 },
                 reread,
             ),
@@ -913,7 +950,7 @@ impl Tab {
         let repo = state.repo.clone();
         let root = repo.root.clone();
         cx.spawn(async move |this, cx| {
-            let locks = cx.background_spawn(async move { repo.lfs_locks() }).await;
+            let locks = async move { repo.lfs_locks().await }.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut()
                     && state.repo.root == root
@@ -1009,11 +1046,11 @@ impl Tab {
                 summary: None,
             });
             cx.spawn(async move |this, cx| {
-                let summary = cx
-                    .background_spawn(async move {
-                        repo.submodule_summary(&path, old.as_deref(), new.as_deref())
-                    })
-                    .await;
+                let summary = async move {
+                    repo.submodule_summary(&path, old.as_deref(), new.as_deref())
+                        .await
+                }
+                .await;
                 let _ = this.update(cx, |this, cx| {
                     if this.diff_open.as_ref() == Some(&wanted)
                         && let Some(DiffExtra::Submodule { summary: s, .. }) =
@@ -1050,9 +1087,7 @@ impl Tab {
         }
         let src = source.clone();
         cx.spawn(async move |this, cx| {
-            let preview = cx
-                .background_spawn(async move { lfs_preview(&repo, &src, &path, &oid) })
-                .await;
+            let preview = async move { lfs_preview(&repo, &src, &path, &oid).await }.await;
             let _ = this.update(cx, |this, cx| {
                 if this.diff_open.as_ref() == Some(&wanted)
                     && let Some(DiffExtra::Lfs { preview: p, .. }) = this.diff_extra.as_mut()
@@ -1220,11 +1255,8 @@ impl Tab {
         if let Some(program) = state.josh.program.clone() {
             let log = state.repo.git.log.clone();
             cx.spawn(async move |this, cx| {
-                let v = cx
-                    .background_spawn(
-                        async move { crate::josh::Josh::new(program, log).version().ok() },
-                    )
-                    .await;
+                let v =
+                    async move { crate::josh::Josh::new(program, log).version().await.ok() }.await;
                 let _ = this.update(cx, |this, cx| {
                     if let Some(p) = this.repo_page.as_mut() {
                         p.josh_version = v;
@@ -1240,11 +1272,15 @@ impl Tab {
         }
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
-            let bytes = cx
-                .background_spawn(async move {
-                    repo.lfs_store().map(|p| lfs::folder_size(&p)).unwrap_or(0)
-                })
-                .await;
+            let store = repo.lfs_store().await;
+            // Walking the store adds up file sizes on disk: the background pool, no program.
+            let bytes = match store {
+                Ok(p) => {
+                    cx.background_spawn(async move { lfs::folder_size(&p) })
+                        .await
+                }
+                Err(_) => 0,
+            };
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this.repo_page.as_mut() {
                     p.store_bytes = Some(bytes);
@@ -1258,20 +1294,26 @@ impl Tab {
 }
 
 /// The real bytes of an LFS image for the preview, written into the cache folder by content id.
-fn lfs_preview(
+async fn lfs_preview(
     repo: &Repo,
     source: &PatchSource,
     path: &str,
     oid: &str,
 ) -> Result<PathBuf, String> {
     let bytes = match source {
-        PatchSource::Commit { id, .. } => repo.lfs_content(id, path).map_err(|e| error_text(&e))?,
+        PatchSource::Commit { id, .. } => repo
+            .lfs_content(id, path)
+            .await
+            .map_err(|e| error_text(&e))?,
         PatchSource::Unstaged { .. }
         | PatchSource::Untracked { .. }
         | PatchSource::Compare { .. } => {
             std::fs::read(repo.root.join(path)).map_err(|e| e.to_string())?
         }
-        PatchSource::Staged { .. } => repo.lfs_content("", path).map_err(|e| error_text(&e))?,
+        PatchSource::Staged { .. } => repo
+            .lfs_content("", path)
+            .await
+            .map_err(|e| error_text(&e))?,
         PatchSource::Range { .. } | PatchSource::Between { .. } | PatchSource::Blob { .. } => {
             return Err(String::new());
         }

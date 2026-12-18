@@ -2,7 +2,7 @@
 
 Guidance for Claude Code, Codex and any other agent here. (`CLAUDE.md` imports this file via `@AGENTS.md`.) An index
 here, the full rules in `rulebook/`, the reasoning in skills, the maintainer's answers in `decisions/`. Work in
-flight: [plans/git-eze.md](plans/git-eze.md); tracking per the gitignored `PROJECT.md`.
+flight: [plans/README.md](plans/README.md); tracking per the gitignored `PROJECT.md`.
 
 **This file is the INDEX. Every rule it names is written out in full, with its reason, in `rulebook/<topic>.md`.
 Before working in an area, READ ITS RULEBOOK FILE AND ITS SKILL** (the map below).
@@ -55,7 +55,7 @@ that makes one wrong updates it in the same commit.
 | `src/main.rs` | The app: starts GPUI, binds the keys, opens the windows (`ui::app_state::open_initial`); `git-eze <command>` hands over to the command line (`cli::is_cli_call`). |
 | `src/cli/`, `src/bin/git-eze-cli.rs` | The command line `git-eze-cli` (a console program): `table.rs` (every command, the one source for help and schema), `args.rs` (clap), `output.rs` (the `--json` envelope, schema `git-eze.cli/1`), `exit.rs`, `context.rs`, `groups/` (thin: call the same typed function the app calls, shape the answer). Never imports the UI kit. |
 | `src/git/` | `runner.rs` (spawning, `Mode`, `CommandLog`), one parser per format (`status.rs`, `log.rs`, `refs.rs`, `diff.rs`, `patch.rs`), `repo.rs` (typed reads, `testutil`), `ops.rs` and `branch_ops.rs` (typed writes), `history.rs` (reset, revert, cherry-pick, drop, patches, in-progress operations), `reflog.rs` (undo/redo), `stash.rs`, `hooks.rs`, `oid.rs` (object ids of any length, `ObjectFormat`), `rebase.rs` (interactive rebase; the binary is its own sequence editor, `--sequence-editor`), `conflict.rs` (unmerged stages, conflict markers as bytes, resolutions), `search.rs` (commit search), `blame.rs`, `file_history.rs`, `compare.rs` (two revisions, checkout a file from one), `worktree.rs`, `submodule.rs`, `lfs.rs` (Git LFS through `git lfs`), `credentials.rs` (per-repo saved login and identity, local config only); `repo.rs` also writes the commit-graph cache for slow repos (the one automatic write, `rulebook/git-integration.md`). |
-| `src/ai/` | AI assistance through the user's `claude` (plan `ai-assist`): `mod.rs` (`Profile`, `AiSettings`, `RepoAi`, `profile_for`, `ready`), `claude/` (`args.rs` argv with no tools, `model.rs` `auth status` and `stream-json` parsers, fixtures), `context.rs` (privacy filter, `Limits`, `Prepared`), `secrets.rs`, `tasks/` (one per feature: instructions, schema, `parse`), `locate.rs`, `fake.rs` (`FakeClaude`). |
+| `src/ai/` | AI assistance through the user's `claude` (`decisions/ai-assist.md`): `mod.rs` (`Profile`, `AiSettings`, `RepoAi`, `profile_for`, `ready`), `claude/` (`args.rs` argv with no tools, `model.rs` `auth status` and `stream-json` parsers, fixtures), `context.rs` (privacy filter, `Limits`, `Prepared`), `secrets.rs`, `tasks/` (one per feature: instructions, schema, `parse`), `locate.rs`, `fake.rs` (`FakeClaude`). |
 | `src/graph/` | Pure lane layout, paged. |
 | `packaging/`, `RELEASING.md` | Release builds: `package.sh <target> <dist>` on each platform's own runner (Linux x86_64/aarch64 and macOS aarch64 `.tar.gz`, Windows x86_64 and arm64 MSVC `.msi` packed by wixl (`windows/msi.sh`, a Linux job) from `windows/git-eze.wxs`, `<asset>.sha256`), each with the pinned PDFium library beside the program; run by `.github/workflows/deploy.yml` on a `vX.Y.Z` tag. |
 | `src/forge/` | Providers behind one `Forge` trait (`mod.rs`: `ForgeKind`, `Target`; `types.rs` neutral types; `capabilities.rs`). `forge/github/`: GitHub through the user's `gh`: `signin_flow.rs` (the sign-in dialog's screens, suggested permissions, one-time code, one problem), `token_login.rs` (paste to gh's stdin, browser sign-in without a terminal, repo-local `gh auth git-credential` helper, `auth status` check), `permissions.rs` (fine-grained permissions per feature, refused-write reading), `args.rs` (argv), `model.rs` (`--json` parsers, fixtures in `fixtures/`), `text.rs`, `signin.rs` (`gh auth status --json`, sign out), `accounts.rs` (accounts per repo: `GH_CONFIG_DIR` folders, D15; the top-bar switcher's entries and opt-in terminal follow, `gh auth switch`), `Gh` and `availability`. `forge/gitlab/`: GitLab through the user's `glab` (`args.rs`, `model.rs` REST JSON parsers with fixtures, `permissions.rs` token scopes, `Gl`, `fake::FakeGlab`). `signin.rs`: the sign-in dialog's per-provider calls. |
@@ -84,7 +84,7 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   2026-12-14): public images over HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`,
   `github.com/<login>.png`) or Gravatar (sent a SHA-256 of the email), cached on disk, and off when
   `no_avatars = true` in settings. Anything else that needs the network goes through `git` or `gh`.
-  AI assistance (maintainer's request, 2026-12-15; plan `ai-assist`, D7) runs the user's AI program through
+  AI assistance (maintainer's request, 2026-12-15; `decisions/ai-assist.md`, D7) runs the user's AI program through
   `Runner` with no tools, on a user action only; it shows when a signed-in provider is found, says once what is
   sent, can be turned off globally and per repository, and never sends ignored, binary or secret-looking files.
   Filtered history views (a folder as its own repo) run the `josh` program the same way, through `Runner`
@@ -113,7 +113,8 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   Stack parents are repository-local `branch.<name>.stackParent`, read and written only through the user's
   git; old app settings migrate without being cleared until the import succeeds (maintainer, 2026-12-16).
 - **Tests never touch a real repo**: they use `tempfile` repos built by `git::repo::testutil`.
-- **No blocking work on the UI thread**: git calls run in `cx.background_spawn`.
+- **No blocking work on the UI thread**: git, provider and network calls are `async fn`s awaited in `cx.spawn`;
+  `background_spawn` is for CPU or local-disk work only (`ui::background_work` lists each; `rulebook/ui.md`).
 
 ## Rules every change is bound by
 

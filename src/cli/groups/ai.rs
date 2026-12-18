@@ -12,11 +12,11 @@ use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
 
-pub fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
     match cmd {
-        AiCmd::Status => status(cx),
+        AiCmd::Status => status(cx).await,
         AiCmd::CommitMessage { draft } => {
-            let (settings, repo) = cx.open()?;
+            let (settings, repo) = cx.open().await?;
             let prefs = settings.repo(&repo.root).ai;
             let conventional = ai::conventional(&settings.ai, &prefs);
             let input = commit_message::gather(
@@ -25,6 +25,7 @@ pub fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
                 conventional,
                 draft.as_deref().unwrap_or(""),
             )
+            .await
             .map_err(CliError::git)?;
             if input.staged.files.is_empty() {
                 return Err(CliError::new(
@@ -35,12 +36,14 @@ pub fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
                 .with_data(json!({"skipped": input.staged.skipped})));
             }
             // Found and signed in before the preview, so --yes is never asked for in vain.
-            let ready = ai::ready(&settings, Some(&repo.root), &cx.log).map_err(ai_error)?;
-            commit_message_with(&ready, &input, cx)
+            let ready = ai::ready(&settings, Some(&repo.root), &cx.log)
+                .await
+                .map_err(ai_error)?;
+            commit_message_with(&ready, &input, cx).await
         }
         AiCmd::Conflict { path, save } => {
-            let (settings, repo) = cx.open()?;
-            let c = repo.conflict(path).map_err(|e| {
+            let (settings, repo) = cx.open().await?;
+            let c = repo.conflict(path).await.map_err(|e| {
                 CliError::new(exit::NOT_FOUND, "not_in_conflict", e.to_string())
                     .hint("`git-eze-cli conflict list` names the files in conflict")
             })?;
@@ -52,17 +55,19 @@ pub fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
                 )
                 .with_data(json!({"skipped": [k]}))
             })?;
-            let ready = ai::ready(&settings, Some(&repo.root), &cx.log).map_err(ai_error)?;
-            conflict_with(&ready, &repo, &input, *save, cx)
+            let ready = ai::ready(&settings, Some(&repo.root), &cx.log)
+                .await
+                .map_err(ai_error)?;
+            conflict_with(&ready, &repo, &input, *save, cx).await
         }
-        other => others(other, cx),
+        other => others(other, cx).await,
     }
 }
 
 /// Sends one request after the command line's preview: `--dry-run` answers `data` and sends
 /// nothing; without `--yes` it stops (exit 3) saying `what`; otherwise the answer's JSON comes
 /// back, with the cost added to `extra` for API-key sign-ins (D6).
-pub(crate) fn send(
+pub(crate) async fn send(
     ready: &ai::Ready,
     req: &ai::Request,
     what: String,
@@ -79,6 +84,7 @@ pub(crate) fn send(
     let out = ready
         .cli
         .run(req, &mut |_| {}, &crate::git::runner::Progress::default())
+        .await
         .map_err(ai_error)?;
     let cost = ready
         .sign_in
@@ -120,13 +126,17 @@ fn diff_preview(p: &crate::ai::context::Prepared) -> (String, Value) {
     )
 }
 
-fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
+async fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
     use crate::ai::tasks::{
         branch_name, explain_diff, explain_error, pr_text, range_summary, rebase_plan, review,
         stash_message,
     };
-    let (settings, repo) = cx.open()?;
-    let ready = || ai::ready(&settings, Some(&repo.root), &cx.log).map_err(ai_error);
+    let (settings, repo) = cx.open().await?;
+    let ready = async || {
+        ai::ready(&settings, Some(&repo.root), &cx.log)
+            .await
+            .map_err(ai_error)
+    };
     let limits = Limits::default();
     match cmd {
         AiCmd::ExplainError {
@@ -143,7 +153,7 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
             };
             let data =
                 json!({"sends": ["command", "stderr"], "bytes": stderr.len() + command.len()});
-            let ready = ready()?;
+            let ready = ready().await?;
             let req = explain_error::request(&input);
             let Some((v, cost)) = send(
                 &ready,
@@ -151,7 +161,8 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
                 "the command line and its error text".into(),
                 data.clone(),
                 cx,
-            )?
+            )
+            .await?
             else {
                 return Ok(dry(data));
             };
@@ -166,16 +177,19 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
                 .unwrap_or_else(|| "main".into());
             crate::cli::groups::work::check_rev(&base)?;
             crate::cli::groups::work::check_rev(head)?;
-            let input = pr_text::gather(&repo, &base, head, &limits).map_err(CliError::git)?;
+            let input = pr_text::gather(&repo, &base, head, &limits)
+                .await
+                .map_err(CliError::git)?;
             let (what, data) = diff_preview(&input.diff);
-            let ready = ready()?;
+            let ready = ready().await?;
             let Some((v, cost)) = send(
                 &ready,
                 &pr_text::request(&input),
                 format!("the commit messages and {what}"),
                 data.clone(),
                 cx,
-            )?
+            )
+            .await?
             else {
                 return Ok(dry(data));
             };
@@ -193,16 +207,19 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
         }
         AiCmd::Explain { rev } => {
             crate::cli::groups::work::check_rev(rev)?;
-            let input = explain_diff::gather(&repo, rev, &limits).map_err(CliError::git)?;
+            let input = explain_diff::gather(&repo, rev, &limits)
+                .await
+                .map_err(CliError::git)?;
             let (what, data) = diff_preview(&input.diff);
-            let ready = ready()?;
+            let ready = ready().await?;
             let Some((v, cost)) = send(
                 &ready,
                 &explain_diff::request(&input),
                 format!("the commit message and {what}"),
                 data.clone(),
                 cx,
-            )?
+            )
+            .await?
             else {
                 return Ok(dry(data));
             };
@@ -214,16 +231,19 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
         }
         AiCmd::Summarize { range } => {
             crate::cli::groups::work::check_rev(range)?;
-            let commits = crate::ai::context::messages(&repo, range, 200).map_err(CliError::git)?;
+            let commits = crate::ai::context::messages(&repo, range, 200)
+                .await
+                .map_err(CliError::git)?;
             let data = json!({"sends": "commit messages", "bytes": commits.len()});
-            let ready = ready()?;
+            let ready = ready().await?;
             let Some((v, cost)) = send(
                 &ready,
                 &range_summary::request(range, &commits),
                 format!("the commit messages of {range} ({} bytes)", commits.len()),
                 data.clone(),
                 cx,
-            )?
+            )
+            .await?
             else {
                 return Ok(dry(data));
             };
@@ -236,20 +256,21 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
             Ok(Outcome::new(with_cost(d, cost), md))
         }
         AiCmd::BranchName { description } => {
-            let prefixes = branch_name::prefixes(&branch_name::local_branches(&repo));
+            let prefixes = branch_name::prefixes(&branch_name::local_branches(&repo).await);
             let data = json!({"sends": ["description", "branch prefixes"], "prefixes": prefixes});
-            let ready = ready()?;
+            let ready = ready().await?;
             let Some((v, cost)) = send(
                 &ready,
                 &branch_name::request(description, &prefixes),
                 "your description and the branch prefixes".into(),
                 data.clone(),
                 cx,
-            )?
+            )
+            .await?
             else {
                 return Ok(dry(data));
             };
-            let names = branch_name::valid(&repo, branch_name::parse(&v).map_err(ai_error)?);
+            let names = branch_name::valid(&repo, branch_name::parse(&v).map_err(ai_error)?).await;
             let human = names.join(
                 "
 ",
@@ -260,16 +281,17 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
             ))
         }
         AiCmd::StashMessage => {
-            let diff = stash_message::gather(&repo).map_err(CliError::git)?;
+            let diff = stash_message::gather(&repo).await.map_err(CliError::git)?;
             let (what, data) = diff_preview(&diff);
-            let ready = ready()?;
+            let ready = ready().await?;
             let Some((v, cost)) = send(
                 &ready,
                 &stash_message::request(&diff),
                 what,
                 data.clone(),
                 cx,
-            )?
+            )
+            .await?
             else {
                 return Ok(dry(data));
             };
@@ -278,7 +300,9 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
         }
         AiCmd::RebasePlan { base } => {
             crate::cli::groups::work::check_rev(base)?;
-            let commits = rebase_plan::gather(&repo, base).map_err(CliError::git)?;
+            let commits = rebase_plan::gather(&repo, base)
+                .await
+                .map_err(CliError::git)?;
             if commits.is_empty() {
                 return Err(CliError::new(
                     exit::PRECONDITION,
@@ -288,14 +312,15 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
             }
             let data =
                 json!({"sends": "commit subjects and file counts", "commits": commits.len()});
-            let ready = ready()?;
+            let ready = ready().await?;
             let Some((v, cost)) = send(
                 &ready,
                 &rebase_plan::request(&commits),
                 format!("the subjects of {} commit(s)", commits.len()),
                 data.clone(),
                 cx,
-            )?
+            )
+            .await?
             else {
                 return Ok(dry(data));
             };
@@ -314,10 +339,11 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
             Ok(Outcome::new(with_cost(d, cost), todo))
         }
         AiCmd::Review => {
-            let p = context_staged(&repo, &limits)?;
+            let p = context_staged(&repo, &limits).await?;
             let (what, data) = diff_preview(&p);
-            let ready = ready()?;
-            let Some((v, cost)) = send(&ready, &review::request(&p.text), what, data.clone(), cx)?
+            let ready = ready().await?;
+            let Some((v, cost)) =
+                send(&ready, &review::request(&p.text), what, data.clone(), cx).await?
             else {
                 return Ok(dry(data));
             };
@@ -348,12 +374,14 @@ fn others(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
     }
 }
 
-fn context_staged(
+async fn context_staged(
     repo: &crate::git::repo::Repo,
     limits: &Limits,
 ) -> Result<crate::ai::context::Prepared, CliError> {
     let p = crate::ai::context::filter(
-        crate::ai::context::staged(repo).map_err(CliError::git)?,
+        crate::ai::context::staged(repo)
+            .await
+            .map_err(CliError::git)?,
         limits,
     );
     if p.files.is_empty() {
@@ -367,7 +395,7 @@ fn context_staged(
     Ok(p)
 }
 
-pub(crate) fn conflict_with(
+pub(crate) async fn conflict_with(
     ready: &ai::Ready,
     repo: &crate::git::repo::Repo,
     input: &conflict_hunks::Input,
@@ -401,6 +429,7 @@ pub(crate) fn conflict_with(
             &mut |_| {},
             &crate::git::runner::Progress::default(),
         )
+        .await
         .map_err(ai_error)?;
     let sug = conflict_hunks::parse(&out.json, input.doc.conflicts()).map_err(ai_error)?;
     let all: Vec<usize> = sug.iter().map(|s| s.index).collect();
@@ -408,6 +437,7 @@ pub(crate) fn conflict_with(
     let left = input.doc.conflicts() - sug.len();
     if save {
         repo.save_resolution(&input.path, &bytes, false)
+            .await
             .map_err(CliError::git)?;
     }
     let human = sug
@@ -450,7 +480,7 @@ fn preview(input: &commit_message::Input, profile: &str) -> Value {
     })
 }
 
-pub(crate) fn commit_message_with(
+pub(crate) async fn commit_message_with(
     ready: &ai::Ready,
     input: &commit_message::Input,
     cx: &Context,
@@ -512,6 +542,7 @@ pub(crate) fn commit_message_with(
             &mut |_| {},
             &crate::git::runner::Progress::default(),
         )
+        .await
         .map_err(ai_error)?;
     let m = commit_message::parse(&out.json).map_err(ai_error)?;
     let mut d = json!({"subject": m.subject, "body": m.body, "message": m.text()});
@@ -522,9 +553,9 @@ pub(crate) fn commit_message_with(
     Ok(Outcome::new(d, m.text()))
 }
 
-fn status(cx: &Context) -> Result<Outcome, CliError> {
+async fn status(cx: &Context) -> Result<Outcome, CliError> {
     let (_, settings) = cx.settings()?;
-    let repo = cx.repo(&settings).ok().map(|r| r.root);
+    let repo = cx.repo(&settings).await.ok().map(|r| r.root);
     let prefs = repo
         .as_ref()
         .map(|r| settings.repo(r).ai)
@@ -564,10 +595,10 @@ fn status(cx: &Context) -> Result<Outcome, CliError> {
             cap_cost: false,
             log: cx.log.clone(),
         };
-        if let Ok(v) = cli.version() {
+        if let Ok(v) = cli.version().await {
             d["version"] = json!(v);
         }
-        if let Ok(s) = cli.status() {
+        if let Ok(s) = cli.status().await {
             d["signed_in"] = json!(s.logged_in);
             if s.logged_in {
                 d["email"] = json!(s.email);
@@ -634,6 +665,7 @@ pub(crate) fn ai_error(e: AiError) -> CliError {
 mod tests {
     use super::*;
     use crate::ai::fake::FakeClaude;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     fn cx(yes: bool, dry_run: bool) -> Context {
@@ -658,7 +690,9 @@ mod tests {
         std::fs::write(d.join("id_rsa"), "key\n").unwrap();
         git(&d, &["add", "a.txt", "id_rsa"]);
         let repo = user_repo(&d);
-        let input = commit_message::gather(&repo, &Limits::default(), false, "").unwrap();
+        let input = commit_message::gather(&repo, &Limits::default(), false, "")
+            .wait()
+            .unwrap();
         let fake = FakeClaude::new();
         fake.reply(include_str!("../../ai/claude/fixtures/stream-ok.jsonl"));
         let ready = ai::Ready {
@@ -678,7 +712,7 @@ mod tests {
             missing_profile: None,
         };
         // Without --yes: exit 3 with the preview, and nothing ran.
-        let Err(e) = commit_message_with(&ready, &input, &cx(false, false)) else {
+        let Err(e) = commit_message_with(&ready, &input, &cx(false, false)).wait() else {
             panic!("sent without --yes")
         };
         assert_eq!(e.exit, exit::NEEDS_CONFIRM);
@@ -687,11 +721,15 @@ mod tests {
         assert_eq!(data["skipped"][0]["path"], "id_rsa");
         assert_eq!(fake.args(), "");
         // A dry run answers the same preview with exit 0.
-        let o = commit_message_with(&ready, &input, &cx(false, true)).unwrap();
+        let o = commit_message_with(&ready, &input, &cx(false, true))
+            .wait()
+            .unwrap();
         assert_eq!(o.data["dry_run"], true);
         assert_eq!(fake.args(), "");
         // With --yes: sent, the message comes back, no cost for a subscription.
-        let o = commit_message_with(&ready, &input, &cx(true, false)).unwrap();
+        let o = commit_message_with(&ready, &input, &cx(true, false))
+            .wait()
+            .unwrap();
         assert_eq!(o.data["subject"], "Add the status parser");
         assert!(o.data.get("cost_usd").is_none());
         assert!(!fake.stdin().contains("key\n"));
@@ -715,7 +753,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = conflict_hunks::conflicted_repo(&t);
         let repo = user_repo(&d);
-        let c = repo.conflict("f.txt").unwrap();
+        let c = repo.conflict("f.txt").wait().unwrap();
         let input = conflict_hunks::gather("f.txt", &c).unwrap();
         let fake = FakeClaude::new();
         let answer = json!({"type": "result", "subtype": "success", "is_error": false, "duration_ms": 1,
@@ -738,18 +776,26 @@ mod tests {
             },
             missing_profile: None,
         };
-        let Err(e) = conflict_with(&ready, &repo, &input, true, &cx(false, false)) else {
+        let Err(e) = conflict_with(&ready, &repo, &input, true, &cx(false, false)).wait() else {
             panic!("sent without --yes")
         };
         assert_eq!(e.exit, exit::NEEDS_CONFIRM);
         assert_eq!(fake.args(), "");
-        let o = conflict_with(&ready, &repo, &input, true, &cx(true, false)).unwrap();
+        let o = conflict_with(&ready, &repo, &input, true, &cx(true, false))
+            .wait()
+            .unwrap();
         assert_eq!(o.data["conflicts_left"], 1);
         let on_disk = std::fs::read_to_string(d.join("f.txt")).unwrap();
         assert!(on_disk.contains("ONE-both"));
         assert!(on_disk.contains("<<<<<<<"));
         // Still unmerged: --save never marks it resolved.
-        assert!(repo.unmerged().unwrap().iter().any(|u| u.path == "f.txt"));
+        assert!(
+            repo.unmerged()
+                .wait()
+                .unwrap()
+                .iter()
+                .any(|u| u.path == "f.txt")
+        );
     }
 
     #[test]
@@ -785,15 +831,17 @@ mod tests {
         });
         assert!(
             send(&ready, &req, "x".into(), json!({}), &cx(false, true))
+                .wait()
                 .unwrap()
                 .is_none()
         );
-        let Err(e) = send(&ready, &req, "x".into(), json!({}), &cx(false, false)) else {
+        let Err(e) = send(&ready, &req, "x".into(), json!({}), &cx(false, false)).wait() else {
             panic!("sent without --yes")
         };
         assert_eq!(e.exit, exit::NEEDS_CONFIRM);
         assert_eq!(fake.args(), "");
         let (v, cost) = send(&ready, &req, "x".into(), json!({}), &cx(true, false))
+            .wait()
             .unwrap()
             .unwrap();
         assert_eq!(
@@ -803,6 +851,7 @@ mod tests {
         assert_eq!(cost, Some(0.02), "API-key sign-ins see the cost (D6)");
         ready.sign_in.auth_method = Some("claude.ai".into());
         let (_, cost) = send(&ready, &req, "x".into(), json!({}), &cx(true, false))
+            .wait()
             .unwrap()
             .unwrap();
         assert_eq!(cost, None, "subscriptions do not");

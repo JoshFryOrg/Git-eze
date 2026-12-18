@@ -48,7 +48,7 @@ impl Tab {
     pub(super) fn draggable_ref(labels: &[Label]) -> Option<DraggedRef> {
         labels
             .iter()
-            .find(|l| l.r#ref.kind == RefKind::Branch)
+            .find(|l| l.acts() && l.r#ref.kind == RefKind::Branch)
             .map(|l| DraggedRef {
                 name: l.r#ref.name.clone(),
                 tip: l.r#ref.target.clone(),
@@ -145,8 +145,9 @@ impl Tab {
                     base,
                     move |this, w, cx| {
                         let (branch, from) = (branch.clone(), from.clone());
-                        this.run_long(s::MERGING, w, cx, move |r, _| {
-                            r.checkout_and_merge(&branch, &from)
+                        this.run_long(s::MERGING, w, cx, move |r, _| async move {
+                            let r = &r;
+                            r.checkout_and_merge(&branch, &from).await
                         });
                     },
                 );
@@ -164,8 +165,9 @@ impl Tab {
                     base,
                     move |this, w, cx| {
                         let (branch, onto) = (branch.clone(), onto.clone());
-                        this.run_long(s::REBASING, w, cx, move |r, _| {
-                            r.checkout_and_rebase(&branch, &onto)
+                        this.run_long(s::REBASING, w, cx, move |r, _| async move {
+                            let r = &r;
+                            r.checkout_and_rebase(&branch, &onto).await
                         });
                     },
                 );

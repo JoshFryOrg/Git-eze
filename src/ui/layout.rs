@@ -8,6 +8,27 @@ use crate::app::settings::{GraphColumn, LayoutPrefs};
 /// The smallest window the app opens or can be resized to.
 pub const MIN_WINDOW: (f32, f32) = (800., 560.);
 
+/// A video's progress bar's height.
+pub const PROGRESS_BAR: f32 = 6.;
+/// The floating progress notice: its gap below the top of the panes, its widest, and the widest
+/// of git's progress line inside it.
+pub const TOAST_INSET: f32 = 8.;
+/// A toolbar button's "something waits" dot (Updates): its size and its inset from the corner.
+pub const BADGE_DOT: f32 = 9.;
+/// A Settings row's text field or dropdown.
+pub const SETTING_FIELD_W: f32 = 240.;
+/// The diff's overview strip: its width, and its gap from the pane's right and bottom edges
+/// (the scrollbars' room).
+pub const OVERVIEW_W: f32 = 8.;
+pub const OVERVIEW_END: f32 = 12.;
+/// The strip shows nothing when each row would get this much of its height or more: the whole
+/// diff is then on screen (a diff row is taller than this).
+pub const OVERVIEW_FITS: f32 = 14.;
+pub const BADGE_DOT_INSET: f32 = 2.;
+pub const TOAST_MAX_W: f32 = 640.;
+pub const TOAST_LINE_W: f32 = 360.;
+/// The bar on the selected graph row's left edge.
+pub const SELECTED_BAR: f32 = 3.;
 /// The command log's height.
 pub const LOG_HEIGHT: f32 = 200.;
 /// An explore view's list (file history, blame) when the diff shows below it.

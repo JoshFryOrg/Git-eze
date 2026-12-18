@@ -9,7 +9,7 @@ code or gives no reason is asked about, and an upheld challenge is fixed here in
   fail silently (a lock taken behind the user's terminal, a parser that reads human output).
 - Read the gitignored `PROJECT.md` at the main checkout's root for how work is tracked and shipped. No file means
   plans and pull requests.
-- Work in flight is `plans/<name>.md` (state in `plans/README.md`); the live plan is `plans/git-eze.md`.
+- Work in flight is `plans/<name>.md` (state in `plans/README.md`); the app's own decisions are `decisions/git-eze.md`.
 
 ## The message board
 

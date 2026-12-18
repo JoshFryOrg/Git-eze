@@ -10,13 +10,13 @@ use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome, flatten, plain};
 
-pub fn run(cmd: &SettingsCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn run(cmd: &SettingsCmd, cx: &Context) -> Result<Outcome, CliError> {
     match cmd {
         SettingsCmd::Path => path(),
-        SettingsCmd::List => list(cx),
-        SettingsCmd::Get { key } => get(cx, key),
-        SettingsCmd::Set { key, value } => set(cx, key, value),
-        SettingsCmd::Reset { key } => reset(cx, key.as_deref()),
+        SettingsCmd::List => list(cx).await,
+        SettingsCmd::Get { key } => get(cx, key).await,
+        SettingsCmd::Set { key, value } => set(cx, key, value).await,
+        SettingsCmd::Reset { key } => reset(cx, key.as_deref()).await,
     }
 }
 
@@ -50,11 +50,11 @@ enum Scope {
     Repo(std::path::PathBuf),
 }
 
-fn scope(cx: &Context, settings: &Settings) -> Result<Scope, CliError> {
+async fn scope(cx: &Context, settings: &Settings) -> Result<Scope, CliError> {
     if cx.repo_arg.is_none() {
         return Ok(Scope::App);
     }
-    Ok(Scope::Repo(cx.repo(settings)?.root))
+    Ok(Scope::Repo(cx.repo(settings).await?.root))
 }
 
 fn to_value<T: serde::Serialize>(v: &T) -> Value {
@@ -124,9 +124,9 @@ fn scope_json(scope: &Scope) -> (Value, Value) {
     }
 }
 
-fn list(cx: &Context) -> Result<Outcome, CliError> {
+async fn list(cx: &Context) -> Result<Outcome, CliError> {
     let (_, settings) = cx.settings()?;
-    let scope = scope(cx, &settings)?;
+    let scope = scope(cx, &settings).await?;
     let value = current(&settings, &scope);
     let mut lines = Vec::new();
     flatten("", &value, &mut lines);
@@ -137,9 +137,9 @@ fn list(cx: &Context) -> Result<Outcome, CliError> {
     ))
 }
 
-fn get(cx: &Context, key: &str) -> Result<Outcome, CliError> {
+async fn get(cx: &Context, key: &str) -> Result<Outcome, CliError> {
     let (_, settings) = cx.settings()?;
-    let scope = scope(cx, &settings)?;
+    let scope = scope(cx, &settings).await?;
     let value = current(&settings, &scope);
     let found = lookup(&value, key)
         .cloned()
@@ -194,9 +194,9 @@ fn apply(
     Ok(true)
 }
 
-fn set(cx: &Context, key: &str, text: &str) -> Result<Outcome, CliError> {
+async fn set(cx: &Context, key: &str, text: &str) -> Result<Outcome, CliError> {
     let (file, mut settings) = cx.settings()?;
-    let scope = scope(cx, &settings)?;
+    let scope = scope(cx, &settings).await?;
     let value = parse_value(text);
     let changed = apply(&mut settings, &scope, key, value)?;
     // What was stored, after the settings type read it back (`"Dark"` cannot sneak in).
@@ -217,9 +217,9 @@ fn set(cx: &Context, key: &str, text: &str) -> Result<Outcome, CliError> {
     ))
 }
 
-fn reset(cx: &Context, key: Option<&str>) -> Result<Outcome, CliError> {
+async fn reset(cx: &Context, key: Option<&str>) -> Result<Outcome, CliError> {
     let (file, mut settings) = cx.settings()?;
-    let scope = scope(cx, &settings)?;
+    let scope = scope(cx, &settings).await?;
     let defaults = defaults(&scope);
     let Some(key) = key else {
         // Every setting: list what would change, and ask for --yes.

@@ -1005,7 +1005,7 @@ fn stacks_import_settings_only_after_success_and_keep_them_in_a_dry_run() {
     let r = env.repo_with_commit("legacy");
     env.git(&r, &["branch", "a"]);
     env.git(&r, &["branch", "b"]);
-    let root = Repo::open(Path::new("git"), &r, &CommandLog::default())
+    let root = smol::block_on(Repo::open(Path::new("git"), &r, &CommandLog::default()))
         .unwrap()
         .root;
     let file = env.root.join("config/settings.toml");

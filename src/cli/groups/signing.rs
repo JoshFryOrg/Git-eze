@@ -29,19 +29,19 @@ fn sig_word(s: Sig) -> &'static str {
     }
 }
 
-fn keys_here(cx: &Context, dir: &std::path::Path) -> Vec<SigningKey> {
+async fn keys_here(cx: &Context, dir: &std::path::Path) -> Vec<SigningKey> {
     let mut keys = directories::UserDirs::new()
         .map(|d| signing::ssh_keys(&d.home_dir().join(".ssh")))
         .unwrap_or_default();
-    keys.extend(signing::gpg_keys(std::path::Path::new("gpg"), dir, &cx.log));
+    keys.extend(signing::gpg_keys(std::path::Path::new("gpg"), dir, &cx.log).await);
     keys
 }
 
-pub fn run(cmd: &SigningCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn run(cmd: &SigningCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     match cmd {
         SigningCmd::Status => {
-            let c = repo.signing_config();
+            let c = repo.signing_config().await;
             Ok(Outcome::new(
                 json!({"sign_commits": c.sign_commits, "format": c.format, "key": c.key}),
                 if c.sign_commits {
@@ -52,7 +52,7 @@ pub fn run(cmd: &SigningCmd, cx: &Context) -> Result<Outcome, CliError> {
             ))
         }
         SigningCmd::Keys => {
-            let keys = keys_here(cx, &repo.root);
+            let keys = keys_here(cx, &repo.root).await;
             Ok(Outcome::new(
                 json!({"keys": keys.iter().map(key_json).collect::<Vec<_>>()}),
                 keys.iter()
@@ -109,16 +109,19 @@ pub fn run(cmd: &SigningCmd, cx: &Context) -> Result<Outcome, CliError> {
                 format!("this signs every new commit with {}", key.label()),
                 data.clone(),
             )?;
-            repo.set_up_signing(&key, scope).map_err(CliError::git)?;
+            repo.set_up_signing(&key, scope)
+                .await
+                .map_err(CliError::git)?;
             Ok(Outcome::new(data, "new commits are signed"))
         }
         SigningCmd::Check { rev } => {
             let id = repo
                 .git
-                .run(
+                .run_async(
                     ["rev-parse", "--verify", &format!("{rev}^{{commit}}")],
                     crate::git::Mode::Background,
                 )
+                .await
                 .map_err(|_| {
                     CliError::new(
                         exit::NOT_FOUND,
@@ -129,6 +132,7 @@ pub fn run(cmd: &SigningCmd, cx: &Context) -> Result<Outcome, CliError> {
             let id = String::from_utf8_lossy(&id).trim().to_string();
             let sigs = repo
                 .signatures(std::slice::from_ref(&id))
+                .await
                 .map_err(CliError::git)?;
             let (sig, signer) = sigs.get(&id).cloned().unwrap_or_default();
             Ok(Outcome::new(

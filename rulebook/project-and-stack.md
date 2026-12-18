@@ -88,3 +88,23 @@ Written by agents and can be wrong: the maintainer is the authority.
 - LF line endings only (`.gitattributes`, `.editorconfig`); no em dashes or raw control characters in source.
 - Clean up fully: removing the last use of a thing removes it (strings, helpers, settings fields).
 - Logging through `tracing`; never log a secret or the user's file contents.
+
+## Speed (measured 2026-12-17; the plan `performance.md` closed with 0.1.3)
+
+- **Count processes before anything else.** A `git` process costs about 50-120 ms to start on Windows
+  (`git version` alone: 120 ms), so a refresh's time is mostly how many processes it starts, not git's work.
+  Measure with the app's own log: `RUST_LOG=git_eze::cmd=debug GIT_EZE_LOG_FILE=<file>` records each
+  command's milliseconds; `ci/bench.sh` builds the bench repository (100k commits, 5k branches, 20k files,
+  1k changed). Opening runs one `rev-parse`; a refresh runs 13 processes (was 22), and its independent reads
+  run at the same time (Environmind: graph in about 0.4 s, 5 s in 0.1.2).
+- **`git` only, no in-process reader** (maintainer, 2026-12-17, D1 A): gix is revisited only if the numbers
+  above stop being enough. **Release builds use fat LTO and one codegen unit** (D2 A). **Child processes are
+  async** through smol's process crate (D3 A); since 0.1.3 every program call is async (`rulebook/ui.md`).
+- **Long lists are virtual**: the graph and the diff use `uniform_list`; the left panel uses `list` with
+  `ListState` and splices only the rows that changed (`branches::sync_list`), 28-45 ms down to about 3 ms per
+  frame with 5k branches.
+- **A view keeps its latest task** and drops it when a newer request replaces it, which kills the stale git
+  (`kill_on_drop`): the selected commit's files and the open diff.
+- **GPUI's Windows dispatcher can hold finished background work until the next window event**
+  (`issues/gpui-windows-foreground-wake.md`): anything that must update on its own (video) is driven by
+  `window.request_animation_frame()` from a render, not a timer.

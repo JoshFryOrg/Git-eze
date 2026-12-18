@@ -38,13 +38,14 @@ fn views_root() -> Result<std::path::PathBuf, CliError> {
     })
 }
 
-fn current_branch(repo: &Repo) -> Result<String, CliError> {
+async fn current_branch(repo: &Repo) -> Result<String, CliError> {
     let out = repo
         .git
-        .run(
+        .run_async(
             ["symbolic-ref", "--short", "-q", "HEAD"],
             crate::git::Mode::Background,
         )
+        .await
         .map_err(|_| {
             CliError::new(exit::PRECONDITION, "detached", "no branch is checked out")
                 .hint("pass --branch")
@@ -52,8 +53,8 @@ fn current_branch(repo: &Repo) -> Result<String, CliError> {
     Ok(String::from_utf8_lossy(&out).trim().to_string())
 }
 
-pub fn folder_view(cmd: &FolderViewCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn folder_view(cmd: &FolderViewCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     let root = views_root()?;
     let josh = match cmd {
         FolderViewCmd::List | FolderViewCmd::Clear => None,
@@ -65,11 +66,11 @@ pub fn folder_view(cmd: &FolderViewCmd, cx: &Context) -> Result<Outcome, CliErro
             cx.log.clone(),
         )),
     };
-    folder_view_with(cmd, &repo, josh.as_ref(), &root, cx)
+    folder_view_with(cmd, &repo, josh.as_ref(), &root, cx).await
 }
 
 /// The view a command names: its folders at its branch, which must already exist (except `open`).
-fn named(
+async fn named(
     repo: &Repo,
     root: &Path,
     folders: &[String],
@@ -77,13 +78,13 @@ fn named(
 ) -> Result<View, CliError> {
     let branch = match branch {
         Some(b) => b.clone(),
-        None => current_branch(repo)?,
+        None => current_branch(repo).await?,
     };
     View::new(root, &repo.root, &branch, folders)
         .map_err(|e| CliError::usage("bad_folder", format!("{e:?}")))
 }
 
-pub(crate) fn folder_view_with(
+pub(crate) async fn folder_view_with(
     cmd: &FolderViewCmd,
     repo: &Repo,
     josh: Option<&Josh>,
@@ -125,20 +126,21 @@ pub(crate) fn folder_view_with(
             ))
         }
         FolderViewCmd::Open { folders, branch } => {
-            let v = named(repo, root, folders, branch)?;
+            let v = named(repo, root, folders, branch).await?;
             if cx.dry_run {
                 return dry(&v);
             }
             let josh = josh.expect("josh located");
             let (v, sync) = josh
                 .open_view(repo, root, &v.branch, &v.folders)
+                .await
                 .map_err(CliError::git)?;
             let mut data = view_json(&v);
             data["sync"] = sync_json(sync);
             Ok(Outcome::new(data, format!("{}", v.work().display())))
         }
         FolderViewCmd::Update { folders, branch } => {
-            let v = named(repo, root, folders, branch)?;
+            let v = named(repo, root, folders, branch).await?;
             existing(&v)?;
             if cx.dry_run {
                 return dry(&v);
@@ -146,13 +148,14 @@ pub(crate) fn folder_view_with(
             let sync = josh
                 .expect("josh located")
                 .update(repo, &v)
+                .await
                 .map_err(CliError::git)?;
             let mut data = view_json(&v);
             data["sync"] = sync_json(sync);
             Ok(Outcome::new(data, format!("updated {}", v.label())))
         }
         FolderViewCmd::WriteBack { folders, branch } => {
-            let v = named(repo, root, folders, branch)?;
+            let v = named(repo, root, folders, branch).await?;
             existing(&v)?;
             if cx.dry_run {
                 return dry(&v);
@@ -160,6 +163,7 @@ pub(crate) fn folder_view_with(
             let commits = match josh
                 .expect("josh located")
                 .write_back(repo, &v)
+                .await
                 .map_err(CliError::git)?
             {
                 WriteBack::Nothing => 0,
@@ -171,7 +175,7 @@ pub(crate) fn folder_view_with(
             ))
         }
         FolderViewCmd::Clear => {
-            let refs = josh::josh_refs(repo).map_err(CliError::git)?;
+            let refs = josh::josh_refs(repo).await.map_err(CliError::git)?;
             let views = josh::list_views(root, &repo.root);
             let data = json!({"refs": refs.len(), "views": views.iter().map(view_json).collect::<Vec<_>>()});
             cx.confirm(
@@ -187,7 +191,7 @@ pub(crate) fn folder_view_with(
                 d["dry_run"] = json!(true);
                 return Ok(Outcome::new(d, "(dry run) nothing deleted"));
             }
-            let n = josh::clear(repo, Some(root)).map_err(CliError::git)?;
+            let n = josh::clear(repo, Some(root)).await.map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"refs": n, "views": views.len(), "dry_run": false}),
                 format!("deleted {n} refs and {} views", views.len()),
@@ -231,14 +235,14 @@ pub(crate) fn report_json(r: &updates::Report) -> Value {
     })
 }
 
-pub fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
+pub async fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (_, settings) = cx.settings()?;
     let (git, gh) = (settings.git(), settings.gh());
     let os = updates::release::Platform::current().os;
     match cmd {
         UpdateCmd::Check => {
             let data = crate::app::settings::data_dir();
-            let acct = updates::account_dir(&gh, &cx.log, data.as_deref());
+            let acct = updates::account_dir(&gh, &cx.log, data.as_deref()).await;
             let r = updates::check(
                 &git,
                 &gh,
@@ -246,7 +250,8 @@ pub fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
                 crate::ai::locate::claude(settings.ai.claude_path.as_deref()).as_deref(),
                 &cx.log,
                 acct.as_deref(),
-            );
+            )
+            .await;
             let human = r
                 .tools
                 .iter()
@@ -309,13 +314,15 @@ pub fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
             }
             match what {
                 InstallArg::Josh => {
-                    let path = josh::request_install(&gh, &cx.log).map_err(update_err)?;
+                    let path = josh::request_install(&gh, &cx.log)
+                        .await
+                        .map_err(update_err)?;
                     Ok(Outcome::new(
                         json!({"what": word, "path": path, "dry_run": false}),
                         format!("installed josh at {}", path.display()),
                     ))
                 }
-                InstallArg::App => install_app(&gh, cx),
+                InstallArg::App => install_app(&gh, cx).await,
             }
         }
     }
@@ -323,7 +330,7 @@ pub fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> {
 
 /// Updates Git-eze itself, as the app's Updates page does; refused while the app runs (it would
 /// be replaced under itself).
-fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
+async fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
     use updates::release::Platform;
     if crate::cli::control::app_running() {
         return Err(CliError::new(
@@ -334,9 +341,10 @@ fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
         .hint("quit Git-eze (or update from its Updates page), then run this again"));
     }
     let data = crate::app::settings::data_dir();
-    let acct = updates::account_dir(gh, &cx.log, data.as_deref());
+    let acct = updates::account_dir(gh, &cx.log, data.as_deref()).await;
     let runner = updates::gh_runner_in(gh, &std::env::temp_dir(), &cx.log, acct.as_deref());
     let (repo, rel) = updates::latest_app_release(&runner)
+        .await
         .map_err(update_err)?
         .ok_or_else(|| update_err(UpdateError::NoRelease))?;
     // The app's program sits beside this one.
@@ -355,10 +363,13 @@ fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
         &work,
         &updates::tar_program(),
     )
+    .await
     .map_err(update_err)?;
     let how = match &done {
         updates::SelfUpdate::Installer(msi) => {
-            updates::start_installer(msi, &cx.log).map_err(update_err)?;
+            updates::start_installer(msi, &cx.log)
+                .await
+                .map_err(update_err)?;
             "installer started"
         }
         updates::SelfUpdate::Swapped => "replaced",
@@ -373,6 +384,7 @@ fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
 mod tests {
     use super::*;
     use crate::git::CommandLog;
+    use crate::git::Wait;
     use crate::git::repo::testutil;
     use crate::josh::fake::FakeJosh;
 
@@ -419,17 +431,21 @@ mod tests {
         let fake = FakeJosh::new();
         let josh = Josh::new(&fake.program, CommandLog::default());
         let c = cx();
-        let out = folder_view_with(&FolderViewCmd::List, &repo, None, views.path(), &c).unwrap();
+        let out = folder_view_with(&FolderViewCmd::List, &repo, None, views.path(), &c)
+            .wait()
+            .unwrap();
         assert_eq!(out.data["views"].as_array().unwrap().len(), 0);
         let upd = FolderViewCmd::Update {
             folders: vec!["src".into()],
             branch: Some("main".into()),
         };
         let e = folder_view_with(&upd, &repo, Some(&josh), views.path(), &c)
+            .wait()
             .err()
             .unwrap();
         assert_eq!(e.exit, exit::NOT_FOUND);
         let e = folder_view_with(&FolderViewCmd::Clear, &repo, None, views.path(), &c)
+            .wait()
             .err()
             .unwrap();
         assert_eq!(e.exit, exit::NEEDS_CONFIRM);
@@ -448,7 +464,9 @@ mod tests {
             folders: vec!["src".into()],
             branch: Some("main".into()),
         };
-        let out = folder_view_with(&open, &repo, Some(&josh), views.path(), &c).unwrap();
+        let out = folder_view_with(&open, &repo, Some(&josh), views.path(), &c)
+            .wait()
+            .unwrap();
         assert_eq!(out.data["dry_run"], true);
         assert!(fake.calls().is_empty());
     }
@@ -465,6 +483,7 @@ mod tests {
             branch: Some("main".into()),
         };
         let e = folder_view_with(&open, &repo, Some(&josh), views.path(), &cx())
+            .wait()
             .err()
             .unwrap();
         assert_eq!(e.exit, exit::REFUSED, "{:?}", e.message);
@@ -482,7 +501,7 @@ mod tests {
             include_str!("../../updates/fixtures/gh_release.json"),
         );
         let log = CommandLog::default();
-        let r = updates::check(Path::new("git"), &f.program, None, None, &log, None);
+        let r = updates::check(Path::new("git"), &f.program, None, None, &log, None).wait();
         let data = report_json(&r);
         assert_eq!(data["gh"], "ready");
         assert_eq!(data["tools"][0]["tool"], "git-eze");

@@ -13,12 +13,15 @@ pub const INSTRUCTIONS: &str = "Write a short stash message (at most 72 characte
 that says what the uncommitted changes in <diff> are about, so they can be found later.";
 
 /// The uncommitted changes (staged and not) against HEAD, filtered, with a small total cap.
-pub fn gather(repo: &Repo) -> Result<Prepared, GitError> {
+pub async fn gather(repo: &Repo) -> Result<Prepared, GitError> {
     let limits = Limits {
         total: 40 * 1024,
         ..Limits::default()
     };
-    Ok(context::filter(context::changes(repo, &["HEAD"])?, &limits))
+    Ok(context::filter(
+        context::changes(repo, &["HEAD"]).await?,
+        &limits,
+    ))
 }
 
 pub fn request(diff: &Prepared) -> Request {

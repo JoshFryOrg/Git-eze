@@ -153,7 +153,7 @@ pub fn is_day(text: &str) -> bool {
 }
 
 /// Arguments for one page of the graph: what `walk` shows, HEAD and `extra` tips (the stashes, so
-/// each sits where it was made), topological order, `skip`..`skip+count`.
+/// each sits where it was made), date order (children still before parents; branches interleave by commit date, as the maintainer asked, 2026-12-17), `skip`..`skip+count`.
 pub fn page_args(
     walk: &Walk,
     skip: usize,
@@ -167,7 +167,7 @@ pub fn page_args(
     args.extend(walk.revs(with_head, extra));
     args.extend(walk.limits());
     args.extend([
-        "--topo-order".into(),
+        "--date-order".into(),
         "--no-color".into(),
         FORMAT.into(),
         format!("--skip={skip}"),

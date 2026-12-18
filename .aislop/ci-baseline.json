@@ -23,13 +23,6 @@
       "count": 1
     },
     {
-      "rule": "complexity/function-too-long",
-      "engine": "code-quality",
-      "file": "src/cli/groups/ai.rs",
-      "fingerprint": "3022d4ff233d34fd",
-      "count": 1
-    },
-    {
       "rule": "complexity/file-too-large",
       "engine": "code-quality",
       "file": "src/git/branch_ops.rs",

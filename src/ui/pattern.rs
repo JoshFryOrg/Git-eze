@@ -75,6 +75,22 @@ pub fn note(
         .child(text.into())
 }
 
+/// A whole pane that is waiting for its first read (a repository opening): a spinner and a
+/// line in the middle, so it is plain something is happening (a small "Loading…" in a corner
+/// was easy to miss, 2026-12-17).
+pub fn waiting(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .text_color(cx.theme().muted_foreground)
+        .child(gpui_kit::component::spinner::Spinner::new().color(cx.theme().primary))
+        .child(text.into())
+}
+
 /// The loading state: the empty state's look with "Loading…" or a more precise word.
 pub fn loading(text: impl Into<SharedString>, cx: &App) -> Div {
     empty(text, cx)

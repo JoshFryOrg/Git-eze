@@ -22,10 +22,14 @@ impl Tab {
             self.run_write(
                 window,
                 cx,
-                move |r| {
-                    r.bisect_mark(mark, Some(&id))
-                        .map(|_| ())
-                        .map_err(|e| e.to_string())
+                move |r| async move {
+                    let r = &r;
+                    {
+                        r.bisect_mark(mark, Some(&id))
+                            .await
+                            .map(|_| ())
+                            .map_err(|e| e.to_string())
+                    }
                 },
                 |_, _, _| {},
             );
@@ -41,10 +45,14 @@ impl Tab {
                 self.run_write(
                     window,
                     cx,
-                    move |r| {
-                        r.bisect_start(&bad, &good)
-                            .map(|_| ())
-                            .map_err(|e| e.to_string())
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.bisect_start(&bad, &good)
+                                .await
+                                .map(|_| ())
+                                .map_err(|e| e.to_string())
+                        }
                     },
                     |_, _, _| {},
                 );
@@ -71,10 +79,14 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| {
-                r.bisect_mark(mark, None)
-                    .map(|_| ())
-                    .map_err(|e| e.to_string())
+            move |r| async move {
+                let r = &r;
+                {
+                    r.bisect_mark(mark, None)
+                        .await
+                        .map(|_| ())
+                        .map_err(|e| e.to_string())
+                }
             },
             |_, _, _| {},
         );
@@ -97,8 +109,9 @@ impl Tab {
                     cx.notify();
                     return;
                 };
-                this.run_long(s::BISECT_RUNNING, w, cx, move |r, _| {
-                    r.bisect_run(&argv).map(|_| ())
+                this.run_long(s::BISECT_RUNNING, w, cx, move |r, _| async move {
+                    let r = &r;
+                    r.bisect_run(&argv).await.map(|_| ())
                 });
             },
         );
@@ -120,7 +133,10 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    |r| r.bisect_reset().map_err(|e| e.to_string()),
+                    move |r| async move {
+                        let r = &r;
+                        r.bisect_reset().await.map_err(|e| e.to_string())
+                    },
                     |_, _, _| {},
                 );
             },

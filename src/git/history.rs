@@ -75,10 +75,52 @@ pub fn in_progress_from(exists: impl Fn(&str) -> bool) -> Option<InProgress> {
     }
 }
 
+/// Where a paused rebase is: "commit 2 of 3" on which branch, and the commit it is applying.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RebaseProgress {
+    /// The commit being applied, counted from 1.
+    pub step: usize,
+    pub total: usize,
+    /// The branch being rebased (`topic`), or none on a detached HEAD.
+    pub branch: Option<String>,
+    /// The first line of the commit being applied.
+    pub subject: Option<String>,
+}
+
+/// Reads git's own rebase state files: `msgnum`/`end` in `rebase-merge`, `next`/`last` in
+/// `rebase-apply`, `head-name` (`refs/heads/topic`, or `detached HEAD`) and `message`. Pure:
+/// `read` gives a file's text by name.
+pub fn rebase_progress_from(read: impl Fn(&str) -> Option<String>) -> Option<RebaseProgress> {
+    let num = |names: [&str; 2]| {
+        names
+            .iter()
+            .find_map(|n| read(n))
+            .and_then(|t| t.trim().parse::<usize>().ok())
+    };
+    let step = num(["msgnum", "next"])?;
+    let total = num(["end", "last"])?;
+    let branch = read("head-name")
+        .map(|t| t.trim().to_string())
+        .and_then(|h| h.strip_prefix("refs/heads/").map(str::to_string));
+    let subject = read("message").and_then(|m| {
+        m.lines()
+            .find(|l| !l.trim().is_empty())
+            .map(|l| l.trim().to_string())
+    });
+    Some(RebaseProgress {
+        step: step.min(total.max(1)),
+        total,
+        branch,
+        subject,
+    })
+}
+
 /// What [`Repo::state_paths`] found.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StatePaths {
     pub in_progress: Option<InProgress>,
+    /// Where a paused rebase is, when one is.
+    pub rebase: Option<RebaseProgress>,
     pub bisecting: bool,
     pub hooks_dir: std::path::PathBuf,
 }
@@ -196,8 +238,11 @@ pub struct PatchPreview {
 }
 
 impl Repo {
-    fn user_run(&self, args: &[&str]) -> Result<(), GitError> {
-        self.git.run(args.iter().copied(), Mode::User).map(|_| ())
+    async fn user_run(&self, args: &[&str]) -> Result<(), GitError> {
+        self.git
+            .run_async(args.iter().copied(), Mode::User)
+            .await
+            .map(|_| ())
     }
 
     /// The same runner with `GIT_EDITOR` set to a no-op, for commands that would open an editor on
@@ -209,47 +254,59 @@ impl Repo {
     }
 
     /// Moves the checked-out branch (or a detached HEAD) to `target`.
-    pub fn reset(&self, target: &str, mode: ResetMode) -> Result<(), GitError> {
-        self.backup_head("reset")?;
+    pub async fn reset(&self, target: &str, mode: ResetMode) -> Result<(), GitError> {
+        self.backup_head("reset").await?;
         self.user_run(&["reset", "-q", mode.flag(), target, "--"])
+            .await
     }
 
     /// Commits that undo `id`. A merge is reverted against its first parent (the branch it was
     /// merged into). Conflicts leave a revert in progress.
-    pub fn revert(&self, id: &str, is_merge: bool) -> Result<(), GitError> {
+    pub async fn revert(&self, id: &str, is_merge: bool) -> Result<(), GitError> {
         let mut args = vec!["revert", "--no-edit"];
         if is_merge {
             args.extend(["-m", "1"]);
         }
         args.push(id);
-        self.no_editor().run(args, Mode::User).map(|_| ())
+        self.no_editor()
+            .run_async(args, Mode::User)
+            .await
+            .map(|_| ())
     }
 
     /// Copies commits onto the current branch, oldest first. Conflicts leave a cherry-pick in
     /// progress.
-    pub fn cherry_pick(&self, ids: &[String], is_merge: bool) -> Result<(), GitError> {
+    pub async fn cherry_pick(&self, ids: &[String], is_merge: bool) -> Result<(), GitError> {
         let mut args: Vec<String> = vec!["cherry-pick".into()];
         if is_merge {
             args.extend(["-m".into(), "1".into()]);
         }
         args.extend(ids.iter().cloned());
-        self.no_editor().run(args, Mode::User).map(|_| ())
+        self.no_editor()
+            .run_async(args, Mode::User)
+            .await
+            .map(|_| ())
     }
 
     /// Rewrites the last commit's message only: whatever is staged stays staged (`--only`).
-    pub fn reword_head(&self, message: &str) -> Result<(), GitError> {
+    pub async fn reword_head(&self, message: &str) -> Result<(), GitError> {
         let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
         let path = file.path.to_string_lossy().into_owned();
         self.user_run(&["commit", "--amend", "--only", "-F", &path])
+            .await
     }
 
     /// Why `id` cannot be dropped with a plain rebase, if it cannot: it must be on the current
     /// branch, not the first commit, not a merge, with no merges after it.
-    pub fn drop_blocker(&self, id: &str) -> Result<Option<&'static str>, GitError> {
-        let on_branch = match self.git.run(
-            ["merge-base", "--is-ancestor", id, "HEAD"],
-            Mode::Background,
-        ) {
+    pub async fn drop_blocker(&self, id: &str) -> Result<Option<&'static str>, GitError> {
+        let on_branch = match self
+            .git
+            .run_async(
+                ["merge-base", "--is-ancestor", id, "HEAD"],
+                Mode::Background,
+            )
+            .await
+        {
             Ok(_) => true,
             Err(GitError::Failed { code: Some(1), .. }) => false,
             Err(e) => return Err(e),
@@ -257,20 +314,26 @@ impl Repo {
         if !on_branch {
             return Ok(Some("not-on-branch"));
         }
-        let parents = self.git.run(
-            ["rev-list", "--parents", "-n", "1", id, "--"],
-            Mode::Background,
-        )?;
+        let parents = self
+            .git
+            .run_async(
+                ["rev-list", "--parents", "-n", "1", id, "--"],
+                Mode::Background,
+            )
+            .await?;
         match String::from_utf8_lossy(&parents).split_whitespace().count() {
             1 => return Ok(Some("root")),
             2 => {}
             _ => return Ok(Some("merge")),
         }
         let range = format!("{id}..HEAD");
-        let merges = self.git.run(
-            ["rev-list", "--merges", "--count", &range, "--"],
-            Mode::Background,
-        )?;
+        let merges = self
+            .git
+            .run_async(
+                ["rev-list", "--merges", "--count", &range, "--"],
+                Mode::Background,
+            )
+            .await?;
         if String::from_utf8_lossy(&merges).trim() != "0" {
             return Ok(Some("merges-after"));
         }
@@ -280,38 +343,41 @@ impl Repo {
     /// Removes one commit from the current branch by replaying the commits after it onto its
     /// parent (`git rebase --onto id^ id`). Uncommitted changes are set aside and put back
     /// (`--autostash`). Conflicts leave a rebase in progress.
-    pub fn drop_commit(&self, id: &str) -> Result<(), GitError> {
-        self.backup_head("drop")?;
+    pub async fn drop_commit(&self, id: &str) -> Result<(), GitError> {
+        self.backup_head("drop").await?;
         let parent = format!("{id}^");
         self.no_editor()
-            .run(["rebase", "--autostash", "--onto", &parent, id], Mode::User)
+            .run_async(["rebase", "--autostash", "--onto", &parent, id], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// Merges `branch` into the current branch (a merge commit only when needed).
-    pub fn merge(&self, branch: &str) -> Result<(), GitError> {
-        self.backup_head("merge")?;
+    pub async fn merge(&self, branch: &str) -> Result<(), GitError> {
+        self.backup_head("merge").await?;
         self.no_editor()
-            .run(["merge", "--no-edit", branch], Mode::User)
+            .run_async(["merge", "--no-edit", branch], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// Replays the current branch's own commits on top of `onto`.
-    pub fn rebase_onto(&self, onto: &str) -> Result<(), GitError> {
-        self.backup_head("rebase")?;
+    pub async fn rebase_onto(&self, onto: &str) -> Result<(), GitError> {
+        self.backup_head("rebase").await?;
         self.no_editor()
-            .run(["rebase", "--autostash", onto], Mode::User)
+            .run_async(["rebase", "--autostash", onto], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// The operation git has paused, if any (found through `git rev-parse --git-path`).
-    pub fn in_progress(&self) -> Result<Option<InProgress>, GitError> {
-        Ok(self.state_paths()?.in_progress)
+    pub async fn in_progress(&self) -> Result<Option<InProgress>, GitError> {
+        Ok(self.state_paths().await?.in_progress)
     }
 
     /// The paused operation, whether a bisect runs and the hooks folder, from one `git rev-parse`
     /// (a refresh reads all three).
-    pub fn state_paths(&self) -> Result<StatePaths, GitError> {
+    pub async fn state_paths(&self) -> Result<StatePaths, GitError> {
         const OPS: [&str; 6] = [
             "rebase-merge",
             "rebase-apply/applying",
@@ -322,13 +388,20 @@ impl Repo {
         ];
         let mut names = OPS.to_vec();
         names.extend(["BISECT_START", "hooks"]);
-        let paths = self.git_paths(&names)?;
+        let paths = self.git_paths(&names).await?;
+        let in_progress = in_progress_from(|n| {
+            OPS.iter()
+                .position(|m| *m == n)
+                .is_some_and(|i| paths[i].exists())
+        });
+        // Files in git's own rebase folder, read only, never written.
+        let rebase = [&paths[0], &paths[2]]
+            .into_iter()
+            .filter(|d| in_progress == Some(InProgress::Rebase) && d.is_dir())
+            .find_map(|d| rebase_progress_from(|n| std::fs::read_to_string(d.join(n)).ok()));
         Ok(StatePaths {
-            in_progress: in_progress_from(|n| {
-                OPS.iter()
-                    .position(|m| *m == n)
-                    .is_some_and(|i| paths[i].exists())
-            }),
+            in_progress,
+            rebase,
             bisecting: paths[OPS.len()].exists(),
             hooks_dir: paths[OPS.len() + 1].clone(),
         })
@@ -336,47 +409,60 @@ impl Repo {
 
     /// Continues the paused operation with the message git prepared. A merge is concluded with
     /// `git commit`.
-    pub fn continue_op(&self, op: InProgress) -> Result<(), GitError> {
+    pub async fn continue_op(&self, op: InProgress) -> Result<(), GitError> {
         let args: Vec<&str> = match op {
             InProgress::Merge => vec!["commit", "--no-edit"],
             other => vec![other.command(), "--continue"],
         };
-        self.no_editor().run(args, Mode::User).map(|_| ())
+        self.no_editor()
+            .run_async(args, Mode::User)
+            .await
+            .map(|_| ())
     }
 
     /// Abandons the paused operation, putting the branch back where it was.
-    pub fn abort_op(&self, op: InProgress) -> Result<(), GitError> {
-        self.user_run(&[op.command(), "--abort"])
+    pub async fn abort_op(&self, op: InProgress) -> Result<(), GitError> {
+        self.user_run(&[op.command(), "--abort"]).await
     }
 
     /// Skips the commit a cherry-pick, revert, rebase or `am` stopped on.
-    pub fn skip_op(&self, op: InProgress) -> Result<(), GitError> {
+    pub async fn skip_op(&self, op: InProgress) -> Result<(), GitError> {
         self.no_editor()
-            .run([op.command(), "--skip"], Mode::User)
+            .run_async([op.command(), "--skip"], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// Writes `id` as a mailbox patch to `file` (`git format-patch --stdout`).
-    pub fn create_patch(&self, id: &str, file: &Path) -> Result<(), GitError> {
-        let out = self.git.run(
-            ["format-patch", "-1", "--stdout", "--binary", id],
-            Mode::User,
-        )?;
+    pub async fn create_patch(&self, id: &str, file: &Path) -> Result<(), GitError> {
+        let out = self
+            .git
+            .run_async(
+                ["format-patch", "-1", "--stdout", "--binary", id],
+                Mode::User,
+            )
+            .await?;
         std::fs::write(file, out).map_err(|e| GitError::Other(e.to_string()))
     }
 
     /// Reads a patch file and checks it against the working tree, changing nothing.
-    pub fn preview_patch(&self, file: &Path) -> Result<PatchPreview, GitError> {
+    pub async fn preview_patch(&self, file: &Path) -> Result<PatchPreview, GitError> {
         let text = std::fs::read(file).map_err(|e| GitError::Other(e.to_string()))?;
         let as_commits = is_mailbox_patch(&String::from_utf8_lossy(&text));
         let path = file.to_string_lossy().into_owned();
-        let files = parse_numstat(&self.git.run(
-            ["apply", "--numstat", "-z", "--", path.as_str()],
-            Mode::Background,
-        )?)?;
+        let files = parse_numstat(
+            &self
+                .git
+                .run_async(
+                    ["apply", "--numstat", "-z", "--", path.as_str()],
+                    Mode::Background,
+                )
+                .await?,
+        )?;
         let problem = match self
             .git
-            .run(["apply", "--check", "--", path.as_str()], Mode::Background)
+            .run_async(["apply", "--check", "--", path.as_str()], Mode::Background)
+            .await
         {
             Ok(_) => None,
             Err(GitError::Failed { stderr, .. }) => Some(stderr),
@@ -391,38 +477,93 @@ impl Repo {
 
     /// Applies a patch file: a mailbox patch as commits (`git am --3way`), a plain diff to the
     /// files (`git apply --3way`, which stages what it applies and leaves conflict markers).
-    pub fn apply_patch_file(&self, file: &Path, as_commits: bool) -> Result<(), GitError> {
+    pub async fn apply_patch_file(&self, file: &Path, as_commits: bool) -> Result<(), GitError> {
         let path = file.to_string_lossy().into_owned();
         if as_commits {
             self.no_editor()
-                .run(["am", "--3way", "--", path.as_str()], Mode::User)
+                .run_async(["am", "--3way", "--", path.as_str()], Mode::User)
+                .await
                 .map(|_| ())
         } else {
-            self.user_run(&["apply", "--3way", "--", &path])
+            self.user_run(&["apply", "--3way", "--", &path]).await
         }
     }
 
     /// Files that differ between commit `id` and the working tree (tracked files).
-    pub fn compare_files(&self, id: &str) -> Result<Vec<ChangedFile>, GitError> {
-        diff::parse_name_status(&self.git.run(
-            [
-                "-c",
-                "core.quotepath=false",
-                "diff",
-                "-z",
-                "-M",
-                "--name-status",
-                id,
-                "--",
-            ],
-            Mode::Background,
-        )?)
+    pub async fn compare_files(&self, id: &str) -> Result<Vec<ChangedFile>, GitError> {
+        diff::parse_name_status(
+            &self
+                .git
+                .run_async(
+                    [
+                        "-c",
+                        "core.quotepath=false",
+                        "diff",
+                        "-z",
+                        "-M",
+                        "--name-status",
+                        id,
+                        "--",
+                    ],
+                    Mode::Background,
+                )
+                .await?,
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rebase_progress_reads_gits_own_files() {
+        let files = |n: &str| match n {
+            "msgnum" => Some(
+                "2
+"
+                .to_string(),
+            ),
+            "end" => Some(
+                "3
+"
+                .to_string(),
+            ),
+            "head-name" => Some(
+                "refs/heads/topic
+"
+                .to_string(),
+            ),
+            "message" => Some(
+                "
+Add line 3
+
+body
+"
+                .to_string(),
+            ),
+            _ => None,
+        };
+        assert_eq!(
+            rebase_progress_from(files),
+            Some(RebaseProgress {
+                step: 2,
+                total: 3,
+                branch: Some("topic".into()),
+                subject: Some("Add line 3".into()),
+            })
+        );
+        let apply = |n: &str| match n {
+            "next" => Some("1".to_string()),
+            "last" => Some("4".to_string()),
+            "head-name" => Some("detached HEAD".to_string()),
+            _ => None,
+        };
+        let p = rebase_progress_from(apply).unwrap();
+        assert_eq!((p.step, p.total, p.branch, p.subject), (1, 4, None, None));
+        assert_eq!(rebase_progress_from(|_| None), None);
+    }
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     fn commit(dir: &Path, file: &str, text: &str, msg: &str) -> String {
@@ -454,8 +595,8 @@ mod tests {
         git(&dir, &["checkout", "-q", "main"]);
         let before = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
         assert_ne!(before, base);
-        repo.merge("side").unwrap();
-        let backups = repo.backups().unwrap();
+        repo.merge("side").wait().unwrap();
+        let backups = repo.backups().wait().unwrap();
         assert_eq!(backups.len(), 1);
         assert!(backups[0].refname.ends_with("-merge/main"));
         assert_eq!(backups[0].id, before);
@@ -516,13 +657,13 @@ mod tests {
         commit(&dir, "f", "2\n", "two");
         let third = commit(&dir, "f", "3\n", "three");
 
-        repo.reset(&first, ResetMode::Soft).unwrap();
+        repo.reset(&first, ResetMode::Soft).wait().unwrap();
         assert_eq!(git(&dir, &["diff", "--cached", "--name-only"]).trim(), "f");
-        repo.reset(&third, ResetMode::Soft).unwrap();
-        repo.reset(&first, ResetMode::Mixed).unwrap();
+        repo.reset(&third, ResetMode::Soft).wait().unwrap();
+        repo.reset(&first, ResetMode::Mixed).wait().unwrap();
         assert_eq!(git(&dir, &["diff", "--cached", "--name-only"]).trim(), "");
         assert_eq!(git(&dir, &["diff", "--name-only"]).trim(), "f");
-        repo.reset(&first, ResetMode::Hard).unwrap();
+        repo.reset(&first, ResetMode::Hard).wait().unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "1\n");
         assert_eq!(subjects(&dir), ["one"]);
     }
@@ -536,7 +677,7 @@ mod tests {
         let repo = user_repo(&dir);
         commit(&dir, "f", "base\n", "base");
         let add_g = commit(&dir, "g", "g\n", "add g");
-        repo.revert(&add_g, false).unwrap();
+        repo.revert(&add_g, false).wait().unwrap();
         assert!(!dir.join("g").exists());
         assert_eq!(subjects(&dir)[0], "Revert \"add g\"");
 
@@ -545,7 +686,7 @@ mod tests {
         let s1 = commit(&dir, "s1", "1\n", "side one");
         let s2 = commit(&dir, "s2", "2\n", "side two");
         git(&dir, &["switch", "-q", "main"]);
-        repo.cherry_pick(&[s1, s2], false).unwrap();
+        repo.cherry_pick(&[s1, s2], false).wait().unwrap();
         assert_eq!(subjects(&dir)[..2], ["side two", "side one"]);
 
         // A conflicting cherry-pick leaves the operation in progress, then aborts cleanly.
@@ -556,21 +697,25 @@ mod tests {
         let before = git(&dir, &["rev-parse", "HEAD"]);
         let err = repo
             .cherry_pick(std::slice::from_ref(&clash), false)
+            .wait()
             .unwrap_err();
         assert!(matches!(err, GitError::Failed { .. }), "{err}");
-        assert_eq!(repo.in_progress().unwrap(), Some(InProgress::CherryPick));
-        repo.abort_op(InProgress::CherryPick).unwrap();
-        assert_eq!(repo.in_progress().unwrap(), None);
+        assert_eq!(
+            repo.in_progress().wait().unwrap(),
+            Some(InProgress::CherryPick)
+        );
+        repo.abort_op(InProgress::CherryPick).wait().unwrap();
+        assert_eq!(repo.in_progress().wait().unwrap(), None);
         assert_eq!(git(&dir, &["rev-parse", "HEAD"]), before);
 
         // A conflicting revert: resolved, then continued with git's prepared message.
-        let err = repo.revert(&clash_free_revert_target(&dir), false);
+        let err = repo.revert(&clash_free_revert_target(&dir), false).wait();
         assert!(err.is_err());
-        assert_eq!(repo.in_progress().unwrap(), Some(InProgress::Revert));
+        assert_eq!(repo.in_progress().wait().unwrap(), Some(InProgress::Revert));
         std::fs::write(dir.join("f"), "resolved\n").unwrap();
         git(&dir, &["add", "f"]);
-        repo.continue_op(InProgress::Revert).unwrap();
-        assert_eq!(repo.in_progress().unwrap(), None);
+        repo.continue_op(InProgress::Revert).wait().unwrap();
+        assert_eq!(repo.in_progress().wait().unwrap(), None);
         assert!(subjects(&dir)[0].starts_with("Revert"));
     }
 
@@ -593,9 +738,9 @@ mod tests {
         commit(&dir, "s", "s\n", "side");
         git(&dir, &["switch", "-q", "main"]);
         commit(&dir, "m", "m\n", "main");
-        repo.merge("side").unwrap();
+        repo.merge("side").wait().unwrap();
         let merge = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
-        repo.revert(&merge, true).unwrap();
+        repo.revert(&merge, true).wait().unwrap();
         assert!(!dir.join("s").exists() && dir.join("m").exists());
     }
 
@@ -611,7 +756,9 @@ mod tests {
         commit(&dir, "c", "c\n", "top");
         std::fs::write(dir.join("a"), "staged\n").unwrap();
         git(&dir, &["add", "a"]);
-        repo.reword_head("top, reworded\n\nwith a body").unwrap();
+        repo.reword_head("top, reworded\n\nwith a body")
+            .wait()
+            .unwrap();
         assert_eq!(subjects(&dir)[0], "top, reworded");
         assert_eq!(
             git(&dir, &["diff", "--cached", "--name-only"]).trim(),
@@ -619,9 +766,9 @@ mod tests {
             "staged work is not swept into the reworded commit"
         );
 
-        assert_eq!(repo.drop_blocker(&root).unwrap(), Some("root"));
-        assert_eq!(repo.drop_blocker(&mid).unwrap(), None);
-        repo.drop_commit(&mid).unwrap();
+        assert_eq!(repo.drop_blocker(&root).wait().unwrap(), Some("root"));
+        assert_eq!(repo.drop_blocker(&mid).wait().unwrap(), None);
+        repo.drop_commit(&mid).wait().unwrap();
         assert_eq!(subjects(&dir), ["top, reworded", "root"]);
         assert!(!dir.join("b").exists());
         // Git's autostash puts the work back in the files (unstaged).
@@ -642,28 +789,28 @@ mod tests {
         let base = commit(&dir, "f", "1\n", "one");
         let two = commit(&dir, "f", "1\n2\n", "two");
         let file = tmp.path().join("two.patch");
-        repo.create_patch(&two, &file).unwrap();
-        repo.reset(&base, ResetMode::Hard).unwrap();
+        repo.create_patch(&two, &file).wait().unwrap();
+        repo.reset(&base, ResetMode::Hard).wait().unwrap();
 
-        let preview = repo.preview_patch(&file).unwrap();
+        let preview = repo.preview_patch(&file).wait().unwrap();
         assert!(preview.as_commits);
         assert_eq!(preview.problem, None);
         assert_eq!(preview.files[0].path, "f");
         assert_eq!(preview.files[0].added, Some(1));
-        repo.apply_patch_file(&file, true).unwrap();
+        repo.apply_patch_file(&file, true).wait().unwrap();
         assert_eq!(subjects(&dir), ["two", "one"]);
 
         // A plain diff applies to the files; one that no longer fits says why first.
         let plain = tmp.path().join("plain.diff");
         std::fs::write(&plain, git(&dir, &["diff", &base, "HEAD"])).unwrap();
-        let preview = repo.preview_patch(&plain).unwrap();
+        let preview = repo.preview_patch(&plain).wait().unwrap();
         assert!(!preview.as_commits);
         assert!(preview.problem.is_some(), "already applied");
-        repo.reset(&base, ResetMode::Hard).unwrap();
-        repo.apply_patch_file(&plain, false).unwrap();
+        repo.reset(&base, ResetMode::Hard).wait().unwrap();
+        repo.apply_patch_file(&plain, false).wait().unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "1\n2\n");
 
-        let files = repo.compare_files(&base).unwrap();
+        let files = repo.compare_files(&base).wait().unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].path, "f");
         let patch = repo
@@ -671,6 +818,7 @@ mod tests {
                 id: base,
                 file: files[0].clone(),
             })
+            .wait()
             .unwrap();
         assert!(patch.contains("+2"), "{patch}");
     }

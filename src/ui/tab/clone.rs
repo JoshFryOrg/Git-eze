@@ -237,9 +237,7 @@ impl Tab {
         // git's own default is read off the UI thread and fills the field when it differs.
         let (git, log, field) = (self.settings.git(), self.log.clone(), branch.clone());
         cx.spawn_in(window, async move |_, cx| {
-            let name = cx
-                .background_spawn(async move { branch_ops::default_initial_branch(&git, &log) })
-                .await;
+            let name = async move { branch_ops::default_initial_branch(&git, &log).await }.await;
             let _ = field.update_in(cx, |i, w, cx| {
                 if i.value() == "main" && name != "main" {
                     i.set_value(name, w, cx);
@@ -352,12 +350,12 @@ impl Tab {
         self.open_error = None;
         cx.spawn_in(window, async move |this, cx| {
             let target = dir.clone();
-            let result = cx
-                .background_spawn(async move {
-                    branch_ops::init_repo(&git, &target, &name, &log)
-                        .map(|()| branch_ops::has_files(&target))
-                })
-                .await;
+            let result = async move {
+                branch_ops::init_repo(&git, &target, &name, &log)
+                    .await
+                    .map(|()| branch_ops::has_files(&target))
+            }
+            .await;
             let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
                 match result {
@@ -391,11 +389,10 @@ impl Tab {
         let (git, log) = (self.settings.git(), self.log.clone());
         self.busy = true;
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    branch_ops::first_commit(&git, &dir, s::NEW_REPO_INITIAL_MESSAGE, &log)
-                })
-                .await;
+            let result = async move {
+                branch_ops::first_commit(&git, &dir, s::NEW_REPO_INITIAL_MESSAGE, &log).await
+            }
+            .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 if let Err(e) = result {

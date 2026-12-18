@@ -21,6 +21,9 @@ pub enum LabelKind {
     Branch,
     Tag,
     Stash,
+    /// A detached HEAD: the commit checked out with no branch (during a rebase, the commit just
+    /// rebuilt). Shown first, with no places.
+    Head,
 }
 
 /// One label on a graph row.
@@ -44,6 +47,39 @@ pub struct Label {
     pub elsewhere: Option<String>,
     /// The ref the label stands for (its menu acts on this one): the local branch when merged.
     pub r#ref: Ref,
+}
+
+impl Label {
+    /// Whether the label stands for a real ref a menu, a drag or a checkout can act on (a
+    /// detached HEAD's label only shows where HEAD is).
+    pub fn acts(&self) -> bool {
+        self.kind != LabelKind::Head
+    }
+}
+
+/// The label for a detached HEAD on `commit`.
+pub fn head_label(commit: &str) -> Label {
+    Label {
+        kind: LabelKind::Head,
+        text: "HEAD".into(),
+        places: Vec::new(),
+        is_head: true,
+        ahead: 0,
+        behind: 0,
+        unpushed: false,
+        local_only: false,
+        elsewhere: None,
+        r#ref: Ref {
+            kind: RefKind::Branch,
+            name: "HEAD".into(),
+            target: commit.into(),
+            is_head: true,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            gone: false,
+        },
+    }
 }
 
 /// Whether a local branch has work its remote does not.
@@ -171,6 +207,17 @@ pub fn remote_initial(remote: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_detached_head_label_shows_only() {
+        let l = head_label("abc");
+        assert_eq!(
+            (l.kind.clone(), l.text.as_str(), l.r#ref.target.as_str()),
+            (LabelKind::Head, "HEAD", "abc")
+        );
+        assert!(l.places.is_empty());
+        assert!(!l.acts(), "no checkout, drag or branch menu on it");
+    }
 
     fn r(kind: RefKind, name: &str, upstream: Option<&str>, ahead: u32, head: bool) -> Ref {
         Ref {

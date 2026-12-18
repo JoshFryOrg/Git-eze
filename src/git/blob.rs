@@ -75,19 +75,27 @@ pub fn spec(rev: &str, path: &str) -> Option<String> {
 impl Repo {
     /// The blob for `path` at `rev` (empty `rev`: the staging area), reading at most `cap`
     /// bytes of it. `Ok(None)` when the path is not there. A background read, logged.
-    pub fn read_blob(&self, rev: &str, path: &str, cap: u64) -> Result<Option<Blob>, GitError> {
+    pub async fn read_blob(
+        &self,
+        rev: &str,
+        path: &str,
+        cap: u64,
+    ) -> Result<Option<Blob>, GitError> {
         let Some(spec) = spec(rev, path) else {
             return Ok(None);
         };
         let input = format!("{spec}\n");
         // The header line is short: an object id, a type and a size.
         let max = usize::try_from(cap.saturating_add(256)).unwrap_or(usize::MAX);
-        let (out, _) = self.git.run_head(
-            ["cat-file", "--batch"],
-            Mode::Background,
-            input.as_bytes(),
-            max,
-        )?;
+        let (out, _) = self
+            .git
+            .run_head_async(
+                ["cat-file", "--batch"],
+                Mode::Background,
+                input.as_bytes(),
+                max,
+            )
+            .await?;
         match parse_batch(&out) {
             Ok(Batch::Missing) => Ok(None),
             Ok(Batch::Found { kind, .. }) if kind != "blob" => Ok(None),
@@ -112,6 +120,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -152,17 +161,26 @@ mod tests {
         let repo = user_repo(tmp.path());
         let whole = repo
             .read_blob("HEAD", "b.bin", PREVIEW_CAP)
+            .wait()
             .unwrap()
             .unwrap();
         assert!(whole.complete);
         assert_eq!(whole.bytes, data);
-        let head = repo.read_blob("HEAD", "b.bin", 100).unwrap().unwrap();
+        let head = repo
+            .read_blob("HEAD", "b.bin", 100)
+            .wait()
+            .unwrap()
+            .unwrap();
         assert!(!head.complete);
         assert_eq!(head.size, 5000);
         assert_eq!(head.bytes, data[..100]);
-        let staged = repo.read_blob("", "b.bin", PREVIEW_CAP).unwrap().unwrap();
+        let staged = repo
+            .read_blob("", "b.bin", PREVIEW_CAP)
+            .wait()
+            .unwrap()
+            .unwrap();
         assert_eq!(staged.bytes, data);
-        assert_eq!(repo.read_blob("HEAD", "none.bin", 10).unwrap(), None);
+        assert_eq!(repo.read_blob("HEAD", "none.bin", 10).wait().unwrap(), None);
         assert!(
             repo.git
                 .log

@@ -138,33 +138,39 @@ pub fn gh_runner_in(gh: &Path, dir: &Path, log: &CommandLog, config_dir: Option<
 /// The gh config folder updates read through: `None` (the user's own gh) while it is signed
 /// in, else the first app account folder under `data_dir` that is. Updates need any signed-in
 /// account, so one added in the app is enough; nothing is changed in either config.
-pub fn account_dir(gh: &Path, log: &CommandLog, data_dir: Option<&Path>) -> Option<PathBuf> {
-    if gh_state_in(gh, log, None) != GhState::SignedOut {
+pub async fn account_dir(gh: &Path, log: &CommandLog, data_dir: Option<&Path>) -> Option<PathBuf> {
+    if gh_state_in(gh, log, None).await != GhState::SignedOut {
         return None;
     }
-    data_dir
+    for d in data_dir
         .map(github::accounts::managed_dirs)
         .unwrap_or_default()
-        .into_iter()
-        .find(|d| gh_state_in(gh, log, Some(d)) == GhState::Ready)
+    {
+        if gh_state_in(gh, log, Some(&d)).await == GhState::Ready {
+            return Some(d);
+        }
+    }
+    None
 }
 
 /// Whether gh can fetch updates: started, and signed in to github.com (gh's
 /// release commands need a sign-in).
 #[cfg(test)]
-pub fn gh_state(gh: &Path, log: &CommandLog) -> GhState {
-    gh_state_in(gh, log, None)
+pub async fn gh_state(gh: &Path, log: &CommandLog) -> GhState {
+    gh_state_in(gh, log, None).await
 }
 
 /// As [`gh_state`], reading the sign-in in `config_dir` when given.
-pub fn gh_state_in(gh: &Path, log: &CommandLog, config_dir: Option<&Path>) -> GhState {
+pub async fn gh_state_in(gh: &Path, log: &CommandLog, config_dir: Option<&Path>) -> GhState {
     match github::availability_in(
         gh,
         &std::env::temp_dir(),
         log.clone(),
         Some(release::APP_REPO),
         config_dir,
-    ) {
+    )
+    .await
+    {
         Availability::Missing => GhState::Missing,
         Availability::Ready { .. } => GhState::Ready,
         _ => GhState::SignedOut,
@@ -173,9 +179,14 @@ pub fn gh_state_in(gh: &Path, log: &CommandLog, config_dir: Option<&Path>) -> Gh
 
 /// The app's latest release and the repository it was found in: [`release::APP_REPOS`] in order,
 /// the next tried when one does not exist or has no release yet.
-pub fn latest_app_release(gh: &Runner) -> Result<Option<(&'static str, Release)>, UpdateError> {
+pub async fn latest_app_release(
+    gh: &Runner,
+) -> Result<Option<(&'static str, Release)>, UpdateError> {
     for repo in release::APP_REPOS {
-        match gh.run(release::view_latest(repo), Mode::Background) {
+        match gh
+            .run_async(release::view_latest(repo), Mode::Background)
+            .await
+        {
             Ok(out) => {
                 return Ok(Some((
                     repo,
@@ -191,8 +202,11 @@ pub fn latest_app_release(gh: &Runner) -> Result<Option<(&'static str, Release)>
 }
 
 /// The latest published release of `repo`; `Ok(None)` when it has none yet.
-pub fn latest_release(gh: &Runner, repo: &str) -> Result<Option<Release>, UpdateError> {
-    match gh.run(release::view_latest(repo), Mode::Background) {
+pub async fn latest_release(gh: &Runner, repo: &str) -> Result<Option<Release>, UpdateError> {
+    match gh
+        .run_async(release::view_latest(repo), Mode::Background)
+        .await
+    {
         Ok(out) => Ok(Some(
             release::parse_release(&out).map_err(UpdateError::from)?,
         )),
@@ -204,13 +218,13 @@ pub fn latest_release(gh: &Runner, repo: &str) -> Result<Option<Release>, Update
 }
 
 /// Runs `program --version` and reads it with `parse`.
-pub fn installed_version(
+pub async fn installed_version(
     program: &Path,
     log: &CommandLog,
     parse: fn(&str) -> Option<String>,
 ) -> Option<String> {
     let r = Runner::new(program, std::env::temp_dir(), log.clone());
-    let out = r.run(["--version"], Mode::Background).ok()?;
+    let out = r.run_async(["--version"], Mode::Background).await.ok()?;
     parse(&String::from_utf8_lossy(&out))
 }
 
@@ -227,7 +241,7 @@ pub fn source_repo(tool: Tool, p: Platform) -> Option<&'static str> {
 }
 
 /// Checks every program: versions with `--version`, latest releases through gh.
-pub fn check(
+pub async fn check(
     git: &Path,
     gh: &Path,
     josh: Option<&Path>,
@@ -236,45 +250,50 @@ pub fn check(
     config_dir: Option<&Path>,
 ) -> Report {
     let p = Platform::current();
-    let gh_st = gh_state_in(gh, log, config_dir);
+    let gh_st = gh_state_in(gh, log, config_dir).await;
     let runner = gh_runner_in(gh, &std::env::temp_dir(), log, config_dir);
-    let tools = Tool::ALL
-        .iter()
-        .map(|&tool| {
-            let installed = match tool {
-                Tool::App => Some(env!("CARGO_PKG_VERSION").to_string()),
-                Tool::Git => installed_version(git, log, version::parse_git),
-                Tool::Gh => installed_version(gh, log, version::parse_gh),
-                Tool::Josh => josh.and_then(|j| installed_version(j, log, version::parse_josh)),
-                Tool::Claude => {
-                    claude.and_then(|c| installed_version(c, log, version::parse_claude))
-                }
-            };
-            let (latest, latest_note) = match (source_repo(tool, p), &gh_st) {
-                (None, _) => (None, None),
-                (Some(_), GhState::Missing) => (None, Some(UpdateError::GhMissing.to_string())),
-                (Some(_), GhState::SignedOut) => (None, Some(UpdateError::GhSignedOut.to_string())),
-                (Some(_), GhState::Ready) if tool == Tool::App => {
-                    match latest_app_release(&runner) {
-                        Ok(Some((_, r))) => (Some(r), None),
-                        Ok(None) => (None, Some(UpdateError::NoRelease.to_string())),
-                        Err(e) => (None, Some(e.to_string())),
-                    }
-                }
-                (Some(repo), GhState::Ready) => match latest_release(&runner, repo) {
-                    Ok(Some(r)) => (Some(r), None),
+    // Every tool is asked at once: a slow program or release read holds up no other.
+    let runner = &runner;
+    let gh_ref = &gh_st;
+    let tools = crate::offload::join_all(Tool::ALL.iter().map(|&tool| async move {
+        let installed = match tool {
+            Tool::App => Some(env!("CARGO_PKG_VERSION").to_string()),
+            Tool::Git => installed_version(git, log, version::parse_git).await,
+            Tool::Gh => installed_version(gh, log, version::parse_gh).await,
+            Tool::Josh => match josh {
+                Some(j) => installed_version(j, log, version::parse_josh).await,
+                None => None,
+            },
+            Tool::Claude => match claude {
+                Some(c) => installed_version(c, log, version::parse_claude).await,
+                None => None,
+            },
+        };
+        let (latest, latest_note) = match (source_repo(tool, p), gh_ref) {
+            (None, _) => (None, None),
+            (Some(_), GhState::Missing) => (None, Some(UpdateError::GhMissing.to_string())),
+            (Some(_), GhState::SignedOut) => (None, Some(UpdateError::GhSignedOut.to_string())),
+            (Some(_), GhState::Ready) if tool == Tool::App => {
+                match latest_app_release(runner).await {
+                    Ok(Some((_, r))) => (Some(r), None),
                     Ok(None) => (None, Some(UpdateError::NoRelease.to_string())),
                     Err(e) => (None, Some(e.to_string())),
-                },
-            };
-            ToolStatus {
-                tool,
-                installed,
-                latest,
-                latest_note,
+                }
             }
-        })
-        .collect();
+            (Some(repo), GhState::Ready) => match latest_release(runner, repo).await {
+                Ok(Some(r)) => (Some(r), None),
+                Ok(None) => (None, Some(UpdateError::NoRelease.to_string())),
+                Err(e) => (None, Some(e.to_string())),
+            },
+        };
+        ToolStatus {
+            tool,
+            installed,
+            latest,
+            latest_note,
+        }
+    }))
+    .await;
     Report { gh: gh_st, tools }
 }
 
@@ -298,7 +317,7 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
 
 /// Downloads `pick` of `release` into `dir` through gh and checks it against its published
 /// SHA-256 (the `.sha256` asset, else GitHub's digest). A mismatched file is deleted.
-pub fn download_verified(
+pub async fn download_verified(
     gh: &Runner,
     repo: &str,
     release: &Release,
@@ -308,16 +327,22 @@ pub fn download_verified(
     std::fs::create_dir_all(dir).map_err(io_err)?;
     let tag = &release.tag_name;
     let expected = if let Some(sha) = &pick.sha_asset {
-        gh.run(release::download(repo, tag, sha, dir), Mode::User)?;
+        gh.run_async(release::download(repo, tag, sha, dir), Mode::User)
+            .await?;
         let text = std::fs::read_to_string(dir.join(sha)).map_err(io_err)?;
         release::parse_sha256_file(&text)
     } else {
         pick.digest.as_deref().and_then(release::parse_digest)
     }
     .ok_or_else(|| UpdateError::NoChecksum(pick.asset.clone()))?;
-    gh.run(release::download(repo, tag, &pick.asset, dir), Mode::User)?;
+    gh.run_async(release::download(repo, tag, &pick.asset, dir), Mode::User)
+        .await?;
     let file = dir.join(&pick.asset);
-    let actual = sha256_file(&file).map_err(io_err)?;
+    // Hashing a large download is file and CPU work: the blocking pool, never the caller.
+    let hashed = file.clone();
+    let actual = crate::offload::unblock(move || sha256_file(&hashed))
+        .await
+        .map_err(io_err)?;
     if actual != expected {
         let _ = std::fs::remove_file(&file);
         return Err(UpdateError::ChecksumMismatch {
@@ -339,7 +364,7 @@ pub fn tar_program() -> PathBuf {
 }
 
 /// Unpacks `archive` into the empty folder `into` and finds the program `exe` inside.
-pub fn unpack_program(
+pub async fn unpack_program(
     tar: &Path,
     archive: &Path,
     into: &Path,
@@ -349,7 +374,8 @@ pub fn unpack_program(
     let _ = std::fs::remove_dir_all(into);
     std::fs::create_dir_all(into).map_err(io_err)?;
     Runner::new(tar, into, log.clone())
-        .run(release::extract(archive, into), Mode::User)
+        .run_async(release::extract(archive, into), Mode::User)
+        .await
         .map_err(|e| UpdateError::Failed(e.to_string()))?;
     find_file(into, exe).ok_or_else(|| UpdateError::Failed(format!("{exe} is not in the download")))
 }
@@ -382,7 +408,7 @@ fn make_executable(_: &Path) -> std::io::Result<()> {
 
 /// Installs (or updates) josh from `release` into `tools` (`<tools>/josh[.exe]`). The download
 /// and unpacking happen in `<tools>/.download`, removed afterwards.
-pub fn install_josh(
+pub async fn install_josh(
     gh: &Runner,
     release: &Release,
     p: Platform,
@@ -391,18 +417,21 @@ pub fn install_josh(
 ) -> Result<PathBuf, UpdateError> {
     let pick = release::pick_josh(release, p).ok_or_else(|| UpdateError::NoAsset(p.target()))?;
     let work = tools.join(".download");
-    let result = (|| {
-        let file = download_verified(gh, release::JOSH_REPO, release, &pick, &work)?;
+    let result = async {
+        let file = download_verified(gh, release::JOSH_REPO, release, &pick, &work).await?;
         let exe = p.exe("josh");
         let program = match pick.packing {
-            Packing::Archive => unpack_program(tar, &file, &work.join("out"), &exe, &gh.log)?,
+            Packing::Archive => {
+                unpack_program(tar, &file, &work.join("out"), &exe, &gh.log).await?
+            }
             Packing::Bare | Packing::Installer => file,
         };
         let dest = tools.join(&exe);
         std::fs::copy(&program, &dest).map_err(io_err)?;
         make_executable(&dest).map_err(io_err)?;
         Ok(dest)
-    })();
+    }
+    .await;
     let _ = std::fs::remove_dir_all(&work);
     result
 }
@@ -454,7 +483,7 @@ pub enum SelfUpdate {
 /// Downloads the app's `release` (found in `repo`, one of [`release::APP_REPOS`]) for `p` into
 /// `work` and checks its SHA-256. An installer is left there for the caller; an archive is
 /// unpacked and swapped in for `current`.
-pub fn self_update(
+pub async fn self_update(
     gh: &Runner,
     repo: &str,
     release: &Release,
@@ -465,15 +494,16 @@ pub fn self_update(
 ) -> Result<SelfUpdate, UpdateError> {
     let pick = release::pick_app(release, p).ok_or_else(|| UpdateError::NoAsset(p.target()))?;
     let _ = std::fs::remove_dir_all(work);
-    let file = download_verified(gh, repo, release, &pick, work);
+    let file = download_verified(gh, repo, release, &pick, work).await;
     if pick.packing == Packing::Installer {
         // Kept: msiexec reads it after this app has quit.
         return file.map(SelfUpdate::Installer);
     }
-    let result = file.and_then(|file| {
+    let result = async {
+        let file = file?;
         let out = work.join("out");
         let new_name = p.exe(release::APP_PROGRAM);
-        let program = unpack_program(tar, &file, &out, &new_name, &gh.log)?;
+        let program = unpack_program(tar, &file, &out, &new_name, &gh.log).await?;
         swap_binary(current, &program)?;
         // The command line beside the app is replaced too, when the archive has it.
         let cli = current.with_file_name(p.exe(crate::cli::BIN));
@@ -497,17 +527,19 @@ pub fn self_update(
             }
         }
         Ok(SelfUpdate::Swapped)
-    });
+    }
+    .await;
     let _ = std::fs::remove_dir_all(work);
     result
 }
 
 /// Starts the checked installer (`msiexec /i <file> /passive`, through `cmd /c start` so it
 /// keeps running once the app quits). Logged through [`Runner`]; a user action.
-pub fn start_installer(msi: &Path, log: &CommandLog) -> Result<(), UpdateError> {
+pub async fn start_installer(msi: &Path, log: &CommandLog) -> Result<(), UpdateError> {
     let (program, args) = release::installer_launch(msi);
     Runner::new(program, std::env::temp_dir(), log.clone())
-        .run(args, Mode::User)
+        .run_async(args, Mode::User)
+        .await
         .map(|_| ())
         .map_err(|e| UpdateError::Failed(e.to_string()))
 }
@@ -599,7 +631,7 @@ pub fn install_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
 
 /// Runs a runnable update command (logged; a user action). `git` is the configured git path, so
 /// `update-git-for-windows` updates the git the app uses.
-pub fn run_update_command(
+pub async fn run_update_command(
     c: &UpdateCommand,
     git: &Path,
     log: &CommandLog,
@@ -616,7 +648,8 @@ pub fn run_update_command(
         PathBuf::from(&c.program)
     };
     Runner::new(program, std::env::temp_dir(), log.clone())
-        .run(&c.args, Mode::User)
+        .run_async(&c.args, Mode::User)
+        .await
         .map(|_| ())
         .map_err(|e| UpdateError::Failed(e.to_string()))
 }
@@ -658,6 +691,7 @@ mod tests {
     use super::release::Asset;
     use super::*;
     use crate::forge::github::fake::FakeGh;
+    use crate::git::Wait as _;
 
     fn hex(bytes: &[u8]) -> String {
         Sha256::digest(bytes)
@@ -695,7 +729,9 @@ mod tests {
             digest: None,
         };
         let out = tempfile::tempdir().unwrap();
-        let file = download_verified(&gh, "o/r", &r, &pick, out.path()).unwrap();
+        let file = download_verified(&gh, "o/r", &r, &pick, out.path())
+            .wait()
+            .unwrap();
         assert_eq!(std::fs::read(file).unwrap(), body);
         let calls = f.calls();
         assert!(calls[0].starts_with("release download r1 -R o/r --pattern j.zip.sha256 --dir"));
@@ -715,7 +751,7 @@ mod tests {
         let pick = release::pick_named_for_test(&r, "j.zip");
         let out = tempfile::tempdir().unwrap();
         assert_eq!(
-            download_verified(&gh, "o/r", &r, &pick, out.path()),
+            download_verified(&gh, "o/r", &r, &pick, out.path()).wait(),
             Err(UpdateError::ChecksumMismatch {
                 asset: "j.zip".into()
             })
@@ -725,11 +761,15 @@ mod tests {
         let mut no_sum = pick.clone();
         no_sum.sha_asset = None;
         assert_eq!(
-            download_verified(&gh, "o/r", &r, &no_sum, out.path()),
+            download_verified(&gh, "o/r", &r, &no_sum, out.path()).wait(),
             Err(UpdateError::NoChecksum("j.zip".into()))
         );
         no_sum.digest = Some(format!("sha256:{}", hex(b"tampered")));
-        assert!(download_verified(&gh, "o/r", &r, &no_sum, out.path()).is_ok());
+        assert!(
+            download_verified(&gh, "o/r", &r, &no_sum, out.path())
+                .wait()
+                .is_ok()
+        );
     }
 
     #[test]
@@ -741,7 +781,7 @@ mod tests {
             "release-view",
             "GraphQL: Could not resolve to a Repository with the name 'Rix-Group/Git-eze'.",
         );
-        assert_eq!(latest_app_release(&gh), Ok(None));
+        assert_eq!(latest_app_release(&gh).wait(), Ok(None));
         let calls = f.calls();
         assert_eq!(calls.len(), 1, "{calls:?}");
         assert!(calls[0].contains(release::APP_REPO), "{calls:?}");
@@ -750,10 +790,13 @@ mod tests {
             "release-view",
             "To get started with GitHub CLI, please run:  gh auth login",
         );
-        assert_eq!(latest_app_release(&gh), Err(UpdateError::GhSignedOut));
+        assert_eq!(
+            latest_app_release(&gh).wait(),
+            Err(UpdateError::GhSignedOut)
+        );
         std::fs::remove_file(f.dir.path().join("release-view.err")).unwrap();
         f.answer("release-view", include_str!("fixtures/gh_release.json"));
-        let (repo, r) = latest_app_release(&gh).unwrap().unwrap();
+        let (repo, r) = latest_app_release(&gh).wait().unwrap().unwrap();
         assert_eq!((repo, r.version().as_str()), (release::APP_REPO, "2.107.0"));
     }
 
@@ -763,19 +806,20 @@ mod tests {
         let log = CommandLog::default();
         let gh = gh_runner(&f.program, f.dir.path(), &log);
         f.fail("release-view", "release not found");
-        assert_eq!(latest_release(&gh, release::APP_REPO), Ok(None));
+        assert_eq!(latest_release(&gh, release::APP_REPO).wait(), Ok(None));
         f.fail(
             "release-view",
             "To get started with GitHub CLI, please run:  gh auth login",
         );
         assert_eq!(
-            latest_release(&gh, release::APP_REPO),
+            latest_release(&gh, release::APP_REPO).wait(),
             Err(UpdateError::GhSignedOut)
         );
         std::fs::remove_file(f.dir.path().join("release-view.err")).unwrap();
         f.answer("release-view", include_str!("fixtures/gh_release.json"));
         assert_eq!(
             latest_release(&gh, release::GH_REPO)
+                .wait()
                 .unwrap()
                 .unwrap()
                 .version(),
@@ -783,30 +827,39 @@ mod tests {
         );
         let missing = gh_runner(&f.dir.path().join("nope"), f.dir.path(), &log);
         assert_eq!(
-            latest_release(&missing, release::GH_REPO),
+            latest_release(&missing, release::GH_REPO).wait(),
             Err(UpdateError::GhMissing)
         );
-        assert_eq!(gh_state(&f.dir.path().join("nope"), &log), GhState::Missing);
+        assert_eq!(
+            gh_state(&f.dir.path().join("nope"), &log).wait(),
+            GhState::Missing
+        );
         f.answer(
             "auth-status",
             include_str!("../forge/github/fixtures/auth_none.json"),
         );
-        assert_eq!(gh_state(&f.program, &log), GhState::SignedOut);
+        assert_eq!(gh_state(&f.program, &log).wait(), GhState::SignedOut);
         f.answer(
             "auth-status",
             include_str!("../forge/github/fixtures/auth_ok.json"),
         );
-        assert_eq!(gh_state(&f.program, &log), GhState::Ready);
+        assert_eq!(gh_state(&f.program, &log).wait(), GhState::Ready);
         // Signed in on the user's own gh: updates read through it, not an app account.
         let data = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(data.path().join("gh-accounts/1")).unwrap();
-        assert_eq!(account_dir(&f.program, &log, Some(data.path())), None);
+        assert_eq!(
+            account_dir(&f.program, &log, Some(data.path())).wait(),
+            None
+        );
         // Signed out everywhere: no folder is picked.
         f.answer(
             "auth-status",
             include_str!("../forge/github/fixtures/auth_none.json"),
         );
-        assert_eq!(account_dir(&f.program, &log, Some(data.path())), None);
+        assert_eq!(
+            account_dir(&f.program, &log, Some(data.path())).wait(),
+            None
+        );
     }
 
     /// Makes an archive holding `dir/name` with the system tar, as a release would publish it.
@@ -854,7 +907,7 @@ mod tests {
         f.asset(&format!("{name}.sha256"), hex(&bytes).as_bytes());
         let r = rel("r1.0", &[&name, &format!("{name}.sha256")]);
         let tools = tempfile::tempdir().unwrap();
-        let dest = install_josh(&gh, &r, p, tools.path(), &tar).unwrap();
+        let dest = install_josh(&gh, &r, p, tools.path(), &tar).wait().unwrap();
         assert_eq!(dest, tools.path().join(p.exe("josh")));
         assert_eq!(std::fs::read(&dest).unwrap(), b"josh binary");
         assert!(!tools.path().join(".download").exists(), "cleaned up");
@@ -865,7 +918,7 @@ mod tests {
             arch: "riscv64",
         };
         assert!(matches!(
-            install_josh(&gh, &r, other, tools.path(), &tar),
+            install_josh(&gh, &r, other, tools.path(), &tar).wait(),
             Err(UpdateError::NoAsset(_))
         ));
     }
@@ -910,7 +963,7 @@ mod tests {
         let l = update_command(Tool::Gh, Os::Linux).unwrap();
         assert!(!l.runnable);
         assert_eq!(
-            run_update_command(&l, Path::new("git"), &CommandLog::default()),
+            run_update_command(&l, Path::new("git"), &CommandLog::default()).wait(),
             Err(UpdateError::Failed(l.display()))
         );
         assert_eq!(update_command(Tool::Josh, Os::Windows), None);
@@ -1008,6 +1061,7 @@ mod tests {
             &work,
             Path::new("tar"),
         )
+        .wait()
         .unwrap();
         assert_eq!(got, SelfUpdate::Installer(work.join(name)));
         assert_eq!(std::fs::read(work.join(name)).unwrap(), body);

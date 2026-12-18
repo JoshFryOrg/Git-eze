@@ -110,11 +110,11 @@ impl Tab {
     }
 
     /// Runs a write in the background, then refreshes; `on_ok` runs after a success.
-    pub(super) fn run_write(
+    pub(super) fn run_write<F: Future<Output = Result<(), String>> + Send + 'static>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo) -> Result<(), String> + Send + 'static,
+        f: impl FnOnce(Repo) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         self.run_write_with(window, cx, f, move |this, (), window, cx| {
@@ -125,11 +125,14 @@ impl Tab {
     /// As `run_write`, handing a success value to `on_ok` (a delete that needs a second
     /// confirmation, for example). An error is shown in the banner; the progress banner of a
     /// long command is cleared either way.
-    pub(super) fn run_write_with<T: Send + 'static>(
+    pub(super) fn run_write_with<
+        T: Send + 'static,
+        F: Future<Output = Result<T, String>> + Send + 'static,
+    >(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo) -> Result<T, String> + Send + 'static,
+        f: impl FnOnce(Repo) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     ) {
         self.run_write_full(window, cx, f, on_ok, |this, e, _, _| {
@@ -139,11 +142,14 @@ impl Tab {
 
     /// As `run_write_with`, with `on_err` deciding how a failure is shown (a failing hook gets
     /// its own banner with Retry).
-    pub(super) fn run_write_full<T: Send + 'static>(
+    pub(super) fn run_write_full<
+        T: Send + 'static,
+        F: Future<Output = Result<T, String>> + Send + 'static,
+    >(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo) -> Result<T, String> + Send + 'static,
+        f: impl FnOnce(Repo) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
         on_err: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
     ) {
@@ -157,10 +163,15 @@ impl Tab {
         self.hook_failure = None;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx.background_spawn(async move { f(&repo) }).await;
+            // The write is awaited: no thread waits while git runs.
+            let result = f(repo).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
-                this.progress = None;
+                if let Some((label, _)) = this.progress.take()
+                    && result.is_ok()
+                {
+                    this.progress_done = Some(super::branches::done_label(label));
+                }
                 // Rows move after a write; the pointer's row is found again on its next move.
                 this.hovered_row = None;
                 match result {
@@ -309,7 +320,10 @@ impl Tab {
             this.run_write(
                 window,
                 cx,
-                move |r| r.stage(&p).map_err(|e| e.to_string()),
+                move |r| async move {
+                    let r = &r;
+                    r.stage(&p).await.map_err(|e| e.to_string())
+                },
                 |_, _, _| {},
             );
         });
@@ -319,7 +333,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.unstage(&paths).map_err(|e| e.to_string()),
+            move |r| async move {
+                let r = &r;
+                r.unstage(&paths).await.map_err(|e| e.to_string())
+            },
             |_, _, _| {},
         );
     }
@@ -341,7 +358,10 @@ impl Tab {
             this.run_write(
                 window,
                 cx,
-                |r| r.stage_all().map_err(|e| e.to_string()),
+                move |r| async move {
+                    let r = &r;
+                    r.stage_all().await.map_err(|e| e.to_string())
+                },
                 |_, _, _| {},
             );
         });
@@ -351,7 +371,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            |r| r.unstage_all().map_err(|e| e.to_string()),
+            move |r| async move {
+                let r = &r;
+                r.unstage_all().await.map_err(|e| e.to_string())
+            },
             |_, _, _| {},
         );
     }
@@ -375,7 +398,10 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.discard(&e, staged).map_err(|e| e.to_string()),
+                    move |r| async move {
+                        let r = &r;
+                        r.discard(&e, staged).await.map_err(|e| e.to_string())
+                    },
                     |_, _, _| {},
                 );
             },
@@ -386,7 +412,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.add_to_gitignore(&pattern).map_err(|e| e.to_string()),
+            move |r| async move {
+                let r = &r;
+                r.add_to_gitignore(&pattern).map_err(|e| e.to_string())
+            },
             |_, _, _| {},
         );
     }
@@ -455,12 +484,12 @@ impl Tab {
             return;
         };
         cx.spawn_in(window, async move |this, cx| {
-            let text = cx
-                .background_spawn(async move {
-                    repo.commit_template()
-                        .and_then(|t| crate::app::commit_help::template_text(&t))
-                })
-                .await;
+            let text = async move {
+                repo.commit_template()
+                    .await
+                    .and_then(|t| crate::app::commit_help::template_text(&t))
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match text {
                     None => this.op_notice = Some(s::COMMIT_NO_TEMPLATE.to_string()),
@@ -602,7 +631,12 @@ impl Tab {
             this.run_write(
                 window,
                 cx,
-                move |r| r.apply(&patch, action.target()).map_err(|e| e.to_string()),
+                move |r| async move {
+                    let r = &r;
+                    r.apply(&patch, action.target())
+                        .await
+                        .map_err(|e| e.to_string())
+                },
                 |this, _, cx| {
                     this.line_selection = None;
                     cx.notify();
@@ -635,9 +669,7 @@ impl Tab {
         }
         let repo = state.repo.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let msg = cx
-                .background_spawn(async move { repo.last_message() })
-                .await;
+            let msg = async move { repo.last_message().await }.await;
             let _ = this.update_in(cx, |this, window, cx| match msg {
                 Ok(m) => {
                     let (summary, body) = split_message(&m);
@@ -738,27 +770,31 @@ impl Tab {
                 },
                 window,
                 cx,
-                move |r, p| {
-                    let mark = |op| {
-                        if let Ok(mut f) = failed.lock() {
-                            *f = Some(op);
+                move |r, p| async move {
+                    let (r, p) = (&r, &p);
+                    {
+                        let mark = |op| {
+                            if let Ok(mut f) = failed.lock() {
+                                *f = Some(op);
+                            }
+                        };
+                        if stage_all {
+                            r.stage_all().await.map_err(|e| e.to_string())?;
                         }
-                    };
-                    if stage_all {
-                        r.stage_all().map_err(|e| e.to_string())?;
+                        r.commit_streamed(&message, opts, p).await.map_err(|e| {
+                            mark(HookedOp::Commit);
+                            super::branches::error_text(&e)
+                        })?;
+                        if push {
+                            r.push_branch_with(has_upstream, false, opts.skip_hooks, p)
+                                .await
+                                .map_err(|e| {
+                                    mark(HookedOp::Push);
+                                    super::branches::error_text(&e)
+                                })?;
+                        }
+                        Ok(())
                     }
-                    r.commit_streamed(&message, opts, p).map_err(|e| {
-                        mark(HookedOp::Commit);
-                        super::branches::error_text(&e)
-                    })?;
-                    if push {
-                        r.push_branch_with(has_upstream, false, opts.skip_hooks, p)
-                            .map_err(|e| {
-                                mark(HookedOp::Push);
-                                super::branches::error_text(&e)
-                            })?;
-                    }
-                    Ok(())
                 },
                 move |this, w, cx| {
                     clear(this, w, cx);
@@ -936,16 +972,18 @@ impl Tab {
                         .item(item(
                             s::TAKE_OURS_FILE,
                             Rc::new(move |this, w, cx| {
-                                this.resolve_path(b.clone(), w, cx, |r, p| {
-                                    r.take_side(p, crate::git::conflict::Side::Ours)
+                                this.resolve_path(b.clone(), w, cx, move |r, p| async move {
+                                    let (r, p) = (&r, &p);
+                                    r.take_side(p, crate::git::conflict::Side::Ours).await
                                 })
                             }),
                         ))
                         .item(item(
                             s::TAKE_THEIRS_FILE,
                             Rc::new(move |this, w, cx| {
-                                this.resolve_path(c.clone(), w, cx, |r, p| {
-                                    r.take_side(p, crate::git::conflict::Side::Theirs)
+                                this.resolve_path(c.clone(), w, cx, move |r, p| async move {
+                                    let (r, p) = (&r, &p);
+                                    r.take_side(p, crate::git::conflict::Side::Theirs).await
                                 })
                             }),
                         ));
@@ -1057,7 +1095,12 @@ impl Tab {
     pub(super) fn render_hunk_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
         let actions = self.hunk_actions();
-        if actions.is_empty() {
+        // The rendered view (Markdown, a table) has no lines to select.
+        let rendered = self
+            .diff_render
+            .as_ref()
+            .is_some_and(|(src, _)| self.diff_open.as_ref() == Some(src));
+        if actions.is_empty() || rendered {
             return None;
         }
         let bar = div()

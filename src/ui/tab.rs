@@ -89,6 +89,10 @@ pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
 /// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
+/// How strongly the selected graph row is tinted with the accent colour.
+const SELECTED_TINT: f32 = 0.28;
+/// Every graph row's tint in its lane's colour.
+const LANE_TINT: f32 = 0.07;
 
 mod rebase;
 mod repo_sets;
@@ -144,6 +148,10 @@ pub struct Tab {
     diff_error: Option<String>,
     /// A patch is being read for the open diff: shows "Loading" rather than "No changes".
     diff_loading: bool,
+    /// The patch read in flight; replacing it drops the old one, which stops its `git diff`.
+    _diff_task: Option<Task<()>>,
+    /// The selected commit's file and message read in flight, replaced the same way.
+    _commit_task: Option<Task<()>>,
     /// File lists show folders (true) or full paths (false).
     tree_view: bool,
     /// A panel or column edge being dragged, and the layout as dragged so far (saved on drop).
@@ -168,6 +176,8 @@ pub struct Tab {
     toolbar_h: ScrollHandle,
     /// The diff header's buttons scroll sideways when the pane is narrow.
     diff_head_h: ScrollHandle,
+    /// Scroll of the file preview above the diff (pictures, archive lists).
+    diff_extra_scroll: ScrollHandle,
     /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
     linked_worktree: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
@@ -204,6 +214,11 @@ pub struct Tab {
     refs_held: bool,
     /// The long command running now (fetch, pull, push, clone) and its progress.
     progress: Option<(&'static str, crate::git::runner::Progress)>,
+    /// What the last long command finished ("Pushed"), shown until the refresh after it has
+    /// redrawn the graph and a moment more, so the moved branch is seen with the notice.
+    progress_done: Option<&'static str>,
+    /// A saved view's search, applied on the next frame (`Some(None)` closes the search).
+    view_search: Option<Option<crate::git::search::Query>>,
     _progress_task: Option<Task<()>>,
     /// The background fetch timer (none when the interval setting is 0).
     _fetch_task: Option<Task<()>>,
@@ -226,6 +241,9 @@ pub struct Tab {
     collapsed: std::collections::HashSet<String>,
     /// Name folders closed in the left panel (`section:path`), for this session only.
     closed_folders: std::collections::HashSet<String>,
+    /// The left panel's virtual list and the items it was last given.
+    side_list: ListState,
+    side_rows: std::rc::Rc<Vec<branches::SideItem>>,
     /// The graph row whose right-click menu is open, drawn marked meanwhile.
     menu_row: Option<usize>,
     /// The pull request shown in place of the graph, per window.
@@ -294,7 +312,18 @@ impl Tab {
     pub fn new(initial: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let settings = app_state::settings(cx).clone();
         let log = CommandLog::default();
-        let git_version = check_git(&settings.git(), &log).map_err(|e| e.to_string());
+        // Whether git runs is checked without holding the UI thread; the window shows the
+        // problem once the answer is in.
+        let git_version = Ok(String::new());
+        let (git, check_log) = (settings.git(), log.clone());
+        cx.spawn(async move |this, cx| {
+            let v = check_git(&git, &check_log).await.map_err(|e| e.to_string());
+            let _ = this.update(cx, |this, cx| {
+                this.git_version = v;
+                cx.notify();
+            });
+        })
+        .detach();
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let commit_box = Self::new_commit_box(window, cx);
@@ -323,6 +352,8 @@ impl Tab {
             diff_open: None,
             diff_error: None,
             diff_loading: false,
+            _diff_task: None,
+            _commit_task: None,
             tree_view: false,
             splitter: None,
             live_layout: None,
@@ -336,6 +367,7 @@ impl Tab {
             graph_h: ScrollHandle::new(),
             toolbar_h: ScrollHandle::new(),
             diff_head_h: ScrollHandle::new(),
+            diff_extra_scroll: ScrollHandle::new(),
             linked_worktree: false,
             open_folders: HashMap::new(),
             all_files: false,
@@ -348,6 +380,8 @@ impl Tab {
             ai_status: None,
             ai_draft: None,
             refresh_pending: false,
+            progress_done: None,
+            view_search: None,
             hovered_row: None,
             line_selection: None,
             hovered_refs: None,
@@ -364,6 +398,8 @@ impl Tab {
             pr_filter: Default::default(),
             collapsed: Default::default(),
             closed_folders: Default::default(),
+            side_list: ListState::new(0, ListAlignment::Top, px(200.)),
+            side_rows: Default::default(),
             menu_row: None,
             pr_view: None,
             _gh_task: None,
@@ -446,7 +482,24 @@ impl Tab {
 
     /// Opens a repository here; `focus_existing` brings forward another view of it instead.
     fn open_with(&mut self, path: PathBuf, focus_existing: bool, cx: &mut Context<Self>) {
-        match Repo::open(&self.settings.git(), &path, &self.log) {
+        // Opening asks git (a rev-parse): awaited, so the UI thread never waits on it.
+        let (git, log) = (self.settings.git(), self.log.clone());
+        cx.spawn(async move |this, cx| {
+            let result = Repo::open(&git, &path, &log).await;
+            let _ = this.update(cx, |this, cx| this.opened(path, focus_existing, result, cx));
+        })
+        .detach();
+    }
+
+    /// The answer to [`Self::open_with`]: shows the repository, or why it could not open.
+    fn opened(
+        &mut self,
+        path: PathBuf,
+        focus_existing: bool,
+        result: Result<Repo, GitError>,
+        cx: &mut Context<Self>,
+    ) {
+        match result {
             Ok(repo) => {
                 if focus_existing
                     && self.root().as_deref() != Some(repo.root.as_path())
@@ -475,8 +528,8 @@ impl Tab {
                     .insert(root.clone())
                 {
                     let r = repo.clone();
-                    cx.background_spawn(async move {
-                        if let Err(e) = r.prune_backups() {
+                    cx.spawn(async move |_, _| {
+                        if let Err(e) = r.prune_backups().await {
                             tracing::warn!("pruning backups: {e}");
                         }
                     })
@@ -563,51 +616,75 @@ impl Tab {
         let legacy_stacks = self.settings.repo(&repo.root).stacks;
         let forge_hosts = self.settings.forge_hosts.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    let stacks = repo.migrate_stacks(&legacy_stacks);
-                    let status = repo.status()?;
-                    let refs = repo.refs()?;
-                    // One config read for the remote names, their URLs and every forge.
-                    let config = repo.remote_config()?;
-                    let owners: HashMap<String, String> = config
-                        .urls
-                        .iter()
-                        .filter_map(|(name, url)| {
-                            Some((name.clone(), avatar::github_owner_from_url(url)?))
-                        })
-                        .collect();
-                    let forge = crate::git::repo::origin_forge_in(&config, &forge_hosts);
-                    let github =
-                        (forge.kind == crate::forge::ForgeKind::GitHub).then(|| forge.repo.clone());
-                    let github = (
-                        github,
-                        forge,
-                        crate::git::repo::remote_forges_in(&config, &forge_hosts),
-                    );
-                    let remotes = config.names;
-                    let stashes = repo.stashes()?;
+            let result = async move {
+                // The reads are independent but for stashes -> graph page -> count and
+                // status -> extras, so each chain is its own future and all of them are
+                // awaited together: a git process costs ~100 ms to start on Windows, and one
+                // after another they made opening a large repository take seconds (plan
+                // `performance`). Awaiting holds no thread while git runs (plan `async`).
+                let repo = &repo;
+                let stacks = repo.migrate_stacks(&legacy_stacks);
+                let status = async {
+                    let st = repo.status().await?;
+                    let extras = worktrees::read_extras(repo, &st).await;
+                    Ok::<_, GitError>((st, extras))
+                };
+                let refs = repo.refs();
+                let config = repo.remote_config();
+                let history = history::read_state(repo);
+                let chain = async {
+                    let stashes = repo.stashes().await?;
                     let started = std::time::Instant::now();
-                    let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes)?;
-                    // A full first page means more to come: count it all for the scrollbar.
-                    let total = (listed == PAGE)
-                        .then(|| repo.graph_total(&walk, &stashes).ok())
-                        .flatten();
-                    let page = (commits, listed, total);
-                    let slow = started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph();
-                    let history = history::read_state(&repo)?;
-                    let extras = worktrees::read_extras(&repo, &status);
-                    Ok::<_, GitError>((
-                        (status, extras),
-                        (refs, stashes, stacks, legacy_stacks),
-                        (remotes, owners),
-                        page,
-                        slow,
-                        github,
-                        history,
-                    ))
-                })
+                    let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes).await?;
+                    let slow =
+                        started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph().await;
+                    // A full first page means more to come: count it all for the
+                    // scrollbar.
+                    let total = if listed == PAGE {
+                        repo.graph_total(&walk, &stashes).await.ok()
+                    } else {
+                        None
+                    };
+                    Ok::<_, GitError>((stashes, (commits, listed, total), slow))
+                };
+                use smol::future::zip;
+                let (((stacks, status), (refs, config)), (chain, history)) = zip(
+                    zip(zip(stacks, status), zip(refs, config)),
+                    zip(chain, history),
+                )
                 .await;
+                let (status, extras) = status?;
+                let refs = refs?;
+                let config = config?;
+                let (stashes, page, slow) = chain?;
+                let history = history?;
+                let owners: HashMap<String, String> = config
+                    .urls
+                    .iter()
+                    .filter_map(|(name, url)| {
+                        Some((name.clone(), avatar::github_owner_from_url(url)?))
+                    })
+                    .collect();
+                let forge = crate::git::repo::origin_forge_in(&config, &forge_hosts);
+                let github =
+                    (forge.kind == crate::forge::ForgeKind::GitHub).then(|| forge.repo.clone());
+                let github = (
+                    github,
+                    forge,
+                    crate::git::repo::remote_forges_in(&config, &forge_hosts),
+                );
+                let remotes = config.names;
+                Ok::<_, GitError>((
+                    (status, extras),
+                    (refs, stashes, stacks, legacy_stacks),
+                    (remotes, owners),
+                    page,
+                    slow,
+                    github,
+                    history,
+                ))
+            }
+            .await;
             let _ = this.update(cx, |this, cx| {
                 // A tab may have opened another repository while the read/import ran.
                 if this.root().as_ref() != Some(&refreshed_root) {
@@ -694,6 +771,9 @@ impl Tab {
                     this.refresh_github(false, cx);
                 }
                 this.read_signatures(cx);
+                if this.progress_done.is_some() && !this.refresh_pending {
+                    this.clear_done_later(cx);
+                }
                 if std::mem::take(&mut this.refresh_pending) {
                     this.refresh(cx);
                 }
@@ -717,9 +797,7 @@ impl Tab {
         let mut walk = state.walk.clone();
         walk.private_refs = self.settings.show_private_refs;
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { repo.graph_page(&walk, skip, PAGE, &stashes) })
-                .await;
+            let result = async move { repo.graph_page(&walk, skip, PAGE, &stashes).await }.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
                     state.loading_page = false;
@@ -861,16 +939,16 @@ impl Tab {
         }
         state.commit_files = None;
         let repo = state.repo.clone();
-        cx.spawn(async move |this, cx| {
+        self._commit_task = Some(cx.spawn(async move |this, cx| {
             let (files, message, sigs) = {
                 let id = id.clone();
-                cx.background_spawn(async move {
+                async move {
                     (
-                        repo.commit_files(&id),
-                        repo.commit_message(&id),
-                        repo.signatures(std::slice::from_ref(&id)),
+                        repo.commit_files(&id).await,
+                        repo.commit_message(&id).await,
+                        repo.signatures(std::slice::from_ref(&id)).await,
                     )
-                })
+                }
                 .await
             };
             let _ = this.update(cx, |this, cx| {
@@ -890,8 +968,7 @@ impl Tab {
                     cx.notify();
                 }
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
 
@@ -903,14 +980,13 @@ impl Tab {
         };
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    if !repo.may_write_commit_graph() {
-                        return None;
-                    }
-                    Some(repo.write_commit_graph().map_err(|e| e.to_string()))
-                })
-                .await;
+            let result = async move {
+                if !repo.may_write_commit_graph().await {
+                    return None;
+                }
+                Some(repo.write_commit_graph().await.map_err(|e| e.to_string()))
+            }
+            .await;
             let done = matches!(result, Some(Ok(())));
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut() {
@@ -955,7 +1031,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let list = {
                 let id = id.clone();
-                cx.background_spawn(async move { repo.tree_files(&id) })
+                async move { repo.tree_files(&id).await }
                     .await
                     .map_err(|e| e.to_string())
             };
@@ -1051,13 +1127,15 @@ impl Tab {
         let ws = self.diff_ws();
         let unit = self.diff_words;
         let started = std::time::Instant::now();
-        cx.spawn(async move |this, cx| {
+        self._diff_task = Some(cx.spawn(async move |this, cx| {
             let wanted = source.clone();
-            // Parsing a large patch and laying out its rows is real work too: it happens off the
-            // UI thread with the read.
-            let patch = cx
-                .background_spawn(async move {
-                    repo.patch_with_context(&source, context, ws).map(|text| {
+            // The read is awaited (no thread waits on git); parsing a large patch and laying out
+            // its rows is real work, so that alone runs on the background pool.
+            let read = repo.patch_with_context(&source, context, ws).await;
+            let patch = match read {
+                Err(e) => Err(e),
+                Ok(text) => Ok(cx
+                    .background_spawn(async move {
                         let fp = crate::git::patch::FilePatch::parse(&text);
                         let rows = fp
                             .as_ref()
@@ -1065,8 +1143,8 @@ impl Tab {
                             .map(|p| crate::app::diff_rows::DiffRows::build(p, unit));
                         (text, fp, rows)
                     })
-                })
-                .await;
+                    .await),
+            };
             let _ = this.update(cx, |this, cx| {
                 if this.diff_open.as_ref() != Some(&wanted) {
                     return; // Another file was opened meanwhile.
@@ -1099,8 +1177,7 @@ impl Tab {
                 tracing::debug!(target: "git_eze::timing", "diff ready in {:?}", started.elapsed());
                 cx.notify();
             });
-        })
-        .detach();
+        }));
         cx.notify();
     }
 
@@ -1147,8 +1224,7 @@ impl Tab {
             cx.spawn(async move |this, cx| {
                 let result = {
                     let lookup = lookup.clone();
-                    cx.background_spawn(async move { avatar::resolve(&lookup, gh.as_ref(), &dir) })
-                        .await
+                    async move { avatar::resolve(&lookup, gh.as_ref(), &dir).await }.await
                 };
                 avatars.finish(&lookup.email, result);
                 let _ = this.update(cx, |_, cx| cx.notify());
@@ -1186,9 +1262,7 @@ impl Tab {
         }
         let avatars = self.avatars.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move { avatar::resolve_owner(&owner, &dir) })
-                .await;
+            let result = async move { avatar::resolve_owner(&owner, &dir).await }.await;
             avatars.finish(&key, result);
             let _ = this.update(cx, |_, cx| cx.notify());
         })
@@ -1257,6 +1331,12 @@ impl Tab {
 
 impl Render for Tab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(q) = self.view_search.take() {
+            self.restore_view_search(q, window, cx);
+        }
+        if self.poll_videos(cx) {
+            window.request_animation_frame();
+        }
         let theme = cx.theme().clone();
         self.window_handle = Some(window.window_handle());
         let width = crate::ui::zoom::unzoom(window.viewport_size().width);
@@ -2037,12 +2117,16 @@ impl Tab {
                         self.render_diff(cx).into_any_element()
                     } else if self.pr_view.is_some() {
                         self.render_pr(cx)
+                    } else if self.repo.as_ref().is_some_and(|s| s.status.is_none()) {
+                        crate::ui::pattern::waiting(s::OPENING_REPO, cx).into_any_element()
                     } else {
                         self.render_graph(window, cx).into_any_element()
                     })
                     .child(self.splitter("split-detail", layout::Edge::Detail, detail_w, cx))
                     .child(self.render_detail(cx)),
             )
+            .relative()
+            .children(self.render_progress_toast(cx))
     }
 
     /// The column headers over the graph: right-click picks the columns, the edges between
@@ -2432,7 +2516,9 @@ impl Tab {
             .gap_2()
             .pr_3()
             .cursor_pointer()
-            .when(selected, |d| d.bg(theme.list_active))
+            // The accent colour, not `list_active`: in the dark themes the latter was no
+            // stronger than a branch tip's tint, so the selection was hard to find.
+            .when(selected, |d| d.bg(theme.primary.opacity(SELECTED_TINT)))
             .when(!selected && marked, |d| {
                 d.bg(theme.list_active.opacity(0.6))
             })
@@ -2453,6 +2539,19 @@ impl Tab {
                         .h_full()
                         .w(px(2.))
                         .bg(theme.warning),
+                )
+            })
+            // The selected row also carries a bar on its left edge in the accent colour, so it
+            // stands out among tinted branch tips (reported 2026-12-17).
+            .when(selected, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .top_0()
+                        .h_full()
+                        .w(px(crate::ui::layout::SELECTED_BAR))
+                        .bg(theme.primary),
                 )
             })
             // N2h: the commit being tested and the marked ends while bisecting.
@@ -2501,6 +2600,15 @@ impl Tab {
                 labels
             })
             .unwrap_or_default();
+        // A detached HEAD (as during a rebase) has no branch label: show where it is.
+        let labels = match state.status.as_ref().map(|s| &s.branch) {
+            Some(b) if b.head.is_none() && b.oid.as_deref() == Some(commit.id.as_str()) => {
+                let mut all = vec![ref_labels::head_label(&commit.id)];
+                all.extend(labels);
+                all
+            }
+            _ => labels,
+        };
         let now = time::now();
         let face = avatar_face(
             self.avatars.get(&commit.author_email),
@@ -2532,10 +2640,11 @@ impl Tab {
         let prefs = self.layout_prefs(cx);
         let palette = graph_view::lane_palette(theme);
         let lane = graph_view::lane_color(&palette, row.color);
-        let tip = !labels.is_empty();
-        // The row of a branch tip carries a faint tint of its lane's colour.
-        let base = base.when(tip && !selected && !marked && !hit, |d| {
-            d.bg(lane.opacity(0.10))
+        // Every row carries a faint tint of its lane's colour (the maintainer's reference,
+        // 2026-12-17), so a branch reads as one band down the graph; the same for tips and
+        // other commits, well below the selection's so the selected row stands out.
+        let base = base.when(!selected && !marked && !hit, |d| {
+            d.bg(lane.opacity(LANE_TINT))
         });
         let mut out = base;
         let mut face = Some(face);
@@ -2705,7 +2814,8 @@ impl Tab {
         let chip_max = px(480.);
         let items = listed.into_iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
-            div()
+            let acts = l.acts();
+            let item = div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
                 .flex()
                 .items_center()
@@ -2730,16 +2840,24 @@ impl Tab {
                     let r = r.clone();
                     move |this, e: &ClickEvent, w, cx| {
                         cx.stop_propagation();
-                        if e.click_count() == 2 {
+                        if e.click_count() == 2 && acts {
                             this.activate_ref(r.clone(), w, cx);
                         } else {
                             this.select(Selection::Commit(ix - 1), cx);
                         }
                     }
-                }))
-                .context_menu(crate::ui::menus::full(branches::ref_menu(weak.clone(), r)))
+                }));
+            if acts {
+                item.context_menu(crate::ui::menus::full(branches::ref_menu(weak.clone(), r)))
+                    .into_any_element()
+            } else {
+                item.into_any_element()
+            }
         });
-        let first = labels[0].r#ref.clone();
+        // The first label a checkout or menu can act on (a detached HEAD's label cannot).
+        let Some(first) = labels.iter().find(|l| l.acts()).map(|l| l.r#ref.clone()) else {
+            return cell.into_any_element();
+        };
         let cover = div()
             .id(("refs-cover", ix))
             .w(px(width))
@@ -3044,8 +3162,25 @@ impl Tab {
             )
             .children(find_bar)
             .children(self.render_hunk_bar(cx))
-            .children(extra)
-            .child({
+            .children(extra.map(|e| {
+                // The preview keeps its own height and scrolls: in a flex column it was squeezed
+                // by the diff text below it, and its pictures spilled over the slider. With the
+                // text hidden it fills the pane; with text it stops at a share of the pane.
+                div()
+                    .relative()
+                    .min_h_0()
+                    .map(|d| if hide_text { d.flex_1() } else { d.flex_none().max_h(relative(0.6)) })
+                    .child(
+                        div()
+                            .id("diff-extra")
+                            .size_full()
+                            .track_scroll(&self.diff_extra_scroll)
+                            .overflow_y_scroll()
+                            .child(e),
+                    )
+                    .vertical_scrollbar(&self.diff_extra_scroll)
+            }))
+            .when(!hide_text || self.diff_error.is_some(), |d| d.child({
                 let rows = if let Some(r) = self.render_rendered(cx) {
                     Some(r)
                 } else if self.diff_error.is_none() && !hide_text {
@@ -3065,7 +3200,7 @@ impl Tab {
                         .when(!hide_text, |d| d.child(s::NO_DIFF))
                         .into_any_element(),
                 })
-            })
+            }))
     }
 
     /// A clickable file list, as paths or as a folder tree. Each entry: (badge, path, source).
@@ -3418,7 +3553,9 @@ impl Tab {
                 )
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::secondary("copy-sha", crate::ui::button::Size::Regular)
-                        .label(s::COPY_SHA)
+                        .icon(crate::ui::icons::COPY)
+                        .label(s::COMMIT_ID_BUTTON)
+                        .tooltip(s::COPY_SHA)
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
                         }),

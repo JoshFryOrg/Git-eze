@@ -46,9 +46,7 @@ impl Tab {
         let repo = state.repo.clone();
         let root = repo.root.clone();
         cx.spawn(async move |this, cx| {
-            let found = cx
-                .background_spawn(async move { repo.signatures(&ids).unwrap_or_default() })
-                .await;
+            let found = async move { repo.signatures(&ids).await.unwrap_or_default() }.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(st) = this.repo.as_mut().filter(|s| s.repo.root == root) {
                     st.sigs.extend(found);
@@ -134,19 +132,16 @@ impl Tab {
         };
         let log = self.log.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (keys, config) = cx
+            // The .ssh folder is read on the background pool (disk only); gpg and git are awaited.
+            let mut keys = cx
                 .background_spawn(async move {
-                    let mut keys = directories::UserDirs::new()
+                    directories::UserDirs::new()
                         .map(|d| signing::ssh_keys(&d.home_dir().join(".ssh")))
-                        .unwrap_or_default();
-                    keys.extend(signing::gpg_keys(
-                        std::path::Path::new("gpg"),
-                        &repo.root,
-                        &log,
-                    ));
-                    (keys, repo.signing_config())
+                        .unwrap_or_default()
                 })
                 .await;
+            keys.extend(signing::gpg_keys(std::path::Path::new("gpg"), &repo.root, &log).await);
+            let config = repo.signing_config().await;
             let _ = this.update_in(cx, |this, w, cx| this.signing_dialog(keys, config, w, cx));
         })
         .detach();
@@ -295,7 +290,12 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| r.set_up_signing(&key, scope).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.set_up_signing(&key, scope)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    },
                     |this, _, cx| {
                         this.op_notice = Some(s::SIGNING_DONE.into());
                         cx.notify();

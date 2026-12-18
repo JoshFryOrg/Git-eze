@@ -22,6 +22,19 @@ use crate::ui::zoom::px;
 /// Unzoomed width a left panel section header spends besides its title: padding, chevron,
 /// icon, gaps and one small button.
 const SECTION_HEADER_CHROME: f32 = 120.;
+/// How long "Pushed" and the like stay after the refresh that shows the result.
+const DONE_SHOWN_MS: u64 = 2500;
+
+/// What a long command's notice says once it has finished.
+pub(super) fn done_label(running: &'static str) -> &'static str {
+    match running {
+        s::FETCHING => s::FETCHED,
+        s::PULLING => s::PULLED,
+        s::PUSHING => s::PUSHED,
+        s::COMMITTING_AND_PUSHING => s::COMMITTED_AND_PUSHED,
+        _ => s::DONE,
+    }
+}
 
 pub(super) fn error_text(e: &GitError) -> String {
     match e {
@@ -83,23 +96,23 @@ impl Tab {
 
     /// Runs a network command (fetch, pull, push, clone-like) with the progress banner and a
     /// Cancel button, then refreshes.
-    pub(super) fn run_long(
+    pub(super) fn run_long<F: Future<Output = Result<(), GitError>> + Send + 'static>(
         &mut self,
         label: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo, &Progress) -> Result<(), GitError> + Send + 'static,
+        f: impl FnOnce(Repo, Progress) -> F + Send + 'static,
     ) {
         self.run_long_then(label, window, cx, f, |_, _, _| {});
     }
 
     /// As `run_long`, with `on_ok` after a success.
-    pub(super) fn run_long_then(
+    pub(super) fn run_long_then<F: Future<Output = Result<(), GitError>> + Send + 'static>(
         &mut self,
         label: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo, &Progress) -> Result<(), GitError> + Send + 'static,
+        f: impl FnOnce(Repo, Progress) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         if self.progress.is_some() {
@@ -109,18 +122,18 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| f(r, &p).map_err(|e| error_text(&e)),
+            move |r| async move { f(r, p).await.map_err(|e| error_text(&e)) },
             on_ok,
         );
     }
 
     /// As `run_long_then`, with `on_err` deciding how a failure is shown.
-    pub(super) fn run_long_full(
+    pub(super) fn run_long_full<F: Future<Output = Result<(), String>> + Send + 'static>(
         &mut self,
         label: &'static str,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo, &Progress) -> Result<(), String> + Send + 'static,
+        f: impl FnOnce(Repo, Progress) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
         on_err: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
     ) {
@@ -131,7 +144,7 @@ impl Tab {
         self.run_write_full(
             window,
             cx,
-            move |r| f(r, &p),
+            move |r| f(r, p),
             move |this, (), w, cx| on_ok(this, w, cx),
             on_err,
         );
@@ -267,9 +280,13 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| {
-                        r.create_branch(&name, &at, true)
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.create_branch(&name, &at, true)
+                                .await
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     |_, _, _| {},
                 );
@@ -298,8 +315,10 @@ impl Tab {
                     me,
                     window,
                     cx,
-                    move |repo| {
-                        let prefixes = branch_name::prefixes(&branch_name::local_branches(repo));
+                    move |repo| async move {
+                        let repo = &repo;
+                        let prefixes =
+                            branch_name::prefixes(&branch_name::local_branches(repo).await);
                         let req = branch_name::request(&description, &prefixes);
                         Ok((
                             req,
@@ -307,7 +326,9 @@ impl Tab {
                             repo.clone(),
                         ))
                     },
-                    |v, repo| branch_name::parse(v).map(|n| branch_name::valid(&repo, n)),
+                    |v, repo| async move {
+                        Ok(branch_name::valid(&repo, branch_name::parse(&v)?).await)
+                    },
                     move |ws, list, cost, window, cx| {
                         if list.is_empty() {
                             ws.op_error = Some(s::AI_BRANCH_NONE.into());
@@ -336,9 +357,13 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| {
-                        r.create_branch(&name, &at, true)
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.create_branch(&name, &at, true)
+                                .await
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     |_, _, _| {},
                 );
@@ -379,9 +404,13 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| {
-                        r.create_tag(&name, &at, message.as_deref())
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.create_tag(&name, &at, message.as_deref())
+                                .await
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     |_, _, _| {},
                 );
@@ -401,15 +430,18 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| {
-                r.checkout_branch(&name).map_err(|e| {
-                    // The worktree list was older than git's answer: still say it in plain words.
-                    if crate::git::worktree::is_held_error(&e) {
-                        format!("{} {}", s::WT_HELD_TITLE, error_text(&e))
-                    } else {
-                        error_text(&e)
-                    }
-                })
+            move |r| async move {
+                let r = &r;
+                {
+                    r.checkout_branch(&name).await.map_err(|e| {
+                        // The worktree list was older than git's answer: still say it in plain words.
+                        if crate::git::worktree::is_held_error(&e) {
+                            format!("{} {}", s::WT_HELD_TITLE, error_text(&e))
+                        } else {
+                            error_text(&e)
+                        }
+                    })
+                }
             },
             |_, _, _| {},
         );
@@ -434,13 +466,12 @@ impl Tab {
         };
         let (rb, lb) = (remote_branch.clone(), local.clone());
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx
-                .background_spawn(async move {
-                    let plan = repo.remote_checkout_plan(&rb, &lb)?;
-                    let dirty = repo.has_tracked_changes()?;
-                    Ok::<_, GitError>((plan, dirty))
-                })
-                .await;
+            let read = async move {
+                let plan = repo.remote_checkout_plan(&rb, &lb).await?;
+                let dirty = repo.has_tracked_changes().await?;
+                Ok::<_, GitError>((plan, dirty))
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| match read {
                 Err(e) => {
                     this.op_error = Some(error_text(&e));
@@ -455,7 +486,12 @@ impl Tab {
                     this.run_write(
                         window,
                         cx,
-                        move |r| r.checkout_remote(&rb, &lb).map_err(|e| error_text(&e)),
+                        move |r| async move {
+                            let r = &r;
+                            r.checkout_remote(&rb, &lb)
+                                .await
+                                .map_err(|e| error_text(&e))
+                        },
                         |_, _, _| {},
                     );
                 }
@@ -464,9 +500,13 @@ impl Tab {
                     this.run_write(
                         window,
                         cx,
-                        move |r| {
-                            r.checkout_and_fast_forward(&rb, &lb)
-                                .map_err(|e| error_text(&e))
+                        move |r| async move {
+                            let r = &r;
+                            {
+                                r.checkout_and_fast_forward(&rb, &lb)
+                                    .await
+                                    .map_err(|e| error_text(&e))
+                            }
                         },
                         |_, _, _| {},
                     );
@@ -528,9 +568,13 @@ impl Tab {
                                 this.run_write(
                                     w,
                                     cx,
-                                    move |r| {
-                                        r.reset_branch_to_remote(&rb, &lb)
-                                            .map_err(|e| error_text(&e))
+                                    move |r| async move {
+                                        let r = &r;
+                                        {
+                                            r.reset_branch_to_remote(&rb, &lb)
+                                                .await
+                                                .map_err(|e| error_text(&e))
+                                        }
                                     },
                                     |_, _, _| {},
                                 );
@@ -570,7 +614,10 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.checkout_detached(&id).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.checkout_detached(&id).await.map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -589,7 +636,12 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.rename_branch(&old, &new).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.rename_branch(&old, &new)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -634,15 +686,17 @@ impl Tab {
         let repo = state.repo.clone();
         let from_remote = remote.is_some();
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx
-                .background_spawn(async move {
-                    let plan =
-                        repo.delete_plan(&name, remote.as_deref().map(|r| (r, name.as_str())))?;
-                    let lost = [Local, Remote, Both]
-                        .map(|w| repo.lost_commits(&plan, w).unwrap_or_default());
-                    Ok::<_, GitError>((plan, lost))
-                })
-                .await;
+            let read = async move {
+                let plan = repo
+                    .delete_plan(&name, remote.as_deref().map(|r| (r, name.as_str())))
+                    .await?;
+                let mut lost: [Vec<_>; 3] = Default::default();
+                for (slot, w) in lost.iter_mut().zip([Local, Remote, Both]) {
+                    *slot = repo.lost_commits(&plan, w).await.unwrap_or_default();
+                }
+                Ok::<_, GitError>((plan, lost))
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| match read {
                 Ok((plan, lost)) => this.show_delete_branch(plan, lost, from_remote, window, cx),
                 Err(e) => {
@@ -703,9 +757,12 @@ impl Tab {
                 let _ = weak.update(cx, |this, cx| {
                     let run = move |this: &mut Tab, window: &mut Window, cx: &mut Context<Tab>| {
                         let plan = plan.clone();
-                        this.run_long(s::DELETING_BRANCH, window, cx, move |r, p| {
-                            // What is lost was shown and, when anything is, confirmed twice.
-                            r.delete_branch_in(&plan, which, true, p)
+                        this.run_long(s::DELETING_BRANCH, window, cx, move |r, p| async move {
+                            let (r, p) = (&r, &p);
+                            {
+                                // What is lost was shown and, when anything is, confirmed twice.
+                                r.delete_branch_in(&plan, which, true, p).await
+                            }
                         });
                     };
                     if lost.is_empty() {
@@ -826,7 +883,12 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.set_upstream(&branch, &up).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.set_upstream(&branch, &up)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -845,7 +907,10 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.delete_tag(&name).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.delete_tag(&name).await.map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -857,9 +922,12 @@ impl Tab {
             s::PUSHING,
             window,
             cx,
-            move |r, p| {
-                let remote = r.default_remote()?;
-                r.push_tag(&remote, &name, p)
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                {
+                    let remote = r.default_remote().await?;
+                    r.push_tag(&remote, &name, p).await
+                }
             },
             |this, _, cx| this.refresh_remote_tags(cx),
         );
@@ -870,7 +938,10 @@ impl Tab {
             s::FETCHING,
             window,
             cx,
-            |r, p| r.fetch_all(Mode::User, p),
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                r.fetch_all(Mode::User, p).await
+            },
             |this, _, cx| {
                 this.refresh_remote_tags(cx);
                 this.refresh_github(true, cx);
@@ -887,20 +958,23 @@ impl Tab {
             s::PULLING,
             window,
             cx,
-            move |r, p| {
-                r.pull(mode, p).map_err(|e| {
-                    if branch_ops::is_diverged_error(&e) {
-                        GitError::Other(s::PULL_DIVERGED.into())
-                    } else {
-                        e
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                {
+                    r.pull(mode, p).await.map_err(|e| {
+                        if branch_ops::is_diverged_error(&e) {
+                            GitError::Other(s::PULL_DIVERGED.into())
+                        } else {
+                            e
+                        }
+                    })?;
+                    // LFS files of the new commits, with their own progress (a no-op when the
+                    // checkout's filter already fetched them).
+                    if r.uses_lfs() && r.lfs_version().await.is_some() {
+                        r.lfs_pull(p).await?;
                     }
-                })?;
-                // LFS files of the new commits, with their own progress (a no-op when the
-                // checkout's filter already fetched them).
-                if r.uses_lfs() && r.lfs_version().is_some() {
-                    r.lfs_pull(p)?;
+                    Ok(())
                 }
-                Ok(())
             },
             |this, _, cx| this.refresh_remote_tags(cx),
         );
@@ -982,9 +1056,13 @@ impl Tab {
                 s::PUSHING,
                 window,
                 cx,
-                move |r, p| {
-                    r.push_branch_with(has_upstream, force, skip_hooks, p)
-                        .map_err(|e| error_text(&e))
+                move |r, p| async move {
+                    let (r, p) = (&r, &p);
+                    {
+                        r.push_branch_with(has_upstream, force, skip_hooks, p)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    }
                 },
                 move |this, w, cx| {
                     if this.root() == pushed_root {
@@ -1062,11 +1140,9 @@ impl Tab {
         self.open_error = None;
         cx.spawn_in(window, async move |this, cx| {
             let target = dest.clone();
-            let result = cx
-                .background_spawn(async move {
-                    branch_ops::clone_with(&git, &url, &target, opts, &log, &p)
-                })
-                .await;
+            let result =
+                async move { branch_ops::clone_with(&git, &url, &target, opts, &log, &p).await }
+                    .await;
             let _ = this.update(cx, |this, cx| {
                 this.busy = false;
                 this.progress = None;
@@ -1106,11 +1182,9 @@ impl Tab {
                 });
                 let Ok(repo) = repo else { break };
                 let Some(repo) = repo else { continue };
-                let result = cx
-                    .background_spawn(async move {
-                        repo.fetch_all(Mode::Background, &Progress::default())
-                    })
-                    .await;
+                let result =
+                    async move { repo.fetch_all(Mode::Background, &Progress::default()).await }
+                        .await;
                 if let Err(e) = &result {
                     tracing::info!("background fetch failed: {e}");
                 }
@@ -1212,84 +1286,126 @@ impl Tab {
             )
     }
 
-    /// The running command's name, git's last progress line and Cancel; or the last error.
+    /// Clears the finished notice a moment after the refresh that shows its result.
+    pub(super) fn clear_done_later(&mut self, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(DONE_SHOWN_MS))
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.progress_done = None;
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// The running command's name, git's last progress line and Cancel, then what it finished;
+    /// floating over the top of the panes, so nothing under it moves when it comes and goes.
+    pub(super) fn render_progress_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = cx.theme().clone();
+        let content = crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx);
+        let content = if let Some((label, p)) = self.progress.as_ref() {
+            let p = p.clone();
+            content
+                .child(div().font_weight(FontWeight::SEMIBOLD).child(*label))
+                .child(
+                    div()
+                        .min_w_0()
+                        .max_w(px(crate::ui::layout::TOAST_LINE_W))
+                        .truncate()
+                        .text_color(theme.muted_foreground)
+                        .child(p.line()),
+                )
+                .child(crate::ui::toolbar::pointer(
+                    crate::ui::button::secondary("cancel-op", crate::ui::button::Size::Small)
+                        .label(s::CANCEL)
+                        .on_click(move |_, _, _| p.cancel()),
+                    true,
+                ))
+        } else {
+            content
+                .child(crate::ui::icons::inline(crate::ui::icons::DONE).text_color(theme.success))
+                .child(
+                    div()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .child(self.progress_done?),
+                )
+        };
+        Some(
+            div()
+                .absolute()
+                .top(px(crate::ui::layout::TOAST_INSET))
+                .left_0()
+                .right_0()
+                .flex()
+                .justify_center()
+                .child(
+                    div()
+                        .id("progress-toast")
+                        .occlude()
+                        .max_w(px(crate::ui::layout::TOAST_MAX_W))
+                        .bg(theme.popover)
+                        .border_1()
+                        .border_color(theme.border)
+                        .rounded(theme.radius)
+                        .shadow_md()
+                        .overflow_hidden()
+                        .child(content.py_2()),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The last error, in the flow above the panes (it stays until dismissed).
     pub(super) fn render_banners(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        div()
-            .flex_none()
-            .when_some(self.progress.as_ref(), |d, (label, p)| {
-                let p = p.clone();
+        div().flex_none().when_some(
+            self.op_error
+                .clone()
+                .filter(|e| super::history::shows_as_error(e)),
+            |d, e| {
                 d.child(
-                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
-                        .child(div().font_weight(FontWeight::SEMIBOLD).child(*label))
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
+                        .items_start()
                         .child(
                             div()
+                                .id("op-error")
                                 .flex_1()
                                 .min_w_0()
-                                .truncate()
-                                .text_color(theme.muted_foreground)
-                                .child(p.line()),
+                                .max_h(px(110.))
+                                .overflow_y_scrollbar()
+                                .child(e),
                         )
+                        .when(self.ai_available(cx), |d| {
+                            d.child(crate::ui::toolbar::pointer(
+                                crate::ui::button::ghost(
+                                    "explain-error",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::AI_EXPLAIN)
+                                .tooltip(s::AI_EXPLAIN_TIP)
+                                .disabled(self.busy)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
+                                ),
+                                !self.busy,
+                            ))
+                        })
                         .child(crate::ui::toolbar::pointer(
                             crate::ui::button::secondary(
-                                "cancel-op",
+                                "dismiss-error",
                                 crate::ui::button::Size::Small,
                             )
-                            .label(s::CANCEL)
-                            .on_click(move |_, _, _| p.cancel()),
+                            .label(s::DISMISS)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.op_error = None;
+                                cx.notify();
+                            })),
                             true,
                         )),
                 )
-            })
-            .when_some(
-                self.op_error
-                    .clone()
-                    .filter(|e| super::history::shows_as_error(e)),
-                |d, e| {
-                    d.child(
-                        crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
-                            .items_start()
-                            .child(
-                                div()
-                                    .id("op-error")
-                                    .flex_1()
-                                    .min_w_0()
-                                    .max_h(px(110.))
-                                    .overflow_y_scrollbar()
-                                    .child(e),
-                            )
-                            .when(self.ai_available(cx), |d| {
-                                d.child(crate::ui::toolbar::pointer(
-                                    crate::ui::button::ghost(
-                                        "explain-error",
-                                        crate::ui::button::Size::Small,
-                                    )
-                                    .label(s::AI_EXPLAIN)
-                                    .tooltip(s::AI_EXPLAIN_TIP)
-                                    .disabled(self.busy)
-                                    .on_click(
-                                        cx.listener(|this, _, w, cx| this.ai_explain_error(w, cx)),
-                                    ),
-                                    !self.busy,
-                                ))
-                            })
-                            .child(crate::ui::toolbar::pointer(
-                                crate::ui::button::secondary(
-                                    "dismiss-error",
-                                    crate::ui::button::Size::Small,
-                                )
-                                .label(s::DISMISS)
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        this.op_error = None;
-                                        cx.notify();
-                                    },
-                                )),
-                                true,
-                            )),
-                    )
-                },
-            )
+            },
+        )
     }
 
     /// Whether the left panel section `key` is open (sections start open; closing one is
@@ -1387,72 +1503,158 @@ impl Tab {
             .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
     }
 
-    /// The left panel: local branches with ahead/behind, each remote with its branches, tags.
-    pub(super) fn render_sidebar(&self, cx: &mut Context<Self>) -> AnyElement {
+    /// The left panel: local branches with ahead/behind, each remote with its branches, tags,
+    /// then the stash, worktree and GitHub sections. A virtual list (`gpui::list`): only the
+    /// rows on screen are built, so 5,000 branches cost what 40 do (plan `performance`, P5).
+    pub(super) fn render_sidebar(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         if self.panels.folded {
             return self.render_rail(cx);
         }
-        let state = self.repo.as_ref().expect("repo open");
-        let branches: Vec<Ref> = state.refs_of(RefKind::Branch).cloned().collect();
-        let remote_refs: Vec<Ref> = state.refs_of(RefKind::Remote).cloned().collect();
-        let tags: Vec<Ref> = state.refs_of(RefKind::Tag).cloned().collect();
-        let pics = self.remote_pics();
-        let mut panel = div()
+        let items = self.side_items();
+        sync_list(&self.side_list, &self.side_rows, &items);
+        self.side_rows = Rc::new(items);
+        div()
             .id("sidebar")
             .w(px(self.panels.sidebar))
             .flex_none()
             .h_full()
-            .overflow_y_scrollbar()
             .px_2()
             .border_r_1()
             .border_color(theme.sidebar_border)
             .bg(theme.sidebar)
             .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .pt_1()
-                    .child(crate::ui::toolbar::pointer(
-                        crate::ui::button::ghost("fold-sidebar", crate::ui::button::Size::Small)
-                            .icon(crate::ui::icons::FOLD_PANEL)
-                            .tooltip(s::CMD_TOGGLE_SIDEBAR)
-                            .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-                        true,
-                    )),
+                list(
+                    self.side_list.clone(),
+                    // Each row fills the panel's width, as it did in a plain column.
+                    cx.processor(|this, ix: usize, _, cx| {
+                        div()
+                            .w_full()
+                            .child(this.render_side_item(ix, cx))
+                            .into_any_element()
+                    }),
+                )
+                .size_full(),
             )
-            .child(self.section_header(
-                "local",
-                crate::ui::icons::LOCAL,
-                format!("{} ({})", s::LOCAL, branches.len()),
-                cx,
-            ));
-        if self.section_open("local") {
-            let names: Vec<String> = branches.iter().map(|r| r.name.clone()).collect();
-            panel = panel.children(self.name_tree(
-                "local",
-                &names,
-                0,
-                cx,
-                |this, i, label, depth, cx| {
-                    this.branch_row(i, branches[i].clone(), label, depth, cx)
-                        .into_any_element()
-                },
-            ));
-        }
-        panel = panel.child(self.section_header(
-            "remote",
-            crate::ui::icons::REMOTE,
-            format!("{} ({})", s::REMOTE, state.remotes.len()),
-            cx,
-        ));
-        let remotes: &[String] = if self.section_open("remote") {
-            &state.remotes
-        } else {
-            &[]
+            .vertical_scrollbar(&self.side_list)
+            .into_any_element()
+    }
+
+    /// What the left panel lists, top to bottom: cheap values, so a refresh can tell which rows
+    /// moved without building any of them.
+    fn side_items(&self) -> Vec<SideItem> {
+        let state = self.repo.as_ref().expect("repo open");
+        let mut out = vec![SideItem::Top, SideItem::Header("local")];
+        let of = |kind: RefKind| -> Vec<(usize, &Ref)> {
+            state
+                .refs
+                .iter()
+                .enumerate()
+                .filter(|(_, r)| r.kind == kind)
+                .collect()
         };
-        for remote in remotes {
-            panel = panel.child(
+        if self.section_open("local") {
+            let refs = of(RefKind::Branch);
+            let names: Vec<&str> = refs.iter().map(|(_, r)| r.name.as_str()).collect();
+            self.tree_items("local", &names, 0, &mut out, |i, label, depth| {
+                SideItem::Branch {
+                    at: refs[i].0,
+                    ix: i,
+                    label,
+                    depth,
+                }
+            });
+        }
+        out.push(SideItem::Header("remote"));
+        if self.section_open("remote") {
+            let refs = of(RefKind::Remote);
+            for remote in &state.remotes {
+                out.push(SideItem::RemoteHead(remote.clone()));
+                let mine: Vec<(usize, usize, &str)> = refs
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, (at, r))| {
+                        split_remote(&r.name, &state.remotes)
+                            .filter(|(rm, _)| rm == remote)
+                            .map(|(_, short)| (i, *at, short))
+                    })
+                    .collect();
+                let names: Vec<&str> = mine.iter().map(|m| m.2).collect();
+                let section = format!("remote/{remote}");
+                self.tree_items(&section, &names, 1, &mut out, |j, label, depth| {
+                    SideItem::Remote {
+                        at: mine[j].1,
+                        ix: mine[j].0,
+                        label,
+                        depth,
+                    }
+                });
+            }
+        }
+        out.push(SideItem::Header("tags"));
+        if self.section_open("tags") {
+            let refs = of(RefKind::Tag);
+            let names: Vec<&str> = refs.iter().map(|(_, r)| r.name.as_str()).collect();
+            self.tree_items("tags", &names, 0, &mut out, |i, label, depth| {
+                SideItem::Tag {
+                    at: refs[i].0,
+                    ix: i,
+                    label,
+                    depth,
+                }
+            });
+        }
+        out.extend([SideItem::Tail(0), SideItem::Tail(1), SideItem::Tail(2)]);
+        out
+    }
+
+    /// One row of the left panel, built only when it is on screen.
+    fn render_side_item(&mut self, ix: usize, cx: &mut Context<Self>) -> AnyElement {
+        let Some(item) = self.side_rows.get(ix).cloned() else {
+            return div().into_any_element();
+        };
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let referred = |at: usize| state.refs.get(at).cloned();
+        match item {
+            SideItem::Top => div()
+                .flex()
+                .justify_end()
+                .pt_1()
+                .child(crate::ui::toolbar::pointer(
+                    crate::ui::button::ghost("fold-sidebar", crate::ui::button::Size::Small)
+                        .icon(crate::ui::icons::FOLD_PANEL)
+                        .tooltip(s::CMD_TOGGLE_SIDEBAR)
+                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
+                    true,
+                ))
+                .into_any_element(),
+            SideItem::Header(key) => {
+                let count = |k| state.refs_of(k).count();
+                let (icon, title) = match key {
+                    "local" => (
+                        crate::ui::icons::LOCAL,
+                        format!("{} ({})", s::LOCAL, count(RefKind::Branch)),
+                    ),
+                    "remote" => (
+                        crate::ui::icons::REMOTE,
+                        format!("{} ({})", s::REMOTE, state.remotes.len()),
+                    ),
+                    _ => (
+                        crate::ui::icons::TAG,
+                        format!("{} ({})", s::TAGS, count(RefKind::Tag)),
+                    ),
+                };
+                self.section_header(key, icon, title, cx).into_any_element()
+            }
+            SideItem::Folder {
+                key,
+                name,
+                count,
+                depth,
+            } => self.folder_row(key, name, count, depth, cx),
+            SideItem::RemoteHead(remote) => {
+                let pics = self.remote_pics();
                 div()
                     .flex()
                     .items_center()
@@ -1461,7 +1663,7 @@ impl Tab {
                     .pt_1()
                     .text_color(theme.muted_foreground)
                     .child(crate::ui::labels::remote_face(
-                        remote,
+                        &remote,
                         &pics,
                         px(14.),
                         &theme,
@@ -1469,55 +1671,45 @@ impl Tab {
                     .child(crate::ui::labels::clip(
                         SharedString::from(format!("remote-head-{remote}")),
                         remote.clone(),
-                    )),
-            );
-            let mine: Vec<(usize, String)> = remote_refs
-                .iter()
-                .enumerate()
-                .filter_map(|(i, r)| {
-                    split_remote(&r.name, &state.remotes)
-                        .filter(|(rm, _)| rm == remote)
-                        .map(|(_, short)| (i, short.to_string()))
-                })
-                .collect();
-            let names: Vec<String> = mine.iter().map(|(_, n)| n.clone()).collect();
-            let section = format!("remote/{remote}");
-            panel = panel.children(self.name_tree(
-                &section,
-                &names,
-                1,
-                cx,
-                |this, j, label, depth, cx| {
-                    let i = mine[j].0;
-                    this.remote_row(i, remote_refs[i].clone(), label, depth, cx)
-                        .into_any_element()
-                },
-            ));
+                    ))
+                    .into_any_element()
+            }
+            SideItem::Branch {
+                at,
+                ix,
+                label,
+                depth,
+            } => match referred(at) {
+                Some(r) => self.branch_row(ix, r, label, depth, cx).into_any_element(),
+                None => div().into_any_element(),
+            },
+            SideItem::Remote {
+                at,
+                ix,
+                label,
+                depth,
+            } => match referred(at) {
+                Some(r) => self.remote_row(ix, r, label, depth, cx).into_any_element(),
+                None => div().into_any_element(),
+            },
+            SideItem::Tag {
+                at,
+                ix,
+                label,
+                depth,
+            } => match referred(at) {
+                Some(r) => self.tag_row(ix, r, label, depth, cx).into_any_element(),
+                None => div().into_any_element(),
+            },
+            SideItem::Tail(which) => {
+                let parts = match which {
+                    0 => self.render_stash_and_hooks(cx),
+                    1 => self.render_worktree_sections(cx),
+                    _ => self.render_github_sections(cx),
+                };
+                div().flex().flex_col().children(parts).into_any_element()
+            }
         }
-        panel = panel.child(self.section_header(
-            "tags",
-            crate::ui::icons::TAG,
-            format!("{} ({})", s::TAGS, tags.len()),
-            cx,
-        ));
-        if self.section_open("tags") {
-            let names: Vec<String> = tags.iter().map(|r| r.name.clone()).collect();
-            panel = panel.children(self.name_tree(
-                "tags",
-                &names,
-                0,
-                cx,
-                |this, i, label, depth, cx| {
-                    this.tag_row(i, tags[i].clone(), label, depth, cx)
-                        .into_any_element()
-                },
-            ));
-        }
-        panel
-            .children(self.render_stash_and_hooks(cx))
-            .children(self.render_worktree_sections(cx))
-            .children(self.render_github_sections(cx))
-            .into_any_element()
     }
 
     /// The folded left panel: one icon per section with its count in the tooltip; any of them
@@ -1605,23 +1797,21 @@ impl Tab {
             .hover(|d| d.bg(theme.list_hover))
     }
 
-    /// Left panel rows for slash-separated names folded into folders (`app::name_tree`):
-    /// folder rows with a chevron and count open or close for this session; `leaf` draws each
+    /// Left panel rows for slash-separated names folded into folders (`app::name_tree`), pushed
+    /// onto `out`: folder rows open or close for this session; `leaf` makes the item for each
     /// name, given its index in `names`, its last part and its depth. `indent` adds levels.
-    pub(super) fn name_tree(
+    fn tree_items(
         &self,
         section: &str,
-        names: &[String],
+        names: &[&str],
         indent: usize,
-        cx: &mut Context<Self>,
-        mut leaf: impl FnMut(&Self, usize, String, usize, &mut Context<Self>) -> AnyElement,
-    ) -> Vec<AnyElement> {
-        let rows = crate::app::name_tree::build(names.iter().map(String::as_str));
+        out: &mut Vec<SideItem>,
+        mut leaf: impl FnMut(usize, String, usize) -> SideItem,
+    ) {
+        let rows = crate::app::name_tree::build(names.iter().copied());
         let key = |path: &str| format!("{section}:{path}");
         let shown =
             crate::app::name_tree::visible(&rows, |p| !self.closed_folders.contains(&key(p)));
-        let theme = cx.theme().clone();
-        let mut out = Vec::new();
         for i in shown {
             match &rows[i] {
                 crate::app::name_tree::NameRow::Folder {
@@ -1629,51 +1819,57 @@ impl Tab {
                     name,
                     path,
                     count,
-                } => {
-                    let k = key(path);
-                    let open = !self.closed_folders.contains(&k);
-                    let id = SharedString::from(format!("folder-{k}"));
-                    out.push(
-                        div()
-                            .id(id.clone())
-                            .flex()
-                            .items_center()
-                            .gap_1()
-                            .px_2()
-                            .pl(px(8. + 12. * (indent + depth) as f32))
-                            .radius_row()
-                            .cursor_pointer()
-                            .hover(|d| d.bg(theme.list_hover))
-                            .text_color(theme.muted_foreground)
-                            .child(crate::ui::icons::inline(if open {
-                                crate::ui::icons::DISCLOSURE_OPEN
-                            } else {
-                                crate::ui::icons::DISCLOSURE_CLOSED
-                            }))
-                            .child(crate::ui::icons::inline(crate::ui::icons::FOLDER))
-                            .child(
-                                crate::ui::labels::clip(
-                                    SharedString::from(format!("{id}-t")),
-                                    name.clone(),
-                                )
-                                .flex_1(),
-                            )
-                            .child(div().flex_none().text_xs().child(count.to_string()))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.closed_folders.remove(&k) {
-                                    this.closed_folders.insert(k.clone());
-                                }
-                                cx.notify();
-                            }))
-                            .into_any_element(),
-                    );
-                }
+                } => out.push(SideItem::Folder {
+                    key: key(path),
+                    name: name.clone(),
+                    count: *count,
+                    depth: indent + depth,
+                }),
                 crate::app::name_tree::NameRow::Leaf { depth, name, index } => {
-                    out.push(leaf(self, *index, name.clone(), indent + depth, cx));
+                    out.push(leaf(*index, name.clone(), indent + depth));
                 }
             }
         }
-        out
+    }
+
+    /// A name folder's row: chevron, folder icon, name and count; a click opens or closes it.
+    fn folder_row(
+        &self,
+        k: String,
+        name: String,
+        count: usize,
+        depth: usize,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let open = !self.closed_folders.contains(&k);
+        let id = SharedString::from(format!("folder-{k}"));
+        div()
+            .id(id.clone())
+            .flex()
+            .items_center()
+            .gap_1()
+            .px_2()
+            .pl(px(8. + 12. * depth as f32))
+            .radius_row()
+            .cursor_pointer()
+            .hover(|d| d.bg(theme.list_hover))
+            .text_color(theme.muted_foreground)
+            .child(crate::ui::icons::inline(if open {
+                crate::ui::icons::DISCLOSURE_OPEN
+            } else {
+                crate::ui::icons::DISCLOSURE_CLOSED
+            }))
+            .child(crate::ui::icons::inline(crate::ui::icons::FOLDER))
+            .child(crate::ui::labels::clip(SharedString::from(format!("{id}-t")), name).flex_1())
+            .child(div().flex_none().text_xs().child(count.to_string()))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                if !this.closed_folders.remove(&k) {
+                    this.closed_folders.insert(k.clone());
+                }
+                cx.notify();
+            }))
+            .into_any_element()
     }
 
     fn branch_row(
@@ -1832,9 +2028,7 @@ impl Tab {
         let repo = state.repo.clone();
         let root = repo.root.clone();
         cx.spawn(async move |this, cx| {
-            let tags = cx
-                .background_spawn(async move { repo.remote_tags(&remote) })
-                .await;
+            let tags = async move { repo.remote_tags(&remote).await }.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut()
                     && state.repo.root == root
@@ -2133,5 +2327,93 @@ mod remote_checkout_desc_tests {
             remote_checkout_desc("main", "origin/main", 2, 1)
                 .contains("has 1 commit you don't have.")
         );
+    }
+}
+
+/// One row of the left panel's virtual list (`Tab::side_items`). Equal items have equal heights,
+/// which is all the list keeps between frames.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum SideItem {
+    /// The fold button.
+    Top,
+    /// A section header: `local`, `remote` or `tags`.
+    Header(&'static str),
+    /// A name folder (`key` is `section:path`), at `depth` levels in.
+    Folder {
+        key: String,
+        name: String,
+        count: usize,
+        depth: usize,
+    },
+    /// A remote's name above its branches.
+    RemoteHead(String),
+    /// A local branch: `at` in the repository's refs, `ix` among the local branches.
+    Branch {
+        at: usize,
+        ix: usize,
+        label: String,
+        depth: usize,
+    },
+    /// A remote branch: `at` in the repository's refs, `ix` among the remote branches.
+    Remote {
+        at: usize,
+        ix: usize,
+        label: String,
+        depth: usize,
+    },
+    /// A tag: `at` in the repository's refs, `ix` among the tags.
+    Tag {
+        at: usize,
+        ix: usize,
+        label: String,
+        depth: usize,
+    },
+    /// The stash and hooks (0), worktree (1) and GitHub (2) sections, each one item.
+    Tail(u8),
+}
+
+/// Tells the list which items changed between `old` and `new`: the run between their common
+/// start and end is spliced, so the scroll position holds when rows above it do not change.
+/// The tail sections are always measured again, as their contents change without their item.
+pub(super) fn sync_list(state: &ListState, old: &[SideItem], new: &[SideItem]) {
+    let (from, old_end, new_end) = changed_run(old, new);
+    if from < old_end || from < new_end {
+        state.splice(from..old_end, new_end - from);
+    }
+    let tails = new
+        .iter()
+        .position(|i| matches!(i, SideItem::Tail(_)))
+        .unwrap_or(new.len());
+    if tails < new.len() {
+        state.remeasure_items(tails..new.len());
+    }
+}
+
+/// The run of `old` (`from..old_end`) that becomes `new[from..new_end]`, the rest being equal.
+fn changed_run<T: PartialEq>(old: &[T], new: &[T]) -> (usize, usize, usize) {
+    let from = old.iter().zip(new).take_while(|(a, b)| a == b).count();
+    let tail = old[from..]
+        .iter()
+        .rev()
+        .zip(new[from..].iter().rev())
+        .take_while(|(a, b)| a == b)
+        .count();
+    (from, old.len() - tail, new.len() - tail)
+}
+
+#[cfg(test)]
+mod side_list_tests {
+    use super::changed_run;
+
+    #[test]
+    fn only_the_changed_run_is_replaced() {
+        assert_eq!(changed_run(&[1, 2, 3], &[1, 2, 3]), (3, 3, 3));
+        assert_eq!(changed_run(&[1, 2, 3, 4], &[1, 9, 9, 4]), (1, 3, 3));
+        assert_eq!(changed_run(&[1, 2, 3], &[1, 2, 7, 8, 3]), (2, 2, 4));
+        assert_eq!(changed_run(&[1, 2, 3, 4], &[1, 4]), (1, 3, 1));
+        assert_eq!(changed_run::<u8>(&[], &[5, 6]), (0, 0, 2));
+        assert_eq!(changed_run(&[5, 6], &[]), (0, 2, 0));
+        // A repeated value at the join is not counted twice.
+        assert_eq!(changed_run(&[1, 1], &[1]), (1, 2, 1));
     }
 }

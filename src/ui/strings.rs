@@ -14,11 +14,18 @@ pub const SHOW_LOG: &str = "Show command log";
 pub const HIDE_LOG: &str = "Hide command log";
 pub const DETACHED: &str = "detached HEAD";
 pub const LOADING: &str = "Loading…";
+pub const OPENING_REPO: &str = "Opening the repository…";
 pub const LOADING_MORE: &str = "Loading more commits…";
 pub const NO_COMMITS: &str = "No commits yet.";
 pub const COMMIT: &str = "Commit";
 pub const PARENTS: &str = "Parents";
+pub const EOL_ONLY_TO_LF: &str = "Only the line endings changed: Windows endings (CRLF) became Unix ones (LF). The text is the same.";
+pub const EOL_ONLY_TO_CRLF: &str = "Only the line endings changed: Unix endings (LF) became Windows ones (CRLF). The text is the same.";
+pub const EOL_ONLY_MIXED: &str =
+    "Only the line endings changed, between Windows (CRLF) and Unix (LF). The text is the same.";
 pub const COPY_SHA: &str = "Copy commit id";
+/// The detail pane's copy button: its copy icon says what a click does.
+pub const COMMIT_ID_BUTTON: &str = "Commit id";
 pub const CONFLICTED: &str = "Conflicted";
 pub const SPEEDING_UP: &str = "Speeding up history for this repository…";
 pub const SPED_UP: &str = "History will now load faster";
@@ -164,6 +171,11 @@ pub const FORCE_PUSH: &str = "Force push";
 pub const FETCHING: &str = "Fetching…";
 pub const PULLING: &str = "Pulling…";
 pub const PUSHING: &str = "Pushing…";
+pub const FETCHED: &str = "Fetched";
+pub const PULLED: &str = "Pulled";
+pub const PUSHED: &str = "Pushed";
+pub const COMMITTED_AND_PUSHED: &str = "Committed and pushed";
+pub const DONE: &str = "Done";
 pub const CLONING: &str = "Cloning…";
 pub const DELETING_REMOTE_BRANCH: &str = "Deleting remote branch…";
 pub const CANCELLED: &str = "Cancelled.";
@@ -286,6 +298,9 @@ pub const IN_PROGRESS_CHERRY_PICK: &str = "A cherry-pick is in progress.";
 pub const IN_PROGRESS_REVERT: &str = "A revert is in progress.";
 pub const IN_PROGRESS_REBASE: &str = "A rebase is in progress.";
 pub const IN_PROGRESS_REBASE_STOPPED: &str = "The rebase stopped here so you can change this commit (amend it, or add commits), then press Continue.";
+pub const REBASING_BRANCH: &str = "Rebasing";
+pub const REBASE_COMMIT: &str = "commit";
+pub const REBASE_OF: &str = "of";
 pub const IN_PROGRESS_AM: &str = "Applying a patch is in progress.";
 pub const CONTINUE: &str = "Continue";
 pub const SKIP: &str = "Skip this commit";
@@ -369,6 +384,17 @@ pub const REBASE_ALL_DROPPED: &str =
 pub const REBASE_EMPTY_MESSAGE: &str = "A reworded or combined commit needs a message.";
 pub const REBASE_NOT_ON_BRANCH: &str =
     "That commit is not on the current branch. Check out its branch first.";
+pub const REBASE_MERGES_TITLE: &str = "Keep the merges?";
+pub const REBASE_KEEP_MERGES: &str = "Keep the merges where they are";
+pub const REBASE_FLATTEN: &str = "Flatten them into a straight line, and edit the list";
+/// "There is 1 merge commit in these commits." / "There are 3 ..."
+pub fn rebase_merges_found(n: usize) -> String {
+    if n == 1 {
+        "There is 1 merge commit in these commits.".into()
+    } else {
+        format!("There are {n} merge commits in these commits.")
+    }
+}
 pub const REBASE_MERGES: &str = "There are merge commits in this range, which an interactive rebase would flatten. Pick a later starting commit, or use merge instead.";
 pub const REBASE_NOTHING: &str = "There are no commits to rebase after this one.";
 pub const REBASE_PUSHED: &str = "Some of these commits are already on a remote. Rewriting them means the branch will need a force push (with lease) afterwards.";
@@ -836,6 +862,17 @@ pub const FP_RENDER_INVALID: &str = "This file can't be rendered: it isn't valid
 pub const FP_TABLE_CUT: &str = "Only the first rows and columns are shown.";
 pub const FP_OPEN_PLAYER: &str = "Open in player";
 pub const FP_OPEN_PLAYER_TIP: &str = "Play it in your computer's default video player. A stored version is copied to the app's cache folder first.";
+pub const FP_PLAY: &str = "Play";
+pub const FP_PLAY_TIP: &str =
+    "Play it here, with sound, through your computer's own video support.";
+pub const FP_PAUSE: &str = "Pause";
+pub const FP_MUTE: &str = "Mute";
+pub const FP_UNMUTE: &str = "Unmute";
+pub const FP_BACK_5: &str = "Back 5 seconds";
+pub const FP_FORWARD_5: &str = "Forward 5 seconds";
+pub const FP_SEEK_TIP: &str = "Click to jump to that point";
+pub const FP_CLOSE_VIDEO: &str = "Stop and close the video";
+pub const FP_VIDEO_STARTING: &str = "Starting…";
 pub const FP_READ_FAILED: &str = "Can't read this version";
 pub const WHOLE_WORD: &str = "W";
 pub const WHOLE_WORD_TIP: &str = "Whole words only";

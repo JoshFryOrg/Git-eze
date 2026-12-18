@@ -9,9 +9,10 @@ use gpui_kit::component::Disableable as _;
 use gpui_kit::component::button::ButtonVariant;
 use gpui_kit::component::input::{InputEvent, Textarea, TextareaState};
 use gpui_kit::component::menu::PopupMenu;
+use gpui_kit::component::radio::{Radio, RadioGroup};
 
 use super::branches::error_text;
-use super::history::explain;
+use super::history::Explained;
 use super::*;
 use crate::git::rebase::{
     self, Base, RangeProblem, RebaseRange, TodoAction, TodoError, TodoItem, shortcuts,
@@ -164,7 +165,6 @@ fn todo_error_text(e: TodoError) -> &'static str {
 fn range_problem_text(p: RangeProblem) -> &'static str {
     match p {
         RangeProblem::NotOnBranch => s::REBASE_NOT_ON_BRANCH,
-        RangeProblem::Merges => s::REBASE_MERGES,
         RangeProblem::Nothing => s::REBASE_NOTHING,
     }
 }
@@ -239,9 +239,23 @@ impl Tab {
     // Opening the editor
 
     /// Reads the commits after `base` and runs `then` with them; a refusal is said in plain words.
+    /// A range with merges is refused: these one-step rewrites would flatten them unasked.
     fn with_range(
         &mut self,
         base: Base,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, RebaseRange, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        self.load_range(base, false, window, cx, then);
+    }
+
+    /// As [`Tab::with_range`]; `merges_ok` lets a range with merges through (the list editor,
+    /// which asks whether to keep or flatten them).
+    fn load_range(
+        &mut self,
+        base: Base,
+        merges_ok: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, RebaseRange, &mut Window, &mut Context<Self>) + 'static,
@@ -256,9 +270,7 @@ impl Tab {
         }
         let repo = state.repo.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let range = cx
-                .background_spawn(async move { repo.rebase_range(&base) })
-                .await;
+            let range = async move { repo.rebase_range(&base).await }.await;
             let _ = this.update_in(cx, |this, window, cx| match range {
                 Err(e) => {
                     this.op_error = Some(error_text(&e));
@@ -266,6 +278,10 @@ impl Tab {
                 }
                 Ok(Err(p)) => {
                     this.op_error = Some(range_problem_text(p).into());
+                    cx.notify();
+                }
+                Ok(Ok(r)) if r.merges > 0 && !merges_ok => {
+                    this.op_error = Some(s::REBASE_MERGES.into());
                     cx.notify();
                 }
                 Ok(Ok(r)) => then(this, r, window, cx),
@@ -303,7 +319,134 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         let b = base.clone();
-        self.with_range(b, window, cx, move |this, range, window, cx| {
+        self.load_range(b, true, window, cx, move |this, range, window, cx| {
+            if range.merges > 0 {
+                this.ask_keep_merges(base, base_label, range, window, cx);
+            } else {
+                this.show_rebase_editor(base, base_label, range, window, cx);
+            }
+        });
+    }
+
+    /// The range has merge commits: ask once whether to keep them (`--rebase-merges`, no list)
+    /// or flatten them into a straight line (the list, merges left out).
+    fn ask_keep_merges(
+        &mut self,
+        base: Base,
+        base_label: String,
+        range: RebaseRange,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let keep = std::rc::Rc::new(std::cell::Cell::new(true));
+        let weak = cx.entity().downgrade();
+        let n = range.merges;
+        let body_keep = keep.clone();
+        let ok_keep = keep.clone();
+        crate::ui::modal::ask(
+            window,
+            cx,
+            crate::ui::modal::Ask {
+                title: s::REBASE_MERGES_TITLE.into(),
+                ok: s::CONTINUE.into(),
+                main: crate::ui::modal::Main::Primary,
+            },
+            move |_, _| {
+                let k = body_keep.clone();
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_2()
+                    .child(crate::ui::modal::text(s::rebase_merges_found(n)))
+                    .child(
+                        RadioGroup::vertical("rebase-merges")
+                            .child(Radio::new("rebase-merges-keep").label(s::REBASE_KEEP_MERGES))
+                            .child(Radio::new("rebase-merges-flatten").label(s::REBASE_FLATTEN))
+                            .selected_index(Some(if k.get() { 0 } else { 1 }))
+                            .on_click(move |ix: &usize, window, _| {
+                                k.set(*ix == 0);
+                                window.refresh();
+                            }),
+                    )
+                    .into_any_element()
+            },
+            None,
+            move |window, cx| {
+                let keep = ok_keep.get();
+                let (base, base_label, range) = (base.clone(), base_label.clone(), range.clone());
+                let _ = weak.update(cx, |this, cx| {
+                    if keep {
+                        this.run_keep_merges(base, range.pushed, window, cx);
+                    } else {
+                        this.show_rebase_editor(base, base_label, range, window, cx);
+                    }
+                });
+            },
+        );
+    }
+
+    /// Rebases keeping the merges, asking first as any rebase does when it rewrites pushed
+    /// commits or sets uncommitted changes aside.
+    fn run_keep_merges(
+        &mut self,
+        base: Base,
+        pushed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let dirty = self.has_changes();
+        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let base = base.clone();
+            this.run_write(
+                window,
+                cx,
+                move |r| async move {
+                    let r = &r;
+                    r.rebase_keeping_merges(&base, dirty)
+                        .await
+                        .explained(r)
+                        .await
+                },
+                |_, _, _| {},
+            );
+        };
+        let mut why = Vec::new();
+        if pushed {
+            why.push(s::REBASE_PUSHED);
+        }
+        if dirty {
+            why.push(s::REBASE_DIRTY);
+        }
+        if why.is_empty() {
+            go(self, window, cx);
+        } else {
+            let variant = if pushed {
+                ButtonVariant::Danger
+            } else {
+                ButtonVariant::Primary
+            };
+            self.confirm_as(
+                window,
+                cx,
+                variant,
+                (s::REBASE_CONFIRM_TITLE, s::REBASE_CONFIRM_OK),
+                why.join(" "),
+                go,
+            );
+        }
+    }
+
+    /// Opens the list editor over `range`.
+    fn show_rebase_editor(
+        &mut self,
+        base: Base,
+        base_label: String,
+        range: RebaseRange,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let this = self;
+        {
             let message = cx.new(|cx| TextareaState::new(window, cx).auto_grow(3, 8));
             let sub = cx.subscribe_in(
                 &message,
@@ -348,7 +491,7 @@ impl Tab {
             window.focus(&focus, cx);
             this.sync_message_box(window, cx);
             cx.notify();
-        });
+        }
     }
 
     fn close_rebase(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -459,10 +602,15 @@ impl Tab {
             this.run_write(
                 window,
                 cx,
-                move |r| {
-                    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                    r.interactive_rebase(&base, &items, &exe, dirty)
-                        .map_err(|e| explain(r, e))
+                move |r| async move {
+                    let r = &r;
+                    {
+                        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+                        r.interactive_rebase(&base, &items, &exe, dirty)
+                            .await
+                            .explained(r)
+                            .await
+                    }
                 },
                 |this, window, cx| this.close_rebase(window, cx),
             );
@@ -627,7 +775,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.cherry_pick(&ids, any_merge).map_err(|e| explain(r, e)),
+            move |r| async move {
+                let r = &r;
+                r.cherry_pick(&ids, any_merge).await.explained(r).await
+            },
             |_, _, _| {},
         );
     }
@@ -689,8 +840,10 @@ impl Tab {
             me,
             window,
             cx,
-            move |repo| {
-                let commits = plan::gather(repo, &rev).map_err(|e| error_text(&e))?;
+            move |repo| async move {
+                let commits = plan::gather(&repo, &rev)
+                    .await
+                    .map_err(|e| error_text(&e))?;
                 if commits.is_empty() {
                     return Err(s::AI_NO_COMMITS.into());
                 }
@@ -701,7 +854,7 @@ impl Tab {
                     commits,
                 ))
             },
-            |v, commits| plan::parse(v, &commits),
+            |v, commits| async move { plan::parse(&v, &commits) },
             |ws, steps, cost, _, cx| {
                 if let Some(ed) = ws.rebase.as_mut() {
                     ed.plan = Some(steps);

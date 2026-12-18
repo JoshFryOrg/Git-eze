@@ -54,7 +54,16 @@ pub fn circle_badge(
         .flex()
         .items_center()
         .justify_center()
-        .child(div().line_height(size).child(text.into()))
+        // The text box is the circle itself, centred by `text_center`: a flex-centred box the
+        // width of the measured glyphs sat a pixel right of the ring at small sizes.
+        .child(
+            div()
+                .size(size)
+                .flex_none()
+                .text_center()
+                .line_height(size)
+                .child(text.into()),
+        )
         .into_any_element()
 }
 use crate::app::ref_labels::{Label, LabelKind, Place, remote_initial};
@@ -141,6 +150,7 @@ fn color(label: &Label, theme: &Theme) -> Hsla {
     match label.kind {
         LabelKind::Tag => theme.warning,
         LabelKind::Stash => theme.muted_foreground,
+        LabelKind::Head => theme.primary,
         LabelKind::Branch if label.places.contains(&Place::Local) => theme.success,
         LabelKind::Branch => theme.info,
     }

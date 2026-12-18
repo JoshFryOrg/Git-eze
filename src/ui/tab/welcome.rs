@@ -94,15 +94,15 @@ impl Tab {
         });
         let (gh, log) = (app_state::settings(cx).gh(), self.log.clone());
         cx.spawn(async move |this, cx| {
-            let missing = cx
-                .background_spawn(async move {
-                    let r = crate::git::Runner::new(gh, std::env::temp_dir(), log);
-                    matches!(
-                        r.run(["--version"], crate::git::Mode::Background),
-                        Err(GitError::Spawn { .. })
-                    )
-                })
-                .await;
+            let missing = async move {
+                let r = crate::git::Runner::new(gh, std::env::temp_dir(), log);
+                matches!(
+                    r.run_async(["--version"], crate::git::Mode::Background)
+                        .await,
+                    Err(GitError::Spawn { .. })
+                )
+            }
+            .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(w) = this.welcome.as_mut() {
                     w.gh_missing = missing;
@@ -175,9 +175,7 @@ impl Tab {
         w.install_note = None;
         let (git, log) = (app_state::settings(cx).git(), self.log.clone());
         cx.spawn(async move |this, cx| {
-            let r = cx
-                .background_spawn(async move { updates::run_update_command(&c, &git, &log) })
-                .await;
+            let r = async move { updates::run_update_command(&c, &git, &log).await }.await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(w) = this.welcome.as_mut() {
                     w.installing = false;

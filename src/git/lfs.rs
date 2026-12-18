@@ -222,8 +222,12 @@ pub fn folder_size(dir: &Path) -> u64 {
 
 impl Repo {
     /// `git lfs version`, or `None` when git-lfs is not installed.
-    pub fn lfs_version(&self) -> Option<String> {
-        let out = self.git.run(["lfs", "version"], Mode::Background).ok()?;
+    pub async fn lfs_version(&self) -> Option<String> {
+        let out = self
+            .git
+            .run_async(["lfs", "version"], Mode::Background)
+            .await
+            .ok()?;
         Some(String::from_utf8_lossy(&out).trim().to_string())
     }
 
@@ -233,113 +237,135 @@ impl Repo {
     }
 
     /// Whether git is set up to run the LFS filter (`git lfs install` was run, here or globally).
-    pub fn lfs_filter_ready(&self) -> bool {
+    pub async fn lfs_filter_ready(&self) -> bool {
         self.git
-            .run(["config", "--get", "filter.lfs.process"], Mode::Background)
+            .run_async(["config", "--get", "filter.lfs.process"], Mode::Background)
+            .await
             .is_ok()
     }
 
     /// Sets up LFS's filter and hooks for this repository only.
-    pub fn lfs_install(&self) -> Result<(), GitError> {
+    pub async fn lfs_install(&self) -> Result<(), GitError> {
         self.git
-            .run(["lfs", "install", "--local"], Mode::User)
+            .run_async(["lfs", "install", "--local"], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// Tracks a pattern with LFS and stages `.gitattributes`.
-    pub fn lfs_track(&self, pattern: &str) -> Result<(), GitError> {
-        self.git.run(["lfs", "track", "--", pattern], Mode::User)?;
+    pub async fn lfs_track(&self, pattern: &str) -> Result<(), GitError> {
         self.git
-            .run(["add", "--", ".gitattributes"], Mode::User)
+            .run_async(["lfs", "track", "--", pattern], Mode::User)
+            .await?;
+        self.git
+            .run_async(["add", "--", ".gitattributes"], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// Stops tracking a pattern and stages `.gitattributes`.
-    pub fn lfs_untrack(&self, pattern: &str) -> Result<(), GitError> {
+    pub async fn lfs_untrack(&self, pattern: &str) -> Result<(), GitError> {
         self.git
-            .run(["lfs", "untrack", "--", pattern], Mode::User)?;
+            .run_async(["lfs", "untrack", "--", pattern], Mode::User)
+            .await?;
         self.git
-            .run(["add", "--", ".gitattributes"], Mode::User)
+            .run_async(["add", "--", ".gitattributes"], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// The LFS files at HEAD.
-    pub fn lfs_files(&self) -> Result<Vec<LfsFile>, GitError> {
+    pub async fn lfs_files(&self) -> Result<Vec<LfsFile>, GitError> {
         parse_files(
             &self
                 .git
-                .run(["lfs", "ls-files", "--json"], Mode::Background)?,
+                .run_async(["lfs", "ls-files", "--json"], Mode::Background)
+                .await?,
         )
     }
 
     /// Locks on the LFS server (a network read through git-lfs, never on a timer).
-    pub fn lfs_locks(&self) -> Result<Vec<Lock>, GitError> {
+    pub async fn lfs_locks(&self) -> Result<Vec<Lock>, GitError> {
         parse_locks(
             &self
                 .git
-                .run(["lfs", "locks", "--verify", "--json"], Mode::Background)?,
+                .run_async(["lfs", "locks", "--verify", "--json"], Mode::Background)
+                .await?,
         )
     }
 
-    pub fn lfs_lock(&self, path: &str) -> Result<(), GitError> {
+    pub async fn lfs_lock(&self, path: &str) -> Result<(), GitError> {
         self.git
-            .run(["lfs", "lock", "--", path], Mode::User)
+            .run_async(["lfs", "lock", "--", path], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// Unlocks; `force` breaks someone else's lock.
-    pub fn lfs_unlock(&self, path: &str, force: bool) -> Result<(), GitError> {
+    pub async fn lfs_unlock(&self, path: &str, force: bool) -> Result<(), GitError> {
         let mut a = vec!["lfs", "unlock"];
         if force {
             a.push("--force");
         }
         a.extend(["--", path]);
-        self.git.run(a, Mode::User).map(|_| ())
+        self.git.run_async(a, Mode::User).await.map(|_| ())
     }
 
     /// Downloads the LFS files of the checked-out commit and puts them in place.
-    pub fn lfs_pull(&self, progress: &super::runner::Progress) -> Result<(), GitError> {
+    pub async fn lfs_pull(&self, progress: &super::runner::Progress) -> Result<(), GitError> {
         self.git
-            .run_streaming(["lfs", "pull"], Mode::User, progress)
+            .run_streaming_async(["lfs", "pull"], Mode::User, progress)
+            .await
             .map(|_| ())
     }
 
     /// Deletes old local LFS files that are pushed and not needed by recent commits.
-    pub fn lfs_prune(&self) -> Result<(), GitError> {
-        self.git.run(["lfs", "prune"], Mode::User).map(|_| ())
+    pub async fn lfs_prune(&self) -> Result<(), GitError> {
+        self.git
+            .run_async(["lfs", "prune"], Mode::User)
+            .await
+            .map(|_| ())
     }
 
     /// The local LFS store (`<common git dir>/lfs/objects`).
-    pub fn lfs_store(&self) -> Result<PathBuf, GitError> {
-        let out = self.git.run(
-            ["rev-parse", "--path-format=absolute", "--git-common-dir"],
-            Mode::Background,
-        )?;
+    pub async fn lfs_store(&self) -> Result<PathBuf, GitError> {
+        let out = self
+            .git
+            .run_async(
+                ["rev-parse", "--path-format=absolute", "--git-common-dir"],
+                Mode::Background,
+            )
+            .await?;
         Ok(PathBuf::from(String::from_utf8_lossy(&out).trim()).join("lfs/objects"))
     }
 
     /// The real content of an LFS file at a revision: the blob, smudged by `git lfs smudge` when
     /// it is a pointer (which may download it). A blob that is not a pointer is returned as is.
-    pub fn lfs_content(&self, rev: &str, path: &str) -> Result<Vec<u8>, GitError> {
-        let blob = self.git.run(
-            [
-                "cat-file".to_string(),
-                "blob".into(),
-                format!("{rev}:{path}"),
-            ],
-            Mode::Background,
-        )?;
+    pub async fn lfs_content(&self, rev: &str, path: &str) -> Result<Vec<u8>, GitError> {
+        let blob = self
+            .git
+            .run_async(
+                [
+                    "cat-file".to_string(),
+                    "blob".into(),
+                    format!("{rev}:{path}"),
+                ],
+                Mode::Background,
+            )
+            .await?;
         if parse_pointer(&blob).is_none() {
             return Ok(blob);
         }
         self.git
-            .run_with_input(["lfs", "smudge", "--", path], Mode::Background, Some(&blob))
+            .run_with_input_async(["lfs", "smudge", "--", path], Mode::Background, Some(&blob))
+            .await
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     const PTR: &str = "version https://git-lfs.github.com/spec/v1\n\
@@ -402,7 +428,7 @@ version https://git-lfs.github.com/spec/v1\n-oid sha256:aaa\n-size 10\n+oid sha2
     /// Fences git-lfs into the temp repo: `--local` install, no global hooks or config.
     fn lfs_repo(dir: &Path) -> Option<Repo> {
         let repo = user_repo(dir);
-        if repo.lfs_version().is_none() {
+        if repo.lfs_version().wait().is_none() {
             eprintln!("SKIPPED: git-lfs is not installed on this machine");
             return None;
         }
@@ -419,12 +445,17 @@ version https://git-lfs.github.com/spec/v1\n-oid sha256:aaa\n-size 10\n+oid sha2
             return;
         };
         assert!(!repo.uses_lfs());
-        assert!(!repo.lfs_filter_ready(), "global config is fenced off");
-        repo.lfs_install().unwrap();
-        assert!(repo.lfs_filter_ready());
+        assert!(
+            !repo.lfs_filter_ready().wait(),
+            "global config is fenced off"
+        );
+        repo.lfs_install().wait().unwrap();
+        assert!(repo.lfs_filter_ready().wait());
 
-        repo.lfs_track("*.bin").unwrap();
-        repo.lfs_track(&file_pattern("big file.dat")).unwrap();
+        repo.lfs_track("*.bin").wait().unwrap();
+        repo.lfs_track(&file_pattern("big file.dat"))
+            .wait()
+            .unwrap();
         assert!(repo.uses_lfs());
         let attrs = std::fs::read_to_string(dir.join(".gitattributes")).unwrap();
         assert!(attrs.contains("*.bin filter=lfs"), "{attrs}");
@@ -443,11 +474,11 @@ version https://git-lfs.github.com/spec/v1\n-oid sha256:aaa\n-size 10\n+oid sha2
         let blob = git(&dir, &["cat-file", "blob", "HEAD:x.bin"]);
         let p = parse_pointer(blob.as_bytes()).expect("stored as a pointer");
         assert_eq!(p.size, 5000);
-        assert_eq!(repo.lfs_content("HEAD", "x.bin").unwrap(), content);
-        let files = repo.lfs_files().unwrap();
+        assert_eq!(repo.lfs_content("HEAD", "x.bin").wait().unwrap(), content);
+        let files = repo.lfs_files().wait().unwrap();
         assert_eq!(files.len(), 1);
         assert_eq!(files[0].name, "x.bin");
-        assert!(folder_size(&repo.lfs_store().unwrap()) >= 5000);
+        assert!(folder_size(&repo.lfs_store().wait().unwrap()) >= 5000);
 
         // A commit's patch for the file is a pointer change.
         let id = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
@@ -460,13 +491,14 @@ version https://git-lfs.github.com/spec/v1\n-oid sha256:aaa\n-size 10\n+oid sha2
                     old_path: None,
                 },
             })
+            .wait()
             .unwrap();
         let (_, new) = pointer_change(&patch).expect("pointer patch");
         assert_eq!(new.unwrap().size, 5000);
 
-        repo.lfs_untrack("*.bin").unwrap();
+        repo.lfs_untrack("*.bin").wait().unwrap();
         let attrs = std::fs::read_to_string(dir.join(".gitattributes")).unwrap();
         assert!(!attrs.contains("*.bin"), "{attrs}");
-        repo.lfs_prune().unwrap();
+        repo.lfs_prune().wait().unwrap();
     }
 }

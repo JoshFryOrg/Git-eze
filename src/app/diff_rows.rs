@@ -51,12 +51,17 @@ pub struct DiffRows {
     pub longest: usize,
     /// The largest line number, to size the gutters.
     pub max_no: usize,
+    /// Set when the change only touches line endings: the view says so instead of rows.
+    pub line_endings: Option<crate::git::patch::LineEndings>,
 }
 
 impl DiffRows {
     /// The rows for `patch`, word changes found at `unit` (`None`: whole lines only).
     pub fn build(patch: &FilePatch, unit: Option<Unit>) -> Self {
-        let mut out = Self::default();
+        let mut out = Self {
+            line_endings: patch.only_line_endings(),
+            ..Self::default()
+        };
         for (h, hunk) in patch.hunks.iter().enumerate() {
             out.unified.push(Row::Hunk(h));
             out.split.push(SplitRow::Hunk(h));
@@ -370,5 +375,113 @@ mod tests {
         assert_eq!(r.unified.len(), 2001);
         assert_eq!(r.split.len(), 1001);
         assert!(started.elapsed().as_secs() < 5);
+    }
+}
+
+/// A mark on the diff's overview strip, beside the scrollbar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Added,
+    Removed,
+    /// A Find match; `true` for the one shown now.
+    Found(bool),
+}
+
+/// The overview strip's marks: `(row, mark)` for every changed line and Find match, in row
+/// order. `split` reads the split rows; `side` picks one half (0 old, 1 new) or both. `found`
+/// says whether a line (by its `at`) holds a Find match, and whether that is the current one.
+pub fn overview(
+    rows: &DiffRows,
+    split: bool,
+    side: Option<usize>,
+    found: impl Fn((usize, usize)) -> Option<bool>,
+) -> Vec<(usize, Mark)> {
+    let mark = |c: &Cell| {
+        found(c.at).map(Mark::Found).or(match c.kind {
+            LineKind::Added => Some(Mark::Added),
+            LineKind::Removed => Some(Mark::Removed),
+            _ => None,
+        })
+    };
+    let mut out = Vec::new();
+    if split {
+        for (i, r) in rows.split.iter().enumerate() {
+            if let SplitRow::Pair(l, r) = r {
+                let cells = [(0, l), (1, r)];
+                let m = cells
+                    .iter()
+                    .filter(|(s, _)| side.is_none_or(|w| w == *s))
+                    .filter_map(|(_, c)| c.as_ref().and_then(mark))
+                    // A match outranks a change on the same row.
+                    .max_by_key(|m| matches!(m, Mark::Found(_)));
+                if let Some(m) = m {
+                    out.push((i, m));
+                }
+            }
+        }
+    } else {
+        for (i, r) in rows.unified.iter().enumerate() {
+            if let Row::Line(c) = r
+                && let Some(m) = mark(c)
+            {
+                out.push((i, m));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod overview_tests {
+    use super::*;
+
+    fn cell(kind: LineKind, at: (usize, usize)) -> Cell {
+        Cell {
+            kind,
+            no: 1,
+            old_no: None,
+            text: String::new(),
+            words: Vec::new(),
+            at,
+        }
+    }
+
+    #[test]
+    fn marks_changes_and_matches_per_side() {
+        let rows = DiffRows {
+            unified: vec![
+                Row::Hunk(0),
+                Row::Line(cell(LineKind::Context, (0, 0))),
+                Row::Line(cell(LineKind::Removed, (0, 1))),
+                Row::Line(cell(LineKind::Added, (0, 2))),
+            ],
+            split: vec![
+                SplitRow::Hunk(0),
+                SplitRow::Pair(
+                    Some(cell(LineKind::Context, (0, 0))),
+                    Some(cell(LineKind::Context, (0, 0))),
+                ),
+                SplitRow::Pair(
+                    Some(cell(LineKind::Removed, (0, 1))),
+                    Some(cell(LineKind::Added, (0, 2))),
+                ),
+            ],
+            ..Default::default()
+        };
+        let none = |_| None;
+        assert_eq!(
+            overview(&rows, false, None, none),
+            vec![(2, Mark::Removed), (3, Mark::Added)]
+        );
+        assert_eq!(
+            overview(&rows, true, Some(0), none),
+            vec![(2, Mark::Removed)]
+        );
+        assert_eq!(overview(&rows, true, Some(1), none), vec![(2, Mark::Added)]);
+        let hit = |at: (usize, usize)| (at == (0, 0)).then_some(true);
+        assert_eq!(
+            overview(&rows, false, None, hit),
+            vec![(1, Mark::Found(true)), (2, Mark::Removed), (3, Mark::Added)]
+        );
     }
 }

@@ -44,12 +44,18 @@ impl Tab {
         self.run_write_with(
             window,
             cx,
-            move |repo| {
-                let found = repo.detect_stack(&base, &top).map_err(|e| e.to_string())?;
-                if let Some(st) = &found {
-                    repo.mark_stack(st).map_err(|e| e.to_string())?;
+            move |repo| async move {
+                let repo = &repo;
+                {
+                    let found = repo
+                        .detect_stack(&base, &top)
+                        .await
+                        .map_err(|e| e.to_string())?;
+                    if let Some(st) = &found {
+                        repo.mark_stack(st).await.map_err(|e| e.to_string())?;
+                    }
+                    Ok(found)
                 }
-                Ok(found)
             },
             |this, found, _, cx| {
                 this.op_notice = Some(match found {
@@ -70,7 +76,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |repo| repo.forget_stack(&branch).map_err(|e| e.to_string()),
+            move |repo| async move {
+                let repo = &repo;
+                repo.forget_stack(&branch).await.map_err(|e| e.to_string())
+            },
             |_, _, _| {},
         );
     }
@@ -95,9 +104,16 @@ impl Tab {
             s::STACK_REBASE_OK,
             move |this, w, cx| {
                 let st = st.clone();
-                this.run_long(s::REBASING, w, cx, move |r, _| {
-                    r.rebase_stack(&st)
-                        .map_err(|e| GitError::Other(super::history::explain(r, e)))
+                this.run_long(s::REBASING, w, cx, move |r, _| async move {
+                    let r = &r;
+                    {
+                        use super::history::Explained;
+                        r.rebase_stack(&st)
+                            .await
+                            .explained(r)
+                            .await
+                            .map_err(GitError::Other)
+                    }
                 });
             },
         );
@@ -127,7 +143,10 @@ impl Tab {
             s::STACK_PUSH_OK,
             move |this, w, cx| {
                 let (st, remote) = (st.clone(), remote.clone());
-                this.run_long(s::PUSHING, w, cx, move |r, _| r.push_stack(&st, &remote));
+                this.run_long(s::PUSHING, w, cx, move |r, _| async move {
+                    let r = &r;
+                    r.push_stack(&st, &remote).await
+                });
             },
         );
     }
@@ -148,9 +167,13 @@ impl Tab {
         self.run_write_with(
             window,
             cx,
-            move |_| {
-                let forge = target.open();
-                stack::open_change_requests(forge.as_ref(), &st).map_err(|e| e.to_string())
+            move |_| async move {
+                {
+                    let forge = target.open();
+                    stack::open_change_requests(forge.as_ref(), &st)
+                        .await
+                        .map_err(|e| e.to_string())
+                }
             },
             |this, opened, _, cx| {
                 let made = opened

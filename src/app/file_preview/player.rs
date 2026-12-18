@@ -54,7 +54,7 @@ pub fn prune(dir: &Path, now: SystemTime) {
 
 /// The file to hand to the system for one side: the work-tree file itself, or a copy of the
 /// stored version written into `dir`. Reads the whole file (a user action, one at a time).
-pub fn file_for(
+pub async fn file_for(
     repo: &Repo,
     source: &Source,
     path: &str,
@@ -63,7 +63,8 @@ pub fn file_for(
     if *source == Source::WorkTree {
         return crate::app::file_edit::resolve(&repo.root, path).map_err(ReadError::File);
     }
-    let blob = read(repo, source, path, u64::MAX / 2)?
+    let blob = read(repo, source, path, u64::MAX / 2)
+        .await?
         .ok_or(ReadError::File(crate::app::file_edit::Refusal::Missing))?;
     let io = |e: std::io::Error| ReadError::File(crate::app::file_edit::Refusal::Io(e.to_string()));
     std::fs::create_dir_all(dir).map_err(io)?;
@@ -78,6 +79,7 @@ pub fn file_for(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil;
 
     #[test]
@@ -109,10 +111,14 @@ mod tests {
         testutil::git(&root, &["commit", "-qm", "v"]);
         std::fs::write(root.join("v.webm"), b"\x1a\x45\xdf\xa3new").unwrap();
         let cache = tmp.path().join("cache");
-        let old = file_for(&repo, &Source::Rev("HEAD".into()), "v.webm", &cache).unwrap();
+        let old = file_for(&repo, &Source::Rev("HEAD".into()), "v.webm", &cache)
+            .wait()
+            .unwrap();
         assert!(old.starts_with(&cache));
         assert_eq!(std::fs::read(&old).unwrap(), b"\x1a\x45\xdf\xa3old");
-        let new = file_for(&repo, &Source::WorkTree, "v.webm", &cache).unwrap();
+        let new = file_for(&repo, &Source::WorkTree, "v.webm", &cache)
+            .wait()
+            .unwrap();
         assert_eq!(std::fs::read(&new).unwrap(), b"\x1a\x45\xdf\xa3new");
         assert!(!new.starts_with(&cache));
     }

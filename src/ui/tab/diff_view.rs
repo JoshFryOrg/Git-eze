@@ -18,6 +18,7 @@ use crate::app::diff_rows::{self, Cell, DiffRows, Paint, Row, SplitRow};
 use crate::app::word_diff::Unit;
 use crate::git::diff::Whitespace;
 use crate::git::patch::LineKind;
+use crate::ui::zoom::px;
 
 /// A line in the open diff: its hunk and its index in that hunk.
 pub(super) type LineAt = (usize, usize);
@@ -31,6 +32,9 @@ struct LineMarks {
     comments: Option<String>,
 }
 
+/// The least room a split half keeps for its text, before the pane scrolls sideways.
+const SPLIT_TEXT_MIN: f32 = 160.;
+
 /// Sizes measured once per frame for laying rows out.
 #[derive(Clone, Copy)]
 struct Metrics {
@@ -42,6 +46,33 @@ struct Metrics {
     text: Pixels,
     /// The sideways scroll, to keep a divider's words in view.
     scroll_x: Pixels,
+    /// The pane's visible width.
+    view: Pixels,
+    /// Split rows (two halves) rather than unified ones.
+    split: bool,
+}
+
+impl Metrics {
+    /// A split half's width: half the pane, never less than room for some text.
+    fn half(&self) -> Pixels {
+        (self.view / 2.).max(self.gutter + self.sign + px(SPLIT_TEXT_MIN))
+    }
+
+    /// A row's full width. Every row, the hunk dividers too, is at least this wide: the list
+    /// takes its sideways extent from its first row, which is a divider, so a divider only the
+    /// pane's width left long lines with no sideways scroll at all.
+    fn row(&self) -> Pixels {
+        if self.split {
+            self.half() * 2. + self.split_overflow()
+        } else {
+            self.gutter * 2. + self.sign + self.text
+        }
+    }
+
+    /// How far a split half's longest line runs past its half: the shared sideways scroll.
+    fn split_overflow(&self) -> Pixels {
+        (self.text - (self.half() - self.gutter - self.sign)).max(Pixels::ZERO)
+    }
 }
 
 impl Tab {
@@ -206,6 +237,15 @@ impl Tab {
         if rows.unified.is_empty() {
             return None;
         }
+        if let Some(eol) = rows.line_endings {
+            use crate::git::patch::LineEndings;
+            let text = match eol {
+                LineEndings::ToLf => s::EOL_ONLY_TO_LF,
+                LineEndings::ToCrlf => s::EOL_ONLY_TO_CRLF,
+                LineEndings::Mixed => s::EOL_ONLY_MIXED,
+            };
+            return Some(crate::ui::pattern::empty(text, cx).into_any_element());
+        }
         let split = self.diff_split;
         let count = if split {
             rows.split.len()
@@ -214,6 +254,24 @@ impl Tab {
         };
         let digits = rows.max_no.max(1).to_string().len();
         let longest = rows.longest;
+        // The overview strips: one beside the scrollbar (the new side in split view) and, in
+        // split view, one down the middle for the old side.
+        let overview = {
+            let found = self.found();
+            let hit = |at: LineAt| {
+                found
+                    .get(&at)
+                    .map(|v| v.iter().any(|(_, current)| *current))
+            };
+            if split {
+                vec![
+                    (diff_rows::overview(&rows, true, Some(0), hit), true),
+                    (diff_rows::overview(&rows, true, Some(1), hit), false),
+                ]
+            } else {
+                vec![(diff_rows::overview(&rows, false, None, hit), false)]
+            }
+        };
         let list = uniform_list(
             "diff-rows",
             count,
@@ -234,6 +292,8 @@ impl Tab {
                     sign: ch * 2.,
                     text: ch * longest as f32 + pad,
                     scroll_x: -this.diff_scroll.0.borrow().base_handle.offset().x,
+                    view: this.diff_scroll.0.borrow().base_handle.bounds().size.width,
+                    split,
                 };
                 let found = this.found();
                 // N3a: a pull request file's comments, beside their new-version lines.
@@ -270,14 +330,23 @@ impl Tab {
                                         };
                                     let left = half(l, 0, cx);
                                     let right = half(r, 1, cx);
+                                    // The halves stay pinned to the pane (`ml(scroll_x)`)
+                                    // and their text slides by the shared sideways scroll,
+                                    // so scrolling one half scrolls the other. The row is
+                                    // as wide as the pane plus that scroll's range.
                                     div()
                                         .id(("diff-row", ix))
                                         .map(crate::ui::size::diff_row)
-                                        .w_full()
-                                        .min_w((m.gutter + m.sign + m.text) * 2.)
-                                        .flex()
-                                        .child(left)
-                                        .child(right)
+                                        .w(m.row())
+                                        .child(
+                                            div()
+                                                .ml(m.scroll_x)
+                                                .w(m.half() * 2.)
+                                                .h_full()
+                                                .flex()
+                                                .child(left)
+                                                .child(right),
+                                        )
                                         .into_any_element()
                                 }
                             }
@@ -314,6 +383,11 @@ impl Tab {
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_sm()
                 .child(list)
+                .children(
+                    overview
+                        .into_iter()
+                        .map(|(marks, middle)| self.render_overview(marks, count, middle, cx)),
+                )
                 .scrollbar(&self.diff_scroll, ScrollbarAxis::Both)
                 .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let (weak, w2, w3) = (weak.clone(), weak.clone(), weak.clone());
@@ -499,7 +573,7 @@ impl Tab {
             .relative()
             .map(crate::ui::size::diff_row)
             .w_full()
-            .min_w(m.gutter * 2. + m.sign + m.text)
+            .min_w(m.row())
             .flex()
             .items_center()
             .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
@@ -529,6 +603,83 @@ impl Tab {
     }
 
     /// One side of a split row; an empty side is shaded so the gap reads as "nothing here".
+    /// An overview strip: every changed line and Find match as a tick at its place in the
+    /// file, so a long diff shows where its changes are; a press jumps there. `middle` puts it
+    /// down the split view's centre line (the old side's), else beside the scrollbar.
+    fn render_overview(
+        &self,
+        marks: Vec<(usize, diff_rows::Mark)>,
+        count: usize,
+        middle: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let bounds: Rc<std::cell::Cell<Bounds<Pixels>>> = Rc::default();
+        let at = bounds.clone();
+        let width = px(crate::ui::layout::OVERVIEW_W);
+        div()
+            .id(if middle {
+                "diff-overview-old"
+            } else {
+                "diff-overview"
+            })
+            .absolute()
+            .top_0()
+            .bottom(px(crate::ui::layout::OVERVIEW_END))
+            .w(width)
+            .map(|d| {
+                if middle {
+                    d.left(relative(0.5)).ml(-width / 2.)
+                } else {
+                    d.right(px(crate::ui::layout::OVERVIEW_END))
+                }
+            })
+            .cursor_pointer()
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
+                    let b = at.get();
+                    if b.size.height <= Pixels::ZERO || count == 0 {
+                        return;
+                    }
+                    let f = ((e.position.y - b.origin.y) / b.size.height).clamp(0., 1.);
+                    let ix = ((f * count as f32) as usize).min(count - 1);
+                    this.diff_scroll.scroll_to_item(ix, ScrollStrategy::Center);
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            )
+            .child(
+                canvas(
+                    move |b, _, _| bounds.set(b),
+                    move |b, _, window, _| {
+                        if count == 0 {
+                            return;
+                        }
+                        let step = b.size.height / count as f32;
+                        // A diff that fits on screen needs no map: every change is in view.
+                        if step >= gpui::px(crate::ui::layout::OVERVIEW_FITS) {
+                            return;
+                        }
+                        let tall = step.max(gpui::px(3.));
+                        for (row, m) in &marks {
+                            let color = match m {
+                                diff_rows::Mark::Added => theme.success,
+                                diff_rows::Mark::Removed => theme.danger,
+                                diff_rows::Mark::Found(true) => theme.warning,
+                                diff_rows::Mark::Found(false) => theme.warning.opacity(0.7),
+                            };
+                            let origin = point(b.origin.x, b.origin.y + step * *row as f32);
+                            let size = size(b.size.width, tall);
+                            window.paint_quad(fill(Bounds { origin, size }, color));
+                        }
+                    },
+                )
+                .size_full(),
+            )
+            .into_any_element()
+    }
+
     fn render_half(
         &self,
         c: Option<&Cell>,
@@ -545,13 +696,13 @@ impl Tab {
         let theme = cx.theme().clone();
         let base = div()
             .relative()
-            .flex_1()
-            .flex_basis(relative(0.))
-            .min_w(m.gutter + m.sign + m.text)
+            .flex_none()
+            .w(m.half())
+            .overflow_hidden()
             .h_full()
             .flex()
             .items_center()
-            .when(side == 1, |d| d.border_l_1().border_color(theme.border));
+            .when(side == 1, |d| d.border_l_2().border_color(theme.border));
         let Some(c) = c else {
             return base.bg(theme.muted.opacity(0.5)).into_any_element();
         };
@@ -571,17 +722,28 @@ impl Tab {
             ))
             .child(Self::sign(c.kind, m, &theme))
             .child(
+                // The text alone slides with the shared sideways scroll; the line number and
+                // sign stay put. Its own clip keeps the slid text off the gutter.
                 div()
-                    .flex_none()
-                    .whitespace_nowrap()
-                    .pr_2()
-                    .child(Self::line_text(
-                        c,
-                        found,
-                        &theme,
-                        self.settings.show_unusual_chars,
-                        cx,
-                    )),
+                    .flex_1()
+                    .h_full()
+                    .overflow_hidden()
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_none()
+                            .ml(-m.scroll_x)
+                            .whitespace_nowrap()
+                            .pr_2()
+                            .child(Self::line_text(
+                                c,
+                                found,
+                                &theme,
+                                self.settings.show_unusual_chars,
+                                cx,
+                            )),
+                    ),
             );
         Self::line_events(half, c.at, cx).into_any_element()
     }
@@ -607,6 +769,7 @@ impl Tab {
             .id(("diff-row", ix))
             .map(crate::ui::size::diff_row)
             .w_full()
+            .min_w(m.row())
             .flex()
             .items_center()
             .bg(theme.border.opacity(0.45))

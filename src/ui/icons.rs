@@ -114,6 +114,18 @@ pub const ISSUE: IconName = IconName::CircleDot;
 pub const ADD_ACCOUNT: IconName = IconName::UserPlus;
 /// Done, signed in.
 pub const SIGNED_IN: IconName = IconName::CircleCheck;
+/// A long command (fetch, pull, push) finished.
+pub const DONE: IconName = SIGNED_IN;
+/// Search: match upper and lower case exactly.
+pub const MATCH_CASE: IconName = IconName::CaseSensitive;
+/// Search: the text is a regular expression.
+pub const REGEX: IconName = IconName::Regex;
+/// Search: whole words only.
+pub const WHOLE_WORD: IconName = IconName::Baseline;
+/// Search and Find: go to the previous match.
+pub const PREV_MATCH: IconName = IconName::ArrowUp;
+/// Search and Find: go to the next match.
+pub const NEXT_MATCH: IconName = IconName::ArrowDown;
 
 // General
 
@@ -182,6 +194,21 @@ pub const STAGE: IconName = IconName::Plus;
 pub const UNSTAGE: IconName = IconName::Minus;
 /// Discard changes in the working tree.
 pub const DISCARD: IconName = IconName::RotateCcw;
+
+// Playing a video in a file preview (P7b)
+
+/// Play a video.
+pub const PLAY: IconName = IconName::Play;
+/// Pause a video.
+pub const PAUSE: IconName = IconName::Pause;
+/// The video's sound is on (a click mutes it).
+pub const SOUND_ON: IconName = IconName::Volume2;
+/// The video's sound is off (a click turns it on).
+pub const SOUND_OFF: IconName = IconName::VolumeX;
+/// Jump back a few seconds.
+pub const REWIND: IconName = IconName::Rewind;
+/// Jump forward a few seconds.
+pub const FAST_FORWARD: IconName = IconName::FastForward;
 
 // Editing a file in place (N2l)
 

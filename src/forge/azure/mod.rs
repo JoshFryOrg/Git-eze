@@ -107,22 +107,22 @@ impl Az {
         })
     }
 
-    fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
-        self.runner.run(args, Mode::Background)
+    async fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
+        self.runner.run_async(args, Mode::Background).await
     }
 
-    fn act(&self, args: Vec<String>) -> Result<(), GitError> {
-        self.runner.run(args, Mode::User).map(|_| ())
+    async fn act(&self, args: Vec<String>) -> Result<(), GitError> {
+        self.runner.run_async(args, Mode::User).await.map(|_| ())
     }
 
     fn file(text: &str) -> Result<MessageFile, GitError> {
         MessageFile::new(text).map_err(|e| GitError::Other(e.to_string()))
     }
 
-    fn vote(&self, number: u64, vote: &str, body: &str) -> Result<(), GitError> {
-        self.act(args::pr_vote(self.repo()?, number, vote))?;
+    async fn vote(&self, number: u64, vote: &str, body: &str) -> Result<(), GitError> {
+        self.act(args::pr_vote(self.repo()?, number, vote)).await?;
         if !body.trim().is_empty() {
-            self.comment(number, body)?;
+            self.comment(number, body).await?;
         }
         Ok(())
     }
@@ -133,125 +133,181 @@ impl Forge for Az {
         ForgeKind::AzureDevOps
     }
 
-    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError> {
-        let r = self.repo()?;
-        model::parse_pr_list(&self.read(args::pr_list(r))?, r)
+    fn change_requests(&self) -> crate::forge::ForgeFuture<'_, Vec<ChangeRequest>> {
+        Box::pin(async move {
+            let r = self.repo()?;
+            model::parse_pr_list(&self.read(args::pr_list(r)).await?, r)
+        })
     }
 
-    fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError> {
-        let r = self.repo()?;
-        let p = model::parse_pr_show(&self.read(args::pr_show(r, number))?)?;
-        let c = model::parse_commits(&self.read(args::pr_commits(r, number))?)?;
-        Ok(model::detail(p, c, r))
+    fn change_request(&self, number: u64) -> crate::forge::ForgeFuture<'_, ChangeRequestDetail> {
+        Box::pin(async move {
+            let r = self.repo()?;
+            let p = model::parse_pr_show(&self.read(args::pr_show(r, number)).await?)?;
+            let c = model::parse_commits(&self.read(args::pr_commits(r, number)).await?)?;
+            Ok(model::detail(p, c, r))
+        })
     }
 
     /// The pull request's policy evaluations; none (or no answer) is no checks.
-    fn checks(&self, number: u64) -> Result<Vec<Check>, GitError> {
-        let r = self.repo()?;
-        model::parse_policies(&self.read(args::pr_policies(r, number))?, r)
+    fn checks(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<Check>> {
+        Box::pin(async move {
+            let r = self.repo()?;
+            model::parse_policies(&self.read(args::pr_policies(r, number)).await?, r)
+        })
     }
 
-    fn runs(&self, branch: &str, head: &str) -> Result<Vec<CheckRun>, GitError> {
-        let r = self.repo()?;
-        model::parse_runs(&self.read(args::runs_list(r, branch))?, head, r)
+    fn runs<'a>(
+        &'a self,
+        branch: &'a str,
+        head: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, Vec<CheckRun>> {
+        Box::pin(async move {
+            let r = self.repo()?;
+            model::parse_runs(&self.read(args::runs_list(r, branch)).await?, head, r)
+        })
     }
 
-    fn issues(&self) -> Result<Vec<Issue>, GitError> {
-        let r = self.repo()?;
-        model::parse_work_items(&self.read(args::work_items(r))?, r)
+    fn issues(&self) -> crate::forge::ForgeFuture<'_, Vec<Issue>> {
+        Box::pin(async move {
+            let r = self.repo()?;
+            model::parse_work_items(&self.read(args::work_items(r)).await?, r)
+        })
     }
 
     /// Azure DevOps has no releases of a repository that `az` lists as JSON.
-    fn releases(&self) -> Result<Vec<Release>, GitError> {
-        Ok(Vec::new())
+    fn releases(&self) -> crate::forge::ForgeFuture<'_, Vec<Release>> {
+        Box::pin(async move { Ok(Vec::new()) })
     }
 
-    fn default_branch(&self) -> Result<String, GitError> {
-        model::parse_default_branch(&self.read(args::repo_show(self.repo()?))?)
+    fn default_branch(&self) -> crate::forge::ForgeFuture<'_, String> {
+        Box::pin(async move {
+            model::parse_default_branch(&self.read(args::repo_show(self.repo()?)).await?)
+        })
     }
 
     /// Opens a pull request from a JSON body file; returns its page.
-    fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError> {
-        let r = self.repo()?;
-        let body = Self::file(&model::create_body(new))?;
-        let out = self
-            .runner
-            .run(args::pr_create(r, &body.path), Mode::User)?;
-        Ok(model::parse_created(&out)
-            .map(|id| r.pr_web_url(id))
-            .unwrap_or_default())
+    fn create_change_request<'a>(
+        &'a self,
+        new: &'a NewChangeRequest,
+    ) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move {
+            let r = self.repo()?;
+            let body = Self::file(&model::create_body(new))?;
+            let out = self
+                .runner
+                .run_async(args::pr_create(r, &body.path), Mode::User)
+                .await?;
+            Ok(model::parse_created(&out)
+                .map(|id| r.pr_web_url(id))
+                .unwrap_or_default())
+        })
     }
 
-    fn checkout(&self, number: u64) -> Result<(), GitError> {
-        self.repo()?;
-        self.act(args::pr_checkout(number))
+    fn checkout(&self, number: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.repo()?;
+            self.act(args::pr_checkout(number)).await
+        })
     }
 
     /// Completes the pull request as a merge or a squash. Azure DevOps' rebase completion has no
     /// `az` flag, so a rebase is refused with the reason.
-    fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError> {
-        if method == MergeMethod::Rebase {
-            return Err(GitError::Other(
-                "Azure DevOps merges or squashes from here; rebase on its website".into(),
-            ));
-        }
-        self.act(args::pr_complete(self.repo()?, number, method, delete))
+    fn merge(
+        &self,
+        number: u64,
+        method: MergeMethod,
+        delete: bool,
+    ) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            if method == MergeMethod::Rebase {
+                return Err(GitError::Other(
+                    "Azure DevOps merges or squashes from here; rebase on its website".into(),
+                ));
+            }
+            self.act(args::pr_complete(self.repo()?, number, method, delete))
+                .await
+        })
     }
 
-    fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError> {
-        self.act(args::pr_draft(self.repo()?, number, draft))
+    fn set_draft(&self, number: u64, draft: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::pr_draft(self.repo()?, number, draft)).await })
     }
 
-    fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
-        let f = Self::file(&model::comment_body(body))?;
-        self.act(args::pr_thread(self.repo()?, number, &f.path))
+    fn comment<'a>(&'a self, number: u64, body: &'a str) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = Self::file(&model::comment_body(body))?;
+            self.act(args::pr_thread(self.repo()?, number, &f.path))
+                .await
+        })
     }
 
-    fn review_comments(&self, number: u64) -> Result<Vec<ReviewComment>, GitError> {
-        let r = self.repo()?;
-        model::parse_threads(&self.read(args::pr_threads(r, number))?, r, number)
+    fn review_comments(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<ReviewComment>> {
+        Box::pin(async move {
+            let r = self.repo()?;
+            model::parse_threads(&self.read(args::pr_threads(r, number)).await?, r, number)
+        })
     }
 
     /// A new thread anchored on the lines of the new version.
-    fn add_review_comment(&self, number: u64, c: &NewReviewComment) -> Result<(), GitError> {
-        let f = Self::file(&model::line_thread_body(c))?;
-        self.act(args::pr_thread(self.repo()?, number, &f.path))
+    fn add_review_comment<'a>(
+        &'a self,
+        number: u64,
+        c: &'a NewReviewComment,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = Self::file(&model::line_thread_body(c))?;
+            self.act(args::pr_thread(self.repo()?, number, &f.path))
+                .await
+        })
     }
 
     /// Answers under the thread's first comment.
-    fn reply_review_comment(
-        &self,
+    fn reply_review_comment<'a>(
+        &'a self,
         number: u64,
-        to: &ReviewComment,
-        body: &str,
-    ) -> Result<(), GitError> {
-        if to.thread.is_empty() {
-            return Err(GitError::Other(
-                "this comment has no Azure DevOps thread".into(),
-            ));
-        }
-        let f = Self::file(&model::reply_body(body, 1))?;
-        self.act(args::pr_thread_reply(
-            self.repo()?,
-            number,
-            &to.thread,
-            &f.path,
-        ))
+        to: &'a ReviewComment,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            if to.thread.is_empty() {
+                return Err(GitError::Other(
+                    "this comment has no Azure DevOps thread".into(),
+                ));
+            }
+            let f = Self::file(&model::reply_body(body, 1))?;
+            self.act(args::pr_thread_reply(
+                self.repo()?,
+                number,
+                &to.thread,
+                &f.path,
+            ))
+            .await
+        })
     }
 
     /// Approve is the `approve` vote; "request changes" is `wait-for-author`. Text goes as a
     /// comment.
-    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
-        match kind {
-            ReviewKind::Approve => self.vote(number, "approve", body),
-            ReviewKind::RequestChanges => self.vote(number, "wait-for-author", body),
-        }
+    fn review<'a>(
+        &'a self,
+        number: u64,
+        kind: ReviewKind,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            match kind {
+                ReviewKind::Approve => self.vote(number, "approve", body).await,
+                ReviewKind::RequestChanges => self.vote(number, "wait-for-author", body).await,
+            }
+        })
     }
 
-    fn rerun_failed(&self, _run_id: u64) -> Result<(), GitError> {
-        Err(GitError::Other(
-            "Azure DevOps cannot re-run failed jobs from here: use its website".into(),
-        ))
+    fn rerun_failed(&self, _run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            Err(GitError::Other(
+                "Azure DevOps cannot re-run failed jobs from here: use its website".into(),
+            ))
+        })
     }
 
     fn problem(&self, e: &GitError) -> Problem {
@@ -266,7 +322,7 @@ pub fn org_url_of(host: Option<&str>, repo: &str) -> Option<String> {
 
 /// Whether Azure DevOps features can work: az must start and be signed in to the organisation
 /// (in `config_dir` when given). Reads only (`connectionData`).
-pub fn availability_in(
+pub async fn availability_in(
     program: impl Into<PathBuf>,
     dir: &Path,
     log: CommandLog,
@@ -274,7 +330,10 @@ pub fn availability_in(
     config_dir: Option<&Path>,
 ) -> Availability {
     let r = runner(program, dir, log, config_dir);
-    match r.run(args::connection_data(org_url), Mode::Background) {
+    match r
+        .run_async(args::connection_data(org_url), Mode::Background)
+        .await
+    {
         Err(GitError::Spawn { .. }) => Availability::Missing,
         Err(_) => Availability::SignedOut,
         Ok(out) => match model::parse_connection(&out) {
@@ -285,15 +344,16 @@ pub fn availability_in(
 }
 
 /// Whether az starts (`az --version`).
-pub fn found(program: &Path, log: &CommandLog) -> bool {
+pub async fn found(program: &Path, log: &CommandLog) -> bool {
     runner(program, &std::env::temp_dir(), log.clone(), None)
-        .run(["--version"], Mode::Background)
+        .run_async(["--version"], Mode::Background)
+        .await
         .is_ok()
 }
 
 /// Signs az in to the organisation at `org_url`, in `config_dir`, with a pasted personal access
 /// token handed over on standard input (`az devops login`) and wiped.
-pub fn paste_login(
+pub async fn paste_login(
     program: &Path,
     log: &CommandLog,
     config_dir: &Path,
@@ -313,11 +373,13 @@ pub fn paste_login(
         log.clone(),
         Some(config_dir),
     );
-    let out = r.run_with_input(
-        args::paste_login(org_url),
-        Mode::User,
-        Some(line.as_bytes()),
-    );
+    let out = r
+        .run_with_input_async(
+            args::paste_login(org_url),
+            Mode::User,
+            Some(line.as_bytes()),
+        )
+        .await;
     let mut bytes = line.into_bytes();
     bytes.iter_mut().for_each(|b| *b = 0);
     std::hint::black_box(&bytes);
@@ -325,7 +387,7 @@ pub fn paste_login(
 }
 
 /// Who `az` is signed in as for the organisation at `org_url`, in `config_dir`.
-pub fn signed_in_login(
+pub async fn signed_in_login(
     program: &Path,
     log: &CommandLog,
     config_dir: Option<&Path>,
@@ -337,7 +399,9 @@ pub fn signed_in_login(
         log.clone(),
         org_url,
         config_dir,
-    ) {
+    )
+    .await
+    {
         Availability::Ready { login } => Some(login),
         _ => None,
     }
@@ -345,7 +409,7 @@ pub fn signed_in_login(
 
 /// The organisations accounts are read for: those of the remotes overridden to Azure DevOps
 /// are not known from settings alone, so the open repositories' organisations are passed in.
-pub fn list_accounts(
+pub async fn list_accounts(
     program: &Path,
     log: &CommandLog,
     data_dir: Option<&Path>,
@@ -362,7 +426,7 @@ pub fn list_accounts(
     let mut out = Vec::new();
     for org in orgs {
         for dir in &dirs {
-            if let Some(login) = signed_in_login(program, log, dir.as_deref(), org) {
+            if let Some(login) = signed_in_login(program, log, dir.as_deref(), org).await {
                 out.push(crate::forge::github::accounts::Account {
                     kind: ForgeKind::AzureDevOps,
                     login,
@@ -464,6 +528,7 @@ pub(crate) mod fake {
 mod tests {
     use super::fake::FakeAz;
     use super::*;
+    use crate::git::Wait as _;
 
     const REPO: &str = "contoso/Web/app";
 
@@ -492,16 +557,16 @@ mod tests {
             "repos-show---repository",
             include_str!("fixtures/repo.json"),
         );
-        assert_eq!(a.change_requests().unwrap().len(), 2);
-        let d = a.change_request(12).unwrap();
+        assert_eq!(a.change_requests().wait().unwrap().len(), 2);
+        let d = a.change_request(12).wait().unwrap();
         assert_eq!(d.review_decision, review::APPROVED);
         assert_eq!(d.commits.len(), 1);
-        assert_eq!(a.checks(12).unwrap().len(), 3);
+        assert_eq!(a.checks(12).wait().unwrap().len(), 3);
         let head = "aaaa000000000000000000000000000000000000";
-        assert_eq!(a.runs("feature/login", head).unwrap().len(), 2);
-        assert_eq!(a.issues().unwrap().len(), 2);
-        assert!(a.releases().unwrap().is_empty());
-        assert_eq!(a.default_branch().unwrap(), "main");
+        assert_eq!(a.runs("feature/login", head).wait().unwrap().len(), 2);
+        assert_eq!(a.issues().wait().unwrap().len(), 2);
+        assert!(a.releases().wait().unwrap().is_empty());
+        assert_eq!(a.default_branch().wait().unwrap(), "main");
         assert!(f.calls()[0].starts_with("repos pr list --repository app"));
         assert!(
             f.calls()
@@ -525,19 +590,20 @@ mod tests {
                 body: "secret line 1\nline 2".into(),
                 ..Default::default()
             })
+            .wait()
             .unwrap();
         assert_eq!(
             url,
             "https://dev.azure.com/contoso/Web/_git/app/pullrequest/77"
         );
-        a.merge(4, MergeMethod::Squash, true).unwrap();
-        assert!(a.merge(4, MergeMethod::Rebase, false).is_err());
-        a.set_draft(4, true).unwrap();
-        a.comment(4, "hi there").unwrap();
-        a.review(4, ReviewKind::Approve, "").unwrap();
-        a.review(4, ReviewKind::RequestChanges, "").unwrap();
-        a.checkout(4).unwrap();
-        assert!(a.rerun_failed(1).is_err());
+        a.merge(4, MergeMethod::Squash, true).wait().unwrap();
+        assert!(a.merge(4, MergeMethod::Rebase, false).wait().is_err());
+        a.set_draft(4, true).wait().unwrap();
+        a.comment(4, "hi there").wait().unwrap();
+        a.review(4, ReviewKind::Approve, "").wait().unwrap();
+        a.review(4, ReviewKind::RequestChanges, "").wait().unwrap();
+        a.checkout(4).wait().unwrap();
+        assert!(a.rerun_failed(1).wait().is_err());
         let calls = f.calls();
         assert!(calls[0].contains("pullRequests") && calls[0].contains("--in-file"));
         assert!(
@@ -563,7 +629,7 @@ mod tests {
             "invoke-pullRequestThreads",
             include_str!("fixtures/threads.json"),
         );
-        let cs = a.review_comments(12).unwrap();
+        let cs = a.review_comments(12).wait().unwrap();
         assert_eq!(
             cs.len(),
             2,
@@ -584,10 +650,14 @@ mod tests {
                 commit: String::new(),
             },
         )
+        .wait()
         .unwrap();
-        a.reply_review_comment(12, &cs[1], "more secret").unwrap();
+        a.reply_review_comment(12, &cs[1], "more secret")
+            .wait()
+            .unwrap();
         assert!(
             a.reply_review_comment(12, &ReviewComment::default(), "x")
+                .wait()
                 .is_err()
         );
         let calls = f.calls();
@@ -616,11 +686,11 @@ mod tests {
         let dir = f.dir.path();
         let org = "https://dev.azure.com/contoso";
         assert_eq!(
-            availability_in(dir.join("nope"), dir, log.clone(), org, None),
+            availability_in(dir.join("nope"), dir, log.clone(), org, None).wait(),
             Availability::Missing
         );
         assert_eq!(
-            availability_in(&f.program, dir, log.clone(), org, None),
+            availability_in(&f.program, dir, log.clone(), org, None).wait(),
             Availability::SignedOut
         );
         f.answer(
@@ -628,12 +698,12 @@ mod tests {
             include_str!("fixtures/connection.json"),
         );
         assert_eq!(
-            availability_in(&f.program, dir, log.clone(), org, None),
+            availability_in(&f.program, dir, log.clone(), org, None).wait(),
             Availability::Ready {
                 login: "me@contoso.com".into()
             }
         );
-        let acc = list_accounts(&f.program, &log, None, &[org.to_string()]);
+        let acc = list_accounts(&f.program, &log, None, &[org.to_string()]).wait();
         assert_eq!(acc.len(), 1);
         assert_eq!(acc[0].host.as_deref(), Some(org));
         let a = az(&f, &log);
@@ -642,20 +712,23 @@ mod tests {
             "Before you can run Azure DevOps commands, you need to run the login command",
         );
         assert_eq!(
-            problem(&a.change_requests().unwrap_err()),
+            problem(&a.change_requests().wait().unwrap_err()),
             Problem::SignedOut
         );
         f.fail("boards-query---wiql", "TF400733: rate limit");
-        assert_eq!(problem(&a.issues().unwrap_err()), Problem::RateLimited);
+        assert_eq!(
+            problem(&a.issues().wait().unwrap_err()),
+            Problem::RateLimited
+        );
         assert_eq!(
             token_page_url(org),
             "https://dev.azure.com/contoso/_usersSettings/tokens"
         );
         let bad = Az::new(&f.program, dir, log.clone(), None, "only/two", None);
-        assert!(bad.change_requests().is_err());
+        assert!(bad.change_requests().wait().is_err());
         let cfg = dir.join("acct");
         let own = Az::new(&f.program, dir, log.clone(), None, REPO, Some(&cfg));
-        own.default_branch().unwrap_err();
+        own.default_branch().wait().unwrap_err();
         assert_eq!(
             f.config_dirs().last().unwrap(),
             &format!("c{}", cfg.display())

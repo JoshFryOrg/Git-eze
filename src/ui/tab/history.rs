@@ -34,6 +34,7 @@ pub(super) struct HookFailure {
 /// The history-related state read on each refresh (`Mode::Background`).
 pub(super) struct HistoryRead {
     in_progress: Option<InProgress>,
+    rebase: Option<crate::git::history::RebaseProgress>,
     bisect: Option<crate::git::bisect::Bisect>,
     undo: Result<Plan, NoUndo>,
     undo_pushed: bool,
@@ -41,26 +42,48 @@ pub(super) struct HistoryRead {
     merge_tool: Option<String>,
 }
 
-pub(super) fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
-    let paths = repo.state_paths()?;
-    let undo = reflog::plan(&repo.reflog()?);
+/// "Rebasing topic: commit 2 of 3, 'Add line 3'." for the in-progress banner.
+fn rebase_where(at: &crate::git::history::RebaseProgress) -> String {
+    let mut text = match &at.branch {
+        Some(b) => format!("{} {b}: ", s::REBASING_BRANCH),
+        None => format!("{}: ", s::REBASING_BRANCH),
+    };
+    text.push_str(&format!(
+        "{} {} {} {}",
+        s::REBASE_COMMIT,
+        at.step,
+        s::REBASE_OF,
+        at.total
+    ));
+    if let Some(subj) = &at.subject {
+        text.push_str(&format!(", '{subj}'"));
+    }
+    text.push('.');
+    text
+}
+
+pub(super) async fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
+    let paths = repo.state_paths().await?;
+    let undo = reflog::plan(&repo.reflog().await?);
     let undo_pushed = match &undo {
-        Ok(p) => repo.undo_unpushes(&p.action).unwrap_or(false),
+        Ok(p) => repo.undo_unpushes(&p.action).await.unwrap_or(false),
         Err(_) => false,
     };
     Ok(HistoryRead {
         in_progress: paths.in_progress,
-        bisect: repo.bisect_state_if(paths.bisecting).ok().flatten(),
+        rebase: paths.rebase,
+        bisect: repo.bisect_state_if(paths.bisecting).await.ok().flatten(),
         undo,
         undo_pushed,
         hooks: Repo::hooks_in(paths.hooks_dir),
-        merge_tool: repo.merge_tool().unwrap_or_default(),
+        merge_tool: repo.merge_tool().await.unwrap_or_default(),
     })
 }
 
 impl HistoryRead {
     pub(super) fn apply(self, state: &mut RepoState) {
         state.in_progress = self.in_progress;
+        state.rebase = self.rebase;
         state.bisect = self.bisect;
         state.undo = self.undo;
         state.undo_pushed = self.undo_pushed;
@@ -88,10 +111,24 @@ impl HistoryRead {
 /// The first eight characters of a commit id.
 /// After a failed write: when git stopped part-way (conflicts), say so in plain words with the next
 /// step; otherwise git's own message.
-pub(super) fn explain(r: &Repo, e: GitError) -> String {
-    match r.in_progress() {
+pub(super) async fn explain(r: &Repo, e: GitError) -> String {
+    match r.in_progress().await {
         Ok(Some(_)) => s::STOPPED_FOR_CONFLICTS.to_string(),
         _ => error_text(&e),
+    }
+}
+
+/// A write's result with its failure put as [`explain`] says.
+pub(super) trait Explained<T> {
+    async fn explained(self, r: &Repo) -> Result<T, String>;
+}
+
+impl<T> Explained<T> for Result<T, GitError> {
+    async fn explained(self, r: &Repo) -> Result<T, String> {
+        match self {
+            Ok(v) => Ok(v),
+            Err(e) => Err(explain(r, e).await),
+        }
     }
 }
 
@@ -181,7 +218,10 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| r.reset(&id, mode).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.reset(&id, mode).await.map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 )
             },
@@ -198,7 +238,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.revert(&id, is_merge).map_err(|e| explain(r, e)),
+            move |r| async move {
+                let r = &r;
+                r.revert(&id, is_merge).await.explained(r).await
+            },
             |_, _, _| {},
         );
     }
@@ -208,9 +251,14 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| {
-                r.cherry_pick(std::slice::from_ref(&id), is_merge)
-                    .map_err(|e| explain(r, e))
+            move |r| async move {
+                let r = &r;
+                {
+                    r.cherry_pick(std::slice::from_ref(&id), is_merge)
+                        .await
+                        .explained(r)
+                        .await
+                }
             },
             |_, _, _| {},
         );
@@ -245,14 +293,13 @@ impl Tab {
         };
         let repo = state.repo.clone();
         cx.spawn_in(window, async move |this, cx| {
-            let (pushed, message) = cx
-                .background_spawn(async move {
-                    (
-                        repo.is_pushed(&id).unwrap_or(false),
-                        repo.last_message().unwrap_or_default(),
-                    )
-                })
-                .await;
+            let (pushed, message) = async move {
+                (
+                    repo.is_pushed(&id).await.unwrap_or(false),
+                    repo.last_message().await.unwrap_or_default(),
+                )
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let (summary, body) = super::staging::split_message(&message);
                 let ask = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
@@ -279,7 +326,10 @@ impl Tab {
                             this.run_write(
                                 w,
                                 cx,
-                                move |r| r.reword_head(&msg).map_err(|e| error_text(&e)),
+                                move |r| async move {
+                                    let r = &r;
+                                    r.reword_head(&msg).await.map_err(|e| error_text(&e))
+                                },
                                 |_, _, _| {},
                             );
                         },
@@ -312,10 +362,10 @@ impl Tab {
         cx.spawn_in(window, async move |this, cx| {
             let check = {
                 let id = id.clone();
-                cx.background_spawn(async move {
-                    let blocker = repo.drop_blocker(&id)?;
-                    Ok::<_, GitError>((blocker, repo.is_pushed(&id).unwrap_or(false)))
-                })
+                async move {
+                    let blocker = repo.drop_blocker(&id).await?;
+                    Ok::<_, GitError>((blocker, repo.is_pushed(&id).await.unwrap_or(false)))
+                }
                 .await
             };
             let _ = this.update_in(cx, |this, window, cx| {
@@ -356,7 +406,10 @@ impl Tab {
                         t.run_write(
                             w,
                             cx,
-                            move |r| r.drop_commit(&id).map_err(|e| explain(r, e)),
+                            move |r| async move {
+                                let r = &r;
+                                r.drop_commit(&id).await.explained(r).await
+                            },
                             |_, _, _| {},
                         );
                     },
@@ -386,7 +439,10 @@ impl Tab {
                     this.run_write(
                         window,
                         cx,
-                        move |r| r.create_patch(&id, &file).map_err(|e| error_text(&e)),
+                        move |r| async move {
+                            let r = &r;
+                            r.create_patch(&id, &file).await.map_err(|e| error_text(&e))
+                        },
                         move |this, _, _| {
                             this.op_notice = Some(format!("{} {shown}", s::PATCH_SAVED))
                         },
@@ -418,8 +474,7 @@ impl Tab {
             };
             let preview = {
                 let file = file.clone();
-                cx.background_spawn(async move { repo.preview_patch(&file) })
-                    .await
+                async move { repo.preview_patch(&file).await }.await
             };
             let _ = this.update_in(cx, |this, window, cx| {
                 let preview = match preview {
@@ -461,9 +516,14 @@ impl Tab {
                         this.run_write(
                             w,
                             cx,
-                            move |r| {
-                                r.apply_patch_file(&file, as_commits)
-                                    .map_err(|e| explain(r, e))
+                            move |r| async move {
+                                let r = &r;
+                                {
+                                    r.apply_patch_file(&file, as_commits)
+                                        .await
+                                        .explained(r)
+                                        .await
+                                }
                             },
                             |_, _, _| {},
                         );
@@ -499,8 +559,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let files = {
                 let id = id.clone();
-                cx.background_spawn(async move { repo.compare_files(&id) })
-                    .await
+                async move { repo.compare_files(&id).await }.await
             };
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut()
@@ -535,8 +594,15 @@ impl Tab {
             base,
             move |this, w, cx| {
                 let name = name.clone();
-                this.run_long(s::MERGING, w, cx, move |r, _| {
-                    r.merge(&name).map_err(|e| GitError::Other(explain(r, e)))
+                this.run_long(s::MERGING, w, cx, move |r, _| async move {
+                    let r = &r;
+                    {
+                        r.merge(&name)
+                            .await
+                            .explained(r)
+                            .await
+                            .map_err(GitError::Other)
+                    }
                 });
             },
         );
@@ -558,9 +624,15 @@ impl Tab {
             base,
             move |this, w, cx| {
                 let name = name.clone();
-                this.run_long(s::REBASING, w, cx, move |r, _| {
-                    r.rebase_onto(&name)
-                        .map_err(|e| GitError::Other(explain(r, e)))
+                this.run_long(s::REBASING, w, cx, move |r, _| async move {
+                    let r = &r;
+                    {
+                        r.rebase_onto(&name)
+                            .await
+                            .explained(r)
+                            .await
+                            .map_err(GitError::Other)
+                    }
                 });
             },
         );
@@ -598,7 +670,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.continue_op(op).map_err(|e| explain(r, e)),
+            move |r| async move {
+                let r = &r;
+                r.continue_op(op).await.explained(r).await
+            },
             |_, _, _| {},
         );
     }
@@ -607,7 +682,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.skip_op(op).map_err(|e| explain(r, e)),
+            move |r| async move {
+                let r = &r;
+                r.skip_op(op).await.explained(r).await
+            },
             |_, _, _| {},
         );
     }
@@ -624,7 +702,10 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.abort_op(op).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.abort_op(op).await.map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -665,14 +746,19 @@ impl Tab {
         self.run_write_with(
             window,
             cx,
-            move |r| {
-                r.run_undo(&action, reflog::UNDO_ACTION)
-                    .map_err(|e| error_text(&e))?;
-                let head = r
-                    .git
-                    .run(["rev-parse", "HEAD"], crate::git::Mode::Background)
-                    .map_err(|e| error_text(&e))?;
-                Ok(String::from_utf8_lossy(&head).trim().to_string())
+            move |r| async move {
+                let r = &r;
+                {
+                    r.run_undo(&action, reflog::UNDO_ACTION)
+                        .await
+                        .map_err(|e| error_text(&e))?;
+                    let head = r
+                        .git
+                        .run_async(["rev-parse", "HEAD"], crate::git::Mode::Background)
+                        .await
+                        .map_err(|e| error_text(&e))?;
+                    Ok(String::from_utf8_lossy(&head).trim().to_string())
+                }
             },
             move |this, after, _, _| {
                 if let Some(state) = this.repo.as_mut() {
@@ -699,9 +785,13 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| {
-                r.run_undo(&redo.action, reflog::REDO_ACTION)
-                    .map_err(|e| error_text(&e))
+            move |r| async move {
+                let r = &r;
+                {
+                    r.run_undo(&redo.action, reflog::REDO_ACTION)
+                        .await
+                        .map_err(|e| error_text(&e))
+                }
             },
             |_, _, _| {},
         );
@@ -744,9 +834,13 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| {
-                r.stash_push(&message, untracked)
-                    .map_err(|e| error_text(&e))
+            move |r| async move {
+                let r = &r;
+                {
+                    r.stash_push(&message, untracked)
+                        .await
+                        .map_err(|e| error_text(&e))
+                }
             },
             |_, _, _| {},
         );
@@ -781,15 +875,17 @@ impl Tab {
                 me,
                 window,
                 cx,
-                |repo| {
-                    let diff = stash_message::gather(repo).map_err(|e| error_text(&e))?;
+                |repo| async move {
+                    let diff = stash_message::gather(&repo)
+                        .await
+                        .map_err(|e| error_text(&e))?;
                     if diff.files.is_empty() {
                         return Err(s::AI_NOTHING_CHANGED.into());
                     }
                     let req = stash_message::request(&diff);
                     Ok((req, super::ai_assist::Sends::Files(diff), ()))
                 },
-                |v, ()| stash_message::parse(v),
+                |v, ()| async move { stash_message::parse(&v) },
                 move |ws, m, cost, window, cx| {
                     field.update(cx, |i, cx| i.set_value(m, window, cx));
                     ws.ai_cost_notice(cost, cx);
@@ -830,25 +926,31 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| {
-                let result = if pop {
-                    r.stash_pop(&sel)
-                } else {
-                    r.stash_apply(&sel)
-                };
-                result.map_err(|e| {
-                    // git reports the conflict on stdout; the status says it plainly.
-                    let conflicted = r.status().is_ok_and(|st| {
-                        st.files.iter().any(|f| {
-                            matches!(f.state, crate::git::status::FileState::Conflicted { .. })
-                        })
-                    });
-                    if conflicted {
-                        s::STASH_CONFLICT.to_string()
+            move |r| async move {
+                let r = &r;
+                {
+                    let result = if pop {
+                        r.stash_pop(&sel).await
                     } else {
-                        error_text(&e)
-                    }
-                })
+                        r.stash_apply(&sel).await
+                    };
+                    let conflicted = match &result {
+                        // git reports the conflict on stdout; the status says it plainly.
+                        Err(_) => r.status().await.is_ok_and(|st| {
+                            st.files.iter().any(|f| {
+                                matches!(f.state, crate::git::status::FileState::Conflicted { .. })
+                            })
+                        }),
+                        Ok(_) => false,
+                    };
+                    result.map_err(|e| {
+                        if conflicted {
+                            s::STASH_CONFLICT.to_string()
+                        } else {
+                            error_text(&e)
+                        }
+                    })
+                }
             },
             |_, _, _| {},
         );
@@ -872,7 +974,10 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| r.stash_drop(&sel).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.stash_drop(&sel).await.map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -1080,12 +1185,19 @@ impl Tab {
                     InProgress::Rebase => s::IN_PROGRESS_REBASE,
                     InProgress::Am => s::IN_PROGRESS_AM,
                 };
+                let text = match state.and_then(|s| s.rebase.as_ref()) {
+                    Some(at) if text == s::IN_PROGRESS_REBASE => rebase_where(at),
+                    Some(at) if op == InProgress::Rebase => {
+                        format!("{} {text}", rebase_where(at))
+                    }
+                    _ => text.to_string(),
+                };
                 let text = if conflicts > 0 {
                     format!("{text} {need_you}")
                 } else if resolved_some {
                     format!("{text} {}", s::ALL_RESOLVED)
                 } else {
-                    text.to_string()
+                    text
                 };
                 d.child(
                     crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
@@ -1333,8 +1445,29 @@ pub(super) fn commit_link(github: Option<String>, id: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{explain, shows_as_error};
+    use super::{explain, rebase_where, shows_as_error};
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn the_banner_says_where_the_rebase_is() {
+        let at = crate::git::history::RebaseProgress {
+            step: 2,
+            total: 3,
+            branch: Some("topic".into()),
+            subject: Some("Add line 3".into()),
+        };
+        assert_eq!(
+            rebase_where(&at),
+            "Rebasing topic: commit 2 of 3, 'Add line 3'."
+        );
+        let bare = crate::git::history::RebaseProgress {
+            branch: None,
+            subject: None,
+            ..at
+        };
+        assert_eq!(rebase_where(&bare), "Rebasing: commit 2 of 3.");
+    }
 
     /// D3: a cherry-pick that stops for conflicts shows only the yellow bar; a plain failure
     /// stays red.
@@ -1354,8 +1487,8 @@ mod tests {
         std::fs::write(dir.join("f"), "main\n").unwrap();
         git(dir, &["commit", "-q", "-am", "main"]);
         let r = user_repo(dir);
-        let e = r.cherry_pick(&[side], false).unwrap_err();
-        let text = explain(&r, e);
+        let e = r.cherry_pick(&[side], false).wait().unwrap_err();
+        let text = explain(&r, e).wait();
         assert!(!shows_as_error(&text), "the in-progress bar says it");
         assert!(
             shows_as_error("fatal: not a commit"),
