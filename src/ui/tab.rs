@@ -162,6 +162,12 @@ pub struct Tab {
     git_version: Result<String, String>,
     repo: Option<RepoState>,
     open_error: Option<String>,
+    /// The recent folder that just failed to open because it is gone: the error offers to
+    /// take it off the list.
+    missing_recent: Option<PathBuf>,
+    /// The folder being opened while `repo` is its provisional stand-in (`Repo::provisional`):
+    /// the repository screen shows in the click's own frame and fills in when git answers.
+    opening: Option<PathBuf>,
     show_log: bool,
     /// The undo timeline panel is open, and what it last read.
     show_timeline: bool,
@@ -359,8 +365,25 @@ impl Tab {
     fn open_with(&mut self, path: PathBuf, focus_existing: bool, cx: &mut Context<Self>) {
         // Opening asks git (a rev-parse): awaited, so the UI thread never waits on it.
         let (git, log) = (self.settings.git(), self.log.clone());
+        if self.repo.is_none() {
+            self.repo = Some(crate::app::repo_view::RepoState::new(Repo::provisional(
+                &git, &path, &log,
+            )));
+            self.opening = Some(path.clone());
+            self.open_error = None;
+            self.missing_recent = None;
+            cx.emit(TabEvent::Changed);
+            cx.notify();
+        }
         cx.spawn(async move |this, cx| {
-            let result = Repo::open(&git, &path, &log).await;
+            // The disk is asked off the UI thread; git is only awaited.
+            let is_dir = cx
+                .background_spawn({
+                    let path = path.clone();
+                    async move { path.is_dir() }
+                })
+                .await;
+            let result = Repo::open_folder(&git, &path, is_dir, &log).await;
             let _ = this.update(cx, |this, cx| this.opened(path, focus_existing, result, cx));
         })
         .detach();

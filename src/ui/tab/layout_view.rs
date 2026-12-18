@@ -44,7 +44,7 @@ impl Tab {
 
     /// The empty window (no repository open): Open, Clone and the recent repositories, nothing
     /// else (phase 18c). git's version shows only when git is missing or too old.
-    pub(in crate::ui::tab) fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(in crate::ui::tab) fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         div()
             .id("empty-window")
@@ -74,6 +74,19 @@ impl Tab {
             .when_some(self.open_error.clone(), |d, e| {
                 d.child(div().max_w(rems(30.)).text_color(theme.danger).child(e))
             })
+            .when_some(self.missing_recent.clone(), |d, path| {
+                d.child(crate::ui::toolbar::pointer(
+                    crate::ui::button::secondary("forget-missing", crate::ui::button::Size::Small)
+                        .label(s::RECENT_FORGET)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            app_state::update_settings(cx, |s| s.forget_recent(&path));
+                            this.missing_recent = None;
+                            this.open_error = None;
+                            cx.notify();
+                        })),
+                    true,
+                ))
+            })
             .child(self.open_buttons("empty", cx))
             .child(
                 div()
@@ -81,6 +94,7 @@ impl Tab {
                     .max_w_full()
                     .child(self.recent_list("empty-recent", 8, cx)),
             )
+            .into_any_element()
     }
 
     /// Double-clicking a column's splitter fits the column to its widest cell among the loaded

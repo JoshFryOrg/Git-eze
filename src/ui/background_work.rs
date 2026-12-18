@@ -39,8 +39,20 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "ui/tab/lifecycle.rs",
+        3,
+        "parsing a patch and laying out its rows after the awaited read; reading \
+         .gitattributes on refresh; merging a refresh's page into the loaded graph",
+    ),
+    ("ui/tab.rs", 1, "checking the folder being opened exists"),
+    (
+        "ui/tab/branches.rs",
         1,
-        "parsing a patch and laying out its rows after the awaited read",
+        "laying the graph out again after a branch is pinned",
+    ),
+    (
+        "ui/tab/worktrees/lfs_view.rs",
+        1,
+        "reading an LFS image and writing it to the preview cache, after the awaited git read",
     ),
 ];
 

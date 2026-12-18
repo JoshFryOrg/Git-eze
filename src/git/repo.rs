@@ -43,9 +43,34 @@ pub async fn check_git(git: &Path, log: &CommandLog) -> Result<String, GitError>
 }
 
 impl Repo {
+    /// A stand-in for the repository at `path` until `open` answers: the folder as its root, the
+    /// common defaults for the rest. The tab shows the repository screen with it at once and
+    /// fills it in when git answers (maintainer, 2026-12-18: opening must change the screen at
+    /// once). Never refreshed or written through.
+    pub fn provisional(git: &Path, path: &Path, log: &CommandLog) -> Self {
+        Self {
+            root: path.to_path_buf(),
+            git: Runner::new(git, path, log.clone()),
+            bare: false,
+            format: ObjectFormat::default(),
+            abbrev: 7,
+        }
+    }
+
     /// Opens the repository containing `path`.
     pub async fn open(git: &Path, path: &Path, log: &CommandLog) -> Result<Self, GitError> {
-        if !path.is_dir() {
+        Self::open_folder(git, path, path.is_dir(), log).await
+    }
+
+    /// `open` with the folder check already made (`is_dir`), so the app can ask the disk off
+    /// the UI thread and only await git here.
+    pub async fn open_folder(
+        git: &Path,
+        path: &Path,
+        is_dir: bool,
+        log: &CommandLog,
+    ) -> Result<Self, GitError> {
+        if !is_dir {
             return Err(GitError::Other(format!(
                 "{} is not a folder",
                 path.display()

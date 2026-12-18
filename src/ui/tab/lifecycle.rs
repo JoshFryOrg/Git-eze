@@ -31,6 +31,8 @@ impl Tab {
             git_version,
             repo: None,
             open_error: None,
+            missing_recent: None,
+            opening: None,
             show_log: false,
             show_timeline: false,
             timeline: None,
@@ -178,6 +180,11 @@ impl Tab {
         result: Result<Repo, GitError>,
         cx: &mut Context<Self>,
     ) {
+        // The stand-in goes: the real repository takes its place below, or the welcome screen
+        // shows why it could not open.
+        if self.opening.take().is_some() {
+            self.repo = None;
+        }
         match result {
             Ok(repo) => {
                 if focus_existing
@@ -215,6 +222,7 @@ impl Tab {
                     .detach();
                 }
                 self.open_error = None;
+                self.missing_recent = None;
                 self.pr_view = None;
                 self.explore = None;
                 self.search = None;
@@ -261,6 +269,10 @@ impl Tab {
                 cx.emit(TabEvent::Changed);
             }
             Err(e) => {
+                // Not there at all (git never ran): offer to forget it if it is a recent one.
+                let gone = matches!(e, GitError::Other(_))
+                    && app_state::settings(cx).recent.contains(&path);
+                self.missing_recent = gone.then(|| path.clone());
                 self.open_error = Some(match e {
                     GitError::Failed { stderr, .. } => format!("{}: {stderr}", path.display()),
                     other => other.to_string(),
@@ -285,10 +297,14 @@ impl Tab {
         let refreshed_root = repo.root.clone();
         let mut walk = state.walk.clone();
         walk.private_refs = self.settings.show_private_refs;
-        let want = state.refresh_len();
         let legacy_stacks = self.settings.repo(&repo.root).stacks;
         let forge_hosts = self.settings.forge_hosts.clone();
         cx.spawn(async move |this, cx| {
+            // `.gitattributes` (for LFS) is read off the UI thread, alongside git.
+            let attrs = cx.background_spawn({
+                let file = refreshed_root.join(".gitattributes");
+                async move { std::fs::read_to_string(file).unwrap_or_default() }
+            });
             let result = async move {
                 // The reads are independent but for stashes -> graph page -> count and
                 // status -> extras, so each chain is its own future and all of them are
@@ -299,7 +315,7 @@ impl Tab {
                 let stacks = repo.migrate_stacks(&legacy_stacks);
                 let status = async {
                     let st = repo.status().await?;
-                    let extras = worktrees::read_extras(repo, &st).await;
+                    let extras = worktrees::read_extras(repo, &st, attrs).await;
                     Ok::<_, GitError>((st, extras))
                 };
                 let refs = repo.refs();
@@ -308,16 +324,13 @@ impl Tab {
                 let chain = async {
                     let stashes = repo.stashes().await?;
                     let started = std::time::Instant::now();
-                    let (commits, listed) = repo.graph_page(&walk, 0, want, &stashes).await?;
-                    let slow = started.elapsed() > SLOW_FIRST_PAGE * (want / PAGE) as u32
-                        && !repo.has_commit_graph().await;
-                    // A full first page means more to come: count it all for the
-                    // scrollbar.
-                    let total = if listed == want {
-                        repo.graph_total(&walk, &stashes).await.ok()
-                    } else {
-                        None
-                    };
+                    let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes).await?;
+                    let slow =
+                        started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph().await;
+                    // A full first page means more to come: the whole history is counted
+                    // for the scrollbar after the page is on screen (`count_history`), never
+                    // before: on a large repository the count alone took seconds to open.
+                    let total = listed == PAGE;
                     Ok::<_, GitError>((stashes, (commits, listed, total), slow))
                 };
                 use smol::future::zip;
@@ -365,8 +378,7 @@ impl Tab {
                 }
                 let mut start_speedup = false;
                 let mut read_accounts = false;
-                let mut show_head = None;
-                let wip_chosen = this.wip_chosen;
+                let mut merge = None;
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
                     match result {
@@ -417,31 +429,20 @@ impl Tab {
                             // Another tab may have pinned or unpinned a branch.
                             state.pinned_branch =
                                 app_state::settings(cx).repo(&state.repo.root).pinned_branch;
-                            state.reset_graph(commits, listed);
-                            state.total = total;
-                            if let Some(id) = keep
-                                && let Some(i) = state.commits.iter().position(|c| c.id == id)
-                            {
-                                state.selection = Selection::Commit(i);
-                            }
-                            // The working tree is shown only when picked and still in flight;
-                            // otherwise the checked-out commit.
-                            if matches!(state.selection, Selection::WorkingTree)
-                                && (!wip_chosen || state.wip_hidden())
-                            {
-                                show_head = state
-                                    .status
-                                    .as_ref()
-                                    .and_then(|s| s.branch.oid.clone())
-                                    .and_then(|id| state.commits.iter().position(|c| c.id == id));
-                            }
+                            // The fresh page is merged with the loaded rows off the UI
+                            // thread; the rows stay on screen and the refresh counts as
+                            // running until the merge is put in place.
+                            let snap = state.graph_snapshot(state.pinned_tip());
+                            merge = Some((snap, commits, listed, total, keep));
+                            state.refreshing = true;
                             state.error = None;
                         }
                         Err(e) => state.error = Some(e.to_string()),
                     }
                 }
-                if let Some(i) = show_head {
-                    this.select(Selection::Commit(i), cx);
+                let merging = merge.is_some();
+                if let Some((snap, commits, listed, total, keep)) = merge {
+                    this.merge_graph(snap, commits, listed, total, keep, cx);
                 }
                 this.request_owner_pictures(cx);
                 if start_speedup {
@@ -459,17 +460,109 @@ impl Tab {
                 {
                     this.refresh_github(false, cx);
                 }
-                this.read_signatures(cx);
-                if this.progress_done.is_some() && !this.refresh_pending {
-                    this.clear_done_later(cx);
-                }
-                if std::mem::take(&mut this.refresh_pending) {
-                    this.refresh(cx);
+                if !merging {
+                    this.refresh_ended(cx);
                 }
                 cx.notify();
             });
         })
         .detach();
+    }
+
+    /// Merges a refresh's first page into the loaded graph off the UI thread
+    /// (`repo_view::merge_page`), then puts it in place and selects again what was selected.
+    fn merge_graph(
+        &mut self,
+        snap: crate::app::repo_view::GraphSnapshot,
+        commits: Vec<crate::git::log::Commit>,
+        listed: usize,
+        count: bool,
+        keep: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let root = self.root();
+        cx.spawn(async move |this, cx| {
+            let graph = cx
+                .background_spawn(async move {
+                    crate::app::repo_view::merge_page(&snap, commits, listed)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if this.root() != root {
+                    return;
+                }
+                let wip_chosen = this.wip_chosen;
+                let mut show_head = None;
+                if let Some(state) = this.repo.as_mut() {
+                    state.refreshing = false;
+                    state.take_graph(graph);
+                    if !count {
+                        state.total = None;
+                    }
+                    if let Some(id) = keep
+                        && let Some(i) = state.commits.iter().position(|c| c.id == id)
+                    {
+                        state.selection = Selection::Commit(i);
+                    }
+                    // The working tree is shown only when picked and still in flight;
+                    // otherwise the checked-out commit.
+                    if matches!(state.selection, Selection::WorkingTree)
+                        && (!wip_chosen || state.wip_hidden())
+                    {
+                        show_head = state
+                            .status
+                            .as_ref()
+                            .and_then(|s| s.branch.oid.clone())
+                            .and_then(|id| state.commits.iter().position(|c| c.id == id));
+                    }
+                }
+                if let Some(i) = show_head {
+                    this.select(Selection::Commit(i), cx);
+                }
+                if count {
+                    this.count_history(cx);
+                }
+                this.refresh_ended(cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Counts the whole history for the graph's scrollbar once its first page is on screen
+    /// (git is awaited; the old count stays until the new one arrives).
+    fn count_history(&mut self, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let repo = state.repo.clone();
+        let stashes = state.stashes.clone();
+        let mut walk = state.walk.clone();
+        walk.private_refs = self.settings.show_private_refs;
+        cx.spawn(async move |this, cx| {
+            let total = repo.graph_total(&walk, &stashes).await.ok();
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut()
+                    && state.repo.root == repo.root
+                    && state.more
+                {
+                    state.total = total;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// What follows every refresh once its graph is in place.
+    fn refresh_ended(&mut self, cx: &mut Context<Self>) {
+        self.read_signatures(cx);
+        if self.progress_done.is_some() && !self.refresh_pending {
+            self.clear_done_later(cx);
+        }
+        if std::mem::take(&mut self.refresh_pending) {
+            self.refresh(cx);
+        }
     }
 
     /// Changes the selected row: closes any open diff and loads the commit's files.

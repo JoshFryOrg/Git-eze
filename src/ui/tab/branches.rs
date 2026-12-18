@@ -85,7 +85,25 @@ impl Tab {
         };
         let pin = (state.pinned_branch.as_deref() != Some(full_ref.as_str())).then_some(full_ref);
         state.pinned_branch = pin.clone();
-        state.relayout();
+        // Laid out again off the UI thread; the rows on screen stay until it is done.
+        let tip = state.pinned_tip();
+        let commits = state.commits.clone();
+        cx.spawn(async move |this, cx| {
+            let t2 = tip.clone();
+            let laid = cx
+                .background_spawn(async move { crate::app::repo_view::lay_out(&commits, t2) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut()
+                    && state.pinned_tip() == tip
+                    && state.rows.len() == laid.1.len()
+                {
+                    state.take_layout(tip, laid);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         let root = state.repo.root.clone();
         crate::ui::app_state::update_settings(cx, |st| {
             st.update_repo(&root, |p| p.pinned_branch = pin)
