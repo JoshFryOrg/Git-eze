@@ -483,6 +483,10 @@ pub enum PrCmd {
     Checks {
         number: u64,
     },
+    /// The pull request's conversation: its comments and reviews, oldest first.
+    Timeline {
+        number: u64,
+    },
     /// The comments on lines of the pull request's diff.
     Comments {
         number: u64,
@@ -754,6 +758,7 @@ impl Cmd {
                 PrCmd::Checkout { .. } => "pr.checkout",
                 PrCmd::Create { .. } => "pr.create",
                 PrCmd::Checks { .. } => "pr.checks",
+                PrCmd::Timeline { .. } => "pr.timeline",
                 PrCmd::Comments { .. } => "pr.comments",
                 PrCmd::Comment { .. } => "pr.comment",
                 PrCmd::Reply { .. } => "pr.reply",
@@ -789,6 +794,10 @@ impl Cmd {
             Cmd::Issue(c) => match c {
                 IssueCmd::List => "issue.list",
                 IssueCmd::View { .. } => "issue.view",
+                IssueCmd::Comment { .. } => "issue.comment",
+                IssueCmd::Close { .. } => "issue.close",
+                IssueCmd::Reopen { .. } => "issue.reopen",
+                IssueCmd::Create { .. } => "issue.create",
             },
             Cmd::Search(_) => "search",
             Cmd::Blame(_) => "blame",

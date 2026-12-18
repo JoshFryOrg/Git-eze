@@ -23,6 +23,11 @@ pub struct Capabilities {
     /// Failed CI jobs can be run again.
     pub check_reruns: bool,
     pub issues: bool,
+    /// A change request's conversation (comments and reviews) can be read into the app.
+    pub timeline: bool,
+    /// An issue opens in the app: read with its comments, commented on, closed, reopened and
+    /// created.
+    pub issue_view: bool,
     /// The provider has its own accounts that the app can sign in to (through its CLI).
     pub accounts: bool,
     /// Provider API authentication reuses git's repository-local saved login.
@@ -49,6 +54,8 @@ impl Capabilities {
         checks: false,
         check_reruns: false,
         issues: false,
+        timeline: false,
+        issue_view: false,
         accounts: false,
         git_credentials: false,
         releases: false,
@@ -67,6 +74,8 @@ impl Capabilities {
         checks: true,
         check_reruns: true,
         issues: true,
+        timeline: true,
+        issue_view: true,
         accounts: true,
         git_credentials: false,
         releases: true,

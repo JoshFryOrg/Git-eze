@@ -595,6 +595,11 @@ pub const COMMANDS: &[Spec] = &[
         "{number, state, checks: [{name, workflow, state, link}]}",
     )),
     repo(spec(
+        "pr.timeline",
+        "A pull request's conversation: its comments and reviews, oldest first",
+        "{number, items: [{kind, state, author, body, created_at, edited, url}]}",
+    )),
+    repo(spec(
         "pr.comments",
         "The comments on lines of a pull request's diff, by file and line",
         "{number, comments: [{id, author, path, line, body, suggestion, reply_to, url}]}",
@@ -706,8 +711,28 @@ pub const COMMANDS: &[Spec] = &[
     )),
     repo(spec(
         "issue.view",
-        "One open issue",
-        "{number, title, author, labels, url, updated_at}",
+        "One issue: body, state, labels, assignees and comments where the provider gives them",
+        "{number, title, author, labels, url, updated_at, body?, state?, assignees?, comments?}",
+    )),
+    repo(spec(
+        "issue.comment",
+        "Comments on an issue (--body or --body-file)",
+        "{number, dry_run}",
+    )),
+    repo(spec(
+        "issue.close",
+        "Closes an issue",
+        "{number, state, dry_run}",
+    )),
+    repo(spec(
+        "issue.reopen",
+        "Reopens a closed issue",
+        "{number, state, dry_run}",
+    )),
+    repo(spec(
+        "issue.create",
+        "Opens a new issue (--title, --body or --body-file)",
+        "{url, dry_run}",
     )),
     repo(spec(
         "search",

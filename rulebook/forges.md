@@ -100,3 +100,13 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   been removed from Cloud; releases and status re-runs are unsupported. Reads follow every `next` page,
   refusing unsafe links and repeated pages. Asynchronous merge acceptance reports pending processing,
   rather than claiming that the merge finished.
+- **Conversations and issues in the app** (plan "pull request and issue views", 2026-12-18) follow
+  `Capabilities::timeline` (`Forge::timeline`: comments and reviews, oldest first, as
+  `TimelineItem`) and `Capabilities::issue_view` (`Forge::issue`, `issue_comment`,
+  `set_issue_state`, `create_issue`, neutral `IssueDetail` / `NewIssue`). A backend without them
+  keeps the trait's defaults (an empty conversation; issue calls refused with
+  `forge::unsupported`), and the UI opens its issues in the browser. GitHub: `gh pr view --json
+  comments,reviews` (hidden comments and pending reviews left out, a wordless COMMENTED review too),
+  `gh issue view --json`, `gh issue comment --body-file`, `gh issue close|reopen`, `gh issue create
+  --body-file`. The command line has `pr timeline` and `issue view|comment|close|reopen|create`.
+  GitLab, Azure DevOps, Gitea and Bitbucket: off for now (not wired).

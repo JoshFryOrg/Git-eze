@@ -571,6 +571,130 @@ pub fn parse_releases(bytes: &[u8], repo: &str) -> Result<Vec<t::Release>, GitEr
 }
 
 /// Every item converted.
+/// One comment from `gh pr view --json comments` or `gh issue view --json comments`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Comment {
+    pub author: Login,
+    pub body: String,
+    pub created_at: String,
+    pub includes_created_edit: bool,
+    pub is_minimized: bool,
+    pub url: String,
+}
+
+impl From<Comment> for t::TimelineItem {
+    fn from(c: Comment) -> Self {
+        t::TimelineItem {
+            kind: t::TimelineKind::Comment,
+            author: t::ForgeUser::new(c.author.login),
+            body: c.body,
+            created_at: c.created_at,
+            edited: c.includes_created_edit,
+            url: c.url,
+        }
+    }
+}
+
+/// One review from `gh pr view --json reviews`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TimelineReview {
+    pub author: Login,
+    pub body: String,
+    pub submitted_at: String,
+    pub includes_created_edit: bool,
+    /// `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED` or `PENDING`.
+    pub state: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+struct Conversation {
+    comments: Vec<Comment>,
+    reviews: Vec<TimelineReview>,
+}
+
+/// A pull request's conversation from `gh pr view --json comments,reviews`, oldest first.
+/// Hidden (minimized) comments and pending reviews (the viewer's own draft) are left out; a
+/// review with no words is kept, since its state says something.
+pub fn parse_timeline(bytes: &[u8]) -> Result<Vec<t::TimelineItem>, GitError> {
+    let text = String::from_utf8_lossy(bytes);
+    let c: Conversation = if text.trim().is_empty() {
+        Conversation::default()
+    } else {
+        parse("gh pr view", bytes)?
+    };
+    let mut out: Vec<t::TimelineItem> = c
+        .comments
+        .into_iter()
+        .filter(|c| !c.is_minimized)
+        .map(Into::into)
+        .collect();
+    out.extend(
+        c.reviews
+            .into_iter()
+            .filter(|r| r.state != "PENDING")
+            .filter(|r| r.state != "COMMENTED" || !r.body.trim().is_empty())
+            .map(|r| t::TimelineItem {
+                kind: t::TimelineKind::Review(r.state),
+                author: t::ForgeUser::new(r.author.login),
+                body: r.body,
+                created_at: r.submitted_at,
+                edited: r.includes_created_edit,
+                url: String::new(),
+            }),
+    );
+    out.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    Ok(out)
+}
+
+/// One issue in full from `gh issue view --json` (fields in `args::ISSUE_VIEW_FIELDS`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct IssueView {
+    pub number: u64,
+    pub title: String,
+    pub body: String,
+    pub author: Login,
+    pub state: String,
+    pub labels: Vec<Label>,
+    pub assignees: Vec<Login>,
+    pub created_at: String,
+    pub comments: Vec<Comment>,
+    pub url: String,
+}
+
+pub fn parse_issue_view(bytes: &[u8]) -> Result<t::IssueDetail, GitError> {
+    let i: IssueView = parse("gh issue view", bytes)?;
+    Ok(t::IssueDetail {
+        number: i.number,
+        title: i.title,
+        body: i.body,
+        author: t::ForgeUser::new(i.author.login),
+        state: if i.state == "OPEN" {
+            t::state::OPEN
+        } else {
+            t::state::CLOSED
+        }
+        .into(),
+        labels: i.labels.into_iter().map(|l| l.name).collect(),
+        assignees: i
+            .assignees
+            .into_iter()
+            .map(|a| t::ForgeUser::new(a.login))
+            .collect(),
+        created_at: i.created_at,
+        comments: i
+            .comments
+            .into_iter()
+            .filter(|c| !c.is_minimized)
+            .map(Into::into)
+            .collect(),
+        url: i.url,
+    })
+}
+
 pub fn neutral<A, B: From<A>>(v: Vec<A>) -> Vec<B> {
     v.into_iter().map(Into::into).collect()
 }
@@ -779,5 +903,43 @@ mod tests {
             parse_default_branch(include_bytes!("fixtures/repo_view.json")).unwrap(),
             "trunk"
         );
+    }
+
+    #[test]
+    fn a_conversation_is_comments_and_reviews_by_time() {
+        let items = parse_timeline(include_bytes!("fixtures/pr_timeline.json")).unwrap();
+        let who: Vec<(&str, &t::TimelineKind)> = items
+            .iter()
+            .map(|i| (i.author.login.as_str(), &i.kind))
+            .collect();
+        assert_eq!(
+            who,
+            [
+                ("bob", &t::TimelineKind::Comment),
+                (
+                    "carol",
+                    &t::TimelineKind::Review("CHANGES_REQUESTED".into())
+                ),
+                ("ann", &t::TimelineKind::Comment),
+                ("carol", &t::TimelineKind::Review("APPROVED".into())),
+            ]
+        );
+        assert!(items[2].edited);
+        assert_eq!(items[0].body, "Looks good, see #12.");
+        assert!(parse_timeline(b"").unwrap().is_empty());
+        assert!(parse_timeline(b"{").is_err());
+    }
+
+    #[test]
+    fn an_issue_in_full() {
+        let i = parse_issue_view(include_bytes!("fixtures/issue_view.json")).unwrap();
+        assert_eq!(i.number, 12);
+        assert_eq!(i.state, t::state::OPEN);
+        assert_eq!(i.labels, ["bug"]);
+        assert_eq!(i.assignees, [t::ForgeUser::new("ann")]);
+        assert_eq!(i.author.login, "bob");
+        assert_eq!(i.comments.len(), 1);
+        assert_eq!(i.comments[0].body, "Can't reproduce.");
+        assert!(i.body.starts_with("Steps:"));
     }
 }

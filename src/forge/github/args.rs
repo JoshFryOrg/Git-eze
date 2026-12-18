@@ -8,6 +8,9 @@ pub const PR_VIEW_FIELDS: &str = "number,title,body,author,state,isDraft,reviewD
 pub const PR_CHECKS_FIELDS: &str = "name,workflow,bucket,state,link,description";
 pub const RUN_LIST_FIELDS: &str =
     "databaseId,workflowName,displayTitle,status,conclusion,headBranch,headSha,url,attempt";
+pub const PR_TIMELINE_FIELDS: &str = "comments,reviews";
+pub const ISSUE_VIEW_FIELDS: &str =
+    "number,title,body,author,state,labels,assignees,createdAt,comments,url";
 pub const ISSUE_LIST_FIELDS: &str = "number,title,author,labels,url,updatedAt";
 pub const RELEASE_LIST_FIELDS: &str = "tagName,name,isDraft,isPrerelease,publishedAt";
 
@@ -119,6 +122,51 @@ pub fn issue_list(repo: &str) -> Vec<String> {
         "--json",
         ISSUE_LIST_FIELDS,
     ])
+}
+
+/// A pull request's comments and reviews (its conversation).
+pub fn pr_timeline(repo: &str, number: u64) -> Vec<String> {
+    v(&[
+        "pr",
+        "view",
+        &number.to_string(),
+        "-R",
+        repo,
+        "--json",
+        PR_TIMELINE_FIELDS,
+    ])
+}
+
+pub fn issue_view(repo: &str, number: u64) -> Vec<String> {
+    v(&[
+        "issue",
+        "view",
+        &number.to_string(),
+        "-R",
+        repo,
+        "--json",
+        ISSUE_VIEW_FIELDS,
+    ])
+}
+
+pub fn issue_comment(repo: &str, number: u64, body_file: &Path) -> Vec<String> {
+    let mut a = v(&["issue", "comment", &number.to_string(), "-R", repo]);
+    a.push("--body-file".into());
+    a.push(body_file.to_string_lossy().into_owned());
+    a
+}
+
+/// `gh issue close` or `gh issue reopen`.
+pub fn issue_state(repo: &str, number: u64, open: bool) -> Vec<String> {
+    let verb = if open { "reopen" } else { "close" };
+    v(&["issue", verb, &number.to_string(), "-R", repo])
+}
+
+pub fn issue_create(repo: &str, title: &str, body_file: &Path) -> Vec<String> {
+    let mut a = v(&["issue", "create", "-R", repo, "--title", title]);
+    a.push("--body-file".into());
+    a.push(body_file.to_string_lossy().into_owned());
+    a
 }
 
 pub fn release_list(repo: &str) -> Vec<String> {
