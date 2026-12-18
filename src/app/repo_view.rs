@@ -247,7 +247,9 @@ impl RepoState {
     }
 
     pub fn append_page(&mut self, commits: Vec<Commit>, listed: usize) {
-        self.more = listed == PAGE;
+        // Pages are asked for in whole pages (a refresh re-reads every page loaded so far), so
+        // a full read is a whole number of them.
+        self.more = listed > 0 && listed.is_multiple_of(PAGE);
         self.listed += listed;
         let rows = self.layout.push(
             commits
@@ -303,6 +305,13 @@ impl RepoState {
 
     /// The list is showing rows up to `range_end`: near enough the loaded end (200 rows) that
     /// the next page should be asked for.
+    /// How many commits a refresh re-reads: every page loaded so far, so a refresh while
+    /// scrolled deep in a long history keeps the rows on screen instead of emptying them and
+    /// paging them back in one by one (the screen flickered, maintainer 2026-12-18).
+    pub fn refresh_len(&self) -> usize {
+        self.listed.div_ceil(PAGE).max(1) * PAGE
+    }
+
     pub fn wants_page(&self, range_end: usize) -> bool {
         range_end + 200 > self.commits.len() + 1
     }
@@ -422,6 +431,19 @@ mod tests {
         assert_eq!(s.row_count(), 5_001, "sized to the whole history");
         s.append_page(vec![], 0);
         assert_eq!(s.row_count(), 3, "the last page: exactly what was listed");
+    }
+
+    #[test]
+    fn a_refresh_rereads_every_page_already_loaded() {
+        let mut s = state();
+        assert_eq!(s.refresh_len(), PAGE, "nothing loaded: one page");
+        s.reset_graph(vec![], PAGE);
+        s.append_page(vec![], PAGE);
+        assert_eq!(s.refresh_len(), 2 * PAGE);
+        assert!(s.more, "two whole pages: more may follow");
+        s.append_page(vec![], 57);
+        assert!(!s.more, "a part page is the end");
+        assert_eq!(s.refresh_len(), 3 * PAGE, "rounded up to whole pages");
     }
 
     /// The graph's long history end to end on a real repository with more than one page:

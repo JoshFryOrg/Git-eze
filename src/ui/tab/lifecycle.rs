@@ -285,6 +285,7 @@ impl Tab {
         let refreshed_root = repo.root.clone();
         let mut walk = state.walk.clone();
         walk.private_refs = self.settings.show_private_refs;
+        let want = state.refresh_len();
         let legacy_stacks = self.settings.repo(&repo.root).stacks;
         let forge_hosts = self.settings.forge_hosts.clone();
         cx.spawn(async move |this, cx| {
@@ -307,12 +308,12 @@ impl Tab {
                 let chain = async {
                     let stashes = repo.stashes().await?;
                     let started = std::time::Instant::now();
-                    let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &stashes).await?;
-                    let slow =
-                        started.elapsed() > SLOW_FIRST_PAGE && !repo.has_commit_graph().await;
+                    let (commits, listed) = repo.graph_page(&walk, 0, want, &stashes).await?;
+                    let slow = started.elapsed() > SLOW_FIRST_PAGE * (want / PAGE) as u32
+                        && !repo.has_commit_graph().await;
                     // A full first page means more to come: count it all for the
                     // scrollbar.
-                    let total = if listed == PAGE {
+                    let total = if listed == want {
                         repo.graph_total(&walk, &stashes).await.ok()
                     } else {
                         None
