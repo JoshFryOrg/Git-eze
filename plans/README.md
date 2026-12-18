@@ -6,4 +6,4 @@ knowledge to `rulebook/` and the skills). Checked on 2026-12-17: every plan is c
 `rename-git-eze`, `cli-and-plugin`, `next-features`); they are in the history. What still wants a person at the window is
 `docs/manual-checks.md`; the usability script is `docs/usability-script.md`.
 
-No plan is open.
+Open: [multi-commit-diff](multi-commit-diff.md), seeing the changes across several picked commits (ready to build).
