@@ -374,8 +374,14 @@ mod tests {
 
     #[test]
     fn filled_chips_pick_the_readable_text_colour() {
-        assert_eq!(on_color(gpui_kit::hsla(0.15, 0.9, 0.6, 1.)), gpui_kit::black());
-        assert_eq!(on_color(gpui_kit::hsla(0.66, 0.8, 0.3, 1.)), gpui_kit::white());
+        assert_eq!(
+            on_color(gpui_kit::hsla(0.15, 0.9, 0.6, 1.)),
+            gpui_kit::black()
+        );
+        assert_eq!(
+            on_color(gpui_kit::hsla(0.66, 0.8, 0.3, 1.)),
+            gpui_kit::white()
+        );
     }
 
     #[test]
