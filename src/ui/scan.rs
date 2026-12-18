@@ -244,4 +244,125 @@ mod tests {
         let good = "b\n    .tooltip(s::COMMIT_TIP)\n    .label(s::COMMIT)";
         assert!(repeated_tips("good.rs", good).is_empty());
     }
+
+    /// Git's own words (`rulebook/ui.md`, "Plain words"), each with the row of `GLOSSARY.md`'s
+    /// "Plain words" table that gives its UI word.
+    const GIT_WORDS: &[(&str, &str)] = &[
+        ("head", "HEAD"),
+        ("detached", "detached HEAD"),
+        ("checkout", "checkout"),
+        ("check out", "checkout"),
+        ("checked out", "checkout"),
+        ("checked-out", "checkout"),
+        ("upstream", "upstream"),
+        ("rebase", "rebase"),
+        ("rebasing", "rebase"),
+        ("stash", "stash"),
+        ("stashes", "stash"),
+        ("stashed", "stash"),
+        ("fast-forward", "fast-forward"),
+        ("cherry-pick", "cherry-pick"),
+        ("reflog", "reflog"),
+        ("ref", "ref"),
+        ("refs", "ref"),
+        ("index", "index"),
+    ];
+
+    /// Strings that may say git's word alone, with the reason.
+    const PLAIN_ALLOW: &[(&str, &str)] = &[
+        (
+            "STASHES",
+            "the list of what the Stash button set aside, named as the button (D1)",
+        ),
+        (
+            "CHECKOUT_PR",
+            "the pull request view's button, worded with the provider",
+        ),
+        (
+            "MERGE_METHOD_REBASE",
+            "the provider's own name for its merge method",
+        ),
+    ];
+
+    /// The first git word in `text` that stands alone, without git's word in brackets beside a
+    /// plain one. "Stash" with a capital is the toolbar button's name (D1), so it may stay.
+    fn bare_git_word(text: &str) -> Option<&'static str> {
+        let low = text.to_ascii_lowercase();
+        let bytes = low.as_bytes();
+        let edge = |i: usize| bytes.get(i).is_none_or(|b| !b.is_ascii_alphanumeric());
+        for (word, _) in GIT_WORDS {
+            for (at, _) in low.match_indices(word) {
+                let end = at + word.len();
+                if (at > 0 && !edge(at - 1)) || !edge(end) {
+                    continue;
+                }
+                if &text[at..end] == "Stash" || low.contains(&format!("({word})")) {
+                    continue;
+                }
+                return Some(word);
+            }
+        }
+        None
+    }
+
+    /// Each `pub const NAME: &str = "..."` in a strings file, as (name, text).
+    fn string_consts(text: &str) -> Vec<(String, String)> {
+        let mut out = Vec::new();
+        let mut rest = text;
+        while let Some(at) = rest.find("pub const ") {
+            rest = &rest[at + 10..];
+            let Some((name, after)) = rest.split_once(": &str =") else {
+                continue;
+            };
+            let Some(open) = after.find('"') else {
+                continue;
+            };
+            let body = &after[open + 1..];
+            let close = body
+                .char_indices()
+                .find(|&(i, c)| c == '"' && !body[..i].ends_with('\\'))
+                .map_or(body.len(), |(i, _)| i);
+            out.push((name.trim().to_string(), body[..close].to_string()));
+        }
+        out
+    }
+
+    fn unexplained(text: &str) -> Vec<String> {
+        string_consts(text)
+            .into_iter()
+            .filter(|(name, _)| {
+                !name.ends_with("_TIP")
+                    && !name.starts_with("SETK_")
+                    && !PLAIN_ALLOW.iter().any(|(n, _)| n == name)
+            })
+            .filter_map(|(name, value)| {
+                bare_git_word(&value).map(|w| format!("{name}: \"{w}\" with no plain word"))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn git_words_come_with_a_plain_one() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut found = Vec::new();
+        for f in ["src/ui/strings.rs", "src/ui/strings/features.rs"] {
+            found.extend(unexplained(&std::fs::read_to_string(root.join(f)).unwrap()));
+        }
+        assert!(
+            found.is_empty(),
+            "say it in plain words, git's word in brackets beside it, or in a _TIP:\n{}",
+            found.join("\n")
+        );
+        let glossary = std::fs::read_to_string(root.join("GLOSSARY.md")).unwrap();
+        for (_, row) in GIT_WORDS {
+            assert!(
+                glossary.contains(&format!("| {row} |")),
+                "GLOSSARY.md has no plain-words row for {row}"
+            );
+        }
+        let bad = "pub const X: &str = \"HEAD will be detached\";";
+        assert_eq!(unexplained(bad).len(), 1, "negative control");
+        let good = "pub const X: &str = \"Edit commits (rebase)\";\npub const Y_TIP: &str = \"git stash\";\npub const Z: &str = \"Set aside with Stash\";";
+        assert!(unexplained(good).is_empty(), "{:?}", unexplained(good));
+    }
 }

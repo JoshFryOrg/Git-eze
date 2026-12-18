@@ -52,10 +52,10 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | remote picture | The GitHub owner's picture shown for a remote (`avatar::resolve_owner`), else a circle with the remote's initial. | Not an author picture (avatar). |
 | local only (tag) | A tag the default remote does not have, known from `git ls-remote --tags` after a fetch; marked with a crossed cloud. | Not "unpushed branch", which is a branch with no upstream or commits ahead. |
 | Local / the remote's name (UI) | Where a branch is: "Local" (this computer, laptop icon) or the remote by its own name, such as "origin" (cloud icon); both together are "Local and origin" (laptop-and-cloud icon). The left panel's sections and every dialog that asks where (Delete branch) use these words and icons. | Not "On this computer", "here", "server" or "upstream". |
-| upstream | The remote branch a local branch tracks (`Ref::upstream`, set by Push or Set upstream). | Not the remote itself. |
+| upstream (UI: where it syncs) | The remote branch a local branch tracks (`Ref::upstream`, set by Push or "Choose where it syncs…"). | Not the remote itself. |
 | ahead / behind (UI: ↑n ↓n) | Commits on a branch not on its upstream, and the reverse (`Ref::ahead`, `Ref::behind`); "gone" when the upstream was deleted. | Not a count against the default branch. |
 | pull mode | How Pull integrates: `PullMode::{FfIfPossible, FfOnly, Rebase}` (UI: Fast-forward if possible, Fast-forward only, Rebase), remembered in settings. | Not merge or rebase from a branch's menu (`Repo::merge`, `rebase_onto`). |
-| stash | Uncommitted work set aside by `git stash` (`git::stash::Stash`, selector `stash@{n}`), listed under STASHES and drawn as one node beside the commit it was made on. | Not a branch or a commit of the user's: git's bookkeeping commits inside it are hidden. |
+| stash (UI: set aside; the button stays Stash) | Uncommitted work set aside by `git stash` (`git::stash::Stash`, selector `stash@{n}`), listed under STASHES and drawn as one node beside the commit it was made on. | Not a branch or a commit of the user's: git's bookkeeping commits inside it are hidden. |
 | undo / redo | Putting HEAD back to before the last action, read from HEAD's reflog (`git::reflog::plan`), and back again (`RepoState::redo`). | Not an editor undo, and never a push taken back. |
 | undo timeline (UI: Timeline) | The bottom panel listing what happened in a repository, newest first: HEAD's reflog, dropped stashes (`git fsck --unreachable`), backups and this tab's own commands (`git::timeline::Moment`), each with "Put it back" (`PutBack`) where git can; `git-eze-cli timeline`. | Not the command log (every command, reads included), and not undo, which only steps back once. |
 | file preview | What a changed file is, shown in place of (or beside) its diff: kind and size of each side, images side by side / Swipe / Onion skin, an archive's changed entries, a PDF's page count, a video's length, Markdown/CSV/JSON rendered (`app::file_preview`, `ui::tab::file_preview::FileView`); `git-eze-cli show`. Read-only, capped at 10 MB with "Preview anyway". | Not the preview before a risky action, nor the AI preview of what will be sent. |
@@ -96,7 +96,7 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | word completion | The editor's list of words from the open files offered as you type (`app::autocomplete`). | Not a language server: no symbols, types or other files on disk. |
 | blame | Which commit last changed each line of a file (`Repo::blame`, `git::blame::Blame`), honouring `.git-blame-ignore-revs`. | Not the diff of a commit. |
 | compare (UI: Compare with…) | Two revisions side by side (`Repo::compare`, `Comparison`): files that differ (`PatchSource::Between`) and the commits only on each side. | Not compare with working directory, which is a commit against the files on disk. |
-| checkout file (UI: Checkout file from here) | Putting one file as it is in a revision into the working tree and index (`Repo::checkout_file`), confirmed when it overwrites changes. | Not a checkout of a branch or commit. |
+| checkout file (UI: Restore this file as it was here) | Putting one file as it is in a revision into the working tree and index (`Repo::checkout_file`), confirmed when it overwrites changes. | Not a checkout of a branch or commit. |
 | worktree (UI: WORKTREES) | A folder with its own checkout of the same repository (`git::worktree::Worktree`), listed under WORKTREES; the window can switch to one (`switch_to_worktree`). | Not a clone: worktrees share one object store and branches, and a branch is checked out in one worktree at a time. |
 | held elsewhere | A branch checked out in another worktree (`RepoState::held_elsewhere`), marked with a folder icon; checking it out here switches the tab to that worktree. | Not a locked worktree. |
 | submodule (UI: SUBMODULES) | Another repository recorded at a commit inside this one (`git::submodule::Submodule`, `SubState`). | Not a worktree. |
@@ -154,7 +154,27 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | reply (to a line comment) | An answer added to a line comment's thread (`Forge::reply_review_comment`, capability `review_replies`; CLI `pr reply NUMBER ID`). GitLab and Azure DevOps answer the thread (`ReviewComment::thread`), GitHub the thread's first comment. | Not a new line comment, and not a comment on the whole change request. |
 | suggested change | A line comment whose body is a `suggestion` block holding the lines as they should be (`forge::suggestion_body`); the provider shows an apply button. | Not a commit: nothing changes until someone applies it on the provider. |
 | notifications (UI: the bell, "Alerts"; CLI: `notifications list`) | A review asked of you, a check that failed on your change request, or your change request merged (`app::notify::Notice`), found by comparing two reads of the open change requests through `Forge`, every 5 minutes and on focus (plan D3); optionally also shown as system notifications (`os_notifications`, off by default). | Not the provider's own notification inbox: nothing is marked read on the provider. |
-| sparse checkout (UI: "Choose folders to check out"; CLI: `sparse`) | Only some folders of the repository (and the files at the top) are in the work folder, in git's cone mode (`git::large`, `git sparse-checkout`). | Not a folder view (josh): history is not filtered, and the other folders' files stay in the repository. |
+| sparse checkout (UI: "Choose which folders to have on disk"; CLI: `sparse`) | Only some folders of the repository (and the files at the top) are in the work folder, in git's cone mode (`git::large`, `git sparse-checkout`). | Not a folder view (josh): history is not filtered, and the other folders' files stay in the repository. |
 | tune (UI: "Make git faster in this repository"; CLI: `tune`) | One of the settings suggested for a large repository: `core.fsmonitor` (built-in monitor, Windows and macOS) and `feature.manyFiles`, set in the repository's own config after a confirmation (`git::large::suggestions`). | Not the commit-graph speed-up (`auto_commit_graph`), which writes no config. |
 | partial clone | A clone that downloads file contents only when first needed (`--filter=blob:none`; clone dialog's More options, `repo clone --partial`). | Not a shallow clone: all of history is there. |
 | commit signing (UI: "Sign your commits"; marks: signed and verified / not verified / bad signature; CLI: `signing`) | Signing new commits with an SSH or GPG key through the user's git (`gpg.format`, `user.signingkey`, `commit.gpgsign`, `git::signing`), and each commit's signature as git verifies it (`%G?`): a lock on its graph row and a line in the commit panel. | Not signing in to a provider (accounts). The app never reads a private key. |
+
+## Plain words (git's word, and what the screen says)
+
+The UI word for each of git's own words (`rulebook/ui.md`, "Plain words"; `plans/plain-words.md`). Git's word may
+stay beside the plain one in brackets, in a tooltip or in the command log, never alone. `ui::scan`'s
+`git_words_come_with_a_plain_one` test reads this table: every word it lists has a row here.
+
+| Git's word | UI word | Example on screen |
+| --- | --- | --- |
+| HEAD | the branch you are on; "where you are" | "is the branch you are on" |
+| detached HEAD | not on a branch | status bar "not on a branch"; "Go to this commit (not on a branch)" |
+| checkout | switch to (a branch); go to (a commit); restore (a file); on disk (sparse folders) | "Switch to", "Go there", "Restore this file as it was here" |
+| upstream | where it syncs (the branch on the server it pushes to and pulls from) | "Choose where it syncs…" |
+| rebase | put my commits on top; rewrite or edit commits | "Put my commits on top (rebase)", "Edit commits from here (rebase)…" |
+| stash | set aside; the toolbar keeps "Stash" and "Pop" (D1) | "Set aside with a note…", "Bring these changes back (pop)" |
+| fast-forward | catch up | "Only catch up (never merge)" |
+| cherry-pick | copy a commit to the current branch | "Copy this commit to the current branch (cherry-pick)" |
+| reflog | git's own record | "git's own record (reflog)" |
+| ref | hidden marker | "Show other tools' hidden markers" |
+| index | staged files; lookup file (commit-graph) | "Staged Files" |

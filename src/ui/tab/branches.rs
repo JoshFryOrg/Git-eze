@@ -466,6 +466,7 @@ impl Tab {
             .gap_1()
             .child(
                 self.tool("fetch", crate::ui::icons::FETCH, s::FETCH)
+                    .tooltip(s::FETCH_TIP)
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, w, cx| this.fetch(w, cx))),
             )
@@ -498,6 +499,7 @@ impl Tab {
             )
             .child(
                 self.tool("push-main", crate::ui::icons::PUSH, s::PUSH)
+                    .tooltip(s::PUSH_TIP)
                     .count(counts.map(|(ahead, _)| format!("↑{ahead}")))
                     .menu_tip(s::PUSH_OPTIONS)
                     .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
