@@ -110,6 +110,8 @@ pub const QUICK: IconName = IconName::Zap;
 pub const PULL_REQUEST: IconName = IconName::GitPullRequest;
 /// Issues.
 pub const ISSUE: IconName = IconName::CircleDot;
+/// The ACTIONS section: CI runs.
+pub const ACTIONS: IconName = IconName::Server;
 /// Sign in to GitHub, add an account.
 pub const ADD_ACCOUNT: IconName = IconName::UserPlus;
 /// Done, signed in.

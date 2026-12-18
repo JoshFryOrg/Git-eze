@@ -419,14 +419,15 @@ impl Tab {
             })
     }
 
-    /// The STASHES and HOOKS sections of the left panel.
+    /// The STASHES and HOOKS sections of the left panel, as a pair: stashes sit at the top of
+    /// the panel and hooks at the bottom (maintainer, 2026-12-18).
     pub(in crate::ui::tab) fn render_stash_and_hooks(
         &self,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> (Vec<AnyElement>, Vec<AnyElement>) {
         let theme = cx.theme().clone();
         let Some(state) = self.repo.as_ref() else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         let mut out = vec![
             self.section_header(
@@ -442,6 +443,7 @@ impl Tab {
                 out.push(self.stash_row(ix, st.clone(), cx));
             }
         }
+        let stashes = std::mem::take(&mut out);
         if !state.hooks.names.is_empty() {
             out.push(
                 self.section_header(
@@ -473,6 +475,6 @@ impl Tab {
                 );
             }
         }
-        out
+        (stashes, out)
     }
 }

@@ -491,6 +491,8 @@ pub const SUBMODULE_NOTE: &str = "The submodule's own folder is not changed. Upd
 // GitHub
 pub const PULL_REQUESTS: &str = "Pull requests";
 pub const ISSUES: &str = "Issues";
+/// The left panel's section of CI runs on the checked-out commit.
+pub const ACTIONS: &str = "Actions";
 pub const PR_ASSIGNED: &str = "Assigned to you";
 pub const PR_REVIEW: &str = "Review requested from you";
 pub const PR_ALL: &str = "All";

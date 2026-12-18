@@ -954,24 +954,29 @@ pub(super) enum SideItem {
         label: String,
         depth: usize,
     },
-    /// The stash and hooks (0), worktree (1) and GitHub (2) sections, each one item.
+    /// A section built whole as one item: one of the `TAIL_*` numbers.
     Tail(u8),
 }
 
+pub(super) const TAIL_STASHES: u8 = 0;
+pub(super) const TAIL_WORKTREES: u8 = 1;
+pub(super) const TAIL_ISSUES: u8 = 2;
+pub(super) const TAIL_PRS: u8 = 3;
+pub(super) const TAIL_ACTIONS: u8 = 4;
+pub(super) const TAIL_HOOKS: u8 = 5;
+
 /// Tells the list which items changed between `old` and `new`: the run between their common
 /// start and end is spliced, so the scroll position holds when rows above it do not change.
-/// The tail sections are always measured again, as their contents change without their item.
+/// The whole-section items are always measured again, as their contents change without their item.
 pub(super) fn sync_list(state: &ListState, old: &[SideItem], new: &[SideItem]) {
     let (from, old_end, new_end) = changed_run(old, new);
     if from < old_end || from < new_end {
         state.splice(from..old_end, new_end - from);
     }
-    let tails = new
-        .iter()
-        .position(|i| matches!(i, SideItem::Tail(_)))
-        .unwrap_or(new.len());
-    if tails < new.len() {
-        state.remeasure_items(tails..new.len());
+    for (ix, item) in new.iter().enumerate() {
+        if matches!(item, SideItem::Tail(_)) {
+            state.remeasure_items(ix..ix + 1);
+        }
     }
 }
 

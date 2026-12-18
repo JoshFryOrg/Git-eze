@@ -4,14 +4,15 @@ use super::*;
 use crate::ui::zoom::px;
 
 impl Tab {
-    /// The PULL REQUESTS and ISSUES sections of the left panel.
+    /// The PULL REQUESTS and ISSUES sections of the left panel, in that pair: the panel lists
+    /// Issues above Pull requests (maintainer, 2026-12-18).
     pub(in crate::ui::tab) fn render_github_sections(
         &self,
         cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
+    ) -> (Vec<AnyElement>, Vec<AnyElement>) {
         let theme = cx.theme().clone();
         let Some(state) = self.repo.as_ref() else {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         };
         let g = &state.github;
         let header = |title: String, id: &'static str, cx: &mut Context<Self>| {
@@ -40,7 +41,7 @@ impl Tab {
                 Availability::Ready { .. } | Availability::Missing | Availability::SignedOut
             )
         ) {
-            return Vec::new();
+            return (Vec::new(), Vec::new());
         }
         let mut out: Vec<AnyElement> = Vec::new();
         let filtered = g.filtered(self.pr_filter);
@@ -57,7 +58,7 @@ impl Tab {
         match &g.availability {
             None => {
                 out.push(crate::ui::pattern::loading(s::GH_LOADING, cx).into_any_element());
-                return out;
+                return (out, Vec::new());
             }
             Some(Availability::Ready { .. }) => {}
             Some(other) => {
@@ -96,7 +97,7 @@ impl Tab {
                         .child(crate::ui::toolbar::pointer(action, true))
                         .into_any_element(),
                 );
-                return out;
+                return (out, Vec::new());
             }
         }
         let filter_button = |id: &'static str,
@@ -178,6 +179,7 @@ impl Tab {
             out.push(self.pr_row(i, pr, open == Some(pr.number), cx));
         }
 
+        let prs = std::mem::take(&mut out);
         out.push(
             header(
                 format!("{} ({})", s::ISSUES, g.issues.len()),
@@ -237,6 +239,58 @@ impl Tab {
                             }),
                         )
                     }))
+                    .into_any_element(),
+            );
+        }
+        (prs, out)
+    }
+
+    /// The ACTIONS section: the CI runs on the checked-out branch's latest commit, the
+    /// Checks button's list, each opening its log in the browser. Shown only when there are runs.
+    pub(in crate::ui::tab) fn render_actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(state) = self.repo.as_ref() else {
+            return Vec::new();
+        };
+        let runs = &state.github.head_runs;
+        if runs.is_empty() {
+            return Vec::new();
+        }
+        let theme = cx.theme().clone();
+        let mut out = vec![
+            self.section_header(
+                "actions",
+                crate::ui::icons::ACTIONS,
+                format!("{} ({})", s::ACTIONS, runs.len()),
+                cx,
+            )
+            .into_any_element(),
+        ];
+        if !self.section_open("actions") {
+            return out;
+        }
+        for (i, r) in runs.iter().enumerate() {
+            let (glyph, colour, words) = super::check_look(r.check_state(), &theme);
+            let url = r.url.clone();
+            out.push(
+                div()
+                    .id(("action-run", i))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .px_2()
+                    .radius_row()
+                    .cursor_pointer()
+                    .hover(|d| d.bg(theme.list_hover))
+                    .child(div().flex_none().text_color(colour).child(glyph))
+                    .child(
+                        clip_with_tip(
+                            ("action-name", i),
+                            r.pipeline.clone(),
+                            format!("{} · {words}", r.pipeline),
+                        )
+                        .flex_1(),
+                    )
+                    .on_click(move |_, _, cx| cx.open_url(&url))
                     .into_any_element(),
             );
         }

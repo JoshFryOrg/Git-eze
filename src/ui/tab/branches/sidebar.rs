@@ -140,7 +140,14 @@ impl Tab {
     /// moved without building any of them.
     pub(in crate::ui::tab) fn side_items(&self) -> Vec<SideItem> {
         let state = self.repo.as_ref().expect("repo open");
-        let mut out = vec![SideItem::Top, SideItem::Header("local")];
+        // Stashes and worktrees first, then branches and tags, then the provider's sections
+        // and hooks (maintainer, 2026-12-18).
+        let mut out = vec![
+            SideItem::Top,
+            SideItem::Tail(TAIL_STASHES),
+            SideItem::Tail(TAIL_WORKTREES),
+            SideItem::Header("local"),
+        ];
         let of = |kind: RefKind| -> Vec<(usize, &Ref)> {
             state
                 .refs
@@ -200,7 +207,12 @@ impl Tab {
                 }
             });
         }
-        out.extend([SideItem::Tail(0), SideItem::Tail(1), SideItem::Tail(2)]);
+        out.extend([
+            SideItem::Tail(TAIL_ISSUES),
+            SideItem::Tail(TAIL_PRS),
+            SideItem::Tail(TAIL_ACTIONS),
+            SideItem::Tail(TAIL_HOOKS),
+        ]);
         out
     }
 
@@ -303,9 +315,12 @@ impl Tab {
             },
             SideItem::Tail(which) => {
                 let parts = match which {
-                    0 => self.render_stash_and_hooks(cx),
-                    1 => self.render_worktree_sections(cx),
-                    _ => self.render_github_sections(cx),
+                    TAIL_STASHES => self.render_stash_and_hooks(cx).0,
+                    TAIL_HOOKS => self.render_stash_and_hooks(cx).1,
+                    TAIL_WORKTREES => self.render_worktree_sections(cx),
+                    TAIL_ISSUES => self.render_github_sections(cx).1,
+                    TAIL_PRS => self.render_github_sections(cx).0,
+                    _ => self.render_actions(cx),
                 };
                 div().flex().flex_col().children(parts).into_any_element()
             }
