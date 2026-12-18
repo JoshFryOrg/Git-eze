@@ -1,13 +1,13 @@
 # Plan: see the changes across several commits
 
-Status: open, waiting on D1 and D2. Asked for by the maintainer, 2026-12-18.
+Status: ready to build (D1, D2 answered 2026-12-18). Asked for by the maintainer, 2026-12-18.
 
 ## Goal
 
 Pick several commits in the graph and see what they change together, in the right panel, without leaving the graph:
 
-- **Ctrl+click** (Cmd on macOS) a second commit: the panel says "Viewing diff between 2 commits" and lists the
-  files that differ between them.
+- **Ctrl+click** (Cmd on macOS) a second commit: the panel says "Viewing diff between 2 commits" and lists
+  every file the two commits and those between them changed (D2).
 - **Shift+click**: every commit in the run from the selected one is picked; the panel says "Viewing diff of 5
   commits" and lists the files the run changed, as one change.
 - Clicking a file opens its diff in the centre, as for one commit today.
@@ -34,8 +34,7 @@ So the work is mostly the right panel and one typed read.
 - `Repo::files_across(from, to) -> Vec<FileChange>`: `git diff --name-status -z -M <from> <to>`, parsed by the
   existing name-status parser, `Mode::Background`.
 - Which `from` and `to`, in a pure function with tests in `app/`, `picked_span(picked, commits) -> (from, to)`:
-  - Two picked by Ctrl: from the older to the newer.
-  - A run picked by Shift (or several by Ctrl): from the oldest's parent to the newest (D1 for gaps).
+  - Any picks, Ctrl or Shift, two or more, gaps or not: from the oldest's parent to the newest (D1, D2).
   - The oldest is the root commit: use git's empty tree as `from`.
 - Fixture tests on a `testutil` repo: two commits, a run of three, a run including the root, a merge in the run.
 - The CLI gets the same call: `git-eze-cli diff --between <a> <b>`, per "one implementation, two front ends".
@@ -65,7 +64,7 @@ So the work is mostly the right panel and one typed read.
 
 ### D1. When the Ctrl-picked commits have gaps between them, what should the list show?
 
-status: open
+status: answered
 
 **Evidence:** Ctrl can pick commits 1, 3 and 5 with 2 and 4 left out (`Tab::mark`). Git can show one combined
 change from the oldest to the newest, but that includes 2 and 4.
@@ -78,11 +77,11 @@ change from the oldest to the newest, but that includes 2 and 4.
 
 **Recommendation:** A, because it is what git and the reference client show, and it is one clear diff.
 
-**Answer:**
+**Answer:** A, oldest to newest (maintainer, 2026-12-18).
 
 ### D2. Should two Ctrl-picked commits compare the two snapshots, or include both commits' own changes?
 
-status: open
+status: answered
 
 **Evidence:** The reference client's first picture says "Viewing diff between 2 commits".
 
@@ -94,4 +93,4 @@ status: open
 
 **Recommendation:** A, because "between two commits" reads as comparing two points.
 
-**Answer:**
+**Answer:** B, the same as a run (maintainer, 2026-12-18).
