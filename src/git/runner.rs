@@ -2,28 +2,18 @@
 //! recorded in the [`CommandLog`].
 
 use std::ffi::OsString;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use super::GitError;
 
-/// One finished command, as shown in the command log panel.
-#[derive(Clone, Debug)]
-pub struct LogEntry {
-    /// The command line as the user could paste it into a terminal.
-    pub display: String,
-    pub exit_code: Option<i32>,
-    pub stderr: String,
-    pub duration: Duration,
-    /// Started by the app on its own (refresh, graph), rather than by a user action.
-    pub background: bool,
-    /// Not run: a dry run recorded it instead ([`Runner::dry_run`]).
-    pub dry_run: bool,
-    /// When it finished, in Unix seconds (the undo timeline orders by it).
-    pub at: i64,
-}
+mod log;
+mod progress;
+
+use log::unix_now;
+pub use log::{CommandLog, LogEntry};
+pub use progress::{Progress, display_command, last_progress_line};
 
 /// Tests only: runs `cmd` to its end with std's blocking calls, stdin written on a thread.
 #[cfg(test)]
@@ -76,51 +66,6 @@ async fn async_output(cmd: Command, input: Option<&[u8]>) -> std::io::Result<std
     };
     let (_, out) = smol::future::zip(write, child.output()).await;
     out
-}
-
-/// Now, in Unix seconds.
-fn unix_now() -> i64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0)
-}
-
-/// Shared, append-only list of every command the app ran.
-#[derive(Clone, Default)]
-pub struct CommandLog {
-    inner: Arc<Mutex<Vec<LogEntry>>>,
-}
-
-impl CommandLog {
-    pub fn push(&self, entry: LogEntry) {
-        // One line per command at debug level, with how long it took, so idle activity can be counted and a
-        // refresh timed from a log file (`RUST_LOG=git_eze::cmd=debug GIT_EZE_LOG_FILE=...`).
-        tracing::debug!(
-            target: "git_eze::cmd",
-            background = entry.background,
-            ms = entry.duration.as_millis() as u64,
-            "{}",
-            entry.display
-        );
-        if let Ok(mut log) = self.inner.lock() {
-            log.push(entry);
-        }
-    }
-
-    pub fn snapshot(&self) -> Vec<LogEntry> {
-        self.inner.lock().map(|l| l.clone()).unwrap_or_default()
-    }
-
-    #[cfg(test)]
-    pub fn len(&self) -> usize {
-        self.inner.lock().map(|l| l.len()).unwrap_or(0)
-    }
-
-    #[cfg(test)]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
 }
 
 /// How a command is run.
@@ -1129,146 +1074,5 @@ impl Runner {
     }
 }
 
-/// What a long command is doing now, shared between the thread running it and the UI.
-#[derive(Clone, Default)]
-pub struct Progress {
-    inner: Arc<(Mutex<String>, std::sync::atomic::AtomicBool)>,
-    /// Everything written to stderr so far (gh's browser sign-in prints its one-time code there).
-    text: Arc<Mutex<String>>,
-}
-
-impl Progress {
-    pub fn line(&self) -> String {
-        self.inner.0.lock().map(|l| l.clone()).unwrap_or_default()
-    }
-    /// Everything the command has written to stderr so far.
-    pub fn text(&self) -> String {
-        self.text.lock().map(|t| t.clone()).unwrap_or_default()
-    }
-    fn set_text(&self, text: String) {
-        if let Ok(mut t) = self.text.lock() {
-            *t = text;
-        }
-    }
-    fn set_line(&self, line: String) {
-        if let Ok(mut l) = self.inner.0.lock() {
-            *l = line;
-        }
-    }
-    /// Asks the running command to stop (it is killed).
-    pub fn cancel(&self) {
-        self.inner
-            .1
-            .store(true, std::sync::atomic::Ordering::Relaxed);
-    }
-    pub fn is_cancelled(&self) -> bool {
-        self.inner.1.load(std::sync::atomic::Ordering::Relaxed)
-    }
-}
-
-/// The last non-empty line of git's stderr so far. Progress meters redraw with `\r`, so both
-/// `\r` and `\n` end a line; a trailing partial line counts once it has text.
-pub fn last_progress_line(bytes: &[u8]) -> Option<String> {
-    String::from_utf8_lossy(bytes)
-        .split(['\r', '\n'])
-        .map(str::trim)
-        .rfind(|l| !l.is_empty())
-        .map(str::to_string)
-}
-
-/// Quotes a command for display so it can be pasted into a POSIX shell.
-pub fn display_command(program: &Path, args: &[OsString]) -> String {
-    let name = program
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let mut out = name;
-    for a in args {
-        out.push(' ');
-        out.push_str(&shell_quote(&a.to_string_lossy()));
-    }
-    out
-}
-
-fn shell_quote(s: &str) -> String {
-    if !s.is_empty()
-        && s.chars()
-            .all(|c| c.is_ascii_alphanumeric() || "-_./=:@%+,".contains(c))
-    {
-        s.to_string()
-    } else {
-        format!("'{}'", s.replace('\'', r"'\''"))
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    #[test]
-    fn a_dry_run_records_user_commands_and_still_runs_reads() {
-        let tmp = tempfile::tempdir().unwrap();
-        let mut r = super::Runner::new("git", tmp.path(), super::CommandLog::default());
-        r.dry_run = true;
-        // A user command is recorded, not run (an init would make a .git folder).
-        assert!(r.run(["init", "-q"], super::Mode::User).unwrap().is_empty());
-        assert!(!tmp.path().join(".git").exists());
-        // A read still runs.
-        assert!(
-            !r.run(["--version"], super::Mode::Background)
-                .unwrap()
-                .is_empty()
-        );
-        let log = r.log.snapshot();
-        assert!(log[0].dry_run && log[0].exit_code.is_none());
-        assert!(!log[1].dry_run && log[1].exit_code == Some(0));
-    }
-
-    use super::*;
-
-    #[test]
-    fn quotes_only_when_needed() {
-        let args: Vec<OsString> = ["log", "--format=%H", "a b", "it's"]
-            .iter()
-            .map(OsString::from)
-            .collect();
-        assert_eq!(
-            display_command(Path::new("/usr/bin/git"), &args),
-            r"git log --format=%H 'a b' 'it'\''s'"
-        );
-    }
-
-    #[test]
-    fn progress_line_is_the_last_redraw() {
-        let err = b"Cloning into 'x'...\nReceiving objects:  10% (1/10)\rReceiving objects: 100% (10/10), done.\r\n";
-        assert_eq!(
-            last_progress_line(err).as_deref(),
-            Some("Receiving objects: 100% (10/10), done.")
-        );
-        assert_eq!(last_progress_line(b"\r\n"), None);
-    }
-
-    #[test]
-    fn streams_and_cancels() {
-        let log = CommandLog::default();
-        let r = Runner::new("git", std::env::temp_dir(), log.clone());
-        let p = Progress::default();
-        assert!(r.run_streaming(["--version"], Mode::Background, &p).is_ok());
-        let p = Progress::default();
-        p.cancel();
-        // `git var -l`-style quick commands may finish before the kill; either way it is logged.
-        let res = r.run_streaming(["--version"], Mode::Background, &p);
-        assert!(res.is_ok() || matches!(res, Err(GitError::Cancelled)));
-        assert_eq!(log.len(), 2);
-    }
-
-    #[test]
-    fn records_failures_in_the_log() {
-        let log = CommandLog::default();
-        let r = Runner::new("git", std::env::temp_dir(), log.clone());
-        let err = r
-            .run(["definitely-not-a-git-command"], Mode::Background)
-            .unwrap_err();
-        assert!(matches!(err, GitError::Failed { .. }));
-        assert_eq!(log.len(), 1);
-        assert_ne!(log.snapshot()[0].exit_code, Some(0));
-    }
-}
+mod tests;
