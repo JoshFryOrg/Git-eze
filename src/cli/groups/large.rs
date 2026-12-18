@@ -24,9 +24,9 @@ fn dirs_of(dirs: &[String]) -> Result<Vec<String>, CliError> {
     Ok(d)
 }
 
-pub fn sparse(cmd: &SparseCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let now = repo.sparse().map_err(CliError::git)?;
+pub async fn sparse(cmd: &SparseCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let now = repo.sparse().await.map_err(CliError::git)?;
     let state = |s: &large::Sparse| json!({"enabled": s.enabled, "cone": s.cone, "dirs": s.dirs});
     match cmd {
         SparseCmd::Status => {
@@ -52,15 +52,15 @@ pub fn sparse(cmd: &SparseCmd, cx: &Context) -> Result<Outcome, CliError> {
                 data.clone(),
             )?;
             if add && now.enabled {
-                repo.sparse_add(&d)
+                repo.sparse_add(&d).await
             } else {
-                repo.sparse_set(&d)
+                repo.sparse_set(&d).await
             }
             .map_err(CliError::git)?;
             let after = if cx.dry_run {
                 now
             } else {
-                repo.sparse().map_err(CliError::git)?
+                repo.sparse().await.map_err(CliError::git)?
             };
             Ok(Outcome::new(
                 json!({"dirs": d, "add": add, "dry_run": cx.dry_run, "state": state(&after)}),
@@ -73,16 +73,16 @@ pub fn sparse(cmd: &SparseCmd, cx: &Context) -> Result<Outcome, CliError> {
                 return Ok(Outcome::new(data, "every file is already checked out"));
             }
             cx.confirm("every file is checked out again", data.clone())?;
-            repo.sparse_disable().map_err(CliError::git)?;
+            repo.sparse_disable().await.map_err(CliError::git)?;
             Ok(Outcome::new(data, "every file is checked out"))
         }
     }
 }
 
-pub fn tune(cmd: &TuneCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let files = repo.tracked_count().map_err(CliError::git)?;
-    let tunes = repo.tunes().map_err(CliError::git)?;
+pub async fn tune(cmd: &TuneCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let files = repo.tracked_count().await.map_err(CliError::git)?;
+    let tunes = repo.tunes().await.map_err(CliError::git)?;
     match cmd {
         TuneCmd::List => {
             let human = if tunes.is_empty() {
@@ -117,14 +117,14 @@ pub fn tune(cmd: &TuneCmd, cx: &Context) -> Result<Outcome, CliError> {
                 format!("sets {t} = true in this repository's config"),
                 data.clone(),
             )?;
-            repo.set_tune(t, "true").map_err(CliError::git)?;
+            repo.set_tune(t, "true").await.map_err(CliError::git)?;
             Ok(Outcome::new(data, format!("{t} = true")))
         }
     }
 }
 
 /// `repo clone URL DEST [--partial] [--sparse]`.
-pub fn clone(
+pub async fn clone(
     url: &str,
     dest: &std::path::Path,
     opts: large::CloneOptions,
@@ -142,6 +142,7 @@ pub fn clone(
     }
     let progress = crate::git::runner::Progress::default();
     crate::git::branch_ops::clone_with(&settings.git(), url, &target, opts, &cx.log, &progress)
+        .await
         .map_err(CliError::git)?;
     Ok(Outcome::new(
         data,

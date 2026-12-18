@@ -152,29 +152,32 @@ pub fn is_dirty_error(e: &GitError) -> bool {
 }
 
 impl Repo {
-    pub fn worktrees(&self) -> Result<Vec<Worktree>, GitError> {
-        parse(&self.git.run(LIST_ARGS, Mode::Background)?)
+    pub async fn worktrees(&self) -> Result<Vec<Worktree>, GitError> {
+        parse(&self.git.run_async(LIST_ARGS, Mode::Background).await?)
     }
 
     /// How many files differ in another worktree (`status` run there, `Mode::Background`).
-    pub fn worktree_changes(&self, path: &Path) -> Result<usize, GitError> {
+    pub async fn worktree_changes(&self, path: &Path) -> Result<usize, GitError> {
         let mut r = self.git.clone();
         r.dir = path.to_path_buf();
         Ok(
-            super::status::parse(&r.run(super::status::ARGS, Mode::Background)?)?
+            super::status::parse(&r.run_async(super::status::ARGS, Mode::Background).await?)?
                 .files
                 .len(),
         )
     }
 
-    pub fn add_worktree(&self, path: &Path, start: &Start) -> Result<(), GitError> {
-        self.git.run(add_args(path, start), Mode::User).map(|_| ())
+    pub async fn add_worktree(&self, path: &Path, start: &Start) -> Result<(), GitError> {
+        self.git
+            .run_async(add_args(path, start), Mode::User)
+            .await
+            .map(|_| ())
     }
 
     /// Why the worktree at `path` may not be removed: the main one holds the repository, and
     /// the one open here is in use. `None` when it may.
-    pub fn remove_refusal(&self, path: &Path) -> Result<Option<String>, GitError> {
-        let list = self.worktrees()?;
+    pub async fn remove_refusal(&self, path: &Path) -> Result<Option<String>, GitError> {
+        let list = self.worktrees().await?;
         if list.first().is_some_and(|m| same_path(&m.path, path)) {
             return Ok(Some(
                 "this is the main worktree, which holds the repository; it cannot be removed"
@@ -191,8 +194,8 @@ impl Repo {
 
     /// Removes a worktree's folder; the branch stays. `force` also drops its changes. Refuses
     /// the main worktree and the one open here ([`Repo::remove_refusal`]).
-    pub fn remove_worktree(&self, path: &Path, force: bool) -> Result<(), GitError> {
-        if let Some(why) = self.remove_refusal(path)? {
+    pub async fn remove_worktree(&self, path: &Path, force: bool) -> Result<(), GitError> {
+        if let Some(why) = self.remove_refusal(path).await? {
             return Err(GitError::Other(why));
         }
         let mut a = vec!["worktree".into(), "remove".into()];
@@ -203,10 +206,10 @@ impl Repo {
             "--end-of-options".into(),
             path.to_string_lossy().into_owned(),
         ]);
-        self.git.run(a, Mode::User).map(|_| ())
+        self.git.run_async(a, Mode::User).await.map(|_| ())
     }
 
-    pub fn lock_worktree(&self, path: &Path, reason: &str) -> Result<(), GitError> {
+    pub async fn lock_worktree(&self, path: &Path, reason: &str) -> Result<(), GitError> {
         let mut a = vec!["worktree".to_string(), "lock".into()];
         if !reason.is_empty() {
             a.extend(["--reason".into(), reason.into()]);
@@ -215,12 +218,12 @@ impl Repo {
             "--end-of-options".into(),
             path.to_string_lossy().into_owned(),
         ]);
-        self.git.run(a, Mode::User).map(|_| ())
+        self.git.run_async(a, Mode::User).await.map(|_| ())
     }
 
-    pub fn unlock_worktree(&self, path: &Path) -> Result<(), GitError> {
+    pub async fn unlock_worktree(&self, path: &Path) -> Result<(), GitError> {
         self.git
-            .run(
+            .run_async(
                 [
                     "worktree".into(),
                     "unlock".into(),
@@ -229,17 +232,22 @@ impl Repo {
                 ],
                 Mode::User,
             )
+            .await
             .map(|_| ())
     }
 
-    pub fn prune_worktrees(&self) -> Result<(), GitError> {
-        self.git.run(["worktree", "prune"], Mode::User).map(|_| ())
+    pub async fn prune_worktrees(&self) -> Result<(), GitError> {
+        self.git
+            .run_async(["worktree", "prune"], Mode::User)
+            .await
+            .map(|_| ())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     const FIXTURE: &[u8] = b"worktree C:/r\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0branch refs/heads/main\0\0\
@@ -279,6 +287,7 @@ worktree C:/w t\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0branch refs/head
         let repo = user_repo(&dir);
         let wt = tmp.path().join("side tree");
         repo.add_worktree(&wt, &Start::Branch("side".into()))
+            .wait()
             .unwrap();
         let nb = tmp.path().join("new");
         repo.add_worktree(
@@ -288,50 +297,51 @@ worktree C:/w t\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0branch refs/head
                 at: "HEAD".into(),
             },
         )
+        .wait()
         .unwrap();
-        let l = repo.worktrees().unwrap();
+        let l = repo.worktrees().wait().unwrap();
         assert_eq!(l.len(), 3);
         assert!(same_path(&l[0].path, &dir));
         let held = held_elsewhere(&l, "side", &dir).unwrap();
         assert!(same_path(&held.path, &wt));
 
         // Checking out a branch held elsewhere is refused by git, and recognised.
-        let err = repo.checkout_branch("side").unwrap_err();
+        let err = repo.checkout_branch("side").wait().unwrap_err();
         assert!(is_held_error(&err), "{err}");
 
         // Per-worktree status.
         std::fs::write(wt.join("b"), "b\n").unwrap();
-        assert_eq!(repo.worktree_changes(&wt).unwrap(), 1);
-        assert_eq!(repo.worktree_changes(&dir).unwrap(), 0);
+        assert_eq!(repo.worktree_changes(&wt).wait().unwrap(), 1);
+        assert_eq!(repo.worktree_changes(&dir).wait().unwrap(), 0);
 
-        repo.lock_worktree(&nb, "on a stick").unwrap();
-        let l = repo.worktrees().unwrap();
+        repo.lock_worktree(&nb, "on a stick").wait().unwrap();
+        let l = repo.worktrees().wait().unwrap();
         let n = l.iter().find(|w| same_path(&w.path, &nb)).unwrap();
         assert_eq!(n.locked.as_deref(), Some("on a stick"));
-        repo.unlock_worktree(&nb).unwrap();
+        repo.unlock_worktree(&nb).wait().unwrap();
 
         // The main worktree is refused, and so is the one open (seen from the linked one).
-        assert!(repo.remove_refusal(&dir).unwrap().is_some());
-        assert!(repo.remove_worktree(&dir, true).is_err());
+        assert!(repo.remove_refusal(&dir).wait().unwrap().is_some());
+        assert!(repo.remove_worktree(&dir, true).wait().is_err());
         assert!(dir.exists());
         let from_side = user_repo(&wt);
-        assert!(from_side.remove_refusal(&wt).unwrap().is_some());
-        assert!(from_side.remove_worktree(&wt, true).is_err());
-        assert_eq!(repo.remove_refusal(&wt).unwrap(), None);
+        assert!(from_side.remove_refusal(&wt).wait().unwrap().is_some());
+        assert!(from_side.remove_worktree(&wt, true).wait().is_err());
+        assert_eq!(repo.remove_refusal(&wt).wait().unwrap(), None);
 
         // Dirty: plain remove refuses, force works, and the branch stays.
-        let err = repo.remove_worktree(&wt, false).unwrap_err();
+        let err = repo.remove_worktree(&wt, false).wait().unwrap_err();
         assert!(is_dirty_error(&err), "{err}");
-        repo.remove_worktree(&wt, true).unwrap();
+        repo.remove_worktree(&wt, true).wait().unwrap();
         assert!(!wt.exists());
         assert!(git(&dir, &["branch", "--list", "side"]).contains("side"));
 
         // A deleted folder becomes prunable, then prune clears it.
         std::fs::remove_dir_all(&nb).unwrap();
-        let l = repo.worktrees().unwrap();
+        let l = repo.worktrees().wait().unwrap();
         assert!(l.iter().any(|w| w.prunable.is_some()));
-        repo.prune_worktrees().unwrap();
-        assert_eq!(repo.worktrees().unwrap().len(), 1);
+        repo.prune_worktrees().wait().unwrap();
+        assert_eq!(repo.worktrees().wait().unwrap().len(), 1);
     }
 }
 

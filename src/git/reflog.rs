@@ -195,11 +195,15 @@ fn checkout_from(subject: &str) -> Option<String> {
 
 impl Repo {
     /// HEAD's recent reflog.
-    pub fn reflog(&self) -> Result<Vec<Entry>, GitError> {
-        match self.git.run(
-            ["reflog", "show", "-n", "200", FORMAT, "HEAD", "--"],
-            Mode::Background,
-        ) {
+    pub async fn reflog(&self) -> Result<Vec<Entry>, GitError> {
+        match self
+            .git
+            .run_async(
+                ["reflog", "show", "-n", "200", FORMAT, "HEAD", "--"],
+                Mode::Background,
+            )
+            .await
+        {
             Ok(out) => parse(&out),
             // A repository with no commits yet has no reflog.
             Err(GitError::Failed { .. }) => Ok(Vec::new()),
@@ -208,19 +212,23 @@ impl Repo {
     }
 
     /// Whether `id` is on a remote branch: undoing it would undo a push, which the app never does.
-    pub fn is_pushed(&self, id: &str) -> Result<bool, GitError> {
-        let out = self.git.run(
-            ["branch", "-r", "--contains", id, "--format=%(refname)"],
-            Mode::Background,
-        )?;
+    pub async fn is_pushed(&self, id: &str) -> Result<bool, GitError> {
+        let out = self
+            .git
+            .run_async(
+                ["branch", "-r", "--contains", id, "--format=%(refname)"],
+                Mode::Background,
+            )
+            .await?;
         Ok(!String::from_utf8_lossy(&out).trim().is_empty())
     }
 
     /// Whether `a` is an ancestor of (or equal to) `b`.
-    pub(crate) fn is_ancestor(&self, a: &str, b: &str) -> Result<bool, GitError> {
+    pub(crate) async fn is_ancestor(&self, a: &str, b: &str) -> Result<bool, GitError> {
         match self
             .git
-            .run(["merge-base", "--is-ancestor", a, b], Mode::Background)
+            .run_async(["merge-base", "--is-ancestor", a, b], Mode::Background)
+            .await
         {
             Ok(_) => Ok(true),
             Err(GitError::Failed { code: Some(1), .. }) => Ok(false),
@@ -230,49 +238,62 @@ impl Repo {
 
     /// Whether carrying out `action` would take a pushed commit off the branch: HEAD is on a
     /// remote and the target does not contain it.
-    pub fn undo_unpushes(&self, action: &Action) -> Result<bool, GitError> {
+    pub async fn undo_unpushes(&self, action: &Action) -> Result<bool, GitError> {
         if matches!(action, Action::Checkout(_)) {
             return Ok(false);
         }
-        let head = self.git.run(["rev-parse", "HEAD"], Mode::Background)?;
+        let head = self
+            .git
+            .run_async(["rev-parse", "HEAD"], Mode::Background)
+            .await?;
         let head = String::from_utf8_lossy(&head).trim().to_string();
-        Ok(self.is_pushed(&head)? && !self.is_ancestor(&head, action.target())?)
+        Ok(self.is_pushed(&head).await? && !self.is_ancestor(&head, action.target()).await?)
     }
 
     /// Carries out an undo (`label` = [`UNDO_ACTION`]) or redo ([`REDO_ACTION`]).
-    pub fn run_undo(&self, action: &Action, label: &str) -> Result<(), GitError> {
+    pub async fn run_undo(&self, action: &Action, label: &str) -> Result<(), GitError> {
         let mut runner = self.git.clone();
         runner.env.push(("GIT_REFLOG_ACTION".into(), label.into()));
-        let run = |args: &[&str]| runner.run(args.iter().copied(), Mode::User).map(|_| ());
+        let run = async |args: &[&str]| {
+            runner
+                .run_async(args.iter().copied(), Mode::User)
+                .await
+                .map(|_| ())
+        };
         match action {
-            Action::Soft(t) => run(&["reset", "-q", "--soft", t, "--"]),
-            Action::Keep(t) => run(&["reset", "-q", "--keep", t, "--"]),
+            Action::Soft(t) => run(&["reset", "-q", "--soft", t, "--"]).await,
+            Action::Keep(t) => run(&["reset", "-q", "--keep", t, "--"]).await,
             Action::Restore(t) => {
-                let same = match self.git.run(["diff", "--quiet", t, "--"], Mode::Background) {
+                let same = match self
+                    .git
+                    .run_async(["diff", "--quiet", t, "--"], Mode::Background)
+                    .await
+                {
                     Ok(_) => true,
                     Err(GitError::Failed { code: Some(1), .. }) => false,
                     Err(e) => return Err(e),
                 };
                 let mode = if same { "--mixed" } else { "--keep" };
-                run(&["reset", "-q", mode, t, "--"])
+                run(&["reset", "-q", mode, t, "--"]).await
             }
             Action::Checkout(t) => {
-                if self.branch_exists_named(t) {
-                    run(&["checkout", "-q", t, "--"])
+                if self.branch_exists_named(t).await {
+                    run(&["checkout", "-q", t, "--"]).await
                 } else {
-                    run(&["checkout", "-q", "--detach", t, "--"])
+                    run(&["checkout", "-q", "--detach", t, "--"]).await
                 }
             }
         }
     }
 
-    fn branch_exists_named(&self, name: &str) -> bool {
+    async fn branch_exists_named(&self, name: &str) -> bool {
         let full = format!("refs/heads/{name}");
         self.git
-            .run(
+            .run_async(
                 ["show-ref", "--verify", "--quiet", full.as_str()],
                 Mode::Background,
             )
+            .await
             .is_ok()
     }
 }
@@ -280,6 +301,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::ops::CommitOptions;
     use crate::git::repo::testutil::{git, init, user_repo};
     use std::path::Path;
@@ -363,26 +385,26 @@ mod tests {
         std::fs::create_dir(&dir).unwrap();
         init(&dir);
         let repo = user_repo(&dir);
-        assert_eq!(redo_plan(&repo.reflog().unwrap()), None);
+        assert_eq!(redo_plan(&repo.reflog().wait().unwrap()), None);
         for n in ["1", "2"] {
             std::fs::write(dir.join("f"), n).unwrap();
-            repo.stage_all().unwrap();
+            repo.stage_all().wait().unwrap();
             repo.commit(n, CommitOptions::default()).unwrap();
         }
         let two = head(&dir);
-        assert_eq!(redo_plan(&repo.reflog().unwrap()), None);
-        let p = plan(&repo.reflog().unwrap()).unwrap();
-        repo.run_undo(&p.action, UNDO_ACTION).unwrap();
-        let redo = redo_plan(&repo.reflog().unwrap()).unwrap();
+        assert_eq!(redo_plan(&repo.reflog().wait().unwrap()), None);
+        let p = plan(&repo.reflog().wait().unwrap()).unwrap();
+        repo.run_undo(&p.action, UNDO_ACTION).wait().unwrap();
+        let redo = redo_plan(&repo.reflog().wait().unwrap()).unwrap();
         assert_eq!(redo, Action::Restore(two.clone()));
-        repo.run_undo(&redo, REDO_ACTION).unwrap();
+        repo.run_undo(&redo, REDO_ACTION).wait().unwrap();
         assert_eq!(head(&dir), two);
         // A checkout undone is redone by switching back.
         git(&dir, &["switch", "-q", "-c", "side"]);
-        let p = plan(&repo.reflog().unwrap()).unwrap();
-        repo.run_undo(&p.action, UNDO_ACTION).unwrap();
+        let p = plan(&repo.reflog().wait().unwrap()).unwrap();
+        repo.run_undo(&p.action, UNDO_ACTION).wait().unwrap();
         assert_eq!(
-            redo_plan(&repo.reflog().unwrap()),
+            redo_plan(&repo.reflog().wait().unwrap()),
             Some(Action::Checkout("side".into()))
         );
     }
@@ -395,16 +417,16 @@ mod tests {
         init(&dir);
         let repo = user_repo(&dir);
         let undo = |repo: &Repo| {
-            let p = plan(&repo.reflog().unwrap()).unwrap();
-            repo.run_undo(&p.action, UNDO_ACTION).unwrap();
+            let p = plan(&repo.reflog().wait().unwrap()).unwrap();
+            repo.run_undo(&p.action, UNDO_ACTION).wait().unwrap();
             p
         };
         std::fs::write(dir.join("f"), "1\n").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         repo.commit("one", CommitOptions::default()).unwrap();
         let one = head(&dir);
         std::fs::write(dir.join("f"), "2\n").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         repo.commit("two", CommitOptions::default()).unwrap();
         let two = head(&dir);
 
@@ -412,7 +434,9 @@ mod tests {
         let p = undo(&repo);
         assert_eq!(head(&dir), one);
         assert_eq!(git(&dir, &["diff", "--cached", "--name-only"]).trim(), "f");
-        repo.run_undo(&Action::Soft(p.from), REDO_ACTION).unwrap();
+        repo.run_undo(&Action::Soft(p.from), REDO_ACTION)
+            .wait()
+            .unwrap();
         assert_eq!(head(&dir), two);
 
         // Amend: the commit before the amend comes back.
@@ -434,6 +458,7 @@ mod tests {
 
         // A hard reset: undone without touching other work.
         repo.reset(&one, crate::git::history::ResetMode::Hard)
+            .wait()
             .unwrap();
         std::fs::write(dir.join("other"), "mine\n").unwrap();
         undo(&repo);
@@ -442,6 +467,7 @@ mod tests {
         assert!(dir.join("other").exists());
         // A mixed reset: undone with a clean tree.
         repo.reset(&one, crate::git::history::ResetMode::Mixed)
+            .wait()
             .unwrap();
         undo(&repo);
         assert_eq!(head(&dir), two);
@@ -458,14 +484,14 @@ mod tests {
         let repo = user_repo(&dir);
         for n in ["1", "2"] {
             std::fs::write(dir.join("f"), n).unwrap();
-            repo.stage_all().unwrap();
+            repo.stage_all().wait().unwrap();
             repo.commit(n, CommitOptions::default()).unwrap();
         }
-        let p = plan(&repo.reflog().unwrap()).unwrap();
-        assert!(!repo.undo_unpushes(&p.action).unwrap());
+        let p = plan(&repo.reflog().wait().unwrap()).unwrap();
+        assert!(!repo.undo_unpushes(&p.action).wait().unwrap());
         let remote = tmp.path().join("r.git");
         git(&dir, &["remote", "add", "origin", remote.to_str().unwrap()]);
         git(&dir, &["push", "-q", "-u", "origin", "main"]);
-        assert!(repo.undo_unpushes(&p.action).unwrap());
+        assert!(repo.undo_unpushes(&p.action).wait().unwrap());
     }
 }

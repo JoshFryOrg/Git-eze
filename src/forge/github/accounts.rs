@@ -129,24 +129,26 @@ pub fn runner_in(
 
 /// Every github.com account gh is signed in to, across the user's own config and the app's
 /// folders. A folder whose read fails (gh missing, a half-finished sign-in) adds nothing.
-pub fn list(program: &Path, log: &CommandLog, data_dir: Option<&Path>) -> Vec<Account> {
+pub async fn list(program: &Path, log: &CommandLog, data_dir: Option<&Path>) -> Vec<Account> {
     let cwd = std::env::temp_dir();
     let mut dirs: Vec<Option<PathBuf>> = vec![None];
     if let Some(d) = data_dir {
         dirs.extend(managed_dirs(d).into_iter().map(Some));
     }
-    let per_dir = dirs
-        .into_iter()
-        .map(|d| {
-            let r = runner_in(program, &cwd, log.clone(), d.as_deref());
+    // Every folder is read at once: a slow gh holds up no other folder.
+    let per_dir = crate::offload::join_all(dirs.into_iter().map(|d| {
+        let r = runner_in(program, &cwd, log.clone(), d.as_deref());
+        async move {
             let logins = r
-                .run(args::auth_status(), Mode::Background)
+                .run_async(args::auth_status(), Mode::Background)
+                .await
                 .ok()
                 .and_then(|out| parse_logins(&out).ok())
                 .unwrap_or_default();
             (d, logins)
-        })
-        .collect();
+        }
+    }))
+    .await;
     merge(per_dir)
 }
 
@@ -176,7 +178,7 @@ fn sh_quote(s: &str) -> String {
 /// Opens a terminal window running `argv` (a program and its arguments), for a sign-in the user
 /// finishes there; `config_dir` is handed to gh as `GH_CONFIG_DIR`. Tries each terminal the OS
 /// may have, as [`terminal_launches`] does. With none, the error is the command to run by hand.
-pub fn start_in_terminal(
+pub async fn start_in_terminal(
     argv: &[String],
     config_dir: Option<&Path>,
     log: &CommandLog,
@@ -184,12 +186,12 @@ pub fn start_in_terminal(
     let env: Vec<(std::ffi::OsString, std::ffi::OsString)> = config_dir
         .map(|c| vec![(CONFIG_DIR_ENV.into(), c.as_os_str().to_owned())])
         .unwrap_or_default();
-    start_in_terminal_env(argv, &env, log)
+    start_in_terminal_env(argv, &env, log).await
 }
 
 /// As [`start_in_terminal`], with any environment for the program (the AI accounts pass
 /// `CLAUDE_CONFIG_DIR`, `ai::accounts`).
-pub fn start_in_terminal_env(
+pub async fn start_in_terminal_env(
     argv: &[String],
     env: &[(std::ffi::OsString, std::ffi::OsString)],
     log: &CommandLog,
@@ -238,7 +240,7 @@ pub fn start_in_terminal_env(
     for (program, args) in launches {
         let mut r = Runner::new(program, std::env::temp_dir(), log.clone());
         r.env.extend(env.iter().cloned());
-        match r.run(args, Mode::User) {
+        match r.run_async(args, Mode::User).await {
             Err(GitError::Spawn { source, .. })
                 if source.kind() == std::io::ErrorKind::NotFound => {}
             other => return other.map(|_| ()),
@@ -346,7 +348,7 @@ pub fn auth_switch_args(host: &str, login: &str) -> Vec<String> {
 /// Makes the user's terminals use `login` when the setting is on: reads the user's own gh config
 /// and runs `gh auth switch` there only if that login is signed in to it and not already active.
 /// Never touches an app folder and never reads a token. Logged through [`Runner`].
-pub fn follow_terminals(
+pub async fn follow_terminals(
     program: &Path,
     log: &CommandLog,
     enabled: bool,
@@ -356,10 +358,11 @@ pub fn follow_terminals(
         return Ok(Follow::Off);
     }
     let r = runner_in(program, &std::env::temp_dir(), log.clone(), None);
-    let logins = parse_logins(&r.run(args::auth_status(), Mode::Background)?)?;
+    let logins = parse_logins(&r.run_async(args::auth_status(), Mode::Background).await?)?;
     let plan = follow_plan(true, login, &logins);
     if plan == Follow::Switch {
-        r.run(auth_switch_args("github.com", login), Mode::User)?;
+        r.run_async(auth_switch_args("github.com", login), Mode::User)
+            .await?;
     }
     Ok(plan)
 }
@@ -368,6 +371,7 @@ pub fn follow_terminals(
 mod tests {
     use super::super::fake::FakeGh;
     use super::*;
+    use crate::git::Wait as _;
 
     const TWO: &str = r#"{"hosts":{"github.com":[
         {"state":"success","active":false,"login":"work","host":"github.com"},
@@ -455,7 +459,7 @@ mod tests {
         let extra = accounts_base(data.path()).join("1");
         std::fs::create_dir_all(&extra).unwrap();
         let log = CommandLog::default();
-        let got = list(&f.program, &log, Some(data.path()));
+        let got = list(&f.program, &log, Some(data.path())).wait();
         // The fake answers the same in both folders: the user's own wins for each login.
         assert_eq!(got.len(), 2);
         assert!(got.iter().all(|a| a.config_dir.is_none()));
@@ -540,12 +544,16 @@ mod tests {
         f.answer("auth-switch", "");
         let log = CommandLog::default();
         assert_eq!(
-            follow_terminals(&f.program, &log, false, "work").unwrap(),
+            follow_terminals(&f.program, &log, false, "work")
+                .wait()
+                .unwrap(),
             Follow::Off
         );
         assert!(f.calls().is_empty(), "nothing runs with the setting off");
         assert_eq!(
-            follow_terminals(&f.program, &log, true, "work").unwrap(),
+            follow_terminals(&f.program, &log, true, "work")
+                .wait()
+                .unwrap(),
             Follow::Switch
         );
         let calls = f.calls();
@@ -553,7 +561,9 @@ mod tests {
         assert_eq!(calls[1], "auth switch --hostname github.com --user work");
         assert_eq!(f.config_dirs()[1], "c", "the user's own gh config");
         assert_eq!(
-            follow_terminals(&f.program, &log, true, "stranger").unwrap(),
+            follow_terminals(&f.program, &log, true, "stranger")
+                .wait()
+                .unwrap(),
             Follow::NotSignedIn
         );
         assert_eq!(

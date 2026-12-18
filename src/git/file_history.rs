@@ -94,14 +94,18 @@ pub fn parse(bytes: &[u8], path: &str) -> Result<Vec<FileCommit>, GitError> {
 
 impl Repo {
     /// The commits on HEAD that touched `path`, newest first, following renames.
-    pub fn file_history(&self, path: &str) -> Result<Vec<FileCommit>, GitError> {
-        parse(&self.git.run(args(path), Mode::Background)?, path)
+    pub async fn file_history(&self, path: &str) -> Result<Vec<FileCommit>, GitError> {
+        parse(
+            &self.git.run_async(args(path), Mode::Background).await?,
+            path,
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::diff::PatchSource;
     use crate::git::repo::testutil::{git, init, user_repo};
 
@@ -139,7 +143,7 @@ mod tests {
         std::fs::write(dir.join("new name.txt"), "line one\nline 2\nline three\n").unwrap();
         git(dir, &["commit", "-q", "-am", "edit"]);
 
-        let h = repo.file_history("new name.txt").unwrap();
+        let h = repo.file_history("new name.txt").wait().unwrap();
         let subjects: Vec<&str> = h.iter().map(|f| f.commit.subject.as_str()).collect();
         assert_eq!(subjects, ["edit", "rename", "add"]);
         assert_eq!(h[2].file.path, "old name.txt");
@@ -148,6 +152,7 @@ mod tests {
                 id: h[0].commit.id.clone(),
                 file: h[0].file.clone(),
             })
+            .wait()
             .unwrap();
         assert!(patch.contains("+line 2"), "{patch}");
         let patch = repo
@@ -155,6 +160,7 @@ mod tests {
                 id: h[2].commit.id.clone(),
                 file: h[2].file.clone(),
             })
+            .wait()
             .unwrap();
         assert!(patch.contains("+line one"), "{patch}");
     }

@@ -10,9 +10,9 @@
 //! it `<asset>.sha256` whose first word is the file's SHA-256 in hex. The version is the tag
 //! without its `v`.
 //! Each asset is built on its own platform's runner (`packaging/package.sh`, run by
-//! `deploy.yml`). Windows was built for the GNU target up to 0.1.x; from 0.1.2 it is MSVC, and
-//! the release also carries the MSVC installer under the old `-pc-windows-gnu.msi` name so a
-//! 0.1.x app still finds its update (`deploy.yml`, "Publish").
+//! `deploy.yml`). Windows was built for the GNU target in 0.1.0; from 0.1.2 it is MSVC, and from
+//! 0.1.3 no installer is published under the old `-pc-windows-gnu.msi` name, so a 0.1.0 install
+//! is updated by hand once (decisions/release-pipeline.md D2).
 
 use std::ffi::OsString;
 use std::path::Path;
@@ -21,7 +21,7 @@ use serde::Deserialize;
 
 use crate::git::GitError;
 
-/// The app's own (private) repository.
+/// The app's own (public) repository.
 pub const APP_REPO: &str = "Rix-Group/Git-eze";
 /// Where the app's releases are looked for: the one repository.
 pub const APP_REPOS: [&str; 1] = [APP_REPO];
@@ -433,6 +433,10 @@ mod tests {
                 arch: "x86_64",
             },
             Platform {
+                os: Os::Windows,
+                arch: "aarch64",
+            },
+            Platform {
                 os: Os::Mac,
                 arch: "aarch64",
             },
@@ -441,7 +445,9 @@ mod tests {
         assert_eq!(built, wanted);
         // The script names each asset git-eze-$version-$t.<ext>, as app_asset does.
         assert!(script.contains("name=\"git-eze-$version-$t\""));
-        assert!(script.contains("asset=\"$name.msi\""));
+        let msi = include_str!("../../packaging/windows/msi.sh");
+        assert!(msi.contains("name=\"git-eze-$version-$t\""));
+        assert!(msi.contains("msi=\"$dist/$name.msi\""));
         assert!(script.contains("asset=\"$name.tar.gz\""));
         assert!(script.contains("echo \"$(sha256 \"$asset\")  $asset\" > \"$asset.sha256\""));
     }

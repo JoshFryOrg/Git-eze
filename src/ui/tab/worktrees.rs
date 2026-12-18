@@ -9,7 +9,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::ButtonVariant;
 
 use super::branches::error_text;
 use super::*;
@@ -17,7 +16,7 @@ use crate::app::repo_view::{JoshState, LfsState};
 use crate::git::lfs::{self, Pointer};
 use crate::git::submodule::{SubState, Submodule, Summary};
 use crate::git::worktree::{self, Start, Worktree};
-use crate::ui::zoom::px;
+mod lfs_view;
 
 /// Other worktrees whose status is read on each refresh (one `git status` each).
 const MAX_WORKTREE_STATUS: usize = 8;
@@ -31,15 +30,19 @@ pub(super) struct Extras {
     josh: JoshState,
 }
 
-pub(super) fn read_extras(repo: &Repo, status: &crate::git::status::Status) -> Extras {
-    let worktrees = repo.worktrees().unwrap_or_default();
-    let changes = worktrees
+pub(super) async fn read_extras(repo: &Repo, status: &crate::git::status::Status) -> Extras {
+    let worktrees = repo.worktrees().await.unwrap_or_default();
+    let mut changes = HashMap::new();
+    for w in worktrees
         .iter()
         .filter(|w| !w.bare && w.prunable.is_none() && !worktree::same_path(&w.path, &repo.root))
         .take(MAX_WORKTREE_STATUS)
-        .filter_map(|w| Some((w.path.clone(), repo.worktree_changes(&w.path).ok()?)))
-        .collect();
-    let mut submodules = repo.submodules().unwrap_or_default();
+    {
+        if let Ok(n) = repo.worktree_changes(&w.path).await {
+            changes.insert(w.path.clone(), n);
+        }
+    }
+    let mut submodules = repo.submodules().await.unwrap_or_default();
     for s in &mut submodules {
         s.dirty = status.dirty_submodules.contains(&s.path);
     }
@@ -51,11 +54,12 @@ pub(super) fn read_extras(repo: &Repo, status: &crate::git::status::Status) -> E
         ..Default::default()
     };
     if l.used && !repo.bare {
-        l.version = repo.lfs_version();
+        l.version = repo.lfs_version().await;
         if l.version.is_some() {
-            l.ready = repo.lfs_filter_ready();
+            l.ready = repo.lfs_filter_ready().await;
             l.files = repo
                 .lfs_files()
+                .await
                 .unwrap_or_default()
                 .into_iter()
                 .map(|f| f.name)
@@ -235,18 +239,24 @@ impl Tab {
                 d.text_color(theme.muted_foreground)
             })
             .child(
-                crate::ui::icons::inline(crate::ui::icons::WORKTREE).text_color(if current {
-                    theme.primary
+                // The tree marks a linked worktree only; the main checkout (first in git's
+                // list) is plain local work. The current row is told by its bold name, not by
+                // colour (maintainer, 2026-12-18).
+                crate::ui::icons::inline(if ix == 0 {
+                    crate::ui::icons::LOCAL
                 } else {
-                    theme.muted_foreground
-                }),
+                    crate::ui::icons::WORKTREE
+                })
+                .text_color(theme.muted_foreground),
             )
+            // The branch first, as everywhere else; the worktree's folder after it, faded, so
+            // the two names are not mistaken for each other (maintainer, 2026-12-18).
             .child(
-                crate::ui::labels::clip_with_tip(("wt-name", ix), w.name(), tip.clone())
+                crate::ui::labels::clip_with_tip(("wt-branch", ix), branch, tip.clone())
                     .flex_shrink(1.),
             )
             .child(
-                crate::ui::labels::clip_with_tip(("wt-branch", ix), branch, tip)
+                crate::ui::labels::clip_with_tip(("wt-name", ix), w.name(), tip)
                     .flex_1()
                     .text_xs()
                     .text_color(theme.muted_foreground),
@@ -502,8 +512,9 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.run_long(s::SUB_UPDATING, window, cx, move |r, p| {
-            r.update_submodules(path.as_deref(), p)
+        self.run_long(s::SUB_UPDATING, window, cx, move |r, p| async move {
+            let (r, p) = (&r, &p);
+            r.update_submodules(path.as_deref(), p).await
         });
     }
 
@@ -519,7 +530,12 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.lock_worktree(&path, &reason).map_err(|e| error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        r.lock_worktree(&path, &reason)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    },
                     |_, _, _| {},
                 );
             },
@@ -530,7 +546,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.unlock_worktree(&path).map_err(|e| error_text(&e)),
+            move |r| async move {
+                let r = &r;
+                r.unlock_worktree(&path).await.map_err(|e| error_text(&e))
+            },
             |_, _, _| {},
         );
     }
@@ -539,7 +558,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            |r| r.prune_worktrees().map_err(|e| error_text(&e)),
+            move |r| async move {
+                let r = &r;
+                r.prune_worktrees().await.map_err(|e| error_text(&e))
+            },
             |_, _, _| {},
         );
     }
@@ -559,10 +581,13 @@ impl Tab {
                 this.run_write_with(
                     window,
                     cx,
-                    move |r| match r.remove_worktree(&path, false) {
-                        Ok(()) => Ok(false),
-                        Err(e) if worktree::is_dirty_error(&e) => Ok(true),
-                        Err(e) => Err(error_text(&e)),
+                    move |r| async move {
+                        let r = &r;
+                        match r.remove_worktree(&path, false).await {
+                            Ok(()) => Ok(false),
+                            Err(e) if worktree::is_dirty_error(&e) => Ok(true),
+                            Err(e) => Err(error_text(&e)),
+                        }
                     },
                     {
                         let path = w.path.clone();
@@ -598,8 +623,9 @@ impl Tab {
                                         cx,
                                         {
                                             let path = path.clone();
-                                            move |r| {
+                                            move |r| async move {
                                                 r.remove_worktree(&path, true)
+                                                    .await
                                                     .map_err(|e| error_text(&e))
                                             }
                                         },
@@ -708,11 +734,18 @@ impl Tab {
                         this.run_write(
                             window,
                             cx,
-                            move |r| {
-                                if let Start::NewBranch { name, .. } = &start {
-                                    r.check_branch_name(name).map_err(|e| error_text(&e))?;
+                            move |r| async move {
+                                let r = &r;
+                                {
+                                    if let Start::NewBranch { name, .. } = &start {
+                                        r.check_branch_name(name)
+                                            .await
+                                            .map_err(|e| error_text(&e))?;
+                                    }
+                                    r.add_worktree(&path, &start)
+                                        .await
+                                        .map_err(|e| error_text(&e))
                                 }
-                                r.add_worktree(&path, &start).map_err(|e| error_text(&e))
                             },
                             move |this, w, cx| this.offer_open_worktree(open.clone(), w, cx),
                         );
@@ -723,9 +756,10 @@ impl Tab {
         .detach();
     }
 
-    /// Before checking out a branch: when another worktree holds it, explain and offer to
-    /// switch there. Returns true when it handled the checkout.
-    pub(super) fn explain_held_branch(
+    /// Before checking out a branch: when another worktree holds it, switch this tab to that
+    /// worktree, with no question (maintainer, 2026-12-18: a double-click means "show me that
+    /// branch"). Returns true when it handled the checkout.
+    pub(super) fn follow_held_branch(
         &mut self,
         name: &str,
         window: &mut Window,
@@ -739,473 +773,13 @@ impl Tab {
         else {
             return false;
         };
-        let path = w.path.clone();
-        self.confirm_as(
-            window,
-            cx,
-            ButtonVariant::Primary,
-            (s::WT_HELD_TITLE, s::WT_HELD_OK),
-            format!("{} {}.", s::WT_HELD_BODY, w.name()),
-            move |this, w, cx| this.open_worktree(path.clone(), super::tools::Target::Here, w, cx),
-        );
+        self.open_worktree(w.path.clone(), super::tools::Target::Here, window, cx);
         true
     }
 
     // LFS
 
-    /// The banner when the repository uses LFS and git-lfs is missing or not set up.
-    pub(super) fn render_lfs_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let state = self.repo.as_ref()?;
-        if state.repo.bare {
-            return Some(
-                crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
-                    .child(s::BARE_BANNER)
-                    .into_any_element(),
-            );
-        }
-        let l = &state.lfs;
-        if !l.used || (l.version.is_some() && l.ready) {
-            return None;
-        }
-        let missing = l.version.is_none();
-        Some(
-            crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
-                .child(div().flex_1().min_w_0().child(if missing {
-                    s::LFS_MISSING
-                } else {
-                    s::LFS_NOT_SET_UP
-                }))
-                .when(!missing, |d| {
-                    d.child(crate::ui::toolbar::pointer(
-                        crate::ui::button::secondary("lfs-install", crate::ui::button::Size::Small)
-                            .label(s::LFS_SET_UP)
-                            .disabled(self.busy)
-                            .on_click(cx.listener(|this, _, w, cx| {
-                                this.run_write(
-                                    w,
-                                    cx,
-                                    |r| r.lfs_install().map_err(|e| error_text(&e)),
-                                    |_, _, _| {},
-                                );
-                            })),
-                        !(self.busy),
-                    ))
-                })
-                .into_any_element(),
-        )
-    }
-
-    /// The LFS items of a working-tree file's menu (track the file or its type, stop tracking,
-    /// lock / unlock), as a builder the menu calls each time it opens.
-    pub(super) fn lfs_file_items(
-        &self,
-        path: &str,
-        cx: &mut Context<Self>,
-    ) -> impl Fn(PopupMenu) -> PopupMenu + 'static + use<> {
-        let mut plan: Vec<LfsItem> = Vec::new();
-        if let Some(state) = self.repo.as_ref()
-            && !state.repo.bare
-            && state.lfs.version.is_some()
-        {
-            let file_pat = lfs::file_pattern(path);
-            let ext_pat = lfs::extension_pattern(path);
-            let tracked: Vec<String> = state
-                .lfs
-                .patterns
-                .iter()
-                .filter(|p| **p == file_pat || Some(*p) == ext_pat.as_ref())
-                .cloned()
-                .collect();
-            if tracked.is_empty() {
-                plan.push(LfsItem::Track(s::LFS_TRACK_FILE, file_pat));
-                if let Some(e) = ext_pat {
-                    plan.push(LfsItem::Track(s::LFS_TRACK_EXT, e));
-                }
-            } else {
-                plan.extend(tracked.into_iter().map(LfsItem::Untrack));
-            }
-            if state.lfs.files.contains(path) {
-                let lock = state
-                    .lfs
-                    .locks
-                    .as_ref()
-                    .and_then(|l| l.as_ref().ok())
-                    .and_then(|l| l.get(path).cloned());
-                let p = path.to_string();
-                plan.push(match lock {
-                    None => LfsItem::Lock(p),
-                    Some(l) if l.ours => LfsItem::Unlock(p),
-                    Some(l) => LfsItem::Break(p, l.owner),
-                });
-            }
-        }
-        let weak = cx.entity().downgrade();
-        move |mut menu: PopupMenu| {
-            if plan.is_empty() {
-                return menu;
-            }
-            for it in &plan {
-                let (weak, it) = (weak.clone(), it.clone());
-                let label = match &it {
-                    LfsItem::Track(l, _) => *l,
-                    LfsItem::Untrack(_) => s::LFS_UNTRACK,
-                    LfsItem::Lock(_) => s::LFS_LOCK,
-                    LfsItem::Unlock(_) => s::LFS_UNLOCK,
-                    LfsItem::Break(..) => s::LFS_FORCE_UNLOCK,
-                };
-                menu = menu.item(
-                    crate::ui::menus::item(label).on_click(move |_, window, cx| {
-                        let it = it.clone();
-                        let _ = weak.update(cx, |this, cx| this.run_lfs_item(it, window, cx));
-                    }),
-                );
-            }
-            menu.separator()
-        }
-    }
-
-    fn run_lfs_item(&mut self, it: LfsItem, window: &mut Window, cx: &mut Context<Self>) {
-        let reread =
-            |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| this.read_lfs_locks(cx);
-        match it {
-            LfsItem::Break(p, owner) => self.confirm(
-                window,
-                cx,
-                s::LFS_FORCE_UNLOCK_TITLE,
-                format!("{p} {} {owner}", s::LFS_FORCE_UNLOCK_BODY),
-                s::LFS_FORCE_UNLOCK,
-                move |this, window, cx| {
-                    let p = p.clone();
-                    this.run_write(
-                        window,
-                        cx,
-                        move |r| r.lfs_unlock(&p, true).map_err(|e| error_text(&e)),
-                        reread,
-                    );
-                },
-            ),
-            other => self.run_write(
-                window,
-                cx,
-                move |r| {
-                    match &other {
-                        LfsItem::Track(_, p) => r.lfs_track(p),
-                        LfsItem::Untrack(p) => r.lfs_untrack(p),
-                        LfsItem::Lock(p) => r.lfs_lock(p),
-                        LfsItem::Unlock(p) => r.lfs_unlock(p, false),
-                        LfsItem::Break(..) => Ok(()),
-                    }
-                    .map_err(|e| error_text(&e))
-                },
-                reread,
-            ),
-        }
-    }
-
-    /// Reads locks from the LFS server (network, through git-lfs): on request only.
-    pub(super) fn read_lfs_locks(&mut self, cx: &mut Context<Self>) {
-        let Some(state) = self.repo.as_ref() else {
-            return;
-        };
-        if !state.lfs.used || state.lfs.version.is_none() {
-            return;
-        }
-        let repo = state.repo.clone();
-        let root = repo.root.clone();
-        cx.spawn(async move |this, cx| {
-            let locks = cx.background_spawn(async move { repo.lfs_locks() }).await;
-            let _ = this.update(cx, |this, cx| {
-                if let Some(state) = this.repo.as_mut()
-                    && state.repo.root == root
-                {
-                    state.lfs.locks = Some(
-                        locks
-                            .map(|l| l.into_iter().map(|l| (l.path.clone(), l)).collect())
-                            .map_err(|e| error_text(&e)),
-                    );
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// The small marks after a file name: LFS, and who holds its lock.
-    pub(super) fn lfs_marks(
-        &self,
-        path: &str,
-        key: usize,
-        cx: &mut Context<Self>,
-    ) -> Vec<AnyElement> {
-        let theme = cx.theme().clone();
-        let Some(state) = self.repo.as_ref() else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        if state.lfs.files.contains(path) {
-            out.push(
-                div()
-                    .id(SharedString::from(format!("lfs-{key}-{path}")))
-                    .flex_none()
-                    .px_1()
-                    .radius_row()
-                    .text_xs()
-                    .border_1()
-                    .border_color(theme.muted_foreground)
-                    .text_color(theme.muted_foreground)
-                    .child(s::LFS_BADGE)
-                    .tooltip(crate::ui::menus::tip(s::LFS_BADGE_TIP))
-                    .into_any_element(),
-            );
-        }
-        if let Some(Ok(locks)) = &state.lfs.locks
-            && let Some(l) = locks.get(path)
-        {
-            let tip = if l.ours {
-                s::LFS_LOCKED_BY_YOU.to_string()
-            } else {
-                format!("{} {}", s::LFS_LOCKED_BY, l.owner)
-            };
-            out.push(
-                div()
-                    .id(SharedString::from(format!("lock-{key}-{path}")))
-                    .flex_none()
-                    .child(
-                        crate::ui::icons::inline(crate::ui::icons::LOCKED).text_color(if l.ours {
-                            theme.muted_foreground
-                        } else {
-                            theme.warning
-                        }),
-                    )
-                    .tooltip(crate::ui::menus::tip(tip.clone()))
-                    .into_any_element(),
-            );
-        }
-        out
-    }
-
     // Above a diff
-
-    /// After a patch loads: a submodule change gets its commit summary, an LFS pointer change
-    /// its sizes and (for an image) the real content.
-    pub(super) fn load_diff_extra(
-        &mut self,
-        source: &PatchSource,
-        text: &str,
-        binary: bool,
-        cx: &mut Context<Self>,
-    ) {
-        self.diff_extra = None;
-        self.load_rendered(cx);
-        let Some(state) = self.repo.as_ref() else {
-            return;
-        };
-        let repo = state.repo.clone();
-        let path = source_path(source);
-        let wanted = source.clone();
-        if let Some((old, new)) = crate::git::submodule::subproject_change(text) {
-            self.diff_extra = Some(DiffExtra::Submodule {
-                path: path.clone(),
-                summary: None,
-            });
-            cx.spawn(async move |this, cx| {
-                let summary = cx
-                    .background_spawn(async move {
-                        repo.submodule_summary(&path, old.as_deref(), new.as_deref())
-                    })
-                    .await;
-                let _ = this.update(cx, |this, cx| {
-                    if this.diff_open.as_ref() == Some(&wanted)
-                        && let Some(DiffExtra::Submodule { summary: s, .. }) =
-                            this.diff_extra.as_mut()
-                    {
-                        *s = Some(summary);
-                        cx.notify();
-                    }
-                });
-            })
-            .detach();
-            return;
-        }
-        let Some((old, new)) = lfs::pointer_change(text) else {
-            if super::file_preview::wants_preview(&path, binary) {
-                self.load_file_view(
-                    super::file_preview::Target::Diff(source.clone()),
-                    false,
-                    binary,
-                    cx,
-                );
-            }
-            return;
-        };
-        let want_preview = lfs::is_image(&path) && new.is_some();
-        let oid = new.as_ref().map(|p| p.oid.clone()).unwrap_or_default();
-        self.diff_extra = Some(DiffExtra::Lfs {
-            old,
-            new,
-            preview: None,
-        });
-        if !want_preview {
-            return;
-        }
-        let src = source.clone();
-        cx.spawn(async move |this, cx| {
-            let preview = cx
-                .background_spawn(async move { lfs_preview(&repo, &src, &path, &oid) })
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                if this.diff_open.as_ref() == Some(&wanted)
-                    && let Some(DiffExtra::Lfs { preview: p, .. }) = this.diff_extra.as_mut()
-                {
-                    *p = Some(preview);
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
-    /// The submodule summary or LFS view; `true` in the second value hides the pointer text.
-    pub(super) fn render_diff_extra(&self, cx: &mut Context<Self>) -> Option<(AnyElement, bool)> {
-        let theme = cx.theme().clone();
-        let short = |id: &str| id[..id.len().min(8)].to_string();
-        match self.diff_extra.as_ref()? {
-            DiffExtra::Submodule { path, summary } => {
-                // Only a long list of commits scrolls: the scrollbar wrapper always fills its
-                // maximum height, which left a tall empty band under a one-line summary.
-                let long = matches!(summary, Some(Summary::Commits(c)) if c.len() > SUB_LIST_ROWS);
-                let heading = match summary {
-                    Some(Summary::Added(_) | Summary::Removed(_)) => s::SUB_HEADING,
-                    _ => s::SUB_CHANGE,
-                };
-                let mut col = div()
-                    .id("sub-summary")
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .gap_1()
-                    .px_3()
-                    .py_2()
-                    .border_b_1()
-                    .border_color(theme.border)
-                    .child(
-                        div()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!("{heading} {path}")),
-                    );
-                match summary {
-                    None => {}
-                    Some(Summary::Added(id)) => {
-                        col = col.child(format!("{} {}", s::SUB_ADDED, short(id)))
-                    }
-                    Some(Summary::Removed(id)) => {
-                        col = col.child(format!("{} {}", s::SUB_REMOVED, short(id)))
-                    }
-                    Some(Summary::Unavailable) => {
-                        col = col.child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child(s::SUB_UNAVAILABLE),
-                        )
-                    }
-                    Some(Summary::Commits(c)) if c.is_empty() => {
-                        col = col.child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child(s::SUB_NO_COMMITS),
-                        )
-                    }
-                    Some(Summary::Commits(c)) => {
-                        for (i, sc) in c.iter().enumerate() {
-                            let text = if sc.added {
-                                format!("+ {} {}", short(&sc.id), sc.subject)
-                            } else {
-                                format!("− {} {} ({})", short(&sc.id), sc.subject, s::SUB_BACKWARDS)
-                            };
-                            col = col.child(
-                                div()
-                                    .flex()
-                                    .text_color(if sc.added {
-                                        theme.success
-                                    } else {
-                                        theme.danger
-                                    })
-                                    .child(
-                                        crate::ui::labels::clip(("sub-commit", i), text).flex_1(),
-                                    ),
-                            );
-                        }
-                    }
-                }
-                let col = if long {
-                    col.max_h(px(220.))
-                        .overflow_y_scrollbar()
-                        .into_any_element()
-                } else {
-                    col.into_any_element()
-                };
-                Some((col, false))
-            }
-            DiffExtra::File(view) => Some((self.render_file_view(view, cx), view.binary)),
-            DiffExtra::Lfs { old, new, preview } => {
-                let size = |p: &Option<Pointer>| {
-                    p.as_ref()
-                        .map_or("-".to_string(), |p| lfs::human_size(p.size))
-                };
-                let mut col = div()
-                    .flex()
-                    .flex_col()
-                    .gap_2()
-                    .p_3()
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(
-                                div()
-                                    .px_1()
-                                    .radius_row()
-                                    .text_xs()
-                                    .border_1()
-                                    .border_color(theme.muted_foreground)
-                                    .child(s::LFS_BADGE),
-                            )
-                            .child(
-                                div()
-                                    .font_weight(FontWeight::SEMIBOLD)
-                                    .child(s::LFS_POINTER),
-                            ),
-                    )
-                    .child(format!(
-                        "{}: {}    {}: {}",
-                        s::LFS_SIZE_OLD,
-                        size(old),
-                        s::LFS_SIZE_NEW,
-                        size(new)
-                    ));
-                match preview {
-                    Some(Ok(p)) => {
-                        col = col.child(
-                            img(p.clone())
-                                .max_w_full()
-                                .max_h(px(420.))
-                                .object_fit(ObjectFit::Contain),
-                        )
-                    }
-                    Some(Err(e)) => {
-                        col = col.child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child(format!("{} {e}", s::LFS_NOT_DOWNLOADED)),
-                        )
-                    }
-                    None => {}
-                }
-                Some((col.into_any_element(), true))
-            }
-        }
-    }
 
     // Settings' Repository group: its data
 
@@ -1220,11 +794,8 @@ impl Tab {
         if let Some(program) = state.josh.program.clone() {
             let log = state.repo.git.log.clone();
             cx.spawn(async move |this, cx| {
-                let v = cx
-                    .background_spawn(
-                        async move { crate::josh::Josh::new(program, log).version().ok() },
-                    )
-                    .await;
+                let v =
+                    async move { crate::josh::Josh::new(program, log).version().await.ok() }.await;
                 let _ = this.update(cx, |this, cx| {
                     if let Some(p) = this.repo_page.as_mut() {
                         p.josh_version = v;
@@ -1240,11 +811,15 @@ impl Tab {
         }
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
-            let bytes = cx
-                .background_spawn(async move {
-                    repo.lfs_store().map(|p| lfs::folder_size(&p)).unwrap_or(0)
-                })
-                .await;
+            let store = repo.lfs_store().await;
+            // Walking the store adds up file sizes on disk: the background pool, no program.
+            let bytes = match store {
+                Ok(p) => {
+                    cx.background_spawn(async move { lfs::folder_size(&p) })
+                        .await
+                }
+                Err(_) => 0,
+            };
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this.repo_page.as_mut() {
                     p.store_bytes = Some(bytes);
@@ -1258,20 +833,26 @@ impl Tab {
 }
 
 /// The real bytes of an LFS image for the preview, written into the cache folder by content id.
-fn lfs_preview(
+async fn lfs_preview(
     repo: &Repo,
     source: &PatchSource,
     path: &str,
     oid: &str,
 ) -> Result<PathBuf, String> {
     let bytes = match source {
-        PatchSource::Commit { id, .. } => repo.lfs_content(id, path).map_err(|e| error_text(&e))?,
+        PatchSource::Commit { id, .. } => repo
+            .lfs_content(id, path)
+            .await
+            .map_err(|e| error_text(&e))?,
         PatchSource::Unstaged { .. }
         | PatchSource::Untracked { .. }
         | PatchSource::Compare { .. } => {
             std::fs::read(repo.root.join(path)).map_err(|e| e.to_string())?
         }
-        PatchSource::Staged { .. } => repo.lfs_content("", path).map_err(|e| error_text(&e))?,
+        PatchSource::Staged { .. } => repo
+            .lfs_content("", path)
+            .await
+            .map_err(|e| error_text(&e))?,
         PatchSource::Range { .. } | PatchSource::Between { .. } | PatchSource::Blob { .. } => {
             return Err(String::new());
         }

@@ -28,7 +28,7 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Hand pins Dependabot cannot move.** Reason: nothing tells us when they fall behind; `cleanup` reviews them.
-  - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/package.sh`; plan `file-preview` D2, vetted
+  - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/package.sh`; `decisions/file-preview.md` D2, vetted
     2026-12-16): bblanchon/pdfium-binaries `chromium/8206` (2026-12-09), its non-V8 builds (no JavaScript engine).
     Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts; its `LICENSE` ships beside the library. The
     project publishes no checksum files, so the pin holds our own, which matched GitHub's recorded asset digests:
@@ -38,11 +38,13 @@ Written by agents and can be wrong: the maintainer is the authority.
     `pdfium-mac-arm64.tgz` ff8b91a67548f723170700a4b6ca68d4facf40c12996b503f33b7a8b440fbc45.
     Move the tag and all four together (`gh release view -R bblanchon/pdfium-binaries --json assets` shows the
     digests; download and `sha256sum` to confirm), and keep `pdfium-render`'s `pdfium_*` API feature at or below it.
-  - **WiX Toolset 5.0.2** (`deploy.yml`, `dotnet tool install --global wix --version 5.0.2`; 2026-12-16): builds
-    the Windows `.msi`; a build tool, nothing of it ships (no custom actions, no WiX UI extension). v5 rather than
-    v6 or v7 because those come under the Open Source Maintenance Fee EULA (a fee for revenue-making use, explicit
-    acceptance from v7: https://docs.firegiant.com/wix/osmf/); moving to them is the maintainer's call. NuGet
-    checks the package's signature on install.
+  - **wixl and msitools 0.106** (GNOME msitools, LGPL-2.1, free; `deploy.yml`'s `windows-msi` job installs
+    Ubuntu 26.04 LTS's `wixl msitools` in an `ubuntu:26.04` container; 2026-12-17): build and check the Windows
+    `.msi` (`packaging/windows/msi.sh`); a build tool, nothing of it ships. Chosen over WiX because the maintainer
+    wants no tool that is out of support, an old major version, or paid: WiX 5 gets no more fixes and WiX 6 and 7
+    come under the Open Source Maintenance Fee EULA (decisions/release-pipeline.md D1). Moves with the Ubuntu LTS:
+    a newer msitools comes with the next LTS image. wixl writes x86 and x64 packages only, so the arm64 `.msi` is
+    labelled x64 (Windows 11 on Arm installs it; the programs inside are arm64).
 - **The control channel's crates are ones already in the tree** (vetted 2026-12-16, CLI plan D6): `windows-sys`
   0.61 (Windows only: named pipe, security descriptor, token SID), `libc` 0.2 (Unix only: the peer's uid),
   `getrandom` 0.3 (the token), all MIT OR Apache-2.0 and not yanked. No IPC crate was added: `interprocess` would
@@ -54,6 +56,16 @@ Written by agents and can be wrong: the maintainer is the authority.
   checked on crates.io, none yanked: `maybe-owned` 0.3.4, `utf16string` 0.2.0 (MIT OR Apache-2.0), `vecmath`
   1.0.0, `piston-float` 1.0.1 (MIT), and `console_log` 1.1.0 (MIT/Apache-2.0, wasm only, never built here).
   `libloading`, `bytemuck`, `bitflags` were already in the tree.
+- **Video playback uses each OS's own media framework, and no decoder ships with the app** (maintainer,
+  2026-12-17: "full playback, with no bundled decoder that needs licensing"). The crates only call the OS
+  (vetted 2026-12-17, none yanked): `windows` 0.62 and `windows-core` 0.62 (MIT OR Apache-2.0; Media Foundation's
+  Media Engine and WIC on Windows; already in the tree through gpui's accessibility layer, so 0.62 rather than
+  the newest 0.101, which would be a second copy); `libloading` 0.8 (ISC; Linux opens GStreamer at run time,
+  already in the tree through `pdfium-render`); on macOS `objc2` 0.6, `objc2-foundation`, `objc2-core-foundation`,
+  `objc2-core-video` 0.3 and `dispatch2` 0.3 (in the tree through gpui) plus `objc2-av-foundation` 0.3.2 and
+  `objc2-core-media` 0.3.2 (new; Zlib OR Apache-2.0 OR MIT, same author as objc2); `image` 0.25 with no formats
+  (MIT OR Apache-2.0, in the tree through gpui; gpui's `RenderImage` takes its frames). Never add `ffmpeg`,
+  `gstreamer-rs` (links GStreamer at build time, so the app would not start without it) or a codec crate.
 - **`flate2`** (MIT OR Apache-2.0, vetted 2026-12-16 at 1.1.11, the latest, not yanked; already in the tree
   through gpui): file previews list a `.tar.gz` by unpacking it as a stream, its contents thrown away and the
   unpacked bytes capped (`app::file_preview::archive::MAX_UNPACKED`). Zip lists need no decompression (our own

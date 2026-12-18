@@ -395,15 +395,13 @@ impl Shell {
         div()
             .id("tabs")
             .flex()
-            .flex_none()
+            .flex_1()
+            .min_w_0()
             .items_center()
             .map(crate::ui::size::tab_bar)
             .px_1()
             .gap_1()
             .overflow_hidden()
-            .bg(theme.title_bar)
-            .border_b_1()
-            .border_color(theme.border)
             .children(self.tabs.iter().enumerate().map(|(ix, t)| {
                 let linked = t.read(cx).is_linked_worktree();
                 let title: SharedString = t.read(cx).tab_title().into();
@@ -534,7 +532,13 @@ impl Shell {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        window.set_window_title(&format!("{} - {}", self.title(cx), s::APP_NAME));
+        let window_title = format!(
+            "{} - {} {}",
+            self.title(cx),
+            s::APP_NAME,
+            env!("CARGO_PKG_VERSION")
+        );
+        window.set_window_title(&window_title);
         let body = self.tabs.get(self.active).cloned();
         div()
             .id("shell")
@@ -575,7 +579,25 @@ impl Render for Shell {
                 .absolute()
                 .size_0(),
             )
-            .child(self.render_tabs(window, cx))
+            // Our own window bar (maintainer, 2026-12-18): the app icon, the tabs, the title with
+            // the version, then the window buttons gpui-kit draws; dragging it moves the window.
+            .child(
+                gpui_kit::component::TitleBar::new()
+                    .child(
+                        img(crate::ui::tab::app_icon())
+                            .flex_none()
+                            .size(px(crate::ui::layout::TITLE_ICON)),
+                    )
+                    .child(self.render_tabs(window, cx))
+                    .child(
+                        div()
+                            .flex_none()
+                            .px_2()
+                            .text_xs()
+                            .text_color(cx.theme().muted_foreground)
+                            .child(window_title),
+                    ),
+            )
             .child(
                 div()
                     .id("shell-body")

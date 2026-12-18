@@ -456,15 +456,18 @@ impl Tab {
     /// the request and what it sends from the repository, off the UI thread; `parse` reads
     /// the answer (also off it); `accept` gets the answer on the UI thread and only fills
     /// fields. The cost is passed only for API-key sign-ins (D6).
-    pub(super) fn assist_run<C: Send + 'static, A: Send + 'static>(
+    pub(super) fn assist_run<C: 'static, A: 'static, GF, PF>(
         &mut self,
         assist: Assist,
         window: &mut Window,
         cx: &mut Context<Self>,
-        gather: impl FnOnce(&Repo) -> Result<(ai::Request, Sends, C), String> + Send + 'static,
-        parse: impl FnOnce(&serde_json::Value, C) -> Result<A, AiError> + Send + 'static,
+        gather: impl FnOnce(Repo) -> GF + 'static,
+        parse: impl FnOnce(serde_json::Value, C) -> PF + 'static,
         accept: impl FnOnce(&mut Self, A, Option<f64>, &mut Window, &mut Context<Self>) + 'static,
-    ) {
+    ) where
+        GF: std::future::Future<Output = Result<(ai::Request, Sends, C), String>> + 'static,
+        PF: std::future::Future<Output = Result<A, AiError>> + 'static,
+    {
         let Some(state) = self.repo.as_ref() else {
             return;
         };
@@ -477,16 +480,16 @@ impl Tab {
         assist.set(Phase::Reading);
         window.refresh();
         cx.spawn_in(window, async move |this, cx| {
-            let read = cx
-                .background_spawn(async move {
-                    let (req, sends, c) = gather(&repo)?;
-                    let ready = ai::ready(&settings, Some(&repo.root), &log)
-                        .map_err(|e| super::ai::error_words(&e))?;
-                    let prefs = settings.repo(&repo.root).ai;
-                    let first = !settings.ai.notice_seen || !prefs.preview_seen;
-                    Ok::<_, String>((req, sends, c, ready, first, repo.root.clone()))
-                })
-                .await;
+            let read = async move {
+                let (req, sends, c) = gather(repo.clone()).await?;
+                let ready = ai::ready(&settings, Some(&repo.root), &log)
+                    .await
+                    .map_err(|e| super::ai::error_words(&e))?;
+                let prefs = settings.repo(&repo.root).ai;
+                let first = !settings.ai.notice_seen || !prefs.preview_seen;
+                Ok::<_, String>((req, sends, c, ready, first, repo.root.clone()))
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let (req, sends, c, ready, first, root) = match read {
                     Ok(r) => r,
@@ -523,30 +526,35 @@ impl Tab {
         .detach();
     }
 
-    fn assist_send<C: Send + 'static, A: Send + 'static>(
+    fn assist_send<C: 'static, A: 'static, PF>(
         &mut self,
         assist: Assist,
         (req, ready, c): (ai::Request, ai::Ready, C),
-        parse: impl FnOnce(&serde_json::Value, C) -> Result<A, AiError> + Send + 'static,
+        parse: impl FnOnce(serde_json::Value, C) -> PF + 'static,
         accept: impl FnOnce(&mut Self, A, Option<f64>, &mut Window, &mut Context<Self>) + 'static,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) {
+    ) where
+        PF: std::future::Future<Output = Result<A, AiError>> + 'static,
+    {
         let progress = Progress::default();
         assist.set(Phase::Running(progress.clone()));
         window.refresh();
         let by_key = ready.sign_in.bills_by_key();
         cx.spawn_in(window, async move |this, cx| {
-            let r = cx
-                .background_spawn(async move {
-                    let out = ready
-                        .cli
-                        .run(&req, &mut |_| {}, &progress)
-                        .map_err(|e| super::ai::error_words(&e))?;
-                    let a = parse(&out.json, c).map_err(|e| super::ai::error_words(&e))?;
-                    Ok::<_, String>((a, out.cost_usd.filter(|_| by_key)))
-                })
-                .await;
+            let r = async move {
+                let out = ready
+                    .cli
+                    .run(&req, &mut |_| {}, &progress)
+                    .await
+                    .map_err(|e| super::ai::error_words(&e))?;
+                let cost = out.cost_usd.filter(|_| by_key);
+                let a = parse(out.json, c)
+                    .await
+                    .map_err(|e| super::ai::error_words(&e))?;
+                Ok::<_, String>((a, cost))
+            }
+            .await;
             let _ = this.update_in(cx, |this, window, cx| {
                 match r {
                     Ok((a, cost)) => {

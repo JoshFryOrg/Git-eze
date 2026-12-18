@@ -53,52 +53,71 @@ fn strs(a: &[&str]) -> Vec<String> {
 impl Repo {
     /// The editor the user set for git (`core.editor`), if any: "Open in external editor" uses
     /// it before the OS default program.
-    pub fn core_editor(&self) -> Result<Option<String>, GitError> {
-        let out = self.git.run_accepting(
-            ["config", "--get", "core.editor"],
-            Mode::Background,
-            None,
-            &[0, 1],
-        )?;
+    pub async fn core_editor(&self) -> Result<Option<String>, GitError> {
+        let out = self
+            .git
+            .run_accepting_with_input_async(
+                ["config", "--get", "core.editor"],
+                Mode::Background,
+                None,
+                &[0, 1],
+            )
+            .await?;
         let editor = String::from_utf8_lossy(&out).trim().to_string();
         Ok((!editor.is_empty()).then_some(editor))
     }
 
-    fn write(&self, args: Vec<String>) -> Result<(), GitError> {
-        self.git.run(args, Mode::User).map(|_| ())
+    async fn write(&self, args: Vec<String>) -> Result<(), GitError> {
+        self.git.run_async(args, Mode::User).await.map(|_| ())
     }
 
     /// Stages files, including deletions.
-    pub fn stage(&self, paths: &[String]) -> Result<(), GitError> {
-        self.write(with_paths(strs(&["add", "-A"]), paths))
+    pub async fn stage(&self, paths: &[String]) -> Result<(), GitError> {
+        self.write(with_paths(strs(&["add", "-A"]), paths)).await
     }
 
-    pub fn stage_all(&self) -> Result<(), GitError> {
-        self.write(strs(&["add", "-A"]))
+    /// Opens one file's change in the user's own diff tool (`git difftool -y`, git's
+    /// `diff.tool` setting), the staged change when `staged`.
+    pub async fn open_difftool(&self, path: &str, staged: bool) -> Result<(), GitError> {
+        let mut args = vec!["difftool", "-y"];
+        if staged {
+            args.push("--cached");
+        }
+        args.extend(["--", path]);
+        self.git.run_async(args, Mode::User).await.map(|_| ())
+    }
+
+    pub async fn stage_all(&self) -> Result<(), GitError> {
+        self.write(strs(&["add", "-A"])).await
     }
 
     /// Unstages files (works before the first commit too).
-    pub fn unstage(&self, paths: &[String]) -> Result<(), GitError> {
-        self.write(with_paths(strs(&["reset", "-q"]), paths))
+    pub async fn unstage(&self, paths: &[String]) -> Result<(), GitError> {
+        self.write(with_paths(strs(&["reset", "-q"]), paths)).await
     }
 
-    pub fn unstage_all(&self) -> Result<(), GitError> {
-        self.write(strs(&["reset", "-q"]))
+    pub async fn unstage_all(&self) -> Result<(), GitError> {
+        self.write(strs(&["reset", "-q"])).await
     }
 
     /// Throws away a file's changes. From the unstaged list (`staged = false`) only the working
     /// tree is reset to the index; from the staged list both go back to HEAD. An untracked file is
     /// deleted, and a newly added one is removed from the index, then deleted.
-    pub fn discard(&self, entry: &FileEntry, staged: bool) -> Result<(), GitError> {
+    pub async fn discard(&self, entry: &FileEntry, staged: bool) -> Result<(), GitError> {
         let path = vec![entry.path.clone()];
         match &entry.state {
-            FileState::Untracked => self.write(with_paths(strs(&["clean", "-f", "-q"]), &path)),
+            FileState::Untracked => {
+                self.write(with_paths(strs(&["clean", "-f", "-q"]), &path))
+                    .await
+            }
             FileState::Tracked {
                 index: Change::Added,
                 ..
             } => {
-                self.write(with_paths(strs(&["rm", "--cached", "-q", "-f"]), &path))?;
+                self.write(with_paths(strs(&["rm", "--cached", "-q", "-f"]), &path))
+                    .await?;
                 self.write(with_paths(strs(&["clean", "-f", "-q"]), &path))
+                    .await
             }
             FileState::Tracked { index, .. } if staged && *index != Change::Unmodified => {
                 let mut paths = path;
@@ -107,9 +126,11 @@ impl Repo {
                     strs(&["restore", "--staged", "--worktree", "--source=HEAD"]),
                     &paths,
                 ))
+                .await
             }
             FileState::Tracked { .. } => {
                 self.write(with_paths(strs(&["restore", "--worktree"]), &path))
+                    .await
             }
             FileState::Conflicted { .. } | FileState::Ignored => Err(GitError::Other(
                 "conflicted and ignored files are not discarded here".into(),
@@ -120,7 +141,7 @@ impl Repo {
     /// Stages (or, with `stage` false, unstages) only the changed lines of `path` numbered
     /// `from..=to` (N2c): the same partial patch the diff's line selection builds, applied with
     /// `git apply --cached`. Returns how many changed lines it took (0: nothing there).
-    pub fn stage_lines(
+    pub async fn stage_lines(
         &self,
         path: &str,
         from: usize,
@@ -134,7 +155,9 @@ impl Repo {
         } else {
             PatchSource::Staged { path: path.into() }
         };
-        let text = self.patch_with_context(&source, None, super::diff::Whitespace::default())?;
+        let text = self
+            .patch_with_context(&source, None, super::diff::Whitespace::default())
+            .await?;
         if text.trim().is_empty() {
             return Ok(0);
         }
@@ -151,20 +174,21 @@ impl Repo {
         let patch = fp
             .select(&lines, dir)
             .map_err(|e: PatchError| GitError::Other(e.to_string()))?;
-        self.apply(&patch, to_side)?;
+        self.apply(&patch, to_side).await?;
         Ok(lines.len())
     }
 
     /// The text of the file `commit.template` names (N2g), read through the user's git config
     /// (`--path` expands `~`; a relative path is from the work tree). None when unset or
     /// unreadable.
-    pub fn commit_template(&self) -> Option<String> {
+    pub async fn commit_template(&self) -> Option<String> {
         let out = self
             .git
-            .run(
+            .run_async(
                 ["config", "--path", "--get", "commit.template"],
                 Mode::Background,
             )
+            .await
             .ok()?;
         let path = String::from_utf8_lossy(&out).trim().to_string();
         if path.is_empty() {
@@ -180,7 +204,7 @@ impl Repo {
     }
 
     /// Applies a patch built by `git::patch`, fed on stdin.
-    pub fn apply(&self, patch: &str, to: ApplyTo) -> Result<(), GitError> {
+    pub async fn apply(&self, patch: &str, to: ApplyTo) -> Result<(), GitError> {
         let mut args = strs(&["apply", "--whitespace=nowarn"]);
         match to {
             ApplyTo::Index => args.push("--cached".into()),
@@ -189,7 +213,8 @@ impl Repo {
         }
         args.push("-".into());
         self.git
-            .run_with_input(args, Mode::User, Some(patch.as_bytes()))
+            .run_with_input_async(args, Mode::User, Some(patch.as_bytes()))
+            .await
             .map(|_| ())
     }
 
@@ -198,12 +223,12 @@ impl Repo {
     #[cfg(test)]
     pub fn commit(&self, message: &str, opts: CommitOptions) -> Result<(), GitError> {
         let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
-        self.write(commit_args(&file, opts))
+        smol::block_on(self.write(commit_args(&file, opts)))
     }
 
     /// As [`Repo::commit`], streaming what git and its hooks write (pre-commit, commit-msg) into
     /// `progress`, so a slow hook's output is seen while it runs.
-    pub fn commit_streamed(
+    pub async fn commit_streamed(
         &self,
         message: &str,
         opts: CommitOptions,
@@ -211,15 +236,17 @@ impl Repo {
     ) -> Result<(), GitError> {
         let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
         self.git
-            .run_streaming(commit_args(&file, opts), Mode::User, progress)
+            .run_streaming_async(commit_args(&file, opts), Mode::User, progress)
+            .await
             .map(|_| ())
     }
 
     /// The full message of HEAD (to prefill an amend).
-    pub fn last_message(&self) -> Result<String, GitError> {
+    pub async fn last_message(&self) -> Result<String, GitError> {
         let out = self
             .git
-            .run(["log", "-1", "--format=%B", "HEAD", "--"], Mode::Background)?;
+            .run_async(["log", "-1", "--format=%B", "HEAD", "--"], Mode::Background)
+            .await?;
         Ok(String::from_utf8_lossy(&out).trim_end().to_string())
     }
 
@@ -444,6 +471,7 @@ pub fn show_in_folder(path: &Path) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::diff::PatchSource;
     use crate::git::patch::{Direction, FilePatch};
     use crate::git::repo::testutil::{git, init, user_repo};
@@ -476,10 +504,13 @@ mod tests {
         let dir = tmp.path();
         init(dir);
         let repo = user_repo(dir);
-        assert_eq!(repo.commit_template(), None);
+        assert_eq!(repo.commit_template().wait(), None);
         std::fs::write(dir.join("tpl.txt"), "Why:\n# hint\n").unwrap();
         git(dir, &["config", "commit.template", "tpl.txt"]);
-        assert_eq!(repo.commit_template().as_deref(), Some("Why:\n# hint\n"));
+        assert_eq!(
+            repo.commit_template().wait().as_deref(),
+            Some("Why:\n# hint\n")
+        );
     }
 
     #[test]
@@ -489,16 +520,16 @@ mod tests {
         init(dir);
         let repo = user_repo(dir);
         std::fs::write(dir.join("f.txt"), "a\nb\nc\nd\n").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         repo.commit("first", CommitOptions::default()).unwrap();
         std::fs::write(dir.join("f.txt"), "A\nb\nc\nD\n").unwrap();
         // Line 1 only: its removal and its addition.
-        assert_eq!(repo.stage_lines("f.txt", 1, 1, true).unwrap(), 2);
+        assert_eq!(repo.stage_lines("f.txt", 1, 1, true).wait().unwrap(), 2);
         assert_eq!(git(dir, &["show", ":f.txt"]), "A\nb\nc\nd\n");
-        assert_eq!(repo.stage_lines("f.txt", 2, 3, true).unwrap(), 0);
-        assert_eq!(repo.stage_lines("f.txt", 4, 4, true).unwrap(), 2);
+        assert_eq!(repo.stage_lines("f.txt", 2, 3, true).wait().unwrap(), 0);
+        assert_eq!(repo.stage_lines("f.txt", 4, 4, true).wait().unwrap(), 2);
         assert_eq!(git(dir, &["show", ":f.txt"]), "A\nb\nc\nD\n");
-        assert_eq!(repo.stage_lines("f.txt", 1, 1, false).unwrap(), 2);
+        assert_eq!(repo.stage_lines("f.txt", 1, 1, false).wait().unwrap(), 2);
         assert_eq!(git(dir, &["show", ":f.txt"]), "a\nb\nc\nD\n");
         // The working tree is never touched.
         assert_eq!(
@@ -519,24 +550,24 @@ mod tests {
         }
         // Before the first commit.
         let paths: Vec<String> = names.iter().map(|s| s.to_string()).collect();
-        repo.stage(&paths).unwrap();
-        assert_eq!(repo.status().unwrap().staged().count(), 2);
-        repo.unstage(&paths[1..]).unwrap();
-        let st = repo.status().unwrap();
+        repo.stage(&paths).wait().unwrap();
+        assert_eq!(repo.status().wait().unwrap().staged().count(), 2);
+        repo.unstage(&paths[1..]).wait().unwrap();
+        let st = repo.status().wait().unwrap();
         assert!(matches!(
             status_of(&st, "-dash.txt").state,
             FileState::Untracked
         ));
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         repo.commit("first\n\nbody", CommitOptions::default())
             .unwrap();
-        assert_eq!(repo.last_message().unwrap(), "first\n\nbody");
+        assert_eq!(repo.last_message().wait().unwrap(), "first\n\nbody");
         std::fs::remove_file(dir.join("a b.txt")).unwrap();
-        repo.stage(&paths[..1]).unwrap();
-        let st = repo.status().unwrap();
+        repo.stage(&paths[..1]).wait().unwrap();
+        let st = repo.status().wait().unwrap();
         assert!(status_of(&st, "a b.txt").is_staged(), "deletions stage too");
-        repo.unstage_all().unwrap();
-        assert_eq!(repo.status().unwrap().staged().count(), 0);
+        repo.unstage_all().wait().unwrap();
+        assert_eq!(repo.status().wait().unwrap().staged().count(), 0);
     }
 
     #[test]
@@ -552,11 +583,17 @@ mod tests {
         std::fs::write(dir.join("new file.txt"), "n\n").unwrap();
         std::fs::write(dir.join("added.txt"), "a\n").unwrap();
         git(dir, &["add", "added.txt"]);
-        let st = repo.status().unwrap();
-        repo.discard(status_of(&st, "-t.txt"), false).unwrap();
-        repo.discard(status_of(&st, "new file.txt"), false).unwrap();
-        repo.discard(status_of(&st, "added.txt"), true).unwrap();
-        assert!(repo.status().unwrap().files.is_empty());
+        let st = repo.status().wait().unwrap();
+        repo.discard(status_of(&st, "-t.txt"), false)
+            .wait()
+            .unwrap();
+        repo.discard(status_of(&st, "new file.txt"), false)
+            .wait()
+            .unwrap();
+        repo.discard(status_of(&st, "added.txt"), true)
+            .wait()
+            .unwrap();
+        assert!(repo.status().wait().unwrap().files.is_empty());
         assert_eq!(
             std::fs::read(dir.join("-t.txt")).unwrap(),
             b"one\r\ntwo\r\n"
@@ -565,9 +602,9 @@ mod tests {
 
         std::fs::write(dir.join("-t.txt"), "staged\r\n").unwrap();
         git(dir, &["add", "--", "-t.txt"]);
-        let st = repo.status().unwrap();
-        repo.discard(status_of(&st, "-t.txt"), true).unwrap();
-        assert!(repo.status().unwrap().files.is_empty());
+        let st = repo.status().wait().unwrap();
+        repo.discard(status_of(&st, "-t.txt"), true).wait().unwrap();
+        assert!(repo.status().wait().unwrap().files.is_empty());
     }
 
     #[test]
@@ -588,9 +625,10 @@ mod tests {
         let unstaged = PatchSource::Unstaged {
             path: "c r.txt".into(),
         };
-        let p = FilePatch::parse(&repo.patch(&unstaged).unwrap()).unwrap();
+        let p = FilePatch::parse(&repo.patch(&unstaged).wait().unwrap()).unwrap();
         assert_eq!(p.hunks.len(), 2);
         repo.apply(&p.hunk_patch(1).unwrap(), ApplyTo::Index)
+            .wait()
             .unwrap();
         let index = git(dir, &["show", ":c r.txt"]);
         assert!(index.contains("line 11\r\nextra\r\n"), "{index:?}");
@@ -600,25 +638,27 @@ mod tests {
         let staged = PatchSource::Staged {
             path: "c r.txt".into(),
         };
-        let s = FilePatch::parse(&repo.patch(&staged).unwrap()).unwrap();
+        let s = FilePatch::parse(&repo.patch(&staged).wait().unwrap()).unwrap();
         repo.apply(&s.hunk_patch(0).unwrap(), ApplyTo::IndexReverse)
+            .wait()
             .unwrap();
         assert_eq!(git(dir, &["show", ":c r.txt"]), base);
-        let p = FilePatch::parse(&repo.patch(&unstaged).unwrap()).unwrap();
+        let p = FilePatch::parse(&repo.patch(&unstaged).wait().unwrap()).unwrap();
         let plus = p.hunks[0]
             .lines
             .iter()
             .position(|l| l.text.starts_with("LINE 2"))
             .unwrap();
         let patch = p.select(&[(0, plus)], Direction::Forward).unwrap();
-        repo.apply(&patch, ApplyTo::Index).unwrap();
+        repo.apply(&patch, ApplyTo::Index).wait().unwrap();
         let index = git(dir, &["show", ":c r.txt"]);
         assert!(index.contains("line 2\r\nLINE 2\r\nline 3"), "{index:?}");
 
         // Discard the second hunk from the working tree.
-        let p = FilePatch::parse(&repo.patch(&unstaged).unwrap()).unwrap();
+        let p = FilePatch::parse(&repo.patch(&unstaged).wait().unwrap()).unwrap();
         let last = p.hunks.len() - 1;
         repo.apply(&p.hunk_patch(last).unwrap(), ApplyTo::WorktreeReverse)
+            .wait()
             .unwrap();
         let work = std::fs::read_to_string(dir.join("c r.txt")).unwrap();
         assert!(!work.contains("extra"));
@@ -635,10 +675,10 @@ mod tests {
         git(tmp.path(), &["init", "-q", "--bare", "remote.git"]);
         let repo = user_repo(&dir);
         std::fs::write(dir.join("f"), "1\n").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         let msg = "it's \"quoted\" $HOME `x`\n\n-- not an option";
         repo.commit(msg, CommitOptions::default()).unwrap();
-        assert_eq!(repo.last_message().unwrap(), msg);
+        assert_eq!(repo.last_message().wait().unwrap(), msg);
         repo.commit(
             "amended",
             CommitOptions {
@@ -664,7 +704,7 @@ mod tests {
             .unwrap();
         }
         std::fs::write(dir.join("f"), "2\n").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         assert!(repo.commit("blocked", CommitOptions::default()).is_err());
         repo.commit(
             "skipped",
@@ -687,7 +727,7 @@ mod tests {
         );
         std::fs::remove_file(hooks.join("pre-commit")).unwrap();
         std::fs::write(dir.join("f"), "3\n").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         repo.commit("third", CommitOptions::default()).unwrap();
         repo.push_branch(true, false, &Default::default()).unwrap();
         assert_eq!(
@@ -756,8 +796,9 @@ mod tests {
             all: true,
             ..Default::default()
         };
-        let hidden = FilePatch::parse(&repo.patch_with_context(&src, None, ws).unwrap()).unwrap();
-        let full = FilePatch::parse(&repo.patch(&src).unwrap()).unwrap();
+        let hidden =
+            FilePatch::parse(&repo.patch_with_context(&src, None, ws).wait().unwrap()).unwrap();
+        let full = FilePatch::parse(&repo.patch(&src).wait().unwrap()).unwrap();
         let changes = |p: &FilePatch| {
             p.hunks
                 .iter()
@@ -771,6 +812,7 @@ mod tests {
         // Staging every hunk of the full patch stages the whole change.
         for i in 0..full.hunks.len() {
             repo.apply(&full.hunk_patch(i).unwrap(), ApplyTo::Index)
+                .wait()
                 .unwrap();
         }
         assert_eq!(git(dir, &["diff", "--name-only"]).trim(), "");

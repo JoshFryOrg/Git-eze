@@ -609,15 +609,14 @@ impl Tab {
         };
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
-            let result = cx
-                .background_spawn(async move {
-                    let file =
-                        file_edit::resolve(&repo.root, &path).map_err(|r| s::edit_refusal(&r))?;
-                    let editor = repo.core_editor().ok().flatten();
-                    ops::open_in_editor(editor.as_deref(), &file)
-                        .map_err(|e| format!("{}: {e}", s::EDIT_OPEN_FAILED))
-                })
-                .await;
+            let result = async move {
+                let file =
+                    file_edit::resolve(&repo.root, &path).map_err(|r| s::edit_refusal(&r))?;
+                let editor = repo.core_editor().await.ok().flatten();
+                ops::open_in_editor(editor.as_deref(), &file)
+                    .map_err(|e| format!("{}: {e}", s::EDIT_OPEN_FAILED))
+            }
+            .await;
             if let Err(e) = result {
                 let _ = this.update(cx, |this, cx| {
                     this.op_error = Some(e);

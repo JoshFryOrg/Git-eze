@@ -35,7 +35,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Exit codes that are not failures | `Runner::run_accepting` (e.g. `git diff --no-index` exits 1) |
 | Typed reads | `git::repo::Repo` (`status`, `refs`, `log_page`, `commit_files`, `patch`, `git_path`, `github_repo`) |
 | Typed writes, all `Mode::User` | `git::ops` (`stage`, `unstage`, `discard`, `apply`, `commit_streamed`, `add_to_gitignore`); `git::branch_ops` (checkout, branches, tags, upstream, `fetch_all`, `pull` with `PullMode`, `push_branch_with`, `clone`); `git::rebase` (`interactive_rebase`); `git::history` (`reset` with `ResetMode`, `revert`, `cherry_pick`, `reword_head`, `drop_commit`, `merge`, `rebase_onto`, `continue_op` / `skip_op` / `abort_op`, `create_patch`, `apply_patch_file`); `git::stash` (`stash_push`, `stash_apply`, `stash_pop`, `stash_drop`); `git::reflog::run_undo` |
-| Interactive rebase | `git::rebase`: `build` / `render` / `parse_todo` (pure), `Repo::rebase_range` (refuses merges, a base off the branch, nothing to do), `Repo::interactive_rebase` with `GIT_SEQUENCE_EDITOR` = our binary's `--sequence-editor` helper (`helper_main`, called first in `main`); `rebase::shortcuts` for reword / move / squash |
+| Interactive rebase | `git::rebase`: `build` / `render` / `parse_todo` (pure), `Repo::rebase_range` (merges counted apart, `RebaseRange::merges`; refuses a base off the branch or nothing to do), `Repo::rebase_keeping_merges` (`--rebase-merges`, no list), `Repo::interactive_rebase` with `GIT_SEQUENCE_EDITOR` = our binary's `--sequence-editor` helper (`helper_main`, called first in `main`); `rebase::shortcuts` for reword / move / squash |
 | Conflicts | `git::conflict`: `parse_unmerged` (`ls-files -u -z`), `classify`, `Doc::parse` / `render` / `resolve` (bytes, round trip exact), `apply_edit` (hand edits keep untouched lines' bytes), `Repo::{conflict, save_resolution, take_side, keep_file, delete_file, take_submodule, reopen_conflict, merge_tool, run_merge_tool}` |
 | In-progress operation | `Repo::in_progress` (`history::in_progress_from`, pure) over `git rev-parse --git-path` markers |
 | Undo / redo plan, pure | `git::reflog::{parse, plan}` (`Plan`, `Action::{Soft, Keep, Restore, Checkout}`, `NoUndo`); push guard `Repo::undo_unpushes` |
@@ -204,8 +204,8 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 3. Add the typed method on `Repo` (read, `Mode::Background`) or in `git::ops` (write, `Mode::User`), args as a
    vector, paths after `--`.
 4. Test it against a `testutil` temp repo.
-5. Call it from the UI through `cx.background_spawn` (reads), `Tab::run_write` (writes) or
-   `Tab::run_long` (network: progress banner and Cancel).
+5. Make it an `async fn` and await it from the UI in `cx.spawn` (reads), `Tab::run_write` (writes) or
+   `Tab::run_long` (network: progress banner and Cancel); tests call it with `.wait()` (`git::Wait`).
 
 ## Deliberately not done
 
@@ -230,8 +230,8 @@ missing local refs and a fork above a layer before using the chain. Several inde
 may share a base. Validate all legacy links before any write; accept identical links on retry,
 refuse a differing link, and keep settings until all writes succeed. Dry runs keep settings too.
 
-The UI caches stacks in `RepoState`; refresh imports legacy settings and reads config inside
-`background_spawn`. Never read git while rendering a branch menu. Both front ends use the same
+The UI caches stacks in `RepoState`; refresh imports legacy settings and reads config in the
+awaited refresh. Never read git while rendering a branch menu. Both front ends use the same
 typed writes. Git renames/deletes the branch's own config section, but it does not rewrite values
 in other branches: `rename_branch` repairs child links. A parent delete is refused until the
 stack is forgotten, avoiding dangling links. External edits that leave stale metadata are reported.

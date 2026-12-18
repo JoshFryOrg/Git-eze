@@ -263,6 +263,7 @@ mod tests {
     use crate::ai::claude::ClaudeCli;
     use crate::ai::fake::FakeClaude;
     use crate::ai::{Profile, Provider};
+    use crate::git::Wait;
     use crate::git::repo::testutil::user_repo;
     use serde_json::json;
 
@@ -295,7 +296,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = conflicted_repo(&t);
         let repo = user_repo(&d);
-        let c = repo.conflict("f.txt").unwrap();
+        let c = repo.conflict("f.txt").wait().unwrap();
         let input = gather("f.txt", &c).unwrap();
         assert_eq!(input.doc.conflicts(), 2);
         let req = request(&input);
@@ -318,6 +319,7 @@ mod tests {
         };
         let out = cli
             .run(&req, &mut |_| {}, &crate::git::runner::Progress::default())
+            .wait()
             .unwrap();
         let s = parse(&out.json, input.doc.conflicts()).unwrap();
         let before = std::fs::read(d.join("f.txt")).unwrap();
@@ -327,7 +329,7 @@ mod tests {
         let text = String::from_utf8(bytes.clone()).unwrap();
         assert!(text.contains("ONE-both\nm1\n"), "{text}");
         assert!(text.contains("<<<<<<<"), "hunk 1 keeps its markers");
-        repo.save_resolution("f.txt", &bytes, false).unwrap();
+        repo.save_resolution("f.txt", &bytes, false).wait().unwrap();
         assert_eq!(std::fs::read(d.join("f.txt")).unwrap(), bytes);
         // Resolve all: no markers left.
         let all = String::from_utf8(apply(&input.doc, &s, &[0, 1])).unwrap();
@@ -339,7 +341,7 @@ mod tests {
         let t = tempfile::tempdir().unwrap();
         let d = conflicted_repo(&t);
         let repo = user_repo(&d);
-        let mut c = repo.conflict("f.txt").unwrap();
+        let mut c = repo.conflict("f.txt").wait().unwrap();
         assert!(gather(".env", &c).is_err());
         c.worktree = Some(vec![0, 1, 2, 0]);
         assert_eq!(gather("f.txt", &c).unwrap_err().reason, SkipReason::Binary);

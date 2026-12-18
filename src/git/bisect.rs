@@ -87,23 +87,33 @@ pub fn parse_found(text: &str) -> Option<String> {
 
 impl Repo {
     /// Whether a bisect is in progress (git's `BISECT_START` file exists).
-    pub fn bisecting(&self) -> bool {
-        self.git_path("BISECT_START").is_ok_and(|p| p.exists())
+    pub async fn bisecting(&self) -> bool {
+        self.git_path("BISECT_START")
+            .await
+            .is_ok_and(|p| p.exists())
     }
 
     /// The bisect's state, or None when none is in progress.
-    pub fn bisect_state(&self) -> Result<Option<Bisect>, GitError> {
-        if !self.bisecting() {
+    pub async fn bisect_state(&self) -> Result<Option<Bisect>, GitError> {
+        self.bisect_state_if(self.bisecting().await).await
+    }
+
+    /// [`Repo::bisect_state`] when whether a bisect runs is already known.
+    pub async fn bisect_state_if(&self, bisecting: bool) -> Result<Option<Bisect>, GitError> {
+        if !bisecting {
             return Ok(None);
         }
-        let refs = self.git.run(
-            [
-                "for-each-ref",
-                "--format=%(refname)%00%(objectname)",
-                "refs/bisect/",
-            ],
-            Mode::Background,
-        )?;
+        let refs = self
+            .git
+            .run_async(
+                [
+                    "for-each-ref",
+                    "--format=%(refname)%00%(objectname)",
+                    "refs/bisect/",
+                ],
+                Mode::Background,
+            )
+            .await?;
         let mut st = Bisect::default();
         for line in String::from_utf8_lossy(&refs).lines() {
             let Some((name, id)) = line.split_once('\0') else {
@@ -123,11 +133,11 @@ impl Repo {
                 "--not".into(),
             ];
             args.extend(st.good.iter().cloned());
-            let vars = self.git.run(args.clone(), Mode::Background)?;
+            let vars = self.git.run_async(args.clone(), Mode::Background).await?;
             args.remove(1);
             args.insert(1, format!("--max-count={MAX_RANGE}"));
             st.range = parse_ids(&String::from_utf8_lossy(
-                &self.git.run(args, Mode::Background)?,
+                &self.git.run_async(args, Mode::Background).await?,
             ));
             let (rev, all, steps) = parse_vars(&String::from_utf8_lossy(&vars));
             st.remaining = all;
@@ -143,34 +153,35 @@ impl Repo {
 
     /// Starts a bisect between `bad` (has the problem) and `good` (does not); git checks out the
     /// first commit to test. Returns what git said.
-    pub fn bisect_start(&self, bad: &str, good: &str) -> Result<String, GitError> {
+    pub async fn bisect_start(&self, bad: &str, good: &str) -> Result<String, GitError> {
         let out = self
             .git
-            .run(["bisect", "start", bad, good, "--"], Mode::User)?;
+            .run_async(["bisect", "start", bad, good, "--"], Mode::User)
+            .await?;
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
 
     /// Marks the commit being tested (or `rev`); returns what git said (the next commit, or the
     /// first bad one).
-    pub fn bisect_mark(&self, mark: Mark, rev: Option<&str>) -> Result<String, GitError> {
+    pub async fn bisect_mark(&self, mark: Mark, rev: Option<&str>) -> Result<String, GitError> {
         let mut args = vec!["bisect".to_string(), mark.word().into()];
         args.extend(rev.map(str::to_string));
-        let out = self.git.run(args, Mode::User)?;
+        let out = self.git.run_async(args, Mode::User).await?;
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
 
     /// Ends the bisect and goes back to where it started.
-    pub fn bisect_reset(&self) -> Result<(), GitError> {
-        self.git.run(["bisect", "reset"], Mode::User)?;
+    pub async fn bisect_reset(&self) -> Result<(), GitError> {
+        self.git.run_async(["bisect", "reset"], Mode::User).await?;
         Ok(())
     }
 
     /// Lets git test each step with `command` (exit 0 good, 125 skip, other bad): `git bisect
     /// run` with the command as an argument vector, never a shell. Returns git's output.
-    pub fn bisect_run(&self, command: &[String]) -> Result<String, GitError> {
+    pub async fn bisect_run(&self, command: &[String]) -> Result<String, GitError> {
         let mut args = vec!["bisect".to_string(), "run".into()];
         args.extend(command.iter().cloned());
-        let out = self.git.run(args, Mode::User)?;
+        let out = self.git.run_async(args, Mode::User).await?;
         Ok(String::from_utf8_lossy(&out).into_owned())
     }
 }
@@ -178,6 +189,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -217,11 +229,11 @@ mod tests {
         let dir = tmp.path();
         let ids = history(dir);
         let repo = user_repo(dir);
-        assert_eq!(repo.bisect_state().unwrap(), None);
-        repo.bisect_start(&ids[9], &ids[0]).unwrap();
+        assert_eq!(repo.bisect_state().wait().unwrap(), None);
+        repo.bisect_start(&ids[9], &ids[0]).wait().unwrap();
         let mut found = None;
         for _ in 0..10 {
-            let st = repo.bisect_state().unwrap().unwrap();
+            let st = repo.bisect_state().wait().unwrap().unwrap();
             if let Some(f) = st.found {
                 found = Some(f);
                 break;
@@ -237,11 +249,11 @@ mod tests {
             } else {
                 Mark::Good
             };
-            repo.bisect_mark(mark, None).unwrap();
+            repo.bisect_mark(mark, None).wait().unwrap();
         }
         assert_eq!(found.as_deref(), Some(ids[6].as_str()));
-        repo.bisect_reset().unwrap();
-        assert!(!repo.bisecting());
+        repo.bisect_reset().wait().unwrap();
+        assert!(!repo.bisecting().wait());
     }
 
     #[test]
@@ -250,12 +262,12 @@ mod tests {
         let dir = tmp.path();
         let ids = history(dir);
         let repo = user_repo(dir);
-        repo.bisect_start(&ids[9], &ids[0]).unwrap();
+        repo.bisect_start(&ids[9], &ids[0]).wait().unwrap();
         // Exits 0 (good) while the file still says good, 1 (bad) after.
         let cmd = crate::git::ops::command_words("git grep --quiet good -- f").unwrap();
-        repo.bisect_run(&cmd).unwrap();
-        let st = repo.bisect_state().unwrap().unwrap();
+        repo.bisect_run(&cmd).wait().unwrap();
+        let st = repo.bisect_state().wait().unwrap().unwrap();
         assert_eq!(st.found.as_deref(), Some(ids[6].as_str()));
-        repo.bisect_reset().unwrap();
+        repo.bisect_reset().wait().unwrap();
     }
 }

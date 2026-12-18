@@ -137,7 +137,7 @@ impl Repo {
     /// Blames `path` at `rev` (the working tree when `None`). The repo's
     /// `.git-blame-ignore-revs` is used when present and `blame.ignoreRevsFile` is not set (git
     /// reads that setting itself).
-    pub fn blame(
+    pub async fn blame(
         &self,
         rev: Option<&str>,
         path: &str,
@@ -145,12 +145,13 @@ impl Repo {
     ) -> Result<Blame, GitError> {
         let configured = self
             .git
-            .run_accepting(
+            .run_accepting_with_input_async(
                 ["config", "--get", "blame.ignoreRevsFile"],
                 Mode::Background,
                 None,
                 &[0, 1],
             )
+            .await
             .map(|o| !o.trim_ascii().is_empty())
             .unwrap_or(false);
         let file =
@@ -158,7 +159,8 @@ impl Repo {
         parse(
             &self
                 .git
-                .run(args(rev, path, ignore_whitespace, file), Mode::Background)?,
+                .run_async(args(rev, path, ignore_whitespace, file), Mode::Background)
+                .await?,
         )
     }
 }
@@ -166,6 +168,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     fn h(c: char) -> String {
@@ -242,7 +245,10 @@ mod tests {
         git(dir, &["commit", "-q", "-am", "spaces"]);
         let spaces = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
 
-        let bl = repo.blame(Some("HEAD"), "new name.txt", false).unwrap();
+        let bl = repo
+            .blame(Some("HEAD"), "new name.txt", false)
+            .wait()
+            .unwrap();
         assert_eq!(bl.lines.len(), 2);
         assert_eq!(bl.commits[bl.lines[0].commit].id, spaces);
         let second = &bl.commits[bl.lines[1].commit];
@@ -250,11 +256,14 @@ mod tests {
         assert_eq!(second.filename, "old name.txt", "followed the rename");
         assert_eq!(bl.lines[1].text, "beta", "CRLF ending dropped");
 
-        let ws = repo.blame(Some("HEAD"), "new name.txt", true).unwrap();
+        let ws = repo
+            .blame(Some("HEAD"), "new name.txt", true)
+            .wait()
+            .unwrap();
         assert_eq!(ws.commits[ws.lines[0].commit].id, first);
 
         std::fs::write(dir.join(IGNORE_REVS_FILE), format!("{spaces}\n")).unwrap();
-        let ig = repo.blame(None, "new name.txt", false).unwrap();
+        let ig = repo.blame(None, "new name.txt", false).wait().unwrap();
         assert_eq!(
             ig.commits[ig.lines[0].commit].id, first,
             "ignored revision skipped"

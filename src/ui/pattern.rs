@@ -10,6 +10,8 @@
 //! sentence case ("Pull requests (2)"), never capitals.
 
 use gpui_kit::component::ActiveTheme as _;
+use gpui_kit::component::Sizable as _;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 /// What a banner is about: its tint.
@@ -75,9 +77,42 @@ pub fn note(
         .child(text.into())
 }
 
-/// The loading state: the empty state's look with "Loading…" or a more precise word.
+/// A whole pane that is waiting for its first read (a repository opening): a spinner and a
+/// line in the middle, so it is plain something is happening (a small "Loading…" in a corner
+/// was easy to miss, 2026-12-17).
+pub fn waiting(text: impl Into<SharedString>, cx: &App) -> Div {
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap_3()
+        .text_color(cx.theme().muted_foreground)
+        .child(gpui_kit::component::spinner::Spinner::new().color(cx.theme().primary))
+        .child(text.into())
+}
+
+/// The loading state: an animated spinner in the empty state's place, never a bare "Loading…"
+/// (maintainer, 2026-12-18). A more precise word ("Loading more commits…") stays beside it; the
+/// generic one is left out, since the spinner already says it.
 pub fn loading(text: impl Into<SharedString>, cx: &App) -> Div {
-    empty(text, cx)
+    let text: SharedString = text.into();
+    div()
+        .px_3()
+        .py_2()
+        .flex()
+        .items_center()
+        .gap_2()
+        .text_color(cx.theme().muted_foreground)
+        .child(
+            gpui_kit::component::spinner::Spinner::new()
+                .small()
+                .color(cx.theme().primary),
+        )
+        .when(text.as_ref() != crate::ui::strings::LOADING, |d| {
+            d.child(text)
+        })
 }
 
 /// The error state of a pane or list: the empty state's place, in the danger colour.

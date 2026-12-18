@@ -49,12 +49,17 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Stash>, GitError> {
 }
 
 impl Repo {
-    pub fn stashes(&self) -> Result<Vec<Stash>, GitError> {
-        parse(&self.git.run(["stash", "list", FORMAT], Mode::Background)?)
+    pub async fn stashes(&self) -> Result<Vec<Stash>, GitError> {
+        parse(
+            &self
+                .git
+                .run_async(["stash", "list", FORMAT], Mode::Background)
+                .await?,
+        )
     }
 
     /// Stashes the uncommitted changes (and untracked files when asked), with an optional message.
-    pub fn stash_push(&self, message: &str, untracked: bool) -> Result<(), GitError> {
+    pub async fn stash_push(&self, message: &str, untracked: bool) -> Result<(), GitError> {
         let mut args = vec!["stash", "push", "-q"];
         if untracked {
             args.push("--include-untracked");
@@ -62,27 +67,50 @@ impl Repo {
         if !message.is_empty() {
             args.extend(["-m", message]);
         }
-        self.git.run(args, Mode::User).map(|_| ())
+        self.git.run_async(args, Mode::User).await.map(|_| ())
+    }
+
+    /// Stashes one file's changes only, untracked included, leaving every other change in place.
+    pub async fn stash_path(&self, path: &str) -> Result<(), GitError> {
+        self.git
+            .run_async(
+                [
+                    "stash",
+                    "push",
+                    "-q",
+                    "--include-untracked",
+                    "-m",
+                    path,
+                    "--",
+                    path,
+                ],
+                Mode::User,
+            )
+            .await
+            .map(|_| ())
     }
 
     /// Re-applies a stash and keeps it. Conflicts leave markers in the files.
-    pub fn stash_apply(&self, selector: &str) -> Result<(), GitError> {
+    pub async fn stash_apply(&self, selector: &str) -> Result<(), GitError> {
         self.git
-            .run(["stash", "apply", "-q", selector], Mode::User)
+            .run_async(["stash", "apply", "-q", selector], Mode::User)
+            .await
             .map(|_| ())
     }
 
     /// Re-applies a stash and removes it; on a conflict git keeps the stash.
-    pub fn stash_pop(&self, selector: &str) -> Result<(), GitError> {
+    pub async fn stash_pop(&self, selector: &str) -> Result<(), GitError> {
         self.git
-            .run(["stash", "pop", "-q", selector], Mode::User)
+            .run_async(["stash", "pop", "-q", selector], Mode::User)
+            .await
             .map(|_| ())
     }
 
-    pub fn stash_drop(&self, selector: &str) -> Result<(), GitError> {
-        self.backup("drop-stash", selector, "stash")?;
+    pub async fn stash_drop(&self, selector: &str) -> Result<(), GitError> {
+        self.backup("drop-stash", selector, "stash").await?;
         self.git
-            .run(["stash", "drop", "-q", selector], Mode::User)
+            .run_async(["stash", "drop", "-q", selector], Mode::User)
+            .await
             .map(|_| ())
     }
 }
@@ -90,6 +118,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -106,6 +135,25 @@ mod tests {
     }
 
     #[test]
+    fn stashing_one_file_leaves_the_others() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        std::fs::write(dir.join("a"), "1\n").unwrap();
+        std::fs::write(dir.join("b"), "1\n").unwrap();
+        git(&dir, &["add", "a", "b"]);
+        git(&dir, &["commit", "-q", "-m", "one"]);
+        std::fs::write(dir.join("a"), "2\n").unwrap();
+        std::fs::write(dir.join("b"), "2\n").unwrap();
+        repo.stash_path("a").wait().unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "1\n");
+        assert_eq!(std::fs::read_to_string(dir.join("b")).unwrap(), "2\n");
+        assert_eq!(repo.stashes().wait().unwrap()[0].message, "On main: a");
+    }
+
+    #[test]
     fn stashes_with_untracked_applies_pops_and_reports_a_pop_conflict() {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("w");
@@ -118,9 +166,9 @@ mod tests {
 
         std::fs::write(dir.join("f"), "2\n").unwrap();
         std::fs::write(dir.join("new"), "n\n").unwrap();
-        repo.stash_push("with new file", true).unwrap();
+        repo.stash_push("with new file", true).wait().unwrap();
         assert!(!dir.join("new").exists());
-        let list = repo.stashes().unwrap();
+        let list = repo.stashes().wait().unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].message, "On main: with new file");
         assert_eq!(
@@ -130,7 +178,10 @@ mod tests {
         );
 
         // The graph shows the stash as one node on its base, hiding git's bookkeeping commits.
-        let (page, listed) = repo.graph_page(&Default::default(), 0, 100, &list).unwrap();
+        let (page, listed) = repo
+            .graph_page(&Default::default(), 0, 100, &list)
+            .wait()
+            .unwrap();
         assert_eq!(
             listed, 4,
             "stash, its index and untracked commits, and the base"
@@ -139,32 +190,41 @@ mod tests {
         assert_eq!(page[0].id, list[0].id);
         assert_eq!(page[0].parents, [list[0].base.clone()]);
 
-        repo.stash_apply("stash@{0}").unwrap();
+        repo.stash_apply("stash@{0}").wait().unwrap();
         assert!(dir.join("new").exists());
-        assert_eq!(repo.stashes().unwrap().len(), 1, "apply keeps the stash");
+        assert_eq!(
+            repo.stashes().wait().unwrap().len(),
+            1,
+            "apply keeps the stash"
+        );
         git(&dir, &["checkout", "--", "f"]);
         std::fs::remove_file(dir.join("new")).unwrap();
-        repo.stash_pop("stash@{0}").unwrap();
-        assert!(repo.stashes().unwrap().is_empty());
+        repo.stash_pop("stash@{0}").wait().unwrap();
+        assert!(repo.stashes().wait().unwrap().is_empty());
 
         // Pop onto a conflicting commit: the stash stays and the conflict is reported.
-        repo.stash_push("", false).unwrap();
+        repo.stash_push("", false).wait().unwrap();
         std::fs::write(dir.join("f"), "3\n").unwrap();
         git(&dir, &["commit", "-q", "-am", "three"]);
-        let err = repo.stash_pop("stash@{0}").unwrap_err();
+        let err = repo.stash_pop("stash@{0}").wait().unwrap_err();
         assert!(matches!(err, GitError::Failed { .. }));
         // git reports the conflict on stdout; the app reads it from the status instead.
         assert!(
             repo.status()
+                .wait()
                 .unwrap()
                 .files
                 .iter()
                 .any(|f| matches!(f.state, crate::git::status::FileState::Conflicted { .. }))
         );
-        assert_eq!(repo.stashes().unwrap().len(), 1, "a failed pop keeps it");
+        assert_eq!(
+            repo.stashes().wait().unwrap().len(),
+            1,
+            "a failed pop keeps it"
+        );
         git(&dir, &["checkout", "-f", "HEAD", "--", "f"]);
         git(&dir, &["reset", "-q"]);
-        repo.stash_drop("stash@{0}").unwrap();
-        assert!(repo.stashes().unwrap().is_empty());
+        repo.stash_drop("stash@{0}").wait().unwrap();
+        assert!(repo.stashes().wait().unwrap().is_empty());
     }
 }

@@ -86,22 +86,19 @@ impl Tab {
         let settings = crate::ui::app_state::settings(cx).clone();
         let log = self.log.clone();
         cx.spawn(async move |this, cx| {
-            let line = cx
-                .background_spawn(async move {
-                    match ai::ready(&settings, None, &log) {
-                        Ok(r) => format!(
-                            "{} {}",
-                            s::AI_STATUS_SIGNED_IN,
-                            r.sign_in.email.unwrap_or_default()
-                        ),
-                        Err(e) if e.kind == ErrorKind::NotInstalled => {
-                            s::AI_STATUS_NOT_FOUND.into()
-                        }
-                        Err(e) if e.kind == ErrorKind::SignedOut => s::AI_STATUS_SIGNED_OUT.into(),
-                        Err(_) => s::SETH_AI.into(),
-                    }
-                })
-                .await;
+            let line = async move {
+                match ai::ready(&settings, None, &log).await {
+                    Ok(r) => format!(
+                        "{} {}",
+                        s::AI_STATUS_SIGNED_IN,
+                        r.sign_in.email.unwrap_or_default()
+                    ),
+                    Err(e) if e.kind == ErrorKind::NotInstalled => s::AI_STATUS_NOT_FOUND.into(),
+                    Err(e) if e.kind == ErrorKind::SignedOut => s::AI_STATUS_SIGNED_OUT.into(),
+                    Err(_) => s::SETH_AI.into(),
+                }
+            }
+            .await;
             let _ = this.update(cx, |this, cx| {
                 this.ai_status = Some(line);
                 cx.notify();
@@ -122,14 +119,21 @@ impl Tab {
         let Some(data) = crate::app::settings::data_dir() else {
             return;
         };
-        match ai::accounts::add(&program, &data, &self.log) {
-            Ok(dir) => {
-                self.ai_add_profile(dir, cx);
-                self.op_notice = Some(s::AI_ADDED.into());
-            }
-            Err(e) => self.op_error = Some(super::branches::error_text(&e)),
-        }
-        cx.notify();
+        let log = self.log.clone();
+        cx.spawn(async move |this, cx| {
+            let added = ai::accounts::add(&program, &data, &log).await;
+            let _ = this.update(cx, |this, cx| {
+                match added {
+                    Ok(dir) => {
+                        this.ai_add_profile(dir, cx);
+                        this.op_notice = Some(s::AI_ADDED.into());
+                    }
+                    Err(e) => this.op_error = Some(super::branches::error_text(&e)),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// "Use a folder…": a Claude config folder the user signed in with the CLI (D5, advanced).
@@ -227,22 +231,27 @@ impl Tab {
         self.run_write_full(
             window,
             cx,
-            move |repo| {
-                let prefs = settings.repo(&repo.root).ai;
-                let input = commit_message::gather(
-                    repo,
-                    &ai::context::Limits::default(),
-                    ai::conventional(&settings.ai, &prefs),
-                    &draft,
-                )
-                .map_err(|e| super::branches::error_text(&e))?;
-                if input.staged.files.is_empty() {
-                    return Err(s::AI_NOTHING_TO_SEND.to_string());
+            move |repo| async move {
+                let repo = &repo;
+                {
+                    let prefs = settings.repo(&repo.root).ai;
+                    let input = commit_message::gather(
+                        repo,
+                        &ai::context::Limits::default(),
+                        ai::conventional(&settings.ai, &prefs),
+                        &draft,
+                    )
+                    .await
+                    .map_err(|e| super::branches::error_text(&e))?;
+                    if input.staged.files.is_empty() {
+                        return Err(s::AI_NOTHING_TO_SEND.to_string());
+                    }
+                    let ready = ai::ready(&settings, Some(&repo.root), &log)
+                        .await
+                        .map_err(|e| error_words(&e))?;
+                    let first = !settings.ai.notice_seen || !prefs.preview_seen;
+                    Ok((ready, input, first))
                 }
-                let ready =
-                    ai::ready(&settings, Some(&repo.root), &log).map_err(|e| error_words(&e))?;
-                let first = !settings.ai.notice_seen || !prefs.preview_seen;
-                Ok((ready, input, first))
             },
             |this, (ready, input, first), window, cx| {
                 if first || input.staged.has_secret() {
@@ -290,19 +299,23 @@ impl Tab {
             s::AI_WRITING,
             window,
             cx,
-            move |_, progress| {
-                let mut on_event = |e: ai::Event| {
-                    if let (ai::Event::Text(t), Ok(mut s)) = (e, sink.lock()) {
-                        s.push_str(&t);
-                    }
-                };
-                let out = ready
-                    .cli
-                    .run(&commit_message::request(&input), &mut on_event, progress)
-                    .map_err(|e| error_words(&e))?;
-                let m = commit_message::parse(&out.json).map_err(|e| error_words(&e))?;
-                *slot.lock().map_err(|e| e.to_string())? = Some((m, out.cost_usd));
-                Ok(())
+            move |_, progress| async move {
+                let progress = &progress;
+                {
+                    let mut on_event = |e: ai::Event| {
+                        if let (ai::Event::Text(t), Ok(mut s)) = (e, sink.lock()) {
+                            s.push_str(&t);
+                        }
+                    };
+                    let out = ready
+                        .cli
+                        .run(&commit_message::request(&input), &mut on_event, progress)
+                        .await
+                        .map_err(|e| error_words(&e))?;
+                    let m = commit_message::parse(&out.json).map_err(|e| error_words(&e))?;
+                    *slot.lock().map_err(|e| e.to_string())? = Some((m, out.cost_usd));
+                    Ok(())
+                }
             },
             move |this, _, cx| {
                 let Some((m, cost)) = answer.lock().ok().and_then(|mut a| a.take()) else {
@@ -394,26 +407,31 @@ impl Tab {
                 s::AI_SUGGESTING,
                 window,
                 cx,
-                move |repo, progress| {
-                    let input = conflict_hunks::gather(&path, &c).map_err(|k| {
-                        format!("{} ({})", s::AI_NOTHING_TO_SEND, reason_word(&k.reason))
-                    })?;
-                    let ready = ai::ready(&settings, Some(&repo.root), &log)
-                        .map_err(|e| error_words(&e))?;
-                    let out = ready
-                        .cli
-                        .run(&conflict_hunks::request(&input), &mut |_| {}, progress)
-                        .map_err(|e| error_words(&e))?;
-                    let sug = conflict_hunks::parse(&out.json, input.doc.conflicts())
-                        .map_err(|e| error_words(&e))?;
-                    let keyed = sug
-                        .into_iter()
-                        .filter_map(|sg| {
-                            input.doc.hunks().nth(sg.index).map(|h| (h.raw.clone(), sg))
-                        })
-                        .collect();
-                    *slot.lock().map_err(|e| e.to_string())? = Some(keyed);
-                    Ok(())
+                move |repo, progress| async move {
+                    let (repo, progress) = (&repo, &progress);
+                    {
+                        let input = conflict_hunks::gather(&path, &c).map_err(|k| {
+                            format!("{} ({})", s::AI_NOTHING_TO_SEND, reason_word(&k.reason))
+                        })?;
+                        let ready = ai::ready(&settings, Some(&repo.root), &log)
+                            .await
+                            .map_err(|e| error_words(&e))?;
+                        let out = ready
+                            .cli
+                            .run(&conflict_hunks::request(&input), &mut |_| {}, progress)
+                            .await
+                            .map_err(|e| error_words(&e))?;
+                        let sug = conflict_hunks::parse(&out.json, input.doc.conflicts())
+                            .map_err(|e| error_words(&e))?;
+                        let keyed = sug
+                            .into_iter()
+                            .filter_map(|sg| {
+                                input.doc.hunks().nth(sg.index).map(|h| (h.raw.clone(), sg))
+                            })
+                            .collect();
+                        *slot.lock().map_err(|e| e.to_string())? = Some(keyed);
+                        Ok(())
+                    }
                 },
                 move |this, _, cx| {
                     if let (Some(ed), Some(list)) = (
@@ -503,7 +521,9 @@ impl Tab {
             move |this, window, cx| {
                 let bytes = bytes.clone();
                 if done {
-                    this.resolve_with(window, cx, move |r, p| r.save_resolution(p, &bytes, true));
+                    this.resolve_with(window, cx, move |r, p| async move {
+                        r.save_resolution(&p, &bytes, true).await
+                    });
                 } else if let Some(ed) = this.conflict.as_mut() {
                     // Some conflicts had no suggestion: fill the rest in the result, unsaved.
                     ed.master = bytes;
@@ -545,14 +565,16 @@ impl Tab {
     /// Runs one AI request with the progress banner and Cancel, then shows its text. `build`
     /// gathers the input from the repository in the background (privacy-filtered) and
     /// `words` turns the answer into the text shown.
-    fn ai_run_and_show(
+    fn ai_run_and_show<BF>(
         &mut self,
         (label, title, notice): (&'static str, &'static str, Option<&'static str>),
         window: &mut Window,
         cx: &mut Context<Self>,
-        build: impl FnOnce(&crate::git::repo::Repo) -> Result<ai::Request, String> + Send + 'static,
+        build: impl FnOnce(crate::git::repo::Repo) -> BF + Send + 'static,
         words: impl FnOnce(&serde_json::Value) -> Result<String, AiError> + Send + 'static,
-    ) {
+    ) where
+        BF: std::future::Future<Output = Result<ai::Request, String>> + Send + 'static,
+    {
         let settings = crate::ui::app_state::settings(cx).clone();
         let log = self.log.clone();
         let first = !settings.ai.notice_seen;
@@ -563,20 +585,25 @@ impl Tab {
                 label,
                 window,
                 cx,
-                move |repo, progress| {
-                    let req = build(repo)?;
-                    let ready = ai::ready(&settings, Some(&repo.root), &log)
-                        .map_err(|e| error_words(&e))?;
-                    let o = ready
-                        .cli
-                        .run(&req, &mut |_| {}, progress)
-                        .map_err(|e| error_words(&e))?;
-                    let mut text = words(&o.json).map_err(|e| error_words(&e))?;
-                    if let (true, Some(c)) = (ready.sign_in.bills_by_key(), o.cost_usd) {
-                        text.push_str(&format!("\n\n({} ${c:.2})", s::AI_COST));
+                move |repo, progress| async move {
+                    let (repo, progress) = (&repo, &progress);
+                    {
+                        let req = build(repo.clone()).await?;
+                        let ready = ai::ready(&settings, Some(&repo.root), &log)
+                            .await
+                            .map_err(|e| error_words(&e))?;
+                        let o = ready
+                            .cli
+                            .run(&req, &mut |_| {}, progress)
+                            .await
+                            .map_err(|e| error_words(&e))?;
+                        let mut text = words(&o.json).map_err(|e| error_words(&e))?;
+                        if let (true, Some(c)) = (ready.sign_in.bills_by_key(), o.cost_usd) {
+                            text.push_str(&format!("\n\n({} ${c:.2})", s::AI_COST));
+                        }
+                        *out.lock().map_err(|e| e.to_string())? = Some(text);
+                        Ok(())
                     }
-                    *out.lock().map_err(|e| e.to_string())? = Some(text);
-                    Ok(())
                 },
                 move |this, window, cx| {
                     if let Some(t) = slot.lock().ok().and_then(|mut t| t.take()) {
@@ -633,15 +660,16 @@ impl Tab {
             ),
             window,
             cx,
-            move |repo| {
+            move |repo| async move {
+                let repo = &repo;
                 let branch = repo
                     .git
-                    .run_accepting(
+                    .run_accepting_async(
                         ["symbolic-ref", "--short", "-q", "HEAD"],
                         crate::git::Mode::Background,
-                        None,
                         &[0, 1],
                     )
+                    .await
                     .ok()
                     .map(|o| String::from_utf8_lossy(&o).trim().to_string());
                 let stderr = if entry.stderr.is_empty() {
@@ -677,9 +705,12 @@ impl Tab {
             (s::AI_REVIEWING, s::AI_REVIEW_TITLE, Some(s::AI_NOTICE)),
             window,
             cx,
-            move |repo| {
+            move |repo| async move {
+                let repo = &repo;
                 let p = ai::context::filter(
-                    ai::context::staged(repo).map_err(|e| super::branches::error_text(&e))?,
+                    ai::context::staged(repo)
+                        .await
+                        .map_err(|e| super::branches::error_text(&e))?,
                     &ai::context::Limits::default(),
                 );
                 if p.files.is_empty() {
@@ -738,8 +769,10 @@ impl Tab {
             ),
             window,
             cx,
-            move |repo| {
+            move |repo| async move {
+                let repo = &repo;
                 let i = explain_diff::gather(repo, &id, &ai::context::Limits::default())
+                    .await
                     .map_err(|e| super::branches::error_text(&e))?;
                 Ok(explain_diff::request(&i))
             },
@@ -773,15 +806,17 @@ impl Tab {
             ),
             window,
             cx,
-            move |repo| {
+            move |repo| async move {
+                let repo = &repo;
                 let from = match from {
                     Some(id) => id,
                     None => repo
                         .git
-                        .run(
+                        .run_async(
                             ["describe", "--tags", "--abbrev=0"],
                             crate::git::Mode::Background,
                         )
+                        .await
                         .ok()
                         .map(|o| String::from_utf8_lossy(&o).trim().to_string())
                         .filter(|t| !t.is_empty())
@@ -789,6 +824,7 @@ impl Tab {
                 };
                 let range = format!("{from}..HEAD");
                 let commits = ai::context::messages(repo, &range, 200)
+                    .await
                     .map_err(|e| super::branches::error_text(&e))?;
                 if commits.trim().is_empty() {
                     return Err(s::AI_NO_COMMITS.into());
@@ -818,6 +854,7 @@ fn reason_word(r: &SkipReason) -> &'static str {
 mod tests {
     use super::preview_text;
     use crate::ai::context::{Prepared, Sent, SkipReason, Skipped};
+    use crate::git::Wait as _;
     use crate::ui::strings as s;
 
     #[test]
@@ -888,6 +925,7 @@ mod tests {
                 },
                 &Default::default(),
             )
+            .wait()
             .unwrap();
         assert_eq!(draft.shown(), "Add the parser");
         draft.answer = Some(commit_message::parse(&out.json).unwrap());

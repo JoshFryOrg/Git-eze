@@ -85,6 +85,8 @@ pub struct RepoState {
     pub stashes: Vec<Stash>,
     /// The operation git has paused (conflicts, or waiting to continue).
     pub in_progress: Option<InProgress>,
+    /// Where a paused rebase is ("commit 2 of 3"), when one is.
+    pub rebase: Option<crate::git::history::RebaseProgress>,
     /// The bisect in progress, if any (N2h).
     pub bisect: Option<crate::git::bisect::Bisect>,
     /// What Undo would do now, read from HEAD's reflog.
@@ -210,6 +212,7 @@ impl RepoState {
             listed: 0,
             stashes: Vec::new(),
             in_progress: None,
+            rebase: None,
             bisect: None,
             undo: Err(NoUndo::Nothing),
             undo_pushed: false,
@@ -267,6 +270,31 @@ impl RepoState {
         commits + 1
     }
 
+    /// The work-in-progress row is left out of the graph while there is nothing in flight: a
+    /// clean working tree and no merge, rebase or other operation under way (maintainer,
+    /// 2026-12-18). Shown until the first status read, so it never flickers in on open.
+    pub fn wip_hidden(&self) -> bool {
+        self.in_progress.is_none()
+            && self.status.as_ref().is_some_and(|s| {
+                s.files
+                    .iter()
+                    .all(|f| matches!(f.state, crate::git::status::FileState::Ignored))
+            })
+    }
+
+    /// The lane colour index of the checked-out commit, once its row is loaded.
+    pub fn head_lane_color(&self) -> Option<u8> {
+        let head = self.status.as_ref()?.branch.oid.as_deref()?;
+        let h = self.commits.iter().position(|c| c.id == head)?;
+        Some(self.rows[h].color)
+    }
+
+    /// How many list positions come before graph row `ix`: the graph list skips the
+    /// work-in-progress row while it is hidden, so list position = row - this.
+    pub fn wip_offset(&self) -> usize {
+        usize::from(self.wip_hidden())
+    }
+
     /// Row `ix` of the graph list is counted but its commit not read yet: it shows as an empty
     /// placeholder row until its page arrives.
     pub fn is_placeholder(&self, ix: usize) -> bool {
@@ -279,12 +307,21 @@ impl RepoState {
         range_end + 200 > self.commits.len() + 1
     }
 
-    /// The commit the pinned branch points at, if it is pinned and still exists.
+    /// The commit whose first-parent chain keeps lane 0: the pinned branch's, if one is pinned
+    /// and still exists, else the checked-out branch's, so the branch you are on sits on the
+    /// left (maintainer, 2026-12-18).
     pub fn pinned_tip(&self) -> Option<String> {
-        let pinned = self.pinned_branch.as_deref()?;
-        self.refs
-            .iter()
-            .find(|r| full_branch_ref(r).as_deref() == Some(pinned))
+        let pinned = self.pinned_branch.as_deref().and_then(|pinned| {
+            self.refs
+                .iter()
+                .find(|r| full_branch_ref(r).as_deref() == Some(pinned))
+        });
+        pinned
+            .or_else(|| {
+                self.refs
+                    .iter()
+                    .find(|r| r.is_head && r.kind == RefKind::Branch)
+            })
             .map(|r| r.target.clone())
     }
 
@@ -352,6 +389,7 @@ impl RepoState {
 mod tests {
     use super::*;
     use crate::git::CommandLog;
+    use crate::git::Wait;
 
     fn commit(id: &str, parents: &[&str]) -> Commit {
         Commit {
@@ -432,11 +470,11 @@ mod tests {
         let repo = user_repo(&dir);
         let walk = crate::git::log::Walk::default();
         let mut s = RepoState::new(repo.clone());
-        let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &[]).unwrap();
+        let (commits, listed) = repo.graph_page(&walk, 0, PAGE, &[]).wait().unwrap();
         assert_eq!(listed, PAGE, "a full first page");
         s.reset_graph(commits, listed);
         assert!(s.more);
-        s.total = Some(repo.graph_total(&walk, &[]).unwrap());
+        s.total = Some(repo.graph_total(&walk, &[]).wait().unwrap());
         assert_eq!(
             s.row_count(),
             counted + 1,
@@ -448,7 +486,7 @@ mod tests {
         assert!(!s.wants_page(100), "the top of the list asks for nothing");
         // Dragged to the end: the visible range ends at the row count.
         assert!(s.wants_page(s.row_count()));
-        let (commits, listed) = repo.graph_page(&walk, s.listed, PAGE, &[]).unwrap();
+        let (commits, listed) = repo.graph_page(&walk, s.listed, PAGE, &[]).wait().unwrap();
         assert_eq!(listed, 57);
         s.append_page(commits, listed);
         assert!(!s.more, "the last page");
@@ -518,5 +556,9 @@ mod tests {
         assert_eq!(s.rows[1].column, 0, "a refresh keeps the pin");
         s.pinned_branch = Some("refs/heads/gone".into());
         assert_eq!(s.pinned_tip(), None);
+        // With no pin, the checked-out branch keeps lane 0.
+        s.pinned_branch = None;
+        s.refs[0].is_head = true;
+        assert_eq!(s.pinned_tip(), Some("b".repeat(40)));
     }
 }

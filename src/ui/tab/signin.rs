@@ -22,12 +22,11 @@ impl Tab {
     pub(super) fn read_accounts_info(&mut self, cx: &mut Context<Self>) {
         let (gh, log) = (self.settings.gh(), self.log.clone());
         cx.spawn(async move |this, cx| {
-            let list = cx
-                .background_spawn(async move {
-                    let data = crate::app::settings::data_dir();
-                    signin::statuses(&gh, &log, data.as_deref())
-                })
-                .await;
+            let list = async move {
+                let data = crate::app::settings::data_dir();
+                signin::statuses(&gh, &log, data.as_deref()).await
+            }
+            .await;
             let _ = this.update(cx, |this, cx| {
                 for a in &list {
                     this.request_owner_picture(a.login.clone(), cx);
@@ -40,15 +39,17 @@ impl Tab {
     }
 
     /// Runs one step off the UI thread, then reads the accounts again.
-    fn accounts_step(
+    fn accounts_step<F>(
         &mut self,
-        f: impl FnOnce(&std::path::Path, &CommandLog) -> Result<(), GitError> + Send + 'static,
+        f: impl FnOnce(std::path::PathBuf, CommandLog) -> F + 'static,
         done: &'static str,
         cx: &mut Context<Self>,
-    ) {
+    ) where
+        F: std::future::Future<Output = Result<(), GitError>> + 'static,
+    {
         let (gh, log) = (self.settings.gh(), self.log.clone());
         cx.spawn(async move |this, cx| {
-            let r = cx.background_spawn(async move { f(&gh, &log) }).await;
+            let r = f(gh, log).await;
             let _ = this.update(cx, |this, cx| {
                 this.accounts_info.note = Some(match r {
                     Ok(()) => Ok(done.to_string()),
@@ -72,7 +73,9 @@ impl Tab {
             move |this, _, cx| {
                 let (login, dir) = (a.login.clone(), a.config_dir.clone());
                 this.accounts_step(
-                    move |gh, log| signin::sign_out(gh, log, &login, dir.as_deref()),
+                    move |gh, log| async move {
+                        signin::sign_out(&gh, &log, &login, dir.as_deref()).await
+                    },
                     s::ACCTS_SIGNED_OUT,
                     cx,
                 );

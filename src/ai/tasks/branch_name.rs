@@ -29,12 +29,13 @@ pub fn prefixes(branches: &[String]) -> Vec<String> {
 }
 
 /// The local branch names (`git for-each-ref refs/heads`).
-pub fn local_branches(repo: &Repo) -> Vec<String> {
+pub async fn local_branches(repo: &Repo) -> Vec<String> {
     repo.git
-        .run(
+        .run_async(
             ["for-each-ref", "--format=%(refname:short)", "refs/heads"],
             Mode::Background,
         )
+        .await
         .map(|o| {
             String::from_utf8_lossy(&o)
                 .lines()
@@ -70,7 +71,7 @@ pub fn parse(v: &Value) -> Result<Vec<String>, AiError> {
 }
 
 /// The names git accepts as a branch (`git check-ref-format --branch`), without duplicates.
-pub fn valid(repo: &Repo, names: Vec<String>) -> Vec<String> {
+pub async fn valid(repo: &Repo, names: Vec<String>) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for n in names {
         if out.contains(&n) {
@@ -78,10 +79,11 @@ pub fn valid(repo: &Repo, names: Vec<String>) -> Vec<String> {
         }
         let ok = repo
             .git
-            .run(
+            .run_async(
                 ["check-ref-format", "--branch", n.as_str()],
                 Mode::Background,
             )
+            .await
             .is_ok();
         if ok {
             out.push(n);
@@ -93,6 +95,7 @@ pub fn valid(repo: &Repo, names: Vec<String>) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait as _;
     use crate::git::repo::testutil::{init, user_repo};
     use serde_json::json;
 
@@ -112,7 +115,7 @@ mod tests {
         let names =
             parse(&json!({"names": ["feat/search", "bad..name", "has space", "feat/search"]}))
                 .unwrap();
-        assert_eq!(valid(&repo, names), ["feat/search"]);
+        assert_eq!(valid(&repo, names).wait(), ["feat/search"]);
         assert!(parse(&json!({})).is_err());
     }
 }

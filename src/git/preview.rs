@@ -86,7 +86,7 @@ pub fn parse_merge_tree(bytes: &[u8]) -> Vec<String> {
 
 impl Repo {
     /// The commits `revs` reach (a `git log` revision list), newest first, at most [`MAX_LISTED`].
-    fn commits(&self, revs: &[String]) -> Result<Vec<Commit>, GitError> {
+    async fn commits(&self, revs: &[String]) -> Result<Vec<Commit>, GitError> {
         let mut args: Vec<String> = vec![
             "log".into(),
             format!("-n{MAX_LISTED}"),
@@ -94,16 +94,19 @@ impl Repo {
         ];
         args.extend(revs.iter().cloned());
         args.push("--".into());
-        Ok(parse_commits(&self.git.run(args, Mode::Background)?))
+        Ok(parse_commits(
+            &self.git.run_async(args, Mode::Background).await?,
+        ))
     }
 
     /// The checked-out branch's name, or None on a detached HEAD.
-    fn head_branch(&self) -> Option<String> {
+    async fn head_branch(&self) -> Option<String> {
         self.git
-            .run(
+            .run_async(
                 ["symbolic-ref", "--quiet", "--short", "HEAD"],
                 Mode::Background,
             )
+            .await
             .ok()
             .map(|o| String::from_utf8_lossy(&o).trim().to_string())
             .filter(|b| !b.is_empty())
@@ -111,25 +114,25 @@ impl Repo {
 
     /// Commits reachable from `from` but not from `target` that nothing else reaches: no other
     /// branch, remote branch or tag (the current branch excluded, since it is the one moving).
-    fn unreachable_after(&self, from: &str, target: &str) -> Result<Vec<Commit>, GitError> {
+    async fn unreachable_after(&self, from: &str, target: &str) -> Result<Vec<Commit>, GitError> {
         let mut revs = vec![from.to_string(), format!("^{target}"), "--not".into()];
-        if let Some(b) = self.head_branch() {
+        if let Some(b) = self.head_branch().await {
             // Applies to the next `--branches` only, without its `refs/heads/` prefix.
             revs.push(format!("--exclude={b}"));
         }
         revs.extend(["--branches".into(), "--remotes".into(), "--tags".into()]);
-        self.commits(&revs)
+        self.commits(&revs).await
     }
 
     /// Files a merge of `ours` and `theirs` would conflict on, worked out in the object store
     /// only (git 2.38 and later; an older git gives none).
-    pub fn merge_conflicts(&self, ours: &str, theirs: &str) -> Result<Vec<String>, GitError> {
-        self.merge_conflicts_from(None, ours, theirs)
+    pub async fn merge_conflicts(&self, ours: &str, theirs: &str) -> Result<Vec<String>, GitError> {
+        self.merge_conflicts_from(None, ours, theirs).await
     }
 
     /// As [`Repo::merge_conflicts`], with an explicit merge base (a cherry-pick's is the
     /// commit's parent). `--merge-base` needs git 2.40; an older git gives none.
-    fn merge_conflicts_from(
+    async fn merge_conflicts_from(
         &self,
         base: Option<&str>,
         ours: &str,
@@ -149,7 +152,8 @@ impl Repo {
         args.push(theirs.into());
         match self
             .git
-            .run_accepting(args, Mode::Background, None, &[0, 1])
+            .run_accepting_with_input_async(args, Mode::Background, None, &[0, 1])
+            .await
         {
             Ok(out) => Ok(parse_merge_tree(&out)),
             // An old git without `--write-tree`: no conflict preview, the action still asks.
@@ -166,27 +170,30 @@ impl Repo {
     /// left, stopping at the first conflict. Objects only; nothing else changes. Falls back to
     /// one whole-branch merge (no commit named) when git is older than 2.40, a commit has no
     /// parent, or there are more than [`MAX_LISTED`] commits.
-    fn replay_conflicts(
+    async fn replay_conflicts(
         &self,
         onto: &str,
         branch: &str,
     ) -> Result<(Vec<String>, Option<Commit>), GitError> {
-        let whole = |this: &Self| Ok((this.merge_conflicts(onto, branch)?, None));
-        let out = self.git.run(
-            [
-                "log".to_string(),
-                "--reverse".into(),
-                "--no-merges".into(),
-                format!("-n{}", MAX_LISTED + 1),
-                COMMIT_FORMAT.into(),
-                format!("{onto}..{branch}"),
-                "--".into(),
-            ],
-            Mode::Background,
-        )?;
+        let whole = async |this: &Self| Ok((this.merge_conflicts(onto, branch).await?, None));
+        let out = self
+            .git
+            .run_async(
+                [
+                    "log".to_string(),
+                    "--reverse".into(),
+                    "--no-merges".into(),
+                    format!("-n{}", MAX_LISTED + 1),
+                    COMMIT_FORMAT.into(),
+                    format!("{onto}..{branch}"),
+                    "--".into(),
+                ],
+                Mode::Background,
+            )
+            .await?;
         let commits = parse_commits(&out);
         if commits.len() > MAX_LISTED || commits.iter().any(|c| c.parents == 0) {
-            return whole(self);
+            return whole(self).await;
         }
         let mut tree = format!("{onto}^{{tree}}");
         for c in commits {
@@ -202,7 +209,8 @@ impl Repo {
             ];
             match self
                 .git
-                .run_accepting(args, Mode::Background, None, &[0, 1])
+                .run_accepting_with_input_async(args, Mode::Background, None, &[0, 1])
+                .await
             {
                 Ok(out) => {
                     let files = parse_merge_tree(&out);
@@ -211,13 +219,13 @@ impl Repo {
                     }
                     match merge_tree_id(&out) {
                         Some(id) => tree = id,
-                        None => return whole(self),
+                        None => return whole(self).await,
                     }
                 }
                 // git before 2.40 (no `--merge-base`, or no `--write-tree`).
                 Err(GitError::Failed {
                     code: Some(129), ..
-                }) => return whole(self),
+                }) => return whole(self).await,
                 Err(e) => return Err(e),
             }
         }
@@ -225,48 +233,50 @@ impl Repo {
     }
 
     /// What `action` would do now.
-    pub fn preview(&self, action: &Risky) -> Result<Preview, GitError> {
+    pub async fn preview(&self, action: &Risky) -> Result<Preview, GitError> {
         match action {
             Risky::Reset(target) => Ok(Preview {
-                lost: self.unreachable_after("HEAD", target)?,
+                lost: self.unreachable_after("HEAD", target).await?,
                 ..Default::default()
             }),
             Risky::Merge(rev) => Ok(Preview {
-                moved: self.commits(&[format!("HEAD..{rev}")])?,
-                conflicts: self.merge_conflicts("HEAD", rev)?,
+                moved: self.commits(&[format!("HEAD..{rev}")]).await?,
+                conflicts: self.merge_conflicts("HEAD", rev).await?,
                 ..Default::default()
             }),
             Risky::MergeInto { branch, from } => Ok(Preview {
-                moved: self.commits(&[format!("{branch}..{from}")])?,
-                conflicts: self.merge_conflicts(branch, from)?,
+                moved: self.commits(&[format!("{branch}..{from}")]).await?,
+                conflicts: self.merge_conflicts(branch, from).await?,
                 ..Default::default()
             }),
             Risky::RebaseBranch { branch, onto } => {
-                let (conflicts, stops_at) = self.replay_conflicts(onto, branch)?;
+                let (conflicts, stops_at) = self.replay_conflicts(onto, branch).await?;
                 Ok(Preview {
-                    moved: self.commits(&[format!("{onto}..{branch}")])?,
+                    moved: self.commits(&[format!("{onto}..{branch}")]).await?,
                     conflicts,
                     stops_at,
                     ..Default::default()
                 })
             }
             Risky::Rebase(onto) => {
-                let (conflicts, stops_at) = self.replay_conflicts(onto, "HEAD")?;
+                let (conflicts, stops_at) = self.replay_conflicts(onto, "HEAD").await?;
                 Ok(Preview {
-                    moved: self.commits(&[format!("{onto}..HEAD")])?,
+                    moved: self.commits(&[format!("{onto}..HEAD")]).await?,
                     conflicts,
                     stops_at,
                     ..Default::default()
                 })
             }
             Risky::CherryPick(rev) => Ok(Preview {
-                moved: self.commits(&["-n1".to_string(), rev.clone()])?,
-                conflicts: self.merge_conflicts_from(Some(&format!("{rev}^")), "HEAD", rev)?,
+                moved: self.commits(&["-n1".to_string(), rev.clone()]).await?,
+                conflicts: self
+                    .merge_conflicts_from(Some(&format!("{rev}^")), "HEAD", rev)
+                    .await?,
                 ..Default::default()
             }),
             Risky::ForcePush => Ok(Preview {
-                lost: self.commits(&["HEAD..@{upstream}".to_string()])?,
-                remote_moved: self.remote_moved()?,
+                lost: self.commits(&["HEAD..@{upstream}".to_string()]).await?,
+                remote_moved: self.remote_moved().await?,
                 ..Default::default()
             }),
         }
@@ -275,40 +285,47 @@ impl Repo {
     /// Whether the current branch's upstream on its remote is not where the last fetch saw it
     /// (`git ls-remote`, a read through the user's git and its credentials, never prompting).
     /// False when there is no upstream or the remote cannot be reached.
-    pub fn remote_moved(&self) -> Result<bool, GitError> {
-        let Ok(up) = self.git.run(
-            [
-                "rev-parse",
-                "--abbrev-ref",
-                "--symbolic-full-name",
-                "@{upstream}",
-            ],
-            Mode::Background,
-        ) else {
+    pub async fn remote_moved(&self) -> Result<bool, GitError> {
+        let Ok(up) = self
+            .git
+            .run_async(
+                [
+                    "rev-parse",
+                    "--abbrev-ref",
+                    "--symbolic-full-name",
+                    "@{upstream}",
+                ],
+                Mode::Background,
+            )
+            .await
+        else {
             return Ok(false);
         };
         let up = String::from_utf8_lossy(&up).trim().to_string();
         let seen = self
             .git
-            .run(["rev-parse", "@{upstream}"], Mode::Background)?;
+            .run_async(["rev-parse", "@{upstream}"], Mode::Background)
+            .await?;
         let seen = String::from_utf8_lossy(&seen).trim().to_string();
-        let Some(b) = self.head_branch() else {
+        let Some(b) = self.head_branch().await else {
             return Ok(false);
         };
         let remote = self
             .git
-            .run(
+            .run_async(
                 ["config", "--get", &format!("branch.{b}.remote")],
                 Mode::Background,
             )
+            .await
             .map(|o| String::from_utf8_lossy(&o).trim().to_string())
             .unwrap_or_default();
         let merge = self
             .git
-            .run(
+            .run_async(
                 ["config", "--get", &format!("branch.{b}.merge")],
                 Mode::Background,
             )
+            .await
             .map(|o| String::from_utf8_lossy(&o).trim().to_string())
             .unwrap_or_default();
         if remote.is_empty() || merge.is_empty() || up.is_empty() {
@@ -316,7 +333,8 @@ impl Repo {
         }
         let Ok(out) = self
             .git
-            .run(["ls-remote", "--", &remote, &merge], Mode::Background)
+            .run_async(["ls-remote", "--", &remote, &merge], Mode::Background)
+            .await
         else {
             return Ok(false);
         };
@@ -335,6 +353,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::ops::CommitOptions;
     use crate::git::repo::testutil::{git, init, user_repo};
 
@@ -349,7 +368,7 @@ mod tests {
 
     fn commit(repo: &Repo, dir: &std::path::Path, file: &str, text: &str, msg: &str) {
         std::fs::write(dir.join(file), text).unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         repo.commit(msg, CommitOptions::default()).unwrap();
     }
 
@@ -388,7 +407,7 @@ mod tests {
         commit(&repo, &dir, "f", "side\n", "side edits f");
         commit(&repo, &dir, "f", "base\n", "side puts f back");
         let before = git(&dir, &["status", "--porcelain"]);
-        let p = repo.preview(&Risky::Rebase("main".into())).unwrap();
+        let p = repo.preview(&Risky::Rebase("main".into())).wait().unwrap();
         assert_eq!(p.moved.len(), 3);
         if merge_base_supported(&dir) {
             assert_eq!(p.conflicts, ["f"]);
@@ -407,6 +426,7 @@ mod tests {
                 branch: "main".into(),
                 onto: "main~1".into(),
             })
+            .wait()
             .unwrap();
         assert!(p.conflicts.is_empty() && p.stops_at.is_none());
     }
@@ -435,20 +455,20 @@ mod tests {
 
         // A reset two back loses both main commits; one kept by a tag is not lost.
         git(&dir, &["tag", "keep", "HEAD~1"]);
-        let p = repo.preview(&Risky::Reset("HEAD~2".into())).unwrap();
+        let p = repo.preview(&Risky::Reset("HEAD~2".into())).wait().unwrap();
         let lost: Vec<&str> = p.lost.iter().map(|c| c.subject.as_str()).collect();
         assert_eq!(lost, ["also main"]);
 
         // Merging side conflicts on f; nothing in the working tree changes.
         let before = git(&dir, &["status", "--porcelain"]);
-        let p = repo.preview(&Risky::Merge("side".into())).unwrap();
+        let p = repo.preview(&Risky::Merge("side".into())).wait().unwrap();
         assert_eq!(p.moved.len(), 1);
         assert_eq!(p.conflicts, ["f"]);
         assert!(!p.is_safe());
         assert_eq!(git(&dir, &["status", "--porcelain"]), before);
 
         // Rebasing main onto side replays two commits and stops on f at the first one.
-        let p = repo.preview(&Risky::Rebase("side".into())).unwrap();
+        let p = repo.preview(&Risky::Rebase("side".into())).wait().unwrap();
         assert_eq!(p.moved.len(), 2);
         assert_eq!(p.conflicts, ["f"]);
         assert!(p.lost.is_empty());
@@ -461,7 +481,10 @@ mod tests {
         // Cherry-picking side's tip conflicts on f; one with an unrelated file does not.
         // `merge-tree --merge-base` needs git 2.40; an older git (Debian bookworm's 2.39 in CI)
         // gives no cherry-pick conflict preview, by design.
-        let p = repo.preview(&Risky::CherryPick("side".into())).unwrap();
+        let p = repo
+            .preview(&Risky::CherryPick("side".into()))
+            .wait()
+            .unwrap();
         assert_eq!(p.moved.len(), 1);
         if merge_base_supported(&dir) {
             assert_eq!(p.conflicts, ["f"]);
@@ -471,7 +494,10 @@ mod tests {
         git(&dir, &["switch", "-q", "side"]);
         commit(&repo, &dir, "h", "h\n", "new file on side");
         git(&dir, &["switch", "-q", "main"]);
-        let p = repo.preview(&Risky::CherryPick("side".into())).unwrap();
+        let p = repo
+            .preview(&Risky::CherryPick("side".into()))
+            .wait()
+            .unwrap();
         assert!(p.conflicts.is_empty(), "{:?}", p.conflicts);
         assert_eq!(git(&dir, &["status", "--porcelain"]), before);
     }
@@ -494,7 +520,7 @@ mod tests {
         commit(&repo, &dir, "f", "2\n", "two");
         git(&dir, &["push", "-q"]);
         git(&dir, &["reset", "-q", "--hard", "HEAD~1"]);
-        let p = repo.preview(&Risky::ForcePush).unwrap();
+        let p = repo.preview(&Risky::ForcePush).wait().unwrap();
         assert_eq!(p.lost.len(), 1, "two would leave the remote");
         assert!(!p.remote_moved);
 
@@ -504,6 +530,6 @@ mod tests {
         let orepo = user_repo(&other);
         commit(&orepo, &other, "h", "x\n", "theirs");
         git(&other, &["push", "-q"]);
-        assert!(repo.preview(&Risky::ForcePush).unwrap().remote_moved);
+        assert!(repo.preview(&Risky::ForcePush).wait().unwrap().remote_moved);
     }
 }

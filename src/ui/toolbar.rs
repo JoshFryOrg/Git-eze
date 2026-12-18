@@ -13,7 +13,7 @@ use crate::ui::zoom::px;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu};
-use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _};
+use gpui_kit::component::{ActiveTheme as _, Disableable as _, Sizable as _, Theme};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -41,6 +41,7 @@ pub struct ToolbarButton {
     on_click: Option<OnClick>,
     menu: Option<MenuFn>,
     menu_tip: SharedString,
+    count: Option<SharedString>,
 }
 
 impl ToolbarButton {
@@ -62,6 +63,7 @@ impl ToolbarButton {
             on_click: None,
             menu: None,
             menu_tip: SharedString::from(crate::ui::strings::TOOLBAR_OPTIONS),
+            count: None,
         }
     }
 
@@ -87,6 +89,12 @@ impl ToolbarButton {
         self
     }
 
+    /// A small count beside the icon ("↑2" on Push): what the action would move.
+    pub fn count(mut self, count: Option<String>) -> Self {
+        self.count = count.map(SharedString::from);
+        self
+    }
+
     /// The caret's tooltip ("Pull options…").
     pub fn menu_tip(mut self, tip: impl Into<SharedString>) -> Self {
         self.menu_tip = tip.into();
@@ -101,6 +109,25 @@ impl ToolbarButton {
         self.menu = Some(Rc::new(f));
         self
     }
+}
+
+/// The action's icon, with its count beside it when there is one ("↑2" on Push).
+fn icon_and_count(icon: IconName, count: Option<SharedString>, theme: &Theme) -> Div {
+    div()
+        .flex()
+        .items_center()
+        .gap_0p5()
+        .child(crate::ui::icons::toolbar(icon))
+        .when_some(count, |d, n| {
+            d.child(
+                div()
+                    .text_size(px(10.))
+                    .line_height(px(12.))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(theme.primary)
+                    .child(n),
+            )
+        })
 }
 
 impl RenderOnce for ToolbarButton {
@@ -158,7 +185,7 @@ impl RenderOnce for ToolbarButton {
             .when(self.narrow || tip != self.label, |d| {
                 d.tooltip(crate::ui::menus::tip(tip.clone()))
             })
-            .child(crate::ui::icons::toolbar(self.icon))
+            .child(icon_and_count(self.icon, self.count.clone(), &theme))
             .when(!self.narrow, |d| {
                 d.child(
                     div()

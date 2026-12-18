@@ -206,9 +206,7 @@ impl Tab {
         };
         let (git, log) = (self.settings.git(), self.log.clone());
         cx.spawn_in(window, async move |this, cx| {
-            let lines = cx
-                .background_spawn(async move { repo_sets::overview(&git, &paths, &log) })
-                .await;
+            let lines = async move { repo_sets::overview(&git, &paths, &log).await }.await;
             let _ = this.update_in(cx, |this, w, cx| this.overview_dialog(name, lines, w, cx));
         })
         .detach();
@@ -296,9 +294,8 @@ impl Tab {
         self.op_notice = Some(s::WS_FETCHING.into());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let results = cx
-                .background_spawn(async move { repo_sets::fetch_all(&git, &paths, &log, false) })
-                .await;
+            let results =
+                async move { repo_sets::fetch_all(&git, &paths, &log, false).await }.await;
             let failed = results.iter().filter(|(_, r)| r.is_err()).count();
             let _ = this.update_in(cx, |this, w, cx| {
                 this.op_notice = Some(s::ws_fetched(results.len() - failed, failed));

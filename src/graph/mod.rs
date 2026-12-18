@@ -183,14 +183,19 @@ impl Layout {
             .chain([column])
             .max()
             .map_or(1, |m| m + 1);
+        // Each column wears one colour from top to bottom, whichever branch runs in it
+        // (maintainer, 2026-12-18, replacing one colour per branch): a line takes the colour of
+        // the column it runs down, and a line turning across takes its far column's.
+        let _ = (color, top_colors, bottom_colors);
+        let lane = |l: usize| (l % COLORS as usize) as u8;
         Row {
             column,
+            top_colors: top.iter().map(|&(a, _)| lane(a)).collect(),
+            bottom_colors: bottom.iter().map(|&(_, b)| lane(b)).collect(),
+            color: lane(column),
             top,
             bottom,
             width,
-            color,
-            top_colors,
-            bottom_colors,
         }
     }
 
@@ -297,35 +302,18 @@ mod tests {
     }
 
     #[test]
-    fn a_line_keeps_its_colour_and_new_lines_take_unworn_ones() {
+    fn every_column_keeps_one_colour() {
         // m merges s into main; s and b both come from a.
         let rows = lay(&[("m", &["b", "s"]), ("s", &["a"]), ("b", &["a"]), ("a", &[])]);
-        let main = rows[0].color;
-        let side = rows[1].color;
-        assert_ne!(main, side, "the merged branch gets its own colour");
-        assert_eq!(rows[0].bottom_colors, vec![main, side]);
-        assert_eq!(rows[2].color, main, "main keeps its colour down its lane");
-        assert_eq!(rows[3].color, main);
-        // Every line's colour list matches its line list.
         for r in &rows {
+            assert_eq!(r.color as usize, r.column % COLORS as usize);
             assert_eq!(r.top.len(), r.top_colors.len());
             assert_eq!(r.bottom.len(), r.bottom_colors.len());
+            for (&(a, _), &c) in r.top.iter().zip(&r.top_colors) {
+                assert_eq!(c as usize, a, "a line wears its column's colour");
+            }
         }
-    }
-
-    #[test]
-    fn a_freed_lane_reused_by_a_new_line_gets_a_new_colour() {
-        let rows = lay(&[("x", &["a"]), ("y", &[]), ("z", &["a"]), ("a", &[])]);
-        assert_eq!(rows[1].column, 1);
-        assert_eq!(rows[2].column, 1, "y's lane is reused by z");
-        assert_ne!(
-            rows[1].color, rows[2].color,
-            "z is a new line: a new colour"
-        );
-        assert_ne!(
-            rows[2].color, rows[0].color,
-            "not the colour on screen beside it"
-        );
+        assert_eq!(rows[0].bottom_colors, vec![0, 1]);
     }
 
     #[test]

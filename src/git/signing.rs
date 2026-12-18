@@ -140,12 +140,13 @@ pub fn parse_gpg_colons(text: &str) -> Vec<SigningKey> {
 }
 
 /// The GPG keys that can sign, through the user's `gpg` (logged); none when gpg is missing.
-pub fn gpg_keys(gpg: &Path, dir: &Path, log: &CommandLog) -> Vec<SigningKey> {
+pub async fn gpg_keys(gpg: &Path, dir: &Path, log: &CommandLog) -> Vec<SigningKey> {
     let r = Runner::new(gpg, dir, log.clone());
-    r.run(
+    r.run_async(
         ["--batch", "--list-secret-keys", "--with-colons"],
         Mode::Background,
     )
+    .await
     .map(|out| parse_gpg_colons(&String::from_utf8_lossy(&out)))
     .unwrap_or_default()
 }
@@ -197,50 +198,63 @@ pub struct SigningConfig {
 }
 
 impl Repo {
-    fn config_get(&self, key: &str) -> Option<String> {
+    async fn config_get(&self, key: &str) -> Option<String> {
         let out = self
             .git
-            .run_accepting(["config", "--get", key], Mode::Background, None, &[0, 1])
+            .run_accepting_with_input_async(
+                ["config", "--get", key],
+                Mode::Background,
+                None,
+                &[0, 1],
+            )
+            .await
             .ok()?;
         let v = String::from_utf8_lossy(&out).trim().to_string();
         (!v.is_empty()).then_some(v)
     }
 
-    pub fn signing_config(&self) -> SigningConfig {
+    pub async fn signing_config(&self) -> SigningConfig {
         SigningConfig {
-            sign_commits: self.config_get("commit.gpgsign").as_deref() == Some("true"),
+            sign_commits: self.config_get("commit.gpgsign").await.as_deref() == Some("true"),
             format: self
                 .config_get("gpg.format")
+                .await
                 .unwrap_or_else(|| "openpgp".into()),
-            key: self.config_get("user.signingkey"),
+            key: self.config_get("user.signingkey").await,
         }
     }
 
     /// Turns signing on with `key`, one `git config` at a time (a user action each).
-    pub fn set_up_signing(&self, key: &SigningKey, scope: Scope) -> Result<(), GitError> {
+    pub async fn set_up_signing(&self, key: &SigningKey, scope: Scope) -> Result<(), GitError> {
         for args in setup_commands(key, scope) {
-            self.git.run(args, Mode::User)?;
+            self.git.run_async(args, Mode::User).await?;
         }
         Ok(())
     }
 
     /// The signatures of `ids`, as git verifies them (`git log --no-walk --stdin`).
-    pub fn signatures(&self, ids: &[String]) -> Result<HashMap<String, (Sig, String)>, GitError> {
+    pub async fn signatures(
+        &self,
+        ids: &[String],
+    ) -> Result<HashMap<String, (Sig, String)>, GitError> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
         let input = ids.join("\n") + "\n";
-        let out = self.git.run_accepting(
-            [
-                "log",
-                "--no-walk=unsorted",
-                "--stdin",
-                "--format=%H%x1f%G?%x1f%GS",
-            ],
-            Mode::Background,
-            Some(input.as_bytes()),
-            &[0],
-        )?;
+        let out = self
+            .git
+            .run_accepting_with_input_async(
+                [
+                    "log",
+                    "--no-walk=unsorted",
+                    "--stdin",
+                    "--format=%H%x1f%G?%x1f%GS",
+                ],
+                Mode::Background,
+                Some(input.as_bytes()),
+                &[0],
+            )
+            .await?;
         Ok(parse_sigs(&String::from_utf8_lossy(&out)))
     }
 }
@@ -248,6 +262,7 @@ impl Repo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::repo::testutil::{git, init, user_repo};
 
     #[test]
@@ -337,16 +352,16 @@ mod tests {
         );
         let id = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
         let repo = user_repo(&dir);
-        let sigs = repo.signatures(std::slice::from_ref(&id)).unwrap();
+        let sigs = repo.signatures(std::slice::from_ref(&id)).wait().unwrap();
         assert_eq!(sigs[&id].0, Sig::None);
-        assert!(!repo.signing_config().sign_commits);
+        assert!(!repo.signing_config().wait().sign_commits);
         let key = SigningKey::Ssh {
             path: tmp.path().join("k.pub"),
             kind: "ssh-ed25519".into(),
             comment: String::new(),
         };
-        repo.set_up_signing(&key, Scope::Repo).unwrap();
-        let c = repo.signing_config();
+        repo.set_up_signing(&key, Scope::Repo).wait().unwrap();
+        let c = repo.signing_config().wait();
         assert!(c.sign_commits);
         assert_eq!(c.format, "ssh");
     }

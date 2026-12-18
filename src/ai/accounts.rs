@@ -40,7 +40,7 @@ pub fn profile_for_dir(dir: &Path) -> Profile {
 
 /// Makes the next account folder and opens a terminal running `claude auth login` in it.
 /// Returns the folder, to add as a profile; the sign-in finishes in the terminal.
-pub fn add(program: &Path, data_dir: &Path, log: &CommandLog) -> Result<PathBuf, GitError> {
+pub async fn add(program: &Path, data_dir: &Path, log: &CommandLog) -> Result<PathBuf, GitError> {
     let dir = next_dir(data_dir, ProviderKind::Claude);
     std::fs::create_dir_all(&dir).map_err(|e| GitError::Other(e.to_string()))?;
     let mut argv = vec![program.to_string_lossy().into_owned()];
@@ -49,7 +49,8 @@ pub fn add(program: &Path, data_dir: &Path, log: &CommandLog) -> Result<PathBuf,
         &argv,
         &[("CLAUDE_CONFIG_DIR".into(), dir.as_os_str().to_owned())],
         log,
-    )?;
+    )
+    .await?;
     Ok(dir)
 }
 

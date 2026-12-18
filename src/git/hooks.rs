@@ -101,20 +101,30 @@ fn list_dir(dir: &Path) -> Vec<(String, bool)> {
 impl Repo {
     /// The hooks git will run here: `git rev-parse --git-path hooks` follows `core.hooksPath`, so
     /// hook managers that set it are covered.
-    pub fn hooks(&self) -> Result<Hooks, GitError> {
-        let out = self.git.run(
-            ["rev-parse", "--path-format=absolute", "--git-path", "hooks"],
-            Mode::Background,
-        )?;
-        let dir = PathBuf::from(String::from_utf8_lossy(&out).trim());
+    pub async fn hooks(&self) -> Result<Hooks, GitError> {
+        let out = self
+            .git
+            .run_async(
+                ["rev-parse", "--path-format=absolute", "--git-path", "hooks"],
+                Mode::Background,
+            )
+            .await?;
+        Ok(Self::hooks_in(PathBuf::from(
+            String::from_utf8_lossy(&out).trim(),
+        )))
+    }
+
+    /// The hooks installed in `dir`, git's hooks folder already found.
+    pub fn hooks_in(dir: PathBuf) -> Hooks {
         let names = hook_names(&list_dir(&dir));
-        Ok(Hooks { dir, names })
+        Hooks { dir, names }
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::ops::CommitOptions;
     use crate::git::repo::testutil::{git, init, user_repo};
     use crate::git::runner::Progress;
@@ -171,15 +181,16 @@ mod tests {
             "pre-push",
             "echo 'pre-push: tests failed' >&2; exit 1",
         );
-        let listed = repo.hooks().unwrap();
+        let listed = repo.hooks().wait().unwrap();
         assert_eq!(listed.names, ["commit-msg", "pre-commit", "pre-push"]);
 
         std::fs::write(dir.join("f"), "1\n").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         // Fails in commit-msg; the output of both hooks is in the error and the progress.
         let p = Progress::default();
         let err = repo
             .commit_streamed("no key", CommitOptions::default(), &p)
+            .wait()
             .unwrap_err();
         let text = err.to_string();
         assert!(
@@ -189,10 +200,11 @@ mod tests {
         assert!(p.line().contains("JIRA"), "{}", p.line());
         // Passes when the hook is satisfied.
         repo.commit_streamed("JIRA-1 ok", CommitOptions::default(), &p)
+            .wait()
             .unwrap();
         // Skipped on request.
         std::fs::write(dir.join("f"), "2\n").unwrap();
-        repo.stage_all().unwrap();
+        repo.stage_all().wait().unwrap();
         repo.commit_streamed(
             "no key, hooks skipped",
             CommitOptions {
@@ -201,6 +213,7 @@ mod tests {
             },
             &p,
         )
+        .wait()
         .unwrap();
         assert_eq!(
             git(&dir, &["log", "-1", "--format=%s"]).trim(),
@@ -210,7 +223,9 @@ mod tests {
         // pre-push blocks a push, with its output; skipping hooks lets it through.
         let err = repo.push_branch(false, false, &p).unwrap_err();
         assert!(err.to_string().contains("tests failed"), "{err}");
-        repo.push_branch_with(false, false, true, &p).unwrap();
+        repo.push_branch_with(false, false, true, &p)
+            .wait()
+            .unwrap();
         assert_eq!(
             git(&remote, &["log", "-1", "--format=%s", "main"]).trim(),
             "no key, hooks skipped"

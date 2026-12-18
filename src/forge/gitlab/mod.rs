@@ -104,12 +104,12 @@ impl Gl {
         }
     }
 
-    fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
-        self.runner.run(args, Mode::Background)
+    async fn read(&self, args: Vec<String>) -> Result<Vec<u8>, GitError> {
+        self.runner.run_async(args, Mode::Background).await
     }
 
-    fn act(&self, args: Vec<String>) -> Result<(), GitError> {
-        self.runner.run(args, Mode::User).map(|_| ())
+    async fn act(&self, args: Vec<String>) -> Result<(), GitError> {
+        self.runner.run_async(args, Mode::User).await.map(|_| ())
     }
 
     fn file(text: &str) -> Result<MessageFile, GitError> {
@@ -122,141 +122,217 @@ impl Forge for Gl {
         ForgeKind::GitLab
     }
 
-    fn change_requests(&self) -> Result<Vec<ChangeRequest>, GitError> {
-        model::parse_mr_list(&self.read(args::mr_list(&self.repo))?)
+    fn change_requests(&self) -> crate::forge::ForgeFuture<'_, Vec<ChangeRequest>> {
+        Box::pin(async move { model::parse_mr_list(&self.read(args::mr_list(&self.repo)).await?) })
     }
 
-    fn change_request(&self, number: u64) -> Result<ChangeRequestDetail, GitError> {
-        let m = model::parse_mr_view(&self.read(args::mr_view(&self.repo, number))?)?;
-        let a = model::parse_approvals(
-            &self.read(args::mr_approvals(&self.host, &self.repo, number))?,
-        )?;
-        let c =
-            model::parse_commits(&self.read(args::mr_commits(&self.host, &self.repo, number))?)?;
-        Ok(model::detail(m, &a, c))
+    fn change_request(&self, number: u64) -> crate::forge::ForgeFuture<'_, ChangeRequestDetail> {
+        Box::pin(async move {
+            let m = model::parse_mr_view(&self.read(args::mr_view(&self.repo, number)).await?)?;
+            let a = model::parse_approvals(
+                &self
+                    .read(args::mr_approvals(&self.host, &self.repo, number))
+                    .await?,
+            )?;
+            let c = model::parse_commits(
+                &self
+                    .read(args::mr_commits(&self.host, &self.repo, number))
+                    .await?,
+            )?;
+            Ok(model::detail(m, &a, c))
+        })
     }
 
     /// The jobs of the merge request's head pipeline; no pipeline (or no answer) is no checks.
-    fn checks(&self, number: u64) -> Result<Vec<Check>, GitError> {
-        let out = self.read(args::mr_view(&self.repo, number))?;
-        if out.iter().all(u8::is_ascii_whitespace) {
-            return Ok(Vec::new());
-        }
-        let Some(p) = model::parse_mr_view(&out)?.head_pipeline else {
-            return Ok(Vec::new());
-        };
-        model::parse_jobs(&self.read(args::pipeline_jobs(&self.host, &self.repo, p.id))?)
+    fn checks(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<Check>> {
+        Box::pin(async move {
+            let out = self.read(args::mr_view(&self.repo, number)).await?;
+            if out.iter().all(u8::is_ascii_whitespace) {
+                return Ok(Vec::new());
+            }
+            let Some(p) = model::parse_mr_view(&out)?.head_pipeline else {
+                return Ok(Vec::new());
+            };
+            model::parse_jobs(
+                &self
+                    .read(args::pipeline_jobs(&self.host, &self.repo, p.id))
+                    .await?,
+            )
+        })
     }
 
-    fn runs(&self, branch: &str, head: &str) -> Result<Vec<CheckRun>, GitError> {
-        model::parse_pipelines(&self.read(args::ci_list(&self.repo, branch, head))?, head)
+    fn runs<'a>(
+        &'a self,
+        branch: &'a str,
+        head: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, Vec<CheckRun>> {
+        Box::pin(async move {
+            model::parse_pipelines(
+                &self.read(args::ci_list(&self.repo, branch, head)).await?,
+                head,
+            )
+        })
     }
 
-    fn issues(&self) -> Result<Vec<Issue>, GitError> {
-        model::parse_issues(&self.read(args::issue_list(&self.repo))?)
+    fn issues(&self) -> crate::forge::ForgeFuture<'_, Vec<Issue>> {
+        Box::pin(
+            async move { model::parse_issues(&self.read(args::issue_list(&self.repo)).await?) },
+        )
     }
 
-    fn releases(&self) -> Result<Vec<Release>, GitError> {
-        model::parse_releases(&self.read(args::release_list(&self.repo))?)
+    fn releases(&self) -> crate::forge::ForgeFuture<'_, Vec<Release>> {
+        Box::pin(
+            async move { model::parse_releases(&self.read(args::release_list(&self.repo)).await?) },
+        )
     }
 
-    fn default_branch(&self) -> Result<String, GitError> {
-        model::parse_default_branch(&self.read(args::project_view(&self.host, &self.repo))?)
+    fn default_branch(&self) -> crate::forge::ForgeFuture<'_, String> {
+        Box::pin(async move {
+            model::parse_default_branch(
+                &self
+                    .read(args::project_view(&self.host, &self.repo))
+                    .await?,
+            )
+        })
     }
 
     /// Opens a merge request; returns its `web_url` from the API's answer.
-    fn create_change_request(&self, new: &NewChangeRequest) -> Result<String, GitError> {
-        let body = Self::file(&new.body)?;
-        let out = self.runner.run(
-            args::mr_create(&self.host, &self.repo, new, &body.path),
-            Mode::User,
-        )?;
-        #[derive(serde::Deserialize)]
-        struct Made {
-            web_url: String,
-        }
-        Ok(serde_json::from_slice::<Made>(&out)
-            .map(|m| m.web_url)
-            .unwrap_or_default())
+    fn create_change_request<'a>(
+        &'a self,
+        new: &'a NewChangeRequest,
+    ) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move {
+            let body = Self::file(&new.body)?;
+            let out = self
+                .runner
+                .run_async(
+                    args::mr_create(&self.host, &self.repo, new, &body.path),
+                    Mode::User,
+                )
+                .await?;
+            #[derive(serde::Deserialize)]
+            struct Made {
+                web_url: String,
+            }
+            Ok(serde_json::from_slice::<Made>(&out)
+                .map(|m| m.web_url)
+                .unwrap_or_default())
+        })
     }
 
-    fn checkout(&self, number: u64) -> Result<(), GitError> {
-        self.act(args::mr_checkout(&self.repo, number))
+    fn checkout(&self, number: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::mr_checkout(&self.repo, number)).await })
     }
 
-    fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> Result<(), GitError> {
-        self.act(args::mr_merge(&self.repo, number, method, delete))
+    fn merge(
+        &self,
+        number: u64,
+        method: MergeMethod,
+        delete: bool,
+    ) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(args::mr_merge(&self.repo, number, method, delete))
+                .await
+        })
     }
 
-    fn set_draft(&self, number: u64, draft: bool) -> Result<(), GitError> {
-        self.act(args::mr_draft(&self.repo, number, draft))
+    fn set_draft(&self, number: u64, draft: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::mr_draft(&self.repo, number, draft)).await })
     }
 
-    fn comment(&self, number: u64, body: &str) -> Result<(), GitError> {
-        let f = Self::file(body)?;
-        self.act(args::mr_note(&self.host, &self.repo, number, &f.path))
+    fn comment<'a>(&'a self, number: u64, body: &'a str) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = Self::file(body)?;
+            self.act(args::mr_note(&self.host, &self.repo, number, &f.path))
+                .await
+        })
     }
 
     /// Approves (with the text as a comment, when given). GitLab has no "request changes" that
     /// glab can send, so that is refused with the reason; a comment is the way to ask.
-    fn review(&self, number: u64, kind: ReviewKind, body: &str) -> Result<(), GitError> {
-        match kind {
-            ReviewKind::Approve => {
-                self.act(args::mr_approve(&self.repo, number))?;
-                if !body.trim().is_empty() {
-                    self.comment(number, body)?;
+    fn review<'a>(
+        &'a self,
+        number: u64,
+        kind: ReviewKind,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            match kind {
+                ReviewKind::Approve => {
+                    self.act(args::mr_approve(&self.repo, number)).await?;
+                    if !body.trim().is_empty() {
+                        self.comment(number, body).await?;
+                    }
+                    Ok(())
                 }
-                Ok(())
+                ReviewKind::RequestChanges => Err(GitError::Other(
+                    "GitLab cannot request changes from here: leave a comment instead".into(),
+                )),
             }
-            ReviewKind::RequestChanges => Err(GitError::Other(
-                "GitLab cannot request changes from here: leave a comment instead".into(),
-            )),
-        }
+        })
     }
 
-    fn rerun_failed(&self, run_id: u64) -> Result<(), GitError> {
-        self.act(args::pipeline_retry(&self.host, &self.repo, run_id))
+    fn rerun_failed(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(args::pipeline_retry(&self.host, &self.repo, run_id))
+                .await
+        })
     }
 
-    fn review_comments(&self, number: u64) -> Result<Vec<ReviewComment>, GitError> {
-        let out = self.read(args::mr_discussions(&self.host, &self.repo, number))?;
-        if out.iter().all(u8::is_ascii_whitespace) {
-            return Ok(Vec::new());
-        }
-        let web = self
-            .read(args::mr_view(&self.repo, number))
-            .ok()
-            .and_then(|v| model::parse_mr_view(&v).ok())
-            .map(|m| m.web_url)
-            .unwrap_or_default();
-        model::parse_discussions(&out, &web)
+    fn review_comments(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<ReviewComment>> {
+        Box::pin(async move {
+            let out = self
+                .read(args::mr_discussions(&self.host, &self.repo, number))
+                .await?;
+            if out.iter().all(u8::is_ascii_whitespace) {
+                return Ok(Vec::new());
+            }
+            let web = self
+                .read(args::mr_view(&self.repo, number))
+                .await
+                .ok()
+                .and_then(|v| model::parse_mr_view(&v).ok())
+                .map(|m| m.web_url)
+                .unwrap_or_default();
+            model::parse_discussions(&out, &web)
+        })
     }
 
     /// A thread on the line, positioned with the merge request's `diff_refs`.
-    fn add_review_comment(&self, number: u64, c: &NewReviewComment) -> Result<(), GitError> {
-        let m = model::parse_mr_view(&self.read(args::mr_view(&self.repo, number))?)?;
-        let refs = m.diff_refs.ok_or_else(|| {
-            GitError::Other("GitLab did not say what this merge request's diff is".into())
-        })?;
-        let f = Self::file(&model::new_diff_note(c, &refs))?;
-        self.act(args::mr_new_discussion(
-            &self.host, &self.repo, number, &f.path,
-        ))
+    fn add_review_comment<'a>(
+        &'a self,
+        number: u64,
+        c: &'a NewReviewComment,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let m = model::parse_mr_view(&self.read(args::mr_view(&self.repo, number)).await?)?;
+            let refs = m.diff_refs.ok_or_else(|| {
+                GitError::Other("GitLab did not say what this merge request's diff is".into())
+            })?;
+            let f = Self::file(&model::new_diff_note(c, &refs))?;
+            self.act(args::mr_new_discussion(
+                &self.host, &self.repo, number, &f.path,
+            ))
+            .await
+        })
     }
 
-    fn reply_review_comment(
-        &self,
+    fn reply_review_comment<'a>(
+        &'a self,
         number: u64,
-        to: &ReviewComment,
-        body: &str,
-    ) -> Result<(), GitError> {
-        if to.thread.is_empty() {
-            return Err(GitError::Other("this comment has no GitLab thread".into()));
-        }
-        let f = Self::file(body)?;
-        self.act(args::mr_reply(
-            &self.host, &self.repo, number, &to.thread, &f.path,
-        ))
+        to: &'a ReviewComment,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            if to.thread.is_empty() {
+                return Err(GitError::Other("this comment has no GitLab thread".into()));
+            }
+            let f = Self::file(body)?;
+            self.act(args::mr_reply(
+                &self.host, &self.repo, number, &to.thread, &f.path,
+            ))
+            .await
+        })
     }
 
     fn problem(&self, e: &GitError) -> Problem {
@@ -266,7 +342,7 @@ impl Forge for Gl {
 
 /// Whether GitLab features can work: glab must start and be signed in to `host` (in
 /// `config_dir` when given). Reads only (`glab api user`).
-pub fn availability_in(
+pub async fn availability_in(
     program: impl Into<PathBuf>,
     dir: &Path,
     log: CommandLog,
@@ -283,7 +359,7 @@ pub fn availability_in(
         return Availability::SignedOut;
     }
     let r = runner(program, dir, log, host, config_dir);
-    match r.run(args::user(host), Mode::Background) {
+    match r.run_async(args::user(host), Mode::Background).await {
         Err(GitError::Spawn { .. }) => Availability::Missing,
         Err(_) => Availability::SignedOut,
         Ok(out) => match model::parse_user(&out) {
@@ -294,7 +370,7 @@ pub fn availability_in(
 }
 
 /// Whether glab starts (`glab --version`).
-pub fn found(program: &Path, log: &CommandLog) -> bool {
+pub async fn found(program: &Path, log: &CommandLog) -> bool {
     let r = runner(
         program,
         &std::env::temp_dir(),
@@ -302,11 +378,11 @@ pub fn found(program: &Path, log: &CommandLog) -> bool {
         DEFAULT_HOST,
         None,
     );
-    r.run(["--version"], Mode::Background).is_ok()
+    r.run_async(["--version"], Mode::Background).await.is_ok()
 }
 
 /// Signs glab in, in `config_dir`, with a pasted token handed over on standard input and wiped.
-pub fn paste_login(
+pub async fn paste_login(
     program: &Path,
     log: &CommandLog,
     config_dir: &Path,
@@ -329,7 +405,9 @@ pub fn paste_login(
         Some(config_dir),
     );
     // glab keeps the token in the system keyring (one per host), never in a file the app asked for.
-    let out = r.run_with_input(args::paste_login(host), Mode::User, Some(line.as_bytes()));
+    let out = r
+        .run_with_input_async(args::paste_login(host), Mode::User, Some(line.as_bytes()))
+        .await;
     // Overwrite the copy before it is freed.
     let mut bytes = line.into_bytes();
     bytes.iter_mut().for_each(|b| *b = 0);
@@ -338,7 +416,7 @@ pub fn paste_login(
 }
 
 /// Who `glab` is signed in as on `host`, in `config_dir`.
-pub fn signed_in_login(
+pub async fn signed_in_login(
     program: &Path,
     log: &CommandLog,
     config_dir: Option<&Path>,
@@ -350,7 +428,9 @@ pub fn signed_in_login(
         log.clone(),
         host,
         config_dir,
-    ) {
+    )
+    .await
+    {
         Availability::Ready { login } => Some(login),
         _ => None,
     }
@@ -406,7 +486,7 @@ pub fn account_hosts(overrides: &std::collections::BTreeMap<String, ForgeKind>) 
 
 /// Every GitLab account glab is signed in to, for each of `hosts`, across the user's own glab
 /// config and the app's folders (`forge-accounts/gitlab/<n>`). Logins only.
-pub fn list_accounts(
+pub async fn list_accounts(
     program: &Path,
     log: &CommandLog,
     data_dir: Option<&Path>,
@@ -423,7 +503,7 @@ pub fn list_accounts(
     let mut out = Vec::new();
     for host in hosts {
         for dir in &dirs {
-            if let Some(login) = signed_in_login(program, log, dir.as_deref(), Some(host)) {
+            if let Some(login) = signed_in_login(program, log, dir.as_deref(), Some(host)).await {
                 out.push(crate::forge::github::accounts::Account {
                     kind: ForgeKind::GitLab,
                     login,
@@ -537,6 +617,7 @@ pub(crate) mod fake {
 mod tests {
     use super::fake::FakeGlab;
     use super::*;
+    use crate::git::Wait as _;
 
     fn gl(f: &FakeGlab, log: &CommandLog, host: Option<&str>) -> Gl {
         Gl::new(&f.program, f.dir.path(), log.clone(), host, "g/p", None)
@@ -555,15 +636,15 @@ mod tests {
         f.answer("ci-list", include_str!("fixtures/ci_list.json"));
         f.answer("issue-list", include_str!("fixtures/issue_list.json"));
         f.answer("release-list", include_str!("fixtures/release_list.json"));
-        assert_eq!(g.change_requests().unwrap().len(), 2);
-        let d = g.change_request(42).unwrap();
+        assert_eq!(g.change_requests().wait().unwrap().len(), 2);
+        let d = g.change_request(42).wait().unwrap();
         assert_eq!(d.review_decision, review::REVIEW_REQUIRED);
         assert_eq!(d.commits.len(), 1);
-        assert_eq!(g.checks(42).unwrap().len(), 3);
+        assert_eq!(g.checks(42).wait().unwrap().len(), 3);
         let head = "1111111111111111111111111111111111111111";
-        assert_eq!(g.runs("feature/parser", head).unwrap().len(), 1);
-        assert_eq!(g.issues().unwrap().len(), 1);
-        assert_eq!(g.releases().unwrap().len(), 2);
+        assert_eq!(g.runs("feature/parser", head).wait().unwrap().len(), 1);
+        assert_eq!(g.issues().wait().unwrap().len(), 1);
+        assert_eq!(g.releases().wait().unwrap().len(), 2);
         assert!(f.calls()[0].starts_with("mr list -R g/p"));
         assert!(log.snapshot().iter().all(|e| e.background));
         assert!(f.hosts().iter().all(|h| h == "hgitlab.com"));
@@ -582,8 +663,8 @@ mod tests {
             "g/sub/p",
             Some(&cfg),
         );
-        g.issues().unwrap();
-        g.default_branch().unwrap_err(); // no answer: not JSON
+        g.issues().wait().unwrap();
+        g.default_branch().wait().unwrap_err(); // no answer: not JSON
         assert!(f.hosts().iter().all(|h| h == "hgitlab.example.org"));
         let want = format!("c{}", cfg.display());
         assert!(f.config_dirs().iter().all(|c| *c == want));
@@ -603,15 +684,20 @@ mod tests {
                 body: "line 1\nline 2".into(),
                 ..Default::default()
             })
+            .wait()
             .unwrap();
         assert_eq!(url, "", "no answer, no URL");
-        g.merge(4, MergeMethod::Rebase, false).unwrap();
-        g.set_draft(4, true).unwrap();
-        g.comment(4, "hi").unwrap();
-        g.review(4, ReviewKind::Approve, "").unwrap();
-        assert!(g.review(4, ReviewKind::RequestChanges, "no").is_err());
-        g.checkout(4).unwrap();
-        g.rerun_failed(5000).unwrap();
+        g.merge(4, MergeMethod::Rebase, false).wait().unwrap();
+        g.set_draft(4, true).wait().unwrap();
+        g.comment(4, "hi").wait().unwrap();
+        g.review(4, ReviewKind::Approve, "").wait().unwrap();
+        assert!(
+            g.review(4, ReviewKind::RequestChanges, "no")
+                .wait()
+                .is_err()
+        );
+        g.checkout(4).wait().unwrap();
+        g.rerun_failed(5000).wait().unwrap();
         let calls = f.calls();
         assert!(
             calls[0].contains("projects/g%2Fp/merge_requests")
@@ -639,7 +725,7 @@ mod tests {
         let g = gl(&f, &log, None);
         f.answer("api-discussions", include_str!("fixtures/discussions.json"));
         f.answer("mr-view", include_str!("fixtures/mr_view.json"));
-        let cs = g.review_comments(42).unwrap();
+        let cs = g.review_comments(42).wait().unwrap();
         assert_eq!(
             cs.len(),
             2,
@@ -660,10 +746,14 @@ mod tests {
                 commit: String::new(),
             },
         )
+        .wait()
         .unwrap();
-        g.reply_review_comment(42, &cs[1], "more secret").unwrap();
+        g.reply_review_comment(42, &cs[1], "more secret")
+            .wait()
+            .unwrap();
         assert!(
             g.reply_review_comment(42, &ReviewComment::default(), "x")
+                .wait()
                 .is_err()
         );
         let calls: Vec<String> = f.calls().iter().map(|c| c.replace('"', "")).collect();
@@ -700,16 +790,16 @@ mod tests {
         let f = FakeGlab::new();
         let dir = f.dir.path();
         assert_eq!(
-            availability_in(dir.join("nope"), dir, log.clone(), None, None),
+            availability_in(dir.join("nope"), dir, log.clone(), None, None).wait(),
             Availability::Missing
         );
         assert_eq!(
-            availability_in(&f.program, dir, log.clone(), None, None),
+            availability_in(&f.program, dir, log.clone(), None, None).wait(),
             Availability::SignedOut
         );
         f.answer("api-user", include_str!("fixtures/user.json"));
         assert_eq!(
-            availability_in(&f.program, dir, log.clone(), None, None),
+            availability_in(&f.program, dir, log.clone(), None, None).wait(),
             Availability::Ready {
                 login: "me-reviewer".into()
             }
@@ -717,14 +807,17 @@ mod tests {
         let g = gl(&f, &log, None);
         f.fail("mr-list", "ERROR: 401 Unauthorized");
         assert_eq!(
-            problem(&g.change_requests().unwrap_err()),
+            problem(&g.change_requests().wait().unwrap_err()),
             Problem::SignedOut
         );
         f.fail("issue-list", "ERROR: 429 Too Many Requests");
-        assert_eq!(problem(&g.issues().unwrap_err()), Problem::RateLimited);
+        assert_eq!(
+            problem(&g.issues().wait().unwrap_err()),
+            Problem::RateLimited
+        );
         f.fail("mr-merge", "ERROR: merge request is not mergeable");
         assert!(matches!(
-            g.problem(&g.merge(1, MergeMethod::Merge, false).unwrap_err()),
+            g.problem(&g.merge(1, MergeMethod::Merge, false).wait().unwrap_err()),
             Problem::Other(_)
         ));
     }
@@ -755,13 +848,13 @@ mod tests {
         let cfg = f.dir.path().join("acct");
         std::fs::create_dir_all(&cfg).unwrap();
         assert_eq!(
-            availability_in(&f.program, f.dir.path(), log.clone(), None, Some(&cfg)),
+            availability_in(&f.program, f.dir.path(), log.clone(), None, Some(&cfg)).wait(),
             Availability::SignedOut
         );
         assert!(f.calls().is_empty());
         std::fs::write(cfg.join("config.yml"), file).unwrap();
         assert!(matches!(
-            availability_in(&f.program, f.dir.path(), log.clone(), None, Some(&cfg)),
+            availability_in(&f.program, f.dir.path(), log.clone(), None, Some(&cfg)).wait(),
             Availability::Ready { .. }
         ));
         let mut o = std::collections::BTreeMap::new();

@@ -32,9 +32,10 @@ pub fn stash_selector(arg: Option<&str>) -> Result<String, CliError> {
         })
 }
 
-fn find_stash(repo: &Repo, arg: Option<&str>) -> Result<Stash, CliError> {
+async fn find_stash(repo: &Repo, arg: Option<&str>) -> Result<Stash, CliError> {
     let sel = stash_selector(arg)?;
     repo.stashes()
+        .await
         .map_err(CliError::git)?
         .into_iter()
         .find(|s| s.selector == sel)
@@ -42,8 +43,22 @@ fn find_stash(repo: &Repo, arg: Option<&str>) -> Result<Stash, CliError> {
 }
 
 /// A git refusal that left conflicts is exit 8.
-pub(crate) fn conflict_or(repo: &Repo, e: crate::git::GitError) -> CliError {
-    let conflicted = repo.status().is_ok_and(|st| {
+/// A write's result, its failure put as [`conflict_or`] says.
+pub(crate) trait OrConflict<T> {
+    async fn or_conflict(self, repo: &Repo) -> Result<T, CliError>;
+}
+
+impl<T> OrConflict<T> for Result<T, crate::git::GitError> {
+    async fn or_conflict(self, repo: &Repo) -> Result<T, CliError> {
+        match self {
+            Ok(v) => Ok(v),
+            Err(e) => Err(conflict_or(repo, e).await),
+        }
+    }
+}
+
+pub(crate) async fn conflict_or(repo: &Repo, e: crate::git::GitError) -> CliError {
+    let conflicted = repo.status().await.is_ok_and(|st| {
         st.files
             .iter()
             .any(|f| matches!(f.state, crate::git::status::FileState::Conflicted { .. }))
@@ -57,11 +72,11 @@ pub(crate) fn conflict_or(repo: &Repo, e: crate::git::GitError) -> CliError {
     err
 }
 
-pub fn stash(cmd: &StashCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
+pub async fn stash(cmd: &StashCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
     match cmd {
         StashCmd::List => {
-            let list = repo.stashes().map_err(CliError::git)?;
+            let list = repo.stashes().await.map_err(CliError::git)?;
             let human = list
                 .iter()
                 .map(|s| format!("{} {}", s.selector, s.message))
@@ -74,7 +89,7 @@ pub fn stash(cmd: &StashCmd, cx: &Context) -> Result<Outcome, CliError> {
             Ok(Outcome::new(json!({ "stashes": rows }), human))
         }
         StashCmd::Save { message, untracked } => {
-            let st = repo.status().map_err(CliError::git)?;
+            let st = repo.status().await.map_err(CliError::git)?;
             let has = st.files.iter().any(|f| {
                 f.is_staged()
                     || (f.is_unstaged()
@@ -85,6 +100,7 @@ pub fn stash(cmd: &StashCmd, cx: &Context) -> Result<Outcome, CliError> {
                 return Ok(Outcome::new(json!({"changed": false}), "nothing to stash"));
             }
             repo.stash_push(message.as_deref().unwrap_or(""), *untracked)
+                .await
                 .map_err(CliError::git)?;
             Ok(Outcome::new(
                 json!({"changed": true, "dry_run": cx.dry_run}),
@@ -92,27 +108,27 @@ pub fn stash(cmd: &StashCmd, cx: &Context) -> Result<Outcome, CliError> {
             ))
         }
         StashCmd::Apply { stash } | StashCmd::Pop { stash } => {
-            let s = find_stash(&repo, stash.as_deref())?;
+            let s = find_stash(&repo, stash.as_deref()).await?;
             let pop = matches!(cmd, StashCmd::Pop { .. });
             let r = if pop {
-                repo.stash_pop(&s.selector)
+                repo.stash_pop(&s.selector).await
             } else {
-                repo.stash_apply(&s.selector)
+                repo.stash_apply(&s.selector).await
             };
-            r.map_err(|e| conflict_or(&repo, e))?;
+            r.or_conflict(&repo).await?;
             Ok(Outcome::new(
                 json!({"stash": s.selector, "dry_run": cx.dry_run}),
                 format!("{} {}", if pop { "popped" } else { "applied" }, s.selector),
             ))
         }
         StashCmd::Drop { stash } => {
-            let s = find_stash(&repo, stash.as_deref())?;
+            let s = find_stash(&repo, stash.as_deref()).await?;
             let data = json!({"stash": s.selector, "id": s.id, "message": s.message});
             cx.confirm(
                 format!("this deletes {} ({})", s.selector, s.message),
                 data.clone(),
             )?;
-            repo.stash_drop(&s.selector).map_err(CliError::git)?;
+            repo.stash_drop(&s.selector).await.map_err(CliError::git)?;
             Ok(Outcome::new(data, format!("dropped {}", s.selector)))
         }
     }
@@ -128,9 +144,9 @@ fn action_json(a: &Action) -> Value {
     json!({"kind": kind, "target": a.target()})
 }
 
-pub fn undo(cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let plan = reflog::plan(&repo.reflog().map_err(CliError::git)?).map_err(|e| {
+pub async fn undo(cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let plan = reflog::plan(&repo.reflog().await.map_err(CliError::git)?).map_err(|e| {
         let msg = match e {
             NoUndo::Nothing => "there is nothing to undo".to_string(),
             NoUndo::Initial => "the first commit cannot be undone".to_string(),
@@ -139,7 +155,11 @@ pub fn undo(cx: &Context) -> Result<Outcome, CliError> {
         CliError::new(exit::PRECONDITION, "no_undo", msg)
     })?;
     // As the app: never take back something already pushed.
-    if repo.undo_unpushes(&plan.action).map_err(CliError::git)? {
+    if repo
+        .undo_unpushes(&plan.action)
+        .await
+        .map_err(CliError::git)?
+    {
         return Err(CliError::new(
             exit::PRECONDITION,
             "pushed",
@@ -147,6 +167,7 @@ pub fn undo(cx: &Context) -> Result<Outcome, CliError> {
         ));
     }
     repo.run_undo(&plan.action, reflog::UNDO_ACTION)
+        .await
         .map_err(CliError::git)?;
     Ok(Outcome::new(
         json!({"undoes": plan.undoes, "action": action_json(&plan.action), "dry_run": cx.dry_run}),
@@ -158,16 +179,18 @@ pub fn undo(cx: &Context) -> Result<Outcome, CliError> {
     ))
 }
 
-pub fn redo(cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let action = reflog::redo_plan(&repo.reflog().map_err(CliError::git)?).ok_or_else(|| {
-        CliError::new(
-            exit::PRECONDITION,
-            "no_redo",
-            "there is nothing to redo (the last action was not an undo)",
-        )
-    })?;
+pub async fn redo(cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let action =
+        reflog::redo_plan(&repo.reflog().await.map_err(CliError::git)?).ok_or_else(|| {
+            CliError::new(
+                exit::PRECONDITION,
+                "no_redo",
+                "there is nothing to redo (the last action was not an undo)",
+            )
+        })?;
     repo.run_undo(&action, reflog::REDO_ACTION)
+        .await
         .map_err(CliError::git)?;
     Ok(Outcome::new(
         json!({"action": action_json(&action), "dry_run": cx.dry_run}),
@@ -177,39 +200,44 @@ pub fn redo(cx: &Context) -> Result<Outcome, CliError> {
 
 /// Runs a long command with its progress lines on stderr (not with `--json`, whose stderr
 /// stays quiet unless something fails).
-fn with_progress<T>(
+async fn with_progress<T, F: Future<Output = Result<T, crate::git::GitError>>>(
     cx: &Context,
-    f: impl FnOnce(&Progress) -> Result<T, crate::git::GitError>,
+    f: impl FnOnce(Progress) -> F,
 ) -> Result<T, crate::git::GitError> {
     let progress = Progress::default();
-    let show = !cx.quiet_progress;
-    let watcher = progress.clone();
-    let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let flag = done.clone();
-    let handle = show.then(|| {
-        std::thread::spawn(move || {
-            let mut last = String::new();
-            while !flag.load(std::sync::atomic::Ordering::Relaxed) {
-                let line = watcher.line();
-                if line != last && !line.is_empty() {
-                    eprintln!("{line}");
-                    last = line;
-                }
-                std::thread::sleep(std::time::Duration::from_millis(200));
-            }
-        })
-    });
-    let r = f(&progress);
-    done.store(true, std::sync::atomic::Ordering::Relaxed);
-    if let Some(h) = handle {
-        let _ = h.join();
+    if cx.quiet_progress {
+        return f(progress).await;
     }
-    r
+    let watcher = progress.clone();
+    let done = std::cell::Cell::new(false);
+    let work = async {
+        let r = f(progress).await;
+        done.set(true);
+        r
+    };
+    // The progress lines are printed while the command runs, on the same thread.
+    let show = async {
+        let mut last = String::new();
+        while !done.get() {
+            let line = watcher.line();
+            if line != last && !line.is_empty() {
+                eprintln!("{line}");
+                last = line;
+            }
+            smol::Timer::after(std::time::Duration::from_millis(200)).await;
+        }
+    };
+    smol::future::zip(work, show).await.0
 }
 
-pub fn fetch(cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    with_progress(cx, |p| repo.fetch_all(crate::git::Mode::User, p)).map_err(CliError::git)?;
+pub async fn fetch(cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    with_progress(cx, |p| {
+        let repo = &repo;
+        async move { repo.fetch_all(crate::git::Mode::User, &p).await }
+    })
+    .await
+    .map_err(CliError::git)?;
     Ok(Outcome::new(json!({"dry_run": cx.dry_run}), "fetched"))
 }
 
@@ -221,33 +249,38 @@ fn mode_word(m: PullMode) -> &'static str {
     }
 }
 
-pub fn pull(a: &PullArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (settings, repo) = cx.open()?;
+pub async fn pull(a: &PullArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (settings, repo) = cx.open().await?;
     let mode = match a.mode {
         Some(PullModeArg::FfIfPossible) => PullMode::FfIfPossible,
         Some(PullModeArg::FfOnly) => PullMode::FfOnly,
         Some(PullModeArg::Rebase) => PullMode::Rebase,
         None => settings.pull_mode,
     };
-    with_progress(cx, |p| repo.pull(mode, p)).map_err(|e| {
+    let pulled = with_progress(cx, |p| {
+        let repo = &repo;
+        async move { repo.pull(mode, &p).await }
+    })
+    .await;
+    if let Err(e) = pulled {
         if crate::git::branch_ops::is_diverged_error(&e) {
             let mut err = CliError::git(e);
             err.exit = exit::PRECONDITION;
             err.code = "diverged";
             err.hint = Some("pull with --mode ff-if-possible or --mode rebase".into());
-            return err;
+            return Err(err);
         }
-        conflict_or(&repo, e)
-    })?;
+        return Err(conflict_or(&repo, e).await);
+    }
     Ok(Outcome::new(
         json!({"mode": mode_word(mode), "dry_run": cx.dry_run}),
         format!("pulled ({})", mode_word(mode)),
     ))
 }
 
-pub fn push(a: &PushArgs, cx: &Context) -> Result<Outcome, CliError> {
-    let (_, repo) = cx.open()?;
-    let st = repo.status().map_err(CliError::git)?;
+pub async fn push(a: &PushArgs, cx: &Context) -> Result<Outcome, CliError> {
+    let (_, repo) = cx.open().await?;
+    let st = repo.status().await.map_err(CliError::git)?;
     let branch = st.branch.head.clone().ok_or_else(|| {
         CliError::new(
             exit::PRECONDITION,
@@ -257,7 +290,7 @@ pub fn push(a: &PushArgs, cx: &Context) -> Result<Outcome, CliError> {
     })?;
     let has_upstream = st.branch.upstream.is_some();
     // As the app: say plainly when the remote moved since the last fetch (the lease refuses then).
-    let remote_moved = a.force_with_lease && repo.remote_moved().unwrap_or(false);
+    let remote_moved = a.force_with_lease && repo.remote_moved().await.unwrap_or(false);
     if remote_moved {
         eprintln!(
             "warning: {branch} on the remote has changed since your last fetch; fetch and look first"
@@ -282,8 +315,13 @@ pub fn push(a: &PushArgs, cx: &Context) -> Result<Outcome, CliError> {
         )?;
     }
     with_progress(cx, |p| {
-        repo.push_branch_with(has_upstream, a.force_with_lease, a.no_verify, p)
+        let repo = &repo;
+        async move {
+            repo.push_branch_with(has_upstream, a.force_with_lease, a.no_verify, &p)
+                .await
+        }
     })
+    .await
     .map_err(CliError::git)?;
     Ok(Outcome::new(
         json!({"branch": branch, "set_upstream": !has_upstream, "force": a.force_with_lease, "remote_moved": remote_moved, "dry_run": cx.dry_run}),

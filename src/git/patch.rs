@@ -8,6 +8,17 @@
 
 use std::fmt::Write as _;
 
+/// Which way a change that touches only line endings went.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineEndings {
+    /// Windows endings (CRLF) became Unix ones (LF).
+    ToLf,
+    /// Unix endings became Windows ones.
+    ToCrlf,
+    /// Some lines each way.
+    Mixed,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LineKind {
     Context,
@@ -76,6 +87,36 @@ pub enum PatchError {
 }
 
 impl FilePatch {
+    /// `Some` when every change only adds or drops a line's `\r`: each hunk removes and adds
+    /// the same lines in the same order, differing only in their endings. Pure.
+    pub fn only_line_endings(&self) -> Option<LineEndings> {
+        let (mut to_lf, mut to_crlf) = (0usize, 0usize);
+        for hunk in &self.hunks {
+            let of = |kind| hunk.lines.iter().filter(move |l| l.kind == kind);
+            let (gone, came): (Vec<_>, Vec<_>) = (
+                of(LineKind::Removed).collect(),
+                of(LineKind::Added).collect(),
+            );
+            if gone.len() != came.len() {
+                return None;
+            }
+            for (a, b) in gone.iter().zip(&came) {
+                let (ta, tb) = (a.text.strip_suffix('\r'), b.text.strip_suffix('\r'));
+                match (ta, tb) {
+                    (Some(x), None) if x == b.text => to_lf += 1,
+                    (None, Some(y)) if y == a.text => to_crlf += 1,
+                    _ => return None,
+                }
+            }
+        }
+        match (to_lf, to_crlf) {
+            (0, 0) => None,
+            (_, 0) => Some(LineEndings::ToLf),
+            (0, _) => Some(LineEndings::ToCrlf),
+            _ => Some(LineEndings::Mixed),
+        }
+    }
+
     pub fn parse(text: &str) -> Result<Self, PatchError> {
         let mut lines: Vec<&str> = text.split('\n').collect();
         if lines.last() == Some(&"") {
@@ -352,6 +393,28 @@ fn parse_hunk_header(line: &str) -> Result<Hunk, PatchError> {
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn a_change_of_line_endings_only_is_named() {
+        let patch = |body: &str| {
+            FilePatch::parse(&format!(
+                "diff --git a/f b/f\n--- a/f\n+++ b/f\n@@ -1,2 +1,2 @@\n{body}"
+            ))
+            .unwrap()
+        };
+        let lf = patch("-one\r\n-two\r\n+one\n+two\n");
+        assert_eq!(lf.only_line_endings(), Some(LineEndings::ToLf));
+        let crlf = patch("-one\n-two\n+one\r\n+two\r\n");
+        assert_eq!(crlf.only_line_endings(), Some(LineEndings::ToCrlf));
+        let mixed = patch("-one\r\n-two\n+one\n+two\r\n");
+        assert_eq!(mixed.only_line_endings(), Some(LineEndings::Mixed));
+        // A real edit anywhere is a real change.
+        let edit = patch("-one\r\n-two\r\n+one\n+TWO\n");
+        assert_eq!(edit.only_line_endings(), None);
+        let added = patch(" one\n+two\n");
+        assert_eq!(added.only_line_endings(), None);
+    }
+
     use super::*;
 
     const TWO_HUNKS: &str = "diff --git a/f.txt b/f.txt

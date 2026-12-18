@@ -44,15 +44,15 @@ the local Linux gate from Windows.
 | Tag equals `Cargo.toml` version | refused early on every runner, before minutes are spent |
 | apt packages (Linux) | GPUI's xkbcommon, wayland, vulkan, xcb, fontconfig, freetype (the same list as `ci/Dockerfile`) |
 | `rust-cache` keyed `deploy-<target>` | one cache per target; deploy caches never mix with PR caches |
-| `wix` 5.0.2 (Windows) | `dotnet tool install --global`; v6/v7 are under the OSMF EULA (`rulebook/dependencies.md`) |
 | clippy, `nextest --no-fail-fast` | the gate on that platform; all failures listed at once |
 | `packaging/package.sh <target> dist` | PDFium download + SHA-256, `cargo build --release --locked`, the package, `.sha256` |
-| PDFium check | Linux/macOS: unpack the tarball, run `draws_the_first_page_with_a_real_library` with `GIT_EZE_TEST_PDFIUM` pointing at the packaged library. Windows: `wix msi decompile` and grep for the screens, PATH entry and `pdfium.dll` |
+| PDFium check | Linux/macOS: unpack the tarball, run `draws_the_first_page_with_a_real_library` with `GIT_EZE_TEST_PDFIUM` pointing at the packaged library. Windows: skipped here; the programs go to `windows-msi` as `payload-<target>` |
+| `windows-msi` (Linux, `ubuntu:26.04` container) | `packaging/windows/msi.sh <target> payload dist`: wixl 0.106 packs the `.msi`, then `msiinfo export` checks the screens, PATH entry, condition, upgrade code and files |
 | `upload-artifact` `asset-<target>` | `publish` downloads them all with `merge-multiple` |
 
-`publish` copies the MSVC `.msi` to the old `-x86_64-pc-windows-gnu.msi` name (with its own `.sha256`) so a 0.1.x
-app, whose updater asks for the GNU name, still updates; the MSI's UpgradeCode replaces the old install. Drop it once
-no 0.1.x installs remain.
+`publish` uploads each job's assets as they are. From 0.1.3 there is no copy under the old
+`-x86_64-pc-windows-gnu.msi` name (decisions/release-pipeline.md D2): a 0.1.0 install, whose updater asks for that
+name, is updated by hand once.
 
 ## Asset names are a contract
 
@@ -76,10 +76,12 @@ the program, `git-eze-cli` and the PDFium library, which `updates::self_update` 
 
 ## The Windows installer
 
-- `packaging/windows/git-eze.wxs` is WiX v4-schema source built by WiX 5 (`wix build -arch x64 -d ...`). The screens
-  are our own `<UI>` (no WiX UI extension): `PathOptions` (the PATH checkbox, first install only), `ProgressDlg`
+- `packaging/windows/git-eze.wxs` is WiX v3-schema source built by wixl 0.106 (`wixl --ext ui -a x64 -D ...`, in
+  `packaging/windows/msi.sh`; `--ext ui` is what makes wixl write the dialog tables). The screens are our own
+  `<UI Id="GitEzeUI">` in a `Fragment`, pulled in by `<UIRef>` (wixl rejects `<UI>` directly under `<Product>`): `PathOptions` (the PATH checkbox, first install only), `ProgressDlg`
   (modeless), `DoneDlg`, `CancelledDlg`, `FailedDlg` (shows `[MsiLogFileLocation]`), on `OnExit` success, cancel
-  and error. `tests/installer.rs` reads the source; `wix msi decompile` shows what a built MSI holds.
+  and error. `tests/installer.rs` reads the source; `msiinfo export <msi> <Table>` shows what a built MSI holds. wixl
+  has no `RemoveFolder Directory=` and no arm64 label (the arm64 package is labelled x64).
 - `Environment` with `Action="set" Part="last" Permanent="no" System="no"` writes `=-PATH` / `[~];[INSTALLDIR]`:
   one user PATH segment, removed on uninstall. The `CliPath` component's `Condition="ADD_CLI_TO_PATH = 1"` lets the
   checkbox (or `ADD_CLI_TO_PATH=0` unattended) skip only that.
@@ -92,6 +94,8 @@ the program, `git-eze-cli` and the PDFium library, which `updates::self_update` 
 ## Prove a CI change locally before it ships
 
 On the maintainer's Windows machine: `actionlint .github/workflows/*.yml`; the Windows package with
-`bash packaging/package.sh x86_64-pc-windows-msvc <scratch>/dist` (WiX 5 on PATH); the Linux gate with
+`bash packaging/package.sh x86_64-pc-windows-msvc <scratch>/dist` stages the programs, then
+`packaging/windows/msi.sh` in `docker run ubuntu:26.04` (with `wixl msitools`) packs them, and `msiexec /a <msi>
+/qn TARGETDIR=<scratch>` unpacks it without installing; the Linux gate with
 `docker build -f ci/Dockerfile .`. aarch64 Linux and macOS are proved only by a real deploy run: say so in the
 commit.

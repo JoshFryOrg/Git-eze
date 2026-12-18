@@ -59,6 +59,8 @@ pub(super) struct CommitBox {
     pub skip_hooks: bool,
     /// The "Options" disclosure (amend, skip checks) is open; closed by default.
     pub options_open: bool,
+    /// The box stashes instead of committing (its Stash tab, maintainer 2026-12-18).
+    pub stash_mode: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -71,50 +73,12 @@ pub(super) type Then = Rc<dyn Fn(&mut Tab, &mut Window, &mut Context<Tab>)>;
 /// four rows with their headings.
 const FILES_MIN: f32 = 9.;
 impl Tab {
-    pub(super) fn new_commit_box(window: &mut Window, cx: &mut Context<Self>) -> CommitBox {
-        let summary = cx.new(|cx| InputState::new(window, cx).placeholder(s::SUMMARY));
-        let description = cx.new(|cx| {
-            TextareaState::new(window, cx)
-                .auto_grow(3, 10)
-                .placeholder(s::DESCRIPTION)
-        });
-        let on_event =
-            |this: &mut Self, ev: &InputEvent, window: &mut Window, cx: &mut Context<Self>| {
-                match ev {
-                    InputEvent::Change => cx.notify(),
-                    // Ctrl+Enter inside an input is taken by the input itself; it arrives here.
-                    InputEvent::PressEnter {
-                        secondary: true, ..
-                    } => this.commit(false, false, window, cx),
-                    _ => {}
-                }
-            };
-        let subs = vec![
-            cx.subscribe_in(&summary, window, move |this, _, ev: &InputEvent, w, cx| {
-                on_event(this, ev, w, cx)
-            }),
-            cx.subscribe_in(
-                &description,
-                window,
-                move |this, _, ev: &InputEvent, w, cx| on_event(this, ev, w, cx),
-            ),
-        ];
-        CommitBox {
-            summary,
-            description,
-            amend: false,
-            skip_hooks: false,
-            options_open: false,
-            _subscriptions: subs,
-        }
-    }
-
     /// Runs a write in the background, then refreshes; `on_ok` runs after a success.
-    pub(super) fn run_write(
+    pub(super) fn run_write<F: Future<Output = Result<(), String>> + Send + 'static>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo) -> Result<(), String> + Send + 'static,
+        f: impl FnOnce(Repo) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         self.run_write_with(window, cx, f, move |this, (), window, cx| {
@@ -125,11 +89,14 @@ impl Tab {
     /// As `run_write`, handing a success value to `on_ok` (a delete that needs a second
     /// confirmation, for example). An error is shown in the banner; the progress banner of a
     /// long command is cleared either way.
-    pub(super) fn run_write_with<T: Send + 'static>(
+    pub(super) fn run_write_with<
+        T: Send + 'static,
+        F: Future<Output = Result<T, String>> + Send + 'static,
+    >(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo) -> Result<T, String> + Send + 'static,
+        f: impl FnOnce(Repo) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
     ) {
         self.run_write_full(window, cx, f, on_ok, |this, e, _, _| {
@@ -139,11 +106,14 @@ impl Tab {
 
     /// As `run_write_with`, with `on_err` deciding how a failure is shown (a failing hook gets
     /// its own banner with Retry).
-    pub(super) fn run_write_full<T: Send + 'static>(
+    pub(super) fn run_write_full<
+        T: Send + 'static,
+        F: Future<Output = Result<T, String>> + Send + 'static,
+    >(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        f: impl FnOnce(&Repo) -> Result<T, String> + Send + 'static,
+        f: impl FnOnce(Repo) -> F + Send + 'static,
         on_ok: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
         on_err: impl FnOnce(&mut Self, String, &mut Window, &mut Context<Self>) + 'static,
     ) {
@@ -157,10 +127,15 @@ impl Tab {
         self.hook_failure = None;
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx.background_spawn(async move { f(&repo) }).await;
+            // The write is awaited: no thread waits while git runs.
+            let result = f(repo).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
-                this.progress = None;
+                if let Some((label, _)) = this.progress.take()
+                    && result.is_ok()
+                {
+                    this.progress_done = Some(super::branches::done_label(label));
+                }
                 // Rows move after a write; the pointer's row is found again on its next move.
                 this.hovered_row = None;
                 match result {
@@ -309,7 +284,10 @@ impl Tab {
             this.run_write(
                 window,
                 cx,
-                move |r| r.stage(&p).map_err(|e| e.to_string()),
+                move |r| async move {
+                    let r = &r;
+                    r.stage(&p).await.map_err(|e| e.to_string())
+                },
                 |_, _, _| {},
             );
         });
@@ -319,7 +297,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.unstage(&paths).map_err(|e| e.to_string()),
+            move |r| async move {
+                let r = &r;
+                r.unstage(&paths).await.map_err(|e| e.to_string())
+            },
             |_, _, _| {},
         );
     }
@@ -341,7 +322,10 @@ impl Tab {
             this.run_write(
                 window,
                 cx,
-                |r| r.stage_all().map_err(|e| e.to_string()),
+                move |r| async move {
+                    let r = &r;
+                    r.stage_all().await.map_err(|e| e.to_string())
+                },
                 |_, _, _| {},
             );
         });
@@ -351,7 +335,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            |r| r.unstage_all().map_err(|e| e.to_string()),
+            move |r| async move {
+                let r = &r;
+                r.unstage_all().await.map_err(|e| e.to_string())
+            },
             |_, _, _| {},
         );
     }
@@ -375,7 +362,10 @@ impl Tab {
                 this.run_write(
                     window,
                     cx,
-                    move |r| r.discard(&e, staged).map_err(|e| e.to_string()),
+                    move |r| async move {
+                        let r = &r;
+                        r.discard(&e, staged).await.map_err(|e| e.to_string())
+                    },
                     |_, _, _| {},
                 );
             },
@@ -386,7 +376,10 @@ impl Tab {
         self.run_write(
             window,
             cx,
-            move |r| r.add_to_gitignore(&pattern).map_err(|e| e.to_string()),
+            move |r| async move {
+                let r = &r;
+                r.add_to_gitignore(&pattern).map_err(|e| e.to_string())
+            },
             |_, _, _| {},
         );
     }
@@ -403,82 +396,6 @@ impl Tab {
             return Err(PatchError::NothingSelected);
         }
         fp.select(&lines, action.direction())
-    }
-
-    /// Sets the summary's conventional type (N2g), adding the branch's issue key in front when
-    /// the summary has none yet.
-    pub(super) fn set_commit_type(
-        &mut self,
-        ty: &str,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        use crate::app::commit_help;
-        let current = self.commit_box.summary.read(cx).value().to_string();
-        let mut next = commit_help::with_type(&current, ty);
-        if let Some(key) = self
-            .current_branch()
-            .as_deref()
-            .and_then(commit_help::issue_key)
-            && !current.contains(&key)
-        {
-            next = format!("{key}: {next}");
-        }
-        self.commit_box
-            .summary
-            .update(cx, |i, cx| i.set_value(next, window, cx));
-        cx.notify();
-    }
-
-    /// Puts the branch's issue key (`ABC-123: `) in front of the summary (N2g).
-    pub(super) fn insert_issue_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let branch = self.current_branch();
-        let Some(prefix) = crate::app::commit_help::prefill(branch.as_deref()) else {
-            self.op_notice = Some(s::COMMIT_NO_KEY.to_string());
-            cx.notify();
-            return;
-        };
-        let current = self.commit_box.summary.read(cx).value().to_string();
-        if current.starts_with(&prefix) {
-            return;
-        }
-        self.commit_box.summary.update(cx, |i, cx| {
-            i.set_value(format!("{prefix}{current}"), window, cx)
-        });
-        cx.notify();
-    }
-
-    /// Fills the description from git's `commit.template` (comment lines left out), read off
-    /// the UI thread; an empty description only, so nothing typed is replaced.
-    pub(super) fn use_commit_template(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(repo) = self.repo.as_ref().map(|s| s.repo.clone()) else {
-            return;
-        };
-        cx.spawn_in(window, async move |this, cx| {
-            let text = cx
-                .background_spawn(async move {
-                    repo.commit_template()
-                        .and_then(|t| crate::app::commit_help::template_text(&t))
-                })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| {
-                match text {
-                    None => this.op_notice = Some(s::COMMIT_NO_TEMPLATE.to_string()),
-                    Some(t) => {
-                        let d = this.commit_box.description.read(cx).value().to_string();
-                        if d.trim().is_empty() {
-                            this.commit_box
-                                .description
-                                .update(cx, |i, cx| i.set_value(t, window, cx));
-                        } else {
-                            this.op_notice = Some(s::COMMIT_TEMPLATE_KEPT.to_string());
-                        }
-                    }
-                }
-                cx.notify();
-            });
-        })
-        .detach();
     }
 
     /// Stages (or, in a staged diff, unstages) the selected lines: the keyboard's way to the
@@ -602,7 +519,12 @@ impl Tab {
             this.run_write(
                 window,
                 cx,
-                move |r| r.apply(&patch, action.target()).map_err(|e| e.to_string()),
+                move |r| async move {
+                    let r = &r;
+                    r.apply(&patch, action.target())
+                        .await
+                        .map_err(|e| e.to_string())
+                },
                 |this, _, cx| {
                     this.line_selection = None;
                     cx.notify();
@@ -623,41 +545,6 @@ impl Tab {
         }
     }
 
-    fn set_amend(&mut self, on: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.commit_box.amend = on;
-        cx.notify();
-        let empty = self.commit_box.summary.read(cx).value().trim().is_empty();
-        let Some(state) = self.repo.as_ref() else {
-            return;
-        };
-        if !on || !empty || state.commits.is_empty() {
-            return;
-        }
-        let repo = state.repo.clone();
-        cx.spawn_in(window, async move |this, cx| {
-            let msg = cx
-                .background_spawn(async move { repo.last_message() })
-                .await;
-            let _ = this.update_in(cx, |this, window, cx| match msg {
-                Ok(m) => {
-                    let (summary, body) = split_message(&m);
-                    this.commit_box
-                        .summary
-                        .update(cx, |i, cx| i.set_value(summary, window, cx));
-                    this.commit_box
-                        .description
-                        .update(cx, |i, cx| i.set_value(body, window, cx));
-                    cx.notify();
-                }
-                Err(e) => {
-                    this.op_error = Some(e.to_string());
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
-    }
-
     /// Commits the staged changes (or everything, with `stage_all`), then pushes if asked.
     pub(super) fn commit(
         &mut self,
@@ -667,139 +554,6 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         self.commit_with(stage_all, push, None, window, cx);
-    }
-
-    /// As `commit`; `skip_hooks` overrides the commit box's own choice (Retry from a failed hook's
-    /// banner). Hook output streams into the progress banner.
-    pub(super) fn commit_with(
-        &mut self,
-        stage_all: bool,
-        push: bool,
-        skip_hooks: Option<bool>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.busy {
-            return;
-        }
-        let Some(st) = self.repo.as_ref().and_then(|s| s.status.clone()) else {
-            return;
-        };
-        let summary = self.commit_box.summary.read(cx).value().trim().to_string();
-        let body = self
-            .commit_box
-            .description
-            .read(cx)
-            .value()
-            .trim()
-            .to_string();
-        if summary.is_empty() {
-            self.op_error = Some(s::NEED_SUMMARY.into());
-            cx.notify();
-            return;
-        }
-        let amend = self.commit_box.amend;
-        if !stage_all && !amend && st.staged().next().is_none() {
-            self.op_error = Some(s::NOTHING_STAGED.into());
-            cx.notify();
-            return;
-        }
-        let message = if body.is_empty() {
-            summary
-        } else {
-            format!("{summary}\n\n{body}")
-        };
-        let opts = CommitOptions {
-            amend,
-            skip_hooks: skip_hooks.unwrap_or(self.commit_box.skip_hooks),
-        };
-        let has_upstream = st.branch.upstream.is_some();
-        let committed_root = self.root();
-        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            let committed_root = committed_root.clone();
-            let message = message.clone();
-            // Which step failed, so a failing hook is named for the right operation.
-            let failed_at = std::sync::Arc::new(std::sync::Mutex::new(None));
-            let failed = failed_at.clone();
-            let clear = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-                this.commit_box.amend = false;
-                this.commit_box
-                    .summary
-                    .update(cx, |i, cx| i.set_value("", window, cx));
-                this.commit_box
-                    .description
-                    .update(cx, |i, cx| i.set_value("", window, cx));
-            };
-            this.run_long_full(
-                if push {
-                    s::COMMITTING_AND_PUSHING
-                } else {
-                    s::COMMITTING
-                },
-                window,
-                cx,
-                move |r, p| {
-                    let mark = |op| {
-                        if let Ok(mut f) = failed.lock() {
-                            *f = Some(op);
-                        }
-                    };
-                    if stage_all {
-                        r.stage_all().map_err(|e| e.to_string())?;
-                    }
-                    r.commit_streamed(&message, opts, p).map_err(|e| {
-                        mark(HookedOp::Commit);
-                        super::branches::error_text(&e)
-                    })?;
-                    if push {
-                        r.push_branch_with(has_upstream, false, opts.skip_hooks, p)
-                            .map_err(|e| {
-                                mark(HookedOp::Push);
-                                super::branches::error_text(&e)
-                            })?;
-                    }
-                    Ok(())
-                },
-                move |this, w, cx| {
-                    clear(this, w, cx);
-                    if push && this.root() == committed_root {
-                        this.offer_push_signin(w, cx);
-                    }
-                },
-                move |this, e, window, cx| {
-                    let op = failed_at.lock().ok().and_then(|f| *f);
-                    match op {
-                        Some(HookedOp::Commit) => this.report_hook_failure(
-                            HookedOp::Commit,
-                            e,
-                            Rc::new(move |this, skip, w, cx| {
-                                this.commit_with(false, push, Some(skip), w, cx)
-                            }),
-                            cx,
-                        ),
-                        Some(HookedOp::Push) => {
-                            // The commit was made: only the push is retried.
-                            clear(this, window, cx);
-                            if this.signin_after_push_failure(&e, false, window, cx) {
-                                return;
-                            }
-                            this.report_hook_failure(
-                                HookedOp::Push,
-                                e,
-                                Rc::new(|this, skip, w, cx| this.push_with(false, skip, w, cx)),
-                                cx,
-                            )
-                        }
-                        None => this.op_error = Some(e),
-                    }
-                },
-            );
-        };
-        if stage_all {
-            self.with_marker_check(self.unstaged_paths(), window, cx, go);
-        } else {
-            go(self, window, cx);
-        }
     }
 
     pub(super) fn on_commit(
@@ -838,226 +592,17 @@ impl Tab {
         self.unstage_all(window, cx);
     }
 
-    /// The Stage / Unstage button shown on a hovered row.
-    pub(super) fn row_action(
-        &self,
-        kind: ListKind,
-        path: String,
-        key: usize,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        if kind == ListKind::Conflicted {
-            return Some(
-                crate::ui::button::primary(("row-action", key), crate::ui::button::Size::Small)
-                    .label(s::RESOLVE)
-                    .disabled(self.busy)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.open_conflict(path.clone(), window, cx);
-                    }))
-                    .into_any_element(),
-            );
-        }
-        let (label, stage) = match kind {
-            ListKind::Unstaged | ListKind::Conflicted => (s::STAGE, true),
-            ListKind::Staged => (s::UNSTAGE, false),
-            ListKind::Commit => return None,
-        };
-        Some(
-            crate::ui::button::secondary(("row-action", key), crate::ui::button::Size::Small)
-                .label(label)
-                .disabled(self.busy)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    if stage {
-                        this.stage_paths(vec![path.clone()], window, cx);
-                    } else {
-                        this.unstage_paths(vec![path.clone()], window, cx);
-                    }
-                }))
-                .into_any_element(),
-        )
-    }
-
-    /// The right-click menu on a file row.
-    pub(super) fn file_menu(
-        &self,
-        kind: ListKind,
-        path: String,
-        cx: &mut Context<Self>,
-    ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
-        let weak = cx.entity().downgrade();
-        let state = self.repo.as_ref().expect("repo open");
-        let root: PathBuf = state.repo.root.clone();
-        let entry = state
-            .status
-            .as_ref()
-            .and_then(|st| st.files.iter().find(|f| f.path == path).cloned());
-        let has_tool = state.merge_tool.is_some();
-        // A commit's file list belongs to the selected commit; the others to the working tree.
-        let (rev, gone) = match kind {
-            ListKind::Commit => {
-                let id = state.selected_commit().map(|c| c.id.clone());
-                let gone = state.commit_files.as_ref().is_some_and(|(cid, files)| {
-                    Some(cid) == id.as_ref()
-                        && files.iter().any(|f| f.path == path && f.status == 'D')
-                });
-                (id, gone)
-            }
-            _ => (
-                None,
-                entry
-                    .as_ref()
-                    .is_some_and(|e| matches!(&e.state, FileState::Untracked)),
-            ),
-        };
-        let explore_items = self.file_explore_items(rev, &path, gone, cx);
-        let lfs_items = self.lfs_file_items(&path, cx);
-        move |menu, window, cx| {
-            let mut menu = menu;
-            let item = |label: &'static str, f: Then| {
-                let weak = weak.clone();
-                crate::ui::menus::item(label).on_click(move |_, window, cx| {
-                    let f = f.clone();
-                    let _ = weak.update(cx, |this, cx| f(this, window, cx));
-                })
-            };
-            if let Some(entry) = entry.clone()
-                && kind != ListKind::Commit
-            {
-                let p = entry.path.clone();
-                if kind == ListKind::Conflicted {
-                    let (a, b, c, d) = (p.clone(), p.clone(), p.clone(), p.clone());
-                    menu = menu
-                        .item(item(
-                            s::RESOLVE,
-                            Rc::new(move |this, w, cx| this.open_conflict(a.clone(), w, cx)),
-                        ))
-                        .item(item(
-                            s::TAKE_OURS_FILE,
-                            Rc::new(move |this, w, cx| {
-                                this.resolve_path(b.clone(), w, cx, |r, p| {
-                                    r.take_side(p, crate::git::conflict::Side::Ours)
-                                })
-                            }),
-                        ))
-                        .item(item(
-                            s::TAKE_THEIRS_FILE,
-                            Rc::new(move |this, w, cx| {
-                                this.resolve_path(c.clone(), w, cx, |r, p| {
-                                    r.take_side(p, crate::git::conflict::Side::Theirs)
-                                })
-                            }),
-                        ));
-                    if has_tool {
-                        menu = menu.item(item(
-                            s::OPEN_MERGE_TOOL,
-                            Rc::new(move |this, w, cx| this.run_merge_tool(d.clone(), w, cx)),
-                        ));
-                    }
-                    menu = menu.item(item(
-                        s::MARK_RESOLVED,
-                        Rc::new(move |this, w, cx| this.stage_paths(vec![p.clone()], w, cx)),
-                    ));
-                } else if kind == ListKind::Staged {
-                    menu = menu.item(item(
-                        s::UNSTAGE,
-                        Rc::new(move |this, w, cx| this.unstage_paths(vec![p.clone()], w, cx)),
-                    ));
-                } else {
-                    menu = menu.item(item(
-                        s::STAGE,
-                        Rc::new(move |this, w, cx| this.stage_paths(vec![p.clone()], w, cx)),
-                    ));
-                }
-                if kind != ListKind::Conflicted {
-                    let e = entry.clone();
-                    let staged = kind == ListKind::Staged;
-                    menu = menu.item(item(
-                        s::DISCARD,
-                        Rc::new(move |this, w, cx| this.discard_file(e.clone(), staged, w, cx)),
-                    ));
-                }
-                if kind == ListKind::Unstaged {
-                    let (weak, ipath) = (weak.clone(), entry.path.clone());
-                    menu = crate::ui::menus::sub(
-                        menu.separator(),
-                        s::IGNORE_SUBMENU,
-                        window,
-                        cx,
-                        move |mut m, _, _| {
-                            for (k, pattern) in ops::ignore_choices(&ipath) {
-                                let label = match k {
-                                    IgnoreKind::File => s::IGNORE_FILE,
-                                    IgnoreKind::Folder => s::IGNORE_FOLDER,
-                                    IgnoreKind::Extension => s::IGNORE_EXT,
-                                };
-                                let weak = weak.clone();
-                                m = m.item(crate::ui::menus::item(label).on_click(
-                                    move |_, w, cx| {
-                                        let p = pattern.clone();
-                                        let _ = weak.update(cx, |this, cx| this.ignore(p, w, cx));
-                                    },
-                                ));
-                            }
-                            m
-                        },
-                    );
-                }
-                menu = lfs_items(menu.separator());
-            }
-            menu = explore_items(menu).separator();
-            let full = root.join(&path);
-            let text = path.clone();
-            menu = menu.item(
-                crate::ui::menus::item(s::COPY_PATH).on_click(move |_, _, cx| {
-                    cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
-                }),
-            );
-            // The working-tree copy: from a commit's list too, while the file is still there.
-            let editable = !gone || kind != ListKind::Commit;
-            let (pe, po, weak) = (path.clone(), path.clone(), weak.clone());
-            crate::ui::menus::sub(menu, s::OPEN_SUBMENU, window, cx, move |m, _, _| {
-                let (pe, po, we, wo) = (pe.clone(), po.clone(), weak.clone(), weak.clone());
-                let m = if editable {
-                    m.item(
-                        crate::ui::menus::item(s::EDIT_FILE).on_click(move |_, w, cx| {
-                            let _ = we.update(cx, |this, cx| this.edit_file(pe.clone(), w, cx));
-                        }),
-                    )
-                    .item(
-                        crate::ui::menus::item(s::OPEN_IN_EDITOR).on_click(move |_, _, cx| {
-                            let _ = wo.update(cx, |this, cx| this.open_in_editor(po.clone(), cx));
-                        }),
-                    )
-                } else {
-                    m
-                };
-                let (f, full) = (full.clone(), full.clone());
-                m.item(
-                    crate::ui::menus::item(s::OPEN_FILE).on_click(move |_, _, _| {
-                        if let Err(e) = ops::open_with_os(&f) {
-                            tracing::warn!("could not open {}: {e}", f.display());
-                        }
-                    }),
-                )
-                .item(
-                    crate::ui::menus::item(s::SHOW_IN_FOLDER).on_click(move |_, _, _| {
-                        if let Err(e) = ops::show_in_folder(&full) {
-                            tracing::warn!("could not show {}: {e}", full.display());
-                        }
-                    }),
-                )
-            })
-        }
-    }
-
     /// The line buttons above a working-tree diff (each hunk's own buttons sit on its divider),
     /// or why staging by line is off.
     pub(super) fn render_hunk_bar(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = cx.theme().clone();
         let actions = self.hunk_actions();
-        if actions.is_empty() {
+        // The rendered view (Markdown, a table) has no lines to select.
+        let rendered = self
+            .diff_render
+            .as_ref()
+            .is_some_and(|(src, _)| self.diff_open.as_ref() == Some(src));
+        if actions.is_empty() || rendered {
             return None;
         }
         let bar = div()
@@ -1290,265 +835,6 @@ impl Tab {
             .collect()
     }
 
-    /// Claude's message, greyed: streaming text first, then the answer with Use / Discard.
-    fn render_ai_draft(
-        &self,
-        theme: &gpui_kit::component::Theme,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let d = self.ai_draft.as_ref()?;
-        let done = d.answer.is_some();
-        let text = d.shown();
-        let small = crate::ui::button::Size::Small;
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_1()
-                .p_2()
-                .border_1()
-                .border_color(theme.border)
-                .radius_box()
-                .child(
-                    div()
-                        .id("ai-draft-text")
-                        .max_h(rems(10.))
-                        .overflow_y_scroll()
-                        .text_sm()
-                        .italic()
-                        .text_color(theme.muted_foreground)
-                        .child(SharedString::from(if text.is_empty() {
-                            s::AI_WRITING.to_string()
-                        } else {
-                            text
-                        })),
-                )
-                .when(done, |el| {
-                    el.child(
-                        div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(s::AI_DRAFT_HINT),
-                    )
-                    .child(
-                        crate::ui::pattern::dialog_footer()
-                            .child(
-                                crate::ui::button::secondary("ai-draft-discard", small)
-                                    .label(s::AI_DISCARD)
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.ai_discard_draft(cx)),
-                                    ),
-                            )
-                            .child(
-                                crate::ui::button::primary("ai-draft-use", small)
-                                    .label(s::AI_USE_MESSAGE)
-                                    .tooltip(
-                                        crate::ui::keymap::commands()
-                                            .iter()
-                                            .find(|c| c.id == "ai-accept-message")
-                                            .map(crate::ui::keymap::shown_keys)
-                                            .unwrap_or_default(),
-                                    )
-                                    .on_click(
-                                        cx.listener(|this, _, w, cx| this.ai_use_draft(w, cx)),
-                                    ),
-                            ),
-                    )
-                })
-                .into_any_element(),
-        )
-    }
-
-    /// The "Message help" menu (N2g): a conventional type, the branch's issue key, git's commit
-    /// template.
-    fn render_commit_box(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let show_ai = self.ai_available(cx);
-        let theme = cx.theme().clone();
-        let b = &self.commit_box;
-        let len = b.summary.read(cx).value().chars().count();
-        let amend = b.amend;
-        let options = b.options_open || amend || b.skip_hooks;
-        let busy = self.busy;
-        // Shrinks and scrolls on a short panel rather than squeezing the file lists above it
-        // (they keep `FILES_MIN`).
-        let inner = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .border_t_1()
-            .border_color(theme.border)
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_1()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted_foreground)
-                            .child(s::COMMIT_MESSAGE),
-                    )
-                    .child(
-                        div()
-                            .text_xs()
-                            .text_color(if len > SUMMARY_SOFT_LIMIT {
-                                theme.warning
-                            } else {
-                                theme.muted_foreground
-                            })
-                            .child(len.to_string()),
-                    ),
-            )
-            .children(self.render_ai_draft(&theme, cx))
-            // The AI draft sits beside the summary it writes, as an icon (maintainer, 2026-12-17).
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .child(Input::new(&b.summary).cleanable(true)),
-                    )
-                    .when(show_ai, |d| {
-                        d.child(crate::ui::toolbar::pointer(
-                            crate::ui::button::icon(
-                                "ai-message",
-                                crate::ui::icons::AI,
-                                format!("{}: {}", s::AI_MESSAGE, s::AI_MESSAGE_TIP),
-                                false,
-                            )
-                            .disabled(busy)
-                            .on_click(cx.listener(|this, _, w, cx| this.ai_commit_message(w, cx))),
-                            !busy,
-                        ))
-                    }),
-            )
-            .child(Textarea::new(&b.description))
-            // Amend and skip-checks sit behind "Options", closed by default; it stays open while
-            // either is ticked so a choice in effect is never hidden.
-            // In a row of its own so the column does not stretch it and centre its label.
-            .child(
-                div().flex().child(
-                    crate::ui::button::ghost("commit-options", crate::ui::button::Size::Small)
-                        .label(s::COMMIT_OPTIONS)
-                        .icon(if options {
-                            crate::ui::icons::DISCLOSURE_OPEN
-                        } else {
-                            crate::ui::icons::DISCLOSURE_CLOSED
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.commit_box.options_open = !this.commit_box.options_open;
-                            cx.notify();
-                        })),
-                ),
-            )
-            .when(options, |d| {
-                d.child(
-                    Checkbox::new("amend")
-                        .label(s::AMEND)
-                        .checked(amend)
-                        .on_click(cx.listener(|this, checked: &bool, w, cx| {
-                            this.set_amend(*checked, w, cx)
-                        })),
-                )
-                .child(
-                    div()
-                        .id("skip-hooks-wrap")
-                        .tooltip(crate::ui::menus::tip(s::SKIP_HOOKS_TIP))
-                        .child(
-                            Checkbox::new("skip-hooks")
-                                .label(s::SKIP_HOOKS)
-                                .checked(b.skip_hooks)
-                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.commit_box.skip_hooks = *checked;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
-            .child(
-                crate::ui::toolbar::pointer(
-                    crate::ui::button::primary("commit", crate::ui::button::Size::Regular)
-                        .w_full()
-                        .label(if busy {
-                            s::WORKING
-                        } else if amend {
-                            s::AMEND_BTN
-                        } else {
-                            s::COMMIT_BTN
-                        })
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, w, cx| this.commit(false, false, w, cx))),
-                    !busy,
-                )
-                .w_full(),
-            )
-            // Two buttons side by side share the width (each may shrink, its label clipped and
-            // repeated in a tooltip); on a narrow panel they stack, full width. A flex row of
-            // buttons without `min_w_0` keeps every label whole and runs off the panel.
-            .child(
-                div()
-                    .flex()
-                    .map(crate::ui::size::gap)
-                    .when(self.panels.detail < layout::BUTTON_ROW_MIN, |d| {
-                        d.flex_col()
-                    })
-                    .child(
-                        crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "stage-commit",
-                                crate::ui::button::Size::Small,
-                            )
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .label(s::STAGE_AND_COMMIT)
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, w, cx| this.commit(true, false, w, cx)),
-                            ),
-                            !busy,
-                        )
-                        // The wrapper shares the row, not only the button inside it: two
-                        // full-width wrappers ran past the panel's right edge.
-                        .flex_1()
-                        .min_w_0(),
-                    )
-                    .child(
-                        crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "commit-push",
-                                crate::ui::button::Size::Small,
-                            )
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .label(s::COMMIT_AND_PUSH)
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, w, cx| this.commit(false, true, w, cx)),
-                            ),
-                            !busy,
-                        )
-                        // The wrapper shares the row, not only the button inside it: two
-                        // full-width wrappers ran past the panel's right edge.
-                        .flex_1()
-                        .min_w_0(),
-                    ),
-            );
-        div()
-            .flex_shrink(1.)
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(div().id("commit-box").overflow_y_scrollbar().child(inner))
-    }
-
     /// The working-tree row at the top of the graph: the summary being typed (or a placeholder)
     /// and counts of modified, added and deleted files.
     pub(super) fn wip_row_content(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -1564,32 +850,24 @@ impl Tab {
                 .child(format!("{sym}{n}"))
                 .into_any_element()
         };
-        let mut out = vec![
+        // The ring that marks this row is drawn in the graph column (`graph_view::wip_cell`).
+        let mut out = vec![if typed.is_empty() {
             div()
-                .flex_none()
-                .size(px(10.))
-                .rounded_full()
-                .border_2()
-                .border_color(theme.muted_foreground)
-                .into_any_element(),
-            if typed.is_empty() {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .italic()
-                    .text_color(theme.muted_foreground)
-                    .child(s::WIP)
-                    .into_any_element()
-            } else {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(typed)
-                    .into_any_element()
-            },
-        ];
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .italic()
+                .text_color(theme.muted_foreground)
+                .child(s::WIP)
+                .into_any_element()
+        } else {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(typed)
+                .into_any_element()
+        }];
         if m > 0 {
             out.push(count("✎ ", m, theme.yellow));
         }
@@ -1653,49 +931,7 @@ pub(super) fn staging_allowed(ws: crate::git::diff::Whitespace) -> bool {
     !ws.any()
 }
 
+mod commit;
+mod menu;
 #[cfg(test)]
-mod tests {
-    use super::{hunk_label, split_message, staging_allowed};
-    use crate::git::diff::Whitespace;
-
-    #[test]
-    fn staging_by_hunk_is_off_while_any_whitespace_is_hidden() {
-        assert!(staging_allowed(Whitespace::default()));
-        for ws in [
-            Whitespace {
-                all: true,
-                ..Default::default()
-            },
-            Whitespace {
-                space_change: true,
-                ..Default::default()
-            },
-            Whitespace {
-                blank_lines: true,
-                ..Default::default()
-            },
-            Whitespace {
-                cr_at_eol: true,
-                ..Default::default()
-            },
-        ] {
-            assert!(!staging_allowed(ws), "{ws:?}");
-        }
-    }
-
-    #[test]
-    fn hunk_rows_say_which_lines() {
-        assert_eq!(hunk_label(10, 15, ""), "Lines 10\u{2013}24");
-        assert_eq!(hunk_label(3, 1, " fn main()"), "Line 3 \u{b7} fn main()");
-        assert_eq!(hunk_label(7, 0, ""), "Lines removed near line 7");
-    }
-
-    #[test]
-    fn splits_summary_and_body() {
-        assert_eq!(split_message("one"), ("one".into(), String::new()));
-        assert_eq!(
-            split_message("sum\n\nbody line\n\nmore"),
-            ("sum".into(), "body line\n\nmore".into())
-        );
-    }
-}
+mod tests;

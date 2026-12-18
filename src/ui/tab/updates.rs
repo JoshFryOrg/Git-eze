@@ -107,21 +107,23 @@ impl Tab {
         cx.notify();
     }
 
-    /// Runs `work` off the UI thread with the page marked busy; `done` gets its result.
-    fn run_update<T: Send + 'static>(
+    /// Awaits `work` with the page marked busy (no thread waits on it); `done` gets its result.
+    fn run_update<T: 'static, F>(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        work: impl FnOnce() -> Result<T, UpdateError> + Send + 'static,
+        work: impl FnOnce() -> F + 'static,
         done: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
-    ) {
+    ) where
+        F: std::future::Future<Output = Result<T, UpdateError>> + 'static,
+    {
         let page = self.updates_page.get_or_insert_with(Default::default);
         page.busy = true;
         page.error = None;
         page.notice = Some(s::UPD_WORKING.into());
         cx.notify();
         cx.spawn_in(window, async move |this, cx| {
-            let result = cx.background_spawn(async move { work() }).await;
+            let result = work().await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Some(p) = this.updates_page.as_mut() {
                     p.busy = false;
@@ -181,7 +183,7 @@ impl Tab {
                 this.run_update(
                     w,
                     cx,
-                    move || crate::josh::request_install(&gh, &log),
+                    move || async move { crate::josh::request_install(&gh, &log).await },
                     |this, path, _, cx| {
                         if let Some(p) = this.updates_page.as_mut() {
                             p.notice = Some(format!("{} {}", s::UPD_JOSH_DONE, path.display()));
@@ -219,17 +221,18 @@ impl Tab {
                 this.run_update(
                     w,
                     cx,
-                    move || {
+                    move || async move {
                         let data = crate::app::settings::data_dir();
-                        let acct = updates::account_dir(&gh, &log, data.as_deref());
+                        let acct = updates::account_dir(&gh, &log, data.as_deref()).await;
                         let runner = updates::gh_runner_in(
                             &gh,
                             &std::env::temp_dir(),
                             &log,
                             acct.as_deref(),
                         );
-                        let (repo, rel) =
-                            updates::latest_app_release(&runner)?.ok_or(UpdateError::NoRelease)?;
+                        let (repo, rel) = updates::latest_app_release(&runner)
+                            .await?
+                            .ok_or(UpdateError::NoRelease)?;
                         let exe = std::env::current_exe()
                             .map_err(|e| UpdateError::Failed(e.to_string()))?;
                         let work = crate::app::settings::data_dir()
@@ -243,17 +246,17 @@ impl Tab {
                             &exe,
                             &work,
                             &updates::tar_program(),
-                        )?;
+                        )
+                        .await?;
                         if let updates::SelfUpdate::Installer(msi) = &done {
-                            updates::start_installer(msi, &log)?;
+                            updates::start_installer(msi, &log).await?;
                         }
                         Ok((exe, done))
                     },
+                    // Quit so the installer can replace the program; a swapped program is
+                    // started first (the app itself, the one spawn outside Runner).
                     |_, (exe, done), _, cx| match done {
-                        // The installer replaces the program once this app has quit.
                         updates::SelfUpdate::Installer(_) => cx.quit(),
-                        // The new program starts with the same session; this one quits. Not
-                        // git, gh or josh: the app relaunching itself, so not through Runner.
                         updates::SelfUpdate::Swapped => {
                             if std::process::Command::new(&exe).spawn().is_ok() {
                                 cx.quit();
@@ -283,7 +286,7 @@ impl Tab {
                 this.run_update(
                     w,
                     cx,
-                    move || updates::run_update_command(&c, &git, &log),
+                    move || async move { updates::run_update_command(&c, &git, &log).await },
                     move |this, (), _, cx| {
                         if let Some(p) = this.updates_page.as_mut() {
                             p.notice = Some(format!("{} {shown}", s::UPD_CMD_DONE));
@@ -306,18 +309,33 @@ impl Tab {
             .tool(
                 "updates",
                 crate::ui::icons::WHATS_NEW,
-                if waiting {
-                    format!("{} •", s::TB_UPDATES)
-                } else {
-                    s::TB_UPDATES.to_string()
-                },
+                s::TB_UPDATES.to_string(),
             )
             .tooltip(s::CMD_UPDATES)
             .on_click(cx.listener(|this, _, _, cx| this.open_updates_page(cx)));
         if waiting {
             b = b.tooltip(s::UPD_BADGE_TIP);
         }
-        b.into_any_element()
+        // A filled dot on the button's corner while an update waits (a "•" after the word was
+        // too small to notice, 2026-12-17).
+        let theme = cx.theme();
+        div()
+            .relative()
+            .child(b)
+            .when(waiting, |d| {
+                d.child(
+                    div()
+                        .absolute()
+                        .top(px(crate::ui::layout::BADGE_DOT_INSET))
+                        .right(px(crate::ui::layout::BADGE_DOT_INSET))
+                        .size(px(crate::ui::layout::BADGE_DOT))
+                        .rounded_full()
+                        .bg(theme.danger)
+                        .border_1()
+                        .border_color(theme.background),
+                )
+            })
+            .into_any_element()
     }
 
     pub(super) fn render_updates_page(&mut self, cx: &mut Context<Self>) -> AnyElement {

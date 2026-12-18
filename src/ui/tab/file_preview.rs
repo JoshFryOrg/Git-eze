@@ -7,11 +7,17 @@ use super::*;
 use crate::app::file_preview::ImageFormat;
 use crate::app::file_preview::load::{Loaded, Pair, ReadError};
 use crate::app::file_preview::pdf_render;
+use crate::app::file_preview::playback::{self, Command, Player, Status};
 use crate::app::file_preview::{Detail, Kind, Side};
 use crate::git::lfs::human_size;
 use crate::ui::zoom::px;
 use gpui_kit::component::slider::{Slider, SliderState};
+use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::Arc;
+
+mod video;
+use video::VideoView;
 
 /// How two versions of an image are compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,6 +94,8 @@ pub(super) struct FileView {
     /// The swipe divider's place, or the onion skin's amount, 0 to 100.
     pub(super) slider: Entity<SliderState>,
     _slider_sub: Subscription,
+    /// A video side playing inside the preview.
+    video: Option<VideoView>,
 }
 
 /// gpui's format for an image kind.
@@ -265,7 +273,14 @@ impl Tab {
             mode,
             slider,
             _slider_sub: sub,
+            video: None,
         };
+        if let Some(old) = self.file_view_mut(&target) {
+            let gone = old.video.take().and_then(|v| v.picture);
+            if let Some(p) = gone {
+                cx.drop_image(p, None);
+            }
+        }
         let (old, new) = target_sides(&target);
         match &target {
             Target::Diff(_) => self.diff_extra = Some(worktrees::DiffExtra::File(Box::new(view))),
@@ -277,14 +292,14 @@ impl Tab {
             }
         }
         cx.spawn(async move |this, cx| {
-            let pair = cx
+            let pair = load_pair_at(&repo, old, new, anyway).await;
+            // Rendering a PDF page is real work: the background pool, after the awaited read.
+            let (pair, pages) = cx
                 .background_spawn(async move {
-                    let pair = load_pair_at(&repo, old, new, anyway);
                     let pages = [pdf_page(&pair.old), pdf_page(&pair.new)];
                     (pair, pages)
                 })
                 .await;
-            let (pair, pages) = pair;
             let _ = this.update(cx, |this, cx| {
                 if let Some(v) = this.file_view_mut(&target) {
                     let [po, pn] = pages;
@@ -329,9 +344,10 @@ impl Tab {
         self.diff_render = Some((src.clone(), None));
         cx.spawn(async move |this, cx| {
             let wanted = src.clone();
+            let pair = crate::app::file_preview::load::load_pair(&repo, &src, false).await;
+            // Rendering the text (markup, highlighting) is CPU work: the background pool.
             let rendered = cx
                 .background_spawn(async move {
-                    let pair = crate::app::file_preview::load::load_pair(&repo, &src, false);
                     let side = pair.new.or(pair.old)?.ok()?;
                     let text = side
                         .blob
@@ -358,7 +374,6 @@ impl Tab {
     /// The rendered file in place of the diff rows, while the rendered view is on.
     pub(super) fn render_rendered(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         use crate::app::file_preview::text::Rendered;
-        use crate::forge::github::text::Line;
         let (src, rendered) = self.diff_render.as_ref()?;
         if self.diff_open.as_ref() != Some(src) {
             return None;
@@ -369,29 +384,14 @@ impl Tab {
         };
         let mut body = div().flex().flex_col().min_w_0().p_3().gap_1();
         match rendered {
-            Rendered::Markdown(lines) => {
-                for line in lines {
-                    body = body.child(match line {
-                        Line::Heading(t) => div()
-                            .pt_1()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .child(t.clone()),
-                        Line::Bullet(t) => div()
-                            .flex()
-                            .gap_1()
-                            .child(div().flex_none().child("•"))
-                            .child(div().min_w_0().child(t.clone())),
-                        Line::Code(t) => div()
-                            .px_2()
-                            .bg(theme.muted)
-                            .font_family(theme.mono_font_family.clone())
-                            .text_xs()
-                            .whitespace_nowrap()
-                            .child(t.clone()),
-                        Line::Text(t) => div().min_w_0().child(t.clone()),
-                        Line::Blank => div().h_2(),
-                    });
-                }
+            Rendered::Markdown(text) => {
+                // Images are refused: a README's picture links would otherwise be fetched,
+                // and the app's only network of its own is author pictures.
+                body = body.child(
+                    gpui_kit::component::text::TextView::markdown("fp-markdown", text.clone())
+                        .image_source(|_| ImageSource::from(|_: &mut Window, _: &mut App| None))
+                        .selectable(true),
+                );
             }
             Rendered::Json(text) => {
                 body = body.child(
@@ -541,7 +541,10 @@ impl Tab {
         if let Some(list) = render_archive(&view.target, pair, cx) {
             col = col.child(list);
         }
-        let mut play = div().flex().gap_2().pt_1();
+        if let Some(v) = view.video.as_ref() {
+            col = col.child(self.render_video(&view.target, v, cx));
+        }
+        let mut play = div().flex().flex_wrap().gap_2().pt_1();
         let mut any = false;
         for (ix, side) in [&pair.old, &pair.new].into_iter().enumerate() {
             if side
@@ -555,54 +558,42 @@ impl Tab {
                 } else {
                     view.target.labels().1
                 };
-                let target = view.target.clone();
-                play = play.child(
-                    crate::ui::button::secondary(
-                        view.target.id(&format!("play-{ix}")),
-                        crate::ui::button::Size::Small,
-                    )
-                    .label(format!("{} ({label})", s::FP_OPEN_PLAYER))
-                    .tooltip(s::FP_OPEN_PLAYER_TIP)
-                    .on_click(
-                        cx.listener(move |this, _, _, cx| this.open_in_player(&target, ix, cx)),
-                    ),
-                );
+                let (t1, t2) = (view.target.clone(), view.target.clone());
+                let showing = view.video.as_ref().is_some_and(|v| v.side == ix);
+                play = play
+                    .when(!showing, |d| {
+                        d.child(crate::ui::toolbar::pointer(
+                            crate::ui::button::primary(
+                                view.target.id(&format!("play-here-{ix}")),
+                                crate::ui::button::Size::Small,
+                            )
+                            .icon(crate::ui::icons::PLAY)
+                            .label(format!("{} ({label})", s::FP_PLAY))
+                            .tooltip(s::FP_PLAY_TIP)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| this.play_video(&t1, ix, cx)),
+                            ),
+                            true,
+                        ))
+                    })
+                    .child(crate::ui::toolbar::pointer(
+                        crate::ui::button::secondary(
+                            view.target.id(&format!("play-{ix}")),
+                            crate::ui::button::Size::Small,
+                        )
+                        .label(format!("{} ({label})", s::FP_OPEN_PLAYER))
+                        .tooltip(s::FP_OPEN_PLAYER_TIP)
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.open_in_player(&t2, ix, cx)),
+                        ),
+                        true,
+                    ));
             }
         }
         if any {
             col = col.child(play);
         }
         col.into_any_element()
-    }
-
-    /// Hands one side of a video to the system's default player: the work-tree file as it is,
-    /// or a stored version copied into the cache folder first (off the UI thread).
-    pub(super) fn open_in_player(&mut self, target: &Target, ix: usize, cx: &mut Context<Self>) {
-        let (Some(state), Some(cache)) = (self.repo.as_ref(), crate::app::settings::cache_dir())
-        else {
-            return;
-        };
-        let repo = state.repo.clone();
-        let (old, new) = target_sides(target);
-        let Some((source, path)) = (if ix == 0 { old } else { new }) else {
-            return;
-        };
-        let dir = cache.join("file-preview");
-        cx.spawn(async move |this, cx| {
-            let file = cx
-                .background_spawn(async move {
-                    crate::app::file_preview::player::file_for(&repo, &source, &path, &dir)
-                })
-                .await;
-            let _ = this.update(cx, |this, cx| match file {
-                Ok(f) => cx.open_with_system(&f),
-                Err(e) => {
-                    this.op_error = Some(read_error(&e));
-                    cx.notify();
-                }
-            });
-        })
-        .detach();
     }
 
     /// Old and new pictures of an image: side by side, swiped or as an onion skin.
@@ -720,13 +711,30 @@ impl Tab {
                     .or(view.page_dims[0])
                     .map_or((MAX_W, MAX_H), |(w, h)| fit(w, h, MAX_W, MAX_H));
                 let v = view.slider.read(cx).value().start() / 100.;
+                // Each version is fitted to the stage by its own shape and centred in a clipped
+                // box the stage's size: an `img` given the stage's box grows to its own aspect
+                // ratio (a 160x120 picture on a 200x120 stage drew taller than the stage).
+                let sized = |image: &Arc<gpui_kit::Image>, d: Option<(u32, u32)>| {
+                    let (iw, ih) = d.map_or((w, h), |(a, b)| fit(a, b, w, h));
+                    div()
+                        .w(px(w))
+                        .h(px(h))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .overflow_hidden()
+                        .child(picture(image, iw, ih))
+                };
+                let o_dims = dims(&pair.old).or(view.page_dims[0]);
+                let n_dims = dims(&pair.new).or(view.page_dims[1]);
                 let mut stage = div()
                     .relative()
                     .w(px(w))
                     .h(px(h))
                     .flex_none()
                     .bg(theme.muted)
-                    .child(div().absolute().top_0().left_0().child(picture(o, w, h)));
+                    .overflow_hidden()
+                    .child(div().absolute().top_0().left_0().child(sized(o, o_dims)));
                 stage = if mode == Compare::Swipe {
                     stage
                         .child(
@@ -737,7 +745,7 @@ impl Tab {
                                 .w(px(w * v))
                                 .h(px(h))
                                 .overflow_hidden()
-                                .child(div().absolute().top_0().left_0().child(picture(n, w, h))),
+                                .child(div().absolute().top_0().left_0().child(sized(n, n_dims))),
                         )
                         .child(
                             div()
@@ -755,7 +763,7 @@ impl Tab {
                             .top_0()
                             .left_0()
                             .opacity(v)
-                            .child(picture(n, w, h)),
+                            .child(sized(n, n_dims)),
                     )
                 };
                 let (before, after) = view.target.labels();
@@ -903,110 +911,4 @@ fn render_archive(target: &Target, pair: &Pair, cx: &mut Context<Tab>) -> Option
 }
 
 #[cfg(test)]
-mod tests {
-    use super::{archive_rows, duration, needs_whole, side_line, wants_preview};
-    use crate::app::file_preview::archive::fixtures::zip;
-    use crate::app::file_preview::load::{Loaded, Pair};
-    use crate::git::blob::Blob;
-
-    #[test]
-    fn summary_lines_and_the_cap() {
-        let side = crate::app::file_preview::summarize(
-            "a.bin",
-            &Blob {
-                size: 2048,
-                bytes: vec![0; 16],
-                complete: false,
-            },
-        );
-        assert_eq!(side_line(&side), "Binary file, 2.0 KB");
-        assert!(!needs_whole(&side), "a summary never needs the whole file");
-        let png = crate::app::file_preview::summarize(
-            "a.png",
-            &Blob {
-                size: 20_000_000,
-                bytes: b"\x89PNG\r\n\x1a\n".to_vec(),
-                complete: false,
-            },
-        );
-        assert!(needs_whole(&png));
-        assert!(wants_preview("a.png", false));
-        assert!(wants_preview("a.dat", true));
-        assert!(!wants_preview("a.rs", false));
-    }
-
-    fn loaded(path: &str, bytes: Vec<u8>) -> Loaded {
-        let blob = Blob {
-            size: bytes.len() as u64,
-            bytes,
-            complete: true,
-        };
-        Loaded {
-            side: crate::app::file_preview::summarize(path, &blob),
-            blob,
-        }
-    }
-
-    #[test]
-    fn video_lines_and_lengths() {
-        assert_eq!(duration(42_500), "0:42");
-        assert_eq!(duration(3_725_000), "1:02:05");
-        let mut mvhd = vec![0u8; 100];
-        mvhd[12..16].copy_from_slice(&1000u32.to_be_bytes());
-        mvhd[16..20].copy_from_slice(&65_000u32.to_be_bytes());
-        let b = |kind: &[u8], body: &[u8]| {
-            let mut v = ((body.len() + 8) as u32).to_be_bytes().to_vec();
-            v.extend_from_slice(kind);
-            v.extend_from_slice(body);
-            v
-        };
-        let file = [b(b"ftyp", b"isom"), b(b"moov", &b(b"mvhd", &mvhd))].concat();
-        let side = loaded("clip.mp4", file).side;
-        assert_eq!(side_line(&side), "MP4 video, 128 B, 1:05");
-        let pdf = loaded(
-            "r.pdf",
-            crate::app::file_preview::pdf::fixtures::pdf(3, "Plan"),
-        );
-        assert!(
-            side_line(&pdf.side).ends_with(", 3 pages, “Plan”"),
-            "{}",
-            side_line(&pdf.side)
-        );
-    }
-
-    #[test]
-    fn archive_rows_show_changes_or_every_entry() {
-        let old = loaded(
-            "r.docx",
-            zip(&[("word/document.xml", b"hello"), ("a", b"1")]),
-        );
-        let new = loaded(
-            "r.docx",
-            zip(&[
-                ("word/document.xml", b"hello world"),
-                ("a", b"1"),
-                ("img.png", b"x"),
-            ]),
-        );
-        assert_eq!(side_line(&new.side), "ZIP archive, 313 B, 3 files");
-        let pair = Pair {
-            old: Some(Ok(old.clone())),
-            new: Some(Ok(new)),
-        };
-        let (rows, cut) = archive_rows(&pair).unwrap();
-        assert!(!cut);
-        assert_eq!(
-            rows.iter()
-                .map(|r| (r.letter, r.path.as_str()))
-                .collect::<Vec<_>>(),
-            [("A", "img.png"), ("M", "word/document.xml")]
-        );
-        assert_eq!(rows[1].size, "5 B → 11 B");
-        let one = Pair {
-            old: None,
-            new: Some(Ok(old)),
-        };
-        assert_eq!(archive_rows(&one).unwrap().0.len(), 2);
-        assert!(archive_rows(&Pair::default()).is_none());
-    }
-}
+mod tests;

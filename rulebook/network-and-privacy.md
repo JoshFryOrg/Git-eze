@@ -73,8 +73,8 @@ Written by agents and can be wrong: the maintainer is the authority.
   account of every terminal on the machine, so it happens only when the user asked for exactly that. Author
   pictures' `gh api` lookups use the repository's account. Code: `github::accounts::follow_terminals`.
 - **`no_avatars = true` in settings turns all of it off**; initials on a name-picked colour are shown instead.
-- **Updates go through `gh`** (maintainer's request, 2026-12-15): Git-eze's own releases (the repo is private,
-  so `gh release` with the user's sign-in; `Rix-Group/Git-eze`; asset names start `git-eze-`) and `josh`'s published binaries are downloaded by `gh release
+- **Updates go through `gh`** (maintainer's request, 2026-12-15): Git-eze's own releases (the public repo,
+  read by `gh release` with the user's sign-in; `Rix-Group/Git-eze`; asset names start `git-eze-`) and `josh`'s published binaries are downloaded by `gh release
   download`, checked against their published SHA-256, and installed only after the user confirms. On Windows
   Git-eze's update is its `.msi`, started as `msiexec /i <file> /passive` through `Runner` while the app quits
   (D14, 2026-12-15); elsewhere the `tar.gz` is unpacked and swapped in. `git` and `gh`
@@ -87,7 +87,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   recorded fixtures, check argument vectors and run flows through a fake `gh` script (`github::fake::FakeGh`).
   Nothing is created, commented, merged or closed on GitHub by a test or an agent's check.
 - Never log a credential, a token or the user's file contents, or a prompt or AI answer.
-- **AI assistance through provider programs** (maintainer's request, 2026-12-15; plan `ai-assist`, D1-D7). Code:
+- **AI assistance through provider programs** (maintainer's request, 2026-12-15; `decisions/ai-assist.md`, D1-D7). Code:
   `src/ai/`.
   - The provider is the user's own program (`claude` first), found in settings then on `PATH` (`ai::locate`), run
     through `Runner` as an argument vector; the app has no AI SDK and no HTTP of its own to any AI service.

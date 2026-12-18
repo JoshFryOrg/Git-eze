@@ -11,7 +11,7 @@ reasoning in the `git-eze-ci-and-release` skill. Two choices were made while bui
 
 ### D1. Which version of the Windows installer tool should we use?
 
-status: open
+status: answered
 
 **Evidence:** WiX v6 and v7 come under the Open Source Maintenance Fee EULA: a fee for revenue-making use, and from
 v7 every command refuses to run until the EULA is accepted (https://docs.firegiant.com/wix/osmf/). WiX 5.0.2 has no
@@ -24,11 +24,15 @@ such terms. 5.0.2 built our installer cleanly on this machine (2026-12-16); noth
 
 **Recommendation:** A, because the installer uses nothing newer and it avoids a licence question.
 
-**Answer:**
+**Answer:** neither: wixl (maintainer, 2026-12-17: "wixl should be fine ... We don't want to be using something out
+of support, old major version where possible, or paid"). msitools 0.106, the current release, from Ubuntu 26.04
+LTS, packs the `.msi` in a Linux job; it now reads our own screens, the PATH entry and component conditions, which
+the 0.101 used for 0.1.0 could not (no more hand-imported tables). Proved 2026-12-17: built from the real programs,
+every table checked, and unpacked by `msiexec /a`.
 
 ### D2. Should 0.1.0 installs on Windows update themselves to 0.1.2?
 
-status: open
+status: answered
 
 **Evidence:** 0.1.0 was built for the GNU target, so its updater asks for `git-eze-<v>-x86_64-pc-windows-gnu.msi`
 (`updates::release::app_target` before this change). From 0.1.2 the Windows build is MSVC and its installer is named
@@ -43,4 +47,24 @@ status: open
 
 **Recommendation:** A, because nobody on 0.1.0 is left behind, and it is one line to remove later.
 
-**Answer:**
+**Answer:** B, only the new name (maintainer, 2026-12-17): from 0.1.3 the release has no `...-windows-gnu.msi`; a 0.1.0
+Windows install is updated by hand once.
+
+### D3. How would Git-eze's Windows installer be signed?
+
+status: deferred (maintainer, 2026-12-17: "regarding signing we're not doing that at the moment")
+
+**Evidence:** an unsigned `.msi` makes SmartScreen warn "unknown publisher". Signing adds one step to the Windows
+deploy jobs: sign `git-eze.exe` and `git-eze-cli.exe`, build the `.msi`, sign the `.msi`.
+
+- **A. Azure Trusted Signing.** Example: about $10 a month; Microsoft checks the publisher's identity once, then
+  `azure/trusted-signing-action` signs in CI with no certificate file kept anywhere. Drawback: identity check, and
+  individuals only in some regions.
+- **B. An OV or EV certificate from a certificate authority.** Example: about $200-600 a year; the key lives on a
+  hardware token or the authority's cloud HSM, which CI calls. Drawback: cost, and the HSM tooling.
+- **C. SignPath.io's free open-source plan.** Example: apply once; CI hands the files to SignPath to sign.
+  Drawback: approval and their release rules.
+
+**Recommendation:** A, the cheapest and simplest when signing starts.
+
+**Answer:** not now (2026-12-17).

@@ -146,11 +146,7 @@ impl Tab {
         let (gh, log) = (self.settings.gh(), self.log.clone());
         cx.spawn(async move |this, cx| {
             let who = login.clone();
-            let r = cx
-                .background_spawn(
-                    async move { accounts::follow_terminals(&gh, &log, enabled, &who) },
-                )
-                .await;
+            let r = async move { accounts::follow_terminals(&gh, &log, enabled, &who).await }.await;
             let _ = this.update(cx, |this, cx| {
                 match r {
                     Ok(accounts::Follow::NotSignedIn) => {
@@ -177,15 +173,12 @@ impl Tab {
         let gh = self.settings.gh();
         let log = self.log.clone();
         cx.spawn(async move |this, cx| {
-            let (list, signin) = cx
-                .background_spawn(async move {
-                    let data = crate::app::settings::data_dir();
-                    (
-                        accounts::list(&gh, &log, data.as_deref()),
-                        repo.local_signin().ok(),
-                    )
-                })
-                .await;
+            let list = async move {
+                let data = crate::app::settings::data_dir();
+                accounts::list(&gh, &log, data.as_deref()).await
+            }
+            .await;
+            let signin = repo.local_signin().await.ok();
             let _ = this.update(cx, |this, cx| {
                 if let Some(p) = this.repo_page.as_mut() {
                     p.accounts = Some(list);
@@ -225,9 +218,13 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| {
-                        r.set_credential_login(&url, Some(&user), path)
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.set_credential_login(&url, Some(&user), path)
+                                .await
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     |this, _, cx| {
                         if let Some(st) = this.repo.as_mut() {
@@ -265,9 +262,13 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| {
-                        r.set_identity(Some(&name), Some(&email))
-                            .map_err(|e| error_text(&e))
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            r.set_identity(Some(&name), Some(&email))
+                                .await
+                                .map_err(|e| error_text(&e))
+                        }
                     },
                     |this, _, cx| this.read_accounts(cx),
                 );
@@ -298,12 +299,16 @@ impl Tab {
                 this.run_write(
                     w,
                     cx,
-                    move |r| {
-                        if let Some(u) = &url {
-                            r.set_credential_login(u, None, false)
-                                .map_err(|e| error_text(&e))?;
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            if let Some(u) = &url {
+                                r.set_credential_login(u, None, false)
+                                    .await
+                                    .map_err(|e| error_text(&e))?;
+                            }
+                            r.set_identity(None, None).await.map_err(|e| error_text(&e))
                         }
-                        r.set_identity(None, None).map_err(|e| error_text(&e))
                     },
                     |this, _, cx| {
                         if let Some(st) = this.repo.as_mut() {

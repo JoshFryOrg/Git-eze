@@ -1,32 +1,38 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Git-eze's Windows installer, built by WiX v5 (`wix build`) in packaging/package.sh with -d Version, Exe, CliExe,
-     License, Pdfium and PdfiumLicense. Per-user (no admin prompt, so the in-app update runs msiexec /passive
-     without elevation): installs to %LocalAppData%\Programs\Git-eze with a Start menu shortcut. The UpgradeCode
-     never changes, so each new version replaces the old one (MajorUpgrade), the 0.1.x packages built by wixl
-     included. The components' key paths are under Software\Git-eze. The screens are our own (no WiX UI
-     extension): options, progress, finished, cancelled and failed, checked by tests/installer.rs. -->
-<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
-  <Package Name="Git-eze" Language="1033" Version="$(var.Version)" Manufacturer="Git-eze"
-           UpgradeCode="6B0F2E7A-4C1D-4E8B-9A57-3D2C1B0E9F41" Scope="perUser" InstallerVersion="500"
-           Compressed="yes">
-    <SummaryInformation Description="Git-eze $(var.Version)" />
+<!-- Git-eze's Windows installer, built by wixl 0.106 (msitools, LGPL; a build tool, nothing of it ships) in
+     packaging/windows/msi.sh with its UI extension and the variables Version, Exe, CliExe, License, ThirdParty,
+     Pdfium and PdfiumLicense. WiX v3
+     schema, which wixl reads. Per-user (no admin prompt, so the in-app update runs msiexec /passive without
+     elevation): installs to %LocalAppData%\Programs\Git-eze with a Start menu shortcut. The UpgradeCode never
+     changes, so each new version replaces the old one (MajorUpgrade). The components' key paths are under
+     Software\Git-eze. The screens are our own (the GitEzeUI fragment): options, progress, finished, cancelled and
+     failed, checked by tests/installer.rs, and in the built MSI by msi.sh. -->
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <Product Id="*" Name="Git-eze" Language="1033" Version="$(var.Version)" Manufacturer="Git-eze"
+           UpgradeCode="6B0F2E7A-4C1D-4E8B-9A57-3D2C1B0E9F41">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perUser" Description="Git-eze $(var.Version)" />
     <MajorUpgrade DowngradeErrorMessage="A newer version of Git-eze is already installed." />
-    <MediaTemplate EmbedCab="yes" CabinetTemplate="git-eze{0}.cab" />
+    <Media Id="1" Cabinet="git-eze.cab" EmbedCab="yes" />
+    <Property Id="ALLUSERS" Value="2" />
+    <Property Id="MSIINSTALLPERUSER" Value="1" />
     <Property Id="ADD_CLI_TO_PATH" Value="1" />
     <!-- Every run writes a log to %TEMP% (MSI*.LOG); the failure dialog shows its path. -->
     <Property Id="MsiLogging" Value="voicewarmupx" />
     <Property Id="DefaultUIFont" Value="InstallerFont" />
 
-    <StandardDirectory Id="LocalAppDataFolder">
-      <Directory Id="ProgramsDir" Name="Programs">
-        <Directory Id="INSTALLDIR" Name="Git-eze" />
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="LocalAppDataFolder">
+        <Directory Id="ProgramsDir" Name="Programs">
+          <Directory Id="INSTALLDIR" Name="Git-eze" />
+        </Directory>
       </Directory>
-    </StandardDirectory>
-    <StandardDirectory Id="ProgramMenuFolder" />
+      <Directory Id="ProgramMenuFolder" />
+    </Directory>
 
     <DirectoryRef Id="INSTALLDIR">
       <!-- MSI owns one user PATH segment, appended and removed on uninstall; never the whole variable. -->
-      <Component Id="CliPath" Guid="78873CBC-C17B-4CB1-878E-084971B745E8" Condition="ADD_CLI_TO_PATH = 1">
+      <Component Id="CliPath" Guid="78873CBC-C17B-4CB1-878E-084971B745E8">
+        <Condition>ADD_CLI_TO_PATH = 1</Condition>
         <RegistryValue Root="HKCU" Key="Software\Git-eze" Name="CliPath" Type="integer" Value="1" KeyPath="yes" />
         <Environment Id="CliPathEntry" Name="PATH" Value="[INSTALLDIR]" Action="set" Part="last" System="no"
                      Permanent="no" />
@@ -37,7 +43,7 @@
         <!-- The command line (a console program, so a terminal sees its output and exit code). -->
         <File Id="CliExe" Name="git-eze-cli.exe" Source="$(var.CliExe)" />
         <File Id="LicenseFile" Name="LICENSE.txt" Source="$(var.License)" />
-        <RemoveFolder Id="RemoveProgramsDir" Directory="ProgramsDir" On="uninstall" />
+        <File Id="ThirdPartyFile" Name="THIRD-PARTY-LICENCES.txt" Source="$(var.ThirdParty)" />
         <RemoveFolder Id="RemoveInstallDir" On="uninstall" />
       </Component>
       <!-- PDFium (bblanchon/pdfium-binaries, BSD-3-Clause and Apache-2.0), loaded at run time from beside the
@@ -49,12 +55,12 @@
       </Component>
     </DirectoryRef>
 
-    <StandardDirectory Id="ProgramMenuFolder">
+    <DirectoryRef Id="ProgramMenuFolder">
       <Component Id="Shortcut" Guid="C8BB97A2-A380-4FEB-8681-D59D9F30F9F1">
         <Shortcut Id="StartMenuShortcut" Name="Git-eze" Target="[INSTALLDIR]git-eze.exe" WorkingDirectory="INSTALLDIR" />
         <RegistryValue Root="HKCU" Key="Software\Git-eze" Name="Shortcut" Type="integer" Value="1" KeyPath="yes" />
       </Component>
-    </StandardDirectory>
+    </DirectoryRef>
 
     <Feature Id="Main" Level="1">
       <ComponentRef Id="App" />
@@ -63,6 +69,10 @@
       <ComponentRef Id="CliPath" />
     </Feature>
 
+    <UIRef Id="GitEzeUI" />
+  </Product>
+
+  <Fragment>
     <UI Id="GitEzeUI">
       <TextStyle Id="InstallerFont" FaceName="Segoe UI" Size="9" />
 
@@ -133,9 +143,9 @@
         <Show Dialog="DoneDlg" OnExit="success" />
         <Show Dialog="CancelledDlg" OnExit="cancel" />
         <Show Dialog="FailedDlg" OnExit="error" />
-        <Show Dialog="PathOptions" After="FileCost" Condition="NOT Installed" />
+        <Show Dialog="PathOptions" After="FileCost">NOT Installed</Show>
         <Show Dialog="ProgressDlg" Before="ExecuteAction" />
       </InstallUISequence>
     </UI>
-  </Package>
+  </Fragment>
 </Wix>

@@ -54,7 +54,20 @@ pub fn circle_badge(
         .flex()
         .items_center()
         .justify_center()
-        .child(div().line_height(size).child(text.into()))
+        // The text box is the circle itself, centred by `text_center`: a flex-centred box the
+        // width of the measured glyphs sat a pixel right of the ring at small sizes.
+        .child(
+            div()
+                .size(size)
+                .flex_none()
+                .text_center()
+                .line_height(size)
+                // When the glyphs cannot sit exactly centred, rounding puts them a pixel high,
+                // never low (maintainer, 2026-12-18).
+                .relative()
+                .top(px(-0.5))
+                .child(text.into()),
+        )
         .into_any_element()
 }
 use crate::app::ref_labels::{Label, LabelKind, Place, remote_initial};
@@ -141,6 +154,8 @@ fn color(label: &Label, theme: &Theme) -> Hsla {
     match label.kind {
         LabelKind::Tag => theme.warning,
         LabelKind::Stash => theme.muted_foreground,
+        LabelKind::Head => theme.primary,
+        LabelKind::Worktree => theme.muted_foreground,
         LabelKind::Branch if label.places.contains(&Place::Local) => theme.success,
         LabelKind::Branch => theme.info,
     }
@@ -149,7 +164,11 @@ fn color(label: &Label, theme: &Theme) -> Hsla {
 /// The icons for where a ref exists: a laptop for this computer, a lettered circle per remote, a
 /// tag icon for tags, and a crossed-out cloud for a tag the remote does not have.
 pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyElement> {
-    let c = color(label, theme);
+    place_icons_in(label, theme, pics, color(label, theme))
+}
+
+/// [`place_icons`] in colour `c` (a filled chip draws them in its text colour).
+fn place_icons_in(label: &Label, theme: &Theme, pics: &RemotePics, c: Hsla) -> Vec<AnyElement> {
     let mut out: Vec<AnyElement> = Vec::new();
     if label.kind == LabelKind::Stash {
         out.push(
@@ -158,6 +177,13 @@ pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyEl
                 .into_any_element(),
         );
         return out;
+    }
+    if label.kind == LabelKind::Worktree {
+        out.push(
+            crate::ui::icons::inline(crate::ui::icons::WORKTREE)
+                .text_color(c)
+                .into_any_element(),
+        );
     }
     if label.kind == LabelKind::Tag {
         out.push(
@@ -169,9 +195,13 @@ pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyEl
     for p in &label.places {
         match p {
             Place::Local if label.kind == LabelKind::Branch => out.push(
-                crate::ui::icons::inline(crate::ui::icons::LOCAL)
-                    .text_color(c)
-                    .into_any_element(),
+                crate::ui::icons::inline(if label.in_worktree {
+                    crate::ui::icons::WORKTREE
+                } else {
+                    crate::ui::icons::LOCAL
+                })
+                .text_color(c)
+                .into_any_element(),
             ),
             Place::Local => {}
             Place::Remote(r) => out.push(remote_face(r, pics, px(13.), theme)),
@@ -253,20 +283,32 @@ fn chip(
         .text_xs()
         .border_1()
         .border_color(c)
-        .bg(c.opacity(if label.is_head { 0.30 } else { 0.16 }))
-        .text_color(if tint.is_some() { theme.foreground } else { c })
-        .when(label.is_head, |d| d.font_weight(FontWeight::BOLD))
-        .children(place_icons(label, theme, pics))
-        .when(label.elsewhere.is_some(), |d| {
-            d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())
+        // The checked-out branch is filled with its colour and ticked, so it stands out among
+        // the other labels (the maintainer's reference, 2026-12-18).
+        .bg(if label.is_head {
+            c
+        } else {
+            chip_fill(c, theme)
         })
+        .text_color(if label.is_head {
+            on_color(c)
+        } else {
+            theme.foreground
+        })
+        .when(label.is_head, |d| {
+            d.font_weight(FontWeight::BOLD)
+                .child(crate::ui::icons::inline(crate::ui::icons::CURRENT).flex_none())
+        })
+        // The tick, then the text, then every other icon and count at the chip's end
+        // (maintainer, 2026-12-18).
         .map(|d| {
             if tipped {
-                d.child(clip_with_tip(id, label.text.clone(), tip))
+                d.child(clip_with_tip(id, label.text.clone(), tip).flex_1())
             } else {
                 d.child(
                     div()
                         .id(id)
+                        .flex_1()
                         .min_w_0()
                         .overflow_hidden()
                         .text_ellipsis()
@@ -278,11 +320,73 @@ fn chip(
         .when(!counts.is_empty(), |d| {
             d.child(div().flex_none().child(counts))
         })
+        .children(place_icons_in(
+            label,
+            theme,
+            pics,
+            if label.is_head {
+                on_color(c)
+            } else {
+                theme.foreground
+            },
+        ))
+        // One tree per label: "held by another worktree" only when it is not already marked as
+        // the worktree open here.
+        .when(label.elsewhere.is_some() && !label.in_worktree, |d| {
+            d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())
+        })
+        // Work in flight in the other worktree: its changed-file count, as on the WIP row.
+        .when(label.elsewhere_changes > 0, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_color(theme.yellow)
+                    .child(format!("✎{}", label.elsewhere_changes)),
+            )
+        })
+}
+
+/// A label's own fill: a solid, deep shade of its colour in a dark theme and a pale one in a
+/// light theme, so the name in the text colour reads clearly on it (maintainer, 2026-12-18).
+pub fn chip_fill(c: Hsla, theme: &Theme) -> Hsla {
+    let dark = theme.mode.is_dark();
+    gpui::hsla(c.h, c.s.min(0.65), if dark { 0.24 } else { 0.90 }, 1.)
+}
+
+/// Black or white, whichever reads at AA on a filled chip of `c` (maintainer, 2026-12-18:
+/// "text is quite hard to read" on the tinted fills).
+pub fn on_color(c: Hsla) -> Hsla {
+    let rgb = c.to_rgb();
+    let lin = |v: f32| {
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    };
+    let lum = 0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b);
+    if lum > 0.179 {
+        gpui::black()
+    } else {
+        gpui::white()
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::surely_fits;
+    use super::{on_color, surely_fits};
+
+    #[test]
+    fn filled_chips_pick_the_readable_text_colour() {
+        assert_eq!(
+            on_color(gpui_kit::hsla(0.15, 0.9, 0.6, 1.)),
+            gpui_kit::black()
+        );
+        assert_eq!(
+            on_color(gpui_kit::hsla(0.66, 0.8, 0.3, 1.)),
+            gpui_kit::white()
+        );
+    }
 
     #[test]
     fn short_titles_fit_and_long_ones_may_not() {

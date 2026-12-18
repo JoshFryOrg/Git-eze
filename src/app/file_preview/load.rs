@@ -72,10 +72,16 @@ pub enum ReadError {
 
 /// Reads one side: the whole file up to `cap`, or only its first [`HEAD_BYTES`] past it.
 /// `Ok(None)` when the file is not there.
-pub fn read(repo: &Repo, source: &Source, path: &str, cap: u64) -> Result<Option<Blob>, ReadError> {
+pub async fn read(
+    repo: &Repo,
+    source: &Source,
+    path: &str,
+    cap: u64,
+) -> Result<Option<Blob>, ReadError> {
     let mut blob = match source {
         Source::Rev(rev) => repo
             .read_blob(rev, path, cap)
+            .await
             .map_err(|e| ReadError::Git(e.to_string()))?,
         Source::WorkTree => match crate::app::file_edit::read_head(&repo.root, path, cap) {
             Ok(b) => Some(b),
@@ -114,16 +120,16 @@ pub fn cap(anyway: bool) -> u64 {
 }
 
 /// Reads and summarises both sides of `source`.
-pub fn load_pair(repo: &Repo, source: &PatchSource, anyway: bool) -> Pair {
+pub async fn load_pair(repo: &Repo, source: &PatchSource, anyway: bool) -> Pair {
     let (old, new) = sides(source);
-    load_pair_at(repo, old, new, anyway)
+    load_pair_at(repo, old, new, anyway).await
 }
 
 /// Reads and summarises two sides given by where they are (a binary conflict's stages).
-pub fn load_pair_at(repo: &Repo, old: Option<At>, new: Option<At>, anyway: bool) -> Pair {
-    let one = |side: Option<At>| -> Option<Result<Loaded, ReadError>> {
+pub async fn load_pair_at(repo: &Repo, old: Option<At>, new: Option<At>, anyway: bool) -> Pair {
+    let one = async |side: Option<At>| -> Option<Result<Loaded, ReadError>> {
         let (src, path) = side?;
-        match read(repo, &src, &path, cap(anyway)) {
+        match read(repo, &src, &path, cap(anyway)).await {
             Ok(Some(blob)) => Some(Ok(Loaded {
                 side: summarize(&path, &blob),
                 blob,
@@ -133,14 +139,15 @@ pub fn load_pair_at(repo: &Repo, old: Option<At>, new: Option<At>, anyway: bool)
         }
     };
     Pair {
-        old: one(old),
-        new: one(new),
+        old: one(old).await,
+        new: one(new).await,
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::git::Wait;
     use crate::git::diff::ChangedFile;
     use crate::git::repo::testutil;
 
@@ -215,7 +222,8 @@ mod tests {
                 path: "p.bin".into(),
             },
             false,
-        );
+        )
+        .wait();
         let old = pair.old.unwrap().unwrap();
         let new = pair.new.unwrap().unwrap();
         assert_eq!(
@@ -226,10 +234,13 @@ mod tests {
             (new.side.size, new.side.kind),
             (5, super::super::Kind::Binary)
         );
-        let gone = read(&repo, &Source::Rev("HEAD".into()), "none.bin", 10).unwrap();
+        let gone = read(&repo, &Source::Rev("HEAD".into()), "none.bin", 10)
+            .wait()
+            .unwrap();
         assert!(gone.is_none());
         assert!(
             read(&repo, &Source::WorkTree, "none.bin", 10)
+                .wait()
                 .unwrap()
                 .is_none()
         );

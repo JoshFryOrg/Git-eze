@@ -6,9 +6,9 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Every command goes through `Runner`** (`src/git/runner.rs`) and is recorded in the `CommandLog`. Never spawn
   `git` or `gh` any other way. Reason: the command log is the product's promise that anything the app did can be
   pasted into a terminal, and one spawn point is where `Mode` is applied.
-- **An AI suggestion is written only by the app's typed writes after the user accepts it** (plan `ai-assist`):
+- **An AI suggestion is written only by the app's typed writes after the user accepts it** (`decisions/ai-assist.md`):
   the provider runs with no tools and returns text; nothing it says is run as a command.
-- **File previews only read** (plan `file-preview`, 2026-12-16): stored copies through `git::blob` (`cat-file
+- **File previews only read** (`decisions/file-preview.md`, 2026-12-16): stored copies through `git::blob` (`cat-file
   --batch` via `Runner::run_head`, `Mode::Background`, logged), the work-tree file through
   `app::file_edit::read_head`; past the 10 MB cap (D4) only the first megabyte is read until the user presses
   "Preview anyway". Archives are listed, never extracted; decoders are pure functions on capped bytes. Reason:
@@ -80,11 +80,19 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   are lost; discard; drop a commit; delete a stash; delete a branch, and a second confirm before `-D` on an
   unmerged one; delete a tag or remote branch; detached checkout; skip hooks and retry); force push is
   `--force-with-lease --force-if-includes` only (below).
+- **Where a paused rebase is** ("commit 2 of 3" on which branch, applying which commit) is read from git's own
+  `rebase-merge` (`msgnum`, `end`) or `rebase-apply` (`next`, `last`) files, with `head-name` and `message`,
+  read only (`history::rebase_progress_from`, pure); during a rebase HEAD is detached, so the graph shows a HEAD
+  label on its commit (`ref_labels::head_label`), which no menu, drag or checkout acts on.
 - **Interactive rebase is prepared by the app and never opens an editor** (phase 8): the todo is written by the
   app's own binary acting as `GIT_SEQUENCE_EDITOR` (`git-eze --sequence-editor`), paths quoted for `sh` by
-  `rebase::sh_path`; reword and squash messages are applied by `exec git commit --amend -F <file>` lines. It
-  refuses a range with merges (no `--rebase-merges`), asks before rewriting pushed commits, and stashes
-  uncommitted work (`--autostash`) after saying so. Reason: `GIT_EDITOR` is called per reword with nothing that
+  `rebase::sh_path`; reword and squash messages are applied by `exec git commit --amend -F <file>` lines. A
+  range with merges asks once (maintainer, 2026-12-17: "Offer a choice"): keep them (`git rebase
+  --rebase-merges`, no list, the default since nothing is lost) or flatten them and edit the list (merges left
+  out, the commits git's own flattening rebase picks). The one-click rewrites (reword, move, squash) and the
+  command line's todo file still refuse merges: they would flatten them unasked, and a todo of picks cannot say
+  where a merge goes. It asks before rewriting pushed commits, and stashes uncommitted work (`--autostash`)
+  after saying so. Reason: `GIT_EDITOR` is called per reword with nothing that
   identifies the commit (plan review, 2026-12-14), and `sh` splits an unquoted Windows path with spaces.
 - **Working-tree files are written only by `app::file_edit`** (the editor, N2l, 2026-12-15): a path is resolved
   inside the work tree with links followed, anything under `.git` is refused, and a save goes to a temporary file

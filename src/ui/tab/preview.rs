@@ -90,9 +90,7 @@ impl Tab {
         let abbrev = self.abbrev();
         cx.spawn_in(window, async move |this, cx| {
             let a = action.clone();
-            let p = cx
-                .background_spawn(async move { repo.preview(&a).map_err(|e| error_text(&e)) })
-                .await;
+            let p = async move { repo.preview(&a).await.map_err(|e| error_text(&e)) }.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 let (variant, text) = match &p {
                     Ok(p) if p.is_safe() => {

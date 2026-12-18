@@ -47,7 +47,7 @@ fn wipe(token: String) {
 
 /// Signs in to gh in `config_dir` with a pasted token: handed straight to gh on standard input,
 /// then wiped. Only the argument vector is logged (`Runner` never logs input).
-pub fn paste_login(
+pub async fn paste_login(
     gh: &Path,
     log: &CommandLog,
     config_dir: &Path,
@@ -61,7 +61,9 @@ pub fn paste_login(
     line.push('\n');
     std::fs::create_dir_all(config_dir).map_err(|e| GitError::Other(e.to_string()))?;
     let r = accounts::runner_in(gh, &std::env::temp_dir(), log.clone(), Some(config_dir));
-    let out = r.run_with_input(paste_args(), Mode::User, Some(line.as_bytes()));
+    let out = r
+        .run_with_input_async(paste_args(), Mode::User, Some(line.as_bytes()))
+        .await;
     wipe(line);
     out.map(|_| ())
 }
@@ -69,7 +71,7 @@ pub fn paste_login(
 /// gh's browser sign-in into `config_dir` (created first), without a terminal: gh prints the
 /// one-time code and the page into `progress` (read with `signin_flow::device_prompt`) and waits
 /// until the browser finishes or `progress.cancel()` kills it. No token passes through the app.
-pub fn browser_login(
+pub async fn browser_login(
     gh: &Path,
     log: &CommandLog,
     config_dir: &Path,
@@ -77,7 +79,8 @@ pub fn browser_login(
 ) -> Result<(), GitError> {
     std::fs::create_dir_all(config_dir).map_err(|e| GitError::Other(e.to_string()))?;
     let r = accounts::runner_in(gh, &std::env::temp_dir(), log.clone(), Some(config_dir));
-    r.run_streaming(login_args(Method::Browser), Mode::User, progress)
+    r.run_streaming_async(login_args(Method::Browser), Mode::User, progress)
+        .await
         .map(|_| ())
 }
 
@@ -154,9 +157,12 @@ pub fn install_argv(os: Os) -> Option<Vec<String>> {
 }
 
 /// Whether gh is installed, and its version: `gh --version` through `Runner`.
-pub fn gh_version(gh: &Path, log: &CommandLog) -> Option<String> {
+pub async fn gh_version(gh: &Path, log: &CommandLog) -> Option<String> {
     let r = accounts::runner_in(gh, &std::env::temp_dir(), log.clone(), None);
-    let out = r.run(v(&["--version"]), Mode::Background).ok()?;
+    let out = r
+        .run_async(v(&["--version"]), Mode::Background)
+        .await
+        .ok()?;
     crate::updates::version::parse_gh(&String::from_utf8_lossy(&out))
 }
 
@@ -206,24 +212,30 @@ pub fn helper_is_set(local_helpers: &str, gh: &Path, config_dir: &Path) -> bool 
 }
 
 /// The repo-local github.com helpers, one per line (empty when none).
-pub fn local_helpers(git: &Runner) -> String {
-    git.run_accepting(
+pub async fn local_helpers(git: &Runner) -> String {
+    git.run_accepting_with_input_async(
         v(&["config", "--local", "--get-all", "--", HELPER_KEY]),
         Mode::Background,
         None,
         &[0, 1],
     )
+    .await
     .map(|o| String::from_utf8_lossy(&o).into_owned())
     .unwrap_or_default()
 }
 
 /// Sets the helper in the repository at `git`'s folder (`git` runs there, `Mode::User`).
-pub fn use_account_for_git(git: &Runner, gh: &Path, config_dir: &Path) -> Result<(), GitError> {
+pub async fn use_account_for_git(
+    git: &Runner,
+    gh: &Path,
+    config_dir: &Path,
+) -> Result<(), GitError> {
     let [unset, empty, helper] = helper_args(gh, config_dir);
     // Exit 5: nothing to remove.
-    git.run_accepting(unset, Mode::User, None, &[0, 5])?;
-    git.run(empty, Mode::User)?;
-    git.run(helper, Mode::User).map(|_| ())
+    git.run_accepting_with_input_async(unset, Mode::User, None, &[0, 5])
+        .await?;
+    git.run_async(empty, Mode::User).await?;
+    git.run_async(helper, Mode::User).await.map(|_| ())
 }
 
 // The check
@@ -344,26 +356,28 @@ pub fn findings(list: &[Status], expected: Option<&str>) -> Vec<Finding> {
 }
 
 /// Reads the sign-in of one gh folder (`None`: the user's own).
-pub fn check(
+pub async fn check(
     gh: &Path,
     log: &CommandLog,
     config_dir: Option<&Path>,
 ) -> Result<Vec<Status>, GitError> {
     let r = accounts::runner_in(gh, &std::env::temp_dir(), log.clone(), config_dir);
     // With --json gh exits 0 even when a sign-in is broken; 1 is accepted for older ones.
-    let out = r.run_accepting(
-        v(&[
-            "auth",
-            "status",
-            "--hostname",
-            "github.com",
-            "--json",
-            "hosts",
-        ]),
-        Mode::Background,
-        None,
-        &[0, 1],
-    )?;
+    let out = r
+        .run_accepting_with_input_async(
+            v(&[
+                "auth",
+                "status",
+                "--hostname",
+                "github.com",
+                "--json",
+                "hosts",
+            ]),
+            Mode::Background,
+            None,
+            &[0, 1],
+        )
+        .await?;
     parse_status(&out)
 }
 
@@ -375,6 +389,7 @@ fn v(a: &[&str]) -> Vec<String> {
 mod tests {
     use super::super::fake::FakeGh;
     use super::*;
+    use crate::git::Wait as _;
     use crate::git::repo::testutil;
 
     #[test]
@@ -469,7 +484,9 @@ mod tests {
         let f = FakeGh::new();
         f.answer("auth-status", KEYRING);
         let log = CommandLog::default();
-        let got = check(&f.program, &log, Some(Path::new("/d/7"))).unwrap();
+        let got = check(&f.program, &log, Some(Path::new("/d/7")))
+            .wait()
+            .unwrap();
         assert_eq!(got[0].login, "octo-dev");
         assert_eq!(
             f.calls()[0],
@@ -491,6 +508,7 @@ mod tests {
             &d.path().join("1"),
             format!("  {secret}\n"),
         )
+        .wait()
         .unwrap();
         let entries = log.snapshot();
         assert_eq!(entries.len(), 1);
@@ -501,7 +519,11 @@ mod tests {
         );
         assert!(!e.display.contains("SECRET") && !e.stderr.contains("SECRET"));
         assert!(!f.calls()[0].contains("SECRET"));
-        assert!(paste_login(&f.program, &log, d.path(), "  ".into()).is_err());
+        assert!(
+            paste_login(&f.program, &log, d.path(), "  ".into())
+                .wait()
+                .is_err()
+        );
         assert_eq!(log.len(), 1, "an empty token runs nothing");
     }
 
@@ -536,9 +558,9 @@ mod tests {
             "GIT_CONFIG_VALUE_0".into(),
             "!echo password=inherited; :".into(),
         ));
-        use_account_for_git(&git, &gh, &acct).unwrap();
-        use_account_for_git(&git, &gh, &acct).unwrap();
-        let helpers = local_helpers(&git);
+        use_account_for_git(&git, &gh, &acct).wait().unwrap();
+        use_account_for_git(&git, &gh, &acct).wait().unwrap();
+        let helpers = local_helpers(&git).wait();
         assert_eq!(helpers.lines().count(), 2, "{helpers}");
         assert!(helper_is_set(&helpers, &gh, &acct));
         let ask = || {

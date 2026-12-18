@@ -573,8 +573,9 @@ fn a_right_clicked_row_is_marked_while_its_menu_is_open(cx: &mut TestAppContext)
     let row_h = cx.update(|cx| super::row_height(gpui_kit::component::ActiveTheme::theme(cx)));
     let at = {
         let b = handle.0.borrow().base_handle.bounds();
-        // Row 2 (the first commit): past the work-in-progress row and the second commit.
-        point(b.origin.x + px(200.), b.origin.y + px(row_h * 2.5))
+        // Row 2 (the first commit): the clean tree hides the work-in-progress row, so it is the
+        // second line of the list, after the second commit.
+        point(b.origin.x + px(200.), b.origin.y + px(row_h * 1.5))
     };
     h.with(cx, |window, cx| {
         window.dispatch_event(

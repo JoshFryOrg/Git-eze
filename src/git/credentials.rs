@@ -73,17 +73,18 @@ pub fn change_args(key: &str, value: Option<&str>) -> Vec<String> {
 }
 
 impl Repo {
-    fn local_get(&self, key: &str) -> Result<Option<String>, GitError> {
+    async fn local_get(&self, key: &str) -> Result<Option<String>, GitError> {
         let out = self
             .git
-            .run_accepting(get_args(key), Mode::Background, None, &[0, 1])?;
+            .run_accepting_with_input_async(get_args(key), Mode::Background, None, &[0, 1])
+            .await?;
         let s = String::from_utf8_lossy(&out).trim().to_string();
         Ok((!s.is_empty()).then_some(s))
     }
 
     /// Reads the repository's own sign-in and identity settings.
-    pub fn local_signin(&self) -> Result<LocalSignin, GitError> {
-        let remote_url = self.local_get("remote.origin.url")?;
+    pub async fn local_signin(&self) -> Result<LocalSignin, GitError> {
+        let remote_url = self.local_get("remote.origin.url").await?;
         let credential_url = remote_url.as_deref().and_then(|url| {
             credential_url(url).or_else(|| {
                 let (host, _) = crate::forge::remote::host_and_path(url)?;
@@ -91,15 +92,16 @@ impl Repo {
             })
         });
         let username = match &credential_url {
-            Some(u) => self.local_get(&username_key(u))?,
+            Some(u) => self.local_get(&username_key(u)).await?,
             None => None,
         };
         Ok(LocalSignin {
             use_http_path: self
-                .local_get(USE_HTTP_PATH_KEY)?
+                .local_get(USE_HTTP_PATH_KEY)
+                .await?
                 .is_some_and(|v| v.eq_ignore_ascii_case("true")),
-            user_name: self.local_get("user.name")?,
-            user_email: self.local_get("user.email")?,
+            user_name: self.local_get("user.name").await?,
+            user_email: self.local_get("user.email").await?,
             remote_url,
             credential_url,
             username,
@@ -107,28 +109,34 @@ impl Repo {
     }
 
     /// Sets (or, when blank, removes) one local config value through the user's git.
-    pub fn set_local(&self, key: &str, value: Option<&str>) -> Result<(), GitError> {
+    pub async fn set_local(&self, key: &str, value: Option<&str>) -> Result<(), GitError> {
         self.git
-            .run_accepting(change_args(key, value), Mode::User, None, &[0, 5])
+            .run_accepting_with_input_async(change_args(key, value), Mode::User, None, &[0, 5])
+            .await
             .map(|_| ())
     }
 
     /// Which saved login the credential helper uses for `url` in this repository, and whether it
     /// tells logins apart by the repository's path on the host.
-    pub fn set_credential_login(
+    pub async fn set_credential_login(
         &self,
         url: &str,
         username: Option<&str>,
         use_http_path: bool,
     ) -> Result<(), GitError> {
-        self.set_local(&username_key(url), username)?;
+        self.set_local(&username_key(url), username).await?;
         self.set_local(USE_HTTP_PATH_KEY, use_http_path.then_some("true"))
+            .await
     }
 
     /// This repository's own commit identity; blank removes it (the global one applies again).
-    pub fn set_identity(&self, name: Option<&str>, email: Option<&str>) -> Result<(), GitError> {
-        self.set_local("user.name", name)?;
-        self.set_local("user.email", email)
+    pub async fn set_identity(
+        &self,
+        name: Option<&str>,
+        email: Option<&str>,
+    ) -> Result<(), GitError> {
+        self.set_local("user.name", name).await?;
+        self.set_local("user.email", email).await
     }
 }
 
@@ -136,6 +144,7 @@ impl Repo {
 mod tests {
     use super::super::repo::testutil;
     use super::*;
+    use crate::git::Wait;
 
     #[test]
     fn bitbucket_ssh_uses_the_https_account_hint_for_api_calls() {
@@ -143,10 +152,12 @@ mod tests {
         testutil::init(tmp.path());
         let repo = testutil::user_repo(tmp.path());
         repo.set_local("remote.origin.url", Some("git@bitbucket.org:team/repo.git"))
+            .wait()
             .unwrap();
         repo.set_credential_login("https://bitbucket.org", Some("alice"), false)
+            .wait()
             .unwrap();
-        let signin = repo.local_signin().unwrap();
+        let signin = repo.local_signin().wait().unwrap();
         assert_eq!(
             signin.credential_url.as_deref(),
             Some("https://bitbucket.org")
@@ -202,15 +213,17 @@ mod tests {
             &["remote", "add", "origin", "https://github.com/o/r.git"],
         );
         let repo = testutil::user_repo(&dir);
-        let s = repo.local_signin().unwrap();
+        let s = repo.local_signin().wait().unwrap();
         assert_eq!(s.credential_url.as_deref(), Some("https://github.com"));
         assert_eq!(s.username, None);
         assert!(!s.use_http_path);
         repo.set_credential_login("https://github.com", Some("work"), true)
+            .wait()
             .unwrap();
         repo.set_identity(Some("Work Me"), Some("me@work.example"))
+            .wait()
             .unwrap();
-        let s = repo.local_signin().unwrap();
+        let s = repo.local_signin().wait().unwrap();
         assert_eq!(s.username.as_deref(), Some("work"));
         assert!(s.use_http_path);
         assert_eq!(s.user_name.as_deref(), Some("Work Me"));
@@ -220,10 +233,11 @@ mod tests {
         // Clearing twice is fine (git's "not set" exit is accepted).
         for _ in 0..2 {
             repo.set_credential_login("https://github.com", None, false)
+                .wait()
                 .unwrap();
-            repo.set_identity(None, None).unwrap();
+            repo.set_identity(None, None).wait().unwrap();
         }
-        let s = repo.local_signin().unwrap();
+        let s = repo.local_signin().wait().unwrap();
         assert_eq!(s.username, None);
         assert!(!s.use_http_path);
         assert_eq!(s.user_name, None);

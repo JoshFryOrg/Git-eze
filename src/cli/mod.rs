@@ -40,6 +40,18 @@ pub fn is_cli_call(args: &[OsString]) -> bool {
 }
 
 /// Runs one command line (`args[0]` is the program) and returns the exit code.
+/// [`main`] on its own thread with Linux's 8 MB stack: Windows gives the main thread 1 MB, and
+/// the full command tree (built for `schema` and `help`) inside the async executor needs more
+/// than that in a debug build. Both programs start the command line through this.
+pub fn main_threaded(args: Vec<OsString>) -> i32 {
+    std::thread::Builder::new()
+        .name("git-eze-cli".into())
+        .stack_size(8 << 20)
+        .spawn(move || main(args))
+        .map(|t| t.join().unwrap_or(exit::REFUSED))
+        .unwrap_or(exit::REFUSED)
+}
+
 pub fn main(args: Vec<OsString>) -> i32 {
     let json = args.iter().any(|a| a == "--json");
     let cli = match Cli::try_parse_from(&args) {
@@ -61,7 +73,8 @@ pub fn main(args: Vec<OsString>) -> i32 {
         crate::forge::accounts::migrate_at_start();
     }
     let id = cli.cmd.id();
-    let result = dispatch(&cli.cmd, &cx);
+    // The one place the command line waits: every command below is awaited (plan `async`).
+    let result = smol::block_on(Box::pin(dispatch(&cli.cmd, &cx)));
     let ran: Vec<Ran> = cx
         .log
         .snapshot()
@@ -99,72 +112,78 @@ pub fn main(args: Vec<OsString>) -> i32 {
     code
 }
 
-fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
+async fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
     match cmd {
-        Cmd::Version => groups::meta::version(cx),
+        Cmd::Version => Box::pin(groups::meta::version(cx)).await,
         Cmd::Help { group } => groups::meta::help(group.as_deref()),
         Cmd::Schema { command } => groups::meta::schema(command.as_deref()),
-        Cmd::Settings(c) => groups::settings::run(c, cx),
+        Cmd::Settings(c) => Box::pin(groups::settings::run(c, cx)).await,
         Cmd::Theme(c) => groups::settings::theme(c, cx),
-        Cmd::Repo(c) => groups::repo::run(c, cx),
-        Cmd::Status => groups::work::status(cx),
-        Cmd::Log(a) => groups::work::log(a, cx),
-        Cmd::Diff(a) => groups::work::diff(a, cx),
-        Cmd::Stage(a) => groups::work::stage(a, true, cx),
-        Cmd::Unstage(a) => groups::work::stage(a, false, cx),
-        Cmd::Discard(a) => groups::work::discard(a, cx),
-        Cmd::Commit(a) => groups::work::commit(a, cx),
-        Cmd::Branch(c) => groups::branch::branch(c, cx),
-        Cmd::Checkout(a) => groups::branch::checkout(a, cx),
-        Cmd::Tag(c) => groups::branch::tag(c, cx),
-        Cmd::Remote(c) => groups::branch::remote(c, cx),
-        Cmd::Stash(c) => groups::sync::stash(c, cx),
-        Cmd::Undo => groups::sync::undo(cx),
-        Cmd::Redo => groups::sync::redo(cx),
-        Cmd::Suggest => groups::safety::suggest(cx),
-        Cmd::Why { path, line } => groups::ease::why(path, *line, cx),
+        Cmd::Repo(c) => Box::pin(groups::repo::run(c, cx)).await,
+        Cmd::Status => Box::pin(groups::work::status(cx)).await,
+        Cmd::Log(a) => Box::pin(groups::work::log(a, cx)).await,
+        Cmd::Diff(a) => Box::pin(groups::work::diff(a, cx)).await,
+        Cmd::Stage(a) => Box::pin(groups::work::stage(a, true, cx)).await,
+        Cmd::Unstage(a) => Box::pin(groups::work::stage(a, false, cx)).await,
+        Cmd::Discard(a) => Box::pin(groups::work::discard(a, cx)).await,
+        Cmd::Commit(a) => Box::pin(groups::work::commit(a, cx)).await,
+        Cmd::Branch(c) => Box::pin(groups::branch::branch(c, cx)).await,
+        Cmd::Checkout(a) => Box::pin(groups::branch::checkout(a, cx)).await,
+        Cmd::Tag(c) => Box::pin(groups::branch::tag(c, cx)).await,
+        Cmd::Remote(c) => Box::pin(groups::branch::remote(c, cx)).await,
+        Cmd::Stash(c) => Box::pin(groups::sync::stash(c, cx)).await,
+        Cmd::Undo => Box::pin(groups::sync::undo(cx)).await,
+        Cmd::Redo => Box::pin(groups::sync::redo(cx)).await,
+        Cmd::Suggest => Box::pin(groups::safety::suggest(cx)).await,
+        Cmd::Why { path, line } => Box::pin(groups::ease::why(path, *line, cx)).await,
         Cmd::CommitHelp { r#type, summary } => {
-            groups::ease::commit_help(r#type.as_deref(), summary, cx)
+            Box::pin(groups::ease::commit_help(r#type.as_deref(), summary, cx)).await
         }
-        Cmd::Fetch => groups::sync::fetch(cx),
-        Cmd::Pull(a) => groups::sync::pull(a, cx),
-        Cmd::Push(a) => groups::sync::push(a, cx),
-        Cmd::Merge { rev } => groups::history::merge(rev, cx),
-        Cmd::Rebase(a) => groups::history::rebase(a, cx),
-        Cmd::CherryPick { revs } => groups::history::cherry_pick(revs, cx),
-        Cmd::Revert { rev } => groups::history::revert(rev, cx),
-        Cmd::Reset(a) => groups::history::reset(a, cx),
-        Cmd::Drop { rev } => groups::history::drop(rev, cx),
-        Cmd::Continue => groups::history::paused(groups::history::Paused::Continue, cx),
-        Cmd::Skip => groups::history::paused(groups::history::Paused::Skip, cx),
-        Cmd::Abort => groups::history::paused(groups::history::Paused::Abort, cx),
-        Cmd::Worktree(c) => groups::history::worktree(c, cx),
-        Cmd::FileHistory { path } => groups::history::file_history(path, cx),
-        Cmd::Conflict(c) => groups::inspect::conflict(c, cx),
-        Cmd::Submodule(c) => groups::inspect::submodule(c, cx),
-        Cmd::Lfs(c) => groups::inspect::lfs(c, cx),
-        Cmd::Timeline(c) => groups::safety::timeline(c, cx),
-        Cmd::Stack(c) => groups::ease::stack(c, cx),
-        Cmd::View(c) => groups::ease::view(c, cx),
-        Cmd::Bisect(c) => groups::ease::bisect(c, cx),
-        Cmd::Preview(c) => groups::safety::preview(c, cx),
-        Cmd::FolderView(c) => groups::folders::folder_view(c, cx),
-        Cmd::Pr(c) => groups::github::pr(c, cx),
-        Cmd::Issue(c) => groups::github::issue(c, cx),
-        Cmd::Notifications(c) => groups::github::notifications(c, cx),
-        Cmd::Sparse(c) => groups::large::sparse(c, cx),
-        Cmd::Tune(c) => groups::large::tune(c, cx),
-        Cmd::Signing(c) => groups::signing::run(c, cx),
-        Cmd::Workspace(c) => groups::repo_sets::run(c, cx),
-        Cmd::Search(a) => groups::inspect::search(a, cx),
-        Cmd::Blame(a) => groups::inspect::blame(a, cx),
-        Cmd::Show(a) => groups::inspect::show(a, cx),
-        Cmd::Compare { a, b } => groups::inspect::compare(a, b, cx),
-        Cmd::Update(c) => groups::folders::update(c, cx),
-        Cmd::Account(c) => groups::github::account(c, cx),
-        Cmd::Ai(c) => groups::ai::run(c, cx),
-        Cmd::Window(c) => control::window(c, cx),
-        Cmd::Tab(c) => control::tab(c, cx),
+        Cmd::Fetch => Box::pin(groups::sync::fetch(cx)).await,
+        Cmd::Pull(a) => Box::pin(groups::sync::pull(a, cx)).await,
+        Cmd::Push(a) => Box::pin(groups::sync::push(a, cx)).await,
+        Cmd::Merge { rev } => Box::pin(groups::history::merge(rev, cx)).await,
+        Cmd::Rebase(a) => Box::pin(groups::history::rebase(a, cx)).await,
+        Cmd::CherryPick { revs } => Box::pin(groups::history::cherry_pick(revs, cx)).await,
+        Cmd::Revert { rev } => Box::pin(groups::history::revert(rev, cx)).await,
+        Cmd::Reset(a) => Box::pin(groups::history::reset(a, cx)).await,
+        Cmd::Drop { rev } => Box::pin(groups::history::drop(rev, cx)).await,
+        Cmd::Continue => {
+            Box::pin(groups::history::paused(
+                groups::history::Paused::Continue,
+                cx,
+            ))
+            .await
+        }
+        Cmd::Skip => Box::pin(groups::history::paused(groups::history::Paused::Skip, cx)).await,
+        Cmd::Abort => Box::pin(groups::history::paused(groups::history::Paused::Abort, cx)).await,
+        Cmd::Worktree(c) => Box::pin(groups::history::worktree(c, cx)).await,
+        Cmd::FileHistory { path } => Box::pin(groups::history::file_history(path, cx)).await,
+        Cmd::Conflict(c) => Box::pin(groups::inspect::conflict(c, cx)).await,
+        Cmd::Submodule(c) => Box::pin(groups::inspect::submodule(c, cx)).await,
+        Cmd::Lfs(c) => Box::pin(groups::inspect::lfs(c, cx)).await,
+        Cmd::Timeline(c) => Box::pin(groups::safety::timeline(c, cx)).await,
+        Cmd::Stack(c) => Box::pin(groups::ease::stack(c, cx)).await,
+        Cmd::View(c) => Box::pin(groups::ease::view(c, cx)).await,
+        Cmd::Bisect(c) => Box::pin(groups::ease::bisect(c, cx)).await,
+        Cmd::Preview(c) => Box::pin(groups::safety::preview(c, cx)).await,
+        Cmd::FolderView(c) => Box::pin(groups::folders::folder_view(c, cx)).await,
+        Cmd::Pr(c) => Box::pin(groups::github::pr(c, cx)).await,
+        Cmd::Issue(c) => Box::pin(groups::github::issue(c, cx)).await,
+        Cmd::Notifications(c) => Box::pin(groups::github::notifications(c, cx)).await,
+        Cmd::Sparse(c) => Box::pin(groups::large::sparse(c, cx)).await,
+        Cmd::Tune(c) => Box::pin(groups::large::tune(c, cx)).await,
+        Cmd::Signing(c) => Box::pin(groups::signing::run(c, cx)).await,
+        Cmd::Workspace(c) => Box::pin(groups::repo_sets::run(c, cx)).await,
+        Cmd::Search(a) => Box::pin(groups::inspect::search(a, cx)).await,
+        Cmd::Blame(a) => Box::pin(groups::inspect::blame(a, cx)).await,
+        Cmd::Show(a) => Box::pin(groups::inspect::show(a, cx)).await,
+        Cmd::Compare { a, b } => Box::pin(groups::inspect::compare(a, b, cx)).await,
+        Cmd::Update(c) => groups::folders::update(c, cx).await,
+        Cmd::Account(c) => Box::pin(groups::github::account(c, cx)).await,
+        Cmd::Ai(c) => Box::pin(groups::ai::run(c, cx)).await,
+        Cmd::Window(c) => Box::pin(control::window(c, cx)).await,
+        Cmd::Tab(c) => Box::pin(control::tab(c, cx)).await,
         Cmd::LogCommands { follow } => control::log_commands(*follow, cx),
         Cmd::Skill(c) => skill::run(c, cx),
     }

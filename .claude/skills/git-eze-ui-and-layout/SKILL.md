@@ -67,7 +67,7 @@ filter `Tab::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`)
 (`PrView` on `Tab`, per window, `render_pr`, shown after the diff in `render_repo`'s order), the toolbar
 Checks button (`render_checks_button`), dialogs for merge, comments, reviews and "Start a pull request…"
 (`text_dialog`, `pr_dialog`), and `gh_action` for every `gh` write; reads run from `refresh_github` and the
-focused-window timer `start_github_timer`. Exploring lives in `ui::tab::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Tab`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame, Compare}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::tab::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `explain_held_branch` (called first by `checkout_local`), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Tab::marked`, `mark`) for cherry-pick and
+focused-window timer `start_github_timer`. Exploring lives in `ui::tab::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Tab`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame, Compare}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::tab::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `follow_held_branch` (called first by `checkout_local`: switches to the worktree holding the branch), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Tab::marked`, `mark`) for cherry-pick and
 squash of several. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 
@@ -80,7 +80,9 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   and `.vertical_scrollbar(&handle)` from `gpui_kit::component::scroll::ScrollableElement`. The row closure
   (`cx.processor`) only builds the visible range: it also triggers `load_more` near the end and
   `request_avatars` for the visible rows, so paging and pictures follow the scroll.
-- **Background work**: `cx.spawn_in(window, async move |this, cx| { cx.background_spawn(...).await; this.update_in(...) })`.
+- **Waiting work**: `cx.spawn_in(window, async move |this, cx| { let r = repo.status().await; this.update_in(...) })`:
+  git, provider and network calls are awaited on the foreground; `cx.background_spawn` only for CPU or disk work
+  (`ui::background_work` lists each, `rulebook/ui.md`).
   Writes use `Tab::run_write(window, cx, f, on_ok)`: sets `busy`, runs `f(&Repo)` off the thread, records
   `op_error`, calls `refresh_soon` (which queues behind a running refresh) and reopens a working-tree diff.
 - **Long commands**: `Tab::run_long(label, ...)` shows the progress banner (git's last `--progress` line,
@@ -236,6 +238,19 @@ phase 10 pushed the same way. How to apply them when building a view:
 
 ## The maintainer's corrections (keep them fixed)
 
+- **Sample people are only Alice Smith and Bob Johnson** (2026-12-18), at example.com: the README's
+  demo repository, screenshot repositories and test fixtures that show a name.
+- **Text in a circle** (initials, a remote's letter) that cannot sit exactly centred goes a pixel
+  high, never low (`labels::circle_badge`, 2026-12-18).
+- **Push and Pull show what they would move** (2026-12-18): ↑ahead on Push, ↓behind on Pull.
+
+- **Ref labels** (2026-12-18): the tick first, then the name, then every other icon and count at
+  the end; solid fills (`labels::chip_fill`, `on_color` for a filled chip) so the text reads; the
+  hover stack sits flush under the cell, chips at their own size with no gap, no box around them,
+  and the chip under the pointer fills with its lane colour. Worktrees go by folder name: one
+  named like its branch marks that label, any other is its own entry (`ref_labels::place_worktrees`).
+  Dark lane colours are vivid (`assets/themes/generate.py`).
+
 Each of these was reported by the maintainer after an agent shipped it wrong. Check a change against them
 before calling it done, and add the next one here in the same change that fixes it.
 
@@ -243,6 +258,9 @@ before calling it done, and add the next one here in the same change that fixes 
   tooltip saying the same word. `ToolbarButton` shows one only in a narrow window (label hidden) or when it was
   given different words; `labels::clip` measures its text at paint time and shows the full text only when it was
   cut short. Before adding `.tooltip(..)`, ask what it tells the user that they cannot already read.
+- **Graph row tints are faint and greyed; the selected row is bright in its branch's colour**
+  (2026-12-18): full-colour bands on every row were too bright. `tab::lane_tint` keeps a little of the
+  lane's saturation at low strength; the selection and its edge bar use the lane colour itself.
 - **Both halves of a split button are one height.** `button::split` takes `button::split_part`, never
   `secondary`: our sizes (`ui::size`) set `min_h` and padding while the kit sizes the caret half itself, so a
   `secondary` main half stood taller than its caret (the Checks button, twice: 2026-12-15 and 2026-12-16).
