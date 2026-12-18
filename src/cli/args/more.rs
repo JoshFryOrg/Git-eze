@@ -148,6 +148,9 @@ pub struct DiffArgs {
     /// Staged changes (HEAD against the index) instead of unstaged ones.
     #[arg(long)]
     pub staged: bool,
+    /// The changes of a run of commits, oldest to newest together (as picking them in the graph).
+    #[arg(long, num_args = 2, value_names = ["A", "B"], conflicts_with = "staged")]
+    pub between: Option<Vec<String>>,
     /// Only these files.
     #[arg(last = true)]
     pub paths: Vec<String>,
