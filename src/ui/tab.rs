@@ -89,10 +89,22 @@ pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
 /// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
-/// How strongly the selected graph row is tinted with the accent colour.
-const SELECTED_TINT: f32 = 0.28;
-/// Every graph row's tint in its lane's colour.
-const LANE_TINT: f32 = 0.07;
+/// How strongly the selected graph row is tinted with its lane's full colour.
+const SELECTED_TINT: f32 = 0.32;
+/// Every graph row's tint: its lane's colour, dimmed and mostly greyed (maintainer, 2026-12-18:
+/// the full-colour bands were too bright).
+const LANE_TINT: f32 = 0.10;
+/// How much of the lane colour's saturation the unselected tint keeps.
+const LANE_TINT_SATURATION: f32 = 0.55;
+
+/// The faint, greyed tint behind an unselected graph row.
+fn lane_tint(lane: Hsla) -> Hsla {
+    Hsla {
+        s: lane.s * LANE_TINT_SATURATION,
+        ..lane
+    }
+    .opacity(LANE_TINT)
+}
 
 mod rebase;
 mod repo_sets;
@@ -2500,6 +2512,12 @@ impl Tab {
         } else {
             None
         };
+        // The row's lane colour (the work-in-progress row has none: the accent colour).
+        let lane = if ix > 0 {
+            graph_view::lane_color(&graph_view::lane_palette(theme), state.rows[ix - 1].color)
+        } else {
+            theme.primary
+        };
         let base = div()
             .id(("row", ix))
             // N2b: a branch label dropped here offers merge, rebase or cherry-pick.
@@ -2516,9 +2534,9 @@ impl Tab {
             .gap_2()
             .pr_3()
             .cursor_pointer()
-            // The accent colour, not `list_active`: in the dark themes the latter was no
-            // stronger than a branch tip's tint, so the selection was hard to find.
-            .when(selected, |d| d.bg(theme.primary.opacity(SELECTED_TINT)))
+            // The selected row takes its branch's own colour at full strength, well above the
+            // greyed tint of the others (maintainer, 2026-12-18).
+            .when(selected, |d| d.bg(lane.opacity(SELECTED_TINT)))
             .when(!selected && marked, |d| {
                 d.bg(theme.list_active.opacity(0.6))
             })
@@ -2551,7 +2569,7 @@ impl Tab {
                         .top_0()
                         .h_full()
                         .w(px(crate::ui::layout::SELECTED_BAR))
-                        .bg(theme.primary),
+                        .bg(lane),
                 )
             })
             // N2h: the commit being tested and the marked ends while bisecting.
@@ -2638,14 +2656,10 @@ impl Tab {
             )),
         };
         let prefs = self.layout_prefs(cx);
-        let palette = graph_view::lane_palette(theme);
-        let lane = graph_view::lane_color(&palette, row.color);
         // Every row carries a faint tint of its lane's colour (the maintainer's reference,
         // 2026-12-17), so a branch reads as one band down the graph; the same for tips and
         // other commits, well below the selection's so the selected row stands out.
-        let base = base.when(!selected && !marked && !hit, |d| {
-            d.bg(lane.opacity(LANE_TINT))
-        });
+        let base = base.when(!selected && !marked && !hit, |d| d.bg(lane_tint(lane)));
         let mut out = base;
         let mut face = Some(face);
         for col in self.graph_cols.clone() {
@@ -2662,7 +2676,7 @@ impl Tab {
                         .overflow_hidden()
                         .child(graph_cell(
                             row.clone(),
-                            &palette,
+                            &graph_view::lane_palette(theme),
                             theme,
                             face.take().unwrap_or_else(|| div().into_any_element()),
                             self.graph_mode,

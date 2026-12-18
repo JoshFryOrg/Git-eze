@@ -245,6 +245,9 @@ before calling it done, and add the next one here in the same change that fixes 
   tooltip saying the same word. `ToolbarButton` shows one only in a narrow window (label hidden) or when it was
   given different words; `labels::clip` measures its text at paint time and shows the full text only when it was
   cut short. Before adding `.tooltip(..)`, ask what it tells the user that they cannot already read.
+- **Graph row tints are faint and greyed; the selected row is bright in its branch's colour**
+  (2026-12-18): full-colour bands on every row were too bright. `tab::lane_tint` keeps a little of the
+  lane's saturation at low strength; the selection and its edge bar use the lane colour itself.
 - **Both halves of a split button are one height.** `button::split` takes `button::split_part`, never
   `secondary`: our sizes (`ui::size`) set `min_h` and padding while the kit sizes the caret half itself, so a
   `secondary` main half stood taller than its caret (the Checks button, twice: 2026-12-15 and 2026-12-16).
