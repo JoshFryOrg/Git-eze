@@ -50,6 +50,8 @@ on a throwaway repo and the result confirmed with `git log`:
   Move up / down; Ctrl+click and Shift+click marking, Shift+Down / Shift+Up growing the marked run from the selected row and Esc clearing it, then cherry-pick and squash of the marked rows; undo of a
   whole interactive rebase from the toolbar.
 - A release build (Windows GUI subsystem) as the sequence editor: only debug builds were run by git here.
+- Syntax colours: a Rust, a TypeScript, a Markdown and a plain-text file in the working-copy diff, a commit's diff, file
+  history, compare, a file in Browse and blame, unified and split, dark and light; a large file scrolling smoothly.
 - phase 9: on a throwaway repo, a merge, a rebase, a cherry-pick and a stash pop each stopped on conflicts:
   the "N files need you" banner and Resolve; the conflicted list first with Resolve on hover and its menu; the
   editor at a narrow and a wide window in both themes (names on the panes clip, buttons wrap, conflict rows

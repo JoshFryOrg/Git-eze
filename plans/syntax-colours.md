@@ -43,7 +43,7 @@ top, so what changed is still the loudest thing on screen.
 - Unified and split, both themes; the hunk divider rows are not coloured.
 - A Settings switch "Syntax colours in diffs" (on by default) for anyone who prefers plain text.
 
-### Phase 3: the other text views, and proof
+### Phase 3: the other text views, and proof (done: every read-only view goes through `open_diff`, whose loader colours both sides by `PatchSource::sides`; blame colours its own lines)
 
 - The same colours where file text is shown read-only: blame, file history's diff, a file at a revision (Blob),
   compare.
