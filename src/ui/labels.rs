@@ -263,9 +263,18 @@ fn chip(
         .text_xs()
         .border_1()
         .border_color(c)
-        .bg(c.opacity(if label.is_head { 0.30 } else { 0.16 }))
-        .text_color(if tint.is_some() { theme.foreground } else { c })
-        .when(label.is_head, |d| d.font_weight(FontWeight::BOLD))
+        // The checked-out branch is filled with its colour and ticked, so it stands out among
+        // the other labels (the maintainer's reference, 2026-12-18).
+        .bg(c.opacity(if label.is_head { 0.60 } else { 0.16 }))
+        .text_color(if tint.is_some() || label.is_head {
+            theme.foreground
+        } else {
+            c
+        })
+        .when(label.is_head, |d| {
+            d.font_weight(FontWeight::BOLD)
+                .child(crate::ui::icons::inline(crate::ui::icons::CURRENT).flex_none())
+        })
         .children(place_icons(label, theme, pics))
         .when(label.elsewhere.is_some(), |d| {
             d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())

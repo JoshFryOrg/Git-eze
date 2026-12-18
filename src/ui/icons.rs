@@ -131,6 +131,8 @@ pub const NEXT_MATCH: IconName = IconName::ArrowDown;
 
 /// The chosen option among several (the welcome's theme previews).
 pub const CHOSEN: IconName = IconName::Check;
+/// The checked-out branch: the one chosen among the branches (its graph label).
+pub const CURRENT: IconName = CHOSEN;
 /// Copy to the clipboard (a link, a code, a command).
 pub const COPY: IconName = IconName::Copy;
 /// Open a page in the browser.

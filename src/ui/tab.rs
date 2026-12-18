@@ -90,7 +90,10 @@ pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
 /// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
 /// How strongly the selected graph row is tinted with its lane's full colour.
-const SELECTED_TINT: f32 = 0.32;
+const SELECTED_TINT: f32 = 0.40;
+/// How strongly the checked-out commit's row is tinted with its lane's colour: between the
+/// others' faint tint and the selection (the maintainer's reference, 2026-12-18).
+const HEAD_TINT: f32 = 0.22;
 /// Every graph row's tint: its lane's colour, dimmed and mostly greyed (maintainer, 2026-12-18:
 /// the full-colour bands were too bright).
 const LANE_TINT: f32 = 0.10;
@@ -2672,8 +2675,14 @@ impl Tab {
         // Every row carries a faint tint of its lane's colour (the maintainer's reference,
         // 2026-12-17), so a branch reads as one band down the graph; the same for tips and
         // other commits, well below the selection's so the selected row stands out.
+        let on_head =
+            state.status.as_ref().and_then(|s| s.branch.oid.as_deref()) == Some(commit.id.as_str());
         let base = base.when(!selected && !marked && !hit, |d| {
-            d.child(row_band(lane_tint(lane)))
+            d.child(row_band(if on_head {
+                lane.opacity(HEAD_TINT)
+            } else {
+                lane_tint(lane)
+            }))
         });
         let mut out = base;
         let mut face = Some(face);
