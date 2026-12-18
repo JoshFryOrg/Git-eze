@@ -545,37 +545,20 @@ impl Tab {
             pane = pane.child(div().text_color(theme.danger).child(e.clone()));
         }
         // Description.
-        let lines = text::markdown_lite(&d.body);
         pane = pane.child(heading(s::PR_BODY));
-        if lines.is_empty() {
+        if d.body.trim().is_empty() {
             pane = pane.child(
                 div()
                     .text_color(theme.muted_foreground)
                     .child(s::DESCRIPTION_NONE),
             );
+        } else {
+            pane = pane.child(crate::ui::markdown::view(
+                "pr-body",
+                &d.body,
+                Some(self.link_router(cx)),
+            ));
         }
-        let mut body = div().flex().flex_col().min_w_0();
-        for line in lines {
-            body = body.child(match line {
-                Line::Heading(t) => div().pt_1().font_weight(FontWeight::SEMIBOLD).child(t),
-                Line::Bullet(t) => div()
-                    .flex()
-                    .gap_1()
-                    .child(div().flex_none().child("•"))
-                    .child(div().min_w_0().child(t)),
-                Line::Code(t) => div()
-                    .px_2()
-                    .bg(theme.muted)
-                    .font_family(theme.mono_font_family.clone())
-                    .text_xs()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .child(t),
-                Line::Text(t) => div().min_w_0().child(t),
-                Line::Blank => div().h_2(),
-            });
-        }
-        pane = pane.child(body);
         // Reviewers and labels.
         pane = pane.child(heading(s::REVIEWERS));
         if d.reviews.is_empty() && d.review_requests.is_empty() {

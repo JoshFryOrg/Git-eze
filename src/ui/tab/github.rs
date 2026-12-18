@@ -20,7 +20,7 @@ use super::*;
 use crate::app::github_state::{self, Age, PrFilter};
 use crate::app::notify;
 use crate::forge::github;
-use crate::forge::github::text::{self, Line};
+use crate::forge::github::text;
 use crate::forge::{
     self as forge_api, Availability, ChangeRequest as PullRequest, CheckRun as Run, CheckState,
     Forge, MergeMethod, NewChangeRequest as NewPr, Problem, ReviewKind,
@@ -412,6 +412,76 @@ impl Tab {
     }
 
     // The pull request view
+
+    /// Where a clicked link in a pull request or issue body goes: a pull request or issue of
+    /// this repository opens in the app, a user's page and web addresses in the browser.
+    pub(super) fn link_router(&self, cx: &mut Context<Self>) -> crate::ui::markdown::OnRoute {
+        let weak = cx.entity().downgrade();
+        Arc::new(move |route, window, cx| {
+            let _ = weak.update(cx, |this, cx| this.follow_link(route, window, cx));
+        })
+    }
+
+    pub(super) fn follow_link(
+        &mut self,
+        route: crate::app::markdown::Route,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::app::markdown::{Route, web_origin};
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let g = &state.github;
+        match route {
+            Route::Web(u) if crate::ui::markdown::is_web(&u) => cx.open_url(&u),
+            Route::Web(_) => {}
+            Route::Ref(n) | Route::MergeRequest(n) | Route::WorkItem(n) => {
+                if g.issues.iter().any(|i| i.number == n) && !g.prs.iter().any(|p| p.number == n) {
+                    self.open_issue(n, cx);
+                } else if g.prs.iter().any(|p| p.number == n) {
+                    self.open_pr(n, cx);
+                } else if self.forge_capabilities().issues {
+                    // Not in the lists (closed, or past the first page): the issue view reads
+                    // it, and says so if it is a pull request instead.
+                    self.open_issue(n, cx);
+                } else {
+                    self.open_pr(n, cx);
+                }
+            }
+            Route::User(login) => {
+                let page = g
+                    .prs
+                    .first()
+                    .map(|p| p.url.clone())
+                    .or_else(|| g.issues.first().map(|i| i.url.clone()))
+                    .or_else(|| {
+                        self.pr_view
+                            .as_ref()
+                            .and_then(|v| v.detail.as_ref())
+                            .map(|d| d.url.clone())
+                    });
+                if let Some(origin) = page.as_deref().and_then(web_origin) {
+                    cx.open_url(&format!("{origin}/{login}"));
+                }
+            }
+        }
+    }
+
+    /// An issue of this repository: its page in the browser (the in-app issue view replaces this).
+    pub(super) fn open_issue(&mut self, number: u64, cx: &mut Context<Self>) {
+        let url = self.repo.as_ref().and_then(|s| {
+            s.github
+                .issues
+                .iter()
+                .find(|i| i.number == number)
+                .map(|i| i.url.clone())
+        });
+        match url {
+            Some(u) => cx.open_url(&u),
+            None => self.open_pr(number, cx),
+        }
+    }
 
     pub(super) fn open_pr(&mut self, number: u64, cx: &mut Context<Self>) {
         let Some(gh) = self.gh(cx) else {

@@ -15,6 +15,7 @@ pub mod graph_view;
 pub mod icons;
 pub mod labels;
 pub mod layout;
+pub mod markdown;
 pub mod menus;
 pub mod modal;
 pub mod pattern;

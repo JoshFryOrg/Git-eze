@@ -228,3 +228,18 @@ main window, the diff, the light theme) re-runs `ci/readme/capture.ps1` in the s
 refreshes them (`RELEASING.md`). The pictures show only the made-up repository from `ci/readme/demo-repo.sh`
 (people at `example.com`): never a real repository, account, email or path. Look at each picture before
 committing it.
+
+## Markdown
+
+- **All Markdown is drawn by `ui::markdown::view`** (the kit's `TextView::markdown` through
+  `app::markdown::prepare`): pull request and issue bodies, comments and the file preview. No second
+  renderer. Reason: one place for the picture policy and link routing (plan "pull request and issue
+  views", phase 0, 2026-12-18).
+- **Pictures are never fetched** (D1): `![alt](url)` and `<img>` become a link "alt ↗" that opens the
+  browser; the image source always answers nothing. Reason: the app's only network of its own is
+  author pictures.
+- **References are links only outside code**: `#12`, `!12`, `AB#12` and `@login` in a provider body
+  become `git-eze:` links (`app::markdown::route`) that open the pull request or issue in the app;
+  code spans, fenced or indented code, existing links, web addresses and HTML tags are left as
+  written. Only `http(s)` addresses ever reach the browser (`ui::markdown::is_web`).
+- **Checklists are read-only** (D6): a box shows its state; ticking needs the website.
