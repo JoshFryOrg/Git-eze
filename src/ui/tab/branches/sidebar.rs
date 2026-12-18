@@ -334,7 +334,15 @@ impl Tab {
         let theme = cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
         let count = |k| state.refs_of(k).count();
+        // The full panel's order: stashes first (maintainer, 2026-12-18).
         let items = [
+            (
+                "stashes",
+                "rail-stashes",
+                crate::ui::icons::STASH,
+                s::STASHES,
+                state.stashes.len(),
+            ),
             (
                 "local",
                 "rail-local",
@@ -355,13 +363,6 @@ impl Tab {
                 crate::ui::icons::TAG,
                 s::TAGS,
                 count(RefKind::Tag),
-            ),
-            (
-                "stashes",
-                "rail-stashes",
-                crate::ui::icons::STASH,
-                s::STASHES,
-                state.stashes.len(),
             ),
             (
                 "prs",
