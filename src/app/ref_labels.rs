@@ -24,6 +24,9 @@ pub enum LabelKind {
     /// A detached HEAD: the commit checked out with no branch (during a rebase, the commit just
     /// rebuilt). Shown first, with no places.
     Head,
+    /// A worktree whose folder is named unlike its branch (or that is detached), shown as its own
+    /// entry by folder name (maintainer, 2026-12-18).
+    Worktree,
 }
 
 /// One label on a graph row.
@@ -59,7 +62,7 @@ impl Label {
     /// Whether the label stands for a real ref a menu, a drag or a checkout can act on (a
     /// detached HEAD's label only shows where HEAD is).
     pub fn acts(&self) -> bool {
-        self.kind != LabelKind::Head
+        !matches!(self.kind, LabelKind::Head | LabelKind::Worktree)
     }
 }
 
@@ -87,6 +90,73 @@ pub fn head_label(commit: &str) -> Label {
             behind: 0,
             gone: false,
         },
+    }
+}
+
+/// A worktree whose HEAD is on the commit being labelled.
+pub struct PlacedWorktree<'a> {
+    /// The folder's last name.
+    pub name: String,
+    pub path: String,
+    /// The branch it has checked out; `None` when detached.
+    pub branch: Option<&'a str>,
+    /// Files changed in it (0 when clean or not known yet).
+    pub changes: usize,
+    /// The worktree open in this tab.
+    pub here: bool,
+}
+
+/// Adds the worktrees on a commit to its labels (maintainer, 2026-12-18): a worktree named like
+/// its branch marks that branch's label; any other is an entry of its own, by folder name, right
+/// after its branch, so several worktrees on one commit are several entries.
+pub fn place_worktrees(labels: &mut Vec<Label>, worktrees: &[PlacedWorktree], commit: &str) {
+    for w in worktrees {
+        let at = w.branch.and_then(|b| {
+            labels.iter().position(|l| {
+                l.kind == LabelKind::Branch && l.places.contains(&Place::Local) && l.text == b
+            })
+        });
+        if let Some(i) = at.filter(|_| w.branch == Some(w.name.as_str())) {
+            let l = &mut labels[i];
+            if w.here {
+                l.in_worktree = true;
+            } else {
+                l.elsewhere = Some(w.path.clone());
+                l.elsewhere_changes = w.changes;
+            }
+            continue;
+        }
+        let entry = Label {
+            kind: LabelKind::Worktree,
+            text: w.name.clone(),
+            places: Vec::new(),
+            is_head: false,
+            ahead: 0,
+            behind: 0,
+            unpushed: false,
+            local_only: false,
+            elsewhere: (!w.here).then(|| w.path.clone()),
+            elsewhere_changes: w.changes,
+            in_worktree: true,
+            r#ref: Ref {
+                kind: RefKind::Branch,
+                name: w.path.clone(),
+                target: commit.into(),
+                is_head: w.here,
+                upstream: None,
+                ahead: 0,
+                behind: 0,
+                gone: false,
+            },
+        };
+        let after = at.map_or(labels.len(), |i| {
+            i + 1
+                + labels[i + 1..]
+                    .iter()
+                    .take_while(|l| l.kind == LabelKind::Worktree)
+                    .count()
+        });
+        labels.insert(after, entry);
     }
 }
 
@@ -233,6 +303,41 @@ mod tests {
         );
         assert!(l.places.is_empty());
         assert!(!l.acts(), "no checkout, drag or branch menu on it");
+    }
+
+    #[test]
+    fn worktrees_named_like_their_branch_mark_it_and_others_are_entries() {
+        let refs = vec![
+            r(RefKind::Branch, "side", None, 0, false),
+            r(RefKind::Branch, "main", None, 0, true),
+        ];
+        let mut l = labels_for(&refs, &[], None, None);
+        let wt = |name: &str, branch: Option<&'static str>, changes, here| PlacedWorktree {
+            name: name.into(),
+            path: format!("/w/{name}"),
+            branch,
+            changes,
+            here,
+        };
+        place_worktrees(
+            &mut l,
+            &[
+                wt("side", Some("side"), 2, false),
+                wt("main-wip", Some("main"), 0, true),
+                wt("spike", None, 1, false),
+                wt("fix-1", Some("main"), 3, false),
+            ],
+            &"a".repeat(40),
+        );
+        let names: Vec<&str> = l.iter().map(|x| x.text.as_str()).collect();
+        assert_eq!(names, ["main", "main-wip", "fix-1", "side", "spike"]);
+        // Same name: the branch's own label carries the mark and the count, no extra entry.
+        assert_eq!(l[3].elsewhere.as_deref(), Some("/w/side"));
+        assert_eq!(l[3].elsewhere_changes, 2);
+        // Different names: an entry each, by folder name, that no menu acts on.
+        assert!(l[1].kind == LabelKind::Worktree && l[1].elsewhere.is_none() && !l[1].acts());
+        assert_eq!((l[2].elsewhere_changes, l[4].elsewhere_changes), (3, 1));
+        assert!(!l[0].in_worktree);
     }
 
     fn r(kind: RefKind, name: &str, upstream: Option<&str>, ahead: u32, head: bool) -> Ref {

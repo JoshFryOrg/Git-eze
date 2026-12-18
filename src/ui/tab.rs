@@ -2678,22 +2678,23 @@ impl Tab {
                     state.remote_tags.as_ref(),
                 );
                 let linked = self.is_linked_worktree();
-                for l in &mut labels {
-                    if l.kind != ref_labels::LabelKind::Branch
-                        || !l.places.contains(&ref_labels::Place::Local)
-                    {
-                        continue;
-                    }
-                    l.in_worktree = linked && l.is_head;
-                    if let Some(w) = state
-                        .held_elsewhere(&l.r#ref.name)
-                        .filter(|_| !l.in_worktree)
-                    {
-                        l.elsewhere = Some(w.path.display().to_string());
-                        l.elsewhere_changes =
-                            state.worktree_changes.get(&w.path).copied().unwrap_or(0);
-                    }
-                }
+                let placed: Vec<_> = state
+                    .worktrees
+                    .iter()
+                    .filter(|w| w.head.as_deref() == Some(commit.id.as_str()))
+                    .filter_map(|w| {
+                        let here = crate::git::worktree::same_path(&w.path, &state.repo.root);
+                        // The main checkout open here is the plain local label.
+                        (!here || linked).then(|| ref_labels::PlacedWorktree {
+                            name: w.name(),
+                            path: w.path.display().to_string(),
+                            branch: w.branch.as_deref(),
+                            changes: state.worktree_changes.get(&w.path).copied().unwrap_or(0),
+                            here,
+                        })
+                    })
+                    .collect();
+                ref_labels::place_worktrees(&mut labels, &placed, &commit.id);
                 labels
             })
             .unwrap_or_default();
