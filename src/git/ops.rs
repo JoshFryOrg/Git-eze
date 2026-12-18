@@ -76,6 +76,17 @@ impl Repo {
         self.write(with_paths(strs(&["add", "-A"]), paths)).await
     }
 
+    /// Opens one file's change in the user's own diff tool (`git difftool -y`, git's
+    /// `diff.tool` setting), the staged change when `staged`.
+    pub async fn open_difftool(&self, path: &str, staged: bool) -> Result<(), GitError> {
+        let mut args = vec!["difftool", "-y"];
+        if staged {
+            args.push("--cached");
+        }
+        args.extend(["--", path]);
+        self.git.run_async(args, Mode::User).await.map(|_| ())
+    }
+
     pub async fn stage_all(&self) -> Result<(), GitError> {
         self.write(strs(&["add", "-A"])).await
     }

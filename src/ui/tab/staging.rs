@@ -59,6 +59,8 @@ pub(super) struct CommitBox {
     pub skip_hooks: bool,
     /// The "Options" disclosure (amend, skip checks) is open; closed by default.
     pub options_open: bool,
+    /// The box stashes instead of committing (its Stash tab, maintainer 2026-12-18).
+    pub stash_mode: bool,
     _subscriptions: Vec<Subscription>,
 }
 
@@ -103,6 +105,7 @@ impl Tab {
             summary,
             description,
             amend: false,
+            stash_mode: false,
             skip_hooks: false,
             options_open: false,
             _subscriptions: subs,
@@ -376,6 +379,142 @@ impl Tab {
                 r.unstage_all().await.map_err(|e| e.to_string())
             },
             |_, _, _| {},
+        );
+    }
+
+    /// The Stash tab's button: stashes every change, untracked included, under the title and
+    /// description typed in the box, then clears the box.
+    fn stash_from_box(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let title = self.commit_box.summary.read(cx).value().trim().to_string();
+        let body = self
+            .commit_box
+            .description
+            .read(cx)
+            .value()
+            .trim()
+            .to_string();
+        let message = if body.is_empty() {
+            title
+        } else {
+            format!("{title}\n\n{body}")
+        };
+        self.run_write(
+            window,
+            cx,
+            move |r| async move {
+                r.stash_push(&message, true)
+                    .await
+                    .map_err(|e| super::branches::error_text(&e))
+            },
+            |this, window, cx| {
+                this.commit_box
+                    .summary
+                    .update(cx, |i, cx| i.set_value("", window, cx));
+                this.commit_box
+                    .description
+                    .update(cx, |i, cx| i.set_value("", window, cx));
+            },
+        );
+    }
+
+    /// Stashes this one file's changes, leaving the rest.
+    fn stash_file(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_write(
+            window,
+            cx,
+            move |r| async move {
+                r.stash_path(&path)
+                    .await
+                    .map_err(|e| super::branches::error_text(&e))
+            },
+            |_, _, _| {},
+        );
+    }
+
+    /// Opens the file's change in the user's diff tool (git's `diff.tool`).
+    fn open_difftool(
+        &mut self,
+        path: String,
+        staged: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_write(
+            window,
+            cx,
+            move |r| async move {
+                r.open_difftool(&path, staged)
+                    .await
+                    .map_err(|e| super::branches::error_text(&e))
+            },
+            |_, _, _| {},
+        );
+    }
+
+    /// Saves the file's change as a patch, where the user picks.
+    fn save_file_patch(
+        &mut self,
+        path: String,
+        staged: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let root = state.repo.root.clone();
+        let name = format!(
+            "{}.patch",
+            std::path::Path::new(&path)
+                .file_name()
+                .map_or_else(|| path.clone(), |n| n.to_string_lossy().into_owned())
+        );
+        let picked = cx.prompt_for_new_path(&root, Some(&name));
+        cx.spawn_in(window, async move |this, cx| {
+            if let Ok(Ok(Some(file))) = picked.await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let shown = file.display().to_string();
+                    this.run_write(
+                        window,
+                        cx,
+                        move |r| async move {
+                            r.create_file_patch(&path, staged, &file)
+                                .await
+                                .map_err(|e| super::branches::error_text(&e))
+                        },
+                        move |this, _, _| {
+                            this.op_notice = Some(format!("{} {shown}", s::PATCH_SAVED))
+                        },
+                    );
+                });
+            }
+        })
+        .detach();
+    }
+
+    /// Deletes the file from the folder, after asking.
+    fn delete_file(&mut self, path: String, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(root) = self.repo.as_ref().map(|s| s.repo.root.clone()) else {
+            return;
+        };
+        let desc = format!("{path}\n\n{}", s::DELETE_FILE_BODY);
+        self.confirm(
+            window,
+            cx,
+            s::DELETE_FILE_TITLE,
+            desc,
+            s::DELETE_FILE,
+            move |this, window, cx| {
+                let (root, path) = (root.clone(), path.clone());
+                this.run_write(
+                    window,
+                    cx,
+                    move |_| async move {
+                        crate::app::file_edit::delete(&root, &path).map_err(|e| format!("{e:?}"))
+                    },
+                    |_, _, _| {},
+                );
+            },
         );
     }
 
@@ -1016,6 +1155,32 @@ impl Tab {
                         Rc::new(move |this, w, cx| this.discard_file(e.clone(), staged, w, cx)),
                     ));
                 }
+                if kind != ListKind::Conflicted {
+                    let staged = kind == ListKind::Staged;
+                    let ep = entry.path.clone();
+                    let (a, b, c, d) = (ep.clone(), ep.clone(), ep.clone(), ep);
+                    menu = menu
+                        .item(item(
+                            s::STASH_FILE,
+                            Rc::new(move |this, w, cx| this.stash_file(a.clone(), w, cx)),
+                        ))
+                        .item(item(
+                            s::OPEN_DIFF_TOOL,
+                            Rc::new(move |this, w, cx| {
+                                this.open_difftool(b.clone(), staged, w, cx)
+                            }),
+                        ))
+                        .item(item(
+                            s::CREATE_FILE_PATCH,
+                            Rc::new(move |this, w, cx| {
+                                this.save_file_patch(c.clone(), staged, w, cx)
+                            }),
+                        ))
+                        .item(item(
+                            s::DELETE_FILE,
+                            Rc::new(move |this, w, cx| this.delete_file(d.clone(), w, cx)),
+                        ));
+                }
                 if kind == ListKind::Unstaged {
                     let (weak, ipath) = (weak.clone(), entry.path.clone());
                     menu = crate::ui::menus::sub(
@@ -1412,6 +1577,13 @@ impl Tab {
         let amend = b.amend;
         let options = b.options_open || b.skip_hooks;
         let busy = self.busy;
+        let stash = b.stash_mode;
+        let show_ai = show_ai && !stash;
+        let ai_draft = if stash {
+            None
+        } else {
+            self.render_ai_draft(&theme, cx)
+        };
         // Shrinks and scrolls on a short panel rather than squeezing the file lists above it
         // (they keep `FILES_MIN`).
         let inner = div()
@@ -1425,13 +1597,40 @@ impl Tab {
                 div()
                     .flex()
                     .items_center()
+                    // Commit or Stash: what the box below does (maintainer, 2026-12-18).
                     .child(
                         div()
                             .flex_1()
-                            .text_xs()
-                            .font_weight(FontWeight::SEMIBOLD)
-                            .text_color(theme.muted_foreground)
-                            .child(s::COMMIT_MESSAGE),
+                            .flex()
+                            .map(crate::ui::size::gap)
+                            .child(
+                                crate::ui::button::choice(
+                                    "box-commit",
+                                    !stash,
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::BOX_COMMIT)
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.commit_box.stash_mode = false;
+                                        cx.notify();
+                                    },
+                                )),
+                            )
+                            .child(
+                                crate::ui::button::choice(
+                                    "box-stash",
+                                    stash,
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::BOX_STASH)
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.commit_box.stash_mode = true;
+                                        cx.notify();
+                                    },
+                                )),
+                            ),
                     )
                     .child(
                         div()
@@ -1444,7 +1643,7 @@ impl Tab {
                             .child(len.to_string()),
                     ),
             )
-            .children(self.render_ai_draft(&theme, cx))
+            .children(ai_draft)
             // The AI draft sits beside the summary it writes, as an icon (maintainer, 2026-12-17).
             .child(
                 div()
@@ -1472,119 +1671,131 @@ impl Tab {
                     }),
             )
             .child(Textarea::new(&b.description))
-            // Skip-checks sits behind "Options", closed by default; it stays open while ticked
-            // so a choice in effect is never hidden.
-            // In a row of its own so the column does not stretch it and centre its label.
-            .child(
-                div().flex().child(
-                    crate::ui::button::ghost("commit-options", crate::ui::button::Size::Small)
-                        .label(s::COMMIT_OPTIONS)
-                        .icon(if options {
-                            crate::ui::icons::DISCLOSURE_OPEN
-                        } else {
-                            crate::ui::icons::DISCLOSURE_CLOSED
-                        })
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.commit_box.options_open = !this.commit_box.options_open;
-                            cx.notify();
-                        })),
-                ),
-            )
-            .when(options, |d| {
-                d.child(
-                    div()
-                        .id("skip-hooks-wrap")
-                        .tooltip(crate::ui::menus::tip(s::SKIP_HOOKS_TIP))
-                        .child(
-                            Checkbox::new("skip-hooks")
-                                .label(s::SKIP_HOOKS)
-                                .checked(b.skip_hooks)
-                                .on_click(cx.listener(|this, checked: &bool, _, cx| {
-                                    this.commit_box.skip_hooks = *checked;
-                                    cx.notify();
-                                })),
-                        ),
-                )
-            })
-            // Amend is always in view, right above the button it changes (maintainer, 2026-12-18).
-            .child(
-                Checkbox::new("amend")
-                    .label(s::AMEND)
-                    .checked(amend)
-                    .on_click(
-                        cx.listener(|this, checked: &bool, w, cx| this.set_amend(*checked, w, cx)),
-                    ),
-            )
-            .child(
-                crate::ui::toolbar::pointer(
-                    crate::ui::button::primary("commit", crate::ui::button::Size::Regular)
-                        .w_full()
-                        .label(if busy {
-                            s::WORKING
-                        } else if amend {
-                            s::AMEND_BTN
-                        } else {
-                            s::COMMIT_BTN
-                        })
-                        .disabled(busy)
-                        .on_click(cx.listener(|this, _, w, cx| this.commit(false, false, w, cx))),
-                    !busy,
-                )
-                .w_full(),
-            )
-            // Two buttons side by side share the width (each may shrink, its label clipped and
-            // repeated in a tooltip); on a narrow panel they stack, full width. A flex row of
-            // buttons without `min_w_0` keeps every label whole and runs off the panel.
-            .child(
-                div()
-                    .flex()
-                    .map(crate::ui::size::gap)
-                    .when(self.panels.detail < layout::BUTTON_ROW_MIN, |d| {
-                        d.flex_col()
-                    })
-                    .child(
+            .map(|d| {
+                if stash {
+                    d.child(
                         crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "stage-commit",
-                                crate::ui::button::Size::Small,
+                            crate::ui::button::primary(
+                                "stash-box",
+                                crate::ui::button::Size::Regular,
                             )
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .label(s::STAGE_AND_COMMIT)
+                            .w_full()
+                            .label(if busy { s::WORKING } else { s::STASH_CHANGES })
                             .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, w, cx| this.commit(true, false, w, cx)),
-                            ),
+                            .on_click(cx.listener(|this, _, w, cx| this.stash_from_box(w, cx))),
                             !busy,
                         )
-                        // The wrapper shares the row, not only the button inside it: two
-                        // full-width wrappers ran past the panel's right edge.
-                        .flex_1()
-                        .min_w_0(),
+                        .w_full(),
                     )
-                    .child(
-                        crate::ui::toolbar::pointer(
-                            crate::ui::button::secondary(
-                                "commit-push",
-                                crate::ui::button::Size::Small,
-                            )
-                            .flex_1()
-                            .min_w_0()
-                            .overflow_hidden()
-                            .label(s::COMMIT_AND_PUSH)
-                            .disabled(busy)
-                            .on_click(
-                                cx.listener(|this, _, w, cx| this.commit(false, true, w, cx)),
+                } else {
+                    d // Skip-checks sits behind "Options", closed by default; it stays open while ticked
+                        // so a choice in effect is never hidden.
+                        // In a row of its own so the column does not stretch it and centre its label.
+                        .child(
+                            div().flex().child(
+                                crate::ui::button::ghost(
+                                    "commit-options",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::COMMIT_OPTIONS)
+                                .icon(if options {
+                                    crate::ui::icons::DISCLOSURE_OPEN
+                                } else {
+                                    crate::ui::icons::DISCLOSURE_CLOSED
+                                })
+                                .on_click(cx.listener(
+                                    |this, _, _, cx| {
+                                        this.commit_box.options_open =
+                                            !this.commit_box.options_open;
+                                        cx.notify();
+                                    },
+                                )),
                             ),
-                            !busy,
                         )
-                        // The wrapper shares the row, not only the button inside it: two
-                        // full-width wrappers ran past the panel's right edge.
-                        .flex_1()
-                        .min_w_0(),
-                    ),
-            );
+                        .when(options, |d| {
+                            d.child(
+                                div()
+                                    .id("skip-hooks-wrap")
+                                    .tooltip(crate::ui::menus::tip(s::SKIP_HOOKS_TIP))
+                                    .child(
+                                        Checkbox::new("skip-hooks")
+                                            .label(s::SKIP_HOOKS)
+                                            .checked(b.skip_hooks)
+                                            .on_click(cx.listener(
+                                                |this, checked: &bool, _, cx| {
+                                                    this.commit_box.skip_hooks = *checked;
+                                                    cx.notify();
+                                                },
+                                            )),
+                                    ),
+                            )
+                        })
+                        // Amend is always in view, right above the button it changes (maintainer, 2026-12-18).
+                        .child(
+                            Checkbox::new("amend")
+                                .label(s::AMEND)
+                                .checked(amend)
+                                .on_click(cx.listener(|this, checked: &bool, w, cx| {
+                                    this.set_amend(*checked, w, cx)
+                                })),
+                        )
+                        .child(
+                            crate::ui::toolbar::pointer(
+                                crate::ui::button::primary(
+                                    "commit",
+                                    crate::ui::button::Size::Regular,
+                                )
+                                .w_full()
+                                .label(if busy {
+                                    s::WORKING
+                                } else if amend {
+                                    s::AMEND_BTN
+                                } else {
+                                    s::COMMIT_BTN
+                                })
+                                .disabled(busy)
+                                .on_click(
+                                    cx.listener(|this, _, w, cx| this.commit(false, false, w, cx)),
+                                ),
+                                !busy,
+                            )
+                            .w_full(),
+                        )
+                        // "Stage all and commit" is gone (maintainer, 2026-12-18): "Stage all changes" sits
+                        // above the file list. A button in a flex row needs `min_w_0` or its label runs off.
+                        .child(
+                            div()
+                                .flex()
+                                .map(crate::ui::size::gap)
+                                .when(self.panels.detail < layout::BUTTON_ROW_MIN, |d| {
+                                    d.flex_col()
+                                })
+                                .child(
+                                    crate::ui::toolbar::pointer(
+                                        crate::ui::button::secondary(
+                                            "commit-push",
+                                            crate::ui::button::Size::Small,
+                                        )
+                                        .flex_1()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .label(s::COMMIT_AND_PUSH)
+                                        .disabled(busy)
+                                        .on_click(
+                                            cx.listener(|this, _, w, cx| {
+                                                this.commit(false, true, w, cx)
+                                            }),
+                                        ),
+                                        !busy,
+                                    )
+                                    // The wrapper shares the row, not only the button inside it: two
+                                    // full-width wrappers ran past the panel's right edge.
+                                    .flex_1()
+                                    .min_w_0(),
+                                ),
+                        )
+                }
+            });
         div()
             .flex_shrink(1.)
             .min_h_0()

@@ -260,6 +260,13 @@ pub fn read_head(root: &Path, rel: &str, cap: u64) -> Result<crate::git::blob::B
     })
 }
 
+/// Deletes the working-tree file `rel` under `root` (a right-click "Delete file", after the user
+/// confirms). Refuses a path that leaves the repository, as every write here does.
+pub fn delete(root: &Path, rel: &str) -> Result<(), Refusal> {
+    let path = resolve(root, rel)?;
+    std::fs::remove_file(&path).map_err(|e| Refusal::Io(e.to_string()))
+}
+
 /// Writes `text` to `path` in `format`: into a temporary file in the same folder, flushed to
 /// disk, given the old file's permissions, then renamed over the file. On any error the old
 /// file is left as it was and the temporary file is removed.
@@ -464,5 +471,20 @@ mod tests {
             std::fs::read_dir(dir.path().join("src")).unwrap().count(),
             2
         );
+    }
+}
+
+#[cfg(test)]
+mod delete_tests {
+    use super::{Refusal, delete};
+
+    #[test]
+    fn deletes_a_file_inside_and_refuses_one_outside() {
+        let tmp = tempfile::tempdir().unwrap();
+        std::fs::write(tmp.path().join("gone.txt"), "x").unwrap();
+        delete(tmp.path(), "gone.txt").unwrap();
+        assert!(!tmp.path().join("gone.txt").exists());
+        assert_eq!(delete(tmp.path(), "../x"), Err(Refusal::Outside));
+        assert_eq!(delete(tmp.path(), ".git/config"), Err(Refusal::GitDir));
     }
 }
