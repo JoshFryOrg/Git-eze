@@ -179,9 +179,13 @@ pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyEl
     for p in &label.places {
         match p {
             Place::Local if label.kind == LabelKind::Branch => out.push(
-                crate::ui::icons::inline(crate::ui::icons::LOCAL)
-                    .text_color(c)
-                    .into_any_element(),
+                crate::ui::icons::inline(if label.in_worktree {
+                    crate::ui::icons::WORKTREE
+                } else {
+                    crate::ui::icons::LOCAL
+                })
+                .text_color(c)
+                .into_any_element(),
             ),
             Place::Local => {}
             Place::Remote(r) => out.push(remote_face(r, pics, px(13.), theme)),

@@ -2532,12 +2532,15 @@ impl Tab {
         } else {
             None
         };
-        // The row's lane colour (the work-in-progress row has none: the accent colour).
-        let lane = if ix > 0 {
-            graph_view::lane_color(&graph_view::lane_palette(theme), state.rows[ix - 1].color)
-        } else {
-            theme.primary
-        };
+        // The row's lane colour; the work-in-progress row takes the checked-out branch's.
+        let lane = graph_view::lane_color(
+            &graph_view::lane_palette(theme),
+            if ix > 0 {
+                state.rows[ix - 1].color
+            } else {
+                state.head_lane_color().unwrap_or(0)
+            },
+        );
         let base = div()
             .id(("row", ix))
             // N2b: a branch label dropped here offers merge, rebase or cherry-pick.
@@ -2609,6 +2612,9 @@ impl Tab {
                 this.select(selection, cx);
             }));
         if ix == 0 {
+            let base = base.when(!selected && !marked && !hit, |d| {
+                d.child(row_band(lane_tint(lane)))
+            });
             return self.render_wip_row(base, cx);
         }
         let commit = &state.commits[ix - 1];
@@ -2623,15 +2629,18 @@ impl Tab {
                     state.default_remote().as_deref(),
                     state.remote_tags.as_ref(),
                 );
+                let linked = self.is_linked_worktree();
                 for l in &mut labels {
-                    if l.kind == ref_labels::LabelKind::Branch
-                        && l.places.contains(&ref_labels::Place::Local)
+                    if l.kind != ref_labels::LabelKind::Branch
+                        || !l.places.contains(&ref_labels::Place::Local)
                     {
-                        if let Some(w) = state.held_elsewhere(&l.r#ref.name) {
-                            l.elsewhere = Some(w.path.display().to_string());
-                            l.elsewhere_changes =
-                                state.worktree_changes.get(&w.path).copied().unwrap_or(0);
-                        }
+                        continue;
+                    }
+                    l.in_worktree = linked && l.is_head;
+                    if let Some(w) = state.held_elsewhere(&l.r#ref.name) {
+                        l.elsewhere = Some(w.path.display().to_string());
+                        l.elsewhere_changes =
+                            state.worktree_changes.get(&w.path).copied().unwrap_or(0);
                     }
                 }
                 labels
@@ -2708,7 +2717,7 @@ impl Tab {
                             face.take().unwrap_or_else(|| div().into_any_element()),
                             self.graph_mode,
                             self.graph_width,
-                            on_head && !state.wip_hidden(),
+                            self.wip_line(ix - 1, theme),
                         ))
                         // Clipped lanes fade into a shade at the column's right edge.
                         .children(crate::ui::edges::shades(
@@ -2777,6 +2786,30 @@ impl Tab {
             menu(m, window, mcx)
         }))
         .into_any_element()
+    }
+
+    /// The dotted line from the work-in-progress row to the checked-out commit, as it passes
+    /// commit `i`: through every row above that commit, ending at its dot.
+    fn wip_line(
+        &self,
+        i: usize,
+        theme: &gpui_kit::component::Theme,
+    ) -> Option<graph_view::WipLine> {
+        let state = self.repo.as_ref()?;
+        if state.wip_hidden() {
+            return None;
+        }
+        let head = state.status.as_ref()?.branch.oid.as_deref()?;
+        let h = state.commits.iter().position(|c| c.id == head)?;
+        if i > h {
+            return None;
+        }
+        let row = &state.rows[h];
+        Some(graph_view::WipLine {
+            column: row.column,
+            color: graph_view::lane_color(&graph_view::lane_palette(theme), row.color),
+            ends_here: i == h,
+        })
     }
 
     /// The work-in-progress row laid out in the graph's columns: nothing under the labels, a

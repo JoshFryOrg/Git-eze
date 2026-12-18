@@ -188,6 +188,16 @@ fn lane0_offset(mode: GraphMode, col_w: f32) -> f32 {
     }
 }
 
+/// The work-in-progress row's dotted line as it passes a commit row.
+#[derive(Clone, Copy)]
+pub struct WipLine {
+    /// The checked-out commit's lane.
+    pub column: usize,
+    pub color: Hsla,
+    /// This row is the checked-out commit: the line stops at its dot.
+    pub ends_here: bool,
+}
+
 /// Length of one dash (and of the gap after it) in the work-in-progress marks.
 const DASH: f32 = 3.;
 
@@ -263,7 +273,7 @@ pub fn graph_cell(
     face: AnyElement,
     mode: GraphMode,
     col_w: f32,
-    wip_above: bool,
+    wip: Option<WipLine>,
 ) -> impl IntoElement {
     // Compact and narrow: one column of dots, every commit at the first lane, and no lines.
     let compact = mode.single();
@@ -351,9 +361,11 @@ pub fn graph_cell(
                             );
                         }
                     }
-                    // The checked-out commit under a work-in-progress row: a dotted line up to it.
-                    if wip_above {
-                        dashes(window, o, lx(column), top_e, mid_e, commit_color);
+                    // The dotted line from the work-in-progress row down to the checked-out
+                    // commit: through every row between, ending at that commit's dot.
+                    if let Some(w) = wip.filter(|_| !compact) {
+                        let end = if w.ends_here { mid_e } else { bottom_e };
+                        dashes(window, o, lx(w.column), top_e, end, w.color);
                     }
                     let (size_px, inset) = (FACE + RING * 2., RING);
                     let dot = Bounds::new(

@@ -282,6 +282,13 @@ impl RepoState {
             })
     }
 
+    /// The lane colour index of the checked-out commit, once its row is loaded.
+    pub fn head_lane_color(&self) -> Option<u8> {
+        let head = self.status.as_ref()?.branch.oid.as_deref()?;
+        let h = self.commits.iter().position(|c| c.id == head)?;
+        Some(self.rows[h].color)
+    }
+
     /// How many list positions come before graph row `ix`: the graph list skips the
     /// work-in-progress row while it is hidden, so list position = row - this.
     pub fn wip_offset(&self) -> usize {
