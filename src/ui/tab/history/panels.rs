@@ -390,6 +390,7 @@ impl Tab {
                                 "hook-dismiss",
                                 crate::ui::button::Size::Small,
                             )
+                            .icon(crate::ui::icons::CLOSE)
                             .label(s::DISMISS)
                             .on_click(cx.listener(|t, _, _, cx| {
                                 t.hook_failure = None;
@@ -408,6 +409,7 @@ impl Tab {
                                 "dismiss-notice",
                                 crate::ui::button::Size::Small,
                             )
+                            .icon(crate::ui::icons::CLOSE)
                             .label(s::DISMISS)
                             .on_click(cx.listener(|t, _, _, cx| {
                                 t.op_notice = None;

@@ -655,10 +655,11 @@ impl Tab {
                         )
                         .when(self.ai_available(cx), |d| {
                             d.child(crate::ui::toolbar::pointer(
-                                crate::ui::button::ghost(
+                                crate::ui::button::secondary(
                                     "explain-error",
                                     crate::ui::button::Size::Small,
                                 )
+                                .icon(crate::ui::icons::AI)
                                 .label(s::AI_EXPLAIN)
                                 .tooltip(s::AI_EXPLAIN_TIP)
                                 .disabled(self.busy)
@@ -673,6 +674,7 @@ impl Tab {
                                 "dismiss-error",
                                 crate::ui::button::Size::Small,
                             )
+                            .icon(crate::ui::icons::CLOSE)
                             .label(s::DISMISS)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.op_error = None;

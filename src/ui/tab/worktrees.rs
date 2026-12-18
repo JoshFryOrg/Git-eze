@@ -239,10 +239,6 @@ impl Tab {
             .radius_row()
             .cursor_pointer()
             .hover(|d| d.bg(theme.list_hover))
-            .when(current, |d| d.font_weight(FontWeight::BOLD))
-            .when(w.prunable.is_some(), |d| {
-                d.text_color(theme.muted_foreground)
-            })
             .child(
                 // The tree marks a linked worktree only; the main checkout (first in git's
                 // list) is plain local work. The current row is told by its bold name, not by
@@ -257,12 +253,19 @@ impl Tab {
             // The branch first, as everywhere else; the worktree's folder after it, faded, so
             // the two names are not mistaken for each other (maintainer, 2026-12-18).
             .child(
+                // Bold and faded on the text only: a style on the row passes down into its
+                // right-click menu (maintainer, 2026-12-18).
                 crate::ui::labels::clip_with_tip(("wt-branch", ix), branch, tip.clone())
-                    .flex_shrink(1.),
+                    .flex_shrink(1.)
+                    .when(current, |d| d.font_weight(FontWeight::BOLD))
+                    .when(w.prunable.is_some(), |d| {
+                        d.text_color(theme.muted_foreground)
+                    }),
             )
             .child(
                 crate::ui::labels::clip_with_tip(("wt-name", ix), w.name(), tip)
                     .flex_1()
+                    .when(current, |d| d.font_weight(FontWeight::BOLD))
                     .text_xs()
                     .text_color(theme.muted_foreground),
             )
