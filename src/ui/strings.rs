@@ -119,6 +119,10 @@ pub const NEED_SUMMARY: &str = "Write a summary first.";
 pub const NOTHING_STAGED: &str =
     "Nothing is staged. Stage some changes, or use Stage all and commit.";
 pub const WIP: &str = "// WIP";
+/// Above a commit's details while the working tree has changes: "1 file change in working directory".
+pub const WD_CHANGES_ONE: &str = "file change in working directory";
+pub const WD_CHANGES_MANY: &str = "file changes in working directory";
+pub const WD_VIEW: &str = "View change";
 pub const CONFLICT_TITLE: &str = "Stage a file with conflict markers?";
 pub const CONFLICT_DESC: &str =
     "These files still contain conflict markers (<<<<<<<, =======, >>>>>>>):";
@@ -702,9 +706,6 @@ pub const WT_CREATE_OK: &str = "Create and open";
 pub const WT_NEEDS_BRANCH: &str =
     "That branch is already checked out in a worktree: give a new branch name for this one.";
 pub const WT_HELD_TITLE: &str = "This branch is open in another worktree";
-pub const WT_HELD_BODY: &str =
-    "A branch can be open in only one worktree at a time, and this one is open in";
-pub const WT_HELD_OK: &str = "Switch there";
 pub const WT_ELSEWHERE: &str = "Checked out in another worktree:";
 pub const SUB_UP_TO_DATE: &str = "Up to date";
 pub const SUB_NOT_INIT: &str = "Not set up: Update downloads it";

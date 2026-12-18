@@ -1607,32 +1607,24 @@ impl Tab {
                 .child(format!("{sym}{n}"))
                 .into_any_element()
         };
-        let mut out = vec![
+        // The ring that marks this row is drawn in the graph column (`graph_view::wip_cell`).
+        let mut out = vec![if typed.is_empty() {
             div()
-                .flex_none()
-                .size(px(10.))
-                .rounded_full()
-                .border_2()
-                .border_color(theme.muted_foreground)
-                .into_any_element(),
-            if typed.is_empty() {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .italic()
-                    .text_color(theme.muted_foreground)
-                    .child(s::WIP)
-                    .into_any_element()
-            } else {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .child(typed)
-                    .into_any_element()
-            },
-        ];
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .italic()
+                .text_color(theme.muted_foreground)
+                .child(s::WIP)
+                .into_any_element()
+        } else {
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .child(typed)
+                .into_any_element()
+        }];
         if m > 0 {
             out.push(count("✎ ", m, theme.yellow));
         }

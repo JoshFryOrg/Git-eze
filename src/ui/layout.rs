@@ -233,6 +233,12 @@ impl Splitter {
 /// The height of Settings, About's licence browser (the component list and its text).
 pub const LICENCES_H: f32 = 440.;
 
+/// Half the gap between two tinted graph rows: each row's tint is inset this much top and bottom.
+pub const ROW_GAP: f32 = 1.;
+
+/// The app icon at the start of the window bar.
+pub const TITLE_ICON: f32 = 16.;
+
 #[cfg(test)]
 mod tests {
     use super::*;

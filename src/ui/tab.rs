@@ -89,10 +89,38 @@ pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
 /// 2026-12-14 on a 100k-commit repo: about 0.65 s per page without one, 0.13 s with).
 const SLOW_FIRST_PAGE: Duration = Duration::from_millis(400);
-/// How strongly the selected graph row is tinted with the accent colour.
-const SELECTED_TINT: f32 = 0.28;
-/// Every graph row's tint in its lane's colour.
-const LANE_TINT: f32 = 0.07;
+/// How strongly the selected graph row is tinted with its lane's full colour.
+const SELECTED_TINT: f32 = 0.40;
+/// How strongly the checked-out commit's row is tinted with its lane's colour: between the
+/// others' faint tint and the selection (the maintainer's reference, 2026-12-18).
+const HEAD_TINT: f32 = 0.22;
+/// Every graph row's tint: its lane's colour, dimmed and mostly greyed (maintainer, 2026-12-18:
+/// the full-colour bands were too bright).
+const LANE_TINT: f32 = 0.10;
+/// How much of the lane colour's saturation the unselected tint keeps.
+const LANE_TINT_SATURATION: f32 = 0.55;
+
+/// A graph row's tint, inset from the row's top and bottom so a thin line of the background
+/// shows between rows (the maintainer's reference, 2026-12-18). Added before the row's content,
+/// so it paints underneath it.
+fn row_band(color: Hsla) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(crate::ui::layout::ROW_GAP))
+        .bottom(px(crate::ui::layout::ROW_GAP))
+        .bg(color)
+}
+
+/// The faint, greyed tint behind an unselected graph row.
+fn lane_tint(lane: Hsla) -> Hsla {
+    Hsla {
+        s: lane.s * LANE_TINT_SATURATION,
+        ..lane
+    }
+    .opacity(LANE_TINT)
+}
 
 mod rebase;
 mod repo_sets;
@@ -180,6 +208,9 @@ pub struct Tab {
     diff_extra_scroll: ScrollHandle,
     /// The open repository is a linked worktree, not a main checkout (the tab shows an icon).
     linked_worktree: bool,
+    /// The user picked the work-in-progress row; otherwise a refresh shows the checked-out
+    /// commit in the right panel (maintainer, 2026-12-18: WIP's panel only when clicked).
+    wip_chosen: bool,
     /// Folders in a file tree the user opened (true) or closed (false), by list and path; any
     /// other folder starts closed.
     open_folders: HashMap<(&'static str, String), bool>,
@@ -369,6 +400,7 @@ impl Tab {
             diff_head_h: ScrollHandle::new(),
             diff_extra_scroll: ScrollHandle::new(),
             linked_worktree: false,
+            wip_chosen: false,
             open_folders: HashMap::new(),
             all_files: false,
             all_files_list: None,
@@ -692,6 +724,8 @@ impl Tab {
                 }
                 let mut start_speedup = false;
                 let mut read_accounts = false;
+                let mut show_head = None;
+                let wip_chosen = this.wip_chosen;
                 if let Some(state) = this.repo.as_mut() {
                     state.refreshing = false;
                     match result {
@@ -749,10 +783,24 @@ impl Tab {
                             {
                                 state.selection = Selection::Commit(i);
                             }
+                            // The working tree is shown only when picked and still in flight;
+                            // otherwise the checked-out commit.
+                            if matches!(state.selection, Selection::WorkingTree)
+                                && (!wip_chosen || state.wip_hidden())
+                            {
+                                show_head = state
+                                    .status
+                                    .as_ref()
+                                    .and_then(|s| s.branch.oid.clone())
+                                    .and_then(|id| state.commits.iter().position(|c| c.id == id));
+                            }
                             state.error = None;
                         }
                         Err(e) => state.error = Some(e.to_string()),
                     }
+                }
+                if let Some(i) = show_head {
+                    this.select(Selection::Commit(i), cx);
                 }
                 this.request_owner_pictures(cx);
                 if start_speedup {
@@ -914,6 +962,7 @@ impl Tab {
     fn select(&mut self, selection: Selection, cx: &mut Context<Self>) {
         self.close_diff(cx);
         self.close_conflict(cx);
+        self.wip_chosen = matches!(selection, Selection::WorkingTree);
         let Some(state) = self.repo.as_mut() else {
             return;
         };
@@ -1311,8 +1360,9 @@ impl Tab {
                 Selection::WorkingTree => 0,
                 Selection::Commit(i) => i + 1,
             };
+            let at = ix.saturating_sub(state.wip_offset());
             self.graph_scroll
-                .scroll_to_item(ix, ScrollStrategy::Nearest);
+                .scroll_to_item(at, ScrollStrategy::Nearest);
             self.select(selection, cx);
         }
     }
@@ -2281,7 +2331,9 @@ impl Tab {
         let table_w = layout::table_width(centre, &self.graph_cols, self.graph_width, &prefs);
         let header = self.render_graph_header(cx);
         let state = self.repo.as_ref().expect("repo open");
-        let count = state.row_count();
+        // While the work-in-progress row is hidden the list starts at the first commit.
+        let skip = state.wip_offset();
+        let count = state.row_count() - skip;
         let footer = if state.loading_page {
             Some(s::LOADING_MORE)
         } else if state.commits.is_empty() && state.status.is_some() {
@@ -2421,6 +2473,7 @@ impl Tab {
                             count,
                             cx.processor(
                                 move |this, range: std::ops::Range<usize>, _window, cx| {
+                                    let range = range.start + skip..range.end + skip;
                                     let near_end = this
                                         .repo
                                         .as_ref()
@@ -2500,6 +2553,15 @@ impl Tab {
         } else {
             None
         };
+        // The row's lane colour; the work-in-progress row takes the checked-out branch's.
+        let lane = graph_view::lane_color(
+            &graph_view::lane_palette(theme),
+            if ix > 0 {
+                state.rows[ix - 1].color
+            } else {
+                state.head_lane_color().unwrap_or(0)
+            },
+        );
         let base = div()
             .id(("row", ix))
             // N2b: a branch label dropped here offers merge, rebase or cherry-pick.
@@ -2516,9 +2578,9 @@ impl Tab {
             .gap_2()
             .pr_3()
             .cursor_pointer()
-            // The accent colour, not `list_active`: in the dark themes the latter was no
-            // stronger than a branch tip's tint, so the selection was hard to find.
-            .when(selected, |d| d.bg(theme.primary.opacity(SELECTED_TINT)))
+            // The selected row takes its branch's own colour at full strength, well above the
+            // greyed tint of the others (maintainer, 2026-12-18).
+            .when(selected, |d| d.child(row_band(lane.opacity(SELECTED_TINT))))
             .when(!selected && marked, |d| {
                 d.bg(theme.list_active.opacity(0.6))
             })
@@ -2551,7 +2613,7 @@ impl Tab {
                         .top_0()
                         .h_full()
                         .w(px(crate::ui::layout::SELECTED_BAR))
-                        .bg(theme.primary),
+                        .bg(lane),
                 )
             })
             // N2h: the commit being tested and the marked ends while bisecting.
@@ -2571,10 +2633,10 @@ impl Tab {
                 this.select(selection, cx);
             }));
         if ix == 0 {
-            return base
-                .pl_2()
-                .children(self.wip_row_content(cx))
-                .into_any_element();
+            let base = base.when(!selected && !marked && !hit, |d| {
+                d.child(row_band(lane_tint(lane)))
+            });
+            return self.render_wip_row(base, cx);
         }
         let commit = &state.commits[ix - 1];
         let row = state.rows[ix - 1].clone();
@@ -2588,13 +2650,18 @@ impl Tab {
                     state.default_remote().as_deref(),
                     state.remote_tags.as_ref(),
                 );
+                let linked = self.is_linked_worktree();
                 for l in &mut labels {
-                    if l.kind == ref_labels::LabelKind::Branch
-                        && l.places.contains(&ref_labels::Place::Local)
+                    if l.kind != ref_labels::LabelKind::Branch
+                        || !l.places.contains(&ref_labels::Place::Local)
                     {
-                        l.elsewhere = state
-                            .held_elsewhere(&l.r#ref.name)
-                            .map(|w| w.path.display().to_string());
+                        continue;
+                    }
+                    l.in_worktree = linked && l.is_head;
+                    if let Some(w) = state.held_elsewhere(&l.r#ref.name) {
+                        l.elsewhere = Some(w.path.display().to_string());
+                        l.elsewhere_changes =
+                            state.worktree_changes.get(&w.path).copied().unwrap_or(0);
                     }
                 }
                 labels
@@ -2613,7 +2680,7 @@ impl Tab {
         let face = avatar_face(
             self.avatars.get(&commit.author_email),
             &commit.author_name,
-            px(18.),
+            px(graph_view::FACE),
             theme,
         );
         let state = self.repo.as_ref().expect("repo open");
@@ -2638,13 +2705,17 @@ impl Tab {
             )),
         };
         let prefs = self.layout_prefs(cx);
-        let palette = graph_view::lane_palette(theme);
-        let lane = graph_view::lane_color(&palette, row.color);
         // Every row carries a faint tint of its lane's colour (the maintainer's reference,
         // 2026-12-17), so a branch reads as one band down the graph; the same for tips and
         // other commits, well below the selection's so the selected row stands out.
+        let on_head =
+            state.status.as_ref().and_then(|s| s.branch.oid.as_deref()) == Some(commit.id.as_str());
         let base = base.when(!selected && !marked && !hit, |d| {
-            d.bg(lane.opacity(LANE_TINT))
+            d.child(row_band(if on_head {
+                lane.opacity(HEAD_TINT)
+            } else {
+                lane_tint(lane)
+            }))
         });
         let mut out = base;
         let mut face = Some(face);
@@ -2662,11 +2733,12 @@ impl Tab {
                         .overflow_hidden()
                         .child(graph_cell(
                             row.clone(),
-                            &palette,
+                            &graph_view::lane_palette(theme),
                             theme,
                             face.take().unwrap_or_else(|| div().into_any_element()),
                             self.graph_mode,
                             self.graph_width,
+                            self.wip_line(ix - 1, theme),
                         ))
                         // Clipped lanes fade into a shade at the column's right edge.
                         .children(crate::ui::edges::shades(
@@ -2735,6 +2807,88 @@ impl Tab {
             menu(m, window, mcx)
         }))
         .into_any_element()
+    }
+
+    /// The dotted line from the work-in-progress row to the checked-out commit, as it passes
+    /// commit `i`: through every row above that commit, ending at its dot.
+    fn wip_line(
+        &self,
+        i: usize,
+        theme: &gpui_kit::component::Theme,
+    ) -> Option<graph_view::WipLine> {
+        let state = self.repo.as_ref()?;
+        if state.wip_hidden() {
+            return None;
+        }
+        let head = state.status.as_ref()?.branch.oid.as_deref()?;
+        let h = state.commits.iter().position(|c| c.id == head)?;
+        if i > h {
+            return None;
+        }
+        let row = &state.rows[h];
+        Some(graph_view::WipLine {
+            column: row.column,
+            color: graph_view::lane_color(&graph_view::lane_palette(theme), row.color),
+            ends_here: i == h,
+        })
+    }
+
+    /// The work-in-progress row laid out in the graph's columns: nothing under the labels, a
+    /// dashed ring in the checked-out branch's lane, and what is in flight under the message.
+    fn render_wip_row(&self, base: Stateful<Div>, cx: &mut Context<Self>) -> AnyElement {
+        let theme = &cx.theme().clone();
+        let state = self.repo.as_ref().expect("repo open");
+        let prefs = self.layout_prefs(cx);
+        let head = state.status.as_ref().and_then(|s| s.branch.oid.clone());
+        let (column, color) = head
+            .and_then(|id| state.commits.iter().position(|c| c.id == id))
+            .map_or((0, theme.muted_foreground), |i| {
+                let row = &state.rows[i];
+                (
+                    row.column,
+                    graph_view::lane_color(&graph_view::lane_palette(theme), row.color),
+                )
+            });
+        let content = self.wip_row_content(cx);
+        let mut content = Some(content);
+        let mut out = base;
+        for col in self.graph_cols.clone() {
+            let width = match col {
+                GraphColumn::Refs => prefs.refs_width,
+                GraphColumn::Author => prefs.author_width,
+                GraphColumn::Date => prefs.date_width,
+                GraphColumn::Sha => prefs.sha_width,
+                GraphColumn::Graph | GraphColumn::Message => 0.,
+            };
+            out = match col {
+                GraphColumn::Graph => out.child(
+                    div()
+                        .flex_none()
+                        .w(px(self.graph_width))
+                        .h_full()
+                        .overflow_hidden()
+                        .child(graph_view::wip_cell(
+                            column,
+                            color,
+                            theme,
+                            self.graph_mode,
+                            self.graph_width,
+                        )),
+                ),
+                GraphColumn::Message => out.child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
+                        .flex_1()
+                        .min_w(px(layout::MESSAGE_MIN / 2.))
+                        .pl_2()
+                        .children(content.take().unwrap_or_default()),
+                ),
+                _ => out.child(div().flex_none().w(px(width))),
+            };
+        }
+        out.into_any_element()
     }
 
     /// The refs column: the most relevant label and "+N", tinted with the commit's lane colour.
@@ -3389,6 +3543,37 @@ impl Tab {
             .gap_2()
             .border_l_1()
             .border_color(theme.border);
+        // While a commit is shown and the working tree has changes, one line says so with a way
+        // back to them (maintainer, 2026-12-18).
+        let in_flight = state.status.as_ref().map_or(0, |s| s.files.len());
+        let pane = pane.when(
+            state.selected_commit().is_some() && !state.wip_hidden() && in_flight > 0,
+            |d| {
+                d.child(
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
+                        // Edge to edge across the top of the panel: out past its padding.
+                        .mx(rems(-0.75))
+                        .mt(rems(-0.75))
+                        .rounded_none()
+                        .child(div().flex_1().min_w_0().child(format!(
+                            "{in_flight} {}",
+                            if in_flight == 1 {
+                                s::WD_CHANGES_ONE
+                            } else {
+                                s::WD_CHANGES_MANY
+                            }
+                        )))
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary("wd-view", crate::ui::button::Size::Small)
+                                .label(s::WD_VIEW)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    this.select(Selection::WorkingTree, cx)
+                                })),
+                            true,
+                        )),
+                )
+            },
+        );
         let heading = |t: String| {
             div()
                 .pt_2()
@@ -3782,7 +3967,7 @@ pub fn avatar_face(
 }
 
 /// The app icon for the welcome screen (`assets/icon`, rendered from `icon.svg`).
-fn app_icon() -> std::sync::Arc<Image> {
+pub(crate) fn app_icon() -> std::sync::Arc<Image> {
     static ICON: std::sync::OnceLock<std::sync::Arc<Image>> = std::sync::OnceLock::new();
     ICON.get_or_init(|| {
         std::sync::Arc::new(Image::from_bytes(

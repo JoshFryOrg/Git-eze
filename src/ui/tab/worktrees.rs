@@ -9,7 +9,6 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use gpui_kit::component::Disableable as _;
-use gpui_kit::component::button::ButtonVariant;
 
 use super::branches::error_text;
 use super::*;
@@ -751,9 +750,10 @@ impl Tab {
         .detach();
     }
 
-    /// Before checking out a branch: when another worktree holds it, explain and offer to
-    /// switch there. Returns true when it handled the checkout.
-    pub(super) fn explain_held_branch(
+    /// Before checking out a branch: when another worktree holds it, switch this tab to that
+    /// worktree, with no question (maintainer, 2026-12-18: a double-click means "show me that
+    /// branch"). Returns true when it handled the checkout.
+    pub(super) fn follow_held_branch(
         &mut self,
         name: &str,
         window: &mut Window,
@@ -767,15 +767,7 @@ impl Tab {
         else {
             return false;
         };
-        let path = w.path.clone();
-        self.confirm_as(
-            window,
-            cx,
-            ButtonVariant::Primary,
-            (s::WT_HELD_TITLE, s::WT_HELD_OK),
-            format!("{} {}.", s::WT_HELD_BODY, w.name()),
-            move |this, w, cx| this.open_worktree(path.clone(), super::tools::Target::Here, w, cx),
-        );
+        self.open_worktree(w.path.clone(), super::tools::Target::Here, window, cx);
         true
     }
 

@@ -465,9 +465,10 @@ pub fn open_window(win: WindowSession, cx: &mut App) {
     };
     let options = WindowOptions {
         window_bounds: Some(window_bounds),
+        // The window bar is ours (`gpui_kit::component::TitleBar` in the shell).
         titlebar: Some(TitlebarOptions {
             title: Some(super::strings::APP_NAME.into()),
-            ..Default::default()
+            ..gpui_kit::component::TitleBar::title_bar_options()
         }),
         window_min_size: Some(size(
             px(super::layout::MIN_WINDOW.0),

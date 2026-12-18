@@ -45,6 +45,12 @@ pub struct Label {
     pub local_only: bool,
     /// The folder of another worktree that has this branch checked out (filled by the view).
     pub elsewhere: Option<String>,
+    /// How many files are changed in that other worktree (filled by the view; 0 when clean or
+    /// not known yet), so its work in flight shows on the graph (maintainer, 2026-12-18).
+    pub elsewhere_changes: usize,
+    /// The checked-out branch of a linked worktree, open here: its label shows the worktree
+    /// mark in place of the local one, so you can see you are in a worktree (filled by the view).
+    pub in_worktree: bool,
     /// The ref the label stands for (its menu acts on this one): the local branch when merged.
     pub r#ref: Ref,
 }
@@ -69,6 +75,8 @@ pub fn head_label(commit: &str) -> Label {
         unpushed: false,
         local_only: false,
         elsewhere: None,
+        elsewhere_changes: 0,
+        in_worktree: false,
         r#ref: Ref {
             kind: RefKind::Branch,
             name: "HEAD".into(),
@@ -117,6 +125,8 @@ pub fn labels_for(
         let show_counts = in_sync.is_none();
         out.push(Label {
             elsewhere: None,
+            elsewhere_changes: 0,
+            in_worktree: false,
             kind: LabelKind::Branch,
             text: r.name.clone(),
             places,
@@ -140,6 +150,8 @@ pub fn labels_for(
             .unwrap_or_else(|| (String::new(), r.name.clone()));
         out.push(Label {
             elsewhere: None,
+            elsewhere_changes: 0,
+            in_worktree: false,
             kind: LabelKind::Branch,
             text: short,
             places: vec![Place::Remote(remote)],
@@ -166,6 +178,8 @@ pub fn labels_for(
         }
         out.push(Label {
             elsewhere: None,
+            elsewhere_changes: 0,
+            in_worktree: false,
             kind: LabelKind::Tag,
             text: r.name.clone(),
             places,
@@ -181,6 +195,8 @@ pub fn labels_for(
     for r in refs.iter().filter(|r| r.kind == RefKind::Stash) {
         out.push(Label {
             elsewhere: None,
+            elsewhere_changes: 0,
+            in_worktree: false,
             kind: LabelKind::Stash,
             text: r.name.clone(),
             places: vec![Place::Local],

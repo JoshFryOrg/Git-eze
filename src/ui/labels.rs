@@ -179,9 +179,13 @@ pub fn place_icons(label: &Label, theme: &Theme, pics: &RemotePics) -> Vec<AnyEl
     for p in &label.places {
         match p {
             Place::Local if label.kind == LabelKind::Branch => out.push(
-                crate::ui::icons::inline(crate::ui::icons::LOCAL)
-                    .text_color(c)
-                    .into_any_element(),
+                crate::ui::icons::inline(if label.in_worktree {
+                    crate::ui::icons::WORKTREE
+                } else {
+                    crate::ui::icons::LOCAL
+                })
+                .text_color(c)
+                .into_any_element(),
             ),
             Place::Local => {}
             Place::Remote(r) => out.push(remote_face(r, pics, px(13.), theme)),
@@ -263,12 +267,30 @@ fn chip(
         .text_xs()
         .border_1()
         .border_color(c)
-        .bg(c.opacity(if label.is_head { 0.30 } else { 0.16 }))
-        .text_color(if tint.is_some() { theme.foreground } else { c })
-        .when(label.is_head, |d| d.font_weight(FontWeight::BOLD))
+        // The checked-out branch is filled with its colour and ticked, so it stands out among
+        // the other labels (the maintainer's reference, 2026-12-18).
+        .bg(c.opacity(if label.is_head { 0.60 } else { 0.16 }))
+        .text_color(if tint.is_some() || label.is_head {
+            theme.foreground
+        } else {
+            c
+        })
+        .when(label.is_head, |d| {
+            d.font_weight(FontWeight::BOLD)
+                .child(crate::ui::icons::inline(crate::ui::icons::CURRENT).flex_none())
+        })
         .children(place_icons(label, theme, pics))
         .when(label.elsewhere.is_some(), |d| {
             d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())
+        })
+        // Work in flight in the other worktree: its changed-file count, as on the WIP row.
+        .when(label.elsewhere_changes > 0, |d| {
+            d.child(
+                div()
+                    .flex_none()
+                    .text_color(theme.yellow)
+                    .child(format!("✎{}", label.elsewhere_changes)),
+            )
         })
         .map(|d| {
             if tipped {
