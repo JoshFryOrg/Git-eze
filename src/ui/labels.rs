@@ -62,6 +62,10 @@ pub fn circle_badge(
                 .flex_none()
                 .text_center()
                 .line_height(size)
+                // When the glyphs cannot sit exactly centred, rounding puts them a pixel high,
+                // never low (maintainer, 2026-12-18).
+                .relative()
+                .top(px(-0.5))
                 .child(text.into()),
         )
         .into_any_element()
@@ -323,7 +327,7 @@ fn chip(
             if label.is_head {
                 on_color(c)
             } else {
-                color(label, theme)
+                theme.foreground
             },
         ))
         // One tree per label: "held by another worktree" only when it is not already marked as

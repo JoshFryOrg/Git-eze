@@ -238,6 +238,12 @@ phase 10 pushed the same way. How to apply them when building a view:
 
 ## The maintainer's corrections (keep them fixed)
 
+- **Sample people are only Alice Smith and Bob Johnson** (2026-12-18), at example.com: the README's
+  demo repository, screenshot repositories and test fixtures that show a name.
+- **Text in a circle** (initials, a remote's letter) that cannot sit exactly centred goes a pixel
+  high, never low (`labels::circle_badge`, 2026-12-18).
+- **Push and Pull show what they would move** (2026-12-18): ↑ahead on Push, ↓behind on Pull.
+
 - **Ref labels** (2026-12-18): the tick first, then the name, then every other icon and count at
   the end; solid fills (`labels::chip_fill`, `on_color` for a filled chip) so the text reads; the
   hover stack sits flush under the cell, chips at their own size with no gap, no box around them,

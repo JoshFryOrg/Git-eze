@@ -1218,6 +1218,11 @@ impl Tab {
         let busy = self.busy || self.progress.is_some();
         let mode = self.settings.pull_mode;
         let bare = self.repo.as_ref().is_some_and(|s| s.repo.bare);
+        let (ahead, behind) = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.status.as_ref())
+            .map_or((0, 0), |st| (st.branch.ahead, st.branch.behind));
         let weak = cx.entity().downgrade();
         let weak2 = weak.clone();
         div()
@@ -1231,6 +1236,7 @@ impl Tab {
             )
             .child(
                 self.tool("pull-main", crate::ui::icons::PULL, s::PULL)
+                    .count((behind > 0).then(|| format!("↓{behind}")))
                     .tooltip(s::PULL_TIP)
                     .menu_tip(s::PULL_OPTIONS)
                     .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx)))
@@ -1257,6 +1263,7 @@ impl Tab {
             )
             .child(
                 self.tool("push-main", crate::ui::icons::PUSH, s::PUSH)
+                    .count((ahead > 0).then(|| format!("↑{ahead}")))
                     .menu_tip(s::PUSH_OPTIONS)
                     .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
                     .disabled(busy)
