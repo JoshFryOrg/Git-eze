@@ -283,6 +283,13 @@ impl Tab {
                 div()
                     .id("graph-scroll")
                     .relative()
+                    // Leaving the graph closes any stacked labels.
+                    .on_hover(cx.listener(|this, hovered: &bool, _, cx| {
+                        if !*hovered && this.hovered_refs.is_some() && !this.refs_held {
+                            this.hovered_refs = None;
+                            cx.notify();
+                        }
+                    }))
                     .flex_1()
                     .min_h_0()
                     .on_mouse_down(
@@ -395,6 +402,14 @@ impl Tab {
         );
         let base = div()
             .id(("row", ix))
+            // A row's stacked labels close once the pointer is over any other row: their own
+            // hover-out is missed when the pointer moves fast (maintainer, 2026-12-18).
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered && this.hovered_refs.is_some_and(|r| r != ix) && !this.refs_held {
+                    this.hovered_refs = None;
+                    cx.notify();
+                }
+            }))
             // N2b: a branch label dropped here offers merge, rebase or cherry-pick.
             .when(ix > 0, |d| {
                 d.drag_over::<drop::DraggedRef>(|st, _, _, cx| st.bg(cx.theme().drop_target))
@@ -782,6 +797,9 @@ impl Tab {
         let items = listed.into_iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
             let acts = l.acts();
+            // Another worktree's label (or a branch checked out there): a double-click opens
+            // that worktree here, its work in progress included (maintainer, 2026-12-18).
+            let other = l.elsewhere.clone().map(std::path::PathBuf::from);
             let item = div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
                 .flex()
@@ -812,7 +830,11 @@ impl Tab {
                     let r = r.clone();
                     move |this, e: &ClickEvent, w, cx| {
                         cx.stop_propagation();
-                        if e.click_count() == 2 && acts {
+                        if e.click_count() == 2
+                            && let Some(path) = other.clone()
+                        {
+                            this.open_worktree(path, super::tools::Target::Here, w, cx);
+                        } else if e.click_count() == 2 && acts {
                             this.activate_ref(r.clone(), w, cx);
                         } else {
                             this.select(Selection::Commit(ix - 1), cx);
