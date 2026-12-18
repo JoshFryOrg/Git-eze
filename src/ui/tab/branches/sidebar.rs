@@ -1,6 +1,7 @@
 //! The left panel: its sections, rows, rail and the ref rows' actions.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// Whether the left panel section `key` is open (sections start open; closing one is

@@ -1,6 +1,7 @@
 //! Opening a repository, refreshing it, and choosing what is shown.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     pub fn new(initial: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Self {

@@ -1,6 +1,7 @@
 //! The diff in the centre: its header, tools and the changed-file rows.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     pub(in crate::ui::tab) fn render_diff(&mut self, cx: &mut Context<Self>) -> impl IntoElement {

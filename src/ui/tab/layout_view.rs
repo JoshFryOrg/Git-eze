@@ -1,6 +1,7 @@
 //! The repository view's frame: the welcome page, splitters, column fitting and view toggles.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// The toolbar's one Open button (S4c): a click picks a folder to open; its caret (or a

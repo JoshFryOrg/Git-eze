@@ -197,41 +197,7 @@ impl Tab {
                         });
             }
             PaletteKind::Repos => {
-                let repos = self.switcher_repos(cx);
-                let labels: Vec<String> = repos.iter().map(|p| p.display().to_string()).collect();
-                let order = palette::rank(&p.query, labels.iter().map(String::as_str));
-                let picked: Vec<PathBuf> = order.iter().map(|&i| repos[i].clone()).collect();
-                for &i in &order {
-                    let name = repos[i]
-                        .file_name()
-                        .map(|n| n.to_string_lossy().into_owned())
-                        .unwrap_or_else(|| labels[i].clone());
-                    command =
-                        command.item(CommandItem::new().label(format!("{name}  ·  {}", labels[i])));
-                }
-                // Always last: a new repository instead of an existing one.
-                command = command.item(CommandItem::new().label(s::NEW_REPO_MENU));
-                command =
-                    command
-                        .placeholder(s::SWITCH_PLACEHOLDER)
-                        .on_confirm(move |ix, w, cx| {
-                            let Some(path) = picked.get(ix.row).cloned() else {
-                                let _ = w3.update(cx, |t, cx| {
-                                    t.close_palette(w, cx);
-                                    t.new_repo_dialog(w, cx);
-                                });
-                                return;
-                            };
-                            let _ = w3.update(cx, |t, cx| {
-                                t.close_palette(w, cx);
-                                let target = if t.repo.is_some() {
-                                    Target::NewTab
-                                } else {
-                                    Target::Here
-                                };
-                                t.open_repo_in(path, target, w, cx);
-                            });
-                        });
+                command = self.palette_repos(command, &p.query, w3, cx);
             }
             PaletteKind::Views => {
                 let names: Vec<String> = self.saved_views().into_iter().map(|v| v.name).collect();
@@ -274,67 +240,7 @@ impl Tab {
                         });
             }
             PaletteKind::Accounts => {
-                use crate::forge::github::accounts::SwitcherEntry;
-                let entries = self.switcher_entries(cx);
-                let labels: Vec<String> = entries
-                    .iter()
-                    .map(|e| match e {
-                        SwitcherEntry::Account { account, current } => {
-                            // Each account says which provider it signs in to.
-                            let mut l = format!(
-                                "@{}  {}",
-                                account.login,
-                                super::github::forge_name(account.kind)
-                            );
-                            if account.config_dir.is_none() {
-                                l = format!("{l}  {}", s::ACCT_YOUR_GH);
-                            }
-                            if *current {
-                                l = format!("{l}  {}", s::ACCT_CURRENT);
-                            }
-                            l
-                        }
-                        SwitcherEntry::Add => s::ACCT_ADD.to_string(),
-                        SwitcherEntry::AddOff => {
-                            format!("{}  {}", s::ACCT_ADD, s::ACCT_ONE_PER_HOST)
-                        }
-                    })
-                    .collect();
-                let order = palette::rank(&p.query, labels.iter().map(String::as_str));
-                let picked: Vec<SwitcherEntry> =
-                    order.iter().map(|&i| entries[i].clone()).collect();
-                for &i in &order {
-                    let label = labels[i].clone();
-                    let item = if entries[i] == SwitcherEntry::AddOff {
-                        // Greyed, the reason in the label.
-                        let muted = theme.muted_foreground;
-                        CommandItem::new()
-                            .label(label.clone())
-                            .child(move |_, _| div().text_color(muted).child(label.clone()))
-                    } else {
-                        CommandItem::new().label(label)
-                    };
-                    command = command.item(item);
-                }
-                command =
-                    command
-                        .placeholder(s::ACCT_SWITCH_PLACEHOLDER)
-                        .on_confirm(move |ix, w, cx| {
-                            let Some(e) = picked.get(ix.row).cloned() else {
-                                return;
-                            };
-                            let _ = w3.update(cx, |t, cx| {
-                                t.close_palette(w, cx);
-                                match e {
-                                    SwitcherEntry::Account { account, .. } => {
-                                        t.switch_account(account, cx)
-                                    }
-                                    SwitcherEntry::Add => t.open_sign_in(None, w, cx),
-                                    // Greyed: one sign-in per host (the label says why).
-                                    SwitcherEntry::AddOff => {}
-                                }
-                            });
-                        });
+                command = self.palette_accounts(command, &p.query, &theme, w3, cx);
             }
         }
         let close = weak.clone();
@@ -362,6 +268,119 @@ impl Tab {
             .with_priority(2)
             .into_any_element(),
         )
+    }
+
+    /// The repository switcher's items: every known repository, then a new one.
+    fn palette_repos(
+        &self,
+        mut command: Command,
+        query: &str,
+        w3: WeakEntity<Tab>,
+        cx: &mut Context<Self>,
+    ) -> Command {
+        let repos = self.switcher_repos(cx);
+        let labels: Vec<String> = repos.iter().map(|p| p.display().to_string()).collect();
+        let order = palette::rank(query, labels.iter().map(String::as_str));
+        let picked: Vec<PathBuf> = order.iter().map(|&i| repos[i].clone()).collect();
+        for &i in &order {
+            let name = repos[i]
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| labels[i].clone());
+            command = command.item(CommandItem::new().label(format!("{name}  ·  {}", labels[i])));
+        }
+        // Always last: a new repository instead of an existing one.
+        command = command.item(CommandItem::new().label(s::NEW_REPO_MENU));
+        command = command
+            .placeholder(s::SWITCH_PLACEHOLDER)
+            .on_confirm(move |ix, w, cx| {
+                let Some(path) = picked.get(ix.row).cloned() else {
+                    let _ = w3.update(cx, |t, cx| {
+                        t.close_palette(w, cx);
+                        t.new_repo_dialog(w, cx);
+                    });
+                    return;
+                };
+                let _ = w3.update(cx, |t, cx| {
+                    t.close_palette(w, cx);
+                    let target = if t.repo.is_some() {
+                        Target::NewTab
+                    } else {
+                        Target::Here
+                    };
+                    t.open_repo_in(path, target, w, cx);
+                });
+            });
+        command
+    }
+
+    /// The account switcher's items: each signed-in account, then adding one.
+    fn palette_accounts(
+        &self,
+        mut command: Command,
+        query: &str,
+        theme: &gpui_kit::component::Theme,
+        w3: WeakEntity<Tab>,
+        cx: &mut Context<Self>,
+    ) -> Command {
+        use crate::forge::github::accounts::SwitcherEntry;
+        let entries = self.switcher_entries(cx);
+        let labels: Vec<String> = entries
+            .iter()
+            .map(|e| match e {
+                SwitcherEntry::Account { account, current } => {
+                    // Each account says which provider it signs in to.
+                    let mut l = format!(
+                        "@{}  {}",
+                        account.login,
+                        super::github::forge_name(account.kind)
+                    );
+                    if account.config_dir.is_none() {
+                        l = format!("{l}  {}", s::ACCT_YOUR_GH);
+                    }
+                    if *current {
+                        l = format!("{l}  {}", s::ACCT_CURRENT);
+                    }
+                    l
+                }
+                SwitcherEntry::Add => s::ACCT_ADD.to_string(),
+                SwitcherEntry::AddOff => {
+                    format!("{}  {}", s::ACCT_ADD, s::ACCT_ONE_PER_HOST)
+                }
+            })
+            .collect();
+        let order = palette::rank(query, labels.iter().map(String::as_str));
+        let picked: Vec<SwitcherEntry> = order.iter().map(|&i| entries[i].clone()).collect();
+        for &i in &order {
+            let label = labels[i].clone();
+            let item = if entries[i] == SwitcherEntry::AddOff {
+                // Greyed, the reason in the label.
+                let muted = theme.muted_foreground;
+                CommandItem::new()
+                    .label(label.clone())
+                    .child(move |_, _| div().text_color(muted).child(label.clone()))
+            } else {
+                CommandItem::new().label(label)
+            };
+            command = command.item(item);
+        }
+        command = command
+            .placeholder(s::ACCT_SWITCH_PLACEHOLDER)
+            .on_confirm(move |ix, w, cx| {
+                let Some(e) = picked.get(ix.row).cloned() else {
+                    return;
+                };
+                let _ = w3.update(cx, |t, cx| {
+                    t.close_palette(w, cx);
+                    match e {
+                        SwitcherEntry::Account { account, .. } => t.switch_account(account, cx),
+                        SwitcherEntry::Add => t.open_sign_in(None, w, cx),
+                        // Greyed: one sign-in per host (the label says why).
+                        SwitcherEntry::AddOff => {}
+                    }
+                });
+            });
+        command
     }
 
     // Shortcut sheet

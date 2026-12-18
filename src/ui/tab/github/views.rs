@@ -1,6 +1,7 @@
 //! The GitHub sections in the left panel and the pull request view.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// The PULL REQUESTS and ISSUES sections of the left panel.

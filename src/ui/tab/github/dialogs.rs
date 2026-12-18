@@ -1,6 +1,7 @@
 //! Pull request dialogs: merge, comment, review and start a pull request.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     pub(in crate::ui::tab) fn merge_pr_dialog(

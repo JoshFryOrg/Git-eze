@@ -1,6 +1,7 @@
 //! The search bar: running a search, stepping through hits, jumping to a commit.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     pub(in crate::ui::tab) fn open_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {

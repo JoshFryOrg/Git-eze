@@ -510,43 +510,10 @@ impl Tab {
     }
 }
 
-impl Render for Tab {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(q) = self.view_search.take() {
-            self.restore_view_search(q, window, cx);
-        }
-        if self.poll_videos(cx) {
-            window.request_animation_frame();
-        }
-        let theme = cx.theme().clone();
-        self.window_handle = Some(window.window_handle());
-        let width = crate::ui::zoom::unzoom(window.viewport_size().width);
-        self.compact = width < layout::COMPACT;
-        self.narrow = width < layout::NARROW;
-        self.welcome_follow_repo();
-        let body = if self.updates_page.is_some() {
-            self.render_updates_page(cx)
-        } else if self.settings_page.is_some() {
-            self.render_settings_page(cx)
-        } else if self.repo.is_some() {
-            self.render_repo(window, cx).into_any_element()
-        } else {
-            self.render_welcome(cx).into_any_element()
-        };
-        let mut overlays = self.render_overlays(window, cx);
-        overlays.extend(self.render_welcome_flow(cx));
-        div()
-            .id("tab")
-            .track_focus(&self.focus)
-            // Labels held open for a menu collapse once it has closed and the pointer moves.
-            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, window, cx| {
-                if this.refs_held && !crate::ui::menus::any_open(window, cx) {
-                    this.refs_held = false;
-                    this.hovered_refs = None;
-                    cx.notify();
-                }
-            }))
-            .key_context("Tab")
+impl Tab {
+    /// The tab's key context and every action it handles.
+    fn bind_tab_actions(&self, d: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        d.key_context("Tab")
             .on_action(cx.listener(Self::on_open))
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::on_toggle_log))
@@ -614,122 +581,153 @@ impl Render for Tab {
             .on_action(|_: &ZoomReset, _, cx| {
                 app_state::update_settings(cx, |s| s.ui_scale = crate::app::settings::DEFAULT_SCALE)
             })
-            .on_action(cx.listener(|this, _: &Fetch, w, cx| {
-                if this.can_act() {
-                    this.fetch(w, cx)
+            .map(|d| self.bind_repo_actions(d, cx))
+    }
+
+    /// The actions that work on the open repository.
+    fn bind_repo_actions(&self, d: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
+        d.on_action(cx.listener(|this, _: &Fetch, w, cx| {
+            if this.can_act() {
+                this.fetch(w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Pull, w, cx| {
+            if this.can_act() {
+                let mode = this.settings.pull_mode;
+                this.pull(mode, w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Push, w, cx| {
+            if this.can_act() {
+                this.push(false, w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &NewBranch, w, cx| {
+            if this.can_act() {
+                this.create_branch_at("HEAD".into(), w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &Stash, w, cx| {
+            if this.can_act() {
+                this.stash(String::new(), true, w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &PopStash, w, cx| {
+            if this.can_act() {
+                this.stash_pop("stash@{0}".into(), w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &ToggleFirstParent, _, cx| this.toggle_first_parent(cx)))
+        .on_action(cx.listener(|this, _: &ToggleMergesOnly, _, cx| this.toggle_merges_only(cx)))
+        .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
+        .on_action(
+            cx.listener(|this, _: &CollapseSections, _, cx| this.set_all_sections(false, cx)),
+        )
+        .on_action(cx.listener(|this, _: &ExpandSections, _, cx| this.set_all_sections(true, cx)))
+        .on_action(cx.listener(|this, _: &CollapseFolders, _, cx| this.set_all_folders(false, cx)))
+        .on_action(cx.listener(|this, _: &ExpandFolders, _, cx| this.set_all_folders(true, cx)))
+        .on_action(cx.listener(|this, _: &PrFilterAssigned, _, cx| {
+            this.set_pr_filter(crate::app::github_state::PrFilter::Assigned, cx)
+        }))
+        .on_action(cx.listener(|this, _: &PrFilterReviewRequested, _, cx| {
+            this.set_pr_filter(crate::app::github_state::PrFilter::ReviewRequested, cx)
+        }))
+        .on_action(cx.listener(|this, _: &PrFilterAll, _, cx| {
+            this.set_pr_filter(crate::app::github_state::PrFilter::All, cx)
+        }))
+        .on_action(cx.listener(|this, _: &OpenResolver, w, cx| {
+            if let Some(p) = this.next_conflicted(None) {
+                this.open_conflict(p, w, cx);
+            }
+        }))
+        .on_action(cx.listener(|this, _: &ContinueOperation, w, cx| {
+            if this.can_act() {
+                this.continue_current(w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &StageSelectedLines, w, cx| this.stage_selection(w, cx)))
+        .on_action(
+            cx.listener(|this, _: &SelectLineDown, _, cx| this.step_line_selection(true, cx)),
+        )
+        .on_action(cx.listener(|this, _: &SelectLineUp, _, cx| this.step_line_selection(false, cx)))
+        .on_action(cx.listener(|this, _: &PickCommitType, w, cx| {
+            this.open_palette(tools::PaletteKind::CommitTypes, w, cx)
+        }))
+        .on_action(cx.listener(|this, _: &InsertIssueKey, w, cx| this.insert_issue_key(w, cx)))
+        .on_action(
+            cx.listener(|this, _: &UseCommitTemplate, w, cx| this.use_commit_template(w, cx)),
+        )
+        .on_action(cx.listener(|this, _: &SwitchView, w, cx| {
+            this.open_palette(tools::PaletteKind::Views, w, cx)
+        }))
+        .on_action(cx.listener(|this, _: &SaveView, w, cx| this.save_view(w, cx)))
+        .on_action(cx.listener(|this, _: &WhatHappened, w, cx| this.what_happened_in_diff(w, cx)))
+        .on_action(
+            cx.listener(|this, _: &CommentOnLine, w, cx| this.comment_on_lines(false, w, cx)),
+        )
+        .on_action(cx.listener(|this, _: &SuggestChange, w, cx| this.comment_on_lines(true, w, cx)))
+        .on_action(cx.listener(|this, _: &ShowNotices, w, cx| this.open_notices(w, cx)))
+        .on_action(cx.listener(|this, _: &ChooseFolders, w, cx| this.open_sparse(w, cx)))
+        .on_action(cx.listener(|this, _: &MakeFaster, w, cx| this.open_tunes(w, cx)))
+        .on_action(cx.listener(|this, _: &SetUpSigning, w, cx| this.open_signing(w, cx)))
+        .on_action(cx.listener(|this, _: &OpenWorkspaces, w, cx| this.open_repo_sets(w, cx)))
+        .on_action(cx.listener(|this, _: &SaveWorkspace, w, cx| this.save_repo_set(w, cx)))
+        .on_action(cx.listener(|this, _: &BisectGood, w, cx| {
+            this.bisect_step(crate::git::bisect::Mark::Good, w, cx)
+        }))
+        .on_action(cx.listener(|this, _: &BisectBad, w, cx| {
+            this.bisect_step(crate::git::bisect::Mark::Bad, w, cx)
+        }))
+        .on_action(cx.listener(|this, _: &BisectSkip, w, cx| {
+            this.bisect_step(crate::git::bisect::Mark::Skip, w, cx)
+        }))
+        .on_action(cx.listener(|this, _: &BisectRun, w, cx| this.bisect_run(w, cx)))
+        .on_action(cx.listener(|this, _: &BisectStop, w, cx| this.bisect_stop(w, cx)))
+        .on_action(cx.listener(|this, _: &AbortOperation, w, cx| {
+            if this.can_act() {
+                this.abort_current(w, cx)
+            }
+        }))
+    }
+}
+
+impl Render for Tab {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(q) = self.view_search.take() {
+            self.restore_view_search(q, window, cx);
+        }
+        if self.poll_videos(cx) {
+            window.request_animation_frame();
+        }
+        let theme = cx.theme().clone();
+        self.window_handle = Some(window.window_handle());
+        let width = crate::ui::zoom::unzoom(window.viewport_size().width);
+        self.compact = width < layout::COMPACT;
+        self.narrow = width < layout::NARROW;
+        self.welcome_follow_repo();
+        let body = if self.updates_page.is_some() {
+            self.render_updates_page(cx)
+        } else if self.settings_page.is_some() {
+            self.render_settings_page(cx)
+        } else if self.repo.is_some() {
+            self.render_repo(window, cx).into_any_element()
+        } else {
+            self.render_welcome(cx).into_any_element()
+        };
+        let mut overlays = self.render_overlays(window, cx);
+        overlays.extend(self.render_welcome_flow(cx));
+        div()
+            .id("tab")
+            .track_focus(&self.focus)
+            // Labels held open for a menu collapse once it has closed and the pointer moves.
+            .on_mouse_move(cx.listener(|this, _: &MouseMoveEvent, window, cx| {
+                if this.refs_held && !crate::ui::menus::any_open(window, cx) {
+                    this.refs_held = false;
+                    this.hovered_refs = None;
+                    cx.notify();
                 }
             }))
-            .on_action(cx.listener(|this, _: &Pull, w, cx| {
-                if this.can_act() {
-                    let mode = this.settings.pull_mode;
-                    this.pull(mode, w, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Push, w, cx| {
-                if this.can_act() {
-                    this.push(false, w, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &NewBranch, w, cx| {
-                if this.can_act() {
-                    this.create_branch_at("HEAD".into(), w, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &Stash, w, cx| {
-                if this.can_act() {
-                    this.stash(String::new(), true, w, cx)
-                }
-            }))
-            .on_action(cx.listener(|this, _: &PopStash, w, cx| {
-                if this.can_act() {
-                    this.stash_pop("stash@{0}".into(), w, cx)
-                }
-            }))
-            .on_action(
-                cx.listener(|this, _: &ToggleFirstParent, _, cx| this.toggle_first_parent(cx)),
-            )
-            .on_action(cx.listener(|this, _: &ToggleMergesOnly, _, cx| this.toggle_merges_only(cx)))
-            .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
-            .on_action(
-                cx.listener(|this, _: &CollapseSections, _, cx| this.set_all_sections(false, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &ExpandSections, _, cx| this.set_all_sections(true, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &CollapseFolders, _, cx| this.set_all_folders(false, cx)),
-            )
-            .on_action(cx.listener(|this, _: &ExpandFolders, _, cx| this.set_all_folders(true, cx)))
-            .on_action(cx.listener(|this, _: &PrFilterAssigned, _, cx| {
-                this.set_pr_filter(crate::app::github_state::PrFilter::Assigned, cx)
-            }))
-            .on_action(cx.listener(|this, _: &PrFilterReviewRequested, _, cx| {
-                this.set_pr_filter(crate::app::github_state::PrFilter::ReviewRequested, cx)
-            }))
-            .on_action(cx.listener(|this, _: &PrFilterAll, _, cx| {
-                this.set_pr_filter(crate::app::github_state::PrFilter::All, cx)
-            }))
-            .on_action(cx.listener(|this, _: &OpenResolver, w, cx| {
-                if let Some(p) = this.next_conflicted(None) {
-                    this.open_conflict(p, w, cx);
-                }
-            }))
-            .on_action(cx.listener(|this, _: &ContinueOperation, w, cx| {
-                if this.can_act() {
-                    this.continue_current(w, cx)
-                }
-            }))
-            .on_action(
-                cx.listener(|this, _: &StageSelectedLines, w, cx| this.stage_selection(w, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectLineDown, _, cx| this.step_line_selection(true, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SelectLineUp, _, cx| this.step_line_selection(false, cx)),
-            )
-            .on_action(cx.listener(|this, _: &PickCommitType, w, cx| {
-                this.open_palette(tools::PaletteKind::CommitTypes, w, cx)
-            }))
-            .on_action(cx.listener(|this, _: &InsertIssueKey, w, cx| this.insert_issue_key(w, cx)))
-            .on_action(
-                cx.listener(|this, _: &UseCommitTemplate, w, cx| this.use_commit_template(w, cx)),
-            )
-            .on_action(cx.listener(|this, _: &SwitchView, w, cx| {
-                this.open_palette(tools::PaletteKind::Views, w, cx)
-            }))
-            .on_action(cx.listener(|this, _: &SaveView, w, cx| this.save_view(w, cx)))
-            .on_action(
-                cx.listener(|this, _: &WhatHappened, w, cx| this.what_happened_in_diff(w, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &CommentOnLine, w, cx| this.comment_on_lines(false, w, cx)),
-            )
-            .on_action(
-                cx.listener(|this, _: &SuggestChange, w, cx| this.comment_on_lines(true, w, cx)),
-            )
-            .on_action(cx.listener(|this, _: &ShowNotices, w, cx| this.open_notices(w, cx)))
-            .on_action(cx.listener(|this, _: &ChooseFolders, w, cx| this.open_sparse(w, cx)))
-            .on_action(cx.listener(|this, _: &MakeFaster, w, cx| this.open_tunes(w, cx)))
-            .on_action(cx.listener(|this, _: &SetUpSigning, w, cx| this.open_signing(w, cx)))
-            .on_action(cx.listener(|this, _: &OpenWorkspaces, w, cx| this.open_repo_sets(w, cx)))
-            .on_action(cx.listener(|this, _: &SaveWorkspace, w, cx| this.save_repo_set(w, cx)))
-            .on_action(cx.listener(|this, _: &BisectGood, w, cx| {
-                this.bisect_step(crate::git::bisect::Mark::Good, w, cx)
-            }))
-            .on_action(cx.listener(|this, _: &BisectBad, w, cx| {
-                this.bisect_step(crate::git::bisect::Mark::Bad, w, cx)
-            }))
-            .on_action(cx.listener(|this, _: &BisectSkip, w, cx| {
-                this.bisect_step(crate::git::bisect::Mark::Skip, w, cx)
-            }))
-            .on_action(cx.listener(|this, _: &BisectRun, w, cx| this.bisect_run(w, cx)))
-            .on_action(cx.listener(|this, _: &BisectStop, w, cx| this.bisect_stop(w, cx)))
-            .on_action(cx.listener(|this, _: &AbortOperation, w, cx| {
-                if this.can_act() {
-                    this.abort_current(w, cx)
-                }
-            }))
+            .map(|d| self.bind_tab_actions(d, cx))
             // While autoscrolling, the pointer is followed anywhere in the window, and any button
             // press stops it (the middle button's own toggle is handled on the graph).
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {

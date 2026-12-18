@@ -1,6 +1,7 @@
 //! The toolbar and its More menu.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     pub(in crate::ui::tab) fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -28,7 +28,6 @@ use crate::forge::{
 use crate::forge::{ChangeRequestDetail as PrDetail, Check};
 use crate::git::GitError;
 use crate::ui::labels::clip_with_tip;
-use crate::ui::zoom::px;
 mod dialogs;
 mod views;
 

@@ -1,6 +1,7 @@
 //! Git LFS in the tab: its banner, file menu items, marks and the diff's extras.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// The banner when the repository uses LFS and git-lfs is missing or not set up.

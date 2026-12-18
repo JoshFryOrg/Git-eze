@@ -1,6 +1,7 @@
 //! Settings' longer groups: AI, licences and the repository page.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// AI assistance's "More options": message style, the default account, the repository

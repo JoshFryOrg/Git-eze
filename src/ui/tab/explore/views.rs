@@ -1,6 +1,7 @@
 //! The views that replace the graph: file history, blame, compare and browse.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     pub(in crate::ui::tab) fn render_explore(&mut self, cx: &mut Context<Self>) -> AnyElement {

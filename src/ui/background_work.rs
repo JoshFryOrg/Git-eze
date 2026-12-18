@@ -38,7 +38,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "adding up the LFS store's size on disk",
     ),
     (
-        "ui/tab.rs",
+        "ui/tab/lifecycle.rs",
         1,
         "parsing a patch and laying out its rows after the awaited read",
     ),

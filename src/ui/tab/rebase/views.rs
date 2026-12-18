@@ -1,6 +1,7 @@
 //! The interactive rebase editor's views.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// Claude's plan over the list: one line per step with its reason, and Use / Dismiss.

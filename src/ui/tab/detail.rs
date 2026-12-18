@@ -1,6 +1,7 @@
 //! The right panel for a commit, and the command log.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     pub(in crate::ui::tab) fn render_detail(&self, cx: &mut Context<Self>) -> impl IntoElement {

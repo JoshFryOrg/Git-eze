@@ -1,6 +1,7 @@
 //! The graph table: its header, rows, the work-in-progress row and the ref labels cell.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// The column headers over the graph: right-click picks the columns, the edges between

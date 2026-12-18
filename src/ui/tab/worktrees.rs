@@ -16,7 +16,6 @@ use crate::app::repo_view::{JoshState, LfsState};
 use crate::git::lfs::{self, Pointer};
 use crate::git::submodule::{SubState, Submodule, Summary};
 use crate::git::worktree::{self, Start, Worktree};
-use crate::ui::zoom::px;
 mod lfs_view;
 
 /// Other worktrees whose status is read on each refresh (one `git status` each).

@@ -1,6 +1,7 @@
 //! The history buttons and banners, and stashes.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     pub(in crate::ui::tab) fn stash(
