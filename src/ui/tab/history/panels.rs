@@ -1,0 +1,477 @@
+//! The history buttons and banners, and stashes.
+
+use super::*;
+
+impl Tab {
+    pub(in crate::ui::tab) fn stash(
+        &mut self,
+        message: String,
+        untracked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.has_changes() {
+            self.op_error = Some(s::NOTHING_TO_STASH.into());
+            cx.notify();
+            return;
+        }
+        self.run_write(
+            window,
+            cx,
+            move |r| async move {
+                let r = &r;
+                {
+                    r.stash_push(&message, untracked)
+                        .await
+                        .map_err(|e| error_text(&e))
+                }
+            },
+            |_, _, _| {},
+        );
+    }
+
+    /// The stash dialog with "Write with AI" (D8: only when AI is available): the answer
+    /// fills the message box; stashing stays the dialog's own button.
+    pub(in crate::ui::tab) fn stash_with_ai(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::ai::tasks::stash_message;
+        let input = cx.new(|cx| {
+            gpui_kit::component::input::InputState::new(window, cx).placeholder(s::STASH_MESSAGE)
+        });
+        let field = input.clone();
+        let assist = super::ai_assist::Assist::new(move |ws, me, window, cx| {
+            let field = field.clone();
+            ws.assist_run(
+                me,
+                window,
+                cx,
+                |repo| async move {
+                    let diff = stash_message::gather(&repo)
+                        .await
+                        .map_err(|e| error_text(&e))?;
+                    if diff.files.is_empty() {
+                        return Err(s::AI_NOTHING_CHANGED.into());
+                    }
+                    let req = stash_message::request(&diff);
+                    Ok((req, super::ai_assist::Sends::Files(diff), ()))
+                },
+                |v, ()| async move { stash_message::parse(&v) },
+                move |ws, m, cost, window, cx| {
+                    field.update(cx, |i, cx| i.set_value(m, window, cx));
+                    ws.ai_cost_notice(cost, cx);
+                },
+            );
+        });
+        self.field_dialog(
+            window,
+            cx,
+            (s::STASH_TITLE, s::STASH_MESSAGE, s::STASH),
+            input,
+            super::ai_assist::AiField {
+                id: "stash-ai",
+                label: s::AI_MESSAGE,
+                tip: s::AI_STASH_TIP,
+                assist,
+                choices: None,
+            },
+            |this, m, w, cx| this.stash(m, true, w, cx),
+        );
+    }
+
+    pub(in crate::ui::tab) fn stash_restore(
+        &mut self,
+        sel: String,
+        pop: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_write(
+            window,
+            cx,
+            move |r| async move {
+                let r = &r;
+                {
+                    let result = if pop {
+                        r.stash_pop(&sel).await
+                    } else {
+                        r.stash_apply(&sel).await
+                    };
+                    let conflicted = match &result {
+                        // git reports the conflict on stdout; the status says it plainly.
+                        Err(_) => r.status().await.is_ok_and(|st| {
+                            st.files.iter().any(|f| {
+                                matches!(f.state, crate::git::status::FileState::Conflicted { .. })
+                            })
+                        }),
+                        Ok(_) => false,
+                    };
+                    result.map_err(|e| {
+                        if conflicted {
+                            s::STASH_CONFLICT.to_string()
+                        } else {
+                            error_text(&e)
+                        }
+                    })
+                }
+            },
+            |_, _, _| {},
+        );
+    }
+
+    pub(in crate::ui::tab) fn stash_drop(
+        &mut self,
+        sel: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let message = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.stashes.iter().find(|x| x.selector == sel))
+            .map(|x| x.message.clone())
+            .unwrap_or_default();
+        self.confirm(
+            window,
+            cx,
+            s::STASH_DROP_TITLE,
+            format!("{} {sel} \"{message}\"", s::STASH_DROP_DESC),
+            s::DELETE,
+            move |this, w, cx| {
+                let sel = sel.clone();
+                this.run_write(
+                    w,
+                    cx,
+                    move |r| async move {
+                        let r = &r;
+                        r.stash_drop(&sel).await.map_err(|e| error_text(&e))
+                    },
+                    |_, _, _| {},
+                );
+            },
+        );
+    }
+
+    /// Undo, Redo, Stash (with its menu) and Pop, for the toolbar.
+    pub(in crate::ui::tab) fn render_history_buttons(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let busy = self.busy || self.progress.is_some();
+        let state = self.repo.as_ref();
+        let can_undo = state.is_some_and(|s| s.undo.is_ok() && !s.undo_pushed);
+        let redo = state.and_then(|s| s.current_redo());
+        let redo_tip = redo.map_or(s::NOTHING_TO_REDO.to_string(), |r| {
+            format!("{} {}", s::REDO_TIP, r.what)
+        });
+        let can_pop = state.is_some_and(|s| !s.stashes.is_empty());
+        let bare = self.repo.as_ref().is_some_and(|s| s.repo.bare);
+        let weak = cx.entity().downgrade();
+        div()
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(
+                self.tool("undo", crate::ui::icons::UNDO, s::UNDO)
+                    .tooltip(self.undo_tip())
+                    .disabled(busy || !can_undo)
+                    .on_click(cx.listener(|this, _, w, cx| this.undo(w, cx))),
+            )
+            .child(
+                self.tool("redo", crate::ui::icons::REDO, s::REDO)
+                    .tooltip(redo_tip)
+                    .disabled(busy || redo.is_none())
+                    .on_click(cx.listener(|this, _, w, cx| this.redo(w, cx))),
+            )
+            .child(crate::ui::toolbar::separator(cx))
+            .child(
+                self.tool("stash-main", crate::ui::icons::STASH, s::STASH)
+                    .tooltip(s::STASH_ALL)
+                    .menu_tip(s::STASH_OPTIONS)
+                    .on_click(cx.listener(|this, _, w, cx| this.stash(String::new(), true, w, cx)))
+                    .disabled(busy || bare)
+                    .menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
+                        let (a, b, c, d) = (weak.clone(), weak.clone(), weak.clone(), weak.clone());
+                        menu.item(
+                            crate::ui::menus::item(s::STASH_ALL).on_click(move |_, w, cx| {
+                                let _ = a.update(cx, |t, cx| t.stash(String::new(), true, w, cx));
+                            }),
+                        )
+                        .item(
+                            crate::ui::menus::item(s::STASH_TRACKED).on_click(move |_, w, cx| {
+                                let _ = b.update(cx, |t, cx| t.stash(String::new(), false, w, cx));
+                            }),
+                        )
+                        .item(crate::ui::menus::item(s::STASH_WITH_MESSAGE).on_click(
+                            move |_, w, cx| {
+                                let _ = c.update(cx, |t, cx| t.stash_with_message(w, cx));
+                            },
+                        ))
+                        .separator()
+                        .item(
+                            crate::ui::menus::item(s::APPLY_PATCH_MENU).on_click(
+                                move |_, w, cx| {
+                                    let _ = d.update(cx, |t, cx| t.apply_patch_file(w, cx));
+                                },
+                            ),
+                        )
+                    })),
+            )
+            .child(
+                self.tool("pop", crate::ui::icons::STASH_POP, s::POP)
+                    .disabled(busy || !can_pop || bare)
+                    .on_click(
+                        cx.listener(|this, _, w, cx| this.stash_pop("stash@{0}".into(), w, cx)),
+                    ),
+            )
+    }
+
+    /// The in-progress operation (continue / skip / abort) and a failed hook (Retry), above the
+    /// panes; nothing when neither applies.
+    pub(in crate::ui::tab) fn render_history_banners(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
+        let theme = cx.theme().clone();
+        let state = self.repo.as_ref();
+        let op = state.and_then(|s| s.in_progress);
+        let conflicts = state.and_then(|s| s.status.as_ref()).map_or(0, |st| {
+            st.files
+                .iter()
+                .filter(|f| matches!(f.state, crate::git::status::FileState::Conflicted { .. }))
+                .count()
+        });
+        let busy = self.busy || self.progress.is_some();
+        let resolved_some = state.is_some_and(|s| !s.resolved.is_empty());
+        let need_you = match conflicts {
+            0 => String::new(),
+            1 => s::NEED_YOU_ONE.to_string(),
+            n => format!("{n} {}", s::NEED_YOU_MANY),
+        };
+        let resolve_btn = |cx: &mut Context<Self>| {
+            crate::ui::button::primary("op-resolve", crate::ui::button::Size::Small)
+                .label(s::RESOLVE_NEXT)
+                .disabled(busy)
+                .on_click(cx.listener(|t, _, w, cx| {
+                    if let Some(p) = t.next_conflicted(None) {
+                        t.open_conflict(p, w, cx);
+                    }
+                }))
+        };
+        div()
+            .flex_none()
+            .when(op.is_none() && conflicts > 0, |d| {
+                d.child(
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
+                        .child(
+                            clip(
+                                "stash-conflicts",
+                                format!("{} {need_you}", s::STASH_CONFLICTS),
+                            )
+                            .flex_1(),
+                        )
+                        .child(resolve_btn(cx)),
+                )
+            })
+            .when_some(op, |d, op| {
+                let text = match op {
+                    InProgress::Merge => s::IN_PROGRESS_MERGE,
+                    InProgress::CherryPick => s::IN_PROGRESS_CHERRY_PICK,
+                    InProgress::Revert => s::IN_PROGRESS_REVERT,
+                    InProgress::Rebase if conflicts == 0 && !resolved_some => {
+                        s::IN_PROGRESS_REBASE_STOPPED
+                    }
+                    InProgress::Rebase => s::IN_PROGRESS_REBASE,
+                    InProgress::Am => s::IN_PROGRESS_AM,
+                };
+                let text = match state.and_then(|s| s.rebase.as_ref()) {
+                    Some(at) if text == s::IN_PROGRESS_REBASE => rebase_where(at),
+                    Some(at) if op == InProgress::Rebase => {
+                        format!("{} {text}", rebase_where(at))
+                    }
+                    _ => text.to_string(),
+                };
+                let text = if conflicts > 0 {
+                    format!("{text} {need_you}")
+                } else if resolved_some {
+                    format!("{text} {}", s::ALL_RESOLVED)
+                } else {
+                    text
+                };
+                d.child(
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Warning, cx)
+                        .child(clip("in-progress", text).flex_1())
+                        .when(conflicts > 0, |d| d.child(resolve_btn(cx)))
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::primary(
+                                "op-continue",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::CONTINUE)
+                            .disabled(busy || conflicts > 0)
+                            .on_click(cx.listener(move |t, _, w, cx| t.continue_op(op, w, cx))),
+                            !(busy || conflicts > 0),
+                        ))
+                        .when(op != InProgress::Merge, |d| {
+                            d.child(crate::ui::toolbar::pointer(
+                                crate::ui::button::secondary(
+                                    "op-skip",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::SKIP)
+                                .disabled(busy)
+                                .on_click(cx.listener(move |t, _, w, cx| t.skip_op(op, w, cx))),
+                                !(busy),
+                            ))
+                        })
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary(
+                                "op-abort",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::ABORT)
+                            .disabled(busy)
+                            .on_click(cx.listener(move |t, _, w, cx| t.abort_op(op, w, cx))),
+                            !(busy),
+                        )),
+                )
+            })
+            .when_some(self.hook_failure.as_ref(), |d, f| {
+                let title = match f.op {
+                    HookedOp::Commit => {
+                        format!("{} ({}).", s::HOOK_COMMIT_FAILED, f.hooks.join(", "))
+                    }
+                    HookedOp::Push => format!("{}.", s::HOOK_PUSH_FAILED),
+                };
+                d.child(
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
+                        .items_start()
+                        .child(
+                            div()
+                                .id("hook-output")
+                                .flex_1()
+                                .min_w_0()
+                                .max_h(px(140.))
+                                .overflow_y_scrollbar()
+                                .child(div().font_weight(FontWeight::SEMIBOLD).child(title))
+                                .child(div().text_xs().child(s::HOOK_OUTPUT))
+                                .child(
+                                    div()
+                                        .text_xs()
+                                        .font_family(theme.mono_font_family.clone())
+                                        .child(f.output.clone()),
+                                ),
+                        )
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary(
+                                "hook-retry",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::RETRY)
+                            .disabled(busy)
+                            .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(false, w, cx))),
+                            !(busy),
+                        ))
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary(
+                                "hook-skip",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::SKIP_HOOKS_RETRY)
+                            .disabled(busy)
+                            .on_click(cx.listener(|t, _, w, cx| t.retry_hooked(true, w, cx))),
+                            !(busy),
+                        ))
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary(
+                                "hook-dismiss",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::DISMISS)
+                            .on_click(cx.listener(|t, _, _, cx| {
+                                t.hook_failure = None;
+                                cx.notify();
+                            })),
+                            true,
+                        )),
+                )
+            })
+            .when_some(self.op_notice.clone(), |d, n| {
+                d.child(
+                    crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
+                        .child(clip("op-notice", n).flex_1())
+                        .child(crate::ui::toolbar::pointer(
+                            crate::ui::button::secondary(
+                                "dismiss-notice",
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::DISMISS)
+                            .on_click(cx.listener(|t, _, _, cx| {
+                                t.op_notice = None;
+                                cx.notify();
+                            })),
+                            true,
+                        )),
+                )
+            })
+    }
+
+    /// The STASHES and HOOKS sections of the left panel.
+    pub(in crate::ui::tab) fn render_stash_and_hooks(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let theme = cx.theme().clone();
+        let Some(state) = self.repo.as_ref() else {
+            return Vec::new();
+        };
+        let mut out = vec![
+            self.section_header(
+                "stashes",
+                crate::ui::icons::STASH,
+                format!("{} ({})", s::STASHES, state.stashes.len()),
+                cx,
+            )
+            .into_any_element(),
+        ];
+        if self.section_open("stashes") {
+            for (ix, st) in state.stashes.iter().enumerate() {
+                out.push(self.stash_row(ix, st.clone(), cx));
+            }
+        }
+        if !state.hooks.names.is_empty() {
+            out.push(
+                self.section_header(
+                    "hooks",
+                    crate::ui::icons::HOOKS,
+                    format!("{} ({})", s::HOOKS, state.hooks.names.len()),
+                    cx,
+                )
+                .into_any_element(),
+            );
+        }
+        if !state.hooks.names.is_empty() && self.section_open("hooks") {
+            let tip = format!("{} {}", s::HOOKS_TIP, state.hooks.dir.display());
+            for (ix, name) in state.hooks.names.iter().enumerate() {
+                out.push(
+                    div()
+                        .px_2()
+                        .flex()
+                        .text_color(theme.muted_foreground)
+                        .child(
+                            crate::ui::labels::clip_with_tip(
+                                ("hook", ix),
+                                name.clone(),
+                                tip.clone(),
+                            )
+                            .flex_1(),
+                        )
+                        .into_any_element(),
+                );
+            }
+        }
+        out
+    }
+}
