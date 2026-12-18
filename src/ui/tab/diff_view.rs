@@ -476,7 +476,7 @@ impl Tab {
                 ))
             })
             .collect();
-        // Syntax colours sit under the changed-word and Find backgrounds (plans/syntax-colours.md).
+        // Syntax colours sit under the changed-word and Find backgrounds (decisions/syntax-colours.md).
         let syntax = &theme.highlight_theme.style.syntax;
         let colours: Vec<(Range<usize>, HighlightStyle)> = c
             .syntax

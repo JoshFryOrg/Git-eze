@@ -742,7 +742,7 @@ impl Tab {
             // The read is awaited (no thread waits on git); parsing a large patch and laying out
             // its rows is real work, so that alone runs on the background pool.
             let read = repo.patch_with_context(&source, context, ws).await;
-            // Both sides of the whole file, for syntax colours (plans/syntax-colours.md, D2).
+            // Both sides of the whole file, for syntax colours (decisions/syntax-colours.md, D2).
             let path = source.path().to_string();
             // git's sides are awaited here; a working-tree side is read with the layout below,
             // off the UI thread.

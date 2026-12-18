@@ -208,7 +208,7 @@ fn shown(text: &str) -> String {
     text.strip_suffix('\r').unwrap_or(text).replace('\t', TAB)
 }
 
-/// Syntax colours for one diff (plans/syntax-colours.md): each side's whole file coloured when
+/// Syntax colours for one diff (decisions/syntax-colours.md): each side's whole file coloured when
 /// it could be read (D2), else the patch's own lines for that side, coloured in order.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Colours {

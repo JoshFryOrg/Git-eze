@@ -93,7 +93,7 @@ pub enum PatchSource {
     Blob { rev: String, path: String },
 }
 
-/// Where one side of a diff's whole file is read from, for syntax colours (plans/syntax-colours.md,
+/// Where one side of a diff's whole file is read from, for syntax colours (decisions/syntax-colours.md,
 /// D2): a revision's blob (empty `rev`: the staging area), the working tree, or nothing (an added
 /// file's old side).
 #[derive(Clone, Debug, PartialEq, Eq)]

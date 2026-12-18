@@ -66,7 +66,7 @@ pub(super) enum Explore {
         path: String,
         ignore_ws: bool,
         blame: Option<Result<Blame, String>>,
-        /// Syntax colours for each line, once worked out (plans/syntax-colours.md).
+        /// Syntax colours for each line, once worked out (decisions/syntax-colours.md).
         colours: Option<std::sync::Arc<Vec<crate::app::syntax::LineSpans>>>,
     },
     Compare {

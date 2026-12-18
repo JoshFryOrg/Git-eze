@@ -1,4 +1,4 @@
-//! Syntax colours for file text (plans/syntax-colours.md): the language from the file's name, the
+//! Syntax colours for file text (decisions/syntax-colours.md): the language from the file's name, the
 //! text read by syntect with the two-face grammar pack (the highlighter the file editor uses, D1),
 //! and each stretch named by one of the theme's syntax colour names (`highlight.syntax` in
 //! `assets/themes`). Pure and CPU-only: callers run it off the UI thread.

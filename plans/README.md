@@ -12,5 +12,4 @@ rendered and usable on every provider; [plain-words](plain-words.md), git's word
 your work; [switching-and-conflicts](switching-and-conflicts.md), fluid switching between branches and worktrees,
 and merge conflicts in the right panel.
 
-Shipping in 0.1.4, with follow-ups left: [multi-commit-diff](multi-commit-diff.md) (phase 3: keys and manual
-checks); [syntax-colours](syntax-colours.md) (file views beyond diffs and blame).
+Closed in 0.1.4: `multi-commit-diff` and `syntax-colours` (answers in `decisions/`).
