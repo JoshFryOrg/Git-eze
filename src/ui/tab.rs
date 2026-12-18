@@ -3880,7 +3880,7 @@ pub fn avatar_face(
 }
 
 /// The app icon for the welcome screen (`assets/icon`, rendered from `icon.svg`).
-fn app_icon() -> std::sync::Arc<Image> {
+pub(crate) fn app_icon() -> std::sync::Arc<Image> {
     static ICON: std::sync::OnceLock<std::sync::Arc<Image>> = std::sync::OnceLock::new();
     ICON.get_or_init(|| {
         std::sync::Arc::new(Image::from_bytes(
