@@ -46,14 +46,14 @@ screenshotted (Dark and Light) with throwaway data.
    one facts strip (reviewers, assignees, labels, checks; empty groups hidden). One primary action chosen by
    state (Merge split button with allowed methods, Mark ready, Approve), a Review split button, Check out, and
    an overflow menu. Tabs (D2), Ctrl+1..4.
-2. **(Done for GitHub: read-only cards plus Comment in a dialog; other providers keep `timeline: false`; inline composer not built.)** **Conversation timeline**: `TimelineItem` (comment, review, event) and `Forge::timeline` per backend
+2. **(Done for GitHub and GitLab: read-only cards plus Comment in a dialog; other providers keep `timeline: false`; inline composer not built.)** **Conversation timeline**: `TimelineItem` (comment, review, event) and `Forge::timeline` per backend
    (gh `pr view --json comments,reviews`, glab notes, tea comments, az threads, Bitbucket comments). Cards with
    face, login, time, edited mark, Markdown body; line comments grouped in place with Reply; an inline
    composer (Ctrl+Enter).
 3. **Commits, Files changed, Checks tabs**: commits by day with unfolding messages; files as path or tree
    opening the centre diff with line comments and a pending review (D4); checks grouped by pipeline with Re-run
    failed.
-4. **(Done for GitHub, with CLI; no Open / Closed / Mine filter yet; other providers keep `issue_view: false`.)** **Issue view**: `IssueDetail`, `Forge::issue`, `issue_comment`, `set_issue_state`, `create_issue` per
+4. **(Done for GitHub and GitLab, with CLI; no Open / Closed / Mine filter yet; Azure, Gitea and Bitbucket keep `issue_view: false`.)** **Issue view**: `IssueDetail`, `Forge::issue`, `issue_comment`, `set_issue_state`, `create_issue` per
    backend (gh issue, glab, tea, az boards work items (D5)); sidebar click opens it; New issue in the section
    header; Open / Closed / Mine filter. CLI `issue.comment|close|reopen|create`.
 5. **Labels, assignees, reviewers, close and reopen, edit comments**: `set_labels`, `set_assignees`,
