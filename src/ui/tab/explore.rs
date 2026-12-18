@@ -557,6 +557,7 @@ impl Tab {
                         .text_color(theme.muted_foreground),
                 )
             })
+            .children(self.render_progress_inline(cx))
             .into_any_element()
     }
 

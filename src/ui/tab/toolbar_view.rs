@@ -11,17 +11,13 @@ impl Tab {
         if let Some(state) = &self.repo {
             title = state.repo.name();
             if let Some(st) = &state.status {
-                let name = st
-                    .branch
-                    .head
-                    .clone()
-                    .unwrap_or_else(|| s::DETACHED.to_string());
-                let ab = if st.branch.upstream.is_some() {
-                    format!("  ↑{} ↓{}", st.branch.ahead, st.branch.behind)
-                } else {
-                    String::new()
-                };
-                branch = Some(format!("{name}{ab}"));
+                // The ahead and behind counts are on Push and Pull (maintainer, 2026-12-18).
+                branch = Some(
+                    st.branch
+                        .head
+                        .clone()
+                        .unwrap_or_else(|| s::DETACHED.to_string()),
+                );
             }
         }
         // A soft shade on an edge while buttons are hidden past it.

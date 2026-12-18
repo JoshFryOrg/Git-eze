@@ -432,11 +432,14 @@ impl Tab {
         let busy = self.busy || self.progress.is_some();
         let mode = self.settings.pull_mode;
         let bare = self.repo.as_ref().is_some_and(|s| s.repo.bare);
-        let (ahead, behind) = self
+        // With an upstream both buttons always show their count, 0 included (maintainer,
+        // 2026-12-18); with none there is nothing to count against.
+        let counts = self
             .repo
             .as_ref()
             .and_then(|s| s.status.as_ref())
-            .map_or((0, 0), |st| (st.branch.ahead, st.branch.behind));
+            .filter(|st| st.branch.upstream.is_some())
+            .map(|st| (st.branch.ahead, st.branch.behind));
         let weak = cx.entity().downgrade();
         let weak2 = weak.clone();
         div()
@@ -450,7 +453,7 @@ impl Tab {
             )
             .child(
                 self.tool("pull-main", crate::ui::icons::PULL, s::PULL)
-                    .count((behind > 0).then(|| format!("↓{behind}")))
+                    .count(counts.map(|(_, behind)| format!("↓{behind}")))
                     .tooltip(s::PULL_TIP)
                     .menu_tip(s::PULL_OPTIONS)
                     .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx)))
@@ -477,7 +480,7 @@ impl Tab {
             )
             .child(
                 self.tool("push-main", crate::ui::icons::PUSH, s::PUSH)
-                    .count((ahead > 0).then(|| format!("↑{ahead}")))
+                    .count(counts.map(|(ahead, _)| format!("↑{ahead}")))
                     .menu_tip(s::PUSH_OPTIONS)
                     .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
                     .disabled(busy)
@@ -521,38 +524,73 @@ impl Tab {
         .detach();
     }
 
-    /// The running command's name, git's last progress line and Cancel, then what it finished;
-    /// floating over the top of the panes, so nothing under it moves when it comes and goes.
-    pub(super) fn render_progress_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Whether the graph, and so its bar, is what the centre shows.
+    pub(super) fn graph_on_screen(&self) -> bool {
+        self.editor.is_none()
+            && self.rebase.is_none()
+            && self.conflict.is_none()
+            && self.explore.is_none()
+            && self.diff_open.is_none()
+            && self.pr_view.is_none()
+    }
+
+    /// The running command's name, git's last progress line and Cancel, then what it finished.
+    fn progress_row(&self, cx: &mut Context<Self>) -> Option<Div> {
         let theme = cx.theme().clone();
-        let content = crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx);
-        let content = if let Some((label, p)) = self.progress.as_ref() {
+        let row = div().flex().items_center().gap_2().min_w_0();
+        Some(if let Some((label, p)) = self.progress.as_ref() {
             let p = p.clone();
-            content
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(*label))
-                .child(
-                    div()
-                        .min_w_0()
-                        .max_w(px(crate::ui::layout::TOAST_LINE_W))
-                        .truncate()
-                        .text_color(theme.muted_foreground)
-                        .child(p.line()),
-                )
-                .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("cancel-op", crate::ui::button::Size::Small)
-                        .label(s::CANCEL)
-                        .on_click(move |_, _, _| p.cancel()),
-                    true,
-                ))
+            row.child(
+                div()
+                    .flex_none()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(*label),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(px(crate::ui::layout::TOAST_LINE_W))
+                    .truncate()
+                    .text_color(theme.muted_foreground)
+                    .child(p.line()),
+            )
+            .child(crate::ui::toolbar::pointer(
+                crate::ui::button::secondary("cancel-op", crate::ui::button::Size::Small)
+                    .label(s::CANCEL)
+                    .on_click(move |_, _, _| p.cancel()),
+                true,
+            ))
         } else {
-            content
-                .child(crate::ui::icons::inline(crate::ui::icons::DONE).text_color(theme.success))
+            row.child(crate::ui::icons::inline(crate::ui::icons::DONE).text_color(theme.success))
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(self.progress_done?),
                 )
-        };
+        })
+    }
+
+    /// The progress at the right of the graph's bar (maintainer, 2026-12-18: in the bar above
+    /// the graph, not floating over the column headers).
+    pub(super) fn render_progress_inline(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        Some(
+            self.progress_row(cx)?
+                .id("progress-inline")
+                .ml_auto()
+                .flex_shrink(1.)
+                .text_xs()
+                .into_any_element(),
+        )
+    }
+
+    /// The same, floating over the top of the panes while something other than the graph fills
+    /// the centre (a diff, the editor), so nothing under it moves when it comes and goes.
+    pub(super) fn render_progress_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.graph_on_screen() {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        let content = self.progress_row(cx)?;
         Some(
             div()
                 .absolute()
@@ -572,7 +610,7 @@ impl Tab {
                         .rounded(theme.radius)
                         .shadow_md()
                         .overflow_hidden()
-                        .child(content.py_2()),
+                        .child(content.px_3().py_2()),
                 )
                 .into_any_element(),
         )
