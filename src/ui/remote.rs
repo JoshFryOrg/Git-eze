@@ -122,20 +122,7 @@ fn run(req: Request, cx: &mut App) -> Result<Value, Refusal> {
             json!({"pid": std::process::id(), "app": env!("CARGO_PKG_VERSION"),
             "protocol": control::PROTOCOL}),
         ),
-        Request::WindowList => {
-            let list: Vec<Value> = shells(cx)
-                .into_iter()
-                .map(|(h, s)| {
-                    let s = s.read(cx);
-                    let wid = h.window_id().as_u64();
-                    let active = s.active_index();
-                    json!({"id": wid, "title": s.title(cx),
-                        "tabs": s.tab_list(cx).iter().enumerate()
-                            .map(|(i, t)| tab_json(wid, i == active, t)).collect::<Vec<_>>()})
-                })
-                .collect();
-            Ok(json!({"windows": list}))
-        }
+        Request::WindowList => window_list(cx),
         Request::TabList => {
             let mut list = Vec::new();
             for (h, s) in shells(cx) {
@@ -163,55 +150,8 @@ fn run(req: Request, cx: &mut App) -> Result<Value, Refusal> {
             let _ = h.update(cx, |_, window, _| window.activate_window());
             Ok(json!({"id": id}))
         }
-        Request::TabOpen { path, window } => {
-            if let Some(id) = tab_showing(&path, cx) {
-                focus_tab(id, cx)?;
-                return Ok(json!({"path": path, "tab": id, "opened": false}));
-            }
-            let target = match window {
-                Some(w) => Some(find_window(w, cx)?),
-                None => shells(cx).first().map(|(h, _)| *h),
-            };
-            match target {
-                Some(h) => app_state::add_tab_to(h, Some(path.clone()), cx),
-                None => app_state::open_window(
-                    WindowSession {
-                        tabs: vec![path.clone()],
-                        ..Default::default()
-                    },
-                    cx,
-                ),
-            }
-            Ok(json!({"path": path, "opened": true}))
-        }
-        Request::WorkspaceOpen { paths } => {
-            let mut opened = Vec::new();
-            let mut already = Vec::new();
-            for p in paths {
-                if tab_showing(&p, cx).is_some() {
-                    already.push(p);
-                } else if !opened.contains(&p) {
-                    opened.push(p);
-                }
-            }
-            match shells(cx).first().map(|(h, _)| *h) {
-                Some(h) => {
-                    for p in &opened {
-                        app_state::add_tab_to(h, Some(p.clone()), cx);
-                    }
-                    let _ = h.update(cx, |_, window, _| window.activate_window());
-                }
-                None if !opened.is_empty() => app_state::open_window(
-                    WindowSession {
-                        tabs: opened.clone(),
-                        ..Default::default()
-                    },
-                    cx,
-                ),
-                None => {}
-            }
-            Ok(json!({"opened": opened, "already_open": already}))
-        }
+        Request::TabOpen { path, window } => tab_open(path, window, cx),
+        Request::WorkspaceOpen { paths } => workspace_open(paths, cx),
         Request::TabFocus { id } => {
             focus_tab(id, cx)?;
             Ok(json!({"id": id}))
@@ -237,21 +177,93 @@ fn run(req: Request, cx: &mut App) -> Result<Value, Refusal> {
             });
             Ok(json!({"id": id, "changed": true}))
         }
-        Request::LogCommands => {
-            let mut entries = Vec::new();
-            for (h, s) in shells(cx) {
-                let s = s.read(cx);
-                let wid = h.window_id().as_u64();
-                for ((tab, _, _), log) in s.tab_list(cx).iter().zip(s.command_logs(cx)) {
-                    for (index, e) in log.snapshot().into_iter().enumerate() {
-                        entries.push(json!({"window": wid, "tab": tab, "index": index,
-                            "command": e.display,
-                            "exit": e.exit_code, "ms": e.duration.as_millis(),
-                            "background": e.background}));
-                    }
-                }
-            }
-            Ok(json!({"commands": entries}))
+        Request::LogCommands => log_commands(cx),
+    }
+}
+
+/// Every window with its tabs.
+fn window_list(cx: &mut App) -> Result<Value, Refusal> {
+    let list: Vec<Value> = shells(cx)
+        .into_iter()
+        .map(|(h, s)| {
+            let s = s.read(cx);
+            let wid = h.window_id().as_u64();
+            let active = s.active_index();
+            json!({"id": wid, "title": s.title(cx),
+                "tabs": s.tab_list(cx).iter().enumerate()
+                    .map(|(i, t)| tab_json(wid, i == active, t)).collect::<Vec<_>>()})
+        })
+        .collect();
+    Ok(json!({"windows": list}))
+}
+
+/// Opens `path` in a tab (or focuses the tab already showing it).
+fn tab_open(path: std::path::PathBuf, window: Option<u64>, cx: &mut App) -> Result<Value, Refusal> {
+    if let Some(id) = tab_showing(&path, cx) {
+        focus_tab(id, cx)?;
+        return Ok(json!({"path": path, "tab": id, "opened": false}));
+    }
+    let target = match window {
+        Some(w) => Some(find_window(w, cx)?),
+        None => shells(cx).first().map(|(h, _)| *h),
+    };
+    match target {
+        Some(h) => app_state::add_tab_to(h, Some(path.clone()), cx),
+        None => app_state::open_window(
+            WindowSession {
+                tabs: vec![path.clone()],
+                ..Default::default()
+            },
+            cx,
+        ),
+    }
+    Ok(json!({"path": path, "opened": true}))
+}
+
+/// Opens every path not already open, in the first window.
+fn workspace_open(paths: Vec<std::path::PathBuf>, cx: &mut App) -> Result<Value, Refusal> {
+    let mut opened = Vec::new();
+    let mut already = Vec::new();
+    for p in paths {
+        if tab_showing(&p, cx).is_some() {
+            already.push(p);
+        } else if !opened.contains(&p) {
+            opened.push(p);
         }
     }
+    match shells(cx).first().map(|(h, _)| *h) {
+        Some(h) => {
+            for p in &opened {
+                app_state::add_tab_to(h, Some(p.clone()), cx);
+            }
+            let _ = h.update(cx, |_, window, _| window.activate_window());
+        }
+        None if !opened.is_empty() => app_state::open_window(
+            WindowSession {
+                tabs: opened.clone(),
+                ..Default::default()
+            },
+            cx,
+        ),
+        None => {}
+    }
+    Ok(json!({"opened": opened, "already_open": already}))
+}
+
+/// Every tab's command log.
+fn log_commands(cx: &mut App) -> Result<Value, Refusal> {
+    let mut entries = Vec::new();
+    for (h, s) in shells(cx) {
+        let s = s.read(cx);
+        let wid = h.window_id().as_u64();
+        for ((tab, _, _), log) in s.tab_list(cx).iter().zip(s.command_logs(cx)) {
+            for (index, e) in log.snapshot().into_iter().enumerate() {
+                entries.push(json!({"window": wid, "tab": tab, "index": index,
+                    "command": e.display,
+                    "exit": e.exit_code, "ms": e.duration.as_millis(),
+                    "background": e.background}));
+            }
+        }
+    }
+    Ok(json!({"commands": entries}))
 }

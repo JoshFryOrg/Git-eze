@@ -1,0 +1,290 @@
+//! Fetch, pull, push, clone and the background fetch.
+
+use super::*;
+
+impl Tab {
+    pub(in crate::ui::tab) fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.run_long_then(
+            s::FETCHING,
+            window,
+            cx,
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                r.fetch_all(Mode::User, p).await
+            },
+            |this, _, cx| {
+                this.refresh_remote_tags(cx);
+                this.refresh_github(true, cx);
+            },
+        );
+    }
+
+    pub(in crate::ui::tab) fn pull(
+        &mut self,
+        mode: PullMode,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.settings.pull_mode != mode {
+            self.settings.pull_mode = mode;
+            super::app_state::update_settings(cx, |s| s.pull_mode = mode);
+        }
+        self.run_long_then(
+            s::PULLING,
+            window,
+            cx,
+            move |r, p| async move {
+                let (r, p) = (&r, &p);
+                {
+                    r.pull(mode, p).await.map_err(|e| {
+                        if branch_ops::is_diverged_error(&e) {
+                            GitError::Other(s::PULL_DIVERGED.into())
+                        } else {
+                            e
+                        }
+                    })?;
+                    // LFS files of the new commits, with their own progress (a no-op when the
+                    // checkout's filter already fetched them).
+                    if r.uses_lfs() && r.lfs_version().await.is_some() {
+                        r.lfs_pull(p).await?;
+                    }
+                    Ok(())
+                }
+            },
+            |this, _, cx| this.refresh_remote_tags(cx),
+        );
+    }
+
+    /// Let git use its own saved login first. Optional provider sign-in follows a successful
+    /// push, and is never a condition for git to push.
+    pub(in crate::ui::tab) fn push(
+        &mut self,
+        force: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // No remote yet: publish it (create on GitHub or add an address), then push.
+        if self.repo.as_ref().is_some_and(|s| s.remotes.is_empty()) {
+            self.open_publish(false, window, cx);
+            return;
+        }
+        self.push_with(force, false, window, cx);
+    }
+
+    /// Ask once for this repository, after git has already completed the user's push.
+    pub(in crate::ui::tab) fn offer_push_signin(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(st) = self.repo.as_ref() else { return };
+        let prefs = app_state::settings(cx).repo(&st.repo.root);
+        if !offer_signin_after_push(
+            st.forge.kind == crate::forge::ForgeKind::GitHub,
+            self.needs_sign_in(cx),
+            prefs.push_signin_offered,
+        ) {
+            return;
+        }
+        let root = st.repo.root.clone();
+        app_state::update_settings(cx, |settings| {
+            settings.update_repo(&root, |prefs| prefs.push_signin_offered = true)
+        });
+        self.settings = app_state::settings(cx).clone();
+        let weak = cx.entity().downgrade();
+        window.open_dialog(cx, move |dialog, _, _| {
+            let weak = weak.clone();
+            dialog.title(s::PUSH_SIGNIN_OFFER).footer(
+                crate::ui::pattern::dialog_footer()
+                    .child(
+                        crate::ui::button::secondary(
+                            "push-signin-later",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::WT_NOT_NOW)
+                        .on_click(|_, w, cx| w.close_dialog(cx)),
+                    )
+                    .child(
+                        crate::ui::button::primary(
+                            "push-signin-yes",
+                            crate::ui::button::Size::Regular,
+                        )
+                        .label(s::TOK_SIGN_IN)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            let _ = weak.update(cx, |this, cx| this.open_sign_in(None, w, cx));
+                        }),
+                    ),
+            )
+        });
+    }
+
+    /// Push; `skip_hooks` (only from a failed pre-push hook's banner, confirmed) adds
+    /// `--no-verify`. A failure with a pre-push hook installed gets the hook banner with Retry.
+    pub(in crate::ui::tab) fn push_with(
+        &mut self,
+        force: bool,
+        skip_hooks: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let has_upstream = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.status.as_ref())
+            .is_some_and(|s| s.branch.upstream.is_some());
+        let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
+            let pushed_root = this.root();
+            let failed_root = pushed_root.clone();
+            this.run_long_full(
+                s::PUSHING,
+                window,
+                cx,
+                move |r, p| async move {
+                    let (r, p) = (&r, &p);
+                    {
+                        r.push_branch_with(has_upstream, force, skip_hooks, p)
+                            .await
+                            .map_err(|e| error_text(&e))
+                    }
+                },
+                move |this, w, cx| {
+                    if this.root() == pushed_root {
+                        this.offer_push_signin(w, cx);
+                    }
+                },
+                move |this, e, w, cx| {
+                    if this.root() == failed_root
+                        && this.signin_after_push_failure(&e, force, w, cx)
+                    {
+                        return;
+                    }
+                    if crate::git::lfs::is_locked_push_error(&e) {
+                        // git-lfs's pre-push hook refused: skipping hooks would skip the upload.
+                        this.op_error = Some(format!("{}\n\n{e}", s::LFS_PUSH_LOCKED));
+                        cx.notify();
+                        return;
+                    }
+                    this.report_hook_failure(
+                        crate::git::hooks::HookedOp::Push,
+                        e,
+                        std::rc::Rc::new(move |this, skip, w, cx| {
+                            this.push_with(force, skip, w, cx)
+                        }),
+                        cx,
+                    )
+                },
+            );
+        };
+        if force {
+            // The preview names the remote commits replaced and warns when the remote moved.
+            self.confirm_with_preview(
+                window,
+                cx,
+                crate::git::preview::Risky::ForcePush,
+                (s::FORCE_PUSH_TITLE, s::FORCE_PUSH),
+                s::FORCE_PUSH_DESC.to_string(),
+                go,
+            );
+        } else {
+            go(self, window, cx);
+        }
+    }
+
+    pub(in crate::ui::tab) fn signin_after_push_failure(
+        &mut self,
+        error: &str,
+        force: bool,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if error == s::ERR_SIGN_IN && self.needs_sign_in(cx) {
+            self.open_sign_in(Some(super::signin_dialog::After::Push { force }), w, cx);
+            true
+        } else {
+            false
+        }
+    }
+
+    pub(in crate::ui::tab) fn start_clone(
+        &mut self,
+        url: String,
+        dest: PathBuf,
+        opts: crate::git::large::CloneOptions,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.progress.is_some() {
+            return;
+        }
+        let p = self.start_progress(s::CLONING, cx);
+        let (git, log) = (self.settings.git(), self.log.clone());
+        self.busy = true;
+        self.op_error = None;
+        self.open_error = None;
+        cx.spawn_in(window, async move |this, cx| {
+            let target = dest.clone();
+            let result =
+                async move { branch_ops::clone_with(&git, &url, &target, opts, &log, &p).await }
+                    .await;
+            let _ = this.update(cx, |this, cx| {
+                this.busy = false;
+                this.progress = None;
+                match result {
+                    Ok(()) => this.open(dest, cx),
+                    Err(e) => {
+                        let text = error_text(&e);
+                        this.open_error = Some(text.clone());
+                        this.op_error = Some(text);
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Restarts the background fetch timer for the open repo (off when the interval is 0).
+    pub(in crate::ui::tab) fn schedule_background_fetch(&mut self, cx: &mut Context<Self>) {
+        let minutes = self.settings.fetch_interval_minutes;
+        if minutes == 0 {
+            self._fetch_task = None;
+            return;
+        }
+        self._fetch_task = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor()
+                    .timer(Duration::from_secs(u64::from(minutes) * 60))
+                    .await;
+                let repo = this.update(cx, |this, _| {
+                    // Skip a round while the user's own command is running.
+                    if this.busy || this.progress.is_some() {
+                        None
+                    } else {
+                        this.repo.as_ref().map(|s| s.repo.clone())
+                    }
+                });
+                let Ok(repo) = repo else { break };
+                let Some(repo) = repo else { continue };
+                let result =
+                    async move { repo.fetch_all(Mode::Background, &Progress::default()).await }
+                        .await;
+                if let Err(e) = &result {
+                    tracing::info!("background fetch failed: {e}");
+                }
+                let ok = result.is_ok();
+                if this
+                    .update(cx, |this, cx| {
+                        this.refresh_soon(cx);
+                        if ok {
+                            this.refresh_remote_tags(cx);
+                        }
+                    })
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        }));
+    }
+}

@@ -1,0 +1,44 @@
+use super::{InProgress, choice_label, preview, s, short_names, side_names};
+
+#[test]
+fn choice_buttons_carry_the_real_branch_names() {
+    let (o, t) = short_names(Some(InProgress::Merge), Some("main"), Some("feature"));
+    assert_eq!(
+        choice_label(s::TAKE_OURS, o.as_deref()),
+        "Keep current (main)"
+    );
+    assert_eq!(
+        choice_label(s::TAKE_THEIRS, t.as_deref()),
+        "Take incoming (feature)"
+    );
+    let (o, t) = short_names(Some(InProgress::CherryPick), None, Some("HEAD"));
+    assert_eq!((o, t), (None, None));
+    assert_eq!(choice_label(s::TAKE_OURS, None), "Keep current");
+    let (_, t) = short_names(None, Some("main"), Some("Stashed changes"));
+    assert_eq!(t.as_deref(), Some(s::STASH_THEIRS));
+    let (o, _) = short_names(Some(InProgress::Rebase), None, Some("abc"));
+    assert_eq!(o.as_deref(), Some(s::REBASE_OURS));
+}
+
+#[test]
+fn previews_are_short() {
+    assert_eq!(preview(b"", 3), s::CONFLICT_NOTHING);
+    assert_eq!(preview(b"a\r\nb\r\n", 3), "a\nb");
+    assert_eq!(preview(b"1\n2\n3\n4\n5\n", 3), "1\n2\n3\n+2 more lines");
+}
+
+#[test]
+fn names_the_sides_for_each_operation() {
+    let (o, t) = side_names(Some(InProgress::Merge), Some("main"), Some("feature"));
+    assert_eq!(
+        (o.as_str(), t.as_str()),
+        ("main (current branch)", "feature")
+    );
+    let (o, t) = side_names(Some(InProgress::Rebase), None, Some("abc1234 (add x)"));
+    assert_eq!(o, s::REBASE_OURS);
+    assert_eq!(t, "your commit abc1234 (add x)");
+    let (_, t) = side_names(None, Some("main"), Some("Stashed changes"));
+    assert_eq!(t, s::STASH_THEIRS);
+    let (o, t) = side_names(Some(InProgress::CherryPick), None, None);
+    assert_eq!((o.as_str(), t.as_str()), (s::CURRENT_BRANCH, s::INCOMING));
+}
