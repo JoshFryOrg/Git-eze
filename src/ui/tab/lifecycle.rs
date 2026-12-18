@@ -94,6 +94,7 @@ impl Tab {
             hook_failure: None,
             rebase: None,
             marked: Vec::new(),
+            pick_anchor: None,
             conflict: None,
             pr_filter: Default::default(),
             collapsed: Default::default(),

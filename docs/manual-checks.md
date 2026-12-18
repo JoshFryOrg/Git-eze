@@ -47,7 +47,7 @@ on a throwaway repo and the result confirmed with `git log`:
   dragging a row; Alt+Up / Alt+Down and P R E S F D with the list focused, and typing those letters in the
   message box not changing actions; Start with a pushed commit and with a dirty tree (the confirm wording); an
   `edit` stop and a conflict in the banner, Continue / Skip / Abort; "Edit commit message…" on an older commit;
-  Move up / down; Ctrl+click and Shift+click marking, then cherry-pick and squash of the marked rows; undo of a
+  Move up / down; Ctrl+click and Shift+click marking, Shift+Down / Shift+Up growing the marked run from the selected row and Esc clearing it, then cherry-pick and squash of the marked rows; undo of a
   whole interactive rebase from the toolbar.
 - A release build (Windows GUI subsystem) as the sequence editor: only debug builds were run by git here.
 - phase 9: on a throwaway repo, a merge, a rebase, a cherry-pick and a stash pop each stopped on conflicts:

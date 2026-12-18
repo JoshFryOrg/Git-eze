@@ -97,6 +97,7 @@ impl Tab {
     /// Marks graph rows for actions on several commits: Ctrl (Cmd) toggles one, Shift marks the
     /// run from the selected row; a plain click clears the marks.
     pub(in crate::ui::tab) fn mark(&mut self, ix: usize, toggle: bool, range: bool) {
+        self.pick_anchor = None;
         let Some(state) = self.repo.as_ref() else {
             return;
         };

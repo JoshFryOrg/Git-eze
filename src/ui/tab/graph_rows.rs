@@ -226,6 +226,9 @@ impl Tab {
             )
             .on_action(cx.listener(Self::on_next))
             .on_action(cx.listener(Self::on_prev))
+            .on_action(cx.listener(Self::on_grow_next))
+            .on_action(cx.listener(Self::on_grow_prev))
+            .on_action(cx.listener(Self::on_clear_picks))
             .child(graph_bar)
             .children(search_bar)
             .when_some(error, |d, e| {

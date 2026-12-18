@@ -286,6 +286,9 @@ pub struct Tab {
     /// Commits marked with Ctrl+click or Shift+click in the graph (for cherry-pick and squash of
     /// several).
     marked: Vec<String>,
+    /// Where a keyboard run of picked commits started (a commit's index), while Shift+Up/Down
+    /// grow it; a plain move or a click ends it.
+    pick_anchor: Option<usize>,
     /// The conflict editor, shown in place of the graph while open.
     conflict: Option<conflicts::ConflictEditor>,
     /// Which pull requests the left panel lists (per window).
@@ -513,7 +516,48 @@ impl Tab {
         self.step(-1, cx);
     }
 
+    fn on_grow_next(&mut self, _: &GrowPickNext, _: &mut Window, cx: &mut Context<Self>) {
+        self.grow_pick(1, cx);
+    }
+
+    fn on_grow_prev(&mut self, _: &GrowPickPrev, _: &mut Window, cx: &mut Context<Self>) {
+        self.grow_pick(-1, cx);
+    }
+
+    /// Escape in the graph: clears the picked commits; with none picked it passes the key on.
+    fn on_clear_picks(&mut self, _: &ClearPicks, _: &mut Window, cx: &mut Context<Self>) {
+        if self.marked.is_empty() {
+            cx.propagate();
+            return;
+        }
+        self.marked.clear();
+        self.pick_anchor = None;
+        cx.notify();
+    }
+
+    /// Shift+Up/Down: moves the selection and picks the run from where the run started, the same
+    /// commits a Shift+click there would pick.
+    fn grow_pick(&mut self, delta: isize, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let Selection::Commit(from) = state.selection else {
+            return self.step(delta, cx);
+        };
+        let anchor = self.pick_anchor.unwrap_or(from);
+        self.step(delta, cx);
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        if let Selection::Commit(to) = state.selection {
+            self.marked = crate::app::picked::run_between(anchor, to, &state.commits);
+            self.pick_anchor = Some(anchor);
+            cx.notify();
+        }
+    }
+
     fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
+        self.pick_anchor = None;
         if let Some(state) = self.repo.as_mut() {
             state.move_selection(delta);
             let selection = state.selection;

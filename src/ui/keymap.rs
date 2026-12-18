@@ -28,6 +28,9 @@ actions!(
         ToggleTimeline,
         SelectNext,
         SelectPrev,
+        GrowPickNext,
+        GrowPickPrev,
+        ClearPicks,
         SearchBoxNext,
         SearchBoxPrev,
         StopAutoScroll,
@@ -464,6 +467,22 @@ pub fn commands() -> Vec<Command> {
             ["up", "k"],
             G
         ),
+        cmd!(
+            "grow-pick-next",
+            s::CMD_GROW_PICK_NEXT,
+            GrowPickNext,
+            ["shift-down", "shift-j"],
+            G
+        ),
+        cmd!(
+            "grow-pick-prev",
+            s::CMD_GROW_PICK_PREV,
+            GrowPickPrev,
+            ["shift-up", "shift-k"],
+            G
+        ),
+        // Passes Escape on when nothing is picked, so "stop auto-scroll" still has it.
+        cmd!("clear-picks", s::CMD_CLEAR_PICKS, ClearPicks, ["escape"], G),
         cmd!("file-next", s::CMD_NEXT_FILE, FileNext, ["down", "j"], F),
         cmd!("file-prev", s::CMD_PREV_FILE, FilePrev, ["up", "k"], F),
         cmd!("open-file", s::CMD_OPEN_FILE, OpenFile, ["enter"], F),
