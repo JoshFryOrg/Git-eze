@@ -70,6 +70,26 @@ impl Repo {
         self.git.run_async(args, Mode::User).await.map(|_| ())
     }
 
+    /// Stashes one file's changes only, untracked included, leaving every other change in place.
+    pub async fn stash_path(&self, path: &str) -> Result<(), GitError> {
+        self.git
+            .run_async(
+                [
+                    "stash",
+                    "push",
+                    "-q",
+                    "--include-untracked",
+                    "-m",
+                    path,
+                    "--",
+                    path,
+                ],
+                Mode::User,
+            )
+            .await
+            .map(|_| ())
+    }
+
     /// Re-applies a stash and keeps it. Conflicts leave markers in the files.
     pub async fn stash_apply(&self, selector: &str) -> Result<(), GitError> {
         self.git
@@ -112,6 +132,25 @@ mod tests {
         assert_eq!(s[1].selector, "stash@{1}");
         assert_eq!(s[1].message, "On main: my msg");
         assert!(parse(b"a\x1fb\n").is_err());
+    }
+
+    #[test]
+    fn stashing_one_file_leaves_the_others() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        std::fs::write(dir.join("a"), "1\n").unwrap();
+        std::fs::write(dir.join("b"), "1\n").unwrap();
+        git(&dir, &["add", "a", "b"]);
+        git(&dir, &["commit", "-q", "-m", "one"]);
+        std::fs::write(dir.join("a"), "2\n").unwrap();
+        std::fs::write(dir.join("b"), "2\n").unwrap();
+        repo.stash_path("a").wait().unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("a")).unwrap(), "1\n");
+        assert_eq!(std::fs::read_to_string(dir.join("b")).unwrap(), "2\n");
+        assert_eq!(repo.stashes().wait().unwrap()[0].message, "On main: a");
     }
 
     #[test]

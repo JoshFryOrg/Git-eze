@@ -105,16 +105,24 @@ pub const STAGING_OFF_WHITESPACE: &str = "Staging by line or hunk is off while w
 pub const COPY_LINES: &str = "Copy selected lines";
 pub const SUMMARY: &str = "Summary";
 pub const DESCRIPTION: &str = "Description";
-pub const AMEND: &str = "Change the last commit instead";
+pub const AMEND: &str = "Amend the last commit";
 pub const SKIP_HOOKS: &str = "Skip checks before commit";
 pub const SKIP_HOOKS_TIP: &str =
     "Commits without running this repository's commit checks (git commit --no-verify).";
 pub const COMMIT_OPTIONS: &str = "Options";
 pub const COMMIT_BTN: &str = "Commit";
 pub const AMEND_BTN: &str = "Amend commit";
-pub const STAGE_AND_COMMIT: &str = "Stage all and commit";
+pub const STASH_FILE: &str = "Stash file";
+pub const OPEN_DIFF_TOOL: &str = "Open in external diff tool";
+pub const CREATE_FILE_PATCH: &str = "Create patch from file changes";
+pub const DELETE_FILE_TITLE: &str = "Delete this file?";
+pub const DELETE_FILE_BODY: &str =
+    "It is removed from the folder. A file git has never seen cannot be brought back.";
 pub const COMMIT_AND_PUSH: &str = "Commit and push";
 pub const COMMIT_MESSAGE: &str = "Commit message";
+pub const BOX_COMMIT: &str = "Commit";
+pub const BOX_STASH: &str = "Stash";
+pub const STASH_CHANGES: &str = "Stash changes";
 pub const NEED_SUMMARY: &str = "Write a summary first.";
 pub const NOTHING_STAGED: &str =
     "Nothing is staged. Stage some changes, or use Stage all and commit.";

@@ -445,6 +445,23 @@ impl Repo {
         std::fs::write(file, out).map_err(|e| GitError::Other(e.to_string()))
     }
 
+    /// Writes one file's uncommitted changes to `file` as a patch (`git diff --binary`), the
+    /// staged changes when `staged`, else the unstaged ones.
+    pub async fn create_file_patch(
+        &self,
+        path: &str,
+        staged: bool,
+        file: &Path,
+    ) -> Result<(), GitError> {
+        let mut args = vec!["diff", "--binary"];
+        if staged {
+            args.push("--cached");
+        }
+        args.extend(["--", path]);
+        let out = self.git.run_async(args, Mode::Background).await?;
+        std::fs::write(file, out).map_err(|e| GitError::Other(e.to_string()))
+    }
+
     /// Reads a patch file and checks it against the working tree, changing nothing.
     pub async fn preview_patch(&self, file: &Path) -> Result<PatchPreview, GitError> {
         let text = std::fs::read(file).map_err(|e| GitError::Other(e.to_string()))?;
@@ -821,5 +838,32 @@ body
             .wait()
             .unwrap();
         assert!(patch.contains("+2"), "{patch}");
+    }
+}
+
+#[cfg(test)]
+mod file_patch_tests {
+    use crate::git::Wait;
+    use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn one_files_staged_or_unstaged_change_becomes_a_patch() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        std::fs::write(dir.join("a"), "1\n").unwrap();
+        std::fs::write(dir.join("b"), "1\n").unwrap();
+        git(&dir, &["add", "a", "b"]);
+        git(&dir, &["commit", "-q", "-m", "one"]);
+        std::fs::write(dir.join("a"), "2\n").unwrap();
+        std::fs::write(dir.join("b"), "2\n").unwrap();
+        let out = tmp.path().join("a.patch");
+        repo.create_file_patch("a", false, &out).wait().unwrap();
+        let text = std::fs::read_to_string(&out).unwrap();
+        assert!(text.contains("+2") && text.contains("a/a") && !text.contains("b/b"));
+        repo.create_file_patch("a", true, &out).wait().unwrap();
+        assert_eq!(std::fs::read_to_string(&out).unwrap(), "", "nothing staged");
     }
 }
