@@ -310,3 +310,6 @@ mod tests {
         assert_eq!(p.author_width, 150.);
     }
 }
+
+/// Half the gap between two tinted graph rows: each row's tint is inset this much top and bottom.
+pub const ROW_GAP: f32 = 1.;

@@ -97,6 +97,19 @@ const LANE_TINT: f32 = 0.10;
 /// How much of the lane colour's saturation the unselected tint keeps.
 const LANE_TINT_SATURATION: f32 = 0.55;
 
+/// A graph row's tint, inset from the row's top and bottom so a thin line of the background
+/// shows between rows (the maintainer's reference, 2026-12-18). Added before the row's content,
+/// so it paints underneath it.
+fn row_band(color: Hsla) -> Div {
+    div()
+        .absolute()
+        .left_0()
+        .right_0()
+        .top(px(crate::ui::layout::ROW_GAP))
+        .bottom(px(crate::ui::layout::ROW_GAP))
+        .bg(color)
+}
+
 /// The faint, greyed tint behind an unselected graph row.
 fn lane_tint(lane: Hsla) -> Hsla {
     Hsla {
@@ -2536,7 +2549,7 @@ impl Tab {
             .cursor_pointer()
             // The selected row takes its branch's own colour at full strength, well above the
             // greyed tint of the others (maintainer, 2026-12-18).
-            .when(selected, |d| d.bg(lane.opacity(SELECTED_TINT)))
+            .when(selected, |d| d.child(row_band(lane.opacity(SELECTED_TINT))))
             .when(!selected && marked, |d| {
                 d.bg(theme.list_active.opacity(0.6))
             })
@@ -2659,7 +2672,9 @@ impl Tab {
         // Every row carries a faint tint of its lane's colour (the maintainer's reference,
         // 2026-12-17), so a branch reads as one band down the graph; the same for tips and
         // other commits, well below the selection's so the selected row stands out.
-        let base = base.when(!selected && !marked && !hit, |d| d.bg(lane_tint(lane)));
+        let base = base.when(!selected && !marked && !hit, |d| {
+            d.child(row_band(lane_tint(lane)))
+        });
         let mut out = base;
         let mut face = Some(face);
         for col in self.graph_cols.clone() {
