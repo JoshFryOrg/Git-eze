@@ -309,6 +309,8 @@ pub struct Tab {
     /// Comments on lines gathered for one review per pull request (D4), sent with Submit
     /// review; kept while the pull request is closed and opened again.
     pending_reviews: HashMap<u64, Vec<crate::forge::NewReviewComment>>,
+    /// A CI run's log shown in place of the graph (plan phase 6).
+    log_view: Option<github::LogView>,
     /// Which issues the Issues section shows.
     issue_filter: crate::app::github_state::IssueFilter,
     /// The comment box under an open pull request's or issue's conversation; made on first

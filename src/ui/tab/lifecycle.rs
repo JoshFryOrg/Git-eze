@@ -105,6 +105,7 @@ impl Tab {
             pr_view: None,
             issue_view: None,
             issue_filter: Default::default(),
+            log_view: None,
             pending_reviews: Default::default(),
             comment_box: None,
             _gh_task: None,

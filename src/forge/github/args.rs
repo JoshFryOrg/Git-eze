@@ -352,6 +352,41 @@ pub fn pr_review_submit(repo: &str, number: u64, json_file: &Path) -> Vec<String
     a
 }
 
+/// A run's jobs.
+pub fn run_jobs(repo: &str, run_id: u64) -> Vec<String> {
+    v(&[
+        "run",
+        "view",
+        &run_id.to_string(),
+        "-R",
+        repo,
+        "--json",
+        "jobs",
+    ])
+}
+
+/// One job's whole log, as plain text.
+pub fn job_log(repo: &str, job_id: u64) -> Vec<String> {
+    v(&[
+        "run",
+        "view",
+        "--job",
+        &job_id.to_string(),
+        "-R",
+        repo,
+        "--log",
+    ])
+}
+
+pub fn run_cancel(repo: &str, run_id: u64) -> Vec<String> {
+    v(&["run", "cancel", &run_id.to_string(), "-R", repo])
+}
+
+/// Every job again (no `--failed`).
+pub fn run_rerun_all(repo: &str, run_id: u64) -> Vec<String> {
+    v(&["run", "rerun", &run_id.to_string(), "-R", repo])
+}
+
 pub fn run_rerun_failed(repo: &str, run_id: u64) -> Vec<String> {
     v(&["run", "rerun", &run_id.to_string(), "-R", repo, "--failed"])
 }
@@ -427,6 +462,20 @@ pub fn add_review_comment(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_jobs_logs_cancel_and_rerun_name_the_run() {
+        assert_eq!(
+            run_jobs("o/r", 9),
+            ["run", "view", "9", "-R", "o/r", "--json", "jobs"]
+        );
+        assert_eq!(
+            job_log("o/r", 5),
+            ["run", "view", "--job", "5", "-R", "o/r", "--log"]
+        );
+        assert_eq!(run_cancel("o/r", 9)[1], "cancel");
+        assert!(!run_rerun_all("o/r", 9).contains(&"--failed".to_string()));
+    }
 
     #[test]
     fn edits_name_each_label_person_and_reviewer() {

@@ -325,6 +325,87 @@ impl CheckRun {
     }
 }
 
+/// One job of a CI run.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RunJob {
+    /// The id its log is read with.
+    pub id: u64,
+    pub name: String,
+    /// The stage it runs in (GitLab); empty where the provider has none.
+    pub stage: String,
+    pub state: CheckState,
+    pub url: String,
+}
+
+/// How many lines of a job's log the app keeps: the end, where a failure is (D8).
+pub const LOG_LINES: usize = 10_000;
+
+/// A job's log as shown: its last [`LOG_LINES`] lines with terminal colour codes taken out.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JobLog {
+    pub lines: Vec<String>,
+    /// Earlier lines were left out (the whole log is on the provider's page).
+    pub cut: bool,
+}
+
+impl JobLog {
+    /// Pure: strips colour codes and carriage-return redraws, keeps the last `max` lines.
+    pub fn from_text(text: &str, max: usize) -> JobLog {
+        let all: Vec<&str> = text.lines().collect();
+        let cut = all.len() > max;
+        let lines = all[all.len().saturating_sub(max)..]
+            .iter()
+            .map(|l| {
+                let l = strip_ansi(l);
+                // A progress line redrawn with \r shows only its last state.
+                l.rsplit('\r').next().unwrap_or_default().to_string()
+            })
+            .collect();
+        JobLog { lines, cut }
+    }
+}
+
+/// Text without terminal escape sequences (colours, cursor moves).
+pub fn strip_ansi(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\u{1b}' {
+            out.push(c);
+            continue;
+        }
+        match chars.peek() {
+            // CSI: ESC [ parameters final-byte (@ to ~).
+            Some('[') => {
+                chars.next();
+                for n in chars.by_ref() {
+                    if ('@'..='~').contains(&n) {
+                        break;
+                    }
+                }
+            }
+            // OSC: ESC ] ... BEL or ESC \.
+            Some(']') => {
+                chars.next();
+                while let Some(n) = chars.next() {
+                    if n == '\u{7}' {
+                        break;
+                    }
+                    if n == '\u{1b}' && chars.peek() == Some(&'\\') {
+                        chars.next();
+                        break;
+                    }
+                }
+            }
+            Some(_) => {
+                chars.next();
+            }
+            None => {}
+        }
+    }
+    out
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Issue {
     pub number: u64,
@@ -487,6 +568,22 @@ mod review_tests {
         assert_eq!((c.add, c.remove), (s(&["c"]), s(&["a"])));
         assert!(Change::between(&s(&["a"]), &s(&["a"])).is_empty());
         assert_eq!(Item::Issue(4).number(), 4);
+    }
+
+    #[test]
+    fn logs_lose_colours_and_keep_their_end() {
+        assert_eq!(strip_ansi("\u{1b}[31mred\u{1b}[0m ok"), "red ok");
+        assert_eq!(strip_ansi("a\u{1b}]0;title\u{7}b"), "ab");
+        let text = (1..=5)
+            .map(|i| format!("line {i}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let log = JobLog::from_text(&text, 2);
+        assert!(log.cut);
+        assert_eq!(log.lines, ["line 4", "line 5"]);
+        let small = JobLog::from_text("50%\r100%\ndone", 10);
+        assert!(!small.cut);
+        assert_eq!(small.lines, ["100%", "done"]);
     }
 
     #[test]

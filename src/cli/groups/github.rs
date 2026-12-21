@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use crate::app::github_state::{PrFilter, filter_prs};
-use crate::cli::args::{AccountCmd, IssueCmd, NotificationsCmd, PrCmd};
+use crate::cli::args::{AccountCmd, IssueCmd, NotificationsCmd, PrCmd, RunCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
@@ -569,6 +569,115 @@ pub(crate) async fn pr_with(
     }
 }
 
+pub async fn run(cmd: &RunCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (gh, _, repo) = open_forge(cx).await?;
+    let head = if matches!(cmd, RunCmd::List) {
+        let branch = repo
+            .git
+            .run_async(
+                ["symbolic-ref", "--short", "-q", "HEAD"],
+                crate::git::Mode::Background,
+            )
+            .await
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o).trim().to_string());
+        let oid = repo
+            .git
+            .run_async(["rev-parse", "HEAD"], crate::git::Mode::Background)
+            .await
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o).trim().to_string());
+        branch.zip(oid)
+    } else {
+        None
+    };
+    run_with(cmd, gh.as_ref(), head, cx.dry_run).await
+}
+
+/// CI runs through the same `Forge` calls the log pane makes.
+pub(crate) async fn run_with(
+    cmd: &RunCmd,
+    gh: &dyn Forge,
+    head: Option<(String, String)>,
+    dry_run: bool,
+) -> Result<Outcome, CliError> {
+    let caps = gh.capabilities();
+    match cmd {
+        RunCmd::List => {
+            let runs = match &head {
+                Some((b, o)) => gh.runs(b, o).await.map_err(gh_err)?,
+                None => Vec::new(),
+            };
+            let human = runs
+                .iter()
+                .map(|r| format!("{} {} [{}]", r.id, r.pipeline, state_word(r.state)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Outcome::new(
+                json!({"runs": runs.iter().map(|r| json!({"id": r.id, "pipeline": r.pipeline,
+                    "title": r.title, "state": state_word(r.state), "url": r.url}))
+                    .collect::<Vec<_>>()}),
+                human,
+            ))
+        }
+        RunCmd::View { run } => {
+            if !caps.run_logs {
+                return Err(unsupported_here("CI logs"));
+            }
+            let jobs = gh.run_jobs(*run).await.map_err(gh_err)?;
+            let human = jobs
+                .iter()
+                .map(|j| format!("{} {} [{}]", j.id, j.name, state_word(j.state)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Outcome::new(
+                json!({"run": run, "jobs": jobs.iter().map(|j| json!({"id": j.id, "name": j.name,
+                    "stage": j.stage, "state": state_word(j.state), "url": j.url}))
+                    .collect::<Vec<_>>()}),
+                human,
+            ))
+        }
+        RunCmd::Log { run, job } => {
+            if !caps.run_logs {
+                return Err(unsupported_here("CI logs"));
+            }
+            let raw = gh.job_log(*run, *job).await.map_err(gh_err)?;
+            let log = crate::forge::job_log_lines(gh.kind(), &raw);
+            Ok(Outcome::new(
+                json!({"run": run, "job": job, "cut": log.cut, "lines": log.lines}),
+                log.lines.join("\n"),
+            ))
+        }
+        RunCmd::Rerun { run, all } => {
+            if *all {
+                if !caps.rerun_all {
+                    return Err(unsupported_here("running CI again"));
+                }
+                gh.rerun_all(*run).await.map_err(gh_err)?;
+            } else {
+                if !caps.check_reruns {
+                    return Err(unsupported_here("re-running CI jobs"));
+                }
+                gh.rerun_failed(*run).await.map_err(gh_err)?;
+            }
+            Ok(Outcome::new(
+                json!({"run": run, "all": all, "dry_run": dry_run}),
+                format!("run {run} started again"),
+            ))
+        }
+        RunCmd::Cancel { run } => {
+            if !caps.cancel_runs {
+                return Err(unsupported_here("stopping CI runs"));
+            }
+            gh.cancel_run(*run).await.map_err(gh_err)?;
+            Ok(Outcome::new(
+                json!({"run": run, "dry_run": dry_run}),
+                format!("run {run} stopped"),
+            ))
+        }
+    }
+}
+
 pub async fn notifications(cmd: &NotificationsCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (gh, login, _) = open_forge(cx).await?;
     notifications_with(cmd, gh.as_ref(), &login).await
@@ -1056,6 +1165,28 @@ mod tests {
             body_file: None,
         };
         assert!(pr_with(&bad, &g, "me", None, false).wait().is_err());
+    }
+
+    #[test]
+    fn run_jobs_logs_rerun_and_cancel_go_through_forge() {
+        let f = FakeGh::new();
+        f.answer(
+            "run-view",
+            include_str!("../../forge/github/fixtures/run_jobs.json"),
+        );
+        let g = gh(&f);
+        let out = run_with(&RunCmd::View { run: 9 }, &g, None, false)
+            .wait()
+            .unwrap();
+        assert_eq!(out.data["jobs"][1]["state"], "fail");
+        run_with(&RunCmd::Rerun { run: 9, all: true }, &g, None, false)
+            .wait()
+            .unwrap();
+        run_with(&RunCmd::Cancel { run: 9 }, &g, None, false)
+            .wait()
+            .unwrap();
+        let none = run_with(&RunCmd::List, &g, None, false).wait().unwrap();
+        assert_eq!(none.data["runs"].as_array().unwrap().len(), 0);
     }
 
     #[test]

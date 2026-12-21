@@ -175,6 +175,9 @@ pub enum Cmd {
     Pr(PrCmd),
     #[command(subcommand)]
     Notifications(NotificationsCmd),
+    /// CI runs: the checked-out commit's runs, a run's jobs and logs, re-run and stop.
+    #[command(subcommand)]
+    Run(RunCmd),
     /// Sparse checkout: only some folders checked out (cone mode).
     #[command(subcommand)]
     Sparse(SparseCmd),
@@ -858,6 +861,13 @@ impl Cmd {
             },
             Cmd::Notifications(c) => match c {
                 NotificationsCmd::List => "notifications.list",
+            },
+            Cmd::Run(c) => match c {
+                RunCmd::List => "run.list",
+                RunCmd::View { .. } => "run.view",
+                RunCmd::Log { .. } => "run.log",
+                RunCmd::Rerun { .. } => "run.rerun",
+                RunCmd::Cancel { .. } => "run.cancel",
             },
             Cmd::Issue(c) => match c {
                 IssueCmd::List { .. } => "issue.list",

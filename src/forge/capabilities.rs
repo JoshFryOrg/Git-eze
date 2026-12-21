@@ -35,6 +35,12 @@ pub struct Capabilities {
     /// Failed CI jobs can be run again.
     pub check_reruns: bool,
     pub issues: bool,
+    /// A CI run's jobs and their logs can be read into the app.
+    pub run_logs: bool,
+    /// A CI run still going can be stopped.
+    pub cancel_runs: bool,
+    /// A whole CI run can be started again (not just its failed jobs).
+    pub rerun_all: bool,
     /// A change request's conversation (comments and reviews) can be read into the app.
     pub timeline: bool,
     /// An issue opens in the app: read with its comments, commented on, closed, reopened and
@@ -72,6 +78,9 @@ impl Capabilities {
         checks: false,
         check_reruns: false,
         issues: false,
+        run_logs: false,
+        cancel_runs: false,
+        rerun_all: false,
         timeline: false,
         issue_view: false,
         accounts: false,
@@ -98,6 +107,9 @@ impl Capabilities {
         checks: true,
         check_reruns: true,
         issues: true,
+        run_logs: true,
+        cancel_runs: true,
+        rerun_all: true,
         timeline: true,
         issue_view: true,
         accounts: true,

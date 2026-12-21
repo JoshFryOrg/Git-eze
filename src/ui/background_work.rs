@@ -50,6 +50,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     ("ui/tab.rs", 1, "checking the folder being opened exists"),
     (
+        "ui/tab/github/logs.rs",
+        1,
+        "reading a CI job's log format and cutting it to its last lines, after the awaited read",
+    ),
+    (
         "ui/tab/branches.rs",
         1,
         "laying the graph out again after a branch is pinned",

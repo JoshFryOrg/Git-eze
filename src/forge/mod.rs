@@ -61,7 +61,9 @@ impl ForgeKind {
             // No browser sign-in: glab's web flow needs its own terminal prompts.
             // One account per host: glab's keyring token is per host (plan D5, B).
             // Line comments and replies through `glab api` discussions (N3a).
+            // A pipeline's retry runs its failed and stopped jobs only, so no "run all again".
             ForgeKind::GitLab => Capabilities {
+                rerun_all: false,
                 request_changes: false,
                 browser_signin: false,
                 many_accounts_per_host: false,
@@ -74,6 +76,9 @@ impl ForgeKind {
             // Labels, assignees, reviewers, closing and comment edits are built for GitHub and
             // GitLab first (plan phase 5); the other providers keep them off until theirs are.
             ForgeKind::AzureDevOps => Capabilities {
+                run_logs: false,
+                cancel_runs: false,
+                rerun_all: false,
                 pending_review: false,
                 labels: false,
                 assignees: false,
@@ -91,6 +96,9 @@ impl ForgeKind {
             // typed text only as an argument (`forge::gitea`). Line comments go through
             // `tea api` as a review; Gitea's API has no way to answer one comment (N3a).
             ForgeKind::Gitea => Capabilities {
+                run_logs: false,
+                cancel_runs: false,
+                rerun_all: false,
                 labels: false,
                 assignees: false,
                 reviewer_requests: false,
@@ -231,6 +239,23 @@ pub trait Forge: Send + Sync {
             ))
         })
     }
+    /// A CI run's jobs. Empty without `run_logs`.
+    fn run_jobs(&self, _run_id: u64) -> ForgeFuture<'_, Vec<RunJob>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// One job's whole log as the provider gives it; [`job_log_lines`] makes it what the app
+    /// shows (CPU work, so the caller runs it off the UI thread). Refused without `run_logs`.
+    fn job_log(&self, _run_id: u64, _job_id: u64) -> ForgeFuture<'_, Vec<u8>> {
+        Box::pin(async { Err(unsupported("CI logs")) })
+    }
+    /// Stops a run still going. Refused without `cancel_runs`.
+    fn cancel_run(&self, _run_id: u64) -> ForgeFuture<'_, ()> {
+        Box::pin(async { Err(unsupported("stopping CI runs")) })
+    }
+    /// Starts every job of a run again. Refused without `rerun_all`.
+    fn rerun_all(&self, _run_id: u64) -> ForgeFuture<'_, ()> {
+        Box::pin(async { Err(unsupported("running CI again")) })
+    }
     /// The repository's labels with their colours; none, or no capability, is an empty list.
     fn labels(&self) -> ForgeFuture<'_, Vec<LabelInfo>> {
         Box::pin(async { Ok(Vec::new()) })
@@ -289,6 +314,16 @@ pub trait Forge: Send + Sync {
             ))
         })
     }
+}
+
+/// A job's log as the app shows it (D8): the provider's own line format read, colour codes
+/// taken out, the last [`LOG_LINES`] lines kept. Pure.
+pub fn job_log_lines(kind: ForgeKind, raw: &[u8]) -> JobLog {
+    let text = match kind {
+        ForgeKind::GitHub => github::model::job_log_text(raw),
+        _ => String::from_utf8_lossy(raw).into_owned(),
+    };
+    JobLog::from_text(&text, LOG_LINES)
 }
 
 /// The error a backend gives for a call its provider cannot make from the app.

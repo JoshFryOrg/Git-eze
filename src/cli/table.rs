@@ -755,6 +755,31 @@ pub const COMMANDS: &[Spec] = &[
         "{login, notifications: [{kind, number, title, url}]}",
     )),
     repo(spec(
+        "run.list",
+        "The newest CI run of each pipeline for the checked-out commit",
+        "{runs: [{id, pipeline, title, state, url}]}",
+    )),
+    repo(spec(
+        "run.view",
+        "One CI run's jobs",
+        "{run, jobs: [{id, name, stage, state, url}]}",
+    )),
+    repo(spec(
+        "run.log",
+        "One job's log: its last 10,000 lines, colour codes taken out",
+        "{run, job, cut, lines}",
+    )),
+    repo(spec(
+        "run.rerun",
+        "Runs a CI run's failed jobs again, or with --all every job",
+        "{run, all, dry_run}",
+    )),
+    repo(destructive(spec(
+        "run.cancel",
+        "Stops a CI run still going",
+        "{run, dry_run}",
+    ))),
+    repo(spec(
         "issue.list",
         "Open issues; --closed the latest closed, --mine yours (written or assigned)",
         "{issues: [{number, title, author, labels, assignees, url}]}",

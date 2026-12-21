@@ -31,12 +31,14 @@ use crate::ui::labels::clip_with_tip;
 mod composer;
 mod dialogs;
 mod issue;
+mod logs;
 mod pending;
 mod pickers;
 mod pr;
 mod views;
 pub(super) use composer::comment_box;
 pub(super) use issue::IssueView;
+pub(super) use logs::LogView;
 pub(super) use pr::PrTab;
 
 /// How often the timer looks whether a read is due (the interval itself is
@@ -490,6 +492,7 @@ impl Tab {
         };
         self.close_diff(cx);
         self.issue_view = None;
+        self.log_view = None;
         self.pr_view = Some(PrView {
             number,
             detail: None,
@@ -811,11 +814,14 @@ impl Tab {
                 .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let mut menu = menu;
                     for r in &runs {
-                        let url = r.url.clone();
+                        let (run, w) = (r.clone(), weak.clone());
                         let g = check_glyph(r.check_state());
                         menu = menu.item(
                             PopupMenuItem::new(format!("{} {} {}", s::VIEW_LOGS, r.pipeline, g))
-                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                                .on_click(move |_, _, cx| {
+                                    let _ =
+                                        w.update(cx, |this, cx| this.open_run_log(run.clone(), cx));
+                                }),
                         );
                     }
                     let failed: Vec<Run> = runs

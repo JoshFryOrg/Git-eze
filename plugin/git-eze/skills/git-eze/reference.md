@@ -1226,6 +1226,46 @@ What needs you now: reviews asked of you, and your pull requests with failing ch
 
 Data: `{login, notifications: [{kind, number, title, url}]}`
 
+### `run list`
+
+The newest CI run of each pipeline for the checked-out commit. (works on a repository)
+
+Data: `{runs: [{id, pipeline, title, state, url}]}`
+
+### `run view`
+
+One CI run's jobs. (works on a repository)
+
+Data: `{run, jobs: [{id, name, stage, state, url}]}`
+
+- `<run>` (required)
+
+### `run log`
+
+One job's log: its last 10,000 lines, colour codes taken out. (works on a repository)
+
+Data: `{run, job, cut, lines}`
+
+- `<run>` (required)
+- `<job>` (required)
+
+### `run rerun`
+
+Runs a CI run's failed jobs again, or with --all every job. (works on a repository)
+
+Data: `{run, all, dry_run}`
+
+- `<run>` (required)
+- `--all` one of true, false
+
+### `run cancel`
+
+Stops a CI run still going. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{run, dry_run}`
+
+- `<run>` (required)
+
 ### `issue list`
 
 Open issues; --closed the latest closed, --mine yours (written or assigned). (works on a repository)

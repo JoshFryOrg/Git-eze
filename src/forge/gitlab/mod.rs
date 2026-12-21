@@ -390,6 +390,30 @@ impl Forge for Gl {
         })
     }
 
+    fn run_jobs(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::RunJob>> {
+        Box::pin(async move {
+            model::parse_run_jobs(
+                &self
+                    .read(args::pipeline_jobs_all(&self.host, &self.repo, run_id))
+                    .await?,
+            )
+        })
+    }
+
+    fn job_log(&self, _run_id: u64, job_id: u64) -> crate::forge::ForgeFuture<'_, Vec<u8>> {
+        Box::pin(async move {
+            self.read(args::job_trace(&self.host, &self.repo, job_id))
+                .await
+        })
+    }
+
+    fn cancel_run(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(args::pipeline_cancel(&self.host, &self.repo, run_id))
+                .await
+        })
+    }
+
     fn labels(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::LabelInfo>> {
         Box::pin(async move {
             model::parse_labels(&self.read(args::label_list(&self.host, &self.repo)).await?)

@@ -306,6 +306,66 @@ impl Run {
     }
 }
 
+/// The jobs of `gh run view --json jobs`.
+pub fn parse_run_jobs(bytes: &[u8]) -> Result<Vec<t::RunJob>, GitError> {
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "camelCase", default)]
+    struct Job {
+        database_id: u64,
+        name: String,
+        status: String,
+        conclusion: String,
+        url: String,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct View {
+        jobs: Vec<Job>,
+    }
+    let v: View = serde_json::from_slice(bytes).map_err(|e| GitError::Parse {
+        what: "gh run view",
+        detail: e.to_string(),
+    })?;
+    Ok(v.jobs
+        .into_iter()
+        .map(|j| {
+            let state = Run {
+                status: j.status,
+                conclusion: j.conclusion,
+                ..Default::default()
+            }
+            .check_state();
+            t::RunJob {
+                id: j.database_id,
+                name: j.name,
+                stage: String::new(),
+                state,
+                url: j.url,
+            }
+        })
+        .collect())
+}
+
+/// `gh run view --log` prints `job<TAB>step<TAB>time text` per line: only the step and text
+/// are kept.
+pub fn job_log_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .map(|l| {
+            let mut parts = l.splitn(3, '\t');
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(_), Some(step), Some(rest)) => {
+                    // The text starts after its timestamp.
+                    let text = rest.split_once(' ').map_or(rest, |(_, t)| t);
+                    format!("{step} | {text}")
+                }
+                _ => l.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn parse_runs(bytes: &[u8]) -> Result<Vec<Run>, GitError> {
     parse("gh run list", bytes)
 }
@@ -814,6 +874,18 @@ pub fn review_json(r: &t::NewReview) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn run_jobs_and_logs_read() {
+        let j = parse_run_jobs(include_bytes!("fixtures/run_jobs.json")).unwrap();
+        assert_eq!(j.len(), 2);
+        assert_eq!((j[0].id, j[0].state), (101, CheckState::Pass));
+        assert_eq!(j[1].state, CheckState::Fail);
+        let log =
+            job_log_text(b"build\tRun tests\t2026-12-18T10:00:00.0Z test a ... FAILED\nplain");
+        assert_eq!(log, "Run tests | test a ... FAILED\nplain");
+        assert!(parse_run_jobs(b"nope").is_err());
+    }
 
     #[test]
     fn labels_logins_and_comment_ids_read() {

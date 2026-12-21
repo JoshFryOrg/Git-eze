@@ -1121,7 +1121,17 @@ impl Tab {
                 })
                 .flatten()
                 .cloned();
-            if !pipeline.is_empty() || failed_run.is_some() {
+            let log_run = self
+                .forge_capabilities()
+                .run_logs
+                .then(|| {
+                    view.runs
+                        .iter()
+                        .find(|r| r.pipeline == pipeline || view.runs.len() == 1)
+                })
+                .flatten()
+                .cloned();
+            if !pipeline.is_empty() || failed_run.is_some() || log_run.is_some() {
                 out.push(
                     div()
                         .flex()
@@ -1135,6 +1145,18 @@ impl Tab {
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.muted_foreground),
                         )
+                        .children(log_run.map(|run| {
+                            crate::ui::button::ghost(
+                                ("pr-run-log", g),
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::VIEW_RUN_LOG)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.open_run_log(run.clone(), cx)
+                                }),
+                            )
+                        }))
                         .children(failed_run.map(|run| {
                             crate::ui::button::secondary(
                                 ("pr-rerun", g),

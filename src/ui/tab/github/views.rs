@@ -304,7 +304,7 @@ impl Tab {
         }
         for (i, r) in runs.iter().enumerate() {
             let (glyph, colour, words) = super::check_look(r.check_state(), &theme);
-            let url = r.url.clone();
+            let run = r.clone();
             out.push(
                 div()
                     .id(("action-run", i))
@@ -324,7 +324,7 @@ impl Tab {
                         )
                         .flex_1(),
                     )
-                    .on_click(move |_, _, cx| cx.open_url(&url))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_run_log(run.clone(), cx)))
                     .into_any_element(),
             );
         }

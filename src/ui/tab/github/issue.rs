@@ -35,6 +35,7 @@ impl Tab {
         };
         self.close_diff(cx);
         self.pr_view = None;
+        self.log_view = None;
         self.issue_view = Some(IssueView {
             number,
             detail: None,

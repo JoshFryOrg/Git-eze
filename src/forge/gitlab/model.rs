@@ -204,6 +204,29 @@ fn pages<T: for<'de> Deserialize<'de>>(
     Ok(out)
 }
 
+/// A pipeline's jobs, from `args::pipeline_jobs_all`.
+pub fn parse_run_jobs(bytes: &[u8]) -> Result<Vec<t::RunJob>, GitError> {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Job {
+        id: u64,
+        name: String,
+        stage: String,
+        status: String,
+        web_url: String,
+    }
+    Ok(pages::<Job>("glab api jobs", bytes)?
+        .into_iter()
+        .map(|j| t::RunJob {
+            id: j.id,
+            name: j.name,
+            stage: j.stage,
+            state: status_state(&j.status),
+            url: j.web_url,
+        })
+        .collect())
+}
+
 /// The project's labels, from `args::label_list`.
 pub fn parse_labels(bytes: &[u8]) -> Result<Vec<t::LabelInfo>, GitError> {
     #[derive(Deserialize)]
@@ -654,6 +677,16 @@ pub fn parse_default_branch(bytes: &[u8]) -> Result<String, GitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pipeline_jobs_read_with_their_stage() {
+        let j = parse_run_jobs(
+            br#"[{"id":3,"name":"test","stage":"check","status":"failed","web_url":"u"}]"#,
+        )
+        .unwrap();
+        assert_eq!((j[0].id, j[0].stage.as_str()), (3, "check"));
+        assert_eq!(j[0].state, CheckState::Fail);
+    }
 
     #[test]
     fn labels_and_members_read_every_page() {

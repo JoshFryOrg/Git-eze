@@ -393,6 +393,28 @@ pub fn mr_approve(repo: &str, iid: u64) -> Vec<String> {
 }
 
 /// Runs a pipeline's failed jobs again.
+/// A pipeline's jobs, every page.
+pub fn pipeline_jobs_all(host: &str, repo: &str, pipeline: u64) -> Vec<String> {
+    let mut a = api_get(
+        host,
+        &format!("{}/pipelines/{pipeline}/jobs?per_page=100", project(repo)),
+    );
+    a.push("--paginate".into());
+    a
+}
+
+/// One job's log, as plain text.
+pub fn job_trace(host: &str, repo: &str, job: u64) -> Vec<String> {
+    api_get(host, &format!("{}/jobs/{job}/trace", project(repo)))
+}
+
+pub fn pipeline_cancel(host: &str, repo: &str, pipeline: u64) -> Vec<String> {
+    api_post(
+        host,
+        &format!("{}/pipelines/{pipeline}/cancel", project(repo)),
+    )
+}
+
 pub fn pipeline_retry(host: &str, repo: &str, pipeline: u64) -> Vec<String> {
     api_post(
         host,
@@ -417,6 +439,20 @@ pub fn paste_login(host: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pipeline_jobs_traces_and_cancel_are_api_paths() {
+        assert!(
+            pipeline_jobs("h", "g/p", 7)
+                .iter()
+                .any(|x| x.starts_with("projects/g%2Fp/pipelines/7/jobs"))
+        );
+        assert!(job_trace("h", "g/p", 3).contains(&"projects/g%2Fp/jobs/3/trace".to_string()));
+        assert!(
+            pipeline_cancel("h", "g/p", 7)
+                .contains(&"projects/g%2Fp/pipelines/7/cancel".to_string())
+        );
+    }
 
     #[test]
     fn updates_use_glab_words_and_prefixes() {
