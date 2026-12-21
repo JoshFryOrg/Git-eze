@@ -15,6 +15,9 @@ updates:
     groups:
       cargo:
         patterns: ["*"]
+    # Vendored in vendor/two-face (a hand pin, rulebook/dependencies.md): Dependabot cannot move it.
+    ignore:
+      - dependency-name: "two-face"
 
   - package-ecosystem: "github-actions"
     directory: "/"

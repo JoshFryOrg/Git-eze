@@ -30,10 +30,12 @@ path = "src/bin/git-eze-cli.rs"
 smol = "2"
 gpui-kit = { version = "1.0", features = ["syntect"] }
 # Syntax colours in diffs and file views (decisions/syntax-colours.md, D1: the same highlighter as the editor).
-# Both are already in the tree through gpui-kit's `syntect` feature, with these features, so no crate
-# is added: syntect 5.3 (MIT) and the two-face grammar pack 0.4 (MIT OR Apache-2.0), vetted 2026-12-18.
+# syntect 5.3 (MIT) is shared with gpui-kit's `syntect` feature. The two-face grammar pack (MIT OR
+# Apache-2.0) is 0.5.3, the latest, vendored and renumbered 0.4.99 so gpui-kit (which asks for 0.4) uses
+# it too: one copy, the same colours as the editor (maintainer, 2026-12-21; hand pin in
+# rulebook/dependencies.md).
 syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
-two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
+two-face = { version = "0.4.99", default-features = false, features = ["syntect-fancy"] }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -150,3 +152,7 @@ debug = false
 lto = "fat"
 codegen-units = 1
 opt-level = 3
+
+# two-face 0.5.3 for gpui-kit too, until gpui-kit asks for 0.5 itself (rulebook/dependencies.md).
+[patch.crates-io]
+two-face = { path = "vendor/two-face" }
