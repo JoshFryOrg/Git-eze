@@ -125,18 +125,14 @@ status: applied
 
 ### D8. How much of a CI log should the app show?
 
-status: answered
-
-**Evidence:** GitHub job logs can be tens of megabytes; the app has no streaming log reader.
-
-- **A. The last 10,000 lines, with "Open full log in browser" (recommended).** Example: a failed test's
-  output is at the bottom. Drawback: early lines need the browser.
-- **B. The whole log, in a virtual list.** Drawback: memory and read time on huge logs.
-- **C. Failed steps only.** Drawback: per-provider step parsing; context lost.
-
-**Recommendation:** A, because the failure is almost always at the end.
+status: applied
 
 **Answer:** B (maintainer, 2026-12-21): the whole log, in a virtual list; to build on next/0.1.4.
+
+**Applied:** `JobLog::from_text` keeps every line (`src/forge/types.rs`); the log pane
+(`src/ui/tab/github/logs.rs`) draws them in a `uniform_list` that opens at the last line, with Find
+searched once per change of its text, Stop and Re-run kept. Tested by
+`a_fifty_thousand_line_log_draws_its_last_line`.
 
 ### D9. Which keys switch the pull request view's tabs?
 

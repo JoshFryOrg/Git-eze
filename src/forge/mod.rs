@@ -320,13 +320,13 @@ pub trait Forge: Send + Sync {
 }
 
 /// A job's log as the app shows it (D8): the provider's own line format read, colour codes
-/// taken out, the last [`LOG_LINES`] lines kept. Pure.
+/// taken out, every line kept. Pure.
 pub fn job_log_lines(kind: ForgeKind, raw: &[u8]) -> JobLog {
     let text = match kind {
         ForgeKind::GitHub => github::model::job_log_text(raw),
         _ => String::from_utf8_lossy(raw).into_owned(),
     };
-    JobLog::from_text(&text, LOG_LINES)
+    JobLog::from_text(&text)
 }
 
 /// The error a backend gives for a call its provider cannot make from the app.

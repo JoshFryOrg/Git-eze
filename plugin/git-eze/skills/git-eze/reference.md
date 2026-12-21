@@ -1242,7 +1242,7 @@ Data: `{run, jobs: [{id, name, stage, state, url}]}`
 
 ### `run log`
 
-One job's log: its last 10,000 lines, colour codes taken out. (works on a repository)
+One job's whole log, colour codes taken out. (works on a repository)
 
 Data: `{run, job, cut, lines}`
 

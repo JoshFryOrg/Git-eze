@@ -65,7 +65,6 @@ pub const EDIT_COMMENT_TIP: &str = "Edit your comment";
 // CI run logs (phase 6, D8)
 pub const LOG_FIND_PH: &str = "Find in the log";
 pub const LOG_LOADING: &str = "Reading the log…";
-pub const LOG_CUT: &str = "Showing the last 10,000 lines; the whole log is on the website.";
 pub const LOG_FULL_IN_BROWSER: &str = "Open full log in browser";
 pub const RUN_CANCEL: &str = "Stop";
 pub const RUN_AGAIN: &str = "Run all again";

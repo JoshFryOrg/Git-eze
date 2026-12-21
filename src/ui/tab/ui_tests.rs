@@ -17,7 +17,7 @@ use crate::ui::strings as s;
 use crate::ui::test_harness::{self, Harness};
 
 /// A repository with one commit on `main`, in the folder `name` under `tmp`.
-fn small_repo(tmp: &Path, name: &str) -> PathBuf {
+pub(super) fn small_repo(tmp: &Path, name: &str) -> PathBuf {
     let dir = tmp.join(name);
     std::fs::create_dir(&dir).unwrap();
     init(&dir);
@@ -33,7 +33,7 @@ fn toplevel(dir: &Path) -> PathBuf {
 }
 
 /// Opens one tab on `dir` and checks the repository was read.
-fn open_repo(cx: &mut TestAppContext, dir: &Path, theme: ThemeChoice) -> Harness {
+pub(super) fn open_repo(cx: &mut TestAppContext, dir: &Path, theme: ThemeChoice) -> Harness {
     let h = test_harness::open(cx, vec![dir.to_path_buf()], theme);
     let tab = h.tab(cx, 0);
     cx.update(|cx| {

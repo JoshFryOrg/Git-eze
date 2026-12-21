@@ -44,6 +44,8 @@ mod timeline;
 mod tools;
 #[cfg(test)]
 mod ui_tests;
+#[cfg(test)]
+mod ui_tests_forge;
 mod updates;
 mod welcome;
 mod why;

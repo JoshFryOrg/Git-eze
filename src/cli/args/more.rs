@@ -73,7 +73,7 @@ pub enum RunCmd {
     List,
     /// One run's jobs.
     View { run: u64 },
-    /// One job's log: its last 10,000 lines, colour codes taken out.
+    /// One job's whole log, colour codes taken out.
     Log { run: u64, job: u64 },
     /// Runs the failed jobs again, or with --all every job.
     Rerun {
