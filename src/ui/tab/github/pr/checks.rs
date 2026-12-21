@@ -1,6 +1,7 @@
 //! A pull request's Checks tab.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// Checks, grouped by workflow (pipeline), failing first within each.

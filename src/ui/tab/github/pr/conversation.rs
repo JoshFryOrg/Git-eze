@@ -1,6 +1,7 @@
 //! A pull request's Conversation tab, and the comment and review cards it and the issue view show.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// Conversation: the description, then each comment and review, oldest first.

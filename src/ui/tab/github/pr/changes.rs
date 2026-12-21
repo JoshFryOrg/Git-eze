@@ -1,6 +1,7 @@
 //! A pull request's Commits and Files tabs.
 
 use super::*;
+use crate::ui::zoom::px;
 
 impl Tab {
     /// Commits by day, oldest first as the provider lists them; each jumps to the graph, and a
