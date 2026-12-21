@@ -17,7 +17,7 @@ use crate::ui::strings as s;
 use crate::ui::test_harness::{self, Harness};
 
 /// A repository with one commit on `main`, in the folder `name` under `tmp`.
-fn small_repo(tmp: &Path, name: &str) -> PathBuf {
+pub(super) fn small_repo(tmp: &Path, name: &str) -> PathBuf {
     let dir = tmp.join(name);
     std::fs::create_dir(&dir).unwrap();
     init(&dir);
@@ -33,7 +33,7 @@ fn toplevel(dir: &Path) -> PathBuf {
 }
 
 /// Opens one tab on `dir` and checks the repository was read.
-fn open_repo(cx: &mut TestAppContext, dir: &Path, theme: ThemeChoice) -> Harness {
+pub(super) fn open_repo(cx: &mut TestAppContext, dir: &Path, theme: ThemeChoice) -> Harness {
     let h = test_harness::open(cx, vec![dir.to_path_buf()], theme);
     let tab = h.tab(cx, 0);
     cx.update(|cx| {
@@ -606,7 +606,7 @@ fn a_right_clicked_row_is_marked_while_its_menu_is_open(cx: &mut TestAppContext)
 }
 
 /// A PNG header of `w` by `h` (the test platform paints no image, so the rest need not decode).
-fn png(w: u32, h: u32, fill: u8) -> Vec<u8> {
+pub(super) fn png(w: u32, h: u32, fill: u8) -> Vec<u8> {
     let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
     b.extend_from_slice(&w.to_be_bytes());
     b.extend_from_slice(&h.to_be_bytes());
@@ -905,6 +905,51 @@ fn a_refused_branch_switch_is_put_back(cx: &mut TestAppContext) {
         assert_eq!(st.branch.head.as_deref(), Some("main"), "put back");
         assert!(t.op_error.is_some(), "git's reason is shown");
     });
+}
+
+/// A merge started outside the app while a commit is selected: once the refresh finds it
+/// stopped on a conflict, the working copy is selected, so Continue and Abort are on screen.
+#[gpui_kit::test]
+fn a_merge_stopping_on_a_conflict_selects_the_working_copy(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["checkout", "-q", "-b", "feature"]);
+    std::fs::write(dir.join("a.txt"), "theirs\n").unwrap();
+    git(&dir, &["commit", "-q", "-am", "theirs"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    std::fs::write(dir.join("a.txt"), "ours\n").unwrap();
+    git(&dir, &["commit", "-q", "-am", "ours"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.settle(cx);
+    tab.update(cx, |t, cx| {
+        t.select(crate::app::repo_view::Selection::Commit(1), cx)
+    });
+    h.settle(cx);
+    let merge = std::process::Command::new("git")
+        .current_dir(&dir)
+        .args([
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@e",
+            "merge",
+            "feature",
+        ])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(!merge.status.success(), "the merge conflicts");
+    tab.update(cx, |t, cx| t.refresh(cx));
+    h.settle(cx);
+    assert!(
+        tab.read_with(cx, |t, _| t.repo.as_ref().is_some_and(|s| matches!(
+            s.selection,
+            crate::app::repo_view::Selection::WorkingTree
+        ))),
+        "the working copy is selected once the merge stops"
+    );
+    assert_eq!(label(&h, cx, "op-continue"), s::CONTINUE);
 }
 
 /// During a merge with a conflict: the right panel lists it and holds Continue and Abort in the

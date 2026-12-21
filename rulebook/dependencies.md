@@ -27,7 +27,16 @@ Written by agents and can be wrong: the maintainer is the authority.
   none yanked.
 - **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
 - Version changes that need code changes go in their own commit with the reason in the body.
+- **Latest packages where we can** (maintainer, 2026-12-21), even when the UI kit asks for an older release
+  of something we use too.
 - **Hand pins Dependabot cannot move.** Reason: nothing tells us when they fall behind; `cleanup` reviews them.
+  - **two-face 0.5.3** (`vendor/two-face`, `[patch.crates-io]` in `Cargo.toml`; maintainer, 2026-12-21): the
+    crates.io release copied unchanged except its version, renumbered `0.4.99+upstream.0.5.3` so gpui-kit, which
+    asks for 0.4, builds against it too (Cargo patches only within a dependency's range). One grammar pack, the
+    same colours in diffs and the editor. `ci/licences.py` names the real release. To move it: copy the new
+    release from `~/.cargo/registry/src/*/two-face-<v>` over `vendor/two-face`, keep the version line's form,
+    `cargo update -p two-face`, run the gate and the app. Drop the patch, the folder and the Dependabot ignore
+    when gpui-kit asks for 0.5 or later.
   - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/package.sh`; `decisions/file-preview.md` D2, vetted
     2026-12-16): bblanchon/pdfium-binaries `chromium/8206` (2026-12-09), its non-V8 builds (no JavaScript engine).
     Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts; its `LICENSE` ships beside the library. The

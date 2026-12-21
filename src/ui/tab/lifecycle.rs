@@ -106,7 +106,11 @@ impl Tab {
             issue_view: None,
             issue_filter: Default::default(),
             log_view: None,
+            pictures: Default::default(),
+            #[cfg(test)]
+            test_forge: None,
             pending_reviews: Default::default(),
+            op_started: false,
             comment_box: None,
             _gh_task: None,
             search: None,
@@ -441,7 +445,11 @@ impl Tab {
                             }
                             state.remotes = remotes;
                             state.remote_owners = owners;
+                            let was_paused = state.in_progress.is_some();
                             history.apply(state);
+                            if !was_paused && state.in_progress.is_some() {
+                                this.op_started = true;
+                            }
                             extras.apply(state);
                             // Another tab may have pinned or unpinned a branch.
                             state.pinned_branch =
@@ -551,6 +559,15 @@ impl Tab {
                             .and_then(|s| s.branch.oid.clone())
                             .and_then(|id| state.commits.iter().position(|c| c.id == id));
                     }
+                }
+                // An operation that has just stopped shows the working copy, where its
+                // conflicts and Continue / Abort are.
+                if std::mem::take(&mut this.op_started)
+                    && this.repo.as_ref().is_some_and(|s| s.in_progress.is_some())
+                {
+                    show_head = None;
+                    this.select(Selection::WorkingTree, cx);
+                    this.graph_scroll.scroll_to_item(0, ScrollStrategy::Nearest);
                 }
                 if let Some(i) = show_head {
                     if let Some(state) = this.repo.as_ref() {

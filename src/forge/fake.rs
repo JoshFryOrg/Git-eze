@@ -17,6 +17,8 @@ pub struct FakeForge {
     /// Change requests' full views, by number.
     pub details: Vec<ChangeRequestDetail>,
     pub default_branch: String,
+    /// Pictures it owns, by address, with their bytes.
+    pub pictures: Vec<(String, Vec<u8>)>,
     /// Every call, `name args`, in order.
     pub calls: Mutex<Vec<String>>,
 }
@@ -54,6 +56,19 @@ impl Forge for FakeForge {
     }
     fn capabilities(&self) -> Capabilities {
         self.caps.unwrap_or(Capabilities::ALL)
+    }
+    fn owns_picture(&self, url: &str) -> bool {
+        self.pictures.iter().any(|(u, _)| u == url)
+    }
+    fn picture<'a>(&'a self, url: &'a str) -> crate::forge::ForgeFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            self.note(format!("picture {url}"));
+            self.pictures
+                .iter()
+                .find(|(u, _)| u == url)
+                .map(|(_, b)| b.clone())
+                .ok_or_else(|| GitError::Other("no such picture".into()))
+        })
     }
     fn change_requests(&self) -> crate::forge::ForgeFuture<'_, Vec<ChangeRequest>> {
         Box::pin(async move {

@@ -34,6 +34,7 @@ mod issue;
 mod logs;
 mod pending;
 mod pickers;
+mod pictures;
 mod pr;
 mod views;
 pub(super) use composer::comment_box;

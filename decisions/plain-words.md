@@ -11,7 +11,7 @@ Someone new to git can use every screen. The word list is `GLOSSARY.md`, "Plain 
 
 ### D1. Should well-known git words stay as button labels, with the plain meaning in the tooltip?
 
-status: answered
+status: applied
 
 **Evidence:** The toolbar says Stash, Pop, Fetch, Pull, Push (`src/ui/strings.rs`); people who already know git look
 for these words, and tutorials teach them.
@@ -25,6 +25,4 @@ for these words, and tutorials teach them.
 **Recommendation:** A, because those five are also what tutorials teach, and the confusing ones are the dialogs and
 states.
 
-**Answer:** A (agent's choice, 2026-12-18, to confirm: the maintainer asked for the work to be finished while away,
-so the recommendation was built). Landed: the five buttons keep their labels and gain `FETCH_TIP`, `PULL_TIP`,
-`PUSH_TIP`, `STASH_TIP`, `POP_TIP`; the scan test lets a capitalised "Stash" stand as the button's name.
+**Answer:** A, confirmed by the maintainer (2026-12-21).

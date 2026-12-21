@@ -44,6 +44,8 @@ mod timeline;
 mod tools;
 #[cfg(test)]
 mod ui_tests;
+#[cfg(test)]
+mod ui_tests_forge;
 mod updates;
 mod welcome;
 mod why;
@@ -310,8 +312,17 @@ pub struct Tab {
     /// Comments on lines gathered for one review per pull request (D4), sent with Submit
     /// review; kept while the pull request is closed and opened again.
     pending_reviews: HashMap<u64, Vec<crate::forge::NewReviewComment>>,
+    /// A merge, rebase, cherry-pick or revert has just stopped (the last refresh found it): the
+    /// next graph merge selects the working copy, so its conflicts and Continue / Abort show
+    /// (maintainer, 2026-12-21).
+    op_started: bool,
     /// A CI run's log shown in place of the graph (plan phase 6).
     log_view: Option<github::LogView>,
+    /// Pictures in pull request and issue text asked for this session (D1), by address.
+    pictures: crate::forge::pictures::Store,
+    /// A stand-in provider for UI tests (pictures); the real one comes from the repository.
+    #[cfg(test)]
+    test_forge: Option<std::sync::Arc<dyn crate::forge::Forge>>,
     /// Which issues the Issues section shows.
     issue_filter: crate::app::github_state::IssueFilter,
     /// The comment box under an open pull request's or issue's conversation; made on first

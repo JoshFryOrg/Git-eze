@@ -84,6 +84,8 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   2026-12-14): public images over HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`,
   `github.com/<login>.png`) or Gravatar (sent a SHA-256 of the email), cached on disk, and off when
   `no_avatars = true` in settings. Anything else that needs the network goes through `git` or `gh`.
+  Pictures in pull request and issue text come through the provider's `gh api` or `glab api` (D1,
+  `decisions/pr-and-issue-views.md`); a picture on another host stays a link.
   AI assistance (maintainer's request, 2026-12-15; `decisions/ai-assist.md`, D7) runs the user's AI program through
   `Runner` with no tools, on a user action only; it shows when a signed-in provider is found, says once what is
   sent, can be turned off globally and per repository, and never sends ignored, binary or secret-looking files.

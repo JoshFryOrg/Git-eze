@@ -9,6 +9,8 @@ pub mod args;
 pub mod model;
 pub mod permissions;
 
+use crate::forge::pictures;
+
 use std::path::{Path, PathBuf};
 
 use crate::forge::types::*;
@@ -418,6 +420,18 @@ impl Forge for Gl {
                     .read(args::pipeline_jobs_all(&self.host, &self.repo, run_id))
                     .await?,
             )
+        })
+    }
+
+    fn owns_picture(&self, url: &str) -> bool {
+        pictures::gitlab_upload_path(&self.host, &self.repo, url).is_some()
+    }
+
+    fn picture<'a>(&'a self, url: &'a str) -> crate::forge::ForgeFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            let path = pictures::gitlab_upload_path(&self.host, &self.repo, url)
+                .ok_or_else(|| crate::forge::unsupported("this picture"))?;
+            self.read(pictures::gitlab_args(&path)).await
         })
     }
 

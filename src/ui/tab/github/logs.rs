@@ -1,6 +1,6 @@
-//! CI run logs in the app (plan phase 6, D8): a run's jobs down the side, the chosen job's log
-//! (its last 10,000 lines, colour codes taken out) in a virtual list with Find, and Stop / Run
-//! again / Re-run failed. Opened from the ACTIONS rows, the Checks button and the pull
+//! CI run logs in the app (plan phase 6, D8): a run's jobs down the side, the chosen job's whole
+//! log (colour codes taken out) in a virtual list that opens at its end, with Find, and Stop /
+//! Run again / Re-run failed. Opened from the ACTIONS rows, the Checks button and the pull
 //! request's Checks tab.
 
 use super::*;
@@ -15,6 +15,53 @@ pub(in crate::ui::tab) struct LogView {
     pub log: Option<Rc<JobLog>>,
     pub error: Option<String>,
     pub find: Option<Entity<InputState>>,
+    /// The log list's scroll position: moved to the last line when a log arrives.
+    pub scroll: UniformListScrollHandle,
+    /// The lines Find last kept, with the text they were found for (a huge log is searched
+    /// once per change of the text, not on every frame).
+    pub shown: Option<(String, Rc<Vec<usize>>)>,
+    /// The log lines the last frame drew, first and one past the last (the virtual list draws
+    /// only those in view).
+    pub drawn: Rc<Cell<(usize, usize)>>,
+}
+
+impl LogView {
+    pub(in crate::ui::tab) fn new(run: Run) -> Self {
+        LogView {
+            run,
+            jobs: Vec::new(),
+            job: None,
+            log: None,
+            error: None,
+            find: None,
+            scroll: UniformListScrollHandle::new(),
+            shown: None,
+            drawn: Rc::default(),
+        }
+    }
+
+    /// Shows `log`, scrolled to its last line (where a failure is).
+    pub(in crate::ui::tab) fn set_log(&mut self, log: JobLog) {
+        let last = log.lines.len().saturating_sub(1);
+        self.log = Some(Rc::new(log));
+        self.shown = None;
+        self.scroll.scroll_to_item(last, ScrollStrategy::Bottom);
+    }
+
+    /// The indexes of the lines shown for `needle`, found again only when it changed.
+    fn shown_for(&mut self, needle: &str) -> Rc<Vec<usize>> {
+        let Some(log) = self.log.clone() else {
+            return Rc::default();
+        };
+        match &self.shown {
+            Some((n, s)) if n == needle => s.clone(),
+            _ => {
+                let s = Rc::new(matching_lines(&log.lines, needle));
+                self.shown = Some((needle.to_string(), s.clone()));
+                s
+            }
+        }
+    }
 }
 
 /// The indexes of the lines holding `needle` (any case); all lines when it is empty.
@@ -41,14 +88,7 @@ impl Tab {
         self.pr_view = None;
         self.issue_view = None;
         let id = run.id;
-        self.log_view = Some(LogView {
-            run,
-            jobs: Vec::new(),
-            job: None,
-            log: None,
-            error: None,
-            find: None,
-        });
+        self.log_view = Some(LogView::new(run));
         let kind = gh.kind();
         cx.spawn(async move |this, cx| {
             let jobs = gh.run_jobs(id).await;
@@ -86,13 +126,14 @@ impl Tab {
         };
         v.job = Some(job);
         v.log = None;
+        v.shown = None;
         v.error = None;
         let run = v.run.id;
         let kind = gh.kind();
         cx.spawn(async move |this, cx| {
             let raw = gh.job_log(run, job).await;
             let result = match raw {
-                // Reading the provider's format and cutting to the end is CPU work.
+                // Reading the provider's format of a whole log is CPU work.
                 Ok(bytes) => Ok(cx
                     .background_spawn(async move { forge_api::job_log_lines(kind, &bytes) })
                     .await),
@@ -103,7 +144,7 @@ impl Tab {
                     return;
                 };
                 match result {
-                    Ok(log) => v.log = Some(Rc::new(log)),
+                    Ok(log) => v.set_log(log),
                     Err(e) => v.error = Some(gh_error(kind, e)),
                 }
                 cx.notify();
@@ -144,6 +185,13 @@ impl Tab {
         {
             v.find = Some(cx.new(|cx| InputState::new(window, cx).placeholder(s::LOG_FIND_PH)));
         }
+        let needle = self
+            .log_view
+            .as_ref()
+            .and_then(|v| v.find.as_ref())
+            .map(|f| f.read(cx).value().to_string())
+            .unwrap_or_default();
+        let shown = self.log_view.as_mut().map(|v| v.shown_for(&needle));
         let theme = cx.theme().clone();
         let caps = self.forge_capabilities();
         let busy = self.busy || self.progress.is_some();
@@ -246,10 +294,6 @@ impl Tab {
             );
         }
         let find = v.find.clone();
-        let needle = find
-            .as_ref()
-            .map(|f| f.read(cx).value().to_string())
-            .unwrap_or_default();
         let body: AnyElement = match (&v.log, &v.error) {
             (_, Some(e)) => div()
                 .p_3()
@@ -260,29 +304,25 @@ impl Tab {
                 .p_3()
                 .into_any_element(),
             (Some(log), None) => {
-                let shown = Rc::new(matching_lines(&log.lines, &needle));
+                let shown = shown.unwrap_or_default();
                 let log = log.clone();
                 let mono = theme.mono_font_family.clone();
+                let drawn = v.drawn.clone();
                 let count = shown.len();
                 div()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_col()
-                    .when(log.cut, |d| {
-                        d.child(
-                            div()
-                                .px_3()
-                                .text_xs()
-                                .text_color(theme.muted_foreground)
-                                .child(s::LOG_CUT),
-                        )
-                    })
                     .child(
                         uniform_list("log-lines", count, move |range, _, _| {
+                            if !range.is_empty() {
+                                drawn.set((shown[range.start], shown[range.end - 1] + 1));
+                            }
                             range
                                 .map(|i| {
                                     div()
+                                        .id(("log-line", shown[i]))
                                         .px_3()
                                         .font_family(mono.clone())
                                         .text_xs()
@@ -292,6 +332,7 @@ impl Tab {
                                 })
                                 .collect()
                         })
+                        .track_scroll(&v.scroll)
                         .flex_1(),
                     )
                     .into_any_element()

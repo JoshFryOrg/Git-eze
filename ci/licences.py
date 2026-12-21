@@ -137,6 +137,11 @@ class Collected:
         return self.text_ids[text]
 
     def add(self, p):
+        # A vendored copy renumbered to fit a dependency's range carries its real release as
+        # `+upstream.<version>` (Cargo.toml's [patch]): the notice names the real one.
+        real = p["version"].split("+upstream.", 1)
+        if len(real) == 2:
+            p = {**p, "version": real[1]}
         source = f"https://crates.io/crates/{p['name']}/{p['version']}"
         line = f"{p['name']} {p['version']} ({p.get('license') or 'see text'})"
         authors = ", ".join(p.get("authors") or []) or "its authors"

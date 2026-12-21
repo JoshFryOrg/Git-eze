@@ -354,6 +354,14 @@ impl crate::forge::Forge for Gh {
         Box::pin(async move { self.read(args::job_log(&self.repo, job_id)).await })
     }
 
+    fn owns_picture(&self, url: &str) -> bool {
+        crate::forge::pictures::github_owns(url)
+    }
+
+    fn picture<'a>(&'a self, url: &'a str) -> crate::forge::ForgeFuture<'a, Vec<u8>> {
+        Box::pin(async move { self.read(crate::forge::pictures::github_args(url)).await })
+    }
+
     fn cancel_run(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
         Box::pin(async move { self.act(args::run_cancel(&self.repo, run_id)).await })
     }

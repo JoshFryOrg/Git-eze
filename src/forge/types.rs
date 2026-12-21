@@ -337,31 +337,25 @@ pub struct RunJob {
     pub url: String,
 }
 
-/// How many lines of a job's log the app keeps: the end, where a failure is (D8).
-pub const LOG_LINES: usize = 10_000;
-
-/// A job's log as shown: its last [`LOG_LINES`] lines with terminal colour codes taken out.
+/// A job's whole log as shown (D8: every line, drawn in a virtual list), terminal colour
+/// codes taken out.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JobLog {
     pub lines: Vec<String>,
-    /// Earlier lines were left out (the whole log is on the provider's page).
-    pub cut: bool,
 }
 
 impl JobLog {
-    /// Pure: strips colour codes and carriage-return redraws, keeps the last `max` lines.
-    pub fn from_text(text: &str, max: usize) -> JobLog {
-        let all: Vec<&str> = text.lines().collect();
-        let cut = all.len() > max;
-        let lines = all[all.len().saturating_sub(max)..]
-            .iter()
+    /// Pure: strips colour codes and carriage-return redraws; every line is kept.
+    pub fn from_text(text: &str) -> JobLog {
+        let lines = text
+            .lines()
             .map(|l| {
                 let l = strip_ansi(l);
                 // A progress line redrawn with \r shows only its last state.
                 l.rsplit('\r').next().unwrap_or_default().to_string()
             })
             .collect();
-        JobLog { lines, cut }
+        JobLog { lines }
     }
 }
 
@@ -600,18 +594,19 @@ mod review_tests {
     }
 
     #[test]
-    fn logs_lose_colours_and_keep_their_end() {
+    fn logs_lose_colours_and_keep_every_line() {
         assert_eq!(strip_ansi("\u{1b}[31mred\u{1b}[0m ok"), "red ok");
         assert_eq!(strip_ansi("a\u{1b}]0;title\u{7}b"), "ab");
         let text = (1..=5)
             .map(|i| format!("line {i}"))
             .collect::<Vec<_>>()
             .join("\n");
-        let log = JobLog::from_text(&text, 2);
-        assert!(log.cut);
-        assert_eq!(log.lines, ["line 4", "line 5"]);
-        let small = JobLog::from_text("50%\r100%\ndone", 10);
-        assert!(!small.cut);
+        let log = JobLog::from_text(&text);
+        assert_eq!(log.lines.len(), 5);
+        assert_eq!(log.lines[4], "line 5");
+        let big = (1..=50_000).map(|i| format!("l{i}\n")).collect::<String>();
+        assert_eq!(JobLog::from_text(&big).lines.len(), 50_000);
+        let small = JobLog::from_text("50%\r100%\ndone");
         assert_eq!(small.lines, ["100%", "done"]);
     }
 
