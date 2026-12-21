@@ -130,6 +130,8 @@ pub(in crate::ui::tab) struct CardHead<'a> {
     pub time: String,
     pub verdict: Option<(&'static str, Hsla)>,
     pub edited: bool,
+    /// A button at the end of the line (Edit, for your own comment).
+    pub action: Option<AnyElement>,
 }
 
 /// When something was written, as "3 h ago"; empty when unreadable.
@@ -197,7 +199,7 @@ impl Tab {
             .gap_2();
         let body = match view.tab {
             PrTab::Conversation => body.children(self.render_pr_conversation(view, d, cx)),
-            PrTab::Commits => body.children(self.render_pr_commits(d, cx)),
+            PrTab::Commits => body.children(self.render_pr_commits(view, d, cx)),
             PrTab::Files => body.children(self.render_pr_files(view, d, cx)),
             PrTab::Checks => body.children(self.render_pr_checks(view, cx)),
         };
@@ -304,16 +306,73 @@ impl Tab {
                 .into_any_element(),
             );
         }
+        let caps = self.forge_capabilities();
+        let on = forge_api::Item::ChangeRequest(d.number);
+        let open = d.state == crate::forge::state::OPEN;
+        if open && caps.reviewer_requests {
+            let asked: Vec<String> = d
+                .review_requests
+                .iter()
+                .filter(|r| !r.login.is_empty())
+                .map(|r| r.login.clone())
+                .collect();
+            reviewers.push(self.pick_button(
+                "pr-pick-reviewers",
+                on,
+                super::pickers::PickWhat::Reviewers,
+                asked,
+                cx,
+            ));
+        }
         if !reviewers.is_empty() {
             facts = facts.child(fact(s::REVIEWERS, reviewers, &theme));
         }
-        if !d.labels.is_empty() {
-            let chips = d
-                .labels
-                .iter()
-                .enumerate()
-                .map(|(i, l)| label_chip(("pr-label", i), l.clone(), &theme).into_any_element())
-                .collect();
+        let mut people: Vec<AnyElement> = d
+            .assignees
+            .iter()
+            .enumerate()
+            .map(|(i, a)| {
+                div()
+                    .id(("pr-assignee", i))
+                    .flex()
+                    .items_center()
+                    .gap_1()
+                    .child(self.login_face(&a.login, px(16.), &theme))
+                    .child(div().text_xs().child(a.login.clone()))
+                    .into_any_element()
+            })
+            .collect();
+        if caps.assignees {
+            people.push(self.pick_button(
+                "pr-pick-assignees",
+                on,
+                super::pickers::PickWhat::Assignees,
+                d.assignees.iter().map(|a| a.login.clone()).collect(),
+                cx,
+            ));
+        }
+        if !people.is_empty() {
+            facts = facts.child(fact(s::ASSIGNEES, people, &theme));
+        }
+        let mut chips: Vec<AnyElement> = d
+            .labels
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                self.colored_label_chip(("pr-label", i), l.clone(), &theme)
+                    .into_any_element()
+            })
+            .collect();
+        if caps.labels {
+            chips.push(self.pick_button(
+                "pr-pick-labels",
+                on,
+                super::pickers::PickWhat::Labels,
+                d.labels.clone(),
+                cx,
+            ));
+        }
+        if !chips.is_empty() {
             facts = facts.child(fact(s::LABELS, chips, &theme));
         }
         if !view.checks.is_empty() {
@@ -350,7 +409,8 @@ impl Tab {
             .child(top)
             .child(branches)
             .child(facts)
-            .child(self.render_pr_actions(d, cx));
+            .child(self.render_pr_actions(d, cx))
+            .children(self.render_pending_review(d.number, cx));
         if let Some(e) = &view.error {
             out = out.child(div().text_xs().text_color(theme.danger).child(e.clone()));
         }
@@ -442,6 +502,8 @@ impl Tab {
         let (w3, w4) = (weak.clone(), weak);
         let to_draft = open && !draft && caps.drafts;
         let ready = open && draft && caps.drafts && caps.merge;
+        let closable = caps.close_reopen && d.state != crate::forge::state::MERGED;
+        let w5 = w3.clone();
         row.child(
             crate::ui::button::ghost("pr-more", crate::ui::button::Size::Small)
                 .icon(crate::ui::icons::MORE)
@@ -449,11 +511,21 @@ impl Tab {
                 .disabled(busy)
                 .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let (u1, u2) = (url.clone(), url.clone());
-                    let (w3, w4) = (w3.clone(), w4.clone());
+                    let (w3, w4, w5) = (w3.clone(), w4.clone(), w5.clone());
                     menu.item(
                         crate::ui::menus::item(s::OPEN_IN_BROWSER)
                             .on_click(move |_, _, cx| cx.open_url(&u1)),
                     )
+                    .when(closable, |menu| {
+                        menu.separator().item(
+                            crate::ui::menus::item(if open { s::PR_CLOSE } else { s::PR_REOPEN })
+                                .on_click(move |_, window, cx| {
+                                    let _ = w5.update(cx, |this, cx| {
+                                        this.set_pr_open(number, !open, window, cx)
+                                    });
+                                }),
+                        )
+                    })
                     .item(
                         crate::ui::menus::item(s::COPY_LINK).on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(u2.clone()))
@@ -564,6 +636,7 @@ impl Tab {
                     time: String::new(),
                     verdict: None,
                     edited: false,
+                    action: None,
                 },
                 body,
                 &theme,
@@ -580,7 +653,13 @@ impl Tab {
             );
         }
         for (i, item) in view.timeline.iter().enumerate() {
-            out.push(self.timeline_item(("pr-item", i), item, &router, &theme));
+            out.push(self.timeline_item(
+                ("pr-item", i),
+                forge_api::Item::ChangeRequest(d.number),
+                item,
+                &router,
+                cx,
+            ));
         }
         // Comments on lines, grouped by file and line, with Reply (N3a).
         if self.forge_capabilities().inline_comments && !view.comments.is_empty() {
@@ -591,20 +670,7 @@ impl Tab {
             );
             out.extend(self.render_line_comments(view, &theme, cx));
         }
-        out.push(
-            div()
-                .pt_1()
-                .child(
-                    crate::ui::button::secondary("pr-comment-end", crate::ui::button::Size::Small)
-                        .label(s::COMMENT)
-                        .disabled(self.busy)
-                        .on_click({
-                            let n = d.number;
-                            cx.listener(move |this, _, w, cx| this.comment_pr(n, w, cx))
-                        }),
-                )
-                .into_any_element(),
-        );
+        out.extend(self.render_comment_box(cx));
         out
     }
 
@@ -612,11 +678,37 @@ impl Tab {
     pub(in crate::ui::tab) fn timeline_item(
         &self,
         id: impl Into<ElementId>,
+        on: forge_api::Item,
         item: &forge_api::TimelineItem,
         router: &crate::ui::markdown::OnRoute,
-        theme: &gpui_kit::component::Theme,
+        cx: &mut Context<Self>,
     ) -> AnyElement {
+        let theme = &cx.theme().clone();
         let id: ElementId = id.into();
+        // Your own comments can be edited where the provider allows it.
+        let mine = self
+            .repo
+            .as_ref()
+            .and_then(|s| s.github.login())
+            .is_some_and(|me| me.eq_ignore_ascii_case(&item.author.login));
+        let action = (mine
+            && !item.id.is_empty()
+            && item.kind == forge_api::TimelineKind::Comment
+            && self.forge_capabilities().edit_comments)
+            .then(|| {
+                let (cid, body) = (item.id.clone(), item.body.clone());
+                crate::ui::button::ghost(
+                    ElementId::Name(format!("{id:?}-edit").into()),
+                    crate::ui::button::Size::Small,
+                )
+                .label(s::EDIT)
+                .tooltip(s::EDIT_COMMENT_TIP)
+                .disabled(self.busy)
+                .on_click(cx.listener(move |this, _, w, cx| {
+                    this.edit_comment(on, cid.clone(), body.clone(), w, cx)
+                }))
+                .into_any_element()
+            });
         let verdict = match &item.kind {
             forge_api::TimelineKind::Comment => None,
             forge_api::TimelineKind::Review(state) => Some(match state.as_str() {
@@ -643,6 +735,7 @@ impl Tab {
                 time: when(&item.created_at),
                 verdict,
                 edited: item.edited,
+                action,
             },
             body,
             theme,
@@ -662,6 +755,7 @@ impl Tab {
             time,
             verdict,
             edited,
+            action,
         } = head;
         let mut head = div()
             .flex()
@@ -702,6 +796,7 @@ impl Tab {
                     time
                 }),
         );
+        let head = head.children(action);
         div()
             .id(id)
             .flex()
@@ -715,11 +810,34 @@ impl Tab {
             .child(div().min_w_0().px_3().py_2().child(body))
     }
 
-    /// Commits: newest first as gh lists them oldest first; each jumps to the graph.
-    fn render_pr_commits(&self, d: &PrDetail, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    /// Commits by day, oldest first as the provider lists them; each jumps to the graph, and a
+    /// commit with more than a subject unfolds its whole message.
+    fn render_pr_commits(
+        &self,
+        view: &PrView,
+        d: &PrDetail,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         let theme = cx.theme().clone();
         let mut out = Vec::new();
+        let mut last_day = String::new();
         for (i, c) in d.commits.iter().enumerate() {
+            let day = c.date.get(..10).unwrap_or_default().to_string();
+            if !day.is_empty() && day != last_day {
+                out.push(
+                    div()
+                        .pt_1()
+                        .text_xs()
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .text_color(theme.muted_foreground)
+                        .child(day.clone())
+                        .into_any_element(),
+                );
+                last_day = day;
+            }
+            let has_body = !c.body.is_empty();
+            let open = view.unfolded.contains(&c.id);
+            let toggle_id = c.id.clone();
             let who = c
                 .authors
                 .first()
@@ -745,6 +863,30 @@ impl Tab {
                     .on_click(cx.listener(move |this, _, _, cx| this.jump_to_rev(oid.clone(), cx)))
                     .child(self.login_face(&who, px(16.), &theme))
                     .child(clip(("pr-commit", i), c.subject.clone()).flex_1())
+                    .when(has_body, |row| {
+                        row.child(
+                            crate::ui::button::icon(
+                                ("pr-commit-unfold", i),
+                                if open {
+                                    crate::ui::icons::DISCLOSURE_OPEN
+                                } else {
+                                    crate::ui::icons::DISCLOSURE_CLOSED
+                                },
+                                if open {
+                                    s::COMMIT_FOLD_TIP
+                                } else {
+                                    s::COMMIT_UNFOLD_TIP
+                                },
+                                false,
+                            )
+                            .on_click(cx.listener(
+                                move |this, _, _, cx| {
+                                    cx.stop_propagation();
+                                    this.toggle_commit_message(&toggle_id, cx)
+                                },
+                            )),
+                        )
+                    })
                     .child(
                         clip(("pr-commit-by", i), who)
                             .flex_shrink(1.)
@@ -762,8 +904,31 @@ impl Tab {
                     )
                     .into_any_element(),
             );
+            if open && has_body {
+                out.push(
+                    div()
+                        .id(("pr-commit-body", i))
+                        .pl_4()
+                        .pb_1()
+                        .text_xs()
+                        .text_color(theme.muted_foreground)
+                        .font_family(theme.mono_font_family.clone())
+                        .whitespace_normal()
+                        .child(c.body.clone())
+                        .into_any_element(),
+                );
+            }
         }
         out
+    }
+
+    fn toggle_commit_message(&mut self, id: &str, cx: &mut Context<Self>) {
+        if let Some(v) = self.pr_view.as_mut() {
+            if !v.unfolded.remove(id) {
+                v.unfolded.insert(id.to_string());
+            }
+            cx.notify();
+        }
     }
 
     /// Files changed: each opens in the diff view (with its line comments) once the commits are
@@ -810,7 +975,49 @@ impl Tab {
             view.comments.iter().map(|c| c.path.as_str()).collect();
         match &view.files {
             Some(files) => {
-                for (i, f) in files.iter().enumerate() {
+                out.push(
+                    div()
+                        .flex()
+                        .justify_end()
+                        .child(self.view_toggle(cx))
+                        .into_any_element(),
+                );
+                // Path view: one row each; Tree view: folders first, files below them.
+                let order: Vec<(usize, Option<(usize, String)>)> = if self.tree_view {
+                    crate::app::file_tree::build(files.iter().map(|f| f.path.as_str()))
+                        .into_iter()
+                        .map(|r| match r {
+                            crate::app::file_tree::TreeRow::Folder { depth, name, .. } => {
+                                (usize::MAX, Some((depth, name)))
+                            }
+                            crate::app::file_tree::TreeRow::File { depth, index, .. } => {
+                                (index, Some((depth, String::new())))
+                            }
+                        })
+                        .collect()
+                } else {
+                    (0..files.len()).map(|i| (i, None)).collect()
+                };
+                for (row, (i, tree)) in order.into_iter().enumerate() {
+                    let depth = tree.as_ref().map_or(0, |(d, _)| *d);
+                    if i == usize::MAX {
+                        let name = tree.map(|(_, n)| n).unwrap_or_default();
+                        out.push(
+                            clip(("pr-folder", row), format!("{name}/"))
+                                .pl(px(12. * depth as f32))
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.muted_foreground)
+                                .into_any_element(),
+                        );
+                        continue;
+                    }
+                    let f = &files[i];
+                    let shown = if tree.is_some() {
+                        f.path.rsplit('/').next().unwrap_or(&f.path).to_string()
+                    } else {
+                        f.path.clone()
+                    };
                     let src = PatchSource::Range {
                         base: d.base_sha.clone(),
                         head: d.head_sha.clone(),
@@ -826,11 +1033,14 @@ impl Tab {
                             .flex()
                             .items_center()
                             .gap_2()
+                            .pl(px(12. * depth as f32))
                             .radius_row()
                             .cursor_pointer()
                             .hover(|d| d.bg(theme.list_hover))
                             .child(crate::ui::status::mark(&f.status.to_string(), &theme))
-                            .child(clip(("pr-file-path", i), f.path.clone()).flex_1())
+                            .child(
+                                clip_with_tip(("pr-file-path", i), shown, f.path.clone()).flex_1(),
+                            )
                             .when(commented.contains(f.path.as_str()), |d| {
                                 d.child(
                                     div()
@@ -899,13 +1109,65 @@ impl Tab {
         }
         for (g, (pipeline, mut checks)) in groups.into_iter().enumerate() {
             checks.sort_by_key(|(_, c)| c.check_state() != CheckState::Fail);
-            if !pipeline.is_empty() {
+            // The pipeline's newest run, when it failed and the provider can run it again.
+            let failed_run = self
+                .forge_capabilities()
+                .check_reruns
+                .then(|| {
+                    view.runs.iter().find(|r| {
+                        r.check_state() == CheckState::Fail
+                            && (r.pipeline == pipeline || view.runs.len() == 1)
+                    })
+                })
+                .flatten()
+                .cloned();
+            let log_run = self
+                .forge_capabilities()
+                .run_logs
+                .then(|| {
+                    view.runs
+                        .iter()
+                        .find(|r| r.pipeline == pipeline || view.runs.len() == 1)
+                })
+                .flatten()
+                .cloned();
+            if !pipeline.is_empty() || failed_run.is_some() || log_run.is_some() {
                 out.push(
-                    clip(("pr-check-group", g), pipeline.to_string())
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap_2()
                         .pt_1()
-                        .text_xs()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(theme.muted_foreground)
+                        .child(
+                            clip(("pr-check-group", g), pipeline.to_string())
+                                .flex_1()
+                                .text_xs()
+                                .font_weight(FontWeight::SEMIBOLD)
+                                .text_color(theme.muted_foreground),
+                        )
+                        .children(log_run.map(|run| {
+                            crate::ui::button::ghost(
+                                ("pr-run-log", g),
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::VIEW_RUN_LOG)
+                            .on_click(
+                                cx.listener(move |this, _, _, cx| {
+                                    this.open_run_log(run.clone(), cx)
+                                }),
+                            )
+                        }))
+                        .children(failed_run.map(|run| {
+                            crate::ui::button::secondary(
+                                ("pr-rerun", g),
+                                crate::ui::button::Size::Small,
+                            )
+                            .label(s::RERUN_FAILED_JOBS)
+                            .disabled(self.busy)
+                            .on_click(cx.listener(
+                                move |this, _, w, cx| this.rerun_failed(run.clone(), w, cx),
+                            ))
+                        }))
                         .into_any_element(),
                 );
             }

@@ -89,6 +89,10 @@ pr-tab-conversation
 pr-tab-commits
 pr-tab-files
 pr-tab-checks
+send-comment
+issue-filter-open
+issue-filter-closed
+issue-filter-mine
 open-resolver
 continue-operation
 abort-operation

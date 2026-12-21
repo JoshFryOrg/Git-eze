@@ -175,6 +175,9 @@ pub enum Cmd {
     Pr(PrCmd),
     #[command(subcommand)]
     Notifications(NotificationsCmd),
+    /// CI runs: the checked-out commit's runs, a run's jobs and logs, re-run and stop.
+    #[command(subcommand)]
+    Run(RunCmd),
     /// Sparse checkout: only some folders checked out (cone mode).
     #[command(subcommand)]
     Sparse(SparseCmd),
@@ -521,6 +524,67 @@ pub enum PrCmd {
         #[arg(long)]
         body_file: Option<PathBuf>,
     },
+    /// Adds and takes away labels.
+    Labels {
+        number: u64,
+        /// A name to add (repeat for more).
+        #[arg(long)]
+        add: Vec<String>,
+        /// A name to take away (repeat for more).
+        #[arg(long)]
+        remove: Vec<String>,
+    },
+    /// Assigns and unassigns people.
+    Assign {
+        number: u64,
+        /// A name to add (repeat for more).
+        #[arg(long)]
+        add: Vec<String>,
+        /// A name to take away (repeat for more).
+        #[arg(long)]
+        remove: Vec<String>,
+    },
+    /// Asks people to review, or takes the request back.
+    RequestReview {
+        number: u64,
+        /// A name to add (repeat for more).
+        #[arg(long)]
+        add: Vec<String>,
+        /// A name to take away (repeat for more).
+        #[arg(long)]
+        remove: Vec<String>,
+    },
+    /// Closes the pull request without merging.
+    Close {
+        number: u64,
+    },
+    /// Reopens a closed pull request.
+    Reopen {
+        number: u64,
+    },
+    /// Replaces the text of one of your comments.
+    EditComment {
+        number: u64,
+        /// The comment's id (from `view --json` or `timeline --json`).
+        id: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+    },
+    /// Sends comments on lines and an optional verdict as one review (one notice for the
+    /// author). --comments-file is JSON: [{"path", "line", "start_line"?, "body"}].
+    SubmitReview {
+        number: u64,
+        #[arg(long, group = "verdict")]
+        approve: bool,
+        #[arg(long, group = "verdict")]
+        request_changes: bool,
+        #[arg(long)]
+        body: Option<String>,
+        #[arg(long)]
+        comments_file: Option<PathBuf>,
+    },
     /// Approves the pull request, or requests changes (which needs a comment).
     Review {
         number: u64,
@@ -763,6 +827,13 @@ impl Cmd {
                 PrCmd::Comment { .. } => "pr.comment",
                 PrCmd::Reply { .. } => "pr.reply",
                 PrCmd::Review { .. } => "pr.review",
+                PrCmd::SubmitReview { .. } => "pr.submit-review",
+                PrCmd::Labels { .. } => "pr.labels",
+                PrCmd::Assign { .. } => "pr.assign",
+                PrCmd::RequestReview { .. } => "pr.request-review",
+                PrCmd::Close { .. } => "pr.close",
+                PrCmd::Reopen { .. } => "pr.reopen",
+                PrCmd::EditComment { .. } => "pr.edit-comment",
             },
             Cmd::Sparse(c) => match c {
                 SparseCmd::Status => "sparse.status",
@@ -791,10 +862,20 @@ impl Cmd {
             Cmd::Notifications(c) => match c {
                 NotificationsCmd::List => "notifications.list",
             },
+            Cmd::Run(c) => match c {
+                RunCmd::List => "run.list",
+                RunCmd::View { .. } => "run.view",
+                RunCmd::Log { .. } => "run.log",
+                RunCmd::Rerun { .. } => "run.rerun",
+                RunCmd::Cancel { .. } => "run.cancel",
+            },
             Cmd::Issue(c) => match c {
-                IssueCmd::List => "issue.list",
+                IssueCmd::List { .. } => "issue.list",
                 IssueCmd::View { .. } => "issue.view",
                 IssueCmd::Comment { .. } => "issue.comment",
+                IssueCmd::Labels { .. } => "issue.labels",
+                IssueCmd::Assign { .. } => "issue.assign",
+                IssueCmd::EditComment { .. } => "issue.edit-comment",
                 IssueCmd::Close { .. } => "issue.close",
                 IssueCmd::Reopen { .. } => "issue.reopen",
                 IssueCmd::Create { .. } => "issue.create",

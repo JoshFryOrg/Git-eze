@@ -615,6 +615,56 @@ pub const COMMANDS: &[Spec] = &[
         "{number, id, thread}",
     )),
     repo(spec(
+        "pr.labels",
+        "Adds (--add) and takes away (--remove) labels on a pull request",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "pr.assign",
+        "Assigns (--add) and unassigns (--remove) people on a pull request",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "pr.request-review",
+        "Asks people to review a pull request (--add), or takes the request back (--remove)",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(destructive(spec(
+        "pr.close",
+        "Closes a pull request without merging (its branch stays)",
+        "{number, state, dry_run}",
+    ))),
+    repo(spec(
+        "pr.reopen",
+        "Reopens a closed pull request",
+        "{number, state, dry_run}",
+    )),
+    repo(spec(
+        "pr.edit-comment",
+        "Replaces the text of one of your comments on a pull request",
+        "{number, id, dry_run}",
+    )),
+    repo(spec(
+        "issue.labels",
+        "Adds (--add) and takes away (--remove) labels on an issue",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "issue.assign",
+        "Assigns (--add) and unassigns (--remove) people on an issue",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "issue.edit-comment",
+        "Replaces the text of one of your comments on an issue",
+        "{number, id, dry_run}",
+    )),
+    repo(spec(
+        "pr.submit-review",
+        "Sends comments on lines (--comments-file JSON) and an optional verdict as one review",
+        "{number, comments, verdict, dry_run}",
+    )),
+    repo(spec(
         "pr.review",
         "Approves a pull request (--approve) or requests changes (--request-changes --body)",
         "{number, verdict}",
@@ -705,9 +755,34 @@ pub const COMMANDS: &[Spec] = &[
         "{login, notifications: [{kind, number, title, url}]}",
     )),
     repo(spec(
+        "run.list",
+        "The newest CI run of each pipeline for the checked-out commit",
+        "{runs: [{id, pipeline, title, state, url}]}",
+    )),
+    repo(spec(
+        "run.view",
+        "One CI run's jobs",
+        "{run, jobs: [{id, name, stage, state, url}]}",
+    )),
+    repo(spec(
+        "run.log",
+        "One job's log: its last 10,000 lines, colour codes taken out",
+        "{run, job, cut, lines}",
+    )),
+    repo(spec(
+        "run.rerun",
+        "Runs a CI run's failed jobs again, or with --all every job",
+        "{run, all, dry_run}",
+    )),
+    repo(destructive(spec(
+        "run.cancel",
+        "Stops a CI run still going",
+        "{run, dry_run}",
+    ))),
+    repo(spec(
         "issue.list",
-        "Open issues",
-        "{issues: [{number, title, author, labels, url}]}",
+        "Open issues; --closed the latest closed, --mine yours (written or assigned)",
+        "{issues: [{number, title, author, labels, assignees, url}]}",
     )),
     repo(spec(
         "issue.view",

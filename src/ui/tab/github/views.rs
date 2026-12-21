@@ -203,11 +203,28 @@ impl Tab {
             )
             .into_any_element(),
         );
-        if g.issues.is_empty() && g.updated.is_some() && self.section_open("issues") {
-            out.push(note("gh-no-issues", s::NO_ISSUES).into_any_element());
+        let filtered_issues: Vec<forge_api::Issue> = crate::app::github_state::filter_issues(
+            &g.issues,
+            &g.closed_issues,
+            g.login().unwrap_or(""),
+            self.issue_filter,
+        )
+        .into_iter()
+        .cloned()
+        .collect();
+        if self.section_open("issues") && self.forge_capabilities().issue_view {
+            out.push(self.render_issue_filters(cx));
+        }
+        if filtered_issues.is_empty() && g.updated.is_some() && self.section_open("issues") {
+            let text = if self.issue_filter == crate::app::github_state::IssueFilter::Open {
+                s::NO_ISSUES
+            } else {
+                s::NO_ISSUES_HERE
+            };
+            out.push(note("gh-no-issues", text).into_any_element());
         }
         let issues: &[forge_api::Issue] = if self.section_open("issues") {
-            &g.issues
+            &filtered_issues
         } else {
             &[]
         };
@@ -287,7 +304,7 @@ impl Tab {
         }
         for (i, r) in runs.iter().enumerate() {
             let (glyph, colour, words) = super::check_look(r.check_state(), &theme);
-            let url = r.url.clone();
+            let run = r.clone();
             out.push(
                 div()
                     .id(("action-run", i))
@@ -307,7 +324,7 @@ impl Tab {
                         )
                         .flex_1(),
                     )
-                    .on_click(move |_, _, cx| cx.open_url(&url))
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_run_log(run.clone(), cx)))
                     .into_any_element(),
             );
         }

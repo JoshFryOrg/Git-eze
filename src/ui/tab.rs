@@ -306,6 +306,16 @@ pub struct Tab {
     pr_view: Option<github::PrView>,
     /// The issue shown in place of the graph, per window.
     issue_view: Option<github::IssueView>,
+    /// Comments on lines gathered for one review per pull request (D4), sent with Submit
+    /// review; kept while the pull request is closed and opened again.
+    pending_reviews: HashMap<u64, Vec<crate::forge::NewReviewComment>>,
+    /// A CI run's log shown in place of the graph (plan phase 6).
+    log_view: Option<github::LogView>,
+    /// Which issues the Issues section shows.
+    issue_filter: crate::app::github_state::IssueFilter,
+    /// The comment box under an open pull request's or issue's conversation; made on first
+    /// render (it needs the window).
+    comment_box: Option<Entity<gpui_kit::component::input::TextareaState>>,
     /// The timer that reads GitHub again while the window is focused.
     _gh_task: Option<Task<()>>,
     /// The commit search over the graph (Ctrl+F), per window.
@@ -725,6 +735,15 @@ impl Tab {
         .on_action(
             cx.listener(|this, _: &PrTabChecks, _, cx| this.set_pr_tab(github::PrTab::Checks, cx)),
         )
+        .on_action(cx.listener(|this, _: &IssueFilterOpen, _, cx| {
+            this.set_issue_filter(crate::app::github_state::IssueFilter::Open, cx)
+        }))
+        .on_action(cx.listener(|this, _: &IssueFilterClosed, _, cx| {
+            this.set_issue_filter(crate::app::github_state::IssueFilter::Closed, cx)
+        }))
+        .on_action(cx.listener(|this, _: &IssueFilterMine, _, cx| {
+            this.set_issue_filter(crate::app::github_state::IssueFilter::Mine, cx)
+        }))
         .on_action(cx.listener(|this, _: &OpenResolver, w, cx| {
             if let Some(p) = this.next_conflicted(None) {
                 this.open_conflict(p, w, cx);
@@ -795,6 +814,9 @@ impl Render for Tab {
         self.compact = width < layout::COMPACT;
         self.narrow = width < layout::NARROW;
         self.welcome_follow_repo();
+        if self.comment_box.is_none() && (self.pr_view.is_some() || self.issue_view.is_some()) {
+            self.comment_box = Some(github::comment_box(window, cx));
+        }
         let body = if self.updates_page.is_some() {
             self.render_updates_page(cx)
         } else if self.settings_page.is_some() {

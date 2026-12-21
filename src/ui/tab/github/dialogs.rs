@@ -10,7 +10,14 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let method = Rc::new(Cell::new(MergeMethod::Merge));
+        // Only the ways this repository allows (read with the pull request).
+        let allowed: Vec<MergeMethod> = self
+            .pr_view
+            .as_ref()
+            .map(|v| v.merge_methods.clone())
+            .filter(|m| !m.is_empty())
+            .unwrap_or_else(|| MergeMethod::ALL.to_vec());
+        let method = Rc::new(Cell::new(allowed[0]));
         let delete = Rc::new(Cell::new(true));
         let weak = cx.entity().downgrade();
         let title = self
@@ -46,17 +53,27 @@ impl Tab {
                                 .flex()
                                 .flex_wrap()
                                 .gap_1()
-                                .child(choice("m-merge", s::MERGE_METHOD_MERGE, MergeMethod::Merge))
-                                .child(choice(
-                                    "m-squash",
-                                    s::MERGE_METHOD_SQUASH,
-                                    MergeMethod::Squash,
-                                ))
-                                .child(choice(
-                                    "m-rebase",
-                                    s::MERGE_METHOD_REBASE,
-                                    MergeMethod::Rebase,
-                                )),
+                                .when(allowed.contains(&MergeMethod::Merge), |d| {
+                                    d.child(choice(
+                                        "m-merge",
+                                        s::MERGE_METHOD_MERGE,
+                                        MergeMethod::Merge,
+                                    ))
+                                })
+                                .when(allowed.contains(&MergeMethod::Squash), |d| {
+                                    d.child(choice(
+                                        "m-squash",
+                                        s::MERGE_METHOD_SQUASH,
+                                        MergeMethod::Squash,
+                                    ))
+                                })
+                                .when(allowed.contains(&MergeMethod::Rebase), |d| {
+                                    d.child(choice(
+                                        "m-rebase",
+                                        s::MERGE_METHOD_REBASE,
+                                        MergeMethod::Rebase,
+                                    ))
+                                }),
                         )
                         .child(
                             Checkbox::new("m-delete")
@@ -256,6 +273,8 @@ impl Tab {
         let base_in = line(cx, window, s::PR_BASE, base);
         let reviewers_in = line(cx, window, s::PR_REVIEWERS, String::new());
         let labels_in = line(cx, window, s::PR_LABELS, String::new());
+        let assignees_in = line(cx, window, s::PR_ASSIGNEES_PH, String::new());
+        let with_assignees = self.forge_capabilities().assignees;
         let issues_in = line(cx, window, s::PR_ISSUES, String::new());
         let body_in = cx.new(|cx| {
             let mut t = TextareaState::new(window, cx)
@@ -318,13 +337,14 @@ impl Tab {
         window.open_alert_dialog(cx, move |alert, _, cx| {
             let theme = cx.theme().clone();
             let (weak, draft, d2) = (weak.clone(), draft.clone(), draft.clone());
-            let (t, b, ba, rv, lb, is) = (
+            let (t, b, ba, rv, lb, is, asg) = (
                 title_in.clone(),
                 body_in.clone(),
                 base_in.clone(),
                 reviewers_in.clone(),
                 labels_in.clone(),
                 issues_in.clone(),
+                assignees_in.clone(),
             );
             let field = |label: &'static str, el: AnyElement| {
                 div()
@@ -368,6 +388,12 @@ impl Tab {
                             s::PR_LABELS,
                             Input::new(&lb).cleanable(true).into_any_element(),
                         ))
+                        .when(with_assignees, |d| {
+                            d.child(field(
+                                s::PR_ASSIGNEES_PH,
+                                Input::new(&asg).cleanable(true).into_any_element(),
+                            ))
+                        })
                         .child(field(
                             s::PR_ISSUES,
                             Input::new(&is).cleanable(true).into_any_element(),
@@ -414,6 +440,7 @@ impl Tab {
                         draft: draft.get(),
                         reviewers: text::names(&val(&rv, cx)),
                         labels: text::names(&val(&lb, cx)),
+                        assignees: text::names(&val(&asg, cx)),
                     };
                     let remote = remote.clone();
                     let _ = weak.update(cx, |this, cx| {

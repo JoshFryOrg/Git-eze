@@ -122,6 +122,13 @@ pub fn issue_list(repo: &str) -> Vec<String> {
     ])
 }
 
+/// `glab issue list --closed`: the most recently closed issues.
+pub fn issue_list_closed(repo: &str) -> Vec<String> {
+    let mut a = issue_list(repo);
+    a.push("--closed".into());
+    a
+}
+
 pub fn release_list(repo: &str) -> Vec<String> {
     v(&["release", "list", "-R", repo, "--output", "json"])
 }
@@ -213,6 +220,28 @@ pub fn mr_new_discussion(host: &str, repo: &str, iid: u64, body_file: &Path) -> 
     a
 }
 
+/// Adds a draft note (a pending review comment) from a JSON file (`model::new_draft_note`).
+pub fn mr_draft_note(host: &str, repo: &str, iid: u64, body_file: &Path) -> Vec<String> {
+    let mut a = api_post(
+        host,
+        &format!("{}/merge_requests/{iid}/draft_notes", project(repo)),
+    );
+    a.extend(v(&["-H", "Content-Type: application/json", "--input"]));
+    a.push(body_file.to_string_lossy().into_owned());
+    a
+}
+
+/// Publishes every draft note of the merge request at once: one notice for the author.
+pub fn mr_publish_drafts(host: &str, repo: &str, iid: u64) -> Vec<String> {
+    api_post(
+        host,
+        &format!(
+            "{}/merge_requests/{iid}/draft_notes/bulk_publish",
+            project(repo)
+        ),
+    )
+}
+
 /// Answers thread `discussion` with the text in `body_file`.
 pub fn mr_reply(
     host: &str,
@@ -285,11 +314,107 @@ pub fn issue_create(host: &str, repo: &str, title_file: &Path, body_file: &Path)
     a
 }
 
+/// The project's labels with their colours, every page.
+pub fn label_list(host: &str, repo: &str) -> Vec<String> {
+    let mut a = api_get(host, &format!("{}/labels?per_page=100", project(repo)));
+    a.push("--paginate".into());
+    a
+}
+
+/// Everyone who can be assigned or asked to review (inherited members too), every page.
+pub fn members(host: &str, repo: &str) -> Vec<String> {
+    let mut a = api_get(host, &format!("{}/members/all?per_page=100", project(repo)));
+    a.push("--paginate".into());
+    a
+}
+
+/// `glab mr update` or `glab issue update` adding and taking away labels (`--label`,
+/// `--unlabel`), assignees or reviewers (`+name` / `-name`, glab's own prefixes).
+pub fn update(
+    repo: &str,
+    on: crate::forge::Item,
+    what: &str,
+    c: &crate::forge::Change,
+) -> Vec<String> {
+    let (noun, n) = match on {
+        crate::forge::Item::ChangeRequest(n) => ("mr", n),
+        crate::forge::Item::Issue(n) => ("issue", n),
+    };
+    let mut a = v(&[noun, "update", &n.to_string(), "-R", repo]);
+    if what == "label" {
+        if !c.add.is_empty() {
+            a.push("--label".into());
+            a.push(c.add.join(","));
+        }
+        if !c.remove.is_empty() {
+            a.push("--unlabel".into());
+            a.push(c.remove.join(","));
+        }
+        return a;
+    }
+    for x in &c.add {
+        a.push(format!("--{what}"));
+        a.push(format!("+{x}"));
+    }
+    for x in &c.remove {
+        a.push(format!("--{what}"));
+        a.push(format!("-{x}"));
+    }
+    a
+}
+
+/// `glab mr close` or `glab mr reopen`.
+pub fn mr_state(repo: &str, iid: u64, open: bool) -> Vec<String> {
+    let verb = if open { "reopen" } else { "close" };
+    v(&["mr", verb, &iid.to_string(), "-R", repo])
+}
+
+/// Replaces a note's text on a merge request or an issue.
+pub fn note_edit(
+    host: &str,
+    repo: &str,
+    on: crate::forge::Item,
+    id: &str,
+    body_file: &Path,
+) -> Vec<String> {
+    let thing = match on {
+        crate::forge::Item::ChangeRequest(n) => format!("merge_requests/{n}"),
+        crate::forge::Item::Issue(n) => format!("issues/{n}"),
+    };
+    let mut a = v(&["api", "--hostname", host, "-X", "PUT"]);
+    a.push(format!("{}/{thing}/notes/{id}", project(repo)));
+    a.push("-F".into());
+    a.push(format!("body=@{}", body_file.to_string_lossy()));
+    a
+}
+
 pub fn mr_approve(repo: &str, iid: u64) -> Vec<String> {
     v(&["mr", "approve", &iid.to_string(), "-R", repo])
 }
 
 /// Runs a pipeline's failed jobs again.
+/// A pipeline's jobs, every page.
+pub fn pipeline_jobs_all(host: &str, repo: &str, pipeline: u64) -> Vec<String> {
+    let mut a = api_get(
+        host,
+        &format!("{}/pipelines/{pipeline}/jobs?per_page=100", project(repo)),
+    );
+    a.push("--paginate".into());
+    a
+}
+
+/// One job's log, as plain text.
+pub fn job_trace(host: &str, repo: &str, job: u64) -> Vec<String> {
+    api_get(host, &format!("{}/jobs/{job}/trace", project(repo)))
+}
+
+pub fn pipeline_cancel(host: &str, repo: &str, pipeline: u64) -> Vec<String> {
+    api_post(
+        host,
+        &format!("{}/pipelines/{pipeline}/cancel", project(repo)),
+    )
+}
+
 pub fn pipeline_retry(host: &str, repo: &str, pipeline: u64) -> Vec<String> {
     api_post(
         host,
@@ -314,6 +439,69 @@ pub fn paste_login(host: &str) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pipeline_jobs_traces_and_cancel_are_api_paths() {
+        assert!(
+            pipeline_jobs("h", "g/p", 7)
+                .iter()
+                .any(|x| x.starts_with("projects/g%2Fp/pipelines/7/jobs"))
+        );
+        assert!(job_trace("h", "g/p", 3).contains(&"projects/g%2Fp/jobs/3/trace".to_string()));
+        assert!(
+            pipeline_cancel("h", "g/p", 7)
+                .contains(&"projects/g%2Fp/pipelines/7/cancel".to_string())
+        );
+    }
+
+    #[test]
+    fn updates_use_glab_words_and_prefixes() {
+        use crate::forge::{Change, Item};
+        let c = Change {
+            add: vec!["a".into(), "b".into()],
+            remove: vec!["c".into()],
+        };
+        assert_eq!(
+            update("g/p", Item::Issue(2), "label", &c),
+            [
+                "issue",
+                "update",
+                "2",
+                "-R",
+                "g/p",
+                "--label",
+                "a,b",
+                "--unlabel",
+                "c"
+            ]
+        );
+        let r = update("g/p", Item::ChangeRequest(5), "reviewer", &c);
+        assert_eq!(r[..2], ["mr", "update"]);
+        assert!(r.windows(2).any(|w| w == ["--reviewer", "+a"]));
+        assert!(r.windows(2).any(|w| w == ["--reviewer", "-c"]));
+        assert_eq!(mr_state("g/p", 5, false)[1], "close");
+        let e = note_edit("h", "g/p", Item::ChangeRequest(5), "77", Path::new("b"));
+        assert!(e.contains(&"projects/g%2Fp/merge_requests/5/notes/77".to_string()));
+        assert!(label_list("h", "g/p").contains(&"--paginate".to_string()));
+        assert!(
+            members("h", "g/p")[1..]
+                .iter()
+                .any(|x| x.contains("members/all"))
+        );
+    }
+
+    #[test]
+    fn draft_notes_post_then_publish_in_one_go() {
+        let a = mr_draft_note("gitlab.com", "g/p", 3, std::path::Path::new("n.json"));
+        assert!(
+            a.iter()
+                .any(|x| x == "projects/g%2Fp/merge_requests/3/draft_notes")
+        );
+        assert_eq!(a.last().unwrap(), "n.json");
+        let p = mr_publish_drafts("gitlab.com", "g/p", 3);
+        assert!(p.iter().any(|x| x.ends_with("/draft_notes/bulk_publish")));
+        assert!(issue_list_closed("g/p").contains(&"--closed".to_string()));
+    }
 
     #[test]
     fn nested_groups_are_one_encoded_segment() {

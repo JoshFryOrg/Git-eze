@@ -345,7 +345,11 @@ mod tests {
     fn git_words_come_with_a_plain_one() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut found = Vec::new();
-        for f in ["src/ui/strings.rs", "src/ui/strings/features.rs"] {
+        for f in [
+            "src/ui/strings.rs",
+            "src/ui/strings/features.rs",
+            "src/ui/strings/reviews.rs",
+        ] {
             found.extend(unexplained(&std::fs::read_to_string(root.join(f)).unwrap()));
         }
         assert!(

@@ -173,6 +173,14 @@ impl crate::forge::Forge for Gh {
         })
     }
 
+    fn closed_issues(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::Issue>> {
+        Box::pin(async move {
+            Ok(model::neutral(model::parse_issues(
+                &self.read(args::issue_list_in(&self.repo, "closed")).await?,
+            )?))
+        })
+    }
+
     fn releases(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::Release>> {
         Box::pin(async move {
             model::parse_releases(
@@ -326,6 +334,114 @@ impl crate::forge::Forge for Gh {
         Box::pin(async move {
             let f = MessageFile::new(&c.body).map_err(|e| GitError::Other(e.to_string()))?;
             self.act(args::add_review_comment(&self.repo, number, c, &f.path))
+                .await
+        })
+    }
+
+    fn merge_methods(&self) -> crate::forge::ForgeFuture<'_, Vec<MergeMethod>> {
+        Box::pin(async move {
+            model::parse_merge_methods(&self.read(args::merge_settings(&self.repo)).await?)
+        })
+    }
+
+    fn run_jobs(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::RunJob>> {
+        Box::pin(async move {
+            model::parse_run_jobs(&self.read(args::run_jobs(&self.repo, run_id)).await?)
+        })
+    }
+
+    fn job_log(&self, _run_id: u64, job_id: u64) -> crate::forge::ForgeFuture<'_, Vec<u8>> {
+        Box::pin(async move { self.read(args::job_log(&self.repo, job_id)).await })
+    }
+
+    fn cancel_run(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::run_cancel(&self.repo, run_id)).await })
+    }
+
+    fn rerun_all(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::run_rerun_all(&self.repo, run_id)).await })
+    }
+
+    fn labels(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::LabelInfo>> {
+        Box::pin(
+            async move { model::parse_labels(&self.read(args::label_list(&self.repo)).await?) },
+        )
+    }
+
+    fn assignable_users(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::ForgeUser>> {
+        Box::pin(async move {
+            Ok(model::parse_logins(
+                &self.read(args::assignees(&self.repo)).await?,
+            ))
+        })
+    }
+
+    fn set_labels<'a>(
+        &'a self,
+        on: crate::forge::Item,
+        c: &'a crate::forge::Change,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move { self.act(args::edit(&self.repo, on, "label", c)).await })
+    }
+
+    fn set_assignees<'a>(
+        &'a self,
+        on: crate::forge::Item,
+        c: &'a crate::forge::Change,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move { self.act(args::edit(&self.repo, on, "assignee", c)).await })
+    }
+
+    fn request_reviewers<'a>(
+        &'a self,
+        number: u64,
+        c: &'a crate::forge::Change,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            self.act(args::edit(
+                &self.repo,
+                crate::forge::Item::ChangeRequest(number),
+                "reviewer",
+                c,
+            ))
+            .await
+        })
+    }
+
+    fn set_change_request_open(
+        &self,
+        number: u64,
+        open: bool,
+    ) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::pr_state(&self.repo, number, open)).await })
+    }
+
+    fn edit_comment<'a>(
+        &'a self,
+        _on: crate::forge::Item,
+        id: &'a str,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(GitError::Other(
+                    "this comment cannot be edited from here".into(),
+                ));
+            }
+            let f = MessageFile::new(body).map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::comment_edit(&self.repo, id, &f.path)).await
+        })
+    }
+
+    fn submit_review<'a>(
+        &'a self,
+        number: u64,
+        r: &'a crate::forge::NewReview,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = MessageFile::new(&model::review_json(r))
+                .map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::pr_review_submit(&self.repo, number, &f.path))
                 .await
         })
     }

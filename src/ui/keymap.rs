@@ -113,6 +113,10 @@ actions!(
         PrTabCommits,
         PrTabFiles,
         PrTabChecks,
+        SendComment,
+        IssueFilterOpen,
+        IssueFilterClosed,
+        IssueFilterMine,
         OpenResolver,
         ContinueOperation,
         AbortOperation,
@@ -260,7 +264,11 @@ pub fn area_of(id: &str) -> Area {
         | "pr-tab-conversation"
         | "pr-tab-commits"
         | "pr-tab-files"
-        | "pr-tab-checks" => Area::GitHub,
+        | "pr-tab-checks"
+        | "send-comment"
+        | "issue-filter-open"
+        | "issue-filter-closed"
+        | "issue-filter-mine" => Area::GitHub,
         id if id.starts_with("ai-") => Area::Ai,
         _ => Area::General,
     }
@@ -781,6 +789,34 @@ pub fn commands() -> Vec<Command> {
             None
         ),
         cmd!(
+            "send-comment",
+            s::CMD_SEND_COMMENT,
+            SendComment,
+            [concat!(MOD!(), "-enter")],
+            Some("CommentBox")
+        ),
+        cmd!(
+            "issue-filter-open",
+            s::CMD_ISSUE_OPEN,
+            IssueFilterOpen,
+            [],
+            None
+        ),
+        cmd!(
+            "issue-filter-closed",
+            s::CMD_ISSUE_CLOSED,
+            IssueFilterClosed,
+            [],
+            None
+        ),
+        cmd!(
+            "issue-filter-mine",
+            s::CMD_ISSUE_MINE,
+            IssueFilterMine,
+            [],
+            None
+        ),
+        cmd!(
             "open-resolver",
             s::CMD_OPEN_RESOLVER,
             OpenResolver,
@@ -991,6 +1027,10 @@ pub fn cli(id: &str) -> Option<Cli> {
         "pr-tab-conversation" => Cli::Command("pr timeline"),
         "pr-tab-commits" | "pr-tab-files" => Cli::Command("pr view"),
         "pr-tab-checks" => Cli::Command("pr checks"),
+        "send-comment" => Cli::Command("pr comment"),
+        "issue-filter-open" => Cli::Command("issue list"),
+        "issue-filter-closed" => Cli::Command("issue list --closed"),
+        "issue-filter-mine" => Cli::Command("issue list --mine"),
         "open-resolver" => Cli::Command("conflict list"),
         "continue-operation" => Cli::Command("continue"),
         "abort-operation" => Cli::Command("abort"),

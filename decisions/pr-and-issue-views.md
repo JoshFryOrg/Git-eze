@@ -165,4 +165,22 @@ dialog (`Tab::text_dialog`) already sends Markdown through the same `Forge` call
 
 **Recommendation:** A, then B as a follow-up.
 
-**Answer:** A (agent's choice, 2026-12-18, to confirm). The inline composer is still owed (plan phase 2).
+**Answer:** A (agent's choice, 2026-12-18, to confirm). The inline composer is now built too (`ui/tab/github/composer.rs`, Ctrl+Enter sends).
+
+### D11. Choices made while building phases 2 to 7, to confirm
+
+status: answered
+
+**Evidence:** Built on `feat/pr-issue-views-2` (commits ccc3cf1 to 0ebbc1a).
+
+- **A. As built (recommended).** Example: a pending review lives in memory per pull request and is lost if the
+  app closes; GitLab has no "Run all again" (glab cannot); Azure DevOps sends each comment at once (no pending
+  state); Gitea drafts are the `WIP:` title prefix; the Files tab uses the same Path/Tree toggle as staging;
+  labels, people and run logs are GitHub and GitLab only for now; Azure and Bitbucket keep their issues and
+  conversations in the browser. Drawback: a closed app drops an unsent review.
+- **B. Keep pending reviews on disk.** Example: reopening the app shows the unsent comments. Drawback: typed
+  text saved by the app, and a stale review after a force push.
+
+**Recommendation:** A, because it adds no saved state.
+
+**Answer:** A (agent's choice, 2026-12-18, to confirm).

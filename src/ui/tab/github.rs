@@ -28,11 +28,17 @@ use crate::forge::{
 use crate::forge::{ChangeRequestDetail as PrDetail, Check};
 use crate::git::GitError;
 use crate::ui::labels::clip_with_tip;
+mod composer;
 mod dialogs;
 mod issue;
+mod logs;
+mod pending;
+mod pickers;
 mod pr;
 mod views;
+pub(super) use composer::comment_box;
 pub(super) use issue::IssueView;
+pub(super) use logs::LogView;
 pub(super) use pr::PrTab;
 
 /// How often the timer looks whether a read is due (the interval itself is
@@ -56,6 +62,12 @@ pub(super) struct PrView {
     pub timeline: Vec<forge_api::TimelineItem>,
     /// The tab shown (D2).
     pub tab: PrTab,
+    /// The commits whose whole message is unfolded, by id.
+    pub unfolded: std::collections::HashSet<String>,
+    /// The newest CI run of each pipeline for its head commit, for Re-run failed.
+    pub runs: Vec<Run>,
+    /// The ways the repository allows merging (the merge dialog offers only these).
+    pub merge_methods: Vec<MergeMethod>,
 }
 
 /// What one background read found.
@@ -482,6 +494,7 @@ impl Tab {
         };
         self.close_diff(cx);
         self.issue_view = None;
+        self.log_view = None;
         self.pr_view = Some(PrView {
             number,
             detail: None,
@@ -492,8 +505,12 @@ impl Tab {
             comments: Vec::new(),
             timeline: Vec::new(),
             tab: PrTab::default(),
+            unfolded: Default::default(),
+            runs: Vec::new(),
+            merge_methods: Vec::new(),
         });
         self.load_pr(gh, number, cx);
+        self.load_forge_meta(cx);
         cx.notify();
     }
 
@@ -516,11 +533,23 @@ impl Tab {
                 } else {
                     Vec::new()
                 };
-                Ok::<_, GitError>((detail, checks, comments, timeline))
+                let runs = if gh.capabilities().check_reruns && !detail.from_fork {
+                    gh.runs(&detail.head_branch, &detail.head_sha)
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let methods = if gh.capabilities().merge {
+                    gh.merge_methods().await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                Ok::<_, GitError>((detail, checks, comments, timeline, (runs, methods)))
             }
             .await;
             let result = match result {
-                Ok((detail, checks, comments, timeline)) => {
+                Ok((detail, checks, comments, timeline, runs)) => {
                     let local = repo.has_commit(&detail.head_sha).await
                         && repo.has_commit(&detail.base_sha).await;
                     let files = if local {
@@ -530,7 +559,7 @@ impl Tab {
                     } else {
                         None
                     };
-                    Ok((detail, checks, files, comments, timeline))
+                    Ok((detail, checks, files, comments, timeline, runs))
                 }
                 Err(e) => Err(e),
             };
@@ -539,7 +568,9 @@ impl Tab {
                     return;
                 };
                 match result {
-                    Ok((detail, checks, files, comments, timeline)) => {
+                    Ok((detail, checks, files, comments, timeline, (runs, methods))) => {
+                        view.runs = runs;
+                        view.merge_methods = methods;
                         view.comments = comments;
                         view.timeline = timeline;
                         view.needs_fetch = files.is_none();
@@ -792,11 +823,14 @@ impl Tab {
                 .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let mut menu = menu;
                     for r in &runs {
-                        let url = r.url.clone();
+                        let (run, w) = (r.clone(), weak.clone());
                         let g = check_glyph(r.check_state());
                         menu = menu.item(
                             PopupMenuItem::new(format!("{} {} {}", s::VIEW_LOGS, r.pipeline, g))
-                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                                .on_click(move |_, _, cx| {
+                                    let _ =
+                                        w.update(cx, |this, cx| this.open_run_log(run.clone(), cx));
+                                }),
                         );
                     }
                     let failed: Vec<Run> = runs

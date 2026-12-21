@@ -990,6 +990,106 @@ Data: `{number, id, thread}`
 - `--body`
 - `--body-file`
 
+### `pr labels`
+
+Adds (--add) and takes away (--remove) labels on a pull request. (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `pr assign`
+
+Assigns (--add) and unassigns (--remove) people on a pull request. (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `pr request-review`
+
+Asks people to review a pull request (--add), or takes the request back (--remove). (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `pr close`
+
+Closes a pull request without merging (its branch stays). (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{number, state, dry_run}`
+
+- `<number>` (required)
+
+### `pr reopen`
+
+Reopens a closed pull request. (works on a repository)
+
+Data: `{number, state, dry_run}`
+
+- `<number>` (required)
+
+### `pr edit-comment`
+
+Replaces the text of one of your comments on a pull request. (works on a repository)
+
+Data: `{number, id, dry_run}`
+
+- `<number>` (required)
+- `<id>` (required): The comment's id (from `view --json` or `timeline --json`)
+- `--body`
+- `--body-file`
+
+### `issue labels`
+
+Adds (--add) and takes away (--remove) labels on an issue. (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `issue assign`
+
+Assigns (--add) and unassigns (--remove) people on an issue. (works on a repository)
+
+Data: `{number, add, remove, dry_run}`
+
+- `<number>` (required)
+- `--add`: A name to add (repeat for more)
+- `--remove`: A name to take away (repeat for more)
+
+### `issue edit-comment`
+
+Replaces the text of one of your comments on an issue. (works on a repository)
+
+Data: `{number, id, dry_run}`
+
+- `<number>` (required)
+- `<id>` (required): The comment's id (from `view --json` or `timeline --json`)
+- `--body`
+- `--body-file`
+
+### `pr submit-review`
+
+Sends comments on lines (--comments-file JSON) and an optional verdict as one review. (works on a repository)
+
+Data: `{number, comments, verdict, dry_run}`
+
+- `<number>` (required)
+- `--approve` one of true, false
+- `--request-changes` one of true, false
+- `--body`
+- `--comments-file`
+
 ### `pr review`
 
 Approves a pull request (--approve) or requests changes (--request-changes --body). (works on a repository)
@@ -1126,11 +1226,54 @@ What needs you now: reviews asked of you, and your pull requests with failing ch
 
 Data: `{login, notifications: [{kind, number, title, url}]}`
 
+### `run list`
+
+The newest CI run of each pipeline for the checked-out commit. (works on a repository)
+
+Data: `{runs: [{id, pipeline, title, state, url}]}`
+
+### `run view`
+
+One CI run's jobs. (works on a repository)
+
+Data: `{run, jobs: [{id, name, stage, state, url}]}`
+
+- `<run>` (required)
+
+### `run log`
+
+One job's log: its last 10,000 lines, colour codes taken out. (works on a repository)
+
+Data: `{run, job, cut, lines}`
+
+- `<run>` (required)
+- `<job>` (required)
+
+### `run rerun`
+
+Runs a CI run's failed jobs again, or with --all every job. (works on a repository)
+
+Data: `{run, all, dry_run}`
+
+- `<run>` (required)
+- `--all` one of true, false
+
+### `run cancel`
+
+Stops a CI run still going. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{run, dry_run}`
+
+- `<run>` (required)
+
 ### `issue list`
 
-Open issues. (works on a repository)
+Open issues; --closed the latest closed, --mine yours (written or assigned). (works on a repository)
 
-Data: `{issues: [{number, title, author, labels, url}]}`
+Data: `{issues: [{number, title, author, labels, assignees, url}]}`
+
+- `--closed` one of true, false
+- `--mine` one of true, false
 
 ### `issue view`
 
