@@ -66,6 +66,8 @@ pub(super) struct PrView {
     pub unfolded: std::collections::HashSet<String>,
     /// The newest CI run of each pipeline for its head commit, for Re-run failed.
     pub runs: Vec<Run>,
+    /// The ways the repository allows merging (the merge dialog offers only these).
+    pub merge_methods: Vec<MergeMethod>,
 }
 
 /// What one background read found.
@@ -505,6 +507,7 @@ impl Tab {
             tab: PrTab::default(),
             unfolded: Default::default(),
             runs: Vec::new(),
+            merge_methods: Vec::new(),
         });
         self.load_pr(gh, number, cx);
         self.load_forge_meta(cx);
@@ -537,7 +540,12 @@ impl Tab {
                 } else {
                     Vec::new()
                 };
-                Ok::<_, GitError>((detail, checks, comments, timeline, runs))
+                let methods = if gh.capabilities().merge {
+                    gh.merge_methods().await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                Ok::<_, GitError>((detail, checks, comments, timeline, (runs, methods)))
             }
             .await;
             let result = match result {
@@ -560,8 +568,9 @@ impl Tab {
                     return;
                 };
                 match result {
-                    Ok((detail, checks, files, comments, timeline, runs)) => {
+                    Ok((detail, checks, files, comments, timeline, (runs, methods))) => {
                         view.runs = runs;
+                        view.merge_methods = methods;
                         view.comments = comments;
                         view.timeline = timeline;
                         view.needs_fetch = files.is_none();

@@ -205,7 +205,11 @@ impl Forge for Tea {
                     self.login().await,
                     &new.head,
                     &new.base,
-                    &new.title,
+                    &if new.draft {
+                        crate::forge::with_wip(&new.title, true)
+                    } else {
+                        new.title.clone()
+                    },
                     &new.body,
                 ))
                 .await?;
@@ -246,8 +250,23 @@ impl Forge for Tea {
         })
     }
 
-    fn set_draft(&self, _number: u64, _draft: bool) -> crate::forge::ForgeFuture<'_, ()> {
-        Box::pin(async move { Err(refused("drafts")) })
+    /// Gitea's drafts are a `WIP:` title prefix (D3, C): the title is rewritten.
+    fn set_draft(&self, number: u64, draft: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            let d = self.change_request(number).await?;
+            let title = crate::forge::with_wip(&d.title, draft);
+            let f =
+                crate::git::ops::MessageFile::new(&serde_json::json!({"title": title}).to_string())
+                    .map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::pull_edit(
+                &self.repo,
+                self.login().await,
+                number,
+                &f.path,
+            ))
+            .await
+            .map(|_| ())
+        })
     }
 
     fn comment<'a>(&'a self, number: u64, body: &'a str) -> crate::forge::ForgeFuture<'a, ()> {
@@ -649,13 +668,16 @@ mod tests {
             .unwrap();
         assert!(t.review(4, ReviewKind::RequestChanges, "").wait().is_err());
         t.comment(4, "hi").wait().unwrap();
-        assert!(t.set_draft(4, true).wait().is_err());
+        assert!(
+            t.set_draft(4, true).wait().is_err(),
+            "no pull request #4 in the fake"
+        );
         assert!(t.default_branch().wait().is_err());
         t.checkout(4).wait().unwrap();
         let calls: Vec<_> = f
             .calls()
             .into_iter()
-            .filter(|c| !c.starts_with("login list"))
+            .filter(|c| !c.starts_with("login list") && !c.starts_with("pulls list"))
             .collect();
         assert!(calls[0].starts_with("pulls create --head feat --base main --title"));
         assert!(calls[1].contains("--description") && calls[1].contains("description words"));

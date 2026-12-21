@@ -70,3 +70,6 @@ pub const LOG_FULL_IN_BROWSER: &str = "Open full log in browser";
 pub const RUN_CANCEL: &str = "Stop";
 pub const RUN_AGAIN: &str = "Run all again";
 pub const VIEW_RUN_LOG: &str = "Show log";
+
+// Creating and merging (phase 7)
+pub const PR_ASSIGNEES_PH: &str = "Assignees (optional, comma-separated)";

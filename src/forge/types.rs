@@ -442,6 +442,8 @@ pub struct NewChangeRequest {
     pub draft: bool,
     pub reviewers: Vec<String>,
     pub labels: Vec<String>,
+    /// People to assign, where the provider takes them on creation.
+    pub assignees: Vec<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -449,6 +451,33 @@ pub enum MergeMethod {
     Merge,
     Squash,
     Rebase,
+}
+
+impl MergeMethod {
+    pub const ALL: [MergeMethod; 3] =
+        [MergeMethod::Merge, MergeMethod::Squash, MergeMethod::Rebase];
+}
+
+/// Gitea's draft convention (D3, C): a title starting `WIP:` or `[WIP]`.
+pub fn wip_title(title: &str) -> bool {
+    let t = title.trim_start().to_ascii_uppercase();
+    t.starts_with("WIP:") || t.starts_with("[WIP]")
+}
+
+/// `title` with Gitea's draft prefix added (`draft`) or taken off.
+pub fn with_wip(title: &str, draft: bool) -> String {
+    let t = title.trim_start();
+    let bare = if wip_title(t) {
+        let cut = if t.starts_with('[') { 5 } else { 4 };
+        t[cut..].trim_start()
+    } else {
+        t
+    };
+    if draft {
+        format!("WIP: {bare}")
+    } else {
+        bare.to_string()
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -584,6 +613,15 @@ mod review_tests {
         let small = JobLog::from_text("50%\r100%\ndone", 10);
         assert!(!small.cut);
         assert_eq!(small.lines, ["100%", "done"]);
+    }
+
+    #[test]
+    fn gitea_drafts_are_a_wip_title() {
+        assert!(wip_title("WIP: thing") && wip_title("[wip] thing") && !wip_title("Wipe it"));
+        assert_eq!(with_wip("Fix", true), "WIP: Fix");
+        assert_eq!(with_wip("WIP: Fix", true), "WIP: Fix");
+        assert_eq!(with_wip("[WIP] Fix", false), "Fix");
+        assert_eq!(with_wip("Fix", false), "Fix");
     }
 
     #[test]

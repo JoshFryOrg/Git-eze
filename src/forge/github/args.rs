@@ -206,6 +206,10 @@ pub fn pr_create(repo: &str, pr: &NewPr, body_file: &Path) -> Vec<String> {
         a.push("--label".into());
         a.push(l.clone());
     }
+    for p in &pr.assignees {
+        a.push("--assignee".into());
+        a.push(p.clone());
+    }
     a
 }
 
@@ -229,6 +233,17 @@ pub fn pr_merge(repo: &str, number: u64, method: MergeMethod, delete_branch: boo
         a.push("--delete-branch".into());
     }
     a
+}
+
+/// Which merge buttons the repository allows.
+pub fn merge_settings(repo: &str) -> Vec<String> {
+    v(&[
+        "repo",
+        "view",
+        repo,
+        "--json",
+        "mergeCommitAllowed,squashMergeAllowed,rebaseMergeAllowed",
+    ])
 }
 
 /// The repository's labels with their colours.
@@ -464,6 +479,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn merge_settings_ask_for_the_three_switches() {
+        let a = merge_settings("o/r");
+        assert_eq!(a[..3], ["repo", "view", "o/r"]);
+        assert!(a.last().unwrap().contains("squashMergeAllowed"));
+    }
+
+    #[test]
     fn run_jobs_logs_cancel_and_rerun_name_the_run() {
         assert_eq!(
             run_jobs("o/r", 9),
@@ -564,6 +586,7 @@ mod tests {
             draft: true,
             reviewers: vec!["alice".into(), "org/team".into()],
             labels: vec!["bug fix".into()],
+            assignees: Vec::new(),
         };
         let a = pr_create("o/r", &pr, Path::new("/tmp/b o d y.md"));
         assert_eq!(

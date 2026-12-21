@@ -96,8 +96,8 @@ impl PullRow {
                 .map(t::ForgeUser::new)
                 .collect(),
             state: pr_state(&self.state),
-            // tea's list shows no draft flag, review decision or requested reviewers.
-            is_draft: false,
+            // tea's list shows no draft flag: Gitea's own `WIP:` title prefix is it (D3, C).
+            is_draft: t::wip_title(&self.title),
             review_decision: String::new(),
             review_requests: Vec::new(),
             checks_state: ci_state(&self.ci),
@@ -120,6 +120,7 @@ impl PullRow {
             body: self.body.clone(),
             author: cr.author,
             state: cr.state,
+            is_draft: cr.is_draft,
             labels: names(&self.labels),
             head_branch: cr.head_branch,
             base_branch: cr.base_branch,

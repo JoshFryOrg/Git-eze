@@ -997,6 +997,7 @@ fn the_pull_request_and_issue_views_draw_and_switch_tabs(cx: &mut TestAppContext
                 tab: PrTab::Conversation,
                 unfolded: Default::default(),
                 runs: Vec::new(),
+                merge_methods: Vec::new(),
             });
             cx.notify();
         })

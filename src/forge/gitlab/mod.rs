@@ -219,10 +219,31 @@ impl Forge for Gl {
             #[derive(serde::Deserialize)]
             struct Made {
                 web_url: String,
+                #[serde(default)]
+                iid: u64,
             }
-            Ok(serde_json::from_slice::<Made>(&out)
-                .map(|m| m.web_url)
-                .unwrap_or_default())
+            let made = serde_json::from_slice::<Made>(&out).ok();
+            // The REST call takes people only as ids: they are added by name with glab after.
+            if let Some(m) = made.as_ref().filter(|m| m.iid != 0) {
+                let on = crate::forge::Item::ChangeRequest(m.iid);
+                if !new.assignees.is_empty() {
+                    let c = crate::forge::Change {
+                        add: new.assignees.clone(),
+                        remove: Vec::new(),
+                    };
+                    self.act(args::update(&self.repo, on, "assignee", &c))
+                        .await?;
+                }
+                if !new.reviewers.is_empty() {
+                    let c = crate::forge::Change {
+                        add: new.reviewers.clone(),
+                        remove: Vec::new(),
+                    };
+                    self.act(args::update(&self.repo, on, "reviewer", &c))
+                        .await?;
+                }
+            }
+            Ok(made.map(|m| m.web_url).unwrap_or_default())
         })
     }
 

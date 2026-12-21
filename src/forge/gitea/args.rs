@@ -140,6 +140,22 @@ fn api(repo: &str, login: Option<&str>, extra: &[&str], endpoint: String) -> Vec
     a
 }
 
+/// Changes a pull request's title from a JSON file (`{"title": ...}`): a draft's `WIP:` prefix.
+pub fn pull_edit(
+    repo: &str,
+    login: Option<&str>,
+    index: u64,
+    body_file: &std::path::Path,
+) -> Vec<String> {
+    let data = format!("@{}", body_file.to_string_lossy());
+    api(
+        repo,
+        login,
+        &["-X", "PATCH", "-d", &data],
+        format!("repos/{repo}/pulls/{index}"),
+    )
+}
+
 /// A pull request's reviews (N3a).
 pub fn reviews(repo: &str, login: Option<&str>, index: u64) -> Vec<String> {
     api(
@@ -179,6 +195,14 @@ pub fn review_with_comments(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_draft_is_a_title_patch_from_a_file() {
+        let a = pull_edit("o/r", None, 4, std::path::Path::new("t.json"));
+        assert!(a.windows(2).any(|w| w == ["-X", "PATCH"]));
+        assert!(a.contains(&"@t.json".to_string()));
+        assert_eq!(a.last().unwrap(), "repos/o/r/pulls/4");
+    }
 
     #[test]
     fn reads_ask_for_json_and_name_the_repo_and_login() {

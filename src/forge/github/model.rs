@@ -187,6 +187,40 @@ pub struct Label {
     pub color: String,
 }
 
+/// The allowed merge methods from `args::merge_settings`; all three when none is said.
+pub fn parse_merge_methods(bytes: &[u8]) -> Result<Vec<t::MergeMethod>, GitError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct M {
+        #[serde(default = "yes")]
+        merge_commit_allowed: bool,
+        #[serde(default = "yes")]
+        squash_merge_allowed: bool,
+        #[serde(default = "yes")]
+        rebase_merge_allowed: bool,
+    }
+    fn yes() -> bool {
+        true
+    }
+    let m: M = serde_json::from_slice(bytes).map_err(|e| GitError::Parse {
+        what: "gh repo view",
+        detail: e.to_string(),
+    })?;
+    let out: Vec<t::MergeMethod> = [
+        (m.merge_commit_allowed, t::MergeMethod::Merge),
+        (m.squash_merge_allowed, t::MergeMethod::Squash),
+        (m.rebase_merge_allowed, t::MergeMethod::Rebase),
+    ]
+    .into_iter()
+    .filter_map(|(on, k)| on.then_some(k))
+    .collect();
+    Ok(if out.is_empty() {
+        t::MergeMethod::ALL.to_vec()
+    } else {
+        out
+    })
+}
+
 /// The labels from `gh label list --json name,color`.
 pub fn parse_labels(bytes: &[u8]) -> Result<Vec<t::LabelInfo>, GitError> {
     let list: Vec<Label> = parse("gh label list", bytes)?;
@@ -874,6 +908,16 @@ pub fn review_json(r: &t::NewReview) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merge_methods_follow_the_repository() {
+        let m = parse_merge_methods(
+            br#"{"mergeCommitAllowed":false,"squashMergeAllowed":true,"rebaseMergeAllowed":false}"#,
+        )
+        .unwrap();
+        assert_eq!(m, [t::MergeMethod::Squash]);
+        assert_eq!(parse_merge_methods(b"{}").unwrap().len(), 3);
+    }
 
     #[test]
     fn run_jobs_and_logs_read() {

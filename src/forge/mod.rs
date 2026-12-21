@@ -95,6 +95,7 @@ impl ForgeKind {
             // tea has no machine output for checks or runs, no drafts, and takes a token or any
             // typed text only as an argument (`forge::gitea`). Line comments go through
             // `tea api` as a review; Gitea's API has no way to answer one comment (N3a).
+            // Drafts are Gitea's own `WIP:` title prefix (D3, C).
             ForgeKind::Gitea => Capabilities {
                 run_logs: false,
                 cancel_runs: false,
@@ -107,7 +108,6 @@ impl ForgeKind {
                 review_replies: false,
                 timeline: false,
                 issue_view: false,
-                drafts: false,
                 checks: false,
                 check_reruns: false,
                 token_signin: false,
@@ -195,6 +195,10 @@ pub trait Forge: Send + Sync {
     fn create_change_request<'a>(&'a self, new: &'a NewChangeRequest) -> ForgeFuture<'a, String>;
     fn checkout(&self, number: u64) -> ForgeFuture<'_, ()>;
     fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> ForgeFuture<'_, ()>;
+    /// The ways this repository allows merging; all three where the provider does not say.
+    fn merge_methods(&self) -> ForgeFuture<'_, Vec<MergeMethod>> {
+        Box::pin(async { Ok(MergeMethod::ALL.to_vec()) })
+    }
     fn set_draft(&self, number: u64, draft: bool) -> ForgeFuture<'_, ()>;
     fn comment<'a>(&'a self, number: u64, body: &'a str) -> ForgeFuture<'a, ()>;
     fn review<'a>(&'a self, number: u64, kind: ReviewKind, body: &'a str) -> ForgeFuture<'a, ()>;

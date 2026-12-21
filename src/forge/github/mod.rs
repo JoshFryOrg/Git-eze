@@ -338,6 +338,12 @@ impl crate::forge::Forge for Gh {
         })
     }
 
+    fn merge_methods(&self) -> crate::forge::ForgeFuture<'_, Vec<MergeMethod>> {
+        Box::pin(async move {
+            model::parse_merge_methods(&self.read(args::merge_settings(&self.repo)).await?)
+        })
+    }
+
     fn run_jobs(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::RunJob>> {
         Box::pin(async move {
             model::parse_run_jobs(&self.read(args::run_jobs(&self.repo, run_id)).await?)
