@@ -671,7 +671,8 @@ impl Tab {
                     if let Ok(m) = message {
                         let wanted = crate::git::trailers::co_authors(&m)
                             .into_iter()
-                            .map(|c| (c.email, id.clone()))
+                            // No commit: its GitHub author is the primary author, not this one.
+                            .map(|c| (c.email, String::new()))
                             .collect();
                         state.commit_message = Some((id.clone(), m));
                         this.request_avatars(wanted, cx);

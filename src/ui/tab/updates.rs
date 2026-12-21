@@ -203,6 +203,10 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        // One update at a time: both would share the same download folder.
+        if self.updates_page.as_ref().is_some_and(|p| p.busy) {
+            return;
+        }
         self.confirm_as(
             window,
             cx,
@@ -313,6 +317,7 @@ impl Tab {
             .app_update_to_offer(later.as_deref())?;
         let theme = cx.theme().clone();
         let (v1, v2) = (version.clone(), version.clone());
+        let busy = self.updates_page.as_ref().is_some_and(|p| p.busy);
         Some(
             div()
                 .id("update-banner")
@@ -339,10 +344,11 @@ impl Tab {
                         crate::ui::button::Size::Small,
                     ))
                     .label(s::UPD_BANNER_NOW)
+                    .disabled(busy)
                     .on_click(cx.listener(move |this, _, w, cx| {
                         this.confirm_self_update(v1.clone(), w, cx)
                     })),
-                    true,
+                    !busy,
                 ))
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::in_row(crate::ui::button::secondary(

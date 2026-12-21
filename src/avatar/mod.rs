@@ -26,7 +26,8 @@ pub enum Avatar {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Lookup {
     pub email: String,
-    /// A commit by this author, for asking GitHub which account made it.
+    /// A commit by this author, for asking GitHub which account made it. Empty for a co-author:
+    /// a commit's GitHub author is its primary author, never a co-author.
     pub commit: String,
     /// `owner/repo` when the repository's origin is on GitHub.
     pub github_repo: Option<String>,
@@ -87,6 +88,7 @@ pub async fn resolve(lookup: &Lookup, gh: Option<&Runner>, dir: &Path) -> Avatar
     if let Some(u) = github_noreply_url(&lookup.email) {
         urls.push(u);
     } else if let (Some(gh), Some(repo)) = (gh, &lookup.github_repo)
+        && !lookup.commit.is_empty()
         && let Some(u) = github_commit_avatar(gh, repo, &lookup.commit).await
     {
         urls.push(u);
