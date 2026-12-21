@@ -301,6 +301,65 @@ impl Tab {
         );
     }
 
+    /// A bar across the top of the window while a new Git-eze waits (maintainer, 2026-12-21:
+    /// more than the dot): Update now asks as the Updates page does; Later hides it until a
+    /// newer version. Updates to git, gh and josh keep only the dot.
+    pub(super) fn render_update_banner(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let later = self.settings.update_later.clone();
+        let version = cx
+            .global::<app_state::AppState>()
+            .updates
+            .as_ref()?
+            .app_update_to_offer(later.as_deref())?;
+        let theme = cx.theme().clone();
+        let (v1, v2) = (version.clone(), version.clone());
+        Some(
+            div()
+                .id("update-banner")
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap_2()
+                .px_3()
+                .h(rems(crate::ui::layout::GRAPH_BAR_H))
+                .bg(theme.accent.opacity(0.18))
+                .border_b_1()
+                .border_color(theme.border)
+                .child(
+                    crate::ui::icons::inline(crate::ui::icons::WHATS_NEW).text_color(theme.accent),
+                )
+                .child(div().flex_1().min_w_0().truncate().child(format!(
+                    "{} {version} {}",
+                    s::APP_NAME,
+                    s::UPD_BANNER_READY
+                )))
+                .child(crate::ui::toolbar::pointer(
+                    crate::ui::button::in_row(crate::ui::button::primary(
+                        "update-now",
+                        crate::ui::button::Size::Small,
+                    ))
+                    .label(s::UPD_BANNER_NOW)
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.confirm_self_update(v1.clone(), w, cx)
+                    })),
+                    true,
+                ))
+                .child(crate::ui::toolbar::pointer(
+                    crate::ui::button::in_row(crate::ui::button::secondary(
+                        "update-later",
+                        crate::ui::button::Size::Small,
+                    ))
+                    .label(s::UPD_BANNER_LATER)
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        let v = v2.clone();
+                        app_state::update_settings(cx, move |st| st.update_later = Some(v));
+                    })),
+                    true,
+                ))
+                .into_any_element(),
+        )
+    }
+
     /// The toolbar's Updates button, marked when an update is waiting.
     pub(super) fn render_updates_button(&self, cx: &mut Context<Self>) -> AnyElement {
         let waiting = cx
@@ -569,10 +628,10 @@ impl Tab {
                         .child(div().text_color(theme.warning).child(t))
                         .when(t == s::UPD_GH_SIGNED_OUT, |d| {
                             d.child(crate::ui::toolbar::pointer(
-                                crate::ui::button::secondary(
+                                crate::ui::button::in_row(crate::ui::button::secondary(
                                     "upd-sign-in",
                                     crate::ui::button::Size::Small,
-                                )
+                                ))
                                 .label(s::UPD_SIGN_IN)
                                 .on_click(
                                     cx.listener(|this, _, w, cx| this.open_sign_in(None, w, cx)),

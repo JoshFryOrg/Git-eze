@@ -85,6 +85,19 @@ impl Report {
     pub fn any_waiting(&self) -> bool {
         self.tools.iter().any(ToolStatus::update_waiting)
     }
+
+    /// The new Git-eze version to offer in the window's banner: one is waiting, gh can fetch
+    /// it, and it is not the version the user put off with "Later".
+    pub fn app_update_to_offer(&self, later: Option<&str>) -> Option<String> {
+        if self.gh != GhState::Ready {
+            return None;
+        }
+        let app = self.tools.iter().find(|t| t.tool == Tool::App)?;
+        if !app.update_waiting() {
+            return None;
+        }
+        app.latest_version().filter(|v| Some(v.as_str()) != later)
+    }
 }
 
 /// Why an install or update did not happen, in the terms the UI shows.
@@ -1068,5 +1081,44 @@ mod tests {
         assert_eq!(got, SelfUpdate::Installer(work.join(name)));
         assert_eq!(std::fs::read(work.join(name)).unwrap(), body);
         assert!(!current.exists(), "nothing swapped on Windows");
+    }
+}
+
+#[cfg(test)]
+mod offer_tests {
+    use super::*;
+
+    fn report(gh: GhState, installed: &str, latest: &str) -> Report {
+        Report {
+            gh,
+            tools: vec![ToolStatus {
+                tool: Tool::App,
+                installed: Some(installed.into()),
+                latest: Some(Release {
+                    tag_name: format!("v{latest}"),
+                    assets: Vec::new(),
+                }),
+                latest_note: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn offers_a_newer_app_until_it_is_put_off() {
+        let r = report(GhState::Ready, "0.1.4", "0.1.5");
+        assert_eq!(r.app_update_to_offer(None).as_deref(), Some("0.1.5"));
+        assert_eq!(r.app_update_to_offer(Some("0.1.5")), None);
+        assert_eq!(
+            r.app_update_to_offer(Some("0.1.4")).as_deref(),
+            Some("0.1.5")
+        );
+        assert_eq!(
+            report(GhState::Ready, "0.1.5", "0.1.5").app_update_to_offer(None),
+            None
+        );
+        assert_eq!(
+            report(GhState::SignedOut, "0.1.4", "0.1.5").app_update_to_offer(None),
+            None
+        );
     }
 }

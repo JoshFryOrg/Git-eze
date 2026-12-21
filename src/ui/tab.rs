@@ -597,6 +597,7 @@ impl Render for Tab {
             .bg(theme.background)
             .text_color(theme.foreground)
             .text_sm()
+            .children(self.render_update_banner(cx))
             .child(self.render_toolbar(cx))
             .child(div().flex_1().min_h_0().child(body))
             .when(self.show_timeline && self.repo.is_some(), |d| {
