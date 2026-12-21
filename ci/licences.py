@@ -37,16 +37,31 @@ USE OR OTHER DEALINGS IN THE SOFTWARE."""
 PREFIXES = ("licence", "license", "copying", "notice", "unlicense")
 # Licences a crate may be used under. A crate passes when one of its OR choices uses only these.
 ALLOWED = {
-    "MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC",
-    "Zlib", "Unlicense", "Unicode-3.0", "0BSD", "CC0-1.0", "BSL-1.0", "MPL-2.0", "CDLA-Permissive-2.0",
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unlicense",
+    "Unicode-3.0",
+    "0BSD",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
 }
 
 
 def allowed(expr):
     """Whether an SPDX expression (or the older `A/B` form) offers a choice made only of ALLOWED."""
-    choices = expr.replace("/", " OR ").replace("(", " ").replace(")", " ").split(" OR ")
+    choices = (
+        expr.replace("/", " OR ").replace("(", " ").replace(")", " ").split(" OR ")
+    )
     return any(
-        all(part.strip() in ALLOWED for part in choice.split(" AND ")) for choice in choices
+        all(part.strip() in ALLOWED for part in choice.split(" AND "))
+        for choice in choices
     )
 
 
@@ -58,9 +73,13 @@ def check():
     for p in compiled_crates():
         expr = p.get("license")
         if expr and not allowed(expr):
-            problems.append(f"{p['name']} {p['version']}: licence {expr} is not in ALLOWED")
+            problems.append(
+                f"{p['name']} {p['version']}: licence {expr} is not in ALLOWED"
+            )
         elif p["name"] not in listed:
-            problems.append(f"{p['name']} {p['version']}: not listed; run python3 ci/licences.py")
+            problems.append(
+                f"{p['name']} {p['version']}: not listed; run python3 ci/licences.py"
+            )
     for line in problems:
         print(line)
     return 1 if problems else 0
