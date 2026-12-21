@@ -233,6 +233,10 @@ impl Tab {
                 self.missing_recent = None;
                 self.pr_view = None;
                 self.issue_view = None;
+                // A run log and a pending review belong to the provider of the repository they
+                // were opened in: carried over, they would show (and act on) the wrong one.
+                self.log_view = None;
+                self.pending_reviews.clear();
                 self.explore = None;
                 self.search = None;
                 self.pending_jump = None;

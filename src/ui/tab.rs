@@ -544,6 +544,7 @@ impl Tab {
         }
         self.marked.clear();
         self.pick_anchor = None;
+        self.load_picked(cx);
         cx.notify();
     }
 
@@ -564,6 +565,8 @@ impl Tab {
         if let Selection::Commit(to) = state.selection {
             self.marked = crate::app::picked::run_between(anchor, to, &state.commits);
             self.pick_anchor = Some(anchor);
+            // The files across the run follow the keys, as they follow a Shift+click.
+            self.load_picked(cx);
             cx.notify();
         }
     }

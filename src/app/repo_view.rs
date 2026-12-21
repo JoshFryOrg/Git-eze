@@ -58,6 +58,9 @@ pub struct RepoState {
     layout: Layout,
     /// The lane pin the rows were laid out with: a refresh keeps rows only when it is unchanged.
     laid_with: Option<String>,
+    /// What the loaded history was walked from (`walk_key`): a refresh keeps the rows below
+    /// its fresh page only while this is unchanged.
+    walked: Option<WalkKey>,
     /// More commits may exist beyond the last page.
     pub more: bool,
     /// How many commits the whole graph lists (`git rev-list --count`), read with the first
@@ -210,6 +213,7 @@ impl RepoState {
             rows: Arc::default(),
             layout: Layout::new(),
             laid_with: None,
+            walked: None,
             more: true,
             total: None,
             loading_page: false,
@@ -251,6 +255,7 @@ impl RepoState {
     /// Replaces the graph from a fresh first page (after a refresh). `listed` is how many commits
     /// git listed for it, before stash bookkeeping commits were hidden.
     pub fn reset_graph(&mut self, commits: Vec<Commit>, listed: usize) {
+        self.walked = Some(self.walk_key());
         self.laid_with = self.pinned_tip();
         self.layout = Layout::pinned(self.laid_with.clone());
         self.commits = Arc::default();
@@ -343,7 +348,17 @@ impl RepoState {
             laid_with: self.laid_with.clone(),
             pinned_tip,
             more: self.more,
+            walked: self.walked.clone(),
+            walk_now: self.walk_key(),
         }
+    }
+
+    /// The walk's settings and the names of the refs it starts from. Hiding a branch, deleting
+    /// one or changing a filter can drop commits deep in the history, below any refresh page.
+    pub fn walk_key(&self) -> WalkKey {
+        let mut names: Vec<String> = self.refs.iter().map(|r| r.name.clone()).collect();
+        names.sort_unstable();
+        (self.walk.clone(), names)
     }
 
     /// Puts a merged graph in place (on the UI thread: only swaps). A selected commit is
@@ -353,6 +368,7 @@ impl RepoState {
         self.rows = g.rows;
         self.layout = g.layout;
         self.laid_with = g.laid_with;
+        self.walked = g.walked;
         self.listed = g.listed;
         self.more = g.more;
         if let Selection::Commit(_) = self.selection {
@@ -500,7 +516,13 @@ pub struct GraphSnapshot {
     pub laid_with: Option<String>,
     pub pinned_tip: Option<String>,
     pub more: bool,
+    /// What the loaded rows were walked from, and what the fresh page was.
+    pub walked: Option<WalkKey>,
+    pub walk_now: WalkKey,
 }
+
+/// The walk's settings and its starting refs' names, sorted (`RepoState::walk_key`).
+pub type WalkKey = (crate::git::log::Walk, Vec<String>);
 
 /// A graph ready to put in place (`RepoState::take_graph`).
 pub struct Graph {
@@ -508,6 +530,7 @@ pub struct Graph {
     pub rows: Arc<Vec<Row>>,
     pub layout: Layout,
     pub laid_with: Option<String>,
+    pub walked: Option<WalkKey>,
     pub listed: usize,
     pub more: bool,
 }
@@ -539,10 +562,15 @@ pub fn merge_page(snap: &GraphSnapshot, page: Vec<Commit>, listed: usize) -> Gra
             rows: Arc::new(rows),
             layout,
             laid_with: snap.pinned_tip.clone(),
+            walked: Some(snap.walk_now.clone()),
             listed,
             more: listed == PAGE,
         }
     };
+    // A changed walk may have dropped commits below the page: start again from it.
+    if snap.walked.as_ref() != Some(&snap.walk_now) {
+        return fresh(page);
+    }
     let found = (listed == PAGE)
         .then(|| meeting_point(&snap.commits, &page))
         .flatten();
@@ -573,6 +601,7 @@ pub fn merge_page(snap: &GraphSnapshot, page: Vec<Commit>, listed: usize) -> Gra
         rows: Arc::new(rows),
         layout,
         laid_with: snap.pinned_tip.clone(),
+        walked: Some(snap.walk_now.clone()),
         listed,
         more: snap.more,
     }
@@ -659,6 +688,28 @@ mod tests {
             s.listed,
             2 * PAGE + 2,
             "the next page starts after the kept rows"
+        );
+    }
+
+    /// Hiding a branch can drop commits deep below the page while the page itself is the same:
+    /// the kept rows would bring them back, so a changed walk starts again from the page.
+    #[test]
+    fn a_changed_walk_starts_again_from_the_page() {
+        let mut s = state();
+        s.reset_graph(line(0, PAGE), PAGE);
+        s.append_page(line(PAGE, PAGE), PAGE);
+        s.walk.hide = vec!["refs/heads/old".into()];
+        let mut page = line(0, PAGE - 2);
+        page.insert(0, commit("n1", &["n2"]));
+        page.insert(1, commit("n2", &["c0"]));
+        s.refresh_graph(page.clone(), PAGE);
+        assert_eq!(s.commits.len(), PAGE, "the old tail is dropped");
+        // The same walk again keeps the tail once more is loaded.
+        s.append_page(line(PAGE - 2, PAGE), PAGE);
+        s.refresh_graph(page, PAGE);
+        assert!(
+            s.commits.len() > PAGE,
+            "an unchanged walk keeps the rows below"
         );
     }
 
