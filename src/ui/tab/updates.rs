@@ -560,8 +560,10 @@ impl Tab {
             .when_some(gh_line, |d, t| {
                 d.child(
                     div()
-                        .pt_2()
+                        // A margin, not padding: the least height is the button's own.
+                        .mt_2()
                         .flex()
+                        .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
                         .items_center()
                         .gap_2()
                         .child(div().text_color(theme.warning).child(t))

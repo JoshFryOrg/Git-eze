@@ -992,6 +992,7 @@ impl Tab {
             };
             body = body.child(
                 row()
+                    .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
                     .text_sm()
                     .text_color(theme.warning)
                     .child(icons::toolbar(icons::WARNING))

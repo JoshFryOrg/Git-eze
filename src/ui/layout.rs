@@ -13,6 +13,10 @@ pub const PROGRESS_BAR: f32 = 6.;
 /// The bar above the graph (search, filter, views, progress), in rems: an icon button (1.6) and a
 /// little air, tall enough for a small labelled button so its height never changes.
 pub const GRAPH_BAR_H: f32 = 2.2;
+/// The least height, in rems, of a row that can show a small button (hover, permission or
+/// loaded data): the button's own height, so its coming never makes the row taller
+/// (maintainer, 2026-12-21).
+pub const ROW_BUTTON_H: f32 = 1.6;
 /// The floating progress notice: its gap below the top of the panes, its widest, and the widest
 /// of git's progress line inside it.
 pub const TOAST_INSET: f32 = 8.;

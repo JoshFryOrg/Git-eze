@@ -278,3 +278,10 @@ committing it.
   Comment and Check out, and everything else in the "More actions" menu. An action the provider
   cannot do is hidden through `Capabilities`.
 - **An issue opens in the app** where `Capabilities::issue_view` allows, else in the browser.
+
+## Nothing moves when a control comes and goes
+
+- **A row or bar that can show a button (on hover, by permission, when data loads, while busy) is
+  at least that button's height**: `layout::ROW_BUTTON_H` for a small button, a fixed height for
+  a bar (`layout::GRAPH_BAR_H`). Reason: a Stage button on hover, a Cancel in the graph bar and a
+  Put back in the timeline each pushed everything below them down (maintainer, 2026-12-21).

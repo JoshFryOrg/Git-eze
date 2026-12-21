@@ -545,7 +545,8 @@ impl Tab {
                     .child(crate::ui::toolbar::pointer(
                         crate::ui::button::secondary(
                             ("filter-clear", i),
-                            crate::ui::button::Size::Regular,
+                            // Small: a Regular button is taller than the fixed graph bar.
+                            crate::ui::button::Size::Small,
                         )
                         .label("×")
                         .tooltip(s::CLEAR_FILTER)

@@ -174,7 +174,7 @@ impl Tab {
             .flex()
             .gap_2()
             .items_center()
-            .min_h(px(24.))
+            .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
             .hover(|s| s.bg(theme.list_hover))
             .child(
                 div()
