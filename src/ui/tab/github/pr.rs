@@ -141,6 +141,109 @@ pub(in crate::ui::tab) fn when(rfc3339: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The Review button and its menu: approve, and request changes where the provider has it.
+fn pr_review_button(
+    number: u64,
+    changes: bool,
+    busy: bool,
+    weak: WeakEntity<Tab>,
+) -> impl IntoElement {
+    let (w1, w2) = (weak.clone(), weak.clone());
+    crate::ui::button::secondary("pr-review", crate::ui::button::Size::Small)
+        .label(s::REVIEW_MENU)
+        .disabled(busy)
+        .dropdown_caret(true)
+        .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
+            let (w1, w2) = (w1.clone(), w2.clone());
+            menu.item(
+                crate::ui::menus::item(s::APPROVE).on_click(move |_, window, cx| {
+                    let _ = w1.update(cx, |this, cx| {
+                        this.review_pr(number, ReviewKind::Approve, window, cx)
+                    });
+                }),
+            )
+            .when(changes, |menu| {
+                menu.item(crate::ui::menus::item(s::REQUEST_CHANGES).on_click(
+                    move |_, window, cx| {
+                        let _ = w2.update(cx, |this, cx| {
+                            this.review_pr(number, ReviewKind::RequestChanges, window, cx)
+                        });
+                    },
+                ))
+            })
+        }))
+}
+
+/// What the pull request's More menu offers.
+struct PrMore {
+    number: u64,
+    open: bool,
+    url: String,
+    closable: bool,
+    to_draft: bool,
+    ready: bool,
+}
+
+/// The More button: open or copy the link, close or reopen, move to or from draft.
+fn pr_more_button(more: PrMore, busy: bool, weak: WeakEntity<Tab>) -> impl IntoElement {
+    let PrMore {
+        number,
+        open,
+        url,
+        closable,
+        to_draft,
+        ready,
+    } = more;
+    let (w3, w4) = (weak.clone(), weak);
+    let w5 = w3.clone();
+    crate::ui::button::ghost("pr-more", crate::ui::button::Size::Small)
+        .icon(crate::ui::icons::MORE)
+        .tooltip(s::MORE_ACTIONS)
+        .disabled(busy)
+        .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
+            let (u1, u2) = (url.clone(), url.clone());
+            let (w3, w4, w5) = (w3.clone(), w4.clone(), w5.clone());
+            menu.item(
+                crate::ui::menus::item(s::OPEN_IN_BROWSER)
+                    .on_click(move |_, _, cx| cx.open_url(&u1)),
+            )
+            .when(closable, |menu| {
+                menu.separator().item(
+                    crate::ui::menus::item(if open { s::PR_CLOSE } else { s::PR_REOPEN }).on_click(
+                        move |_, window, cx| {
+                            let _ = w5
+                                .update(cx, |this, cx| this.set_pr_open(number, !open, window, cx));
+                        },
+                    ),
+                )
+            })
+            .item(
+                crate::ui::menus::item(s::COPY_LINK).on_click(move |_, _, cx| {
+                    cx.write_to_clipboard(ClipboardItem::new_string(u2.clone()))
+                }),
+            )
+            .when(to_draft, |menu| {
+                menu.separator()
+                    .item(
+                        crate::ui::menus::item(s::TO_DRAFT).on_click(move |_, window, cx| {
+                            let _ = w3
+                                .update(cx, |this, cx| this.set_pr_draft(number, true, window, cx));
+                        }),
+                    )
+            })
+            // On a draft the primary button is Ready; merging stays one menu away.
+            .when(ready, |menu| {
+                menu.separator()
+                    .item(
+                        crate::ui::menus::item(s::MERGE_PR).on_click(move |_, window, cx| {
+                            let _ =
+                                w4.update(cx, |this, cx| this.merge_pr_dialog(number, window, cx));
+                        }),
+                    )
+            })
+        }))
+}
+
 impl Tab {
     pub(in crate::ui::tab) fn set_pr_tab(&mut self, tab: PrTab, cx: &mut Context<Self>) {
         if let Some(v) = self.pr_view.as_mut()
@@ -449,38 +552,12 @@ impl Tab {
             );
         }
         if open && caps.reviews {
-            let (w1, w2) = (weak.clone(), weak.clone());
-            let changes = caps.request_changes;
-            row = row.child(
-                crate::ui::button::secondary("pr-review", crate::ui::button::Size::Small)
-                    .label(s::REVIEW_MENU)
-                    .disabled(busy)
-                    .dropdown_caret(true)
-                    .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
-                        let (w1, w2) = (w1.clone(), w2.clone());
-                        menu.item(crate::ui::menus::item(s::APPROVE).on_click(
-                            move |_, window, cx| {
-                                let _ = w1.update(cx, |this, cx| {
-                                    this.review_pr(number, ReviewKind::Approve, window, cx)
-                                });
-                            },
-                        ))
-                        .when(changes, |menu| {
-                            menu.item(crate::ui::menus::item(s::REQUEST_CHANGES).on_click(
-                                move |_, window, cx| {
-                                    let _ = w2.update(cx, |this, cx| {
-                                        this.review_pr(
-                                            number,
-                                            ReviewKind::RequestChanges,
-                                            window,
-                                            cx,
-                                        )
-                                    });
-                                },
-                            ))
-                        })
-                    })),
-            );
+            row = row.child(pr_review_button(
+                number,
+                caps.request_changes,
+                busy,
+                weak.clone(),
+            ));
         }
         row = row
             .child(
@@ -498,62 +575,16 @@ impl Tab {
                 )
             });
         // The rest, in one menu.
-        let url = d.url.clone();
-        let (w3, w4) = (weak.clone(), weak);
-        let to_draft = open && !draft && caps.drafts;
-        let ready = open && draft && caps.drafts && caps.merge;
         let closable = caps.close_reopen && d.state != crate::forge::state::MERGED;
-        let w5 = w3.clone();
-        row.child(
-            crate::ui::button::ghost("pr-more", crate::ui::button::Size::Small)
-                .icon(crate::ui::icons::MORE)
-                .tooltip(s::MORE_ACTIONS)
-                .disabled(busy)
-                .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
-                    let (u1, u2) = (url.clone(), url.clone());
-                    let (w3, w4, w5) = (w3.clone(), w4.clone(), w5.clone());
-                    menu.item(
-                        crate::ui::menus::item(s::OPEN_IN_BROWSER)
-                            .on_click(move |_, _, cx| cx.open_url(&u1)),
-                    )
-                    .when(closable, |menu| {
-                        menu.separator().item(
-                            crate::ui::menus::item(if open { s::PR_CLOSE } else { s::PR_REOPEN })
-                                .on_click(move |_, window, cx| {
-                                    let _ = w5.update(cx, |this, cx| {
-                                        this.set_pr_open(number, !open, window, cx)
-                                    });
-                                }),
-                        )
-                    })
-                    .item(
-                        crate::ui::menus::item(s::COPY_LINK).on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(u2.clone()))
-                        }),
-                    )
-                    .when(to_draft, |menu| {
-                        menu.separator()
-                            .item(crate::ui::menus::item(s::TO_DRAFT).on_click(
-                                move |_, window, cx| {
-                                    let _ = w3.update(cx, |this, cx| {
-                                        this.set_pr_draft(number, true, window, cx)
-                                    });
-                                },
-                            ))
-                    })
-                    // On a draft the primary button is Ready; merging stays one menu away.
-                    .when(ready, |menu| {
-                        menu.separator()
-                            .item(crate::ui::menus::item(s::MERGE_PR).on_click(
-                                move |_, window, cx| {
-                                    let _ = w4.update(cx, |this, cx| {
-                                        this.merge_pr_dialog(number, window, cx)
-                                    });
-                                },
-                            ))
-                    })
-                })),
-        )
+        let more = PrMore {
+            number,
+            open,
+            url: d.url.clone(),
+            closable,
+            to_draft: open && !draft && caps.drafts,
+            ready: open && draft && caps.drafts && caps.merge,
+        };
+        row.child(pr_more_button(more, busy, weak))
     }
 
     fn render_pr_tabs(&self, view: &PrView, d: &PrDetail, cx: &mut Context<Self>) -> Div {
