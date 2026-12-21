@@ -58,10 +58,11 @@ Written by agents and can be wrong: the maintainer is the authority.
   `libloading`, `bytemuck`, `bitflags` were already in the tree.
 - **Video playback uses each OS's own media framework, and no decoder ships with the app** (maintainer,
   2026-12-17: "full playback, with no bundled decoder that needs licensing"). The crates only call the OS
-  (vetted 2026-12-17, none yanked): `windows` 0.62 and `windows-core` 0.62 (MIT OR Apache-2.0; Media Foundation's
-  Media Engine and WIC on Windows; already in the tree through gpui's accessibility layer, so 0.62 rather than
-  the newest 0.101, which would be a second copy); `libloading` 0.8 (ISC; Linux opens GStreamer at run time,
-  already in the tree through `pdfium-render`); on macOS `objc2` 0.6, `objc2-foundation`, `objc2-core-foundation`,
+  (vetted 2026-12-17, none yanked): `windows` and `windows-core` 0.101 (MIT OR Apache-2.0, Microsoft; Media
+  Foundation's Media Engine and WIC on Windows). They were held at 0.62, the copy gpui's accessibility layer
+  brings, until the maintainer took Dependabot's bump for 0.1.4 (2026-12-18); the tree now builds both 0.62
+  and 0.101. `libloading` 0.9 (ISC; Linux opens GStreamer at run time; `pdfium-render` still brings 0.8, so
+  both are built); on macOS `objc2` 0.6, `objc2-foundation`, `objc2-core-foundation`,
   `objc2-core-video` 0.3 and `dispatch2` 0.3 (in the tree through gpui) plus `objc2-av-foundation` 0.3.2 and
   `objc2-core-media` 0.3.2 (new; Zlib OR Apache-2.0 OR MIT, same author as objc2); `image` 0.25 with no formats
   (MIT OR Apache-2.0, in the tree through gpui; gpui's `RenderImage` takes its frames). Never add `ffmpeg`,

@@ -839,3 +839,211 @@ fn a_click_outside_the_repository_picker_closes_it(cx: &mut TestAppContext) {
         "the picker closed"
     );
 }
+
+/// A branch switch shows at once and never blanks: the status stays read (the right panel and
+/// the WIP row never show "Loading") from the double-click to the refresh after git's answer,
+/// and the new branch is the checked-out one before git has run.
+#[gpui_kit::test]
+fn a_branch_switch_shows_at_once_and_never_blanks(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["checkout", "-q", "-b", "topic"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "on topic"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let head = |cx: &mut TestAppContext| {
+        tab.read_with(cx, |t, _| {
+            t.repo
+                .as_ref()
+                .and_then(|s| s.status.as_ref())
+                .map(|st| st.branch.head.clone())
+        })
+    };
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.checkout_local("topic".into(), window, cx))
+    });
+    assert_eq!(
+        head(cx),
+        Some(Some("topic".to_string())),
+        "shown before git answers, status kept"
+    );
+    assert!(tab.read_with(cx, |t, _| {
+        t.repo
+            .as_ref()
+            .is_some_and(|s| s.refs.iter().any(|r| r.name == "topic" && r.is_head))
+    }));
+    h.settle(cx);
+    assert_eq!(head(cx), Some(Some("topic".to_string())), "git agreed");
+    assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "topic");
+}
+
+/// A refused switch is put back, with git's reason: the old branch is the checked-out one again.
+#[gpui_kit::test]
+fn a_refused_branch_switch_is_put_back(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["checkout", "-q", "-b", "topic"]);
+    std::fs::write(dir.join("a.txt"), "topic\n").unwrap();
+    git(&dir, &["commit", "-q", "-am", "on topic"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    // A change git refuses to carry over to topic.
+    std::fs::write(dir.join("a.txt"), "mine\n").unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.settle(cx);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.checkout_local("topic".into(), window, cx))
+    });
+    h.settle(cx);
+    tab.read_with(cx, |t, _| {
+        let st = t
+            .repo
+            .as_ref()
+            .and_then(|s| s.status.as_ref())
+            .expect("status kept");
+        assert_eq!(st.branch.head.as_deref(), Some("main"), "put back");
+        assert!(t.op_error.is_some(), "git's reason is shown");
+    });
+}
+
+/// During a merge with a conflict: the right panel lists it and holds Continue and Abort in the
+/// commit box's place; opening the file keeps the graph on screen above it.
+#[gpui_kit::test]
+fn a_merge_conflict_sits_in_the_right_panel_with_the_graph_kept(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["checkout", "-q", "-b", "feature"]);
+    std::fs::write(dir.join("a.txt"), "theirs\n").unwrap();
+    git(&dir, &["commit", "-q", "-am", "theirs"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    std::fs::write(dir.join("a.txt"), "ours\n").unwrap();
+    git(&dir, &["commit", "-q", "-am", "ours"]);
+    let merge = std::process::Command::new("git")
+        .current_dir(&dir)
+        .args([
+            "-c",
+            "user.name=T",
+            "-c",
+            "user.email=t@e",
+            "merge",
+            "feature",
+        ])
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .output()
+        .unwrap();
+    assert!(!merge.status.success(), "the merge conflicts");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.settle(cx);
+    assert!(
+        tab.read_with(cx, |t, _| t.repo.as_ref().is_some_and(|s| matches!(
+            s.selection,
+            crate::app::repo_view::Selection::WorkingTree
+        ))),
+        "the working tree stays shown while git has paused"
+    );
+    assert_eq!(label(&h, cx, "op-continue"), s::CONTINUE);
+    assert_eq!(label(&h, cx, "op-abort"), s::ABORT);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.open_conflict("a.txt".into(), window, cx))
+    });
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.conflict.is_some()));
+    let editor = h.with(cx, |window, cx| {
+        window.render_frame(cx);
+        window.try_find("conflict-close").is_some()
+    });
+    assert!(editor, "the conflict is open in the centre");
+    let handle = cx.update(|cx| tab.read(cx).graph_scroll.clone());
+    let height = handle.0.borrow().base_handle.bounds().size.height;
+    assert!(
+        height > px(40.),
+        "the graph stays in view above it: {height:?}"
+    );
+}
+
+/// The pull request view (plan "pull request and issue views", phases 0 to 2): a Dependabot
+/// body with a table draws through the Markdown view, the conversation draws its cards, and
+/// the tabs switch by Alt+number. The issue view draws an issue with comments.
+#[gpui_kit::test]
+fn the_pull_request_and_issue_views_draw_and_switch_tabs(cx: &mut TestAppContext) {
+    use crate::forge::github::model;
+    use crate::ui::tab::github::{IssueView, PrTab, PrView};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let mut detail: crate::forge::ChangeRequestDetail =
+        model::parse_pr_view(include_bytes!("../../forge/github/fixtures/pr_view.json"))
+            .unwrap()
+            .into();
+    detail.body = include_str!("../../forge/github/fixtures/dependabot_body.md").into();
+    let timeline = model::parse_timeline(include_bytes!(
+        "../../forge/github/fixtures/pr_timeline.json"
+    ))
+    .unwrap();
+    cx.update(|cx| {
+        tab.update(cx, |t, cx| {
+            t.pr_view = Some(PrView {
+                number: detail.number,
+                detail: Some(detail),
+                checks: Vec::new(),
+                error: None,
+                files: None,
+                needs_fetch: false,
+                comments: Vec::new(),
+                timeline,
+                tab: PrTab::Conversation,
+                unfolded: Default::default(),
+                runs: Vec::new(),
+                merge_methods: Vec::new(),
+            });
+            cx.notify();
+        })
+    });
+    h.settle(cx);
+    h.with(cx, |window, _| {
+        assert!(window.try_find("pr-more").is_some(), "the actions drew");
+        assert!(
+            window.try_find("comment-send").is_some(),
+            "the conversation drew to its end"
+        );
+    });
+    h.with(cx, |window, cx| window.press("alt-2", cx));
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.pr_view.as_ref().unwrap().tab == PrTab::Commits));
+    h.with(cx, |window, cx| window.press("alt-4", cx));
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.pr_view.as_ref().unwrap().tab == PrTab::Checks));
+    h.with(cx, |window, cx| window.press("alt-3", cx));
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.pr_view.as_ref().unwrap().tab == PrTab::Files));
+
+    let issue = model::parse_issue_view(include_bytes!(
+        "../../forge/github/fixtures/issue_view.json"
+    ))
+    .unwrap();
+    cx.update(|cx| {
+        tab.update(cx, |t, cx| {
+            t.pr_view = None;
+            t.issue_view = Some(IssueView {
+                number: issue.number,
+                detail: Some(issue),
+                error: None,
+            });
+            cx.notify();
+        })
+    });
+    h.settle(cx);
+    h.with(cx, |window, _| {
+        assert!(window.try_find("issue-comment").is_some(), "the issue drew");
+    });
+    assert_eq!(label(&h, cx, "issue-state-btn"), s::ISSUE_CLOSE);
+    h.with(cx, |window, cx| window.click("issue-close", cx));
+    h.settle(cx);
+    assert!(
+        tab.read_with(cx, |t, _| t.issue_view.is_none()),
+        "Close closed it"
+    );
+}

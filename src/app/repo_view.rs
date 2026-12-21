@@ -51,9 +51,16 @@ pub struct RepoState {
     pub remote_tags: Option<std::collections::HashSet<String>>,
     /// Remote name -> the GitHub account that owns it (for the remote's picture).
     pub remote_owners: HashMap<String, String>,
-    pub commits: Vec<Commit>,
-    pub rows: Vec<Row>,
+    /// Shared, so a refresh can merge a fresh page with them off the UI thread while they stay
+    /// on screen.
+    pub commits: Arc<Vec<Commit>>,
+    pub rows: Arc<Vec<Row>>,
     layout: Layout,
+    /// The lane pin the rows were laid out with: a refresh keeps rows only when it is unchanged.
+    laid_with: Option<String>,
+    /// What the loaded history was walked from (`walk_key`): a refresh keeps the rows below
+    /// its fresh page only while this is unchanged.
+    walked: Option<WalkKey>,
     /// More commits may exist beyond the last page.
     pub more: bool,
     /// How many commits the whole graph lists (`git rev-list --count`), read with the first
@@ -119,6 +126,16 @@ pub struct RepoState {
     pub josh: JoshState,
     /// The full ref pinned to the graph's leftmost lane ("Pin to left", D9), from the settings.
     pub pinned_branch: Option<String>,
+    /// The status shown is the folder's before a worktree switch, kept on screen (dimmed, not
+    /// acted on) until the new folder's status is read, so the right panel never blanks.
+    pub status_stale: bool,
+}
+
+/// What a switch shown before git answers replaced, to put back if git refuses.
+#[derive(Clone, Debug)]
+pub struct SwitchBackup {
+    branch: crate::git::status::BranchInfo,
+    refs: Vec<Ref>,
 }
 
 /// What the app knows about folder views (josh) for this repository.
@@ -192,9 +209,11 @@ impl RepoState {
             remotes: Vec::new(),
             remote_tags: None,
             remote_owners: HashMap::new(),
-            commits: Vec::new(),
-            rows: Vec::new(),
+            commits: Arc::default(),
+            rows: Arc::default(),
             layout: Layout::new(),
+            laid_with: None,
+            walked: None,
             more: true,
             total: None,
             loading_page: false,
@@ -229,15 +248,18 @@ impl RepoState {
             lfs: LfsState::default(),
             josh: JoshState::default(),
             pinned_branch: None,
+            status_stale: false,
         }
     }
 
     /// Replaces the graph from a fresh first page (after a refresh). `listed` is how many commits
     /// git listed for it, before stash bookkeeping commits were hidden.
     pub fn reset_graph(&mut self, commits: Vec<Commit>, listed: usize) {
-        self.layout = Layout::pinned(self.pinned_tip());
-        self.commits.clear();
-        self.rows.clear();
+        self.walked = Some(self.walk_key());
+        self.laid_with = self.pinned_tip();
+        self.layout = Layout::pinned(self.laid_with.clone());
+        self.commits = Arc::default();
+        self.rows = Arc::default();
         self.listed = 0;
         self.more = true;
         if let Selection::Commit(_) = self.selection {
@@ -246,16 +268,29 @@ impl RepoState {
         self.append_page(commits, listed);
     }
 
-    pub fn append_page(&mut self, commits: Vec<Commit>, listed: usize) {
+    pub fn append_page(&mut self, mut commits: Vec<Commit>, listed: usize) {
         self.more = listed == PAGE;
         self.listed += listed;
+        // After a refresh kept the rows below, a page may begin with commits already listed.
+        let seen: std::collections::HashSet<&str> = self
+            .commits
+            .iter()
+            .rev()
+            .take(64)
+            .map(|c| c.id.as_str())
+            .collect();
+        let repeats = commits
+            .iter()
+            .take_while(|c| seen.contains(c.id.as_str()))
+            .count();
+        commits.drain(..repeats);
         let rows = self.layout.push(
             commits
                 .iter()
                 .map(|c| (c.id.as_str(), c.parents.as_slice())),
         );
-        self.rows.extend(rows);
-        self.commits.extend(commits);
+        Arc::make_mut(&mut self.rows).extend(rows);
+        Arc::make_mut(&mut self.commits).extend(commits);
     }
 
     /// Rows in the graph list: the working tree, then every commit of the history. While pages are
@@ -303,6 +338,51 @@ impl RepoState {
 
     /// The list is showing rows up to `range_end`: near enough the loaded end (200 rows) that
     /// the next page should be asked for.
+    /// What a refresh merges its fresh page into: cheap to take (shared lists), and the pin
+    /// the new refs give.
+    pub fn graph_snapshot(&self, pinned_tip: Option<String>) -> GraphSnapshot {
+        GraphSnapshot {
+            commits: self.commits.clone(),
+            rows: self.rows.clone(),
+            layout: self.layout.clone(),
+            laid_with: self.laid_with.clone(),
+            pinned_tip,
+            more: self.more,
+            walked: self.walked.clone(),
+            walk_now: self.walk_key(),
+        }
+    }
+
+    /// The walk's settings and the names of the refs it starts from. Hiding a branch, deleting
+    /// one or changing a filter can drop commits deep in the history, below any refresh page.
+    pub fn walk_key(&self) -> WalkKey {
+        let mut names: Vec<String> = self.refs.iter().map(|r| r.name.clone()).collect();
+        names.sort_unstable();
+        (self.walk.clone(), names)
+    }
+
+    /// Puts a merged graph in place (on the UI thread: only swaps). A selected commit is
+    /// dropped, as the caller selects it again by id.
+    pub fn take_graph(&mut self, g: Graph) {
+        self.commits = g.commits;
+        self.rows = g.rows;
+        self.layout = g.layout;
+        self.laid_with = g.laid_with;
+        self.walked = g.walked;
+        self.listed = g.listed;
+        self.more = g.more;
+        if let Selection::Commit(_) = self.selection {
+            self.selection = Selection::WorkingTree;
+        }
+    }
+
+    /// `merge_page` and `take_graph` in one step, for tests.
+    #[cfg(test)]
+    pub fn refresh_graph(&mut self, commits: Vec<Commit>, listed: usize) {
+        let snap = self.graph_snapshot(self.pinned_tip());
+        self.take_graph(merge_page(&snap, commits, listed));
+    }
+
     pub fn wants_page(&self, range_end: usize) -> bool {
         range_end + 200 > self.commits.len() + 1
     }
@@ -325,14 +405,12 @@ impl RepoState {
             .map(|r| r.target.clone())
     }
 
-    /// Lays the loaded commits out again (after the pin changed), keeping the selection.
-    pub fn relayout(&mut self) {
-        self.layout = Layout::pinned(self.pinned_tip());
-        self.rows = self.layout.push(
-            self.commits
-                .iter()
-                .map(|c| (c.id.as_str(), c.parents.as_slice())),
-        );
+    /// Lays the loaded commits out again (after the pin changed), keeping the selection. The
+    /// work is `lay_out`, run off the UI thread by the caller.
+    pub fn take_layout(&mut self, pin: Option<String>, (layout, rows): (Layout, Vec<Row>)) {
+        self.laid_with = pin;
+        self.layout = layout;
+        self.rows = Arc::new(rows);
     }
 
     /// Sets the refs and stashes; the stashes become refs too, so the graph labels them.
@@ -341,6 +419,51 @@ impl RepoState {
         self.refs_by_target = Arc::new(crate::git::refs::by_target(&refs));
         self.refs = refs;
         self.stashes = stashes;
+    }
+
+    /// Shows a switch to local branch `name` at once, before git runs: the branch's label
+    /// becomes the checked-out one and the work-in-progress row moves to its tip. Returns what
+    /// was replaced, for [`RepoState::undo_switch`] when git refuses; `None` (nothing changed)
+    /// when the branch or the status is not known.
+    pub fn show_switch(&mut self, name: &str) -> Option<SwitchBackup> {
+        let target = self
+            .refs
+            .iter()
+            .find(|r| r.kind == RefKind::Branch && r.name == name)?
+            .clone();
+        let status = self.status.as_mut()?;
+        let backup = SwitchBackup {
+            branch: status.branch.clone(),
+            refs: self.refs.clone(),
+        };
+        status.branch.head = Some(target.name.clone());
+        status.branch.oid = Some(target.target.clone());
+        status.branch.upstream = target.upstream.clone();
+        status.branch.ahead = target.ahead;
+        status.branch.behind = target.behind;
+        let mut refs: Vec<Ref> = self
+            .refs
+            .iter()
+            .filter(|r| r.kind != RefKind::Stash)
+            .cloned()
+            .collect();
+        for r in &mut refs {
+            if r.kind == RefKind::Branch {
+                r.is_head = r.name == name;
+            }
+        }
+        let stashes = std::mem::take(&mut self.stashes);
+        self.set_refs(refs, stashes);
+        Some(backup)
+    }
+
+    /// Puts back what [`RepoState::show_switch`] replaced (git refused the switch).
+    pub fn undo_switch(&mut self, backup: SwitchBackup) {
+        if let Some(status) = self.status.as_mut() {
+            status.branch = backup.branch;
+        }
+        self.refs_by_target = Arc::new(crate::git::refs::by_target(&backup.refs));
+        self.refs = backup.refs;
     }
 
     /// The redo that applies now: the newest, while HEAD is still where its undo left it.
@@ -385,6 +508,120 @@ impl RepoState {
     }
 }
 
+/// The loaded graph as a refresh found it (`RepoState::graph_snapshot`).
+pub struct GraphSnapshot {
+    pub commits: Arc<Vec<Commit>>,
+    pub rows: Arc<Vec<Row>>,
+    pub layout: Layout,
+    pub laid_with: Option<String>,
+    pub pinned_tip: Option<String>,
+    pub more: bool,
+    /// What the loaded rows were walked from, and what the fresh page was.
+    pub walked: Option<WalkKey>,
+    pub walk_now: WalkKey,
+}
+
+/// The walk's settings and its starting refs' names, sorted (`RepoState::walk_key`).
+pub type WalkKey = (crate::git::log::Walk, Vec<String>);
+
+/// A graph ready to put in place (`RepoState::take_graph`).
+pub struct Graph {
+    pub commits: Arc<Vec<Commit>>,
+    pub rows: Arc<Vec<Row>>,
+    pub layout: Layout,
+    pub laid_with: Option<String>,
+    pub walked: Option<WalkKey>,
+    pub listed: usize,
+    pub more: bool,
+}
+
+/// Lays out `commits` from the top with the lane pin: pure, and slow on a long history, so
+/// it runs off the UI thread.
+pub fn lay_out(commits: &[Commit], pinned_tip: Option<String>) -> (Layout, Vec<Row>) {
+    let mut layout = Layout::pinned(pinned_tip);
+    let rows = layout.push(
+        commits
+            .iter()
+            .map(|c| (c.id.as_str(), c.parents.as_slice())),
+    );
+    (layout, rows)
+}
+
+/// Merges a refresh's fresh first page into the loaded graph (pure; run off the UI thread).
+/// A refresh reads one page whatever has been loaded; when the page's last commit is one
+/// already loaded, the history below it is unchanged, so the rows below are kept and only the
+/// top is replaced. Scrolled deep in a long history the rows on screen stay (they emptied and
+/// paged back in one by one: the screen flickered, maintainer 2026-12-18), and a refresh costs
+/// one page however much is loaded. A rewritten history (rebase, forced pull) matches nothing
+/// and starts again from the page.
+pub fn merge_page(snap: &GraphSnapshot, page: Vec<Commit>, listed: usize) -> Graph {
+    let fresh = |page: Vec<Commit>| {
+        let (layout, rows) = lay_out(&page, snap.pinned_tip.clone());
+        Graph {
+            commits: Arc::new(page),
+            rows: Arc::new(rows),
+            layout,
+            laid_with: snap.pinned_tip.clone(),
+            walked: Some(snap.walk_now.clone()),
+            listed,
+            more: listed == PAGE,
+        }
+    };
+    // A changed walk may have dropped commits below the page: start again from it.
+    if snap.walked.as_ref() != Some(&snap.walk_now) {
+        return fresh(page);
+    }
+    let found = (listed == PAGE)
+        .then(|| meeting_point(&snap.commits, &page))
+        .flatten();
+    let Some(k) = found else {
+        return fresh(page);
+    };
+    let tail = &snap.commits[k + 1..];
+    // Git's count to the end of the kept rows: a stash's hidden commits deep in the kept run
+    // are left out, so the next page may start a little early; `append_page` drops repeats.
+    let listed = listed + tail.len();
+    // The old run's lane state where the two meet, laid out again from the old top only.
+    let (before, _) = lay_out(&snap.commits[..=k], snap.pinned_tip.clone());
+    let (after, top_rows) = lay_out(&page, snap.pinned_tip.clone());
+    let mut commits = page;
+    commits.extend_from_slice(tail);
+    let (layout, rows) = if before == after && snap.laid_with == snap.pinned_tip {
+        // The lanes meet the kept rows exactly as before: they stand as drawn, and the layout
+        // carries on from where it was.
+        let mut rows = top_rows;
+        rows.extend_from_slice(&snap.rows[k + 1..]);
+        (snap.layout.clone(), rows)
+    } else {
+        // A line now passes the meeting point (a new branch forked below it): lay out all.
+        lay_out(&commits, snap.pinned_tip.clone())
+    };
+    Graph {
+        commits: Arc::new(commits),
+        rows: Arc::new(rows),
+        layout,
+        laid_with: snap.pinned_tip.clone(),
+        walked: Some(snap.walk_now.clone()),
+        listed,
+        more: snap.more,
+    }
+}
+
+/// Where a fresh first page meets the loaded history: the index, in the loaded commits, of
+/// the page's last commit, when more than the page is loaded and it is among them.
+fn meeting_point(loaded: &[Commit], page: &[Commit]) -> Option<usize> {
+    let last = page.last()?;
+    if loaded.len() <= page.len() {
+        return None;
+    }
+    // History moves by a few commits between refreshes: look a few pages down, no further.
+    loaded
+        .iter()
+        .take(4 * PAGE)
+        .position(|c| c.id == last.id)
+        .filter(|&k| k + 1 < loaded.len())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -422,6 +659,77 @@ mod tests {
         assert_eq!(s.row_count(), 5_001, "sized to the whole history");
         s.append_page(vec![], 0);
         assert_eq!(s.row_count(), 3, "the last page: exactly what was listed");
+    }
+
+    /// A line of `n` commits, newest first, each the parent of the one before.
+    fn line(from: usize, n: usize) -> Vec<Commit> {
+        (from..from + n)
+            .map(|i| commit(&format!("c{i}"), &[format!("c{}", i + 1).as_str()]))
+            .collect()
+    }
+
+    #[test]
+    fn a_refresh_keeps_the_rows_below_its_page() {
+        let mut s = state();
+        s.reset_graph(line(0, PAGE), PAGE);
+        s.append_page(line(PAGE, PAGE), PAGE);
+        let deep = s.rows[1_500].clone();
+        // Two new commits on top: the page now ends two commits higher.
+        let mut page = line(0, PAGE - 2);
+        page.insert(0, commit("n1", &["n2"]));
+        page.insert(1, commit("n2", &["c0"]));
+        s.refresh_graph(page, PAGE);
+        assert_eq!(s.commits.len(), 2 * PAGE + 2, "the second page is kept");
+        assert_eq!(s.commits[0].subject, "n1");
+        assert_eq!(s.commits[1_502].subject, "c1500");
+        assert_eq!(s.rows[1_502], deep, "kept rows stand as drawn");
+        assert!(s.more);
+        assert_eq!(
+            s.listed,
+            2 * PAGE + 2,
+            "the next page starts after the kept rows"
+        );
+    }
+
+    /// Hiding a branch can drop commits deep below the page while the page itself is the same:
+    /// the kept rows would bring them back, so a changed walk starts again from the page.
+    #[test]
+    fn a_changed_walk_starts_again_from_the_page() {
+        let mut s = state();
+        s.reset_graph(line(0, PAGE), PAGE);
+        s.append_page(line(PAGE, PAGE), PAGE);
+        s.walk.hide = vec!["refs/heads/old".into()];
+        let mut page = line(0, PAGE - 2);
+        page.insert(0, commit("n1", &["n2"]));
+        page.insert(1, commit("n2", &["c0"]));
+        s.refresh_graph(page.clone(), PAGE);
+        assert_eq!(s.commits.len(), PAGE, "the old tail is dropped");
+        // The same walk again keeps the tail once more is loaded.
+        s.append_page(line(PAGE - 2, PAGE), PAGE);
+        s.refresh_graph(page, PAGE);
+        assert!(
+            s.commits.len() > PAGE,
+            "an unchanged walk keeps the rows below"
+        );
+    }
+
+    #[test]
+    fn a_rewritten_history_starts_again_from_the_page() {
+        let mut s = state();
+        s.reset_graph(line(0, PAGE), PAGE);
+        s.append_page(line(PAGE, PAGE), PAGE);
+        s.refresh_graph(line(10_000, PAGE), PAGE);
+        assert_eq!(s.commits.len(), PAGE, "nothing matched: only the page");
+        assert_eq!(s.listed, PAGE);
+    }
+
+    #[test]
+    fn a_page_repeating_the_kept_rows_drops_the_repeats() {
+        let mut s = state();
+        s.reset_graph(line(0, PAGE), PAGE);
+        s.append_page(line(PAGE - 3, 10), 10);
+        assert_eq!(s.commits.len(), PAGE + 7);
+        assert_eq!(s.commits[PAGE].subject, format!("c{PAGE}"));
     }
 
     /// The graph's long history end to end on a real repository with more than one page:
@@ -547,7 +855,8 @@ mod tests {
         assert_eq!(s.rows[1].column, 1, "unpinned: b is pushed right");
         s.pinned_branch = Some("refs/heads/main".into());
         assert_eq!(s.pinned_tip(), Some("b".repeat(40)));
-        s.relayout();
+        let tip = s.pinned_tip();
+        s.take_layout(tip.clone(), lay_out(&s.commits, tip));
         assert_eq!(
             s.rows.iter().map(|r| r.column).collect::<Vec<_>>(),
             [1, 0, 0]
@@ -560,5 +869,47 @@ mod tests {
         s.pinned_branch = None;
         s.refs[0].is_head = true;
         assert_eq!(s.pinned_tip(), Some("b".repeat(40)));
+    }
+
+    fn branch(name: &str, target: &str, head: bool) -> Ref {
+        Ref {
+            kind: RefKind::Branch,
+            name: name.into(),
+            target: target.into(),
+            is_head: head,
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            gone: false,
+        }
+    }
+
+    #[test]
+    fn a_switch_shows_at_once_and_is_put_back_when_git_refuses() {
+        let mut s = state();
+        s.status = Some(Status {
+            branch: crate::git::status::BranchInfo {
+                oid: Some("a1".into()),
+                head: Some("main".into()),
+                ..Default::default()
+            },
+            ..Default::default()
+        });
+        s.set_refs(
+            vec![branch("main", "a1", true), branch("topic", "b2", false)],
+            Vec::new(),
+        );
+        let backup = s.show_switch("topic").expect("known branch");
+        let st = s.status.as_ref().expect("status kept, never blanked");
+        assert_eq!(st.branch.head.as_deref(), Some("topic"));
+        assert_eq!(st.branch.oid.as_deref(), Some("b2"));
+        assert!(s.refs.iter().any(|r| r.name == "topic" && r.is_head));
+        assert!(s.refs.iter().any(|r| r.name == "main" && !r.is_head));
+        assert!(s.refs_by_target["b2"][0].is_head);
+        s.undo_switch(backup);
+        let st = s.status.as_ref().expect("status kept");
+        assert_eq!(st.branch.head.as_deref(), Some("main"));
+        assert!(s.refs_by_target["a1"][0].is_head);
+        assert!(s.show_switch("nowhere").is_none());
     }
 }

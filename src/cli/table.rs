@@ -595,6 +595,11 @@ pub const COMMANDS: &[Spec] = &[
         "{number, state, checks: [{name, workflow, state, link}]}",
     )),
     repo(spec(
+        "pr.timeline",
+        "A pull request's conversation: its comments and reviews, oldest first",
+        "{number, items: [{kind, state, author, body, created_at, edited, url}]}",
+    )),
+    repo(spec(
         "pr.comments",
         "The comments on lines of a pull request's diff, by file and line",
         "{number, comments: [{id, author, path, line, body, suggestion, reply_to, url}]}",
@@ -608,6 +613,56 @@ pub const COMMANDS: &[Spec] = &[
         "pr.reply",
         "Answers a thread of comments on a line of a pull request's diff (the ID from pr comments)",
         "{number, id, thread}",
+    )),
+    repo(spec(
+        "pr.labels",
+        "Adds (--add) and takes away (--remove) labels on a pull request",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "pr.assign",
+        "Assigns (--add) and unassigns (--remove) people on a pull request",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "pr.request-review",
+        "Asks people to review a pull request (--add), or takes the request back (--remove)",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(destructive(spec(
+        "pr.close",
+        "Closes a pull request without merging (its branch stays)",
+        "{number, state, dry_run}",
+    ))),
+    repo(spec(
+        "pr.reopen",
+        "Reopens a closed pull request",
+        "{number, state, dry_run}",
+    )),
+    repo(spec(
+        "pr.edit-comment",
+        "Replaces the text of one of your comments on a pull request",
+        "{number, id, dry_run}",
+    )),
+    repo(spec(
+        "issue.labels",
+        "Adds (--add) and takes away (--remove) labels on an issue",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "issue.assign",
+        "Assigns (--add) and unassigns (--remove) people on an issue",
+        "{number, add, remove, dry_run}",
+    )),
+    repo(spec(
+        "issue.edit-comment",
+        "Replaces the text of one of your comments on an issue",
+        "{number, id, dry_run}",
+    )),
+    repo(spec(
+        "pr.submit-review",
+        "Sends comments on lines (--comments-file JSON) and an optional verdict as one review",
+        "{number, comments, verdict, dry_run}",
     )),
     repo(spec(
         "pr.review",
@@ -700,14 +755,59 @@ pub const COMMANDS: &[Spec] = &[
         "{login, notifications: [{kind, number, title, url}]}",
     )),
     repo(spec(
+        "run.list",
+        "The newest CI run of each pipeline for the checked-out commit",
+        "{runs: [{id, pipeline, title, state, url}]}",
+    )),
+    repo(spec(
+        "run.view",
+        "One CI run's jobs",
+        "{run, jobs: [{id, name, stage, state, url}]}",
+    )),
+    repo(spec(
+        "run.log",
+        "One job's log: its last 10,000 lines, colour codes taken out",
+        "{run, job, cut, lines}",
+    )),
+    repo(spec(
+        "run.rerun",
+        "Runs a CI run's failed jobs again, or with --all every job",
+        "{run, all, dry_run}",
+    )),
+    repo(destructive(spec(
+        "run.cancel",
+        "Stops a CI run still going",
+        "{run, dry_run}",
+    ))),
+    repo(spec(
         "issue.list",
-        "Open issues",
-        "{issues: [{number, title, author, labels, url}]}",
+        "Open issues; --closed the latest closed, --mine yours (written or assigned)",
+        "{issues: [{number, title, author, labels, assignees, url}]}",
     )),
     repo(spec(
         "issue.view",
-        "One open issue",
-        "{number, title, author, labels, url, updated_at}",
+        "One issue: body, state, labels, assignees and comments where the provider gives them",
+        "{number, title, author, labels, url, updated_at, body?, state?, assignees?, comments?}",
+    )),
+    repo(spec(
+        "issue.comment",
+        "Comments on an issue (--body or --body-file)",
+        "{number, dry_run}",
+    )),
+    repo(spec(
+        "issue.close",
+        "Closes an issue",
+        "{number, state, dry_run}",
+    )),
+    repo(spec(
+        "issue.reopen",
+        "Reopens a closed issue",
+        "{number, state, dry_run}",
+    )),
+    repo(spec(
+        "issue.create",
+        "Opens a new issue (--title, --body or --body-file)",
+        "{url, dry_run}",
     )),
     repo(spec(
         "search",

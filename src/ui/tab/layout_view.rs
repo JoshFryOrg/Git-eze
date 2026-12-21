@@ -44,7 +44,7 @@ impl Tab {
 
     /// The empty window (no repository open): Open, Clone and the recent repositories, nothing
     /// else (phase 18c). git's version shows only when git is missing or too old.
-    pub(in crate::ui::tab) fn render_welcome(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(in crate::ui::tab) fn render_welcome(&self, cx: &mut Context<Self>) -> AnyElement {
         let theme = cx.theme().clone();
         div()
             .id("empty-window")
@@ -74,6 +74,19 @@ impl Tab {
             .when_some(self.open_error.clone(), |d, e| {
                 d.child(div().max_w(rems(30.)).text_color(theme.danger).child(e))
             })
+            .when_some(self.missing_recent.clone(), |d, path| {
+                d.child(crate::ui::toolbar::pointer(
+                    crate::ui::button::secondary("forget-missing", crate::ui::button::Size::Small)
+                        .label(s::RECENT_FORGET)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            app_state::update_settings(cx, |s| s.forget_recent(&path));
+                            this.missing_recent = None;
+                            this.open_error = None;
+                            cx.notify();
+                        })),
+                    true,
+                ))
+            })
             .child(self.open_buttons("empty", cx))
             .child(
                 div()
@@ -81,6 +94,7 @@ impl Tab {
                     .max_w_full()
                     .child(self.recent_list("empty-recent", 8, cx)),
             )
+            .into_any_element()
     }
 
     /// Double-clicking a column's splitter fits the column to its widest cell among the loaded
@@ -257,13 +271,45 @@ impl Tab {
                     } else if self.rebase.is_some() {
                         self.render_rebase(cx)
                     } else if self.conflict.is_some() {
-                        self.render_conflict(cx)
+                        // The graph stays in view above the file being resolved (plan
+                        // `switching-and-conflicts`): the conflict opens like a diff, from the
+                        // right panel's list, and closes back to the full graph.
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .id("conflict-graph")
+                                    .h(relative(layout::CONFLICT_GRAPH_SHARE))
+                                    .flex_none()
+                                    .min_h_0()
+                                    .overflow_hidden()
+                                    .flex()
+                                    .border_b_1()
+                                    .border_color(cx.theme().border)
+                                    .child(self.render_graph(window, cx)),
+                            )
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_h_0()
+                                    .flex()
+                                    .child(self.render_conflict(cx)),
+                            )
+                            .into_any_element()
                     } else if self.explore.is_some() {
                         self.render_explore(cx)
                     } else if self.diff_open.is_some() {
                         self.render_diff(cx).into_any_element()
+                    } else if self.log_view.is_some() {
+                        self.render_log_view(window, cx)
                     } else if self.pr_view.is_some() {
                         self.render_pr(cx)
+                    } else if self.issue_view.is_some() {
+                        self.render_issue(cx)
                     } else if self
                         .repo
                         .as_ref()

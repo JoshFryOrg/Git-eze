@@ -1,6 +1,6 @@
 //! The right panel when several commits are picked in the graph (Ctrl+click or Shift+click):
 //! how many, a card for each, and the files they change together, oldest to newest
-//! (plans/multi-commit-diff.md). Clicking a file opens its diff across the whole run.
+//! (decisions/multi-commit-diff.md). Clicking a file opens its diff across the whole run.
 
 use super::*;
 use crate::git::compare::Across;

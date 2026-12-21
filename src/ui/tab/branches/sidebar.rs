@@ -112,6 +112,7 @@ impl Tab {
         self.side_rows = Rc::new(items);
         div()
             .id("sidebar")
+            .on_hover(Self::closes_label_stack(cx))
             .w(px(self.panels.sidebar))
             .flex_none()
             .h_full()
@@ -140,7 +141,14 @@ impl Tab {
     /// moved without building any of them.
     pub(in crate::ui::tab) fn side_items(&self) -> Vec<SideItem> {
         let state = self.repo.as_ref().expect("repo open");
-        let mut out = vec![SideItem::Top, SideItem::Header("local")];
+        // Stashes and worktrees first, then branches and tags, then the provider's sections
+        // and hooks (maintainer, 2026-12-18).
+        let mut out = vec![
+            SideItem::Top,
+            SideItem::Tail(TAIL_STASHES),
+            SideItem::Tail(TAIL_WORKTREES),
+            SideItem::Header("local"),
+        ];
         let of = |kind: RefKind| -> Vec<(usize, &Ref)> {
             state
                 .refs
@@ -200,7 +208,12 @@ impl Tab {
                 }
             });
         }
-        out.extend([SideItem::Tail(0), SideItem::Tail(1), SideItem::Tail(2)]);
+        out.extend([
+            SideItem::Tail(TAIL_ISSUES),
+            SideItem::Tail(TAIL_PRS),
+            SideItem::Tail(TAIL_ACTIONS),
+            SideItem::Tail(TAIL_HOOKS),
+        ]);
         out
     }
 
@@ -303,9 +316,12 @@ impl Tab {
             },
             SideItem::Tail(which) => {
                 let parts = match which {
-                    0 => self.render_stash_and_hooks(cx),
-                    1 => self.render_worktree_sections(cx),
-                    _ => self.render_github_sections(cx),
+                    TAIL_STASHES => self.render_stash_and_hooks(cx).0,
+                    TAIL_HOOKS => self.render_stash_and_hooks(cx).1,
+                    TAIL_WORKTREES => self.render_worktree_sections(cx),
+                    TAIL_ISSUES => self.render_github_sections(cx).1,
+                    TAIL_PRS => self.render_github_sections(cx).0,
+                    _ => self.render_actions(cx),
                 };
                 div().flex().flex_col().children(parts).into_any_element()
             }
@@ -318,7 +334,15 @@ impl Tab {
         let theme = cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
         let count = |k| state.refs_of(k).count();
+        // The full panel's order: stashes first (maintainer, 2026-12-18).
         let items = [
+            (
+                "stashes",
+                "rail-stashes",
+                crate::ui::icons::STASH,
+                s::STASHES,
+                state.stashes.len(),
+            ),
             (
                 "local",
                 "rail-local",
@@ -341,13 +365,6 @@ impl Tab {
                 count(RefKind::Tag),
             ),
             (
-                "stashes",
-                "rail-stashes",
-                crate::ui::icons::STASH,
-                s::STASHES,
-                state.stashes.len(),
-            ),
-            (
                 "prs",
                 "rail-prs",
                 crate::ui::icons::PULL_REQUEST,
@@ -357,6 +374,7 @@ impl Tab {
         ];
         div()
             .id("sidebar")
+            .on_hover(Self::closes_label_stack(cx))
             .w(px(self.panels.sidebar))
             .flex_none()
             .h_full()
@@ -513,8 +531,13 @@ impl Tab {
         let activate = r.clone();
         self.row_base(("branch", ix), cx)
             .pl(px(8. + 12. * depth as f32))
-            .when(is_head, |d| d.font_weight(FontWeight::BOLD))
-            .child(crate::ui::labels::clip(("branch-name", ix), text).flex_1())
+            // Bold on the name only: a style on the row passes down into its right-click menu
+            // (maintainer, 2026-12-18: the menu came out bold).
+            .child(
+                crate::ui::labels::clip(("branch-name", ix), text)
+                    .flex_1()
+                    .when(is_head, |d| d.font_weight(FontWeight::BOLD)),
+            )
             .when(unpushed, |d| {
                 d.child(
                     div()

@@ -177,6 +177,81 @@ pub fn new_diff_note(c: &t::NewReviewComment, refs: &DiffRefs) -> String {
     .to_string()
 }
 
+/// A draft note on a line: as [`new_diff_note`], with GitLab's `note` field for the text.
+pub fn new_draft_note(c: &t::NewReviewComment, refs: &DiffRefs) -> String {
+    let mut v: serde_json::Value =
+        serde_json::from_str(&new_diff_note(c, refs)).unwrap_or_default();
+    if let Some(o) = v.as_object_mut()
+        && let Some(body) = o.remove("body")
+    {
+        o.insert("note".into(), body);
+    }
+    v.to_string()
+}
+
+/// Every page of a paginated `glab api` list (one JSON array per page), as one list.
+fn pages<T: for<'de> Deserialize<'de>>(
+    what: &'static str,
+    bytes: &[u8],
+) -> Result<Vec<T>, GitError> {
+    let mut out = Vec::new();
+    for page in serde_json::Deserializer::from_slice(bytes).into_iter::<Vec<T>>() {
+        out.extend(page.map_err(|e| GitError::Parse {
+            what,
+            detail: e.to_string(),
+        })?);
+    }
+    Ok(out)
+}
+
+/// A pipeline's jobs, from `args::pipeline_jobs_all`.
+pub fn parse_run_jobs(bytes: &[u8]) -> Result<Vec<t::RunJob>, GitError> {
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct Job {
+        id: u64,
+        name: String,
+        stage: String,
+        status: String,
+        web_url: String,
+    }
+    Ok(pages::<Job>("glab api jobs", bytes)?
+        .into_iter()
+        .map(|j| t::RunJob {
+            id: j.id,
+            name: j.name,
+            stage: j.stage,
+            state: status_state(&j.status),
+            url: j.web_url,
+        })
+        .collect())
+}
+
+/// The project's labels, from `args::label_list`.
+pub fn parse_labels(bytes: &[u8]) -> Result<Vec<t::LabelInfo>, GitError> {
+    #[derive(Deserialize)]
+    struct L {
+        name: String,
+        #[serde(default)]
+        color: String,
+    }
+    Ok(pages::<L>("glab api labels", bytes)?
+        .into_iter()
+        .map(|l| t::LabelInfo {
+            name: l.name,
+            color: l.color.trim_start_matches('#').to_string(),
+        })
+        .collect())
+}
+
+/// The project's members, from `args::members`.
+pub fn parse_members(bytes: &[u8]) -> Result<Vec<t::ForgeUser>, GitError> {
+    Ok(pages::<User>("glab api members", bytes)?
+        .into_iter()
+        .map(Into::into)
+        .collect())
+}
+
 /// One merge request, from `glab mr list` / `glab mr view --output json`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
 #[serde(default)]
@@ -294,6 +369,7 @@ pub fn parse_approvals(bytes: &[u8]) -> Result<Approvals, GitError> {
 pub struct Commit {
     pub id: String,
     pub title: String,
+    pub message: String,
     pub author_name: String,
     pub author_email: String,
     pub authored_date: String,
@@ -322,6 +398,7 @@ pub fn detail(m: MergeRequest, a: &Approvals, commits: Vec<Commit>) -> t::Change
         state: cr_state(&m.state),
         is_draft: m.draft || m.work_in_progress,
         review_decision: a.decision(),
+        assignees: m.assignees.iter().cloned().map(Into::into).collect(),
         // Asked reviewers who have not approved yet.
         review_requests: reviewers(
             m.reviewers
@@ -342,6 +419,7 @@ pub fn detail(m: MergeRequest, a: &Approvals, commits: Vec<Commit>) -> t::Change
             .into_iter()
             .map(|c| t::ChangeCommit {
                 id: c.id,
+                body: t::message_body(&c.message),
                 subject: c.title,
                 authors: vec![t::CommitAuthor {
                     login: String::new(),
@@ -428,6 +506,7 @@ pub struct GlIssue {
     pub title: String,
     pub author: User,
     pub labels: Vec<String>,
+    pub assignees: Vec<User>,
     pub web_url: String,
     pub updated_at: String,
 }
@@ -441,6 +520,7 @@ pub fn parse_issues(bytes: &[u8]) -> Result<Vec<t::Issue>, GitError> {
             title: i.title,
             author: i.author.into(),
             labels: i.labels,
+            assignees: i.assignees.into_iter().map(Into::into).collect(),
             url: i.web_url,
             updated_at: i.updated_at,
             parent: None,
@@ -464,6 +544,99 @@ pub struct GlRelease {
     pub upcoming_release: bool,
     #[serde(rename = "_links")]
     pub links: Links,
+}
+
+/// One note as GitLab's REST API gives it for `.../notes` (the fields read here).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct PlainNote {
+    id: u64,
+    #[serde(rename = "type")]
+    kind: Option<String>,
+    author: Option<Author>,
+    body: String,
+    created_at: String,
+    updated_at: String,
+    system: bool,
+}
+
+/// The conversation from `glab api .../notes --paginate` (one array per page): comments only;
+/// system notes ("added 2 commits") and comments on lines (`DiffNote`, shown with the diff)
+/// are left out. Pure.
+pub fn parse_notes(bytes: &[u8]) -> Result<Vec<t::TimelineItem>, GitError> {
+    let mut out = Vec::new();
+    for page in serde_json::Deserializer::from_slice(bytes).into_iter::<Vec<PlainNote>>() {
+        let page = page.map_err(|e| GitError::Parse {
+            what: "glab api notes",
+            detail: e.to_string(),
+        })?;
+        for n in page {
+            if n.system || n.kind.as_deref() == Some("DiffNote") {
+                continue;
+            }
+            out.push(t::TimelineItem {
+                id: n.id.to_string(),
+                kind: t::TimelineKind::Comment,
+                author: t::ForgeUser::new(n.author.map(|a| a.username).unwrap_or_default()),
+                edited: !n.updated_at.is_empty() && n.updated_at != n.created_at,
+                body: n.body,
+                created_at: n.created_at,
+                url: String::new(),
+            });
+        }
+    }
+    out.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    Ok(out)
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+struct IssueObject {
+    iid: u64,
+    title: String,
+    description: Option<String>,
+    author: Option<Author>,
+    /// `opened` or `closed`.
+    state: String,
+    labels: Vec<String>,
+    assignees: Vec<Author>,
+    created_at: String,
+    web_url: String,
+}
+
+/// One issue from `glab api projects/:id/issues/:iid`, with its comments read separately.
+pub fn parse_issue(bytes: &[u8], notes: Vec<t::TimelineItem>) -> Result<t::IssueDetail, GitError> {
+    let i: IssueObject = parse_object("glab api issue", bytes)?;
+    Ok(t::IssueDetail {
+        number: i.iid,
+        title: i.title,
+        body: i.description.unwrap_or_default(),
+        author: t::ForgeUser::new(i.author.map(|a| a.username).unwrap_or_default()),
+        state: if i.state == "opened" {
+            state::OPEN
+        } else {
+            state::CLOSED
+        }
+        .into(),
+        labels: i.labels,
+        assignees: i
+            .assignees
+            .into_iter()
+            .map(|a| t::ForgeUser::new(a.username))
+            .collect(),
+        created_at: i.created_at,
+        comments: notes,
+        url: i.web_url,
+    })
+}
+
+/// The address of an issue GitLab just made (`web_url`).
+pub fn parse_web_url(bytes: &[u8]) -> Result<String, GitError> {
+    #[derive(Deserialize)]
+    struct Made {
+        web_url: String,
+    }
+    Ok(parse_object::<Made>("glab api", bytes)?.web_url)
 }
 
 pub fn parse_releases(bytes: &[u8]) -> Result<Vec<t::Release>, GitError> {
@@ -504,6 +677,50 @@ pub fn parse_default_branch(bytes: &[u8]) -> Result<String, GitError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn pipeline_jobs_read_with_their_stage() {
+        let j = parse_run_jobs(
+            br#"[{"id":3,"name":"test","stage":"check","status":"failed","web_url":"u"}]"#,
+        )
+        .unwrap();
+        assert_eq!((j[0].id, j[0].stage.as_str()), (3, "check"));
+        assert_eq!(j[0].state, CheckState::Fail);
+    }
+
+    #[test]
+    fn labels_and_members_read_every_page() {
+        let l = parse_labels(
+            br##"[{"name":"bug","color":"#d9534f"}][{"name":"ui","color":"#428bca"}]"##,
+        )
+        .unwrap();
+        assert_eq!(l.len(), 2);
+        assert_eq!(l[0].color, "d9534f");
+        let m = parse_members(br#"[{"username":"ann"},{"username":"bob"}]"#).unwrap();
+        assert_eq!(m[1].login, "bob");
+        assert!(parse_labels(b"nope").is_err());
+        assert!(parse_labels(b"").unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_draft_note_names_its_text_note() {
+        let c = t::NewReviewComment {
+            path: "a.rs".into(),
+            line: 4,
+            body: "hm".into(),
+            ..Default::default()
+        };
+        let refs = DiffRefs {
+            base_sha: "b".into(),
+            head_sha: "h".into(),
+            start_sha: "s".into(),
+        };
+        let v: serde_json::Value = serde_json::from_str(&new_draft_note(&c, &refs)).unwrap();
+        assert_eq!(v["note"], "hm");
+        assert!(v.get("body").is_none());
+        assert_eq!(v["position"]["new_line"], 4);
+        assert_eq!(v["position"]["head_sha"], "h");
+    }
 
     #[test]
     fn merge_requests_read_drafts_forks_pipelines_and_people() {
@@ -581,6 +798,30 @@ mod tests {
         assert_eq!(
             parse_default_branch(include_bytes!("fixtures/project.json")).unwrap(),
             "trunk"
+        );
+    }
+
+    #[test]
+    fn notes_are_the_conversation_without_system_and_line_notes() {
+        let items = parse_notes(include_bytes!("fixtures/notes.json")).unwrap();
+        let who: Vec<&str> = items.iter().map(|i| i.author.login.as_str()).collect();
+        assert_eq!(who, ["ann", "bob"]);
+        assert!(items[1].edited);
+        assert!(!items[0].edited);
+        assert!(parse_notes(b"").unwrap().is_empty());
+    }
+
+    #[test]
+    fn an_issue_in_full() {
+        let i = parse_issue(include_bytes!("fixtures/issue_view.json"), Vec::new()).unwrap();
+        assert_eq!(i.number, 3);
+        assert_eq!(i.state, state::OPEN);
+        assert_eq!(i.labels, ["bug"]);
+        assert_eq!(i.assignees, [t::ForgeUser::new("ann")]);
+        assert_eq!(i.body, "It breaks when clicked.");
+        assert_eq!(
+            parse_web_url(br#"{"iid":4,"web_url":"https://gitlab.com/g/p/-/issues/4"}"#).unwrap(),
+            "https://gitlab.com/g/p/-/issues/4"
         );
     }
 }

@@ -1,7 +1,9 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
 mod features;
+mod reviews;
 pub use features::*;
+pub use reviews::*;
 
 pub const APP_NAME: &str = "Git-eze";
 pub const OPEN_REPO: &str = "Open repository…";
@@ -15,7 +17,7 @@ pub const CLEAN: &str = "Nothing to commit: the working tree is clean.";
 pub const COMMAND_LOG: &str = "Command log";
 pub const SHOW_LOG: &str = "Show command log";
 pub const HIDE_LOG: &str = "Hide command log";
-pub const DETACHED: &str = "detached HEAD";
+pub const DETACHED: &str = "not on a branch";
 pub const LOADING: &str = "Loading…";
 pub const OPENING_REPO: &str = "Opening the repository…";
 pub const LOADING_MORE: &str = "Loading more commits…";
@@ -33,7 +35,7 @@ pub const CONFLICTED: &str = "Conflicted";
 pub const SPEEDING_UP: &str = "Speeding up history for this repository…";
 pub const SPED_UP: &str = "History will now load faster";
 pub const SET_AUTO_COMMIT_GRAPH: &str = "Speed up large repositories automatically";
-pub const SLOW_GRAPH: &str = "History loads slowly in this repository. Speeding it up saves a small index inside the repository; nothing else changes.";
+pub const SLOW_GRAPH: &str = "History loads slowly in this repository. Speeding it up saves a small lookup file inside the repository; nothing else changes.";
 pub const SPEED_UP: &str = "Speed up";
 pub const SPEED_UP_TIP: &str = "Runs git commit-graph write --reachable (shown in the command log)";
 pub const COPY_SHORT_SHA: &str = "Copy short commit id";
@@ -59,7 +61,7 @@ pub const COLUMNS_MENU: &str = "Columns";
 pub const TOOLBAR_MORE: &str = "More";
 pub const MORE_MENU: &str = "More";
 /// Right-click submenus grouping related actions (2026-12-16).
-pub const REBASE_SUBMENU: &str = "Rebase";
+pub const REBASE_SUBMENU: &str = "Rewrite (rebase)";
 pub const COMPARE_SUBMENU: &str = "Compare";
 pub const TAG_SUBMENU: &str = "Tag";
 pub const PATCH_SUBMENU: &str = "Patch";
@@ -122,7 +124,7 @@ pub const SKIP_HOOKS_TIP: &str =
 pub const COMMIT_OPTIONS: &str = "Options";
 pub const COMMIT_BTN: &str = "Commit";
 pub const AMEND_BTN: &str = "Amend commit";
-pub const STASH_FILE: &str = "Stash file";
+pub const STASH_FILE: &str = "Set this file aside (stash)";
 pub const OPEN_DIFF_TOOL: &str = "Open in external diff tool";
 pub const CREATE_FILE_PATCH: &str = "Create patch from file changes";
 pub const DELETE_FILE_TITLE: &str = "Delete this file?";
@@ -132,7 +134,7 @@ pub const COMMIT_AND_PUSH: &str = "Commit and push";
 pub const COMMIT_MESSAGE: &str = "Commit message";
 pub const BOX_COMMIT: &str = "Commit";
 pub const BOX_STASH: &str = "Stash";
-pub const STASH_CHANGES: &str = "Stash changes";
+pub const STASH_CHANGES: &str = "Set changes aside (stash)";
 pub const NEED_SUMMARY: &str = "Write a summary first.";
 pub const NOTHING_STAGED: &str =
     "Nothing is staged. Stage some changes, or use Stage all and commit.";
@@ -164,12 +166,11 @@ pub const REMOTE_CHECKOUT_THEIRS_ONE: &str = "has 1 commit you don't have.";
 pub const REMOTE_CHECKOUT_THEIRS_MANY: &str = "commits you don't have.";
 pub const REMOTE_CHECKOUT_RESET_NOTE: &str =
     "Resetting keeps a backup of your commits in the Timeline.";
-pub const REMOTE_CHECKOUT_KEEP_A: &str = "Check out";
+pub const REMOTE_CHECKOUT_KEEP_A: &str = "Switch to";
 pub const REMOTE_CHECKOUT_KEEP_B: &str = "as it is";
-pub const REMOTE_CHECKOUT_RESET_A: &str = "Reset";
+pub const REMOTE_CHECKOUT_RESET_A: &str = "Replace with";
 pub const REMOTE_CHECKOUT_RESET_B: &str = "to";
-pub const REMOTE_CHECKOUT_DIRTY: &str =
-    "You have uncommitted changes. Commit or stash them before switching branches.";
+pub const REMOTE_CHECKOUT_DIRTY: &str = "You have changes that aren't committed. Commit them, or set them aside with Stash, before switching branches.";
 pub const NEW_REPO_MENU: &str = "New repository…";
 /// The suggested folder name for a new repository.
 pub const NEW_REPO_SUGGESTED: &str = "new-repository";
@@ -182,13 +183,13 @@ pub const NEW_REPO_COMMIT_DESC: &str =
     "The folder already has files. A first commit saves them all as the start of the history.";
 pub const NEW_REPO_COMMIT: &str = "Commit them";
 pub const NEW_REPO_INITIAL_MESSAGE: &str = "Initial commit";
-pub const PULL_FF: &str = "Fast-forward if possible";
-pub const PULL_FF_ONLY: &str = "Fast-forward only";
-pub const PULL_REBASE: &str = "Rebase";
-pub const PULL_DIVERGED: &str = "Pull stopped: your branch and its upstream have both moved on, so it cannot fast-forward. Pull with Rebase or Fast-forward if possible from the Pull menu instead.";
+pub const PULL_FF: &str = "Merge (just catch up when you can)";
+pub const PULL_FF_ONLY: &str = "Only catch up (never merge)";
+pub const PULL_REBASE: &str = "Put my commits on top (rebase)";
+pub const PULL_DIVERGED: &str = "Pull stopped: you and the server both have new commits. Choose Merge or Put my commits on top from the Pull menu.";
 pub const FORCE_PUSH_MENU: &str = "Force push (with lease)…";
 pub const FORCE_PUSH_TITLE: &str = "Force push?";
-pub const FORCE_PUSH_DESC: &str = "This replaces the branch on the remote with yours. It is refused if someone else pushed since you last fetched, or if you fetched their commits but never took them into your branch.";
+pub const FORCE_PUSH_DESC: &str = "This replaces the branch on the server with yours. It is refused if someone else pushed since you last fetched, or if you fetched their commits but never took them into your branch.";
 pub const FORCE_PUSH: &str = "Force push";
 pub const FETCHING: &str = "Fetching…";
 pub const PULLING: &str = "Pulling…";
@@ -202,16 +203,16 @@ pub const CLONING: &str = "Cloning…";
 pub const DELETING_REMOTE_BRANCH: &str = "Deleting remote branch…";
 pub const CANCELLED: &str = "Cancelled.";
 pub const DISMISS: &str = "Dismiss";
-pub const CHECKOUT: &str = "Checkout";
-pub const CHECKOUT_TRACKING: &str = "Checkout (create tracking branch)";
-pub const CHECKOUT_DETACHED: &str = "Checkout this commit (detached)";
-pub const DETACH_TITLE: &str = "Check out a commit?";
-pub const DETACH_DESC: &str = "HEAD will be detached at this commit; new commits will not be on any branch until you create one. Commit:";
+pub const CHECKOUT: &str = "Switch to";
+pub const CHECKOUT_TRACKING: &str = "Switch to (make a local branch)";
+pub const CHECKOUT_DETACHED: &str = "Go to this commit (not on a branch)";
+pub const DETACH_TITLE: &str = "Look at the project as it was then?";
+pub const DETACH_DESC: &str = "Your files change to match this commit. You can look around and build, but anything you commit here won't be on a branch unless you start one.";
 pub const CREATE_BRANCH_HERE: &str = "Create branch here…";
 pub const CREATE_TAG_HERE: &str = "Create tag here…";
 pub const CREATE_ANNOTATED_TAG_HERE: &str = "Create annotated tag here…";
 pub const CREATE_BRANCH_TITLE: &str = "Create branch";
-pub const CREATE_BRANCH: &str = "Create and check out";
+pub const CREATE_BRANCH: &str = "Create and switch to it";
 pub const BRANCH_NAME: &str = "Branch name";
 pub const CREATE_TAG_TITLE: &str = "Create tag";
 pub const CREATE_ANNOTATED_TAG_TITLE: &str = "Create annotated tag";
@@ -236,9 +237,9 @@ pub const DELETE_BRANCH_WHERE: &str = "Delete branch";
 /// The same words as the left panel's sections: "Local", then the remote's own name.
 pub const DEL_BOTH_JOIN: &str = "and";
 pub const DEL_CHECKED_OUT_NOTE: &str =
-    "It is checked out here, so only the copy on the remote can be deleted.";
+    "You are on it here, so only the copy on the remote can be deleted.";
 pub const DEL_CHECKED_OUT: &str =
-    "is the branch checked out here. Switch to another branch first, then delete it.";
+    "is the branch you are on. Switch to another branch first, then delete it.";
 pub const DEL_REMOTE_NOTE: &str = "The remote copy is deleted for everyone who uses it.";
 pub const DEL_NOTHING_LOST: &str = "Every commit on it is also on another branch: nothing is lost.";
 pub const DEL_AND_MORE: &str = "and more:";
@@ -246,10 +247,11 @@ pub const DELETING_BRANCH: &str = "Deleting branch…";
 /// After a worktree is removed: its branch can go too.
 pub const WT_DELETE_BRANCH_TOO: &str = "Delete its branch too…";
 pub const WT_REMOVED: &str = "Worktree removed. Its branch stays:";
-pub const SET_UPSTREAM_MENU: &str = "Set upstream…";
-pub const SET_UPSTREAM_TITLE: &str = "Set upstream";
-pub const SET_UPSTREAM: &str = "Set upstream";
-pub const UPSTREAM_NAME: &str = "Remote branch (e.g. origin/main)";
+pub const SET_UPSTREAM_MENU: &str = "Choose where it syncs…";
+pub const SET_UPSTREAM_TITLE: &str = "Choose where this branch syncs";
+pub const SET_UPSTREAM: &str = "Save";
+pub const UPSTREAM_NAME: &str =
+    "Branch on the server it pushes to and pulls from (e.g. origin/main)";
 pub const DELETE_TAG_MENU: &str = "Delete tag…";
 pub const DELETE_TAG_TITLE: &str = "Delete tag?";
 pub const DELETE_TAG_DESC: &str = "This deletes the local tag";
@@ -273,21 +275,21 @@ pub const RESET_HARD: &str = "Hard: discard all changes…";
 pub const RESET_HARD_TITLE: &str = "Hard reset?";
 pub const RESET_HARD_OK: &str = "Reset and discard";
 pub const REVERT_MENU: &str = "Revert commit";
-pub const CHERRY_PICK_MENU: &str = "Cherry-pick commit";
+pub const CHERRY_PICK_MENU: &str = "Copy this commit to the current branch (cherry-pick)";
 pub const EDIT_MESSAGE_MENU: &str = "Edit commit message…";
 pub const EDIT_MESSAGE_TITLE: &str = "Edit commit message";
 pub const EDIT_PUSHED_TITLE: &str = "Edit a pushed commit?";
-pub const EDIT_PUSHED_DESC: &str = "This commit is already on a remote. Changing its message rewrites it, so the branch will need a force push (with lease) afterwards.";
+pub const EDIT_PUSHED_DESC: &str = "This commit is already on the server. Changing its message rewrites it, so the branch will need a force push afterwards.";
 pub const EDIT_ANYWAY: &str = "Edit anyway";
 pub const SAVE: &str = "Save";
 pub const DROP_MENU: &str = "Drop commit…";
 pub const DROP_TITLE: &str = "Drop this commit?";
-pub const DROP_DESC: &str = "Its changes are removed from the branch and the commits after it are replayed on top of its parent. Uncommitted work is set aside and put back. Commit:";
+pub const DROP_DESC: &str = "Its changes leave the branch; the commits after it are rebuilt without them. Uncommitted work is set aside and put back. Commit:";
 pub const DROP_PUSHED: &str =
-    "It is already on a remote, so the branch will need a force push (with lease) afterwards.";
+    "It is already on the server, so the branch will need a force push afterwards.";
 pub const DROP_OK: &str = "Drop commit";
 pub const DROP_NOT_ON_BRANCH: &str =
-    "Only a commit on the current branch can be dropped. Check out its branch first.";
+    "Only a commit on the current branch can be dropped. Switch to its branch first.";
 pub const DROP_ROOT: &str = "The first commit of a branch cannot be dropped.";
 pub const DROP_MERGE: &str = "A merge commit cannot be dropped here. Use Revert commit instead.";
 pub const DROP_MERGES_AFTER: &str =
@@ -311,16 +313,17 @@ pub const VS_WORKTREE: &str = "vs working directory";
 pub const COPY_COMMIT_LINK: &str = "Copy link to commit on GitHub";
 pub const COPY_BRANCH_LINK: &str = "Copy link to branch on GitHub";
 pub const MERGE_INTO_CURRENT: &str = "Merge into current branch";
-pub const REBASE_CURRENT_ONTO: &str = "Rebase current branch onto this";
+pub const REBASE_CURRENT_ONTO: &str = "Put the current branch's commits on top of this (rebase)";
 pub const MERGING: &str = "Merging…";
-pub const REBASING: &str = "Rebasing…";
+pub const REBASING: &str = "Rewriting commits (rebase)…";
 pub const STOPPED_FOR_CONFLICTS: &str = "Stopped for conflicts. Press Resolve to go through each file in conflict, then press Continue; or press Abort to go back to where you were.";
 pub const IN_PROGRESS_MERGE: &str = "A merge is in progress.";
-pub const IN_PROGRESS_CHERRY_PICK: &str = "A cherry-pick is in progress.";
+pub const IN_PROGRESS_CHERRY_PICK: &str = "Copying a commit (cherry-pick) is not finished.";
 pub const IN_PROGRESS_REVERT: &str = "A revert is in progress.";
-pub const IN_PROGRESS_REBASE: &str = "A rebase is in progress.";
-pub const IN_PROGRESS_REBASE_STOPPED: &str = "The rebase stopped here so you can change this commit (amend it, or add commits), then press Continue.";
-pub const REBASING_BRANCH: &str = "Rebasing";
+pub const IN_PROGRESS_REBASE: &str = "Rewriting commits (rebase) is not finished.";
+pub const IN_PROGRESS_REBASE_STOPPED: &str =
+    "Paused here so you can change this commit (amend it, or add commits), then press Continue.";
+pub const REBASING_BRANCH: &str = "Rewriting";
 pub const REBASE_COMMIT: &str = "commit";
 pub const REBASE_OF: &str = "of";
 pub const IN_PROGRESS_AM: &str = "Applying a patch is in progress.";
@@ -342,20 +345,20 @@ pub const UNDO_PUSHED: &str =
 pub const STASH: &str = "Stash";
 pub const POP: &str = "Pop";
 pub const STASHES: &str = "Stashes";
-pub const STASH_ALL: &str = "Stash all changes (with new files)";
-pub const STASH_TRACKED: &str = "Stash tracked changes only";
-pub const STASH_WITH_MESSAGE: &str = "Stash with message…";
-pub const STASH_TITLE: &str = "Stash changes";
-pub const STASH_MESSAGE: &str = "Message (optional)";
-pub const NOTHING_TO_STASH: &str = "There are no changes to stash.";
-pub const STASH_APPLY: &str = "Apply stash";
-pub const STASH_POP: &str = "Pop stash";
-pub const STASH_DROP: &str = "Delete stash…";
-pub const STASH_DROP_TITLE: &str = "Delete stash?";
-pub const STASH_DROP_DESC: &str = "Its changes are thrown away. Stash:";
-pub const STASH_VIEW: &str = "Show stash changes";
-pub const STASH_CONFLICT: &str = "The stash was applied with conflicts and kept. Press Resolve to go through each file in conflict, then delete the stash when done.";
-pub const COPY_STASH_NAME: &str = "Copy stash name";
+pub const STASH_ALL: &str = "Set all changes aside, new files too";
+pub const STASH_TRACKED: &str = "Set aside changes to files git knows only";
+pub const STASH_WITH_MESSAGE: &str = "Set aside with a note…";
+pub const STASH_TITLE: &str = "Set changes aside (stash)";
+pub const STASH_MESSAGE: &str = "Note (optional)";
+pub const NOTHING_TO_STASH: &str = "There are no changes to set aside.";
+pub const STASH_APPLY: &str = "Bring these changes back, keep the copy";
+pub const STASH_POP: &str = "Bring these changes back (pop)";
+pub const STASH_DROP: &str = "Delete these set-aside changes…";
+pub const STASH_DROP_TITLE: &str = "Delete set-aside changes?";
+pub const STASH_DROP_DESC: &str = "These changes are thrown away for good. Set aside as:";
+pub const STASH_VIEW: &str = "Show these changes";
+pub const STASH_CONFLICT: &str = "Your set-aside changes came back with conflicts, and a copy is kept. Press Resolve to go through each file in conflict, then delete the copy when done.";
+pub const COPY_STASH_NAME: &str = "Copy its name (stash)";
 pub const HOOKS: &str = "Hooks";
 pub const HOOKS_TIP: &str = "Git runs these hooks from";
 pub const COMMITTING: &str = "Committing…";
@@ -370,20 +373,21 @@ pub const SKIP_HOOKS_DESC: &str = "This runs again without these checks:";
 pub const SKIP_HOOKS_OK: &str = "Skip hooks and retry";
 
 // Interactive rebase, and the rewrites built on it
-pub const REBASE_FROM_HERE: &str = "Interactive rebase from here…";
-pub const REBASE_ONTO_INTERACTIVE: &str = "Rebase current branch onto this interactively…";
+pub const REBASE_FROM_HERE: &str = "Edit commits from here (rebase)…";
+pub const REBASE_ONTO_INTERACTIVE: &str =
+    "Put the current branch's commits on top of this, editing them (rebase)…";
 pub const MOVE_UP_MENU: &str = "Move commit up";
 pub const MOVE_DOWN_MENU: &str = "Move commit down";
-pub const CHERRY_PICK_N: &str = "Cherry-pick selected commits";
+pub const CHERRY_PICK_N: &str = "Copy selected commits to the current branch (cherry-pick)";
 pub const SQUASH_N: &str = "Squash selected commits into one…";
 pub const SQUASH_TITLE: &str = "Squash commits";
 pub const SQUASH_OK: &str = "Squash";
-pub const SQUASH_NOT_NEXT: &str = "Only commits next to each other on the current branch can be squashed. Select a run of commits without gaps, or use Interactive rebase from here.";
-pub const REBASE_TITLE: &str = "Interactive rebase";
+pub const SQUASH_NOT_NEXT: &str = "Only commits next to each other on the current branch can be squashed. Select a run of commits without gaps, or use Edit commits from here.";
+pub const REBASE_TITLE: &str = "Edit commits (rebase)";
 pub const REBASE_ONTO: &str = "onto";
 pub const REBASE_HELP: &str =
     "Newest at the top. Drag a row, or Alt+Up / Alt+Down, to move it; P R E S F D set the action.";
-pub const REBASE_START: &str = "Start rebase";
+pub const REBASE_START: &str = "Start";
 pub const REBASE_MESSAGE: &str = "Message";
 pub const REBASE_MESSAGE_SQUASH: &str = "Message of the combined commit";
 pub const REBASE_MOVE_UP: &str = "Move up (newer)";
@@ -405,7 +409,7 @@ pub const REBASE_ALL_DROPPED: &str =
     "Every commit is dropped. To remove them all, use Reset current branch to here instead.";
 pub const REBASE_EMPTY_MESSAGE: &str = "A reworded or combined commit needs a message.";
 pub const REBASE_NOT_ON_BRANCH: &str =
-    "That commit is not on the current branch. Check out its branch first.";
+    "That commit is not on the current branch. Switch to its branch first.";
 pub const REBASE_MERGES_TITLE: &str = "Keep the merges?";
 pub const REBASE_KEEP_MERGES: &str = "Keep the merges where they are";
 pub const REBASE_FLATTEN: &str = "Flatten them into a straight line, and edit the list";
@@ -417,22 +421,21 @@ pub fn rebase_merges_found(n: usize) -> String {
         format!("There are {n} merge commits in these commits.")
     }
 }
-pub const REBASE_MERGES: &str = "There are merge commits in this range, which an interactive rebase would flatten. Pick a later starting commit, or use merge instead.";
-pub const REBASE_NOTHING: &str = "There are no commits to rebase after this one.";
-pub const REBASE_PUSHED: &str = "Some of these commits are already on a remote. Rewriting them means the branch will need a force push (with lease) afterwards.";
-pub const REBASE_DIRTY: &str =
-    "You have uncommitted changes. They will be stashed before the rebase and put back after it.";
+pub const REBASE_MERGES: &str = "There are merge commits here, which editing would flatten. Pick a later starting commit, or merge instead.";
+pub const REBASE_NOTHING: &str = "There are no commits after this one to edit.";
+pub const REBASE_PUSHED: &str = "Some of these commits are already on the server, so the branch will need a force push afterwards.";
+pub const REBASE_DIRTY: &str = "Your uncommitted changes are set aside first and put back after.";
 pub const REBASE_CONFIRM_TITLE: &str = "Rewrite these commits?";
 pub const REBASE_CONFIRM_OK: &str = "Rewrite";
 pub const REBASE_IN_PROGRESS: &str =
-    "A merge, rebase or cherry-pick is already in progress. Finish or abort it first.";
+    "A merge, rewrite (rebase) or copied commit is not finished. Finish it or press Abort first.";
 
 // Conflicts
 pub const NEED_YOU_ONE: &str = "1 file needs you.";
 pub const NEED_YOU_MANY: &str = "files need you.";
 pub const ALL_RESOLVED: &str =
     "Every conflict is resolved. Press Continue to finish, or Abort to go back.";
-pub const STASH_CONFLICTS: &str = "The stash was applied with conflicts.";
+pub const STASH_CONFLICTS: &str = "Your set-aside changes came back with conflicts.";
 pub const RESOLVE_NEXT: &str = "Resolve";
 pub const RESOLVE: &str = "Resolve";
 pub const RESOLVED_HERE: &str = "Resolved";
@@ -473,9 +476,9 @@ pub const RESULT_READONLY: &str =
     "Result (this file is not UTF-8 text, so it is changed only by the buttons)";
 pub const BASE_SHOWN: &str = "The common ancestor is shown between ||||||| and =======.";
 pub const CURRENT_BRANCH: &str = "current branch";
-pub const REBASE_OURS: &str = "the branch you are rebasing onto";
+pub const REBASE_OURS: &str = "the branch your commits go on top of";
 pub const REBASE_THEIRS: &str = "your commit";
-pub const STASH_THEIRS: &str = "stashed changes";
+pub const STASH_THEIRS: &str = "set-aside changes";
 pub const INCOMING: &str = "incoming changes";
 pub const DELETED_BY_US: &str =
     "was deleted on our side and changed on theirs. Keep their changed file, or delete it?";
@@ -498,6 +501,8 @@ pub const SUBMODULE_NOTE: &str = "The submodule's own folder is not changed. Upd
 // GitHub
 pub const PULL_REQUESTS: &str = "Pull requests";
 pub const ISSUES: &str = "Issues";
+/// The left panel's section of CI runs on the checked-out commit.
+pub const ACTIONS: &str = "Actions";
 pub const PR_ASSIGNED: &str = "Assigned to you";
 pub const PR_REVIEW: &str = "Review requested from you";
 pub const PR_ALL: &str = "All";
@@ -591,6 +596,33 @@ pub const VIEW_LOGS: &str = "View logs:";
 pub const RERUN_FAILED: &str = "Re-run failed jobs:";
 pub const RERUN_STARTED: &str = "Re-run started for";
 pub const GH_DONE: &str = "Done on GitHub.";
+pub const PR_TAB_CONVERSATION: &str = "Conversation";
+pub const PR_WANTS_MERGE: &str = "wants to merge";
+pub const STATE_OPEN: &str = "Open";
+pub const STATE_CLOSED: &str = "Closed";
+pub const STATE_MERGED: &str = "Merged";
+pub const REVIEW_MENU: &str = "Review";
+pub const MORE_ACTIONS: &str = "More actions";
+pub const TIMELINE_NONE: &str = "No comments yet.";
+pub const EDITED: &str = "edited";
+pub const REVIEW_COMMENTED: &str = "Reviewed";
+pub const REVIEW_DISMISSED: &str = "Review dismissed";
+pub const ISSUE_LOADING: &str = "Loading the issue…";
+pub const ISSUE_CLOSE: &str = "Close issue";
+pub const ISSUE_REOPEN: &str = "Reopen issue";
+pub const ISSUE_COMMENT_TITLE: &str = "Comment on the issue";
+pub const NEW_ISSUE: &str = "New issue…";
+pub const NEW_ISSUE_TITLE: &str = "New issue";
+pub const NEW_ISSUE_OK: &str = "Open issue";
+pub const ISSUE_TITLE_PH: &str = "Title";
+pub const ISSUE_BODY_PH: &str = "Description (Markdown, optional)";
+pub const ISSUE_NEEDS_TITLE: &str = "An issue needs a title.";
+pub const ISSUE_CREATED: &str = "Issue opened:";
+pub const ASSIGNEES: &str = "Assignees";
+pub const CMD_PR_TAB_CONVERSATION: &str = "Pull request: Conversation";
+pub const CMD_PR_TAB_COMMITS: &str = "Pull request: Commits";
+pub const CMD_PR_TAB_FILES: &str = "Pull request: Files changed";
+pub const CMD_PR_TAB_CHECKS: &str = "Pull request: Checks";
 
 // Search, graph filters, file history, blame, compare, links
 pub const SEARCH: &str = "Search";
@@ -621,7 +653,7 @@ pub const AREA_FILES: &str = "Files";
 pub const AREA_DIFF: &str = "Diff";
 pub const AREA_COMMIT: &str = "Commit";
 pub const AREA_BRANCHES: &str = "Branches and remotes";
-pub const AREA_OPERATIONS: &str = "Merge, rebase and bisect";
+pub const AREA_OPERATIONS: &str = "Merge, rewrite (rebase) and bisect";
 pub const AREA_GITHUB: &str = "GitHub";
 pub const AREA_AI: &str = "AI";
 pub const NEXT_MATCH: &str = "Next match (Down, Enter or F3)";
@@ -653,7 +685,7 @@ pub const SOLO_ADD: &str = "Also show this branch";
 pub const HIDE_BRANCH: &str = "Hide this branch";
 pub const FILE_HISTORY: &str = "File history";
 pub const BLAME: &str = "Blame";
-pub const CHECKOUT_FILE_HERE: &str = "Checkout file from here";
+pub const CHECKOUT_FILE_HERE: &str = "Restore this file as it was here";
 pub const CHECKOUT_FILE_TITLE: &str = "Overwrite your changes to this file?";
 pub const CHECKOUT_FILE_OK: &str = "Overwrite";
 pub const CHECKOUT_FILE_BODY: &str = "has changes that are not committed. Taking the version from";
@@ -685,7 +717,7 @@ pub const LIMITED_TO: &str = "showing the newest";
 pub const WORKTREES: &str = "Worktrees";
 pub const SUBMODULES: &str = "Submodules";
 pub const WT_CURRENT: &str = "This window";
-pub const WT_DETACHED: &str = "detached";
+pub const WT_DETACHED: &str = "not on a branch";
 pub const WT_CLEAN: &str = "No changes";
 pub const WT_CHANGES: &str = "files changed";
 pub const WT_LOCKED: &str = "Locked";
@@ -722,16 +754,16 @@ pub const WT_CREATE_BRANCH: &str = "New branch name (leave empty to use the exis
 pub const WT_CREATE_NEW_BRANCH: &str = "New branch name";
 pub const WT_CREATE_OK: &str = "Create and open";
 pub const WT_NEEDS_BRANCH: &str =
-    "That branch is already checked out in a worktree: give a new branch name for this one.";
+    "That branch is already open in another worktree: give a new branch name for this one.";
 pub const WT_HELD_TITLE: &str = "This branch is open in another worktree";
-pub const WT_ELSEWHERE: &str = "Checked out in another worktree:";
+pub const WT_ELSEWHERE: &str = "Open in another worktree:";
 pub const SUB_UP_TO_DATE: &str = "Up to date";
 pub const SUB_NOT_INIT: &str = "Not set up: Update downloads it";
 pub const SUB_OUT_OF_DATE: &str = "At another commit than this repo records";
 pub const SUB_CONFLICT: &str = "In conflict";
 pub const SUB_DIRTY: &str = "has changes inside";
 pub const SUB_OPEN: &str = "Open as its own repository";
-pub const SUB_UPDATE: &str = "Update (check out the recorded commit)";
+pub const SUB_UPDATE: &str = "Update (go to the commit this repository expects)";
 pub const SUB_UPDATE_ALL: &str = "Update all submodules";
 pub const SUB_UPDATING: &str = "Updating submodules";
 pub const SUB_CHANGE: &str = "Submodule moved";
@@ -776,12 +808,14 @@ pub const RS_BARE: &str = "Bare repository";
 pub const RS_OBJECT_FORMAT: &str = "Object format";
 pub const RS_FORMAT_UNTESTED: &str =
     "not tested with Git-eze: anything that does not depend on id length works";
-pub const BARE_BANNER: &str = "This is a bare repository: it has no working files, so staging, committing, checkout, pull and stashes are off. Branches, tags, history and push still work.";
+pub const BARE_BANNER: &str = "This is a bare repository: it has no working files, so staging, committing, switching, pull and setting changes aside are off. Branches, tags, history and push still work.";
 pub const BARE_NO_WORK_TREE: &str = "Needs working files: this repository is bare.";
 
 // Tabs, windows, palette, keyboard, settings, diff tools
 pub const NEW_TAB: &str = "New tab";
 pub const PIN: &str = "Pin";
+/// Takes a folder off the Recent list.
+pub const RECENT_FORGET: &str = "Remove from recent";
 pub const UNPIN: &str = "Unpin";
 pub const OPEN_HERE: &str = "Open here";
 pub const OPEN_NEW_TAB: &str = "Open in new tab";
@@ -814,6 +848,9 @@ pub const CMD_BACK: &str = "Back to the previous commit";
 pub const CMD_FORWARD: &str = "Forward to the next commit";
 pub const CMD_NEXT_COMMIT: &str = "Next commit (in the graph)";
 pub const CMD_PREV_COMMIT: &str = "Previous commit (in the graph)";
+pub const CMD_GROW_PICK_NEXT: &str = "Pick the next commit too (in the graph)";
+pub const CMD_GROW_PICK_PREV: &str = "Pick the previous commit too (in the graph)";
+pub const CMD_CLEAR_PICKS: &str = "Clear the picked commits (in the graph)";
 pub const CMD_NEXT_FILE: &str = "Next file (in the file list)";
 pub const CMD_PREV_FILE: &str = "Previous file (in the file list)";
 pub const CMD_OPEN_FILE: &str = "Show the file's diff";
@@ -939,7 +976,7 @@ pub const SET_PULL: &str = "Pull";
 pub const SET_FETCH: &str = "Fetch in the background";
 pub const SET_PR_BASE: &str = "Default base for pull requests";
 pub const SET_PR_BASE_HINT: &str = "The repository's default branch";
-pub const SET_PRIVATE_REFS: &str = "Show other tools' hidden refs";
+pub const SET_PRIVATE_REFS: &str = "Show other tools' hidden markers";
 pub const SET_RESTORE: &str = "Reopen windows and tabs at start";
 
 // Settings: groups, hints and search
@@ -977,7 +1014,7 @@ pub const SET_FOLDER: &str = "Folder";
 pub const SETH_PULL: &str = "How Pull brings in new commits";
 pub const SETH_FETCH: &str = "Looks for new commits on your remotes";
 pub const SETH_AVATARS: &str = "From GitHub or Gravatar";
-pub const SETH_AUTO_CG: &str = "Builds a history index when loading is slow";
+pub const SETH_AUTO_CG: &str = "Builds a lookup file when history loads slowly";
 pub const SETH_PRIVATE_REFS: &str = "They can fill the graph with unrelated commits";
 pub const SETH_TERMINALS_FOLLOW: &str = "Changing tabs switches your terminals' GitHub account too";
 pub const SETH_JOSH: &str = "Opens one folder's history as a separate repo";
@@ -1004,6 +1041,24 @@ pub const SETK_TERMINALS: &str = "terminal gh account switch shell";
 pub const SETK_JOSH: &str = "josh folder subfolder filter split monorepo";
 pub const SETK_PROGRAMS: &str =
     "git gh glab gitlab az azure tea gitea forgejo program path executable";
+
+// Plain-words tooltips for the five toolbar words git users search for (decisions/plain-words.md D1).
+pub const FETCH_TIP: &str = "Fetch: see what's new on the server, without changing your files";
+pub const PUSH_TIP: &str = "Push: send your commits to the server";
+pub const STASH_TIP: &str = "Stash: set your changes aside to work on something else";
+pub const POP_TIP: &str = "Pop: bring back the changes you last set aside";
+/// The detached-commit dialog names the commit by its message.
+pub const DETACH_AT: &str = "Commit:";
+pub const DETACH_OK: &str = "Go there";
+
+// The paused operation's box, in the commit box's place (plan `switching-and-conflicts`).
+pub const OP_BOX_MERGE: &str = "Merging";
+pub const OP_BOX_REBASE: &str = "Putting your commits on top (rebasing)";
+pub const OP_BOX_CHERRY_PICK: &str = "Copying a commit here";
+pub const OP_BOX_REVERT: &str = "Undoing a commit";
+pub const OP_BOX_AM: &str = "Applying patches";
+pub const OP_BOX_RESOLVE_FIRST: &str = "Resolve the files in conflict above, then continue.";
+pub const OP_BOX_READY: &str = "Nothing left in conflict. Continue when you are ready.";
 
 #[cfg(test)]
 mod count_tests {

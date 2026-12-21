@@ -1,6 +1,6 @@
 [package]
 name = "git-eze"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 description = "A desktop Git client that drives your own git and gh CLIs"
 license = "MIT"
@@ -29,6 +29,11 @@ path = "src/bin/git-eze-cli.rs"
 # Already in the tree through gpui-base (smol 2.0.2, async-process 2.6.0, MIT OR Apache-2.0): adds no crate.
 smol = "2"
 gpui-kit = { version = "1.0", features = ["syntect"] }
+# Syntax colours in diffs and file views (decisions/syntax-colours.md, D1: the same highlighter as the editor).
+# Both are already in the tree through gpui-kit's `syntect` feature, with these features, so no crate
+# is added: syntect 5.3 (MIT) and the two-face grammar pack 0.4 (MIT OR Apache-2.0), vetted 2026-12-18.
+syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
+two-face = { version = "0.4.5", default-features = false, features = ["syntect-fancy"] }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -84,8 +89,8 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 # In-app video playback through Windows' own Media Foundation (plan file-preview P7b; MIT OR
-# Apache-2.0, Microsoft; vetted 2026-12-17 at 0.62.2, not yanked, already in the tree through gpui's
-# accessibility layer, so no new crate is added).
+# Apache-2.0, Microsoft; vetted 2026-12-17; 0.101 since 0.1.4, a second copy beside gpui's 0.62,
+# rulebook/dependencies.md).
 windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dxgi_Common",
@@ -100,8 +105,7 @@ windows-core = "0.101"
 libc = "0.2"
 
 # In-app video playback on Linux: GStreamer is loaded at run time, so the app starts without it
-# (plan file-preview P7b; ISC, vetted 2026-12-17 at 0.8.9, not yanked, already in the tree
-# through pdfium-render).
+# (plan file-preview P7b; ISC, vetted 2026-12-17; 0.9 since 0.1.4, beside pdfium-render's 0.8).
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 libloading = "0.9"
 

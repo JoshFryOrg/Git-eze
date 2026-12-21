@@ -1,6 +1,6 @@
 //! Commits picked in the graph with Ctrl+click or Shift+click: which run of commits they stand
 //! for. Any two or more picks, with gaps or not, mean everything from the oldest to the newest
-//! (plans/multi-commit-diff.md, D1 and D2).
+//! (decisions/multi-commit-diff.md, D1 and D2).
 
 use crate::git::log::Commit;
 

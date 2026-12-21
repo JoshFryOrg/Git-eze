@@ -4,8 +4,8 @@
 //! divider before each hunk naming its lines with that hunk's buttons, changed words in a stronger
 //! tint, line selection for staging and copying, and next / previous hunk keys.
 //!
-//! Syntax colours are not drawn: gpui-kit keeps its highlighter crate-private when built with the
-//! `syntect` feature (`highlighter::capture_names` is `pub(crate)`), so lines are plain text.
+//! Syntax colours come from `app::syntax` (syntect, as the editor) through each cell's `syntax`
+//! stretches, drawn in the theme's `highlight.syntax` colours under the word and Find marks.
 
 use std::collections::HashMap;
 use std::ops::Range;
@@ -120,7 +120,11 @@ impl Tab {
             None => Some(Unit::Words),
         };
         if let Some(fp) = &self.diff_shown {
-            self.diff_rows = Some(Rc::new(DiffRows::build(fp, self.diff_words)));
+            self.diff_rows = Some(Rc::new(DiffRows::build(
+                fp,
+                self.diff_words,
+                self.diff_colours.as_deref(),
+            )));
         }
         cx.notify();
     }
@@ -129,7 +133,11 @@ impl Tab {
     pub(super) fn set_word_highlight(&mut self, unit: Option<Unit>, cx: &mut Context<Self>) {
         self.diff_words = unit;
         if let Some(fp) = &self.diff_shown {
-            self.diff_rows = Some(Rc::new(DiffRows::build(fp, self.diff_words)));
+            self.diff_rows = Some(Rc::new(DiffRows::build(
+                fp,
+                self.diff_words,
+                self.diff_colours.as_deref(),
+            )));
         }
         cx.notify();
     }
@@ -468,6 +476,16 @@ impl Tab {
                 ))
             })
             .collect();
+        // Syntax colours sit under the changed-word and Find backgrounds (decisions/syntax-colours.md).
+        let syntax = &theme.highlight_theme.style.syntax;
+        let colours: Vec<(Range<usize>, HighlightStyle)> = c
+            .syntax
+            .iter()
+            .filter(|(r, _)| r.end <= c.text.len())
+            .filter_map(|(r, name)| Some((r.clone(), syntax.style(name)?)))
+            .collect();
+        let highlights: Vec<(Range<usize>, HighlightStyle)> =
+            combine_highlights(colours, highlights).collect();
         crate::ui::unusual::line(
             format!("diff-u-{}-{}", c.at.0, c.at.1),
             c.text.clone().into(),

@@ -27,7 +27,7 @@ pub const JOSH_SPLIT_DEST: &str = "New repository folder (must be empty or not e
 pub const JOSH_SPLIT_OK: &str = "Split";
 pub const JOSH_SPLIT_DONE: &str = "Split into a new repository at";
 pub const JOSH_COMBINED_TITLE: &str = "Open several folders as one repo";
-pub const JOSH_NO_BRANCH: &str = "Check out a branch first: a folder view follows a branch.";
+pub const JOSH_NO_BRANCH: &str = "Switch to a branch first: a folder view follows a branch.";
 pub const JOSH_BAD_FOLDER: &str = "That folder can't be used for a view:";
 pub const JOSH_UNSUPPORTED: &str =
     "A folder view can't use a folder with this name (use letters, digits, '.', '_', '-' and '/'):";
@@ -38,7 +38,7 @@ pub const JOSH_WRITTEN: &str = "Written back to the repository. Commits:";
 pub const JOSH_NOTHING: &str = "Nothing to write back: the view has no new commits.";
 pub const JOSH_UPDATED: &str = "The view was updated from the repository.";
 pub const JOSH_CURRENT: &str = "The view is up to date.";
-pub const JOSH_DIVERGED: &str = "Both the view and the repository have new commits in these folders: rebase the view onto the repository's ";
+pub const JOSH_DIVERGED: &str = "Both the view and the repository have new commits in these folders: put the view's commits on top of the repository's ";
 
 // Updates
 
@@ -101,17 +101,17 @@ pub const TL_PUT_BACK_TIP: &str = "Return to how things were before this, after 
 pub const TL_PUT_BACK_TITLE: &str = "Put this back?";
 pub const TL_DESC_RESET: &str = "The current branch moves back to this commit. Uncommitted changes are kept; git stops rather than overwrite them. A backup of where it is now is kept for 30 days.";
 pub const TL_DESC_BRANCH: &str = "The branch is made again:";
-pub const TL_DESC_STASH: &str = "The stash goes back on the stash list.";
+pub const TL_DESC_STASH: &str = "The changes go back on the set-aside list.";
 pub const TL_SRC_REFLOG: &str = "git";
-pub const TL_SRC_STASH: &str = "stash";
+pub const TL_SRC_STASH: &str = "set aside";
 pub const TL_SRC_APP: &str = "app";
 pub const TL_SRC_BACKUP: &str = "backup";
 pub const SET_BACKUPS: &str = "Backups";
-pub const SETH_BACKUPS: &str = "Before a reset, rebase, branch delete, stash drop or force-push, the app saves where things were, hidden from the branch list, for 30 days. They are listed in the timeline.";
+pub const SETH_BACKUPS: &str = "Before a reset, a rewrite (rebase), a branch delete, deleting set-aside changes or a force push, the app saves where things were, hidden from the branch list, for 30 days. They are listed in the timeline.";
 pub const SETK_BACKUPS: &str = "backup refs safety undo timeline clear";
 pub const BACKUPS_CLEAR: &str = "Clear backups";
 pub const BACKUPS_CLEAR_TITLE: &str = "Clear this repository's backups?";
-pub const BACKUPS_CLEAR_BODY: &str = "Every backup the app saved in this repository is removed. What they kept can then only be found in git's reflog, until git expires it.";
+pub const BACKUPS_CLEAR_BODY: &str = "Every backup the app saved in this repository is removed. What they kept can then only be found in git's own record (reflog), until git clears it.";
 pub const BACKUPS_CLEARED: &str = "backup(s) cleared";
 
 // The preview before a risky action (N1b).
@@ -124,14 +124,14 @@ pub const PV_COPIED: &str = "This commit is copied:";
 pub const PV_REPLAYED: &str = "These commits are replayed onto the new base:";
 pub const PV_CONFLICT: &str = "These files will conflict:";
 pub const PV_MAY_CONFLICT: &str = "These files may conflict while replaying:";
-pub const PV_STOPS_AT: &str = "The rebase will stop at commit";
+pub const PV_STOPS_AT: &str = "Editing will pause at commit";
 pub const PV_MORE: &str = "more";
 pub const PV_REMOTE_MOVED: &str = "Warning: the remote branch has changed since your last fetch. Someone else may have pushed; fetch and look before you overwrite it.";
 pub const PV_FAILED: &str = "Could not work out what this would do:";
 pub const MERGE_TITLE: &str = "Merge?";
 pub const MERGE_OK: &str = "Merge";
-pub const REBASE_ASK_TITLE: &str = "Rebase?";
-pub const REBASE_OK: &str = "Rebase";
+pub const REBASE_ASK_TITLE: &str = "Put your commits on top (rebase)?";
+pub const REBASE_OK: &str = "Put on top";
 pub const RESET_TITLE: &str = "Reset?";
 pub const RESET_OK: &str = "Reset";
 
@@ -175,10 +175,10 @@ pub const TB_LOG: &str = "Log";
 pub const TB_UPDATES: &str = "Updates";
 pub const COL_GRAPH_COMPACT: &str = "Graph (drag to widen)";
 pub const TOOLBAR_OPTIONS: &str = "More options…";
-pub const PULL_TIP: &str = "Pull (fetch and merge)";
+pub const PULL_TIP: &str = "Pull: get the server's new commits and add them to your branch";
 pub const PULL_OPTIONS: &str = "Pull options…";
 pub const PUSH_OPTIONS: &str = "Push options…";
-pub const STASH_OPTIONS: &str = "Stash options…";
+pub const STASH_OPTIONS: &str = "More ways to set changes aside…";
 
 // Zoom
 pub const ZOOM_PILL_TIP: &str = "Zoom (Ctrl+0 resets)";
@@ -297,7 +297,7 @@ pub const ERR_NO_REMOTE: &str =
     "This repository isn't connected to a server yet. Publish it first.";
 pub const ERR_BEHIND: &str =
     "The branch on the server has changes you don't have yet. Pull first, then push again.";
-pub const ERR_STALE_LEASE: &str = "The branch on the server changed since you last fetched. Fetch, check what changed, then try again.";
+pub const ERR_STALE_LEASE: &str = "The branch on the server changed since you last fetched. Fetch, look at what changed, then try again.";
 pub const ERR_SIGN_IN: &str = "The server didn't accept your sign-in. Sign in again, then retry.";
 pub const ERR_SSH_KEY: &str =
     "The server didn't accept your SSH key. Check that the key is added to your account.";
@@ -306,8 +306,7 @@ pub const ERR_NOT_FOUND: &str =
 pub const ERR_OFFLINE: &str = "Couldn't reach the server. Check your internet connection.";
 pub const ERR_REMOTE_EXISTS: &str = "This repository already has a remote with that name.";
 pub const ERR_NO_COMMITS: &str = "There's nothing to push yet. Make a commit first.";
-pub const ERR_LOCAL_CHANGES: &str =
-    "Your uncommitted changes would be overwritten. Commit or stash them first.";
+pub const ERR_LOCAL_CHANGES: &str = "Your uncommitted changes would be overwritten. Commit them, or set them aside with Stash, first.";
 pub const ERR_LOCKED: &str =
     "Another git program is working in this repository. Wait for it to finish, then try again.";
 
@@ -613,7 +612,7 @@ pub const AI_BRANCH_TIP: &str =
 pub const AI_BRANCH_SENDS: &str = "what you typed and your branch prefixes";
 pub const AI_BRANCH_NEED_TEXT: &str = "Type a few words about the work first.";
 pub const AI_BRANCH_NONE: &str = "Claude's names are all taken or not allowed. Try other words.";
-pub const AI_STASH_TIP: &str = "Writes a short message from your changes, using your own Claude Code. You edit it before stashing.";
+pub const AI_STASH_TIP: &str = "Writes a short note from your changes, using your own Claude Code. You edit it before setting them aside.";
 pub const AI_NOTHING_CHANGED: &str = "There are no changes that can be sent.";
 pub const AI_REBASE_PLAN: &str = "Suggest a plan with AI";
 pub const AI_REBASE_TIP: &str = "Asks your own Claude Code how to tidy these commits. Nothing changes until you use the plan and press Start.";
@@ -641,29 +640,29 @@ pub const FORGE_GIT_LOGIN_NEEDED: &str = "This provider needs a saved Git login 
 pub const FORGE_GIT_LOGIN_CHOOSE: &str = "Choose saved Git login";
 pub const DND_BODY: &str = "Each choice shows what it would do before it runs.";
 pub const DND_NEEDS_BRANCH: &str =
-    "Check out a branch first: a drop changes the checked-out branch.";
+    "Switch to a branch first: a drop changes the branch you are on.";
 pub const DND_NOTHING: &str = "Nothing to do there: drop onto a different branch.";
-pub const CHERRY_PICK_TITLE: &str = "Cherry-pick?";
-pub const CHERRY_PICK_OK: &str = "Cherry-pick";
+pub const CHERRY_PICK_TITLE: &str = "Copy this commit here (cherry-pick)?";
+pub const CHERRY_PICK_OK: &str = "Copy";
 
 pub fn drop_merge(from: &str, into: &str) -> String {
     format!("Merge {from} into {into}")
 }
 
 pub fn drop_checkout_merge(from: &str, into: &str) -> String {
-    format!("Check out {into} and merge {from}")
+    format!("Switch to {into} and merge {from}")
 }
 
 pub fn drop_checkout_rebase(branch: &str, onto: &str) -> String {
-    format!("Check out {branch} and rebase onto {onto}")
+    format!("Switch to {branch} and put its commits on top of {onto}")
 }
 
 pub fn drop_rebase(branch: &str, onto: &str) -> String {
-    format!("Rebase {branch} onto {onto}")
+    format!("Put {branch}'s commits on top of {onto} (rebase)")
 }
 
 pub fn drop_cherry_pick(branch: &str, onto: &str) -> String {
-    format!("Cherry-pick {branch}'s last commit onto {onto}")
+    format!("Copy {branch}'s last commit onto {onto} (cherry-pick)")
 }
 
 pub fn drop_cherry_pick_body(branch: &str) -> String {
@@ -673,15 +672,15 @@ pub fn drop_cherry_pick_body(branch: &str) -> String {
 // Stacked branches (N2a)
 
 pub const STACK_MARK: &str = "Make a stack ending here";
-pub const STACK_REBASE: &str = "Rebase the whole stack";
+pub const STACK_REBASE: &str = "Rebuild the whole stack on its base (rebase)";
 pub const STACK_PUSH: &str = "Push the whole stack";
 pub const STACK_CRS: &str = "Open a pull request per layer";
 pub const STACK_FORGET: &str = "Stop treating as a stack";
 pub const STACK_NO_BASE: &str = "No main branch found to build a stack on.";
 pub const STACK_NOT_A_CHAIN: &str =
     "These branches are not one on top of the other, so they cannot be a stack.";
-pub const STACK_REBASE_TITLE: &str = "Rebase the whole stack?";
-pub const STACK_REBASE_OK: &str = "Rebase";
+pub const STACK_REBASE_TITLE: &str = "Rebuild the whole stack?";
+pub const STACK_REBASE_OK: &str = "Rebuild";
 pub const STACK_PUSH_TITLE: &str = "Push the whole stack?";
 pub const STACK_PUSH_OK: &str = "Push";
 
@@ -783,7 +782,7 @@ pub const BISECT_RUN: &str = "Run a test…";
 pub const BISECT_STOP: &str = "Stop";
 pub const BISECT_STOP_TITLE: &str = "Stop the bisect?";
 pub const BISECT_STOP_BODY: &str =
-    "The marks so far are dropped and the branch you started on is checked out again.";
+    "The marks so far are dropped and you go back to the branch you started on.";
 pub const BISECT_RUN_TITLE: &str = "Let a test command decide";
 pub const BISECT_RUN_FIELD: &str =
     "Command: exit 0 when fine, 125 to skip, anything else for the problem";
@@ -832,23 +831,23 @@ pub const SETH_OS_NOTES: &str =
 pub const SETK_OS_NOTES: &str = "notifications bell alerts toast desktop review checks merged";
 
 // Large repositories (N3c)
-pub const CMD_SPARSE: &str = "Choose folders to check out";
+pub const CMD_SPARSE: &str = "Choose which folders to have on disk";
 pub const CMD_TUNES: &str = "Make git faster in this repository";
-pub const SPARSE_TITLE: &str = "Choose folders to check out";
+pub const SPARSE_TITLE: &str = "Choose which folders to have on disk";
 pub const SPARSE_PLACEHOLDER: &str = "One folder per line, for example src/app";
 pub const SPARSE_TOPS: &str = "Folders at the top:";
-pub const SPARSE_ON: &str = "Only these folders (and the files at the top) are checked out:";
+pub const SPARSE_ON: &str = "Only these folders (and the files at the top) are on disk:";
 pub const SPARSE_OFF: &str =
-    "Every file is checked out. List folders to check out only those (and the files at the top).";
-pub const SPARSE_SET: &str = "Check out these";
-pub const SPARSE_ALL: &str = "Check out everything";
+    "Every file is on disk. List folders to keep only those (and the files at the top).";
+pub const SPARSE_SET: &str = "Keep only these";
+pub const SPARSE_ALL: &str = "Have everything";
 pub const SPARSE_GO: &str = "Change";
 pub const SPARSE_CONFIRM: &str =
-    "Files outside these folders leave the work folder; their history stays. Check out only:";
-pub const SPARSE_ALL_CONFIRM: &str = "Every file of the repository is checked out again.";
+    "Files outside these folders leave the work folder; their history stays. Keep only:";
+pub const SPARSE_ALL_CONFIRM: &str = "Every file of the repository comes back to disk.";
 pub const SPARSE_BAD: &str = "Not a folder of this repository:";
 pub const SPARSE_NONE: &str = "List at least one folder.";
-pub const SPARSE_DONE: &str = "The checked-out folders changed.";
+pub const SPARSE_DONE: &str = "The folders on disk changed.";
 pub const TUNE_TITLE: &str = "Make git faster here";
 pub const TUNE_NONE: &str = "Nothing to change: git is already set up well for this repository.";
 pub const TUNE_MONITOR: &str = "Watch for file changes";

@@ -30,7 +30,11 @@ pub(super) struct Extras {
     josh: JoshState,
 }
 
-pub(super) async fn read_extras(repo: &Repo, status: &crate::git::status::Status) -> Extras {
+pub(super) async fn read_extras(
+    repo: &Repo,
+    status: &crate::git::status::Status,
+    attrs: impl std::future::Future<Output = String>,
+) -> Extras {
     let worktrees = repo.worktrees().await.unwrap_or_default();
     let mut changes = HashMap::new();
     for w in worktrees
@@ -46,7 +50,8 @@ pub(super) async fn read_extras(repo: &Repo, status: &crate::git::status::Status
     for s in &mut submodules {
         s.dirty = status.dirty_submodules.contains(&s.path);
     }
-    let attrs = std::fs::read_to_string(repo.root.join(".gitattributes")).unwrap_or_default();
+    // Read off the UI thread by the caller (`Tab::refresh`).
+    let attrs = attrs.await;
     let patterns = lfs::tracked_patterns(&attrs);
     let mut l = LfsState {
         used: !patterns.is_empty(),
@@ -234,10 +239,6 @@ impl Tab {
             .radius_row()
             .cursor_pointer()
             .hover(|d| d.bg(theme.list_hover))
-            .when(current, |d| d.font_weight(FontWeight::BOLD))
-            .when(w.prunable.is_some(), |d| {
-                d.text_color(theme.muted_foreground)
-            })
             .child(
                 // The tree marks a linked worktree only; the main checkout (first in git's
                 // list) is plain local work. The current row is told by its bold name, not by
@@ -252,12 +253,19 @@ impl Tab {
             // The branch first, as everywhere else; the worktree's folder after it, faded, so
             // the two names are not mistaken for each other (maintainer, 2026-12-18).
             .child(
+                // Bold and faded on the text only: a style on the row passes down into its
+                // right-click menu (maintainer, 2026-12-18).
                 crate::ui::labels::clip_with_tip(("wt-branch", ix), branch, tip.clone())
-                    .flex_shrink(1.),
+                    .flex_shrink(1.)
+                    .when(current, |d| d.font_weight(FontWeight::BOLD))
+                    .when(w.prunable.is_some(), |d| {
+                        d.text_color(theme.muted_foreground)
+                    }),
             )
             .child(
                 crate::ui::labels::clip_with_tip(("wt-name", ix), w.name(), tip)
                     .flex_1()
+                    .when(current, |d| d.font_weight(FontWeight::BOLD))
                     .text_xs()
                     .text_color(theme.muted_foreground),
             )
@@ -832,30 +840,45 @@ impl Tab {
     }
 }
 
-/// The real bytes of an LFS image for the preview, written into the cache folder by content id.
-async fn lfs_preview(
+/// Where an LFS image preview's real bytes come from: git's answer, or a working-tree file.
+pub(super) enum LfsBytes {
+    Got(Vec<u8>),
+    File(PathBuf),
+}
+
+/// The real bytes of an LFS image for the preview: git is awaited here; a working-tree file is
+/// only named, for `lfs_store` to read off the UI thread.
+pub(super) async fn lfs_bytes(
     repo: &Repo,
     source: &PatchSource,
     path: &str,
-    oid: &str,
-) -> Result<PathBuf, String> {
-    let bytes = match source {
-        PatchSource::Commit { id, .. } => repo
-            .lfs_content(id, path)
-            .await
-            .map_err(|e| error_text(&e))?,
+) -> Result<LfsBytes, String> {
+    Ok(match source {
+        PatchSource::Commit { id, .. } => LfsBytes::Got(
+            repo.lfs_content(id, path)
+                .await
+                .map_err(|e| error_text(&e))?,
+        ),
         PatchSource::Unstaged { .. }
         | PatchSource::Untracked { .. }
-        | PatchSource::Compare { .. } => {
-            std::fs::read(repo.root.join(path)).map_err(|e| e.to_string())?
-        }
-        PatchSource::Staged { .. } => repo
-            .lfs_content("", path)
-            .await
-            .map_err(|e| error_text(&e))?,
+        | PatchSource::Compare { .. } => LfsBytes::File(repo.root.join(path)),
+        PatchSource::Staged { .. } => LfsBytes::Got(
+            repo.lfs_content("", path)
+                .await
+                .map_err(|e| error_text(&e))?,
+        ),
         PatchSource::Range { .. } | PatchSource::Between { .. } | PatchSource::Blob { .. } => {
             return Err(String::new());
         }
+    })
+}
+
+/// Writes an LFS image's bytes into the cache folder by content id (disk only: run off the UI
+/// thread).
+pub(super) fn lfs_store(bytes: LfsBytes, path: &str, oid: &str) -> Result<PathBuf, String> {
+    let bytes = match bytes {
+        LfsBytes::Got(b) => b,
+        LfsBytes::File(f) => std::fs::read(f).map_err(|e| e.to_string())?,
     };
     if lfs::parse_pointer(&bytes).is_some() {
         return Err(String::new());

@@ -78,10 +78,11 @@ jobs:
       # nextest does not run doc tests.
       - run: cargo $CARGO_FLAGS test --doc
         if: steps.changed.outputs.code == 'true'
-      # The licences shown under Settings, About must list every crate built in: regenerate and compare.
-      - name: Third-party licences are current
+      # Every crate built in is listed under Settings, About and has a permissive licence. Versions are
+      # refreshed on the release branch, not here, so Dependabot's bumps can pass (maintainer, 2026-12-18).
+      - name: Third-party licences are allowed
         if: steps.changed.outputs.code == 'true'
-        run: python3 ci/licences.py && git diff --exit-code assets/licences.txt assets/licences.json
+        run: python3 ci/licences.py --check
 
   # The code-quality scanner (maintainer's request, 2026-12-17): fails only on findings that are not in
   # .aislop/ci-baseline.json. Pinned; telemetry off (maintainer, 2026-12-17).

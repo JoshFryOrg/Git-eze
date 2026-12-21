@@ -61,7 +61,9 @@ impl ForgeKind {
             // No browser sign-in: glab's web flow needs its own terminal prompts.
             // One account per host: glab's keyring token is per host (plan D5, B).
             // Line comments and replies through `glab api` discussions (N3a).
+            // A pipeline's retry runs its failed and stopped jobs only, so no "run all again".
             ForgeKind::GitLab => Capabilities {
+                rerun_all: false,
                 request_changes: false,
                 browser_signin: false,
                 many_accounts_per_host: false,
@@ -70,8 +72,22 @@ impl ForgeKind {
             // No releases or re-runs (no `az` command with machine output for them); sign-in by
             // a pasted personal access token only.
             // Line comments and replies are threads through `az devops invoke` (N3a).
+            // Azure DevOps threads have no pending state: each comment is sent at once (D4).
+            // Labels, assignees, reviewers, closing and comment edits are built for GitHub and
+            // GitLab first (plan phase 5); the other providers keep them off until theirs are.
             ForgeKind::AzureDevOps => Capabilities {
+                run_logs: false,
+                cancel_runs: false,
+                rerun_all: false,
+                pending_review: false,
+                labels: false,
+                assignees: false,
+                reviewer_requests: false,
+                close_reopen: false,
+                edit_comments: false,
                 releases: false,
+                timeline: false,
+                issue_view: false,
                 check_reruns: false,
                 browser_signin: false,
                 ..Capabilities::ALL
@@ -79,9 +95,18 @@ impl ForgeKind {
             // tea has no machine output for checks or runs, no drafts, and takes a token or any
             // typed text only as an argument (`forge::gitea`). Line comments go through
             // `tea api` as a review; Gitea's API has no way to answer one comment (N3a).
+            // Drafts are Gitea's own `WIP:` title prefix (D3, C). The conversation and the issue
+            // view read and write through `tea api`, typed text in a JSON file.
             ForgeKind::Gitea => Capabilities {
+                run_logs: false,
+                cancel_runs: false,
+                rerun_all: false,
+                labels: false,
+                assignees: false,
+                reviewer_requests: false,
+                close_reopen: false,
+                edit_comments: false,
                 review_replies: false,
-                drafts: false,
                 checks: false,
                 check_reruns: false,
                 token_signin: false,
@@ -152,6 +177,11 @@ pub trait Forge: Send + Sync {
     /// The newest CI run of each pipeline for commit `head` on `branch`.
     fn runs<'a>(&'a self, branch: &'a str, head: &'a str) -> ForgeFuture<'a, Vec<CheckRun>>;
     fn issues(&self) -> ForgeFuture<'_, Vec<Issue>>;
+    /// The most recently closed issues, read only when asked for (the Closed filter). Empty
+    /// without `issue_view`.
+    fn closed_issues(&self) -> ForgeFuture<'_, Vec<Issue>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
     /// The newest releases; none (or no capability) is an empty list.
     fn releases(&self) -> ForgeFuture<'_, Vec<Release>>;
     /// Sorts one of this backend's failed commands into what the UI acts on, by its CLI's own
@@ -164,10 +194,35 @@ pub trait Forge: Send + Sync {
     fn create_change_request<'a>(&'a self, new: &'a NewChangeRequest) -> ForgeFuture<'a, String>;
     fn checkout(&self, number: u64) -> ForgeFuture<'_, ()>;
     fn merge(&self, number: u64, method: MergeMethod, delete: bool) -> ForgeFuture<'_, ()>;
+    /// The ways this repository allows merging; all three where the provider does not say.
+    fn merge_methods(&self) -> ForgeFuture<'_, Vec<MergeMethod>> {
+        Box::pin(async { Ok(MergeMethod::ALL.to_vec()) })
+    }
     fn set_draft(&self, number: u64, draft: bool) -> ForgeFuture<'_, ()>;
     fn comment<'a>(&'a self, number: u64, body: &'a str) -> ForgeFuture<'a, ()>;
     fn review<'a>(&'a self, number: u64, kind: ReviewKind, body: &'a str) -> ForgeFuture<'a, ()>;
     fn rerun_failed(&self, run_id: u64) -> ForgeFuture<'_, ()>;
+    /// A change request's conversation (comments and reviews), oldest first. Empty without
+    /// `timeline`.
+    fn timeline(&self, _number: u64) -> ForgeFuture<'_, Vec<TimelineItem>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// One issue with its comments. Refused without `issue_view`.
+    fn issue(&self, _number: u64) -> ForgeFuture<'_, IssueDetail> {
+        Box::pin(async { Err(unsupported("issues")) })
+    }
+    /// Comments on an issue. Refused without `issue_view`.
+    fn issue_comment<'a>(&'a self, _number: u64, _body: &'a str) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("issues")) })
+    }
+    /// Closes (`open` false) or reopens an issue. Refused without `issue_view`.
+    fn set_issue_state(&self, _number: u64, _open: bool) -> ForgeFuture<'_, ()> {
+        Box::pin(async { Err(unsupported("issues")) })
+    }
+    /// Opens an issue; returns its address. Refused without `issue_view`.
+    fn create_issue<'a>(&'a self, _new: &'a NewIssue) -> ForgeFuture<'a, String> {
+        Box::pin(async { Err(unsupported("issues")) })
+    }
     /// The comments on lines of a change request's diff (N3a); none, or no capability, is an
     /// empty list.
     fn review_comments(&self, _number: u64) -> ForgeFuture<'_, Vec<ReviewComment>> {
@@ -187,6 +242,67 @@ pub trait Forge: Send + Sync {
             ))
         })
     }
+    /// A CI run's jobs. Empty without `run_logs`.
+    fn run_jobs(&self, _run_id: u64) -> ForgeFuture<'_, Vec<RunJob>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// One job's whole log as the provider gives it; [`job_log_lines`] makes it what the app
+    /// shows (CPU work, so the caller runs it off the UI thread). Refused without `run_logs`.
+    fn job_log(&self, _run_id: u64, _job_id: u64) -> ForgeFuture<'_, Vec<u8>> {
+        Box::pin(async { Err(unsupported("CI logs")) })
+    }
+    /// Stops a run still going. Refused without `cancel_runs`.
+    fn cancel_run(&self, _run_id: u64) -> ForgeFuture<'_, ()> {
+        Box::pin(async { Err(unsupported("stopping CI runs")) })
+    }
+    /// Starts every job of a run again. Refused without `rerun_all`.
+    fn rerun_all(&self, _run_id: u64) -> ForgeFuture<'_, ()> {
+        Box::pin(async { Err(unsupported("running CI again")) })
+    }
+    /// The repository's labels with their colours; none, or no capability, is an empty list.
+    fn labels(&self) -> ForgeFuture<'_, Vec<LabelInfo>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Who can be assigned or asked to review. Empty without `assignees`.
+    fn assignable_users(&self) -> ForgeFuture<'_, Vec<ForgeUser>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Adds and takes away labels. Refused without `labels`.
+    fn set_labels<'a>(&'a self, _on: Item, _c: &'a Change) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("labels")) })
+    }
+    /// Assigns and unassigns people. Refused without `assignees`.
+    fn set_assignees<'a>(&'a self, _on: Item, _c: &'a Change) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("assignees")) })
+    }
+    /// Asks people to review, or takes the request back. Refused without `reviewer_requests`.
+    fn request_reviewers<'a>(&'a self, _number: u64, _c: &'a Change) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("review requests")) })
+    }
+    /// Closes a change request without merging (`open` false), or reopens it. Refused without
+    /// `close_reopen`.
+    fn set_change_request_open(&self, _number: u64, _open: bool) -> ForgeFuture<'_, ()> {
+        Box::pin(async { Err(unsupported("closing pull requests")) })
+    }
+    /// Replaces the text of comment `id` (a [`TimelineItem::id`]). Refused without
+    /// `edit_comments`.
+    fn edit_comment<'a>(&'a self, _on: Item, _id: &'a str, _body: &'a str) -> ForgeFuture<'a, ()> {
+        Box::pin(async { Err(unsupported("editing comments")) })
+    }
+    /// Sends comments on lines and a verdict as one review (D4). Without `pending_review` each
+    /// comment is sent on its own, then the verdict (or the summary as a comment).
+    fn submit_review<'a>(&'a self, number: u64, r: &'a NewReview) -> ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            for c in &r.comments {
+                self.add_review_comment(number, c).await?;
+            }
+            match r.verdict {
+                Some(kind) => self.review(number, kind, &r.body).await,
+                None if !r.body.trim().is_empty() => self.comment(number, &r.body).await,
+                None => Ok(()),
+            }
+        })
+    }
     /// Answers the thread `to` is in (`to` is any comment of it, as read by
     /// [`Forge::review_comments`]). Refused without `review_replies`.
     fn reply_review_comment<'a>(
@@ -201,6 +317,21 @@ pub trait Forge: Send + Sync {
             ))
         })
     }
+}
+
+/// A job's log as the app shows it (D8): the provider's own line format read, colour codes
+/// taken out, the last [`LOG_LINES`] lines kept. Pure.
+pub fn job_log_lines(kind: ForgeKind, raw: &[u8]) -> JobLog {
+    let text = match kind {
+        ForgeKind::GitHub => github::model::job_log_text(raw),
+        _ => String::from_utf8_lossy(raw).into_owned(),
+    };
+    JobLog::from_text(&text, LOG_LINES)
+}
+
+/// The error a backend gives for a call its provider cannot make from the app.
+pub fn unsupported(what: &str) -> GitError {
+    GitError::Other(format!("this provider does not offer {what} in the app"))
 }
 
 /// Everything needed to reach one provider repository from one local repo folder.

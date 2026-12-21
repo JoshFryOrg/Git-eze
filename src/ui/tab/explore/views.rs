@@ -331,7 +331,13 @@ impl Tab {
     }
 
     pub(in crate::ui::tab) fn render_blame(&self, cx: &mut Context<Self>) -> AnyElement {
-        let Some(Explore::Blame { blame, path, .. }) = self.explore.as_ref() else {
+        let Some(Explore::Blame {
+            blame,
+            path,
+            colours,
+            ..
+        }) = self.explore.as_ref()
+        else {
             return div().into_any_element();
         };
         let b = match blame {
@@ -340,6 +346,7 @@ impl Tab {
             Some(Ok(b)) => Rc::new(b.clone()),
         };
         let path = path.clone();
+        let colours = colours.clone();
         let github = self.repo.as_ref().and_then(|s| s.github_repo.clone());
         // Age shading: the newest commit in the file is the strongest.
         let (oldest, newest) = b.commits.iter().fold((i64::MAX, i64::MIN), |(lo, hi), c| {
@@ -463,7 +470,11 @@ impl Tab {
                                     .child(crate::ui::unusual::line(
                                         format!("blame-u-{i}"),
                                         line.text.replace('\t', "    ").into(),
-                                        Vec::new(),
+                                        syntax_styles(
+                                            &line.text,
+                                            colours.as_ref().and_then(|c| c.get(i)),
+                                            &theme,
+                                        ),
                                         show_unusual,
                                         cx,
                                     )),
@@ -709,4 +720,20 @@ impl Tab {
             )
             .into_any_element()
     }
+}
+
+/// A line's syntax colours as text styles, its tabs shown as four spaces.
+fn syntax_styles(
+    raw: &str,
+    spans: Option<&crate::app::syntax::LineSpans>,
+    theme: &gpui_kit::component::Theme,
+) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let Some(spans) = spans else {
+        return Vec::new();
+    };
+    let syntax = &theme.highlight_theme.style.syntax;
+    crate::app::syntax::expand_tabs(raw, spans, 4)
+        .into_iter()
+        .filter_map(|(r, name)| Some((r, syntax.style(name)?)))
+        .collect()
 }

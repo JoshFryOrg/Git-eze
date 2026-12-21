@@ -5,23 +5,20 @@ use crate::ui::zoom::px;
 
 impl Tab {
     pub(in crate::ui::tab) fn render_toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let close_stack = Self::closes_label_stack(cx);
         let theme = cx.theme();
         let mut title = s::APP_NAME.to_string();
         let mut branch = None;
         if let Some(state) = &self.repo {
             title = state.repo.name();
             if let Some(st) = &state.status {
-                let name = st
-                    .branch
-                    .head
-                    .clone()
-                    .unwrap_or_else(|| s::DETACHED.to_string());
-                let ab = if st.branch.upstream.is_some() {
-                    format!("  ↑{} ↓{}", st.branch.ahead, st.branch.behind)
-                } else {
-                    String::new()
-                };
-                branch = Some(format!("{name}{ab}"));
+                // The ahead and behind counts are on Push and Pull (maintainer, 2026-12-18).
+                branch = Some(
+                    st.branch
+                        .head
+                        .clone()
+                        .unwrap_or_else(|| s::DETACHED.to_string()),
+                );
             }
         }
         // A soft shade on an edge while buttons are hidden past it.
@@ -30,6 +27,7 @@ impl Tab {
         let shades = crate::ui::edges::shades(off > 0.5, off < max - 0.5, theme);
         let bar = div()
             .id("toolbar")
+            .on_hover(close_stack)
             // At high zoom even the icon-only toolbar is wider than the window: it scrolls
             // sideways rather than pushing Settings past the edge.
             .overflow_x_scroll()

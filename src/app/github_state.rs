@@ -42,12 +42,55 @@ pub fn filter_prs<'a>(
         .collect()
 }
 
+/// Which issues the Issues section shows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum IssueFilter {
+    #[default]
+    Open,
+    /// The most recently closed, read when chosen.
+    Closed,
+    /// Open issues the signed-in account wrote or is assigned to.
+    Mine,
+}
+
+/// The issues `filter` keeps for the signed-in `login` from the open and closed lists.
+pub fn filter_issues<'a>(
+    open: &'a [Issue],
+    closed: &'a [Issue],
+    login: &str,
+    filter: IssueFilter,
+) -> Vec<&'a Issue> {
+    match filter {
+        IssueFilter::Open => open.iter().collect(),
+        IssueFilter::Closed => closed.iter().collect(),
+        IssueFilter::Mine => open
+            .iter()
+            .filter(|i| {
+                !login.is_empty()
+                    && (i.author.login.eq_ignore_ascii_case(login)
+                        || i.assignees
+                            .iter()
+                            .any(|a| a.login.eq_ignore_ascii_case(login)))
+            })
+            .collect(),
+    }
+}
+
 #[derive(Debug, Default)]
 pub struct GithubState {
     /// `None` until checked.
     pub availability: Option<Availability>,
     pub prs: Vec<PullRequest>,
     pub issues: Vec<Issue>,
+    /// The most recently closed issues; read only while the Closed filter is chosen.
+    pub closed_issues: Vec<Issue>,
+    /// The repository's labels with their colours, read once when a pull request or issue
+    /// opens (for chips and the label picker).
+    pub labels: Vec<crate::forge::LabelInfo>,
+    /// Who can be assigned or asked to review, read when a picker first needs it.
+    pub people: Vec<crate::forge::ForgeUser>,
+    /// The labels and people were asked for (so they are read once per repository).
+    pub meta_asked: bool,
     /// The repository's default branch: where a new pull request goes by default.
     pub default_branch: Option<String>,
     /// The newest run of each workflow for the checked-out commit.
@@ -197,6 +240,49 @@ pub fn issue_tree(issues: &[Issue]) -> Vec<(usize, usize)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn issue_filters_keep_open_closed_or_mine() {
+        use super::{IssueFilter, filter_issues};
+        use crate::forge::{ForgeUser, Issue};
+        let open = [
+            Issue {
+                number: 1,
+                author: ForgeUser::new("Ann"),
+                ..Default::default()
+            },
+            Issue {
+                number: 2,
+                assignees: vec![ForgeUser::new("ann")],
+                ..Default::default()
+            },
+            Issue {
+                number: 3,
+                ..Default::default()
+            },
+        ];
+        let closed = [Issue {
+            number: 9,
+            ..Default::default()
+        }];
+        let nums = |v: Vec<&Issue>| v.iter().map(|i| i.number).collect::<Vec<_>>();
+        assert_eq!(
+            nums(filter_issues(&open, &closed, "ann", IssueFilter::Open)),
+            [1, 2, 3]
+        );
+        assert_eq!(
+            nums(filter_issues(&open, &closed, "ann", IssueFilter::Mine)),
+            [1, 2]
+        );
+        assert_eq!(
+            nums(filter_issues(&open, &closed, "", IssueFilter::Mine)),
+            [0u64; 0]
+        );
+        assert_eq!(
+            nums(filter_issues(&open, &closed, "ann", IssueFilter::Closed)),
+            [9]
+        );
+    }
+
     #[test]
     fn sub_issues_sit_under_their_parent_and_orphans_at_the_top() {
         use crate::forge::Issue;

@@ -1,6 +1,6 @@
-//! Pure parsers for `gh ... --json` output, each with fixture tests below. The fixtures in
-//! `fixtures/` were recorded from gh 2.103 against a public repository and trimmed; nothing here
-//! calls `gh`.
+//! Pure parsers for `gh ... --json` output, each with fixture tests in `model/tests.rs`. The
+//! fixtures in `fixtures/` were recorded from gh 2.103 against a public repository and trimmed;
+//! nothing here calls `gh`.
 
 use serde::Deserialize;
 
@@ -150,6 +150,7 @@ pub fn parse_pr_list(bytes: &[u8]) -> Result<Vec<PullRequest>, GitError> {
 pub struct PrCommit {
     pub oid: String,
     pub message_headline: String,
+    pub message_body: String,
     pub authors: Vec<CommitAuthor>,
     pub authored_date: String,
 }
@@ -182,6 +183,73 @@ pub struct Review {
 #[serde(default)]
 pub struct Label {
     pub name: String,
+    #[serde(default)]
+    pub color: String,
+}
+
+/// The allowed merge methods from `args::merge_settings`; all three when none is said.
+pub fn parse_merge_methods(bytes: &[u8]) -> Result<Vec<t::MergeMethod>, GitError> {
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct M {
+        #[serde(default = "yes")]
+        merge_commit_allowed: bool,
+        #[serde(default = "yes")]
+        squash_merge_allowed: bool,
+        #[serde(default = "yes")]
+        rebase_merge_allowed: bool,
+    }
+    fn yes() -> bool {
+        true
+    }
+    let m: M = serde_json::from_slice(bytes).map_err(|e| GitError::Parse {
+        what: "gh repo view",
+        detail: e.to_string(),
+    })?;
+    let out: Vec<t::MergeMethod> = [
+        (m.merge_commit_allowed, t::MergeMethod::Merge),
+        (m.squash_merge_allowed, t::MergeMethod::Squash),
+        (m.rebase_merge_allowed, t::MergeMethod::Rebase),
+    ]
+    .into_iter()
+    .filter_map(|(on, k)| on.then_some(k))
+    .collect();
+    Ok(if out.is_empty() {
+        t::MergeMethod::ALL.to_vec()
+    } else {
+        out
+    })
+}
+
+/// The labels from `gh label list --json name,color`.
+pub fn parse_labels(bytes: &[u8]) -> Result<Vec<t::LabelInfo>, GitError> {
+    let list: Vec<Label> = parse("gh label list", bytes)?;
+    Ok(list
+        .into_iter()
+        .map(|l| t::LabelInfo {
+            name: l.name,
+            color: l.color.trim_start_matches('#').to_string(),
+        })
+        .collect())
+}
+
+/// One login per line, from `gh api ... --jq '.[].login'` (every page).
+pub fn parse_logins(bytes: &[u8]) -> Vec<t::ForgeUser> {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty())
+        .map(t::ForgeUser::new)
+        .collect()
+}
+
+/// A comment's number from its address (`...#issuecomment-123`); empty when it has none.
+pub fn comment_id(url: &str) -> String {
+    url.rsplit_once("#issuecomment-")
+        .map(|(_, n)| n)
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        .unwrap_or_default()
+        .to_string()
 }
 
 /// One pull request in full, from `gh pr view --json` (fields in `args::PR_VIEW_FIELDS`).
@@ -192,6 +260,7 @@ pub struct PrDetail {
     pub title: String,
     pub body: String,
     pub author: Login,
+    pub assignees: Vec<Login>,
     pub state: String,
     pub is_draft: bool,
     pub review_decision: String,
@@ -271,6 +340,66 @@ impl Run {
     }
 }
 
+/// The jobs of `gh run view --json jobs`.
+pub fn parse_run_jobs(bytes: &[u8]) -> Result<Vec<t::RunJob>, GitError> {
+    #[derive(Deserialize, Default)]
+    #[serde(rename_all = "camelCase", default)]
+    struct Job {
+        database_id: u64,
+        name: String,
+        status: String,
+        conclusion: String,
+        url: String,
+    }
+    #[derive(Deserialize, Default)]
+    #[serde(default)]
+    struct View {
+        jobs: Vec<Job>,
+    }
+    let v: View = serde_json::from_slice(bytes).map_err(|e| GitError::Parse {
+        what: "gh run view",
+        detail: e.to_string(),
+    })?;
+    Ok(v.jobs
+        .into_iter()
+        .map(|j| {
+            let state = Run {
+                status: j.status,
+                conclusion: j.conclusion,
+                ..Default::default()
+            }
+            .check_state();
+            t::RunJob {
+                id: j.database_id,
+                name: j.name,
+                stage: String::new(),
+                state,
+                url: j.url,
+            }
+        })
+        .collect())
+}
+
+/// `gh run view --log` prints `job<TAB>step<TAB>time text` per line: only the step and text
+/// are kept.
+pub fn job_log_text(bytes: &[u8]) -> String {
+    String::from_utf8_lossy(bytes)
+        .lines()
+        .map(|l| {
+            let mut parts = l.splitn(3, '\t');
+            match (parts.next(), parts.next(), parts.next()) {
+                (Some(_), Some(step), Some(rest)) => {
+                    // The text starts after its timestamp.
+                    let text = rest.split_once(' ').map_or(rest, |(_, t)| t);
+                    format!("{step} | {text}")
+                }
+                _ => l.to_string(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn parse_runs(bytes: &[u8]) -> Result<Vec<Run>, GitError> {
     parse("gh run list", bytes)
 }
@@ -294,6 +423,7 @@ pub struct Issue {
     pub title: String,
     pub author: Login,
     pub labels: Vec<Label>,
+    pub assignees: Vec<Login>,
     pub url: String,
     pub updated_at: String,
 }
@@ -464,12 +594,14 @@ impl From<PrDetail> for t::ChangeRequestDetail {
                 })
                 .collect(),
             labels: d.labels.into_iter().map(|l| l.name).collect(),
+            assignees: d.assignees.into_iter().map(Into::into).collect(),
             commits: d
                 .commits
                 .into_iter()
                 .map(|c| t::ChangeCommit {
                     id: c.oid,
                     subject: c.message_headline,
+                    body: c.message_body.trim().to_string(),
                     authors: c
                         .authors
                         .into_iter()
@@ -536,6 +668,7 @@ impl From<Issue> for t::Issue {
             title: i.title,
             author: i.author.into(),
             labels: i.labels.into_iter().map(|l| l.name).collect(),
+            assignees: i.assignees.into_iter().map(Into::into).collect(),
             url: i.url,
             updated_at: i.updated_at,
             parent: None,
@@ -571,6 +704,132 @@ pub fn parse_releases(bytes: &[u8], repo: &str) -> Result<Vec<t::Release>, GitEr
 }
 
 /// Every item converted.
+/// One comment from `gh pr view --json comments` or `gh issue view --json comments`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Comment {
+    pub author: Login,
+    pub body: String,
+    pub created_at: String,
+    pub includes_created_edit: bool,
+    pub is_minimized: bool,
+    pub url: String,
+}
+
+impl From<Comment> for t::TimelineItem {
+    fn from(c: Comment) -> Self {
+        t::TimelineItem {
+            id: comment_id(&c.url),
+            kind: t::TimelineKind::Comment,
+            author: t::ForgeUser::new(c.author.login),
+            body: c.body,
+            created_at: c.created_at,
+            edited: c.includes_created_edit,
+            url: c.url,
+        }
+    }
+}
+
+/// One review from `gh pr view --json reviews`.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TimelineReview {
+    pub author: Login,
+    pub body: String,
+    pub submitted_at: String,
+    pub includes_created_edit: bool,
+    /// `APPROVED`, `CHANGES_REQUESTED`, `COMMENTED`, `DISMISSED` or `PENDING`.
+    pub state: String,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+struct Conversation {
+    comments: Vec<Comment>,
+    reviews: Vec<TimelineReview>,
+}
+
+/// A pull request's conversation from `gh pr view --json comments,reviews`, oldest first.
+/// Hidden (minimized) comments and pending reviews (the viewer's own draft) are left out; a
+/// review with no words is kept, since its state says something.
+pub fn parse_timeline(bytes: &[u8]) -> Result<Vec<t::TimelineItem>, GitError> {
+    let text = String::from_utf8_lossy(bytes);
+    let c: Conversation = if text.trim().is_empty() {
+        Conversation::default()
+    } else {
+        parse("gh pr view", bytes)?
+    };
+    let mut out: Vec<t::TimelineItem> = c
+        .comments
+        .into_iter()
+        .filter(|c| !c.is_minimized)
+        .map(Into::into)
+        .collect();
+    out.extend(
+        c.reviews
+            .into_iter()
+            .filter(|r| r.state != "PENDING")
+            .filter(|r| r.state != "COMMENTED" || !r.body.trim().is_empty())
+            .map(|r| t::TimelineItem {
+                id: String::new(),
+                kind: t::TimelineKind::Review(r.state),
+                author: t::ForgeUser::new(r.author.login),
+                body: r.body,
+                created_at: r.submitted_at,
+                edited: r.includes_created_edit,
+                url: String::new(),
+            }),
+    );
+    out.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+    Ok(out)
+}
+
+/// One issue in full from `gh issue view --json` (fields in `args::ISSUE_VIEW_FIELDS`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct IssueView {
+    pub number: u64,
+    pub title: String,
+    pub body: String,
+    pub author: Login,
+    pub state: String,
+    pub labels: Vec<Label>,
+    pub assignees: Vec<Login>,
+    pub created_at: String,
+    pub comments: Vec<Comment>,
+    pub url: String,
+}
+
+pub fn parse_issue_view(bytes: &[u8]) -> Result<t::IssueDetail, GitError> {
+    let i: IssueView = parse("gh issue view", bytes)?;
+    Ok(t::IssueDetail {
+        number: i.number,
+        title: i.title,
+        body: i.body,
+        author: t::ForgeUser::new(i.author.login),
+        state: if i.state == "OPEN" {
+            t::state::OPEN
+        } else {
+            t::state::CLOSED
+        }
+        .into(),
+        labels: i.labels.into_iter().map(|l| l.name).collect(),
+        assignees: i
+            .assignees
+            .into_iter()
+            .map(|a| t::ForgeUser::new(a.login))
+            .collect(),
+        created_at: i.created_at,
+        comments: i
+            .comments
+            .into_iter()
+            .filter(|c| !c.is_minimized)
+            .map(Into::into)
+            .collect(),
+        url: i.url,
+    })
+}
+
 pub fn neutral<A, B: From<A>>(v: Vec<A>) -> Vec<B> {
     v.into_iter().map(Into::into).collect()
 }
@@ -618,166 +877,33 @@ pub fn parse_review_comments(bytes: &[u8]) -> Result<Vec<t::ReviewComment>, GitE
     Ok(out)
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const PR_LIST: &str = include_str!("fixtures/pr_list.json");
-    const PR_VIEW: &str = include_str!("fixtures/pr_view.json");
-    const PR_CHECKS: &str = include_str!("fixtures/pr_checks.json");
-    const RUN_LIST: &str = include_str!("fixtures/run_list.json");
-    const ISSUE_LIST: &str = include_str!("fixtures/issue_list.json");
-
-    #[test]
-    fn pr_list_reads_states_drafts_forks_and_checks() {
-        let prs = parse_pr_list(PR_LIST.as_bytes()).unwrap();
-        assert_eq!(prs.len(), 4);
-        let bot = &prs[0];
-        assert_eq!(bot.number, 15341);
-        assert_eq!(bot.author.login, "app/dependabot");
-        assert_eq!(bot.review_decision, "REVIEW_REQUIRED");
-        // Skipped, success and a passing commit status: a pass.
-        assert_eq!(bot.checks(), CheckState::Pass);
-        assert_eq!(bot.local_branch(), Some(bot.head_ref_name.as_str()));
-        assert_eq!(bot.review_requests[0].who(), "cli");
-
-        let draft = &prs[1];
-        assert!(draft.is_draft);
-        assert_eq!(draft.checks(), CheckState::None, "no checks at all");
-        assert!(draft.wants_review_from("Me-Reviewer"));
-        assert!(
-            !bot.wants_review_from("me-reviewer"),
-            "a team is not matched"
-        );
-
-        let fork = &prs[2];
-        assert!(fork.is_cross_repository);
-        assert_eq!(fork.local_branch(), None, "a fork's `trunk` is not ours");
-        assert_eq!(
-            fork.checks(),
-            CheckState::Fail,
-            "a failure beats a run in progress"
-        );
-
-        assert_eq!(prs[3].checks(), CheckState::Pending);
-    }
-
-    #[test]
-    fn converts_into_the_neutral_types() {
-        let prs: Vec<t::ChangeRequest> = neutral(parse_pr_list(PR_LIST.as_bytes()).unwrap());
-        assert_eq!(prs[2].local_branch(), None);
-        assert_eq!(prs[2].checks(), CheckState::Fail);
-        assert_eq!(prs[0].review_requests[0].who(), "cli");
-        let d: t::ChangeRequestDetail = parse_pr_view(PR_VIEW.as_bytes()).unwrap().into();
-        assert!(!d.head_sha.is_empty() && !d.commits.is_empty());
-        let r = parse_releases(
-            br#"[{"tagName":"v1.2.0","name":"One two","isDraft":false,"isPrerelease":true,"publishedAt":"2026-12-01T00:00:00Z"}]"#,
-            "o/r",
-        )
-        .unwrap();
-        assert_eq!(r[0].url, "https://github.com/o/r/releases/tag/v1.2.0");
-        assert!(r[0].prerelease);
-    }
-
-    #[test]
-    fn empty_output_is_an_empty_list() {
-        assert!(parse_pr_list(b"").unwrap().is_empty());
-        assert!(parse_pr_list(b"[]\n").unwrap().is_empty());
-        assert!(parse_issues(b"  ").unwrap().is_empty());
-        assert!(parse_checks(b"").unwrap().is_empty());
-        assert!(parse_pr_list(b"not json").is_err());
-    }
-
-    #[test]
-    fn pr_view_reads_reviews_commits_and_files() {
-        let pr = parse_pr_view(PR_VIEW.as_bytes()).unwrap();
-        assert_eq!(pr.number, 15330);
-        assert!(pr.is_draft);
-        assert!(pr.body.contains("Closes #12"));
-        assert_eq!(pr.labels[0].name, "enhancement");
-        assert_eq!(pr.commits[0].message_headline, "Add a thing");
-        assert_eq!(pr.commits[0].authors[0].login, "octo-dev");
-        assert_eq!(pr.files[1].path, "docs/b c.md");
-        assert_eq!(pr.files[0].additions, 10);
-        assert_eq!(pr.latest_reviews[1].state, "CHANGES_REQUESTED");
-        let who: Vec<&str> = pr.review_requests.iter().map(|r| r.who()).collect();
-        assert_eq!(who, ["carol", "Core"]);
-        assert_eq!(pr.base_ref_oid.len(), 40);
-    }
-
-    #[test]
-    fn checks_buckets() {
-        let checks = parse_checks(PR_CHECKS.as_bytes()).unwrap();
-        let states: Vec<CheckState> = checks.iter().map(Check::check_state).collect();
-        assert_eq!(
-            states,
-            [
-                CheckState::Pass,
-                CheckState::Neutral,
-                CheckState::Fail,
-                CheckState::Pending,
-                CheckState::Fail
-            ]
-        );
-        assert_eq!(rollup(states), CheckState::Fail);
-        assert_eq!(rollup([]), CheckState::None);
-        assert_eq!(
-            rollup([CheckState::Neutral, CheckState::Pass]),
-            CheckState::Pass
-        );
-    }
-
-    #[test]
-    fn runs_keep_the_newest_per_workflow_for_the_head() {
-        let runs = parse_runs(RUN_LIST.as_bytes()).unwrap();
-        assert_eq!(runs[0].database_id, 49351058717);
-        assert_eq!(runs[0].check_state(), CheckState::Fail);
-        assert_eq!(runs[1].check_state(), CheckState::Pending);
-        let head = runs_for_head(&runs, "850c8d1c6f400eb0a37e24e90ab64100b6cb12e7");
-        assert_eq!(head.len(), 2, "the older commit's run is left out");
-        assert!(runs_for_head(&runs, "nope").is_empty());
-    }
-
-    #[test]
-    fn issues() {
-        let issues = parse_issues(ISSUE_LIST.as_bytes()).unwrap();
-        assert_eq!(issues.len(), 2);
-        assert_eq!(issues[0].number, 12);
-        assert_eq!(issues[0].labels[0].name, "enhancement");
-        assert!(issues[1].labels.is_empty());
-    }
-
-    #[test]
-    fn issue_parents_from_graphql() {
-        assert_eq!(
-            parse_issue_parents(include_bytes!("fixtures/issue_parents.json")).unwrap(),
-            vec![(12, 7)]
-        );
-        assert!(parse_issue_parents(b"{}").is_err());
-    }
-
-    #[test]
-    fn auth_login_only_when_signed_in() {
-        assert_eq!(
-            parse_auth_login(include_bytes!("fixtures/auth_ok.json")).unwrap(),
-            Some("me-reviewer".to_string())
-        );
-        assert_eq!(
-            parse_auth_login(include_bytes!("fixtures/auth_none.json")).unwrap(),
-            None
-        );
-        // An account whose token no longer works is not signed in.
-        assert_eq!(
-            parse_auth_login(include_bytes!("fixtures/auth_failed.json")).unwrap(),
-            None
-        );
-    }
-
-    #[test]
-    fn default_branch() {
-        assert_eq!(
-            parse_default_branch(include_bytes!("fixtures/repo_view.json")).unwrap(),
-            "trunk"
-        );
-    }
+/// The body of `args::pr_review_submit`: the verdict as GitHub's event word, the summary, and
+/// each comment on the new side of its line or range.
+pub fn review_json(r: &t::NewReview) -> String {
+    let event = match r.verdict {
+        Some(t::ReviewKind::Approve) => "APPROVE",
+        Some(t::ReviewKind::RequestChanges) => "REQUEST_CHANGES",
+        None => "COMMENT",
+    };
+    let comments: Vec<serde_json::Value> = r
+        .comments
+        .iter()
+        .map(|c| {
+            let mut o = serde_json::json!({
+                "path": c.path, "line": c.line, "side": "RIGHT", "body": c.body,
+            });
+            if c.start_line != 0 && c.start_line < c.line {
+                o["start_line"] = c.start_line.into();
+                o["start_side"] = "RIGHT".into();
+            }
+            o
+        })
+        .collect();
+    serde_json::json!({
+        "commit_id": r.commit, "event": event, "body": r.body, "comments": comments,
+    })
+    .to_string()
 }
+
+#[cfg(test)]
+mod tests;
