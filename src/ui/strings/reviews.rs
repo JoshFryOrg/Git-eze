@@ -65,7 +65,6 @@ pub const EDIT_COMMENT_TIP: &str = "Edit your comment";
 // CI run logs (phase 6, D8)
 pub const LOG_FIND_PH: &str = "Find in the log";
 pub const LOG_LOADING: &str = "Reading the log…";
-pub const LOG_CUT: &str = "Showing the last 10,000 lines; the whole log is on the website.";
 pub const LOG_FULL_IN_BROWSER: &str = "Open full log in browser";
 pub const RUN_CANCEL: &str = "Stop";
 pub const RUN_AGAIN: &str = "Run all again";
@@ -73,3 +72,8 @@ pub const VIEW_RUN_LOG: &str = "Show log";
 
 // Creating and merging (phase 7)
 pub const PR_ASSIGNEES_PH: &str = "Assignees (optional, comma-separated)";
+
+// Pictures in pull request and issue text (D1).
+pub const SET_BODY_PICTURES: &str = "Pictures in pull requests and issues";
+pub const SETH_BODY_PICTURES: &str = "Fetched through gh or glab, signed in as you";
+pub const SETK_BODY_PICTURES: &str = "images screenshots attachments privacy pictures";

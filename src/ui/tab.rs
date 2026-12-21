@@ -44,6 +44,8 @@ mod timeline;
 mod tools;
 #[cfg(test)]
 mod ui_tests;
+#[cfg(test)]
+mod ui_tests_forge;
 mod updates;
 mod welcome;
 mod why;
@@ -316,6 +318,11 @@ pub struct Tab {
     op_started: bool,
     /// A CI run's log shown in place of the graph (plan phase 6).
     log_view: Option<github::LogView>,
+    /// Pictures in pull request and issue text asked for this session (D1), by address.
+    pictures: crate::forge::pictures::Store,
+    /// A stand-in provider for UI tests (pictures); the real one comes from the repository.
+    #[cfg(test)]
+    test_forge: Option<std::sync::Arc<dyn crate::forge::Forge>>,
     /// Which issues the Issues section shows.
     issue_filter: crate::app::github_state::IssueFilter,
     /// The comment box under an open pull request's or issue's conversation; made on first

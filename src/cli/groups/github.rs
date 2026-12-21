@@ -644,7 +644,7 @@ pub(crate) async fn run_with(
             let raw = gh.job_log(*run, *job).await.map_err(gh_err)?;
             let log = crate::forge::job_log_lines(gh.kind(), &raw);
             Ok(Outcome::new(
-                json!({"run": run, "job": job, "cut": log.cut, "lines": log.lines}),
+                json!({"run": run, "job": job, "cut": false, "lines": log.lines}),
                 log.lines.join("\n"),
             ))
         }

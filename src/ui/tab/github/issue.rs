@@ -289,8 +289,7 @@ impl Tab {
                 .child(s::DESCRIPTION_NONE)
                 .into_any_element()
         } else {
-            crate::ui::markdown::view("issue-body", &d.body, Some(router.clone()))
-                .into_any_element()
+            self.body_view("issue-body", &d.body, &router, cx)
         };
         let mut pane = pane
             .child(

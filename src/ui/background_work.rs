@@ -52,7 +52,13 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "ui/tab/github/logs.rs",
         1,
-        "reading a CI job's log format and cutting it to its last lines, after the awaited read",
+        "reading a CI job's whole log format into lines, after the awaited read",
+    ),
+    (
+        "ui/tab/github/pictures.rs",
+        2,
+        "looking in the picture cache, then checking a fetched picture's bytes and writing it \
+         there, after the awaited provider read",
     ),
     (
         "ui/tab/branches.rs",

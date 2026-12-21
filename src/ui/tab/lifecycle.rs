@@ -106,6 +106,9 @@ impl Tab {
             issue_view: None,
             issue_filter: Default::default(),
             log_view: None,
+            pictures: Default::default(),
+            #[cfg(test)]
+            test_forge: None,
             pending_reviews: Default::default(),
             op_started: false,
             comment_box: None,

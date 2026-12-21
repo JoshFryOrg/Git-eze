@@ -11,22 +11,15 @@ The pull request view in tabs, the conversation, the issue view and one Markdown
 
 ### D1. Should pictures inside pull request and issue descriptions be shown?
 
-status: answered
-
-**Evidence:** The file preview refuses every image (`src/ui/tab/file_preview.rs:389`); the app's only own
-network is author pictures (AGENTS.md). PR pictures are usually private attachments that need the user's
-session.
-
-- **A. Never fetch; show the alt text as a link that opens the browser (recommended).** Example:
-  "screenshot.png ↗" in the body. Drawback: no inline pictures.
-- **B. Fetch public pictures over HTTPS with no credentials, behind a setting that is off by default.**
-  Example: a public diagram shows, a private attachment stays a link. Drawback: widens the network rule.
-- **C. Fetch through the provider's CLI so private pictures work.** Example: every screenshot shows inline.
-  Drawback: one CLI call per picture, slow.
-
-**Recommendation:** A, because it keeps the network rule as written and costs one click.
+status: applied
 
 **Answer:** C (maintainer, 2026-12-21): fetch pictures through the provider's own CLI (gh, glab), so private pictures show too; to build on next/0.1.4.
+
+**Applied:** `Forge::owns_picture` and `Forge::picture` (`gh api` for GitHub's attachment hosts, `glab api` for
+the project's uploads), the pure rules, caps and disk cache in `src/forge/pictures.rs`, drawn by
+`ui::tab::github::pictures` (`Tab::body_view`); the switch is `no_body_pictures`. The rule is in
+`rulebook/network-and-privacy.md`, "Pictures in pull request and issue text". Tested by
+`a_picture_placeholder_becomes_an_image_through_the_provider` and the `forge::pictures` tests.
 
 ### D2. How should the pull request view split its parts?
 
@@ -125,18 +118,14 @@ status: applied
 
 ### D8. How much of a CI log should the app show?
 
-status: answered
-
-**Evidence:** GitHub job logs can be tens of megabytes; the app has no streaming log reader.
-
-- **A. The last 10,000 lines, with "Open full log in browser" (recommended).** Example: a failed test's
-  output is at the bottom. Drawback: early lines need the browser.
-- **B. The whole log, in a virtual list.** Drawback: memory and read time on huge logs.
-- **C. Failed steps only.** Drawback: per-provider step parsing; context lost.
-
-**Recommendation:** A, because the failure is almost always at the end.
+status: applied
 
 **Answer:** B (maintainer, 2026-12-21): the whole log, in a virtual list; to build on next/0.1.4.
+
+**Applied:** `JobLog::from_text` keeps every line (`src/forge/types.rs`); the log pane
+(`src/ui/tab/github/logs.rs`) draws them in a `uniform_list` that opens at the last line, with Find
+searched once per change of its text, Stop and Re-run kept. Tested by
+`a_fifty_thousand_line_log_draws_its_last_line`.
 
 ### D9. Which keys switch the pull request view's tabs?
 

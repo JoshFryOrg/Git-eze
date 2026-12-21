@@ -766,7 +766,7 @@ pub const COMMANDS: &[Spec] = &[
     )),
     repo(spec(
         "run.log",
-        "One job's log: its last 10,000 lines, colour codes taken out",
+        "One job's whole log, colour codes taken out",
         "{run, job, cut, lines}",
     )),
     repo(spec(

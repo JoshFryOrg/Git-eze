@@ -13,6 +13,7 @@ pub mod gitea;
 pub mod github;
 pub mod gitlab;
 pub mod none;
+pub mod pictures;
 pub mod remote;
 pub mod signin;
 pub mod types;
@@ -251,6 +252,17 @@ pub trait Forge: Send + Sync {
     fn job_log(&self, _run_id: u64, _job_id: u64) -> ForgeFuture<'_, Vec<u8>> {
         Box::pin(async { Err(unsupported("CI logs")) })
     }
+    /// Whether this provider's program can fetch the picture at `url` from a body or comment
+    /// (D1: its own attachment hosts only). Any other picture stays a link.
+    fn owns_picture(&self, _url: &str) -> bool {
+        false
+    }
+    /// The bytes of a picture [`Forge::owns_picture`] said yes to, through the provider's
+    /// program in the background (never the app's own network). Check them with
+    /// [`pictures::accept`] before use.
+    fn picture<'a>(&'a self, _url: &'a str) -> ForgeFuture<'a, Vec<u8>> {
+        Box::pin(async { Err(unsupported("pictures")) })
+    }
     /// Stops a run still going. Refused without `cancel_runs`.
     fn cancel_run(&self, _run_id: u64) -> ForgeFuture<'_, ()> {
         Box::pin(async { Err(unsupported("stopping CI runs")) })
@@ -320,13 +332,13 @@ pub trait Forge: Send + Sync {
 }
 
 /// A job's log as the app shows it (D8): the provider's own line format read, colour codes
-/// taken out, the last [`LOG_LINES`] lines kept. Pure.
+/// taken out, every line kept. Pure.
 pub fn job_log_lines(kind: ForgeKind, raw: &[u8]) -> JobLog {
     let text = match kind {
         ForgeKind::GitHub => github::model::job_log_text(raw),
         _ => String::from_utf8_lossy(raw).into_owned(),
     };
-    JobLog::from_text(&text, LOG_LINES)
+    JobLog::from_text(&text)
 }
 
 /// The error a backend gives for a call its provider cannot make from the app.

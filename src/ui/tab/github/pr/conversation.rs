@@ -20,7 +20,7 @@ impl Tab {
                 .child(s::DESCRIPTION_NONE)
                 .into_any_element()
         } else {
-            crate::ui::markdown::view("pr-body", &d.body, Some(router.clone())).into_any_element()
+            self.body_view("pr-body", &d.body, &router, cx)
         };
         out.push(
             self.timeline_card(
@@ -115,12 +115,12 @@ impl Tab {
         let body: AnyElement = if item.body.trim().is_empty() {
             div().into_any_element()
         } else {
-            crate::ui::markdown::view(
+            self.body_view(
                 ElementId::Name(format!("{id:?}-body").into()),
                 &item.body,
-                Some(router.clone()),
+                router,
+                cx,
             )
-            .into_any_element()
         };
         self.timeline_card(
             id,

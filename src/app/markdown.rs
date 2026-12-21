@@ -1,5 +1,6 @@
 //! Markdown from a provider (pull request and issue bodies, comments) made ready for the kit's
-//! Markdown view: pictures become links (D1, the app never fetches them), and `@login`, `#123`,
+//! Markdown view: pictures become links unless already fetched (D1: through the provider's own
+//! program, `forge::pictures`), and `@login`, `#123`,
 //! `!123` and `AB#123` become links the app routes itself. Code (fenced and inline), existing
 //! links, web addresses and HTML tags are left alone: a wrong link is worse than none. Pure.
 
@@ -27,6 +28,13 @@ pub fn prepare(body: &str) -> String {
 
 /// As [`prepare`]; with `refs` false only pictures change (a file has no repository to link to).
 pub fn prepare_with(body: &str, refs: bool) -> String {
+    prepare_pictures(body, refs, &|_| false)
+}
+
+/// As [`prepare_with`]; a picture whose address `shown` answers true for stays a picture,
+/// wrapped in a link to itself (a click still opens it in the browser). `shown` is asked about
+/// every picture outside code, in order.
+pub fn prepare_pictures(body: &str, refs: bool, shown: &dyn Fn(&str) -> bool) -> String {
     let body = body.replace("\r\n", "\n");
     let mut out = String::with_capacity(body.len() + 64);
     let mut fence: Option<&str> = None;
@@ -49,13 +57,13 @@ pub fn prepare_with(body: &str, refs: bool) -> String {
             out.push_str(line);
             continue;
         }
-        out.push_str(&inline(line, refs));
+        out.push_str(&inline(line, refs, shown));
     }
     out
 }
 
 /// One line outside code blocks.
-fn inline(line: &str, refs: bool) -> String {
+fn inline(line: &str, refs: bool, shown: &dyn Fn(&str) -> bool) -> String {
     let b = line.as_bytes();
     let mut out = String::with_capacity(line.len());
     let mut i = 0;
@@ -82,8 +90,7 @@ fn inline(line: &str, refs: bool) -> String {
         if rest.starts_with("![")
             && let Some((alt, url, len)) = link_at(&rest[1..])
         {
-            let alt = if alt.trim().is_empty() { url } else { alt };
-            out.push_str(&format!("[{alt} \u{2197}]({url})"));
+            out.push_str(&picture(alt, url, shown));
             i += 1 + len;
             continue;
         }
@@ -102,8 +109,7 @@ fn inline(line: &str, refs: bool) -> String {
             let tag = &rest[..=end];
             if tag.len() > 4 && tag[..4].eq_ignore_ascii_case("<img") {
                 if let Some(src) = attr(tag, "src") {
-                    let alt = attr(tag, "alt").filter(|a| !a.trim().is_empty());
-                    out.push_str(&format!("[{} \u{2197}]({src})", alt.unwrap_or(src)));
+                    out.push_str(&picture(attr(tag, "alt").unwrap_or(""), src, shown));
                 }
             } else {
                 out.push_str(tag);
@@ -134,6 +140,30 @@ fn inline(line: &str, refs: bool) -> String {
         i += c;
     }
     out
+}
+
+/// A picture as a linked picture when `shown`, else as its alt text linked to it.
+fn picture(alt: &str, url: &str, shown: &dyn Fn(&str) -> bool) -> String {
+    let alt = if alt.trim().is_empty() { url } else { alt };
+    if shown(url) {
+        let alt = alt.replace(['[', ']'], "");
+        format!("[![{alt}]({url})]({url})")
+    } else {
+        format!("[{alt} \u{2197}]({url})")
+    }
+}
+
+/// Every picture's address in `body` outside code, in order, once each.
+pub fn picture_urls(body: &str) -> Vec<String> {
+    let found = std::cell::RefCell::new(Vec::<String>::new());
+    prepare_pictures(body, false, &|u| {
+        let mut f = found.borrow_mut();
+        if !f.iter().any(|x| x == u) {
+            f.push(u.to_string());
+        }
+        false
+    });
+    found.into_inner()
 }
 
 /// `@login`, `#12`, `!12` or `AB#12` at the start of `s`: its text, app link and length.
@@ -327,6 +357,20 @@ mod tests {
             prepare("<img width=\"10\" alt=\"Logo\" src=\"https://e.test/l.png\">"),
             "[Logo \u{2197}](https://e.test/l.png)"
         );
+    }
+
+    #[test]
+    fn fetched_pictures_stay_pictures_linked_to_themselves() {
+        let body = "![shot](https://e.test/a.png) <img alt=\"L\" src=\"https://e.test/l.png\"> \
+                    `![x](https://e.test/code.png)` ![](https://e.test/a.png)";
+        assert_eq!(
+            picture_urls(body),
+            ["https://e.test/a.png", "https://e.test/l.png"]
+        );
+        let out = prepare_pictures(body, true, &|u| u.ends_with("a.png"));
+        assert!(out.starts_with("[![shot](https://e.test/a.png)](https://e.test/a.png) "));
+        assert!(out.contains("[L \u{2197}](https://e.test/l.png)"));
+        assert!(out.contains("`![x](https://e.test/code.png)`"));
     }
 
     #[test]
