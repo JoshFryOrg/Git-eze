@@ -44,6 +44,7 @@ pub mod stash;
 pub mod status;
 pub mod submodule;
 pub mod timeline;
+pub mod trailers;
 pub mod why;
 pub mod worktree;
 

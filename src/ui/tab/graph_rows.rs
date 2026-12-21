@@ -440,8 +440,10 @@ impl Tab {
             // The selected row takes its branch's own colour at full strength, well above the
             // greyed tint of the others (maintainer, 2026-12-18).
             .when(selected, |d| d.child(row_band(lane.opacity(SELECTED_TINT))))
+            // Rows picked with Ctrl or Shift are as bright as the selected one (maintainer,
+            // 2026-12-21): every picked row is part of the selection.
             .when(!selected && marked, |d| {
-                d.child(row_band(lane.opacity(PICKED_TINT)))
+                d.child(row_band(lane.opacity(SELECTED_TINT)))
             })
             .when(!selected && self.menu_row == Some(ix), |d| {
                 d.bg(theme.list_active.opacity(0.6))
@@ -816,6 +818,9 @@ impl Tab {
             let other = l.elsewhere.clone().map(std::path::PathBuf::from);
             let item = div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
+                // A whole row tall, centred as the cell centres its chip, so the first label
+                // does not jump when the stack opens over it.
+                .h(px(row_height(&theme)))
                 .flex()
                 .items_center()
                 .pl_1()

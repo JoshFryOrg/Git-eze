@@ -24,6 +24,7 @@ pub const LOADING_MORE: &str = "Loading more commits…";
 pub const NO_COMMITS: &str = "No commits yet.";
 pub const COMMIT: &str = "Commit";
 pub const PARENTS: &str = "Parents";
+pub const CO_AUTHORS: &str = "Co-authors";
 pub const EOL_ONLY_TO_LF: &str = "Only the line endings changed: Windows endings (CRLF) became Unix ones (LF). The text is the same.";
 pub const EOL_ONLY_TO_CRLF: &str = "Only the line endings changed: Unix endings (LF) became Windows ones (CRLF). The text is the same.";
 pub const EOL_ONLY_MIXED: &str =
