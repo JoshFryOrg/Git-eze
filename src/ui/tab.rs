@@ -310,6 +310,10 @@ pub struct Tab {
     /// Comments on lines gathered for one review per pull request (D4), sent with Submit
     /// review; kept while the pull request is closed and opened again.
     pending_reviews: HashMap<u64, Vec<crate::forge::NewReviewComment>>,
+    /// A merge, rebase, cherry-pick or revert has just stopped (the last refresh found it): the
+    /// next graph merge selects the working copy, so its conflicts and Continue / Abort show
+    /// (maintainer, 2026-12-21).
+    op_started: bool,
     /// A CI run's log shown in place of the graph (plan phase 6).
     log_view: Option<github::LogView>,
     /// Which issues the Issues section shows.
