@@ -26,11 +26,11 @@ session.
 
 **Recommendation:** A, because it keeps the network rule as written and costs one click.
 
-**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
+**Answer:** C (maintainer, 2026-12-21): fetch pictures through the provider's own CLI (gh, glab), so private pictures show too; to build on next/0.1.4.
 
 ### D2. How should the pull request view split its parts?
 
-status: answered
+status: applied
 
 **Evidence:** Today it is one long scroll (`views.rs`); #475 has 84 files and a long body, so checks and
 commits sit far below.
@@ -44,11 +44,11 @@ commits sit far below.
 
 **Recommendation:** A, because it matches what users know and keeps each part short.
 
-**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
+**Answer:** A, confirmed by the maintainer (2026-12-21).
 
 ### D3. When a provider has a feature only on newer servers, or none at all, what should the app do?
 
-status: answered
+status: applied
 
 **Evidence:** Gitea Actions needs a recent server; Bitbucket has no re-run, only a new pipeline; Gitea drafts
 are a `WIP:` title prefix (`rulebook/forges.md`: no machine output means unsupported).
@@ -61,11 +61,11 @@ are a `WIP:` title prefix (`rulebook/forges.md`: no machine output means unsuppo
 
 **Recommendation:** A for availability, and C only for Gitea drafts, since `WIP:` is Gitea's own convention.
 
-**Answer:** A, and C for Gitea drafts only (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
+**Answer:** A, and C for Gitea drafts only, confirmed by the maintainer (2026-12-21).
 
 ### D4. Should comments on lines be sent at once, or gathered into one review?
 
-status: answered
+status: applied
 
 **Evidence:** `comment_on_lines` (`src/ui/tab/review.rs`) posts each at once. GitHub, GitLab and Gitea
 support a pending review; Azure and Bitbucket do not.
@@ -76,11 +76,11 @@ support a pending review; Azure and Bitbucket do not.
 
 **Recommendation:** A, because the author should get one notice per review.
 
-**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
+**Answer:** A, confirmed by the maintainer (2026-12-21).
 
 ### D5. On Azure DevOps, which work item type and states should "New issue" and "Close" use?
 
-status: answered
+status: applied
 
 **Evidence:** Types and states depend on the project's process (Basic: Issue, To Do/Done; Agile: Bug,
 Active/Closed).
@@ -92,11 +92,11 @@ Active/Closed).
 
 **Recommendation:** A, because it needs no question.
 
-**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
+**Answer:** A, confirmed by the maintainer (2026-12-21).
 
 ### D6. Should ticking a checklist box in a description edit the description?
 
-status: answered
+status: applied
 
 **Evidence:** The kit's text view can report a toggle; every provider accepts a body edit.
 
@@ -106,11 +106,11 @@ status: answered
 
 **Recommendation:** A, then B later with a check that the body is unchanged since it was read.
 
-**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
+**Answer:** A, confirmed by the maintainer (2026-12-21).
 
 ### D7. Should labels show in the provider's own colours?
 
-status: answered
+status: applied
 
 **Evidence:** Providers return a colour per label; the app's rule is colours from the theme, and
 `labels::chip_fill` / `on_color` already tint chips with readable text.
@@ -121,7 +121,7 @@ status: answered
 
 **Recommendation:** A, because label colours carry meaning users chose.
 
-**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
+**Answer:** A, confirmed by the maintainer (2026-12-21).
 
 ### D8. How much of a CI log should the app show?
 
@@ -136,11 +136,11 @@ status: answered
 
 **Recommendation:** A, because the failure is almost always at the end.
 
-**Answer:** A (agent's choice, 2026-12-18: the maintainer asked for this work to be finished while away, so the recommendation is built; to confirm).
+**Answer:** B (maintainer, 2026-12-21): the whole log, in a virtual list; to build on next/0.1.4.
 
 ### D9. Which keys switch the pull request view's tabs?
 
-status: answered
+status: applied
 
 **Evidence:** The plan asked for Ctrl+1..4, but Ctrl+1, Ctrl+2 and Ctrl+3 already focus the graph,
 files and diff (`src/ui/keymap.rs`, `focus-graph` and the next two); `ui::keymap::tests` refuses a key
@@ -151,11 +151,11 @@ bound twice.
 
 **Recommendation:** A, because no key changes meaning.
 
-**Answer:** A (agent's choice, 2026-12-18, to confirm). Landed in `src/ui/keymap.rs` (`pr-tab-*`).
+**Answer:** A, confirmed by the maintainer (2026-12-21).
 
 ### D10. Where is a comment on a pull request or issue written?
 
-status: answered
+status: applied
 
 **Evidence:** The plan's phase 2 asked for an inline composer (Ctrl+Enter); the existing Comment
 dialog (`Tab::text_dialog`) already sends Markdown through the same `Forge` call.
@@ -165,11 +165,11 @@ dialog (`Tab::text_dialog`) already sends Markdown through the same `Forge` call
 
 **Recommendation:** A, then B as a follow-up.
 
-**Answer:** A (agent's choice, 2026-12-18, to confirm). The inline composer is now built too (`ui/tab/github/composer.rs`, Ctrl+Enter sends).
+**Answer:** A, then the inline composer was built (`ui/tab/github/composer.rs`); confirmed by the maintainer (2026-12-21).
 
 ### D11. Choices made while building phases 2 to 7, to confirm
 
-status: answered
+status: applied
 
 **Evidence:** Built on `feat/pr-issue-views-2` (commits ccc3cf1 to 0ebbc1a).
 
@@ -183,4 +183,4 @@ status: answered
 
 **Recommendation:** A, because it adds no saved state.
 
-**Answer:** A (agent's choice, 2026-12-18, to confirm).
+**Answer:** A, confirmed by the maintainer (2026-12-21).
