@@ -112,5 +112,12 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   GitLab: `glab api` `.../merge_requests/{iid}/notes` and `.../issues/{iid}/notes` (`--paginate`;
   system notes and `DiffNote`s left out, sorted oldest first by the parser), `.../issues/{iid}`
   (GET, PUT `state_event=close|reopen`), new comments and issues with every typed text from a file
-  (`-F body=@`, `-F title=@`, `-F description=@`). Azure DevOps, Gitea and Bitbucket: off for now
-  (not wired).
+  (`-F body=@`, `-F title=@`, `-F description=@`). Gitea and Forgejo: `tea api`
+  `repos/{o}/{r}/issues/{n}/comments` plus `.../pulls/{n}/reviews` (pending reviews left out, merged
+  oldest first), `.../issues/{n}` (GET, PATCH `{"state"}` from a JSON file), `POST .../issues` from
+  a JSON file, comments through `tea comment` (the tea exception for typed text). Azure DevOps: off,
+  because a pull request's threads and a work item's comments are two separate `az devops invoke`
+  areas with their own shapes and no fake yet; a later change wires them behind the flags (agent's
+  choice, 2026-12-18, to confirm). Bitbucket: off, because its comments need the same paged,
+  credential-carrying exchange as the rest of its API and its issue tracker is often turned off per
+  repository; it stays in the browser until that is built.

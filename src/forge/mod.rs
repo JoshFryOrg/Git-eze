@@ -95,7 +95,8 @@ impl ForgeKind {
             // tea has no machine output for checks or runs, no drafts, and takes a token or any
             // typed text only as an argument (`forge::gitea`). Line comments go through
             // `tea api` as a review; Gitea's API has no way to answer one comment (N3a).
-            // Drafts are Gitea's own `WIP:` title prefix (D3, C).
+            // Drafts are Gitea's own `WIP:` title prefix (D3, C). The conversation and the issue
+            // view read and write through `tea api`, typed text in a JSON file.
             ForgeKind::Gitea => Capabilities {
                 run_logs: false,
                 cancel_runs: false,
@@ -106,8 +107,6 @@ impl ForgeKind {
                 close_reopen: false,
                 edit_comments: false,
                 review_replies: false,
-                timeline: false,
-                issue_view: false,
                 checks: false,
                 check_reruns: false,
                 token_signin: false,

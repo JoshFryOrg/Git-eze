@@ -262,6 +262,126 @@ pub fn parse_created_url(bytes: &[u8]) -> String {
 pub struct Review {
     pub id: u64,
     pub comments_count: u64,
+    pub body: String,
+    /// `APPROVED`, `REQUEST_CHANGES`, `COMMENT`, `PENDING`...
+    pub state: String,
+    pub user: Option<Poster>,
+    pub submitted_at: String,
+    pub html_url: String,
+}
+
+/// One comment from `GET repos/{o}/{r}/issues/{n}/comments` (a pull request's conversation
+/// is its issue's comments).
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct CommentRow {
+    pub id: u64,
+    pub body: String,
+    pub user: Option<Poster>,
+    pub created_at: String,
+    pub updated_at: String,
+    pub html_url: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct LabelRow {
+    pub name: String,
+}
+
+/// One issue from `GET repos/{o}/{r}/issues/{n}`.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(default)]
+pub struct IssueApi {
+    pub number: u64,
+    pub title: String,
+    pub body: String,
+    pub user: Option<Poster>,
+    pub state: String,
+    pub labels: Vec<LabelRow>,
+    pub assignees: Option<Vec<Poster>>,
+    pub created_at: String,
+    pub html_url: String,
+}
+
+fn login_of(p: Option<Poster>) -> t::ForgeUser {
+    t::ForgeUser::new(p.map(|u| u.login).unwrap_or_default())
+}
+
+/// Issue (or pull request) comments as conversation entries, oldest first. Pure.
+pub fn parse_comments(bytes: &[u8]) -> Result<Vec<t::TimelineItem>, GitError> {
+    let rows: Vec<CommentRow> = parse("tea api comments", bytes)?;
+    Ok(rows
+        .into_iter()
+        .map(|c| t::TimelineItem {
+            id: c.id.to_string(),
+            kind: t::TimelineKind::Comment,
+            author: login_of(c.user),
+            edited: !c.updated_at.is_empty() && c.updated_at != c.created_at,
+            body: c.body,
+            created_at: c.created_at,
+            url: c.html_url,
+        })
+        .collect())
+}
+
+/// Submitted reviews as conversation entries (a pending one is left out). Pure.
+pub fn review_items(reviews: Vec<Review>) -> Vec<t::TimelineItem> {
+    reviews
+        .into_iter()
+        .filter(|r| r.state != "PENDING")
+        .map(|r| t::TimelineItem {
+            id: String::new(),
+            kind: t::TimelineKind::Review(match r.state.as_str() {
+                "APPROVED" => t::review::APPROVED.to_string(),
+                "REQUEST_CHANGES" => t::review::CHANGES_REQUESTED.to_string(),
+                "COMMENT" => t::review::COMMENTED.to_string(),
+                other => other.to_lowercase(),
+            }),
+            author: login_of(r.user),
+            body: r.body,
+            created_at: r.submitted_at,
+            edited: false,
+            url: r.html_url,
+        })
+        .collect()
+}
+
+/// One issue with the comments read separately. Pure.
+pub fn parse_issue(
+    bytes: &[u8],
+    comments: Vec<t::TimelineItem>,
+) -> Result<t::IssueDetail, GitError> {
+    let i: IssueApi = parse("tea api issue", bytes)?;
+    Ok(t::IssueDetail {
+        number: i.number,
+        title: i.title,
+        body: i.body,
+        author: login_of(i.user),
+        state: if i.state == "closed" {
+            state::CLOSED
+        } else {
+            state::OPEN
+        }
+        .to_string(),
+        labels: i.labels.into_iter().map(|l| l.name).collect(),
+        assignees: i
+            .assignees
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| t::ForgeUser::new(a.login))
+            .collect(),
+        created_at: i.created_at,
+        comments,
+        url: i.html_url,
+    })
+}
+
+/// The address of an issue the API just made. Pure.
+pub fn parse_issue_url(bytes: &[u8]) -> String {
+    serde_json::from_slice::<IssueApi>(bytes)
+        .map(|i| i.html_url)
+        .unwrap_or_default()
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -343,6 +463,39 @@ pub fn review_body(c: &t::NewReviewComment) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn comments_reviews_and_an_issue_read_as_a_conversation() {
+        let c = parse_comments(
+            br#"[{"id":7,"body":"hi","user":{"login":"ann"},"created_at":"2026-01-01T00:00:00Z",
+            "updated_at":"2026-01-02T00:00:00Z","html_url":"u"}]"#,
+        )
+        .unwrap();
+        assert_eq!(c[0].id, "7");
+        assert!(c[0].edited);
+        assert_eq!(c[0].author.login, "ann");
+        let r: Vec<Review> = parse_reviews(
+            br#"[{"id":1,"state":"APPROVED","body":"","user":{"login":"bo"}},
+            {"id":2,"state":"PENDING"}]"#,
+        )
+        .unwrap();
+        let r = review_items(r);
+        assert_eq!(r.len(), 1);
+        assert_eq!(
+            r[0].kind,
+            t::TimelineKind::Review(t::review::APPROVED.into())
+        );
+        let i = parse_issue(
+            br#"{"number":4,"title":"T","body":"B","user":{"login":"ann"},"state":"closed",
+            "labels":[{"name":"bug"}],"assignees":null,"html_url":"h"}"#,
+            c,
+        )
+        .unwrap();
+        assert_eq!(i.state, state::CLOSED);
+        assert_eq!(i.labels, vec!["bug".to_string()]);
+        assert_eq!(i.comments.len(), 1);
+        assert_eq!(parse_issue_url(br#"{"html_url":"x"}"#), "x");
+    }
 
     #[test]
     fn a_review_carries_gitea_event_words_and_new_positions() {

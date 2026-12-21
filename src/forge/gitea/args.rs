@@ -156,6 +156,48 @@ pub fn pull_edit(
     )
 }
 
+/// An issue's (or pull request's) comments, oldest first.
+pub fn issue_comments(repo: &str, login: Option<&str>, index: u64) -> Vec<String> {
+    api(
+        repo,
+        login,
+        &[],
+        format!("repos/{repo}/issues/{index}/comments"),
+    )
+}
+
+/// One issue.
+pub fn issue_get(repo: &str, login: Option<&str>, index: u64) -> Vec<String> {
+    api(repo, login, &[], format!("repos/{repo}/issues/{index}"))
+}
+
+/// Changes an issue from a JSON file (`{"state": "closed"}`).
+pub fn issue_edit(
+    repo: &str,
+    login: Option<&str>,
+    index: u64,
+    body_file: &std::path::Path,
+) -> Vec<String> {
+    let data = format!("@{}", body_file.to_string_lossy());
+    api(
+        repo,
+        login,
+        &["-X", "PATCH", "-d", &data],
+        format!("repos/{repo}/issues/{index}"),
+    )
+}
+
+/// Opens an issue from a JSON file (`{"title", "body"}`), so typed text is never an argument.
+pub fn issue_create(repo: &str, login: Option<&str>, body_file: &std::path::Path) -> Vec<String> {
+    let data = format!("@{}", body_file.to_string_lossy());
+    api(
+        repo,
+        login,
+        &["-X", "POST", "-d", &data],
+        format!("repos/{repo}/issues"),
+    )
+}
+
 /// A pull request's reviews (N3a).
 pub fn reviews(repo: &str, login: Option<&str>, index: u64) -> Vec<String> {
     api(
@@ -195,6 +237,23 @@ pub fn review_with_comments(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn issue_calls_are_api_paths_with_typed_text_in_a_file() {
+        let f = std::path::Path::new("b.json");
+        assert_eq!(
+            issue_get("o/r", None, 4).last().unwrap(),
+            "repos/o/r/issues/4"
+        );
+        assert_eq!(
+            issue_comments("o/r", None, 4).last().unwrap(),
+            "repos/o/r/issues/4/comments"
+        );
+        let e = issue_edit("o/r", None, 4, f);
+        assert!(e.contains(&"PATCH".to_string()) && e.contains(&"@b.json".to_string()));
+        let c = issue_create("o/r", None, f);
+        assert!(c.contains(&"POST".to_string()) && c.last().unwrap() == "repos/o/r/issues");
+    }
 
     #[test]
     fn a_draft_is_a_title_patch_from_a_file() {
