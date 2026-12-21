@@ -162,7 +162,7 @@ to 11196); the exe from the MSI drew a repository (text, pictures, graph lines, 
 
 ### D17. Should the installer reopen Git-eze after an update?
 
-status: open
+status: answered
 
 **Evidence:** An update on Windows runs the `.msi` through `msiexec` after the app quits (`updates::start_installer`,
 D14); `msiexec` has no relaunch of its own, so the confirm tells the user to reopen it. The installer is built
@@ -177,7 +177,7 @@ screen (the UI skill's maintainer corrections).
 
 **Recommendation:** A, because every update otherwise ends with the user hunting for the app.
 
-**Answer:**
+**Answer:** A (maintainer, 2026-12-21): a ticked "Launch Git-eze" box on the installer's finished screen.
 
 ## Feature map (2026-12-14, where each feature was built)
 
