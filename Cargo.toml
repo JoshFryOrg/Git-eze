@@ -86,7 +86,7 @@ windows-sys = { version = "0.101", features = [
 # In-app video playback through Windows' own Media Foundation (plan file-preview P7b; MIT OR
 # Apache-2.0, Microsoft; vetted 2026-12-17 at 0.62.2, not yanked, already in the tree through gpui's
 # accessibility layer, so no new crate is added).
-windows = { version = "0.62", features = [
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Imaging",
@@ -94,7 +94,7 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
 ] }
 # The `implement` macro for the engine's event callback names this crate directly.
-windows-core = "0.62"
+windows-core = "0.101"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
@@ -103,7 +103,7 @@ libc = "0.2"
 # (plan file-preview P7b; ISC, vetted 2026-12-17 at 0.8.9, not yanked, already in the tree
 # through pdfium-render).
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-libloading = "0.8"
+libloading = "0.9"
 
 # In-app video playback on macOS through AVFoundation (plan file-preview P7b). The objc2 family
 # (Zlib OR Apache-2.0 OR MIT, vetted 2026-12-17, none yanked); objc2, objc2-foundation,
