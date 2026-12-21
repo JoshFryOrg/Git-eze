@@ -536,6 +536,7 @@ pub const AI_REASON_LFS: &str = "large file storage";
 pub const AI_REASON_TOO_LARGE: &str = "too large";
 pub const AI_SUMMARY_ONLY: &str = "summary only";
 pub const AI_NOTHING_TO_SEND: &str = "Nothing staged can be sent.";
+pub const AI_STAGE_FIRST: &str = "Stage a change first, then AI can describe it";
 pub const AI_NOT_INSTALLED: &str = "Claude Code is not installed.";
 pub const AI_SIGNED_OUT: &str =
     "Claude Code is not signed in. Run claude auth login in a terminal.";

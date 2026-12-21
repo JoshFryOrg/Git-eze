@@ -424,6 +424,12 @@ impl Tab {
         let busy = self.busy;
         let stash = b.stash_mode;
         let show_ai = show_ai && !stash;
+        // Nothing staged means nothing to describe: the AI button waits for a staged change.
+        let staged = self
+            .repo
+            .as_ref()
+            .and_then(|st| st.status.as_ref())
+            .is_some_and(|st| st.staged().next().is_some());
         let ai_draft = if stash {
             None
         } else {
@@ -506,12 +512,16 @@ impl Tab {
                             crate::ui::button::icon(
                                 "ai-message",
                                 crate::ui::icons::AI,
-                                format!("{}: {}", s::AI_MESSAGE, s::AI_MESSAGE_TIP),
+                                if staged {
+                                    format!("{}: {}", s::AI_MESSAGE, s::AI_MESSAGE_TIP)
+                                } else {
+                                    s::AI_STAGE_FIRST.to_string()
+                                },
                                 false,
                             )
-                            .disabled(busy)
+                            .disabled(busy || !staged)
                             .on_click(cx.listener(|this, _, w, cx| this.ai_commit_message(w, cx))),
-                            !busy,
+                            !busy && staged,
                         ))
                     }),
             )
