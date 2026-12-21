@@ -42,6 +42,19 @@ Written by agents and can be wrong: the maintainer is the authority.
   with its owner's public picture, `https://github.com/<owner>.png?size=64`, through the same module, cache and
   `no_avatars` switch (`avatar::resolve_owner`). One per remote, cached; other hosts, no network or a failed fetch
   get a circle with the remote's initial.
+- **Pictures in pull request and issue text** (maintainer, 2026-12-21, `decisions/pr-and-issue-views.md` D1):
+  fetched through the provider's own program so private attachments show, never the app's own network.
+  GitHub: `gh api --method GET <address>` for GitHub's attachment and image hosts only (`github.com/user-attachments/`
+  and `/assets/`, `user-images`, `private-user-images`, `raw` and `avatars.githubusercontent.com`); gh signs in
+  for its own hosts and follows the redirect to the stored file. GitLab: `glab api projects/<id>/uploads/<secret>/<file>`
+  for the project's own uploads on its host. Argument vectors through `Runner`, `Mode::Background`, asked when the
+  text is drawn, once per address per session. A picture on any other host, or over `http://`, stays its alt
+  text as a link and is never fetched. Each answer is capped at 10 MB and kept only if its first bytes are PNG,
+  JPEG, GIF or WebP (no SVG); it is cached under the cache folder (`GIT_EZE_CACHE_DIR`)`/pictures`, keyed by a
+  SHA-256 of provider, repository and address, the folder trimmed to 200 MB oldest first. Until it arrives, and on
+  any failure, the alt-text link shows (a click opens the browser); a shown picture is linked to its address.
+  Off with `no_body_pictures = true` (Settings, Appearance). The file preview never fetches pictures.
+  Code: `forge::pictures`, `Forge::owns_picture` / `Forge::picture`, `ui::tab::github::pictures`.
 - **GitHub work runs only through `gh`** (phase 10): every call through `Runner` (logged), `-R owner/repo`,
   `--json` output, `GH_PROMPT_DISABLED=1` so gh never prompts; reads `Mode::Background`, actions `Mode::User`.
   Sign-in state comes from `gh auth status --json hosts` (the login only; never `--show-token`). When gh is

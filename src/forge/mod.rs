@@ -13,6 +13,7 @@ pub mod gitea;
 pub mod github;
 pub mod gitlab;
 pub mod none;
+pub mod pictures;
 pub mod remote;
 pub mod signin;
 pub mod types;
@@ -250,6 +251,17 @@ pub trait Forge: Send + Sync {
     /// shows (CPU work, so the caller runs it off the UI thread). Refused without `run_logs`.
     fn job_log(&self, _run_id: u64, _job_id: u64) -> ForgeFuture<'_, Vec<u8>> {
         Box::pin(async { Err(unsupported("CI logs")) })
+    }
+    /// Whether this provider's program can fetch the picture at `url` from a body or comment
+    /// (D1: its own attachment hosts only). Any other picture stays a link.
+    fn owns_picture(&self, _url: &str) -> bool {
+        false
+    }
+    /// The bytes of a picture [`Forge::owns_picture`] said yes to, through the provider's
+    /// program in the background (never the app's own network). Check them with
+    /// [`pictures::accept`] before use.
+    fn picture<'a>(&'a self, _url: &'a str) -> ForgeFuture<'a, Vec<u8>> {
+        Box::pin(async { Err(unsupported("pictures")) })
     }
     /// Stops a run still going. Refused without `cancel_runs`.
     fn cancel_run(&self, _run_id: u64) -> ForgeFuture<'_, ()> {

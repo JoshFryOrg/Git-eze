@@ -606,7 +606,7 @@ fn a_right_clicked_row_is_marked_while_its_menu_is_open(cx: &mut TestAppContext)
 }
 
 /// A PNG header of `w` by `h` (the test platform paints no image, so the rest need not decode).
-fn png(w: u32, h: u32, fill: u8) -> Vec<u8> {
+pub(super) fn png(w: u32, h: u32, fill: u8) -> Vec<u8> {
     let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
     b.extend_from_slice(&w.to_be_bytes());
     b.extend_from_slice(&h.to_be_bytes());

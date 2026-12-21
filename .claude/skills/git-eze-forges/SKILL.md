@@ -133,3 +133,16 @@ Native issues and wikis have been removed, so `issues` is false (official announ
 https://community.atlassian.com/forums/Bitbucket-articles/Announcing-sunset-of-Bitbucket-Issues-and-Wikis/ba-p/3193882).
 The PR API supports drafts and request-changes:
 https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/ (checked 2026-12-16).
+
+## Pictures in bodies and comments (D1)
+
+A backend that can fetch its own attachments answers `Forge::owns_picture` (pure, from
+`forge::pictures`) and `Forge::picture` (one `Mode::Background` read through its `Runner`); every other
+backend keeps the defaults, so its pictures stay links. GitHub user attachments have no documented REST
+endpoint: `gh api <full https address>` works because gh signs requests to its own hosts and follows the
+redirect to the signed file (community tools such as gh-asset rely on the same; checked 2026-12-21). GitLab
+writes uploads as relative `/uploads/<secret>/<file>`; the API path is
+`projects/<url-encoded path>/uploads/<secret>/<file>` (GitLab 17.4+). Two traps: the kit's `TextView`
+draws a pending picture as an empty box with no alt text, so `app::markdown::prepare_pictures` keeps a picture
+a link until it is on disk and only then writes `[![alt](url)](url)`; and the cache key includes provider and
+repository, since a GitLab upload's address is only unique within its project.
