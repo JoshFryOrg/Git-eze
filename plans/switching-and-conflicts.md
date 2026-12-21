@@ -21,7 +21,7 @@ Status: in progress on `next/0.1.4` (folded into 0.1.4 by the maintainer, 2026-1
 - A branch switch (`checkout_local`, `follow_held_branch`, `checkout_remote`) runs `run_write` and then a
   refresh: measure the time from the double-click to the new HEAD showing, and show the switch at once
   (the new branch bold, the WIP row moved) while git runs, rolled back with the error if it fails.
-- Words: "switch to" rather than "check out" (`plans/plain-words.md`).
+- Words: "switch to" rather than "check out" (`decisions/plain-words.md`).
 - Keep the scroll position and the selected row across a switch when the commit is still in the graph;
   otherwise select the new HEAD and scroll it into view smoothly.
 

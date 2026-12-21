@@ -171,4 +171,44 @@ mod tests {
             );
         }
     }
+
+    /// The whole provider matrix in one place: what each backend offers in the pull request
+    /// and issue views. A change to a backend's capabilities changes this table on purpose.
+    #[test]
+    fn the_provider_matrix() {
+        let row = |k: ForgeKind| {
+            let c = k.capabilities();
+            [
+                c.change_requests,
+                c.timeline,
+                c.inline_comments,
+                c.review_replies,
+                c.reviews,
+                c.request_changes,
+                c.pending_review,
+                c.merge,
+                c.drafts,
+                c.close_reopen,
+                c.labels,
+                c.assignees,
+                c.reviewer_requests,
+                c.run_logs,
+                c.check_reruns,
+                c.cancel_runs,
+                c.issue_view,
+            ]
+            .map(|b| if b { 'Y' } else { '.' })
+            .iter()
+            .collect::<String>()
+        };
+        // Columns: change requests, timeline, line comments, replies, reviews, request changes,
+        // pending review, merge, drafts, close/reopen, labels, assignees, reviewers, run logs,
+        // re-runs, cancel runs, issue view.
+        assert_eq!(row(ForgeKind::GitHub), "YYYYYYYYYYYYYYYYY");
+        assert_eq!(row(ForgeKind::GitLab), "YYYYY.YYYYYYYYYYY");
+        assert_eq!(row(ForgeKind::AzureDevOps), "Y.YYYY.YY........");
+        assert_eq!(row(ForgeKind::Gitea), "YYY.YYYYY.......Y");
+        assert_eq!(row(ForgeKind::Bitbucket), "Y...YY.YY........");
+        assert_eq!(row(ForgeKind::Plain), ".................");
+    }
 }

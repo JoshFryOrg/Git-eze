@@ -180,7 +180,7 @@ eight rules bind every new screen and every change to an old one. Reasoning and 
    an existing flow needs a reason. Reason: screens grow a line at a time unless someone counts (maintainer,
    2026-12-15).
 
-## Plain words (2026-12-18, `plans/plain-words.md`)
+## Plain words (2026-12-18, `decisions/plain-words.md`)
 
 - **Say what happens to the user's files and branches, not git's word for it.** Each of git's own words (HEAD,
   detached, checkout, upstream, rebase, stash, fast-forward, cherry-pick, reflog, ref, index) has one UI word in

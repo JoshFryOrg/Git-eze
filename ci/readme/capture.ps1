@@ -81,7 +81,7 @@ Start-App "dark"
 Save-Picture "main-window"
 # "Round readings to one decimal place" (eighth row of the graph), then its changed file: the diff.
 Send-Click 600 377
-Send-Click 1150 342
+Send-Click 1150 389
 Start-Sleep -Seconds 2
 Save-Picture "diff"
 

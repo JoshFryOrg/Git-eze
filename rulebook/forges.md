@@ -11,6 +11,8 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   for reads (never prompting), `Mode::User` for actions, user text as a file. The maintainer's tea-only
   exception (2026-12-16) allows PR descriptions, comments and review text as arguments, visible in the
   command log and to local process inspection. Tokens are excluded. Same rules as `rulebook/git-integration.md`.
+- **The provider matrix is the test** `capabilities::tests::the_provider_matrix`: what each backend offers in the
+  pull request and issue views. A capability change edits that table in the same change.
 - **A box in a dialog is shown only where the backend sends what is typed in it.** The new pull request
   dialog asks `new_labels`, `new_assignees` and `new_reviewers`; a backend that cannot pass one keeps it off,
   and `capabilities::tests::new_change_request_fields_match_what_each_backend_sends` holds the table. Reason:
