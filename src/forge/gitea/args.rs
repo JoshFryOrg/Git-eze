@@ -73,26 +73,32 @@ pub fn login_list() -> Vec<String> {
 }
 
 /// Opens a pull request, including the user's description.
+/// Opens a pull request; `title` is the one to send (a draft's carries Gitea's `WIP:` prefix).
 pub fn pulls_create(
     repo: &str,
     login: Option<&str>,
-    head: &str,
-    base: &str,
+    new: &crate::forge::types::NewChangeRequest,
     title: &str,
-    body: &str,
 ) -> Vec<String> {
-    let a = v(&[
+    let mut a = v(&[
         "pulls",
         "create",
         "--head",
-        head,
+        &new.head,
         "--base",
-        base,
+        &new.base,
         "--title",
         title,
         "--description",
-        body,
+        &new.body,
     ]);
+    // Comma-separated, as tea's shared create flags read them.
+    for (flag, names) in [("--labels", &new.labels), ("--assignees", &new.assignees)] {
+        if !names.is_empty() {
+            a.push(flag.into());
+            a.push(names.join(","));
+        }
+    }
     json(target(a, repo, login))
 }
 
@@ -294,19 +300,29 @@ mod tests {
                 "pulls", "approve", "--repo", "o/r", "--login", "cb", "--", "4"
             ])
         );
-        let c = pulls_create(
-            "o/r",
-            None,
-            "feat",
-            "main",
-            "Add it",
-            "A description\nwith two lines",
-        );
+        let mut new = crate::forge::types::NewChangeRequest {
+            head: "feat".into(),
+            base: "main".into(),
+            title: "Add it".into(),
+            body: "A description\nwith two lines".into(),
+            draft: false,
+            reviewers: Vec::new(),
+            labels: Vec::new(),
+            assignees: Vec::new(),
+        };
+        let c = pulls_create("o/r", None, &new, "Add it");
         assert!(c.windows(2).any(|w| w == ["--title", "Add it"]));
+        assert!(!c.iter().any(|a| a == "--labels" || a == "--assignees"));
         assert!(
             c.windows(2)
                 .any(|w| w == ["--description", "A description\nwith two lines"])
         );
+        new.labels = vec!["bug".into(), "ui".into()];
+        new.assignees = vec!["alice".into()];
+        let c = pulls_create("o/r", None, &new, "WIP: Add it");
+        assert!(c.windows(2).any(|w| w == ["--title", "WIP: Add it"]));
+        assert!(c.windows(2).any(|w| w == ["--labels", "bug,ui"]));
+        assert!(c.windows(2).any(|w| w == ["--assignees", "alice"]));
         assert_eq!(
             comment("o/r", None, 2, "--body; $x"),
             v(&["comment", "--repo", "o/r", "--", "2", "--body; $x"])

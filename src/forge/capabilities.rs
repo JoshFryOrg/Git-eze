@@ -24,6 +24,12 @@ pub struct Capabilities {
     pub assignees: bool,
     /// Reviewers can be asked by name.
     pub reviewer_requests: bool,
+    /// Labels can be given while opening a change request.
+    pub new_labels: bool,
+    /// People can be assigned while opening a change request.
+    pub new_assignees: bool,
+    /// Reviewers can be asked while opening a change request.
+    pub new_reviewers: bool,
     /// A change request can be closed without merging, and reopened.
     pub close_reopen: bool,
     /// Your own comments can be edited.
@@ -72,6 +78,9 @@ impl Capabilities {
         labels: false,
         assignees: false,
         reviewer_requests: false,
+        new_labels: false,
+        new_assignees: false,
+        new_reviewers: false,
         close_reopen: false,
         edit_comments: false,
         merge: false,
@@ -101,6 +110,9 @@ impl Capabilities {
         labels: true,
         assignees: true,
         reviewer_requests: true,
+        new_labels: true,
+        new_assignees: true,
+        new_reviewers: true,
         close_reopen: true,
         edit_comments: true,
         merge: true,
@@ -136,5 +148,27 @@ mod tests {
         assert!(caps.reviews);
         assert!(!caps.request_changes);
         assert!(ForgeKind::GitHub.capabilities().request_changes);
+    }
+
+    /// The table of what each provider takes while opening a change request: the dialog shows
+    /// only these boxes, so a typed value is never dropped without a word.
+    #[test]
+    fn new_change_request_fields_match_what_each_backend_sends() {
+        let table = [
+            (ForgeKind::GitHub, true, true, true),
+            (ForgeKind::GitLab, true, true, true),
+            (ForgeKind::AzureDevOps, true, false, true),
+            (ForgeKind::Gitea, true, true, false),
+            (ForgeKind::Bitbucket, false, false, true),
+            (ForgeKind::Plain, false, false, false),
+        ];
+        for (kind, labels, assignees, reviewers) in table {
+            let c = kind.capabilities();
+            assert_eq!(
+                (c.new_labels, c.new_assignees, c.new_reviewers),
+                (labels, assignees, reviewers),
+                "{kind:?}"
+            );
+        }
     }
 }

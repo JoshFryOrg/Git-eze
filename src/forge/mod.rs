@@ -76,7 +76,10 @@ impl ForgeKind {
             // Azure DevOps threads have no pending state: each comment is sent at once (D4).
             // Labels, assignees, reviewers, closing and comment edits are built for GitHub and
             // GitLab first (plan phase 5); the other providers keep them off until theirs are.
+            // A new pull request takes labels in its JSON body and reviewers by `az repos pr
+            // reviewer add` after; Azure DevOps pull requests have no assignees.
             ForgeKind::AzureDevOps => Capabilities {
+                new_assignees: false,
                 run_logs: false,
                 cancel_runs: false,
                 rerun_all: false,
@@ -98,7 +101,9 @@ impl ForgeKind {
             // `tea api` as a review; Gitea's API has no way to answer one comment (N3a).
             // Drafts are Gitea's own `WIP:` title prefix (D3, C). The conversation and the issue
             // view read and write through `tea api`, typed text in a JSON file.
+            // `tea pulls create` takes `--labels` and `--assignees` but has no reviewers flag.
             ForgeKind::Gitea => Capabilities {
+                new_reviewers: false,
                 run_logs: false,
                 cancel_runs: false,
                 rerun_all: false,
@@ -123,6 +128,9 @@ impl ForgeKind {
                 merge: true,
                 checks: true,
                 many_accounts_per_host: true,
+                // Reviewers go in the new pull request's body; Bitbucket has no labels or
+                // assignees on pull requests.
+                new_reviewers: true,
                 ..Capabilities::NONE
             },
             ForgeKind::Plain => Capabilities::NONE,
