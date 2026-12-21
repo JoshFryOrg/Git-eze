@@ -124,14 +124,17 @@ impl Tab {
     ) -> Option<AnyElement> {
         if kind == ListKind::Conflicted {
             return Some(
-                crate::ui::button::primary(("row-action", key), crate::ui::button::Size::Small)
-                    .label(s::RESOLVE)
-                    .disabled(self.busy)
-                    .on_click(cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.open_conflict(path.clone(), window, cx);
-                    }))
-                    .into_any_element(),
+                crate::ui::button::in_row(crate::ui::button::primary(
+                    ("row-action", key),
+                    crate::ui::button::Size::Small,
+                ))
+                .label(s::RESOLVE)
+                .disabled(self.busy)
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    cx.stop_propagation();
+                    this.open_conflict(path.clone(), window, cx);
+                }))
+                .into_any_element(),
             );
         }
         let (label, stage) = match kind {
@@ -140,18 +143,21 @@ impl Tab {
             ListKind::Commit => return None,
         };
         Some(
-            crate::ui::button::secondary(("row-action", key), crate::ui::button::Size::Small)
-                .label(label)
-                .disabled(self.busy)
-                .on_click(cx.listener(move |this, _, window, cx| {
-                    cx.stop_propagation();
-                    if stage {
-                        this.stage_paths(vec![path.clone()], window, cx);
-                    } else {
-                        this.unstage_paths(vec![path.clone()], window, cx);
-                    }
-                }))
-                .into_any_element(),
+            crate::ui::button::in_row(crate::ui::button::secondary(
+                ("row-action", key),
+                crate::ui::button::Size::Small,
+            ))
+            .label(label)
+            .disabled(self.busy)
+            .on_click(cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                if stage {
+                    this.stage_paths(vec![path.clone()], window, cx);
+                } else {
+                    this.unstage_paths(vec![path.clone()], window, cx);
+                }
+            }))
+            .into_any_element(),
         )
     }
 

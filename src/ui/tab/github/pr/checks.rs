@@ -80,10 +80,10 @@ impl Tab {
                             )
                         }))
                         .children(failed_run.map(|run| {
-                            crate::ui::button::secondary(
+                            crate::ui::button::in_row(crate::ui::button::secondary(
                                 ("pr-rerun", g),
                                 crate::ui::button::Size::Small,
-                            )
+                            ))
                             .label(s::RERUN_FAILED_JOBS)
                             .disabled(self.busy)
                             .on_click(cx.listener(

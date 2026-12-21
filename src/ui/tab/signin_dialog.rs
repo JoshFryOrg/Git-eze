@@ -999,9 +999,12 @@ impl Tab {
                     .child(div().flex_1().min_w_0().child(text))
                     .when_some(fix, |d, label| {
                         d.child(
-                            crate::ui::button::secondary("si-fix", crate::ui::button::Size::Small)
-                                .label(label)
-                                .on_click(cx.listener(|this, _, w, cx| this.signin_fix(w, cx))),
+                            crate::ui::button::in_row(crate::ui::button::secondary(
+                                "si-fix",
+                                crate::ui::button::Size::Small,
+                            ))
+                            .label(label)
+                            .on_click(cx.listener(|this, _, w, cx| this.signin_fix(w, cx))),
                         )
                     }),
             );
