@@ -17,6 +17,8 @@ pub struct FakeForge {
     /// Change requests' full views, by number.
     pub details: Vec<ChangeRequestDetail>,
     pub default_branch: String,
+    /// Pictures it owns, by address, with their bytes.
+    pub pictures: Vec<(String, Vec<u8>)>,
     /// Every call, `name args`, in order.
     pub calls: Mutex<Vec<String>>,
 }
@@ -54,6 +56,19 @@ impl Forge for FakeForge {
     }
     fn capabilities(&self) -> Capabilities {
         self.caps.unwrap_or(Capabilities::ALL)
+    }
+    fn owns_picture(&self, url: &str) -> bool {
+        self.pictures.iter().any(|(u, _)| u == url)
+    }
+    fn picture<'a>(&'a self, url: &'a str) -> crate::forge::ForgeFuture<'a, Vec<u8>> {
+        Box::pin(async move {
+            self.note(format!("picture {url}"));
+            self.pictures
+                .iter()
+                .find(|(u, _)| u == url)
+                .map(|(_, b)| b.clone())
+                .ok_or_else(|| GitError::Other("no such picture".into()))
+        })
     }
     fn change_requests(&self) -> crate::forge::ForgeFuture<'_, Vec<ChangeRequest>> {
         Box::pin(async move {
@@ -233,7 +248,11 @@ pub fn contract(f: &dyn Forge) {
         c.merge,
         "merge"
     );
-    assert_eq!(f.set_draft(1, false).wait().is_ok(), c.drafts, "draft");
+    if !c.drafts {
+        // A provider that keeps drafts in the title reads the change first,
+        // so only the refusal is part of the contract.
+        assert!(f.set_draft(1, false).wait().is_err(), "draft");
+    }
     assert_eq!(
         f.review(1, ReviewKind::Approve, "").wait().is_ok(),
         c.reviews,
@@ -379,7 +398,7 @@ mod tests {
         let f = t.open();
         let c = f.capabilities();
         assert!(c.change_requests && c.issues && c.releases && c.reviews && c.merge);
-        assert!(!c.drafts && !c.checks && !c.token_signin && !c.browser_signin);
+        assert!(c.drafts && !c.checks && !c.token_signin && !c.browser_signin);
         contract(f.as_ref());
         assert_eq!(f.change_requests().wait().unwrap().len(), 2);
         assert!(

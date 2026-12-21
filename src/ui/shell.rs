@@ -6,7 +6,7 @@ use crate::ui::size::Radius as _;
 use std::path::PathBuf;
 
 use gpui_kit::component::ActiveTheme;
-use gpui_kit::component::menu::{ContextMenuExt as _, PopupMenu};
+use gpui_kit::component::menu::{ContextMenu, ContextMenuExt as _, PopupMenu};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
@@ -388,7 +388,6 @@ impl Shell {
     }
 
     fn render_tabs(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme().clone();
         let this_window = window.window_handle();
         let others = app_state::other_windows(this_window, cx);
         let weak = cx.entity().downgrade();
@@ -402,106 +401,103 @@ impl Shell {
             .px_1()
             .gap_1()
             .overflow_hidden()
-            .children(self.tabs.iter().enumerate().map(|(ix, t)| {
-                let linked = t.read(cx).is_linked_worktree();
-                let title: SharedString = t.read(cx).tab_title().into();
-                let tip = t
-                    .read(cx)
-                    .root()
-                    .map(|p| p.display().to_string())
-                    .unwrap_or_else(|| title.to_string());
-                let active = ix == self.active;
-                let (w1, others) = (weak.clone(), others.clone());
-                let drag = DraggedTab {
-                    ix,
-                    title: title.clone(),
-                };
+            .children((0..self.tabs.len()).map(|ix| self.render_tab(ix, &weak, &others, cx)))
+            // Blocks the title bar's drag area too, or a real click moves the window instead
+            // (0.1.3: "+" did nothing).
+            .child(
                 div()
-                    .id(("tab", ix))
-                    .flex()
-                    .items_center()
-                    .gap_1()
-                    .flex_shrink(1.)
-                    .min_w(px(60.))
-                    .max_w(px(220.))
-                    .map(crate::ui::size::header_row)
-                    .pl_2()
-                    .radius_box()
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(theme.background))
-                    .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
-                    .when(linked, |d| {
-                        d.child(
-                            crate::ui::icons::inline(crate::ui::icons::WORKTREE)
-                                .mr_1()
-                                .text_color(theme.muted_foreground),
-                        )
-                    })
-                    .child(
-                        clip(("tab-title", ix), title.to_string())
-                            .flex_1()
-                            .when(!active, |d| d.text_color(theme.muted_foreground)),
-                    )
-                    .tooltip(crate::ui::menus::tip(tip.clone()))
+                    .id("tab-new-wrap")
+                    .occlude()
+                    .child(crate::ui::toolbar::pointer(
+                        crate::ui::button::ghost("tab-new", crate::ui::button::Size::Small)
+                            .label("+")
+                            .tooltip(s::CMD_NEW_TAB)
+                            .on_click(cx.listener(|this, _, w, cx| this.add_tab(None, w, cx))),
+                        true,
+                    )),
+            )
+    }
+
+    /// One tab in the tab bar: its title, close button, drag and drop, and menu.
+    fn render_tab(
+        &self,
+        ix: usize,
+        weak: &WeakEntity<Self>,
+        others: &[(AnyWindowHandle, String)],
+        cx: &mut Context<Self>,
+    ) -> ContextMenu<Stateful<Div>> {
+        let theme = cx.theme().clone();
+        let t = &self.tabs[ix];
+        let linked = t.read(cx).is_linked_worktree();
+        let title: SharedString = t.read(cx).tab_title().into();
+        let tip = t
+            .read(cx)
+            .root()
+            .map(|p| p.display().to_string())
+            .unwrap_or_else(|| title.to_string());
+        let active = ix == self.active;
+        let (w1, others) = (weak.clone(), others.to_vec());
+        let drag = DraggedTab {
+            ix,
+            title: title.clone(),
+        };
+        div()
+            .id(("tab", ix))
+            // The title bar is the window's drag area: a tab blocks it, so a press drags
+            // the tab rather than the window (maintainer, 2026-12-18: tab moves glitched).
+            .occlude()
+            .flex()
+            .items_center()
+            .gap_1()
+            .flex_shrink(1.)
+            .min_w(px(60.))
+            .max_w(px(220.))
+            .map(crate::ui::size::header_row)
+            .pl_2()
+            .radius_box()
+            .cursor_pointer()
+            .when(active, |d| d.bg(theme.background))
+            .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
+            .when(linked, |d| {
+                d.child(
+                    crate::ui::icons::inline(crate::ui::icons::WORKTREE)
+                        .mr_1()
+                        .text_color(theme.muted_foreground),
+                )
+            })
+            .child(
+                clip(("tab-title", ix), title.to_string())
+                    .flex_1()
+                    .when(!active, |d| d.text_color(theme.muted_foreground)),
+            )
+            .tooltip(crate::ui::menus::tip(tip.clone()))
+            // The press on × stops here, so it closes the tab without also starting the
+            // tab's drag (maintainer, 2026-12-18).
+            .child(
+                div()
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(crate::ui::toolbar::pointer(
                         crate::ui::button::ghost(("tab-close", ix), crate::ui::button::Size::Small)
                             .label("×")
                             .tooltip(s::CMD_CLOSE_TAB)
                             .on_click(cx.listener(move |this, _, w, cx| this.close(ix, w, cx))),
                         true,
-                    ))
-                    .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, w, cx)))
-                    .on_mouse_down(
-                        MouseButton::Middle,
-                        cx.listener(move |this, _, w, cx| {
-                            this.close(ix, w, cx);
-                            cx.stop_propagation();
-                        }),
-                    )
-                    .on_drag(drag, |d: &DraggedTab, _, _, cx| cx.new(|_| d.clone()))
-                    .drag_over::<DraggedTab>(move |st, _, _, cx| st.bg(cx.theme().list_active))
-                    .on_drop(
-                        cx.listener(move |this, d: &DraggedTab, _, cx| this.reorder(d.ix, ix, cx)),
-                    )
-                    .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
-                        let (a, b, c) = (w1.clone(), w1.clone(), w1.clone());
-                        let mut menu = menu
-                            .item(crate::ui::menus::item(s::CMD_CLOSE_TAB).on_click(
-                                move |_, w, cx| {
-                                    let _ = a.update(cx, |t, cx| t.close(ix, w, cx));
-                                },
-                            ))
-                            .item(crate::ui::menus::item(s::TAB_CLOSE_OTHERS).on_click(
-                                move |_, w, cx| {
-                                    let _ = b.update(cx, |t, cx| t.close_others(ix, w, cx));
-                                },
-                            ))
-                            .separator()
-                            .item(crate::ui::menus::item(s::TAB_MOVE_NEW_WINDOW).on_click(
-                                move |_, w, cx| {
-                                    let _ = c.update(cx, |t, cx| t.move_to_new_window(ix, w, cx));
-                                },
-                            ));
-                        for (h, name) in &others {
-                            let (h, w2) = (*h, w1.clone());
-                            menu = menu.item(
-                                crate::ui::menus::item(format!("{} {name}", s::TAB_MOVE_TO))
-                                    .on_click(move |_, w, cx| {
-                                        let _ =
-                                            w2.update(cx, |t, cx| t.move_to_window(ix, h, w, cx));
-                                    }),
-                            );
-                        }
-                        menu
-                    }))
+                    )),
+            )
+            .on_click(cx.listener(move |this, _, w, cx| this.activate(ix, w, cx)))
+            .on_mouse_down(
+                MouseButton::Middle,
+                cx.listener(move |this, _, w, cx| {
+                    this.close(ix, w, cx);
+                    cx.stop_propagation();
+                }),
+            )
+            .on_drag(drag, |d: &DraggedTab, _, _, cx| cx.new(|_| d.clone()))
+            .drag_over::<DraggedTab>(move |st, _, _, cx| st.bg(cx.theme().list_active))
+            .on_drop(cx.listener(move |this, d: &DraggedTab, _, cx| this.reorder(d.ix, ix, cx)))
+            .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
+                tab_menu(menu, ix, &w1, &others)
             }))
-            .child(crate::ui::toolbar::pointer(
-                crate::ui::button::ghost("tab-new", crate::ui::button::Size::Small)
-                    .label("+")
-                    .tooltip(s::CMD_NEW_TAB)
-                    .on_click(cx.listener(|this, _, w, cx| this.add_tab(None, w, cx))),
-                true,
-            ))
     }
 
     fn close_others(&mut self, keep: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -564,6 +560,18 @@ impl Render for Shell {
                 canvas(
                     |_, _, _| {},
                     |_, _, window, _| {
+                        // A drag lasts only while the left button is held. GPUI starts one on
+                        // any move after a press whose release it missed (a click on a tab,
+                        // then the tab followed the pointer: maintainer, 2026-12-18), so a move
+                        // with the button up ends it.
+                        window.on_mouse_event(|e: &MouseMoveEvent, phase, window, cx| {
+                            if phase == DispatchPhase::Capture
+                                && e.pressed_button != Some(MouseButton::Left)
+                                && cx.has_active_drag()
+                            {
+                                cx.stop_active_drag(window);
+                            }
+                        });
                         window.on_mouse_event(|e: &ScrollEvent, phase, _, cx| {
                             if phase != DispatchPhase::Capture || !e.modifiers.secondary(cx) {
                                 return;
@@ -613,4 +621,42 @@ impl Render for Shell {
                     .children(body),
             )
     }
+}
+
+/// A tab's right-click menu: close, close others, and move to a new or another window.
+fn tab_menu(
+    menu: PopupMenu,
+    ix: usize,
+    w1: &WeakEntity<Shell>,
+    others: &[(AnyWindowHandle, String)],
+) -> PopupMenu {
+    let (a, b, c) = (w1.clone(), w1.clone(), w1.clone());
+    let mut menu = menu
+        .item(
+            crate::ui::menus::item(s::CMD_CLOSE_TAB).on_click(move |_, w, cx| {
+                let _ = a.update(cx, |t, cx| t.close(ix, w, cx));
+            }),
+        )
+        .item(
+            crate::ui::menus::item(s::TAB_CLOSE_OTHERS).on_click(move |_, w, cx| {
+                let _ = b.update(cx, |t, cx| t.close_others(ix, w, cx));
+            }),
+        )
+        .separator()
+        .item(
+            crate::ui::menus::item(s::TAB_MOVE_NEW_WINDOW).on_click(move |_, w, cx| {
+                let _ = c.update(cx, |t, cx| t.move_to_new_window(ix, w, cx));
+            }),
+        );
+    for (h, name) in others {
+        let (h, w2) = (*h, w1.clone());
+        menu = menu.item(
+            crate::ui::menus::item(format!("{} {name}", s::TAB_MOVE_TO)).on_click(
+                move |_, w, cx| {
+                    let _ = w2.update(cx, |t, cx| t.move_to_window(ix, h, w, cx));
+                },
+            ),
+        );
+    }
+    menu
 }

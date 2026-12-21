@@ -73,6 +73,33 @@ pub fn spec(rev: &str, path: &str) -> Option<String> {
 }
 
 impl Repo {
+    /// One side of a diff's whole file as text, for syntax colours: `None` when the side is
+    /// absent, not text, or larger than `cap` bytes. A background read.
+    pub async fn side_text(&self, side: &super::diff::Side, cap: u64) -> Option<String> {
+        let bytes = match side {
+            super::diff::Side::Nothing => return None,
+            super::diff::Side::Rev { rev, path } => match self.read_blob(rev, path, cap).await {
+                Ok(Some(b)) if b.complete => b.bytes,
+                _ => return None,
+            },
+            // A file on disk is read by `worktree_text`, off the UI thread, by the caller.
+            super::diff::Side::WorkTree(_) => return None,
+        };
+        String::from_utf8(bytes).ok()
+    }
+}
+
+/// A working-tree file as text, for syntax colours: `None` when it is missing, not a file, not
+/// text, or larger than `cap` bytes. Reads the disk: call it off the UI thread.
+pub fn worktree_text(full: &std::path::Path, cap: u64) -> Option<String> {
+    let meta = std::fs::metadata(full).ok()?;
+    if !meta.is_file() || meta.len() > cap {
+        return None;
+    }
+    String::from_utf8(std::fs::read(full).ok()?).ok()
+}
+
+impl Repo {
     /// The blob for `path` at `rev` (empty `rev`: the staging area), reading at most `cap`
     /// bytes of it. `Ok(None)` when the path is not there. A background read, logged.
     pub async fn read_blob(

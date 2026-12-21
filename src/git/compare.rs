@@ -149,6 +149,77 @@ impl Repo {
     }
 }
 
+/// The changes a run of commits makes together: from the oldest's parent (or nothing, for a root
+/// commit) to the newest. Picked commits with gaps between them count as the whole run
+/// (decisions/multi-commit-diff.md, D1 and D2).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Across {
+    /// The revision the changes start from: the oldest commit's first parent, or the empty tree.
+    pub from: String,
+    /// The newest commit.
+    pub to: String,
+    pub files: Vec<ChangedFile>,
+}
+
+impl Repo {
+    /// Two revisions as a run, oldest first: the one that is an ancestor of the other comes first;
+    /// unrelated ones keep the order given. Both come back as full ids.
+    pub async fn run_of(&self, a: &str, b: &str) -> Result<(String, String), GitError> {
+        let a = self.resolve_commit(a).await?;
+        let b = self.resolve_commit(b).await?;
+        if a != b && self.is_ancestor(&b, &a).await? {
+            Ok((b, a))
+        } else {
+            Ok((a, b))
+        }
+    }
+
+    /// The files a run of commits changes, `oldest` to `newest` inclusive.
+    pub async fn files_across(&self, oldest: &str, newest: &str) -> Result<Across, GitError> {
+        let parent = self
+            .git
+            .run_async(
+                [
+                    "rev-parse",
+                    "--verify",
+                    "--quiet",
+                    "--end-of-options",
+                    &format!("{oldest}^1"),
+                ],
+                Mode::Background,
+            )
+            .await;
+        let from = match parent {
+            Ok(out) => String::from_utf8_lossy(&out).trim().to_string(),
+            // A root commit: its changes are everything it adds to the empty tree, whose id git
+            // makes in the repository's own format.
+            Err(GitError::Failed { .. }) => {
+                let out = self
+                    .git
+                    .run_with_input_async(
+                        ["hash-object", "-t", "tree", "--stdin"],
+                        Mode::Background,
+                        Some(b""),
+                    )
+                    .await?;
+                String::from_utf8_lossy(&out).trim().to_string()
+            }
+            Err(e) => return Err(e),
+        };
+        let files = diff::parse_name_status(
+            &self
+                .git
+                .run_async(files_args(&from, newest), Mode::Background)
+                .await?,
+        )?;
+        Ok(Across {
+            from,
+            to: newest.to_string(),
+            files,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -232,6 +303,89 @@ mod tests {
         assert_eq!(
             repo.commit_message(&id).wait().unwrap(),
             "see https://x.test and #1\n\nbody line"
+        );
+    }
+
+    fn paths(a: &Across) -> Vec<(char, String)> {
+        a.files.iter().map(|f| (f.status, f.path.clone())).collect()
+    }
+
+    #[test]
+    fn files_across_a_run_include_the_oldest_and_newest() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let repo = user_repo(dir);
+        let commit = |name: &str| {
+            std::fs::write(dir.join(name), name).unwrap();
+            git(dir, &["add", "."]);
+            git(dir, &["commit", "-q", "-m", name]);
+            git(dir, &["rev-parse", "HEAD"]).trim().to_string()
+        };
+        let root = commit("a.txt");
+        let b = commit("b.txt");
+        let c = commit("c.txt");
+        let d = commit("d.txt");
+
+        // Two commits with one between them: all three changes (D1, D2).
+        let run = repo.files_across(&b, &d).wait().unwrap();
+        assert_eq!(run.to, d);
+        assert_eq!(run.from, root);
+        assert_eq!(
+            paths(&run),
+            [('A', "b.txt"), ('A', "c.txt"), ('A', "d.txt")].map(|(s, p)| (s, p.to_string()))
+        );
+
+        // One commit on its own is its own change.
+        let one = repo.files_across(&c, &c).wait().unwrap();
+        assert_eq!(repo.run_of(&d, &b).wait().unwrap(), (b.clone(), d.clone()));
+        assert_eq!(repo.run_of(&b, &d).wait().unwrap(), (b.clone(), d.clone()));
+        assert_eq!(paths(&one), vec![('A', "c.txt".to_string())]);
+
+        // A run from the root starts at the empty tree.
+        let all = repo.files_across(&root, &b).wait().unwrap();
+        assert_eq!(
+            paths(&all),
+            [('A', "a.txt"), ('A', "b.txt")].map(|(s, p)| (s, p.to_string()))
+        );
+        let p = repo
+            .patch(&diff::PatchSource::Between {
+                from: all.from.clone(),
+                to: all.to.clone(),
+                file: all.files[0].clone(),
+            })
+            .wait()
+            .unwrap();
+        assert!(p.contains("+a.txt"), "{p}");
+    }
+
+    #[test]
+    fn files_across_a_merge_in_the_run() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let repo = user_repo(dir);
+        std::fs::write(dir.join("base.txt"), "b").unwrap();
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "base"]);
+        let base = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+        git(dir, &["switch", "-q", "-c", "side"]);
+        std::fs::write(dir.join("side.txt"), "s").unwrap();
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "side"]);
+        git(dir, &["switch", "-q", "main"]);
+        std::fs::write(dir.join("main.txt"), "m").unwrap();
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "main"]);
+        let first = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+        git(dir, &["merge", "-q", "--no-edit", "side"]);
+        let merge = git(dir, &["rev-parse", "HEAD"]).trim().to_string();
+
+        let run = repo.files_across(&first, &merge).wait().unwrap();
+        assert_eq!(run.from, base);
+        assert_eq!(
+            paths(&run),
+            [('A', "main.txt"), ('A', "side.txt")].map(|(s, p)| (s, p.to_string()))
         );
     }
 }

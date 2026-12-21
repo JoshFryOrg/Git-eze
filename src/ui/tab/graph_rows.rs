@@ -4,6 +4,22 @@ use super::*;
 use crate::ui::zoom::px;
 
 impl Tab {
+    /// For the panels around the graph (sidebar, details, toolbar, column header): the pointer
+    /// entering one closes a row's stacked labels, whose own hover-out is missed on fast moves.
+    /// Never put on the graph itself: the open stack blocks the mouse over the graph, so the
+    /// graph would read "left", close the stack, and the label under the pointer would reopen
+    /// it, again and again (it hung the screen tests, 2026-12-18).
+    pub(super) fn closes_label_stack(
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&bool, &mut Window, &mut App) + 'static {
+        cx.listener(|this, hovered: &bool, _, cx| {
+            if *hovered && this.hovered_refs.is_some() && !this.refs_held {
+                this.hovered_refs = None;
+                cx.notify();
+            }
+        })
+    }
+
     /// The column headers over the graph: right-click picks the columns, the edges between
     /// headers drag to resize (both remembered).
     pub(in crate::ui::tab) fn render_graph_header(&self, cx: &mut Context<Self>) -> AnyElement {
@@ -25,6 +41,7 @@ impl Tab {
         };
         let mut row = div()
             .id("graph-header")
+            .on_hover(Self::closes_label_stack(cx))
             .flex_none()
             .w_full()
             .map(crate::ui::size::header_row)
@@ -209,6 +226,9 @@ impl Tab {
             )
             .on_action(cx.listener(Self::on_next))
             .on_action(cx.listener(Self::on_prev))
+            .on_action(cx.listener(Self::on_grow_next))
+            .on_action(cx.listener(Self::on_grow_prev))
+            .on_action(cx.listener(Self::on_clear_picks))
             .child(graph_bar)
             .children(search_bar)
             .when_some(error, |d, e| {
@@ -395,6 +415,14 @@ impl Tab {
         );
         let base = div()
             .id(("row", ix))
+            // A row's stacked labels close once the pointer is over any other row: their own
+            // hover-out is missed when the pointer moves fast (maintainer, 2026-12-18).
+            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                if *hovered && this.hovered_refs.is_some_and(|r| r != ix) && !this.refs_held {
+                    this.hovered_refs = None;
+                    cx.notify();
+                }
+            }))
             // N2b: a branch label dropped here offers merge, rebase or cherry-pick.
             .when(ix > 0, |d| {
                 d.drag_over::<drop::DraggedRef>(|st, _, _, cx| st.bg(cx.theme().drop_target))
@@ -413,7 +441,7 @@ impl Tab {
             // greyed tint of the others (maintainer, 2026-12-18).
             .when(selected, |d| d.child(row_band(lane.opacity(SELECTED_TINT))))
             .when(!selected && marked, |d| {
-                d.bg(theme.list_active.opacity(0.6))
+                d.child(row_band(lane.opacity(PICKED_TINT)))
             })
             .when(!selected && self.menu_row == Some(ix), |d| {
                 d.bg(theme.list_active.opacity(0.6))
@@ -462,6 +490,7 @@ impl Tab {
                 let m = ev.modifiers();
                 this.mark(ix, m.secondary(cx), m.shift);
                 this.select(selection, cx);
+                this.load_picked(cx);
             }));
         if ix == 0 {
             let base = base.when(!selected && !marked && !hit, |d| {
@@ -782,6 +811,9 @@ impl Tab {
         let items = listed.into_iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
             let acts = l.acts();
+            // Another worktree's label (or a branch checked out there): a double-click opens
+            // that worktree here, its work in progress included (maintainer, 2026-12-18).
+            let other = l.elsewhere.clone().map(std::path::PathBuf::from);
             let item = div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
                 .flex()
@@ -812,7 +844,11 @@ impl Tab {
                     let r = r.clone();
                     move |this, e: &ClickEvent, w, cx| {
                         cx.stop_propagation();
-                        if e.click_count() == 2 && acts {
+                        if e.click_count() == 2
+                            && let Some(path) = other.clone()
+                        {
+                            this.open_worktree(path, super::tools::Target::Here, w, cx);
+                        } else if e.click_count() == 2 && acts {
                             this.activate_ref(r.clone(), w, cx);
                         } else {
                             this.select(Selection::Commit(ix - 1), cx);
@@ -837,6 +873,9 @@ impl Tab {
             .children(items);
         let expansion = div()
             .id(("refs-pop", ix))
+            // Blocks the rows beneath: moving down the stack hovered the next row's labels,
+            // which took the stack over (maintainer, 2026-12-18).
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

@@ -789,12 +789,24 @@ impl Tab {
                     )),
             )
             .children(staged);
+        let stale = state.status_stale;
+        let foot = match state.in_progress {
+            Some(op) => self.render_op_box(op, nc, cx).into_any_element(),
+            None => self.render_commit_box(cx).into_any_element(),
+        };
         div()
             .size_full()
+            .relative()
             .flex()
             .flex_col()
             .child(lists)
-            .child(self.render_commit_box(cx))
+            .child(foot)
+            // A worktree switch shows the old folder's files, dimmed and not clickable, until
+            // the new folder's status is read: nothing blanks, nothing acts on the wrong folder.
+            .when(stale, |d| {
+                d.opacity(0.5)
+                    .child(div().id("wt-stale").absolute().inset_0().occlude())
+            })
             .into_any_element()
     }
 

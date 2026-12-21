@@ -1,0 +1,175 @@
+---
+area: forges, ui
+---
+
+# Pull request and issue views, rendered and usable on every provider
+
+The pull request view in tabs, the conversation, the issue view and one Markdown view. Rules:
+`rulebook/forges.md`, `rulebook/ui.md` ("Markdown", "Pull request and issue views").
+
+## Decisions
+
+### D1. Should pictures inside pull request and issue descriptions be shown?
+
+status: applied
+
+**Answer:** C (maintainer, 2026-12-21): fetch pictures through the provider's own CLI (gh, glab), so private pictures show too; to build on next/0.1.4.
+
+**Applied:** `Forge::owns_picture` and `Forge::picture` (`gh api` for GitHub's attachment hosts, `glab api` for
+the project's uploads), the pure rules, caps and disk cache in `src/forge/pictures.rs`, drawn by
+`ui::tab::github::pictures` (`Tab::body_view`); the switch is `no_body_pictures`. The rule is in
+`rulebook/network-and-privacy.md`, "Pictures in pull request and issue text". Tested by
+`a_picture_placeholder_becomes_an_image_through_the_provider` and the `forge::pictures` tests.
+
+### D2. How should the pull request view split its parts?
+
+status: applied
+
+**Evidence:** Today it is one long scroll (`views.rs`); #475 has 84 files and a long body, so checks and
+commits sit far below.
+
+- **A. Tabs: Conversation, Commits, Files changed, Checks (recommended).** Example: as on the provider's
+  site; the header stays put. Drawback: a click to see checks.
+- **B. One scroll with folding sections.** Example: as today but folded. Drawback: long bodies still push
+  everything down.
+- **C. Tabs, plus failing checks pinned under the header.** Example: "2 failing" visible on every tab.
+  Drawback: one more line in the header.
+
+**Recommendation:** A, because it matches what users know and keeps each part short.
+
+**Answer:** A, confirmed by the maintainer (2026-12-21).
+
+### D3. When a provider has a feature only on newer servers, or none at all, what should the app do?
+
+status: applied
+
+**Evidence:** Gitea Actions needs a recent server; Bitbucket has no re-run, only a new pipeline; Gitea drafts
+are a `WIP:` title prefix (`rulebook/forges.md`: no machine output means unsupported).
+
+- **A. Check once per repository and show the action only when it works (recommended).** Example: a new
+  Gitea shows Checks, an old one does not. Drawback: one extra read per open.
+- **B. Hide it on that provider altogether.** Drawback: users on new servers miss a working feature.
+- **C. Offer close stand-ins (a new Bitbucket pipeline for re-run, `WIP:` for Gitea drafts).** Drawback:
+  behaves a little differently from other providers.
+
+**Recommendation:** A for availability, and C only for Gitea drafts, since `WIP:` is Gitea's own convention.
+
+**Answer:** A, and C for Gitea drafts only, confirmed by the maintainer (2026-12-21).
+
+### D4. Should comments on lines be sent at once, or gathered into one review?
+
+status: applied
+
+**Evidence:** `comment_on_lines` (`src/ui/tab/review.rs`) posts each at once. GitHub, GitLab and Gitea
+support a pending review; Azure and Bitbucket do not.
+
+- **A. Gather into a pending review where possible, send at once elsewhere (recommended).** Example:
+  "3 pending comments · Submit review". Drawback: two behaviours by provider.
+- **B. Always send at once, as today.** Drawback: the author gets a notice per comment.
+
+**Recommendation:** A, because the author should get one notice per review.
+
+**Answer:** A, confirmed by the maintainer (2026-12-21).
+
+### D5. On Azure DevOps, which work item type and states should "New issue" and "Close" use?
+
+status: applied
+
+**Evidence:** Types and states depend on the project's process (Basic: Issue, To Do/Done; Agile: Bug,
+Active/Closed).
+
+- **A. Read the project's types and states once and use its first "proposed" and "completed" states
+  (recommended).** Example: Basic projects get Issue and Done. Drawback: one more read.
+- **B. Ask on first use and remember per repo.** Drawback: a question most users cannot answer.
+- **C. No issue writes on Azure.** Drawback: half the feature missing there.
+
+**Recommendation:** A, because it needs no question.
+
+**Answer:** A, confirmed by the maintainer (2026-12-21).
+
+### D6. Should ticking a checklist box in a description edit the description?
+
+status: applied
+
+**Evidence:** The kit's text view can report a toggle; every provider accepts a body edit.
+
+- **A. Read-only checklists for now (recommended).** Example: boxes show their state; clicking does nothing.
+  Drawback: ticking needs the website.
+- **B. A tick rewrites and saves the body.** Drawback: can overwrite an edit made elsewhere meanwhile.
+
+**Recommendation:** A, then B later with a check that the body is unchanged since it was read.
+
+**Answer:** A, confirmed by the maintainer (2026-12-21).
+
+### D7. Should labels show in the provider's own colours?
+
+status: applied
+
+**Evidence:** Providers return a colour per label; the app's rule is colours from the theme, and
+`labels::chip_fill` / `on_color` already tint chips with readable text.
+
+- **A. The provider's colour as a tint, text chosen for contrast (recommended).** Example: a green
+  "dependencies" chip, readable in Dark and Light. Drawback: colours not from the theme.
+- **B. All labels in one theme colour.** Drawback: labels lose their meaning at a glance.
+
+**Recommendation:** A, because label colours carry meaning users chose.
+
+**Answer:** A, confirmed by the maintainer (2026-12-21).
+
+### D8. How much of a CI log should the app show?
+
+status: applied
+
+**Answer:** B (maintainer, 2026-12-21): the whole log, in a virtual list; to build on next/0.1.4.
+
+**Applied:** `JobLog::from_text` keeps every line (`src/forge/types.rs`); the log pane
+(`src/ui/tab/github/logs.rs`) draws them in a `uniform_list` that opens at the last line, with Find
+searched once per change of its text, Stop and Re-run kept. Tested by
+`a_fifty_thousand_line_log_draws_its_last_line`.
+
+### D9. Which keys switch the pull request view's tabs?
+
+status: applied
+
+**Evidence:** The plan asked for Ctrl+1..4, but Ctrl+1, Ctrl+2 and Ctrl+3 already focus the graph,
+files and diff (`src/ui/keymap.rs`, `focus-graph` and the next two); `ui::keymap::tests` refuses a key
+bound twice.
+
+- **A. Alt+1 to Alt+4 (recommended).** Example: Alt+4 shows Checks. Drawback: not the keys the plan named.
+- **B. Take Ctrl+1..4 from the panes while a pull request is open.** Drawback: the same key does two things.
+
+**Recommendation:** A, because no key changes meaning.
+
+**Answer:** A, confirmed by the maintainer (2026-12-21).
+
+### D10. Where is a comment on a pull request or issue written?
+
+status: applied
+
+**Evidence:** The plan's phase 2 asked for an inline composer (Ctrl+Enter); the existing Comment
+dialog (`Tab::text_dialog`) already sends Markdown through the same `Forge` call.
+
+- **A. Keep the Comment dialog for now, reachable from the header and the end of the conversation (recommended).** Example: "Comment…" opens the box, Send posts it. Drawback: one more click than a box in place.
+- **B. Build the inline composer now.** Drawback: more work before the other providers.
+
+**Recommendation:** A, then B as a follow-up.
+
+**Answer:** A, then the inline composer was built (`ui/tab/github/composer.rs`); confirmed by the maintainer (2026-12-21).
+
+### D11. Choices made while building phases 2 to 7, to confirm
+
+status: applied
+
+**Evidence:** Built on `feat/pr-issue-views-2` (commits ccc3cf1 to 0ebbc1a).
+
+- **A. As built (recommended).** Example: a pending review lives in memory per pull request and is lost if the
+  app closes; GitLab has no "Run all again" (glab cannot); Azure DevOps sends each comment at once (no pending
+  state); Gitea drafts are the `WIP:` title prefix; the Files tab uses the same Path/Tree toggle as staging;
+  labels, people and run logs are GitHub and GitLab only for now; Azure and Bitbucket keep their issues and
+  conversations in the browser. Drawback: a closed app drops an unsent review.
+- **B. Keep pending reviews on disk.** Example: reopening the app shows the unsent comments. Drawback: typed
+  text saved by the app, and a stale review after a force push.
+
+**Recommendation:** A, because it adds no saved state.
+
+**Answer:** A, confirmed by the maintainer (2026-12-21).

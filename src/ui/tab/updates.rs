@@ -248,13 +248,16 @@ impl Tab {
                             &updates::tar_program(),
                         )
                         .await?;
+                        // Windows: a copy of the app runs the installer once the app has
+                        // quit, then starts the new version (`updates::finish`).
                         if let updates::SelfUpdate::Installer(msi) = &done {
-                            updates::start_installer(msi, &log).await?;
+                            updates::finish::start(&exe, msi)?;
                         }
                         Ok((exe, done))
                     },
-                    // Quit so the installer can replace the program; a swapped program is
-                    // started first (the app itself, the one spawn outside Runner).
+                    // Quit so the installer can replace the program (the helper starts the new
+                    // one after it); a swapped program is started here (the app itself, the one
+                    // spawn outside Runner).
                     |_, (exe, done), _, cx| match done {
                         updates::SelfUpdate::Installer(_) => cx.quit(),
                         updates::SelfUpdate::Swapped => {
@@ -422,8 +425,16 @@ impl Tab {
                                 Tool::Gh => 2,
                                 _ => 5,
                             };
-                            crate::ui::button::secondary(
+                            // A waiting update looks like every other one on the page: the
+                            // main action (maintainer, 2026-12-18); "Run" stays secondary.
+                            let kind = if st.update_waiting() {
+                                crate::ui::button::Kind::Primary
+                            } else {
+                                crate::ui::button::Kind::Secondary
+                            };
+                            crate::ui::button::new(
                                 ("upd-act", ix),
+                                kind,
                                 crate::ui::button::Size::Small,
                             )
                             .label(if st.update_waiting() {

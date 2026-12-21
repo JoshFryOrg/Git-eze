@@ -170,6 +170,7 @@ async fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::FolderView(c) => Box::pin(groups::folders::folder_view(c, cx)).await,
         Cmd::Pr(c) => Box::pin(groups::github::pr(c, cx)).await,
         Cmd::Issue(c) => Box::pin(groups::github::issue(c, cx)).await,
+        Cmd::Run(c) => Box::pin(groups::github::run(c, cx)).await,
         Cmd::Notifications(c) => Box::pin(groups::github::notifications(c, cx)).await,
         Cmd::Sparse(c) => Box::pin(groups::large::sparse(c, cx)).await,
         Cmd::Tune(c) => Box::pin(groups::large::tune(c, cx)).await,

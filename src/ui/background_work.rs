@@ -18,6 +18,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "the editor's file load, checked save and on-disk change check",
     ),
     (
+        "ui/tab/explore.rs",
+        1,
+        "syntax colours for a blamed file, after the awaited read",
+    ),
+    (
         "ui/tab/file_preview.rs",
         2,
         "rendering PDF pages and highlighted text after the awaited read",
@@ -39,8 +44,31 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "ui/tab/lifecycle.rs",
+        3,
+        "parsing a patch, reading its working-tree side for syntax colours and laying out its \
+         rows after the awaited read; reading .gitattributes on refresh; merging a refresh's page into the loaded graph",
+    ),
+    ("ui/tab.rs", 1, "checking the folder being opened exists"),
+    (
+        "ui/tab/github/logs.rs",
         1,
-        "parsing a patch and laying out its rows after the awaited read",
+        "reading a CI job's whole log format into lines, after the awaited read",
+    ),
+    (
+        "ui/tab/github/pictures.rs",
+        2,
+        "looking in the picture cache, then checking a fetched picture's bytes and writing it \
+         there, after the awaited provider read",
+    ),
+    (
+        "ui/tab/branches.rs",
+        1,
+        "laying the graph out again after a branch is pinned",
+    ),
+    (
+        "ui/tab/worktrees/lfs_view.rs",
+        1,
+        "reading an LFS image and writing it to the preview cache, after the awaited git read",
     ),
 ];
 

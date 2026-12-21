@@ -23,6 +23,9 @@ pub struct Settings {
     /// Turn off author pictures (fetched from GitHub or Gravatar; Gravatar is sent a hash of the
     /// author's email).
     pub no_avatars: bool,
+    /// Turn off pictures in pull request and issue descriptions and comments (fetched through
+    /// the provider's own program, `gh` or `glab`; D1). Off, they stay links.
+    pub no_body_pictures: bool,
     /// `theme = "dark"` (the default) or `"light"`.
     pub theme: ThemeChoice,
     /// Most recent first.
@@ -236,6 +239,7 @@ impl Default for Settings {
             az_path: None,
             tea_path: None,
             no_avatars: false,
+            no_body_pictures: false,
             theme: ThemeChoice::default(),
             recent: Vec::new(),
             pull_mode: Default::default(),
@@ -462,6 +466,12 @@ impl Settings {
     /// Recent repositories that are not pinned, most recent first.
     pub fn unpinned_recent(&self) -> impl Iterator<Item = &PathBuf> {
         self.recent.iter().filter(|p| !self.pinned.contains(p))
+    }
+
+    /// Takes `repo` off the recent and pinned lists (a moved or deleted folder).
+    pub fn forget_recent(&mut self, repo: &Path) {
+        self.recent.retain(|p| p != repo);
+        self.pinned.retain(|p| p != repo);
     }
 
     /// Moves `repo` to the front of the recent list.

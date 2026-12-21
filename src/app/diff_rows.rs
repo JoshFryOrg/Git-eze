@@ -5,8 +5,11 @@
 
 use std::ops::Range;
 
+use std::collections::HashMap;
+
+use crate::app::syntax::{self, LineSpans};
 use crate::app::word_diff::{self, Unit};
-use crate::git::patch::{FilePatch, LineKind};
+use crate::git::patch::{FilePatch, LineKind, PatchLine};
 
 /// Spaces a tab is shown as.
 const TAB: &str = "    ";
@@ -22,7 +25,10 @@ pub struct Cell {
     /// The text shown: tabs as spaces, no trailing `\r`.
     pub text: String,
     /// Changed words in `text`, as byte ranges.
-    pub words: Vec<Range<usize>>,
+    pub words: Box<[Range<usize>]>,
+    /// Syntax colours in `text`: byte ranges and the theme's colour name (a boxed slice, so a
+    /// split row of two cells stays small).
+    pub syntax: Box<[(Range<usize>, &'static str)]>,
     /// The hunk and the line's index in it, to find its original text.
     pub at: (usize, usize),
 }
@@ -57,7 +63,7 @@ pub struct DiffRows {
 
 impl DiffRows {
     /// The rows for `patch`, word changes found at `unit` (`None`: whole lines only).
-    pub fn build(patch: &FilePatch, unit: Option<Unit>) -> Self {
+    pub fn build(patch: &FilePatch, unit: Option<Unit>, colours: Option<&Colours>) -> Self {
         let mut out = Self {
             line_endings: patch.only_line_endings(),
             ..Self::default()
@@ -79,7 +85,14 @@ impl DiffRows {
                         no,
                         old_no: l.old_no,
                         text: shown(&l.text),
-                        words: Vec::new(),
+                        words: Box::default(),
+                        syntax: colours
+                            .and_then(|c| c.for_line(l, (h, i)))
+                            .map(|s| {
+                                let raw = l.text.strip_suffix('\r').unwrap_or(&l.text);
+                                syntax::expand_tabs(raw, s, TAB.len()).into_boxed_slice()
+                            })
+                            .unwrap_or_default(),
                         at: (h, i),
                     }
                 })
@@ -113,8 +126,8 @@ impl DiffRows {
                         if let Some((wd, wa)) =
                             word_diff::changed(&cells[d].text, &cells[a].text, unit)
                         {
-                            cells[d].words = wd;
-                            cells[a].words = wa;
+                            cells[d].words = wd.into_boxed_slice();
+                            cells[a].words = wa.into_boxed_slice();
                         }
                     }
                 }
@@ -195,6 +208,78 @@ fn shown(text: &str) -> String {
     text.strip_suffix('\r').unwrap_or(text).replace('\t', TAB)
 }
 
+/// Syntax colours for one diff (decisions/syntax-colours.md): each side's whole file coloured when
+/// it could be read (D2), else the patch's own lines for that side, coloured in order.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Colours {
+    old: Option<Vec<LineSpans>>,
+    new: Option<Vec<LineSpans>>,
+    /// Lines of a side with no whole file, by (hunk, line index).
+    patch: HashMap<(usize, usize), LineSpans>,
+}
+
+impl Colours {
+    /// Colours for `patch` of the file at `path`; `old` and `new` are the whole file's sides when
+    /// read. `None` when the file's kind has no grammar.
+    pub fn build(
+        path: &str,
+        patch: &FilePatch,
+        old: Option<&str>,
+        new: Option<&str>,
+    ) -> Option<Self> {
+        if !syntax::known(path) {
+            return None;
+        }
+        let mut out = Self {
+            old: old.and_then(|t| syntax::lines(path, t)),
+            new: new.and_then(|t| syntax::lines(path, t)),
+            patch: HashMap::new(),
+        };
+        for removed_side in [true, false] {
+            if (removed_side && out.old.is_some()) || (!removed_side && out.new.is_some()) {
+                continue;
+            }
+            let wanted = |k: LineKind| match k {
+                LineKind::Context => true,
+                LineKind::Removed => removed_side,
+                LineKind::Added => !removed_side,
+            };
+            let mut at = Vec::new();
+            let mut text = String::new();
+            for (h, hunk) in patch.hunks.iter().enumerate() {
+                for (i, l) in hunk.lines.iter().enumerate() {
+                    if wanted(l.kind) {
+                        at.push((h, i, l.kind));
+                        text.push_str(l.text.strip_suffix('\r').unwrap_or(&l.text));
+                        text.push('\n');
+                    }
+                }
+            }
+            if let Some(lines) = syntax::lines(path, &text) {
+                for ((h, i, kind), spans) in at.into_iter().zip(lines) {
+                    // A context line is coloured once, from the new side.
+                    if kind != LineKind::Context || !removed_side {
+                        out.patch.insert((h, i), spans);
+                    }
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// The colours of one patch line at `at` (hunk, index).
+    fn for_line(&self, l: &PatchLine, at: (usize, usize)) -> Option<&LineSpans> {
+        let (side, no) = match l.kind {
+            LineKind::Removed => (&self.old, l.old_no),
+            _ => (&self.new, l.new_no),
+        };
+        match side {
+            Some(lines) => no.and_then(|n| lines.get(n.checked_sub(1)?)),
+            None => self.patch.get(&at),
+        }
+    }
+}
+
 /// The text of the lines between two positions (inclusive, in patch order) for copying: each
 /// line's original text, without its `+`, `-` or space prefix.
 pub fn copy_text(patch: &FilePatch, lines: &[(usize, usize)]) -> String {
@@ -262,7 +347,7 @@ mod tests {
         @@ -10,2 +10,3 @@\n x\n+\tnew line\r\n+more\n";
 
     fn rows() -> DiffRows {
-        DiffRows::build(&FilePatch::parse(PATCH).unwrap(), Some(Unit::Words))
+        DiffRows::build(&FilePatch::parse(PATCH).unwrap(), Some(Unit::Words), None)
     }
 
     #[test]
@@ -319,7 +404,7 @@ mod tests {
         assert_eq!(&l.text[l.words[0].clone()], "price");
         assert_eq!(&rt.text[rt.words[0].clone()], "cost");
         // Without a unit, no word marks.
-        let plain = DiffRows::build(&FilePatch::parse(PATCH).unwrap(), None);
+        let plain = DiffRows::build(&FilePatch::parse(PATCH).unwrap(), None, None);
         assert!(plain.lines().all(|c| c.words.is_empty()));
     }
 
@@ -371,7 +456,7 @@ mod tests {
         }
         let p = FilePatch::parse(&text).unwrap();
         let started = std::time::Instant::now();
-        let r = DiffRows::build(&p, Some(Unit::Words));
+        let r = DiffRows::build(&p, Some(Unit::Words), None);
         assert_eq!(r.unified.len(), 2001);
         assert_eq!(r.split.len(), 1001);
         assert!(started.elapsed().as_secs() < 5);
@@ -441,7 +526,8 @@ mod overview_tests {
             no: 1,
             old_no: None,
             text: String::new(),
-            words: Vec::new(),
+            words: Box::default(),
+            syntax: Box::default(),
             at,
         }
     }
@@ -483,5 +569,34 @@ mod overview_tests {
             overview(&rows, false, None, hit),
             vec![(1, Mark::Found(true)), (2, Mark::Removed), (3, Mark::Added)]
         );
+    }
+
+    #[test]
+    fn colours_come_from_the_whole_file_or_else_the_patch() {
+        let patch = "diff --git a/a.rs b/a.rs\n--- a/a.rs\n+++ b/a.rs\n\
+            @@ -2,2 +2,2 @@\n let a = 1;\n-let b = 2;\n+\tlet b = 3;\n";
+        let fp = FilePatch::parse(patch).unwrap();
+        let old = "/*\nlet a = 1;\nlet b = 2;\n";
+        let new = "/*\nlet a = 1;\n\tlet b = 3;\n";
+        // Whole files: line 2 sits inside an open block comment, so it is all comment.
+        let whole = Colours::build("a.rs", &fp, Some(old), Some(new)).unwrap();
+        let r = DiffRows::build(&fp, None, Some(&whole));
+        let Row::Line(ctx) = &r.unified[1] else {
+            panic!()
+        };
+        assert_eq!(*ctx.syntax, [(0..10, "comment")]);
+        // Without the files, the patch's own lines: `let` is a keyword, and the tab moved it.
+        let lines = Colours::build("a.rs", &fp, None, None).unwrap();
+        let r = DiffRows::build(&fp, None, Some(&lines));
+        let Row::Line(ctx) = &r.unified[1] else {
+            panic!()
+        };
+        assert_eq!(ctx.syntax.first(), Some(&(0..3, "keyword")));
+        let Row::Line(added) = &r.unified[3] else {
+            panic!()
+        };
+        assert_eq!(added.syntax.first(), Some(&(4..7, "keyword")));
+        // No grammar, no colours.
+        assert!(Colours::build("a.unknownext", &fp, None, None).is_none());
     }
 }

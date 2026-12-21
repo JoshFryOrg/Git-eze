@@ -12,7 +12,8 @@ impl Tab {
         if self.follow_held_branch(&name, window, cx) {
             return;
         }
-        self.run_write(
+        let backup = self.show_switch(&name, cx);
+        self.run_write_full(
             window,
             cx,
             move |r| async move {
@@ -28,8 +29,35 @@ impl Tab {
                     })
                 }
             },
-            |_, _, _| {},
+            |_, _, _, _| {},
+            move |this, e, _, cx| this.switch_refused(backup, e, cx),
         );
+    }
+
+    /// Shows a switch to `name` before git answers (the label bold, the WIP row on its tip);
+    /// nothing else on screen changes. The backup puts it back if git refuses.
+    pub(in crate::ui::tab) fn show_switch(
+        &mut self,
+        name: &str,
+        cx: &mut Context<Self>,
+    ) -> Option<crate::app::repo_view::SwitchBackup> {
+        let backup = self.repo.as_mut()?.show_switch(name);
+        cx.notify();
+        backup
+    }
+
+    /// Git refused a switch shown early: the old branch comes back, with git's reason.
+    fn switch_refused(
+        &mut self,
+        backup: Option<crate::app::repo_view::SwitchBackup>,
+        e: String,
+        cx: &mut Context<Self>,
+    ) {
+        if let (Some(b), Some(state)) = (backup, self.repo.as_mut()) {
+            state.undo_switch(b);
+        }
+        self.op_error = Some(e);
+        cx.notify();
     }
 
     /// Double-click on a remote branch: no local branch creates one tracking it; the same
@@ -68,7 +96,10 @@ impl Tab {
                 }
                 Ok((branch_ops::RemoteCheckout::Create | branch_ops::RemoteCheckout::Same, _)) => {
                     let (rb, lb) = (remote_branch.clone(), local.clone());
-                    this.run_write(
+                    // A local branch already on the remote's commit shows at once; a new one
+                    // has no label yet and appears with the refresh.
+                    let backup = this.show_switch(&lb, cx);
+                    this.run_write_full(
                         window,
                         cx,
                         move |r| async move {
@@ -77,7 +108,8 @@ impl Tab {
                                 .await
                                 .map_err(|e| error_text(&e))
                         },
-                        |_, _, _| {},
+                        |_, _, _, _| {},
+                        move |this, e, _, cx| this.switch_refused(backup, e, cx),
                     );
                 }
                 Ok((branch_ops::RemoteCheckout::FastForward, _)) => {
@@ -192,8 +224,8 @@ impl Tab {
             window,
             cx,
             s::DETACH_TITLE,
-            format!("{} {}", s::DETACH_DESC, &id[..id.len().min(8)]),
-            s::CHECKOUT,
+            format!("{} {} {}", s::DETACH_DESC, s::DETACH_AT, self.describe(&id)),
+            s::DETACH_OK,
             move |this, window, cx| {
                 let id = id.clone();
                 this.run_write(

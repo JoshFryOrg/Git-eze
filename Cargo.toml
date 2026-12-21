@@ -1,6 +1,6 @@
 [package]
 name = "git-eze"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2024"
 description = "A desktop Git client that drives your own git and gh CLIs"
 license = "MIT"
@@ -29,6 +29,13 @@ path = "src/bin/git-eze-cli.rs"
 # Already in the tree through gpui-base (smol 2.0.2, async-process 2.6.0, MIT OR Apache-2.0): adds no crate.
 smol = "2"
 gpui-kit = { version = "1.0", features = ["syntect"] }
+# Syntax colours in diffs and file views (decisions/syntax-colours.md, D1: the same highlighter as the editor).
+# syntect 5.3 (MIT) is shared with gpui-kit's `syntect` feature. The two-face grammar pack (MIT OR
+# Apache-2.0) is 0.5.3, the latest, vendored and renumbered 0.4.99 so gpui-kit (which asks for 0.4) uses
+# it too: one copy, the same colours as the editor (maintainer, 2026-12-21; hand pin in
+# rulebook/dependencies.md).
+syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
+two-face = { version = "0.4.99", default-features = false, features = ["syntect-fancy"] }
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -84,9 +91,9 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 # In-app video playback through Windows' own Media Foundation (plan file-preview P7b; MIT OR
-# Apache-2.0, Microsoft; vetted 2026-12-17 at 0.62.2, not yanked, already in the tree through gpui's
-# accessibility layer, so no new crate is added).
-windows = { version = "0.62", features = [
+# Apache-2.0, Microsoft; vetted 2026-12-17; 0.101 since 0.1.4, a second copy beside gpui's 0.62,
+# rulebook/dependencies.md).
+windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dxgi_Common",
     "Win32_Graphics_Imaging",
@@ -94,16 +101,15 @@ windows = { version = "0.62", features = [
     "Win32_System_Com",
 ] }
 # The `implement` macro for the engine's event callback names this crate directly.
-windows-core = "0.62"
+windows-core = "0.101"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
 # In-app video playback on Linux: GStreamer is loaded at run time, so the app starts without it
-# (plan file-preview P7b; ISC, vetted 2026-12-17 at 0.8.9, not yanked, already in the tree
-# through pdfium-render).
+# (plan file-preview P7b; ISC, vetted 2026-12-17; 0.9 since 0.1.4, beside pdfium-render's 0.8).
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
-libloading = "0.8"
+libloading = "0.9"
 
 # In-app video playback on macOS through AVFoundation (plan file-preview P7b). The objc2 family
 # (Zlib OR Apache-2.0 OR MIT, vetted 2026-12-17, none yanked); objc2, objc2-foundation,
@@ -146,3 +152,7 @@ debug = false
 lto = "fat"
 codegen-units = 1
 opt-level = 3
+
+# two-face 0.5.3 for gpui-kit too, until gpui-kit asks for 0.5 itself (rulebook/dependencies.md).
+[patch.crates-io]
+two-face = { path = "vendor/two-face" }

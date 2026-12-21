@@ -1,3 +1,5 @@
+<p align="center"><img src="assets/icon/icon-256.png" alt="Git-eze logo" width="128"></p>
+
 # Git-eze
 
 [![PR checks](https://github.com/Rix-Group/Git-eze/actions/workflows/pr-checks.yml/badge.svg)](https://github.com/Rix-Group/Git-eze/actions/workflows/pr-checks.yml)

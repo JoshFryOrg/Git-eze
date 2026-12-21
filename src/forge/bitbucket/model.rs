@@ -111,6 +111,7 @@ pub(super) fn commit(v: &Value) -> ChangeCommit {
     ChangeCommit {
         id: text(v, "hash"),
         subject: text(v, "message").lines().next().unwrap_or_default().into(),
+        body: crate::forge::message_body(&text(v, "message")),
         date: text(v, "date"),
         authors: vec![CommitAuthor {
             login: login(&v["author"]["user"]),

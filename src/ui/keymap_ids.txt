@@ -31,6 +31,9 @@ go-back
 go-forward
 select-next
 select-prev
+grow-pick-next
+grow-pick-prev
+clear-picks
 file-next
 file-prev
 open-file
@@ -82,6 +85,14 @@ expand-folders
 pr-filter-assigned
 pr-filter-review-requested
 pr-filter-all
+pr-tab-conversation
+pr-tab-commits
+pr-tab-files
+pr-tab-checks
+send-comment
+issue-filter-open
+issue-filter-closed
+issue-filter-mine
 open-resolver
 continue-operation
 abort-operation

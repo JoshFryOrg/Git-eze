@@ -32,7 +32,7 @@ pub struct Row {
     pub bottom_colors: Vec<u8>,
 }
 
-#[derive(Default)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Layout {
     /// Which commit each lane is waiting for; `None` is a free lane.
     lanes: Vec<Option<String>>,
@@ -142,6 +142,14 @@ impl Layout {
                     self.lanes[l] = None;
                     self.set(column, parent, color);
                     through[l] = Some(column);
+                    column
+                }
+                // The first parent already awaited in a lane further left: keep this branch in
+                // its own lane down to the parent, so it leaves the fork point to the right then
+                // runs up, rather than sharing the near lane and turning across at the top
+                // (maintainer, 2026-12-18).
+                (0, Some(_)) => {
+                    self.set(column, parent, color);
                     column
                 }
                 (_, Some(l)) => l,
@@ -287,10 +295,10 @@ mod tests {
         let rows = lay(&[("x", &["a"]), ("y", &["a"]), ("a", &[])]);
         assert_eq!(rows[0].column, 0);
         assert_eq!(rows[1].column, 1);
-        // y joins lane 0, which keeps running down past y.
+        // y keeps its own lane down to a, where the two meet (maintainer, 2026-12-18).
         assert_eq!(rows[1].top, vec![(0, 0)]);
-        assert_eq!(rows[1].bottom, vec![(1, 0), (0, 0)]);
-        assert_eq!(rows[2].top, vec![(0, 0)]);
+        assert_eq!(rows[1].bottom, vec![(1, 1), (0, 0)]);
+        assert_eq!(rows[2].top, vec![(0, 0), (1, 0)]);
     }
 
     #[test]

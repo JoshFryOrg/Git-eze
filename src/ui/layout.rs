@@ -17,6 +17,9 @@ pub const TOAST_INSET: f32 = 8.;
 pub const BADGE_DOT: f32 = 9.;
 /// A Settings row's text field or dropdown.
 pub const SETTING_FIELD_W: f32 = 240.;
+/// The share of the centre the graph keeps above a file being resolved (the rest is the
+/// conflict's cards and editor).
+pub const CONFLICT_GRAPH_SHARE: f32 = 0.3;
 /// The diff's overview strip: its width, and its gap from the pane's right and bottom edges
 /// (the scrollbars' room).
 pub const OVERVIEW_W: f32 = 8.;

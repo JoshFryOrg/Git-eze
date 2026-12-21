@@ -4,8 +4,85 @@ use super::*;
 
 #[derive(Subcommand, Debug)]
 pub enum IssueCmd {
-    List,
+    /// Open issues; --closed the most recently closed, --mine open ones you wrote or are
+    /// assigned to.
+    List {
+        #[arg(long, group = "which")]
+        closed: bool,
+        #[arg(long, group = "which")]
+        mine: bool,
+    },
+    /// One issue: its body, labels, assignees and comments where the provider gives them.
     View { number: u64 },
+    /// Comments on an issue.
+    Comment {
+        number: u64,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+    },
+    /// Adds and takes away labels.
+    Labels {
+        number: u64,
+        /// A name to add (repeat for more).
+        #[arg(long)]
+        add: Vec<String>,
+        /// A name to take away (repeat for more).
+        #[arg(long)]
+        remove: Vec<String>,
+    },
+    /// Assigns and unassigns people.
+    Assign {
+        number: u64,
+        /// A name to add (repeat for more).
+        #[arg(long)]
+        add: Vec<String>,
+        /// A name to take away (repeat for more).
+        #[arg(long)]
+        remove: Vec<String>,
+    },
+    /// Replaces the text of one of your comments.
+    EditComment {
+        number: u64,
+        /// The comment's id (from `view --json` or `timeline --json`).
+        id: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+    },
+    /// Closes an issue.
+    Close { number: u64 },
+    /// Reopens a closed issue.
+    Reopen { number: u64 },
+    /// Opens a new issue.
+    Create {
+        #[arg(long)]
+        title: String,
+        #[arg(long, conflicts_with = "body_file")]
+        body: Option<String>,
+        #[arg(long)]
+        body_file: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand, Debug)]
+pub enum RunCmd {
+    /// The newest run of each pipeline for the checked-out commit.
+    List,
+    /// One run's jobs.
+    View { run: u64 },
+    /// One job's whole log, colour codes taken out.
+    Log { run: u64, job: u64 },
+    /// Runs the failed jobs again, or with --all every job.
+    Rerun {
+        run: u64,
+        #[arg(long)]
+        all: bool,
+    },
+    /// Stops a run still going.
+    Cancel { run: u64 },
 }
 
 #[derive(Args, Debug)]
@@ -148,6 +225,9 @@ pub struct DiffArgs {
     /// Staged changes (HEAD against the index) instead of unstaged ones.
     #[arg(long)]
     pub staged: bool,
+    /// The changes of a run of commits, oldest to newest together (as picking them in the graph).
+    #[arg(long, num_args = 2, value_names = ["A", "B"], conflicts_with = "staged")]
+    pub between: Option<Vec<String>>,
     /// Only these files.
     #[arg(last = true)]
     pub paths: Vec<String>,

@@ -9,6 +9,9 @@ use git_eze::{app, cli, git, ui, updates};
 fn main() {
     // Helper mode: git runs this binary as the interactive rebase's sequence editor.
     let args: Vec<std::ffi::OsString> = std::env::args_os().collect();
+    if let Some(code) = updates::finish::helper_main(&args) {
+        std::process::exit(code);
+    }
     if let Some(code) = git::rebase::helper_main(&args) {
         std::process::exit(code);
     }

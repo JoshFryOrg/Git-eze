@@ -44,6 +44,8 @@ mod timeline;
 mod tools;
 #[cfg(test)]
 mod ui_tests;
+#[cfg(test)]
+mod ui_tests_forge;
 mod updates;
 mod welcome;
 mod why;
@@ -94,6 +96,8 @@ const SELECTED_TINT: f32 = 0.40;
 /// How strongly the checked-out commit's row is tinted with its lane's colour: between the
 /// others' faint tint and the selection (the maintainer's reference, 2026-12-18).
 const HEAD_TINT: f32 = 0.22;
+/// A row picked with Ctrl or Shift: between the selected row and the head (multi-commit diff).
+const PICKED_TINT: f32 = 0.30;
 /// Every graph row's tint: its lane's colour, dimmed and mostly greyed (maintainer, 2026-12-18:
 /// the full-colour bands were too bright).
 const LANE_TINT: f32 = 0.10;
@@ -122,6 +126,7 @@ fn lane_tint(lane: Hsla) -> Hsla {
     .opacity(LANE_TINT)
 }
 
+mod actions;
 mod commit_menus;
 mod detail;
 mod diff_pane;
@@ -129,6 +134,7 @@ mod graph_rows;
 mod layout_view;
 mod lifecycle;
 mod loading;
+mod picked;
 mod rebase;
 mod repo_sets;
 mod settings;
@@ -162,6 +168,12 @@ pub struct Tab {
     git_version: Result<String, String>,
     repo: Option<RepoState>,
     open_error: Option<String>,
+    /// The recent folder that just failed to open because it is gone: the error offers to
+    /// take it off the list.
+    missing_recent: Option<PathBuf>,
+    /// The folder being opened while `repo` is its provisional stand-in (`Repo::provisional`):
+    /// the repository screen shows in the click's own frame and fills in when git answers.
+    opening: Option<PathBuf>,
     show_log: bool,
     /// The undo timeline panel is open, and what it last read.
     show_timeline: bool,
@@ -173,6 +185,8 @@ pub struct Tab {
     /// The diff shown in place of the graph, and where it came from.
     /// The open diff's rows as drawn, and the patch they came from (for copying and labels).
     diff_rows: Option<std::rc::Rc<crate::app::diff_rows::DiffRows>>,
+    /// The open diff's syntax colours, kept so a change of word marks rebuilds the rows with them.
+    diff_colours: Option<std::sync::Arc<crate::app::diff_rows::Colours>>,
     diff_shown: Option<std::rc::Rc<crate::git::patch::FilePatch>>,
     /// Old and new side by side rather than one column.
     diff_split: bool,
@@ -227,6 +241,8 @@ pub struct Tab {
     all_files: bool,
     /// Every file at the commit shown, once read (`git ls-tree`).
     all_files_list: Option<(String, Result<Vec<String>, String>)>,
+    /// What the commits picked with Ctrl or Shift change together, for the right panel.
+    picked: Option<picked::Picked>,
     /// The open diff's patch, parsed for hunk and line staging (working-tree diffs).
     diff_patch: Option<crate::git::patch::FilePatch>,
     commit_box: CommitBox,
@@ -273,6 +289,9 @@ pub struct Tab {
     /// Commits marked with Ctrl+click or Shift+click in the graph (for cherry-pick and squash of
     /// several).
     marked: Vec<String>,
+    /// Where a keyboard run of picked commits started (a commit's index), while Shift+Up/Down
+    /// grow it; a plain move or a click ends it.
+    pick_anchor: Option<usize>,
     /// The conflict editor, shown in place of the graph while open.
     conflict: Option<conflicts::ConflictEditor>,
     /// Which pull requests the left panel lists (per window).
@@ -288,6 +307,27 @@ pub struct Tab {
     menu_row: Option<usize>,
     /// The pull request shown in place of the graph, per window.
     pr_view: Option<github::PrView>,
+    /// The issue shown in place of the graph, per window.
+    issue_view: Option<github::IssueView>,
+    /// Comments on lines gathered for one review per pull request (D4), sent with Submit
+    /// review; kept while the pull request is closed and opened again.
+    pending_reviews: HashMap<u64, Vec<crate::forge::NewReviewComment>>,
+    /// A merge, rebase, cherry-pick or revert has just stopped (the last refresh found it): the
+    /// next graph merge selects the working copy, so its conflicts and Continue / Abort show
+    /// (maintainer, 2026-12-21).
+    op_started: bool,
+    /// A CI run's log shown in place of the graph (plan phase 6).
+    log_view: Option<github::LogView>,
+    /// Pictures in pull request and issue text asked for this session (D1), by address.
+    pictures: crate::forge::pictures::Store,
+    /// A stand-in provider for UI tests (pictures); the real one comes from the repository.
+    #[cfg(test)]
+    test_forge: Option<std::sync::Arc<dyn crate::forge::Forge>>,
+    /// Which issues the Issues section shows.
+    issue_filter: crate::app::github_state::IssueFilter,
+    /// The comment box under an open pull request's or issue's conversation; made on first
+    /// render (it needs the window).
+    comment_box: Option<Entity<gpui_kit::component::input::TextareaState>>,
     /// The timer that reads GitHub again while the window is focused.
     _gh_task: Option<Task<()>>,
     /// The commit search over the graph (Ctrl+F), per window.
@@ -359,8 +399,25 @@ impl Tab {
     fn open_with(&mut self, path: PathBuf, focus_existing: bool, cx: &mut Context<Self>) {
         // Opening asks git (a rev-parse): awaited, so the UI thread never waits on it.
         let (git, log) = (self.settings.git(), self.log.clone());
+        if self.repo.is_none() {
+            self.repo = Some(crate::app::repo_view::RepoState::new(Repo::provisional(
+                &git, &path, &log,
+            )));
+            self.opening = Some(path.clone());
+            self.open_error = None;
+            self.missing_recent = None;
+            cx.emit(TabEvent::Changed);
+            cx.notify();
+        }
         cx.spawn(async move |this, cx| {
-            let result = Repo::open(&git, &path, &log).await;
+            // The disk is asked off the UI thread; git is only awaited.
+            let is_dir = cx
+                .background_spawn({
+                    let path = path.clone();
+                    async move { path.is_dir() }
+                })
+                .await;
+            let result = Repo::open_folder(&git, &path, is_dir, &log).await;
             let _ = this.update(cx, |this, cx| this.opened(path, focus_existing, result, cx));
         })
         .detach();
@@ -465,38 +522,6 @@ impl Tab {
             )
             .collect()
     }
-
-    fn on_refresh(&mut self, _: &Refresh, _: &mut Window, cx: &mut Context<Self>) {
-        self.refresh(cx);
-    }
-
-    fn on_toggle_log(&mut self, _: &ToggleLog, _: &mut Window, cx: &mut Context<Self>) {
-        self.show_log = !self.show_log;
-        cx.notify();
-    }
-
-    fn on_next(&mut self, _: &SelectNext, _: &mut Window, cx: &mut Context<Self>) {
-        self.step(1, cx);
-    }
-
-    fn on_prev(&mut self, _: &SelectPrev, _: &mut Window, cx: &mut Context<Self>) {
-        self.step(-1, cx);
-    }
-
-    fn step(&mut self, delta: isize, cx: &mut Context<Self>) {
-        if let Some(state) = self.repo.as_mut() {
-            state.move_selection(delta);
-            let selection = state.selection;
-            let ix = match selection {
-                Selection::WorkingTree => 0,
-                Selection::Commit(i) => i + 1,
-            };
-            let at = ix.saturating_sub(state.wip_offset());
-            self.graph_scroll
-                .scroll_to_item(at, ScrollStrategy::Nearest);
-            self.select(selection, cx);
-        }
-    }
 }
 
 fn window_focus(window: &mut Window, handle: &FocusHandle, cx: &mut App) {
@@ -507,187 +532,6 @@ impl Tab {
     /// A repository is open and no write is running: keyboard commands for writes may go.
     fn can_act(&self) -> bool {
         self.repo.is_some() && !self.busy
-    }
-}
-
-impl Tab {
-    /// The tab's key context and every action it handles.
-    fn bind_tab_actions(&self, d: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        d.key_context("Tab")
-            .on_action(cx.listener(Self::on_open))
-            .on_action(cx.listener(Self::on_refresh))
-            .on_action(cx.listener(Self::on_toggle_log))
-            .on_action(cx.listener(Self::on_toggle_timeline))
-            .on_action(cx.listener(Self::on_stop_autoscroll))
-            .on_action(cx.listener(Self::on_commit))
-            .on_action(cx.listener(Self::on_stage_and_commit))
-            .on_action(cx.listener(Self::on_ai_commit_message))
-            .on_action(cx.listener(Self::on_ai_review))
-            .on_action(cx.listener(Self::on_ai_explain_commit))
-            .on_action(cx.listener(Self::on_ai_release_notes))
-            .on_action(cx.listener(Self::on_ai_accept_message))
-            .on_action(cx.listener(Self::on_ai_discard_message))
-            .on_action(cx.listener(Self::on_stage_all))
-            .on_action(cx.listener(Self::on_unstage_all))
-            .on_action(cx.listener(|this, _: &Undo, w, cx| this.undo(w, cx)))
-            .on_action(cx.listener(|this, _: &Redo, w, cx| this.redo(w, cx)))
-            .on_action(cx.listener(|this, _: &OpenSearch, w, cx| this.open_search(w, cx)))
-            .on_action(cx.listener(|this, _: &SearchNext, _, cx| this.search_step(1, cx)))
-            .on_action(cx.listener(|this, _: &SearchPrev, _, cx| this.search_step(-1, cx)))
-            .on_action(cx.listener(|this, _: &CommandPalette, w, cx| {
-                this.open_palette(tools::PaletteKind::Commands, w, cx)
-            }))
-            .on_action(cx.listener(|this, _: &NewRepo, w, cx| this.new_repo_dialog(w, cx)))
-            .on_action(cx.listener(|this, _: &SwitchRepo, w, cx| {
-                this.open_palette(tools::PaletteKind::Repos, w, cx)
-            }))
-            .on_action(cx.listener(|this, _: &ShortcutSheet, w, cx| this.toggle_sheet(w, cx)))
-            .on_action(cx.listener(|this, _: &GoBack, _, cx| this.go(false, cx)))
-            .on_action(cx.listener(|this, _: &GoForward, _, cx| this.go(true, cx)))
-            .on_action(cx.listener(|this, _: &FocusGraph, w, cx| this.focus_pane(0, w, cx)))
-            .on_action(cx.listener(|this, _: &FocusFiles, w, cx| this.focus_pane(1, w, cx)))
-            .on_action(cx.listener(|this, _: &FocusDiff, w, cx| this.focus_pane(2, w, cx)))
-            .on_action(cx.listener(|this, _: &FileNext, _, cx| this.step_file(1, cx)))
-            .on_action(cx.listener(|this, _: &FilePrev, _, cx| this.step_file(-1, cx)))
-            .on_action(cx.listener(|this, _: &OpenFile, _, cx| this.step_file(0, cx)))
-            .on_action(cx.listener(|this, _: &CloseDiff, w, cx| {
-                this.close_diff(cx);
-                window_focus(w, &this.graph_focus, cx);
-            }))
-            .on_action(cx.listener(|this, _: &FindInDiff, w, cx| this.open_diff_find(w, cx)))
-            .on_action(cx.listener(Self::on_edit_file))
-            .on_action(cx.listener(Self::on_open_in_editor))
-            .on_action(cx.listener(|this, _: &NextHunk, _, cx| this.step_hunk(true, cx)))
-            .on_action(cx.listener(|this, _: &PrevHunk, _, cx| this.step_hunk(false, cx)))
-            .on_action(cx.listener(|this, _: &CopyDiffLines, _, cx| this.copy_diff_lines(cx)))
-            .on_action(cx.listener(|this, _: &ToggleIgnoreWhitespace, _, cx| {
-                this.toggle_ignore_whitespace(cx)
-            }))
-            .on_action(cx.listener(|this, _: &ToggleWholeFile, _, cx| this.toggle_whole_file(cx)))
-            .on_action(cx.listener(|this, _: &ToggleRendered, _, cx| this.toggle_rendered(cx)))
-            .on_action(
-                cx.listener(|this, _: &CycleWordHighlight, _, cx| this.cycle_word_highlight(cx)),
-            )
-            .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.open_settings_page(w, cx)))
-            .on_action(cx.listener(|this, _: &OpenUpdates, _, cx| this.open_updates_page(cx)))
-            .on_action(cx.listener(|this, _: &ShowWelcome, w, cx| this.open_welcome(w, cx)))
-            .on_action(
-                cx.listener(|this, _: &SwitchAccount, w, cx| this.open_account_switcher(w, cx)),
-            )
-            .on_action(cx.listener(|this, _: &SignIn, w, cx| this.open_sign_in(None, w, cx)))
-            .on_action(|_: &ToggleTheme, _, cx| tools::cycle_theme(cx))
-            .on_action(|_: &ZoomIn, _, cx| tools::zoom(cx, true))
-            .on_action(|_: &ZoomOut, _, cx| tools::zoom(cx, false))
-            .on_action(|_: &ZoomReset, _, cx| {
-                app_state::update_settings(cx, |s| s.ui_scale = crate::app::settings::DEFAULT_SCALE)
-            })
-            .map(|d| self.bind_repo_actions(d, cx))
-    }
-
-    /// The actions that work on the open repository.
-    fn bind_repo_actions(&self, d: Stateful<Div>, cx: &mut Context<Self>) -> Stateful<Div> {
-        d.on_action(cx.listener(|this, _: &Fetch, w, cx| {
-            if this.can_act() {
-                this.fetch(w, cx)
-            }
-        }))
-        .on_action(cx.listener(|this, _: &Pull, w, cx| {
-            if this.can_act() {
-                let mode = this.settings.pull_mode;
-                this.pull(mode, w, cx)
-            }
-        }))
-        .on_action(cx.listener(|this, _: &Push, w, cx| {
-            if this.can_act() {
-                this.push(false, w, cx)
-            }
-        }))
-        .on_action(cx.listener(|this, _: &NewBranch, w, cx| {
-            if this.can_act() {
-                this.create_branch_at("HEAD".into(), w, cx)
-            }
-        }))
-        .on_action(cx.listener(|this, _: &Stash, w, cx| {
-            if this.can_act() {
-                this.stash(String::new(), true, w, cx)
-            }
-        }))
-        .on_action(cx.listener(|this, _: &PopStash, w, cx| {
-            if this.can_act() {
-                this.stash_pop("stash@{0}".into(), w, cx)
-            }
-        }))
-        .on_action(cx.listener(|this, _: &ToggleFirstParent, _, cx| this.toggle_first_parent(cx)))
-        .on_action(cx.listener(|this, _: &ToggleMergesOnly, _, cx| this.toggle_merges_only(cx)))
-        .on_action(cx.listener(|this, _: &ToggleSidebar, _, cx| this.toggle_sidebar(cx)))
-        .on_action(
-            cx.listener(|this, _: &CollapseSections, _, cx| this.set_all_sections(false, cx)),
-        )
-        .on_action(cx.listener(|this, _: &ExpandSections, _, cx| this.set_all_sections(true, cx)))
-        .on_action(cx.listener(|this, _: &CollapseFolders, _, cx| this.set_all_folders(false, cx)))
-        .on_action(cx.listener(|this, _: &ExpandFolders, _, cx| this.set_all_folders(true, cx)))
-        .on_action(cx.listener(|this, _: &PrFilterAssigned, _, cx| {
-            this.set_pr_filter(crate::app::github_state::PrFilter::Assigned, cx)
-        }))
-        .on_action(cx.listener(|this, _: &PrFilterReviewRequested, _, cx| {
-            this.set_pr_filter(crate::app::github_state::PrFilter::ReviewRequested, cx)
-        }))
-        .on_action(cx.listener(|this, _: &PrFilterAll, _, cx| {
-            this.set_pr_filter(crate::app::github_state::PrFilter::All, cx)
-        }))
-        .on_action(cx.listener(|this, _: &OpenResolver, w, cx| {
-            if let Some(p) = this.next_conflicted(None) {
-                this.open_conflict(p, w, cx);
-            }
-        }))
-        .on_action(cx.listener(|this, _: &ContinueOperation, w, cx| {
-            if this.can_act() {
-                this.continue_current(w, cx)
-            }
-        }))
-        .on_action(cx.listener(|this, _: &StageSelectedLines, w, cx| this.stage_selection(w, cx)))
-        .on_action(
-            cx.listener(|this, _: &SelectLineDown, _, cx| this.step_line_selection(true, cx)),
-        )
-        .on_action(cx.listener(|this, _: &SelectLineUp, _, cx| this.step_line_selection(false, cx)))
-        .on_action(cx.listener(|this, _: &PickCommitType, w, cx| {
-            this.open_palette(tools::PaletteKind::CommitTypes, w, cx)
-        }))
-        .on_action(cx.listener(|this, _: &InsertIssueKey, w, cx| this.insert_issue_key(w, cx)))
-        .on_action(
-            cx.listener(|this, _: &UseCommitTemplate, w, cx| this.use_commit_template(w, cx)),
-        )
-        .on_action(cx.listener(|this, _: &SwitchView, w, cx| {
-            this.open_palette(tools::PaletteKind::Views, w, cx)
-        }))
-        .on_action(cx.listener(|this, _: &SaveView, w, cx| this.save_view(w, cx)))
-        .on_action(cx.listener(|this, _: &WhatHappened, w, cx| this.what_happened_in_diff(w, cx)))
-        .on_action(
-            cx.listener(|this, _: &CommentOnLine, w, cx| this.comment_on_lines(false, w, cx)),
-        )
-        .on_action(cx.listener(|this, _: &SuggestChange, w, cx| this.comment_on_lines(true, w, cx)))
-        .on_action(cx.listener(|this, _: &ShowNotices, w, cx| this.open_notices(w, cx)))
-        .on_action(cx.listener(|this, _: &ChooseFolders, w, cx| this.open_sparse(w, cx)))
-        .on_action(cx.listener(|this, _: &MakeFaster, w, cx| this.open_tunes(w, cx)))
-        .on_action(cx.listener(|this, _: &SetUpSigning, w, cx| this.open_signing(w, cx)))
-        .on_action(cx.listener(|this, _: &OpenWorkspaces, w, cx| this.open_repo_sets(w, cx)))
-        .on_action(cx.listener(|this, _: &SaveWorkspace, w, cx| this.save_repo_set(w, cx)))
-        .on_action(cx.listener(|this, _: &BisectGood, w, cx| {
-            this.bisect_step(crate::git::bisect::Mark::Good, w, cx)
-        }))
-        .on_action(cx.listener(|this, _: &BisectBad, w, cx| {
-            this.bisect_step(crate::git::bisect::Mark::Bad, w, cx)
-        }))
-        .on_action(cx.listener(|this, _: &BisectSkip, w, cx| {
-            this.bisect_step(crate::git::bisect::Mark::Skip, w, cx)
-        }))
-        .on_action(cx.listener(|this, _: &BisectRun, w, cx| this.bisect_run(w, cx)))
-        .on_action(cx.listener(|this, _: &BisectStop, w, cx| this.bisect_stop(w, cx)))
-        .on_action(cx.listener(|this, _: &AbortOperation, w, cx| {
-            if this.can_act() {
-                this.abort_current(w, cx)
-            }
-        }))
     }
 }
 
@@ -705,6 +549,9 @@ impl Render for Tab {
         self.compact = width < layout::COMPACT;
         self.narrow = width < layout::NARROW;
         self.welcome_follow_repo();
+        if self.comment_box.is_none() && (self.pr_view.is_some() || self.issue_view.is_some()) {
+            self.comment_box = Some(github::comment_box(window, cx));
+        }
         let body = if self.updates_page.is_some() {
             self.render_updates_page(cx)
         } else if self.settings_page.is_some() {

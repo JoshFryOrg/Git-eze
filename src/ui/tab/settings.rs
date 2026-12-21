@@ -761,6 +761,13 @@ impl Tab {
                     s.no_avatars = !s.no_avatars
                 }),
             ),
+            Item::BodyPictures => row(
+                s::SET_BODY_PICTURES,
+                hint(s::SETH_BODY_PICTURES),
+                switch("set-body-pictures", !st.no_body_pictures, |s| {
+                    s.no_body_pictures = !s.no_body_pictures
+                }),
+            ),
             Item::OsNotes => row(
                 s::SET_OS_NOTES,
                 hint(s::SETH_OS_NOTES),

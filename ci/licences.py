@@ -3,7 +3,10 @@
 assets/licences.txt (the same, as one notices file for release archives): every crate compiled
 into Git-eze, and each one's licence text.
 
-Run after any change to Cargo.lock (`python3 ci/licences.py`); a test fails while the file misses a crate.
+Regenerated on each release branch (RELEASING.md), not on every dependency bump (maintainer, 2026-12-18:
+Dependabot cannot run it, so its pull requests always failed an exact comparison). Pull requests run
+`python3 ci/licences.py --check` instead: every crate compiled in must be listed by name, and its licence
+must offer a choice made only of the permissive licences in ALLOWED.
 Reads `cargo metadata` and the licence files each crate ships in its source folder. Crates that share an
 identical licence text are listed together above one copy of it. Build-only and test-only crates are left
 out: they are not in the program.
@@ -32,6 +35,54 @@ EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR
 IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
 USE OR OTHER DEALINGS IN THE SOFTWARE."""
 PREFIXES = ("licence", "license", "copying", "notice", "unlicense")
+# Licences a crate may be used under. A crate passes when one of its OR choices uses only these.
+ALLOWED = {
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unlicense",
+    "Unicode-3.0",
+    "0BSD",
+    "CC0-1.0",
+    "BSL-1.0",
+    "MPL-2.0",
+    "CDLA-Permissive-2.0",
+}
+
+
+def allowed(expr):
+    """Whether an SPDX expression (or the older `A/B` form) offers a choice made only of ALLOWED."""
+    choices = (
+        expr.replace("/", " OR ").replace("(", " ").replace(")", " ").split(" OR ")
+    )
+    return any(
+        all(part.strip() in ALLOWED for part in choice.split(" AND "))
+        for choice in choices
+    )
+
+
+def check():
+    """For pull requests: no new crate the About page cannot name, no licence outside ALLOWED."""
+    with open(OUT_JSON, encoding="utf-8") as fh:
+        listed = {c["name"] for c in json.load(fh)["components"]}
+    problems = []
+    for p in compiled_crates():
+        expr = p.get("license")
+        if expr and not allowed(expr):
+            problems.append(
+                f"{p['name']} {p['version']}: licence {expr} is not in ALLOWED"
+            )
+        elif p["name"] not in listed:
+            problems.append(
+                f"{p['name']} {p['version']}: not listed; run python3 ci/licences.py"
+            )
+    for line in problems:
+        print(line)
+    return 1 if problems else 0
 
 
 def licence_files(folder):
@@ -86,6 +137,11 @@ class Collected:
         return self.text_ids[text]
 
     def add(self, p):
+        # A vendored copy renumbered to fit a dependency's range carries its real release as
+        # `+upstream.<version>` (Cargo.toml's [patch]): the notice names the real one.
+        real = p["version"].split("+upstream.", 1)
+        if len(real) == 2:
+            p = {**p, "version": real[1]}
         source = f"https://crates.io/crates/{p['name']}/{p['version']}"
         line = f"{p['name']} {p['version']} ({p.get('license') or 'see text'})"
         authors = ", ".join(p.get("authors") or []) or "its authors"
@@ -163,6 +219,8 @@ def notices_text(c):
 
 
 def main():
+    if "--check" in sys.argv[1:]:
+        return check()
     c = Collected()
     crates = compiled_crates()
     for p in crates:

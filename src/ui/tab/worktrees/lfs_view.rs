@@ -316,7 +316,14 @@ impl Tab {
         }
         let src = source.clone();
         cx.spawn(async move |this, cx| {
-            let preview = async move { lfs_preview(&repo, &src, &path, &oid).await }.await;
+            // git is awaited; the file read and cache write go off the UI thread.
+            let preview = match lfs_bytes(&repo, &src, &path).await {
+                Ok(bytes) => {
+                    cx.background_spawn(async move { lfs_store(bytes, &path, &oid) })
+                        .await
+                }
+                Err(e) => Err(e),
+            };
             let _ = this.update(cx, |this, cx| {
                 if this.diff_open.as_ref() == Some(&wanted)
                     && let Some(DiffExtra::Lfs { preview: p, .. }) = this.diff_extra.as_mut()

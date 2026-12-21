@@ -205,7 +205,11 @@ impl Forge for Tea {
                     self.login().await,
                     &new.head,
                     &new.base,
-                    &new.title,
+                    &if new.draft {
+                        crate::forge::with_wip(&new.title, true)
+                    } else {
+                        new.title.clone()
+                    },
                     &new.body,
                 ))
                 .await?;
@@ -246,8 +250,23 @@ impl Forge for Tea {
         })
     }
 
-    fn set_draft(&self, _number: u64, _draft: bool) -> crate::forge::ForgeFuture<'_, ()> {
-        Box::pin(async move { Err(refused("drafts")) })
+    /// Gitea's drafts are a `WIP:` title prefix (D3, C): the title is rewritten.
+    fn set_draft(&self, number: u64, draft: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            let d = self.change_request(number).await?;
+            let title = crate::forge::with_wip(&d.title, draft);
+            let f =
+                crate::git::ops::MessageFile::new(&serde_json::json!({"title": title}).to_string())
+                    .map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::pull_edit(
+                &self.repo,
+                self.login().await,
+                number,
+                &f.path,
+            ))
+            .await
+            .map(|_| ())
+        })
     }
 
     fn comment<'a>(&'a self, number: u64, body: &'a str) -> crate::forge::ForgeFuture<'a, ()> {
@@ -308,6 +327,85 @@ impl Forge for Tea {
         })
     }
 
+    /// The pull request's comments and submitted reviews, oldest first.
+    fn timeline(
+        &self,
+        number: u64,
+    ) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::TimelineItem>> {
+        Box::pin(async move {
+            let login = self.login().await;
+            let mut items = model::parse_comments(
+                &self
+                    .read(args::issue_comments(&self.repo, login, number))
+                    .await?,
+            )?;
+            items.extend(model::review_items(model::parse_reviews(
+                &self.read(args::reviews(&self.repo, login, number)).await?,
+            )?));
+            items.sort_by(|a, b| a.created_at.cmp(&b.created_at));
+            Ok(items)
+        })
+    }
+
+    fn issue(&self, number: u64) -> crate::forge::ForgeFuture<'_, crate::forge::IssueDetail> {
+        Box::pin(async move {
+            let login = self.login().await;
+            let comments = model::parse_comments(
+                &self
+                    .read(args::issue_comments(&self.repo, login, number))
+                    .await?,
+            )?;
+            model::parse_issue(
+                &self
+                    .read(args::issue_get(&self.repo, login, number))
+                    .await?,
+                comments,
+            )
+        })
+    }
+
+    /// `tea comment` takes an issue's number as well as a pull request's.
+    fn issue_comment<'a>(
+        &'a self,
+        number: u64,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        self.comment(number, body)
+    }
+
+    fn set_issue_state(&self, number: u64, open: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            let word = if open { "open" } else { "closed" };
+            let f =
+                crate::git::ops::MessageFile::new(&serde_json::json!({"state": word}).to_string())
+                    .map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::issue_edit(
+                &self.repo,
+                self.login().await,
+                number,
+                &f.path,
+            ))
+            .await
+            .map(|_| ())
+        })
+    }
+
+    fn create_issue<'a>(
+        &'a self,
+        new: &'a crate::forge::NewIssue,
+    ) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move {
+            let f = crate::git::ops::MessageFile::new(
+                &serde_json::json!({"title": new.title, "body": new.body}).to_string(),
+            )
+            .map_err(|e| GitError::Other(e.to_string()))?;
+            let out = self
+                .act(args::issue_create(&self.repo, self.login().await, &f.path))
+                .await?;
+            Ok(model::parse_issue_url(&out))
+        })
+    }
+
     /// A review holding the one comment, from a JSON file (`tea api -d @file`).
     fn add_review_comment<'a>(
         &'a self,
@@ -316,6 +414,25 @@ impl Forge for Tea {
     ) -> crate::forge::ForgeFuture<'a, ()> {
         Box::pin(async move {
             let f = crate::git::ops::MessageFile::new(&model::review_body(c))
+                .map_err(|e| GitError::Other(e.to_string()))?;
+            self.act(args::review_with_comments(
+                &self.repo,
+                self.login().await,
+                number,
+                &f.path,
+            ))
+            .await
+            .map(|_| ())
+        })
+    }
+
+    fn submit_review<'a>(
+        &'a self,
+        number: u64,
+        r: &'a crate::forge::NewReview,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = crate::git::ops::MessageFile::new(&model::review_json(r))
                 .map_err(|e| GitError::Other(e.to_string()))?;
             self.act(args::review_with_comments(
                 &self.repo,
@@ -630,13 +747,16 @@ mod tests {
             .unwrap();
         assert!(t.review(4, ReviewKind::RequestChanges, "").wait().is_err());
         t.comment(4, "hi").wait().unwrap();
-        assert!(t.set_draft(4, true).wait().is_err());
+        assert!(
+            t.set_draft(4, true).wait().is_err(),
+            "no pull request #4 in the fake"
+        );
         assert!(t.default_branch().wait().is_err());
         t.checkout(4).wait().unwrap();
         let calls: Vec<_> = f
             .calls()
             .into_iter()
-            .filter(|c| !c.starts_with("login list"))
+            .filter(|c| !c.starts_with("login list") && !c.starts_with("pulls list"))
             .collect();
         assert!(calls[0].starts_with("pulls create --head feat --base main --title"));
         assert!(calls[1].contains("--description") && calls[1].contains("description words"));
