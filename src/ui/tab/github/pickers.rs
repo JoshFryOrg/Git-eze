@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::forge::{Change, Item};
+use crate::ui::zoom::px;
 
 /// What a picker chooses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -133,7 +134,7 @@ impl Tab {
                 .flex()
                 .flex_col()
                 .gap_1()
-                .max_h(crate::ui::zoom::px(320.))
+                .max_h(px(320.))
                 .overflow_y_scrollbar();
             if rows.is_empty() {
                 list = list.child(div().text_xs().child(if options.is_empty() && asked {
@@ -163,7 +164,7 @@ impl Tab {
             let (weak, chosen, before) = (weak.clone(), chosen.clone(), current.clone());
             alert
                 .title(what.title())
-                .width(crate::ui::zoom::px(420.))
+                .width(px(420.))
                 .child(
                     div()
                         .flex()

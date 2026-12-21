@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::forge::{JobLog, RunJob};
+use crate::ui::zoom::px;
 
 /// The run whose log is shown in the centre, per window.
 pub(in crate::ui::tab) struct LogView {
