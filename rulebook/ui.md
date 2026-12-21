@@ -113,6 +113,15 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   (`app::drop::choices`). The preview compares those branches before switching; typed writes refuse dirty
   work and in-progress operations, and git refuses a branch held in another worktree. Reason: the checkout
   is explicit and confirmed, and edits are never carried to another branch silently.
+- **Switching never blanks** (plan `switching-and-conflicts`, maintainer, 2026-12-18): a branch switch shows
+  the new branch checked out at once and puts it back with git's reason if git refuses; a worktree switch keeps
+  the graph and the old folder's files (dimmed, not clickable) until the new status is read. No step of a
+  switch sets `status = None`, resets the selection of a commit still in the graph, or closes an open diff
+  whose file still exists. Reason: a switch should feel like the same view changing in place, not a reload.
+- **Conflicts sit in the right panel** (plan `switching-and-conflicts`, maintainer, 2026-12-18): the
+  Conflicted list is above the changed files; a click opens the file's cards and editor in the centre below
+  the graph; Continue / Skip / Abort replace the commit box while the operation is paused, and the banner
+  only summarises. Reason: resolving is the same flow as making a commit.
 - **Single lines stage from the keyboard** (N2c, 2026-12-16): Shift+Up/Down moves the diff's line selection over
   changed lines, `s` stages it (unstages in a staged diff), the diff's right-click menu has the same item, in the
   unified and split layouts; `git-eze-cli stage PATH --lines A-B` builds the same patch (`Repo::stage_lines`).
@@ -171,6 +180,21 @@ eight rules bind every new screen and every change to an old one. Reasoning and 
    an existing flow needs a reason. Reason: screens grow a line at a time unless someone counts (maintainer,
    2026-12-15).
 
+## Plain words (2026-12-18, `plans/plain-words.md`)
+
+- **Say what happens to the user's files and branches, not git's word for it.** Each of git's own words (HEAD,
+  detached, checkout, upstream, rebase, stash, fast-forward, cherry-pick, reflog, ref, index) has one UI word in
+  `GLOSSARY.md`, "Plain words", which is the list's only home. Git's word may stay beside the plain one in brackets
+  ("Edit commits from here (rebase)…"), in a `_TIP` tooltip or in the command log, never alone. Reason: the app is
+  for people who use git, not people who know its internals (maintainer, 2026-12-18).
+- **The five toolbar words stay**: Stash, Pop, Fetch, Pull, Push, each with a plain tooltip
+  (`decisions/plain-words.md` D1).
+- **A confirmation** says in one or two sentences what changes, the risky part last, and names a commit by its
+  message (`Tab::describe`), not its id alone.
+- Enforced by `ui::scan`'s `git_words_come_with_a_plain_one` over `src/ui/strings.rs` and `src/ui/strings/`: a
+  new string with a listed word needs the plain word beside it, a `_TIP` name, or a reasoned `PLAIN_ALLOW` entry;
+  each listed word needs its glossary row. Strings built by `format!` in functions are checked by hand.
+
 ## Consistent by default (maintainer, 2026-12-15)
 
 The app must hang together: one look for one job, everywhere. The S0 audit (in the history of `plans/simple-by-default.md`, closed
@@ -228,3 +252,29 @@ main window, the diff, the light theme) re-runs `ci/readme/capture.ps1` in the s
 refreshes them (`RELEASING.md`). The pictures show only the made-up repository from `ci/readme/demo-repo.sh`
 (people at `example.com`): never a real repository, account, email or path. Look at each picture before
 committing it.
+
+## Markdown
+
+- **All Markdown is drawn by `ui::markdown::view`** (the kit's `TextView::markdown` through
+  `app::markdown::prepare`): pull request and issue bodies, comments and the file preview. No second
+  renderer. Reason: one place for the picture policy and link routing (plan "pull request and issue
+  views", phase 0, 2026-12-18).
+- **Pictures are never fetched** (D1): `![alt](url)` and `<img>` become a link "alt ↗" that opens the
+  browser; the image source always answers nothing. Reason: the app's only network of its own is
+  author pictures.
+- **References are links only outside code**: `#12`, `!12`, `AB#12` and `@login` in a provider body
+  become `git-eze:` links (`app::markdown::route`) that open the pull request or issue in the app;
+  code spans, fenced or indented code, existing links, web addresses and HTML tags are left as
+  written. Only `http(s)` addresses ever reach the browser (`ui::markdown::is_web`).
+- **Checklists are read-only** (D6): a box shows its state; ticking needs the website.
+
+## Pull request and issue views
+
+- **The pull request view is tabs** (D2, agent's choice 2026-12-18, to confirm): Conversation,
+  Commits, Files changed, Checks, under a header that stays put; Alt+1 to Alt+4 (Ctrl+1 to Ctrl+3
+  already focus the panes). The title wraps to two lines, then ends in "…" with the whole title as
+  its tooltip.
+- **Actions are grouped, never one flat row**: one primary action chosen by state, then Review,
+  Comment and Check out, and everything else in the "More actions" menu. An action the provider
+  cannot do is hidden through `Capabilities`.
+- **An issue opens in the app** where `Capabilities::issue_view` allows, else in the browser.

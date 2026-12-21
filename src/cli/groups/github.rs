@@ -6,7 +6,7 @@
 use serde_json::{Value, json};
 
 use crate::app::github_state::{PrFilter, filter_prs};
-use crate::cli::args::{AccountCmd, IssueCmd, NotificationsCmd, PrCmd};
+use crate::cli::args::{AccountCmd, IssueCmd, NotificationsCmd, PrCmd, RunCmd};
 use crate::cli::context::Context;
 use crate::cli::exit;
 use crate::cli::output::{CliError, Outcome};
@@ -239,6 +239,25 @@ pub(crate) async fn pr_with(
                 human,
             ))
         }
+        PrCmd::Timeline { number } => {
+            let items = gh.timeline(*number).await.map_err(gh_err)?;
+            let human = items
+                .iter()
+                .map(|i| {
+                    format!(
+                        "{} {}: {}",
+                        i.created_at,
+                        i.author.login,
+                        i.body.lines().next().unwrap_or_default()
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Outcome::new(
+                json!({"number": number, "items": items.iter().map(timeline_row).collect::<Vec<_>>()}),
+                human,
+            ))
+        }
         PrCmd::Comments { number } => {
             let cs = gh.review_comments(*number).await.map_err(gh_err)?;
             let ordered = crate::app::review::threads(&cs);
@@ -378,6 +397,142 @@ pub(crate) async fn pr_with(
                 format!("answered comment {id} on #{number}"),
             ))
         }
+        PrCmd::Labels {
+            number,
+            add,
+            remove,
+        } => {
+            change_with(
+                gh,
+                Item::ChangeRequest(*number),
+                Edits::Labels,
+                add,
+                remove,
+                dry_run,
+            )
+            .await
+        }
+        PrCmd::Assign {
+            number,
+            add,
+            remove,
+        } => {
+            change_with(
+                gh,
+                Item::ChangeRequest(*number),
+                Edits::Assignees,
+                add,
+                remove,
+                dry_run,
+            )
+            .await
+        }
+        PrCmd::RequestReview {
+            number,
+            add,
+            remove,
+        } => {
+            change_with(
+                gh,
+                Item::ChangeRequest(*number),
+                Edits::Reviewers,
+                add,
+                remove,
+                dry_run,
+            )
+            .await
+        }
+        PrCmd::Close { number } | PrCmd::Reopen { number } => {
+            if !gh.capabilities().close_reopen {
+                return Err(unsupported_here("closing pull requests"));
+            }
+            let open = matches!(cmd, PrCmd::Reopen { .. });
+            gh.set_change_request_open(*number, open)
+                .await
+                .map_err(gh_err)?;
+            let state = if open {
+                crate::forge::state::OPEN
+            } else {
+                crate::forge::state::CLOSED
+            };
+            Ok(Outcome::new(
+                json!({"number": number, "state": state, "dry_run": dry_run}),
+                format!("#{number} is {}", state.to_lowercase()),
+            ))
+        }
+        PrCmd::EditComment {
+            number,
+            id,
+            body,
+            body_file,
+        } => {
+            edit_comment_with(
+                gh,
+                Item::ChangeRequest(*number),
+                id,
+                body,
+                body_file,
+                dry_run,
+            )
+            .await
+        }
+        PrCmd::SubmitReview {
+            number,
+            approve,
+            request_changes,
+            body,
+            comments_file,
+        } => {
+            let comments = match comments_file {
+                Some(f) => {
+                    let text = std::fs::read_to_string(f).map_err(|e| {
+                        CliError::new(
+                            exit::NOT_FOUND,
+                            "not_found",
+                            format!("{}: {e}", f.display()),
+                        )
+                    })?;
+                    review_comments_arg(&text)?
+                }
+                None => Vec::new(),
+            };
+            let body = body.clone().unwrap_or_default();
+            let verdict = if *approve {
+                Some(crate::forge::ReviewKind::Approve)
+            } else if *request_changes {
+                Some(crate::forge::ReviewKind::RequestChanges)
+            } else {
+                None
+            };
+            if comments.is_empty() && verdict.is_none() && body.trim().is_empty() {
+                return Err(CliError::new(exit::USAGE, "usage", "the review is empty")
+                    .hint("pass --comments-file, --body, --approve or --request-changes"));
+            }
+            let head = gh.change_request(*number).await.map_err(gh_err)?.head_sha;
+            let n = comments.len();
+            let review = crate::forge::NewReview {
+                verdict,
+                body,
+                commit: head.clone(),
+                comments: comments
+                    .into_iter()
+                    .map(|mut c| {
+                        c.commit = head.clone();
+                        c
+                    })
+                    .collect(),
+            };
+            gh.submit_review(*number, &review).await.map_err(gh_err)?;
+            let word = match verdict {
+                Some(crate::forge::ReviewKind::Approve) => "approve",
+                Some(crate::forge::ReviewKind::RequestChanges) => "request_changes",
+                None => "comment",
+            };
+            Ok(Outcome::new(
+                json!({"number": number, "comments": n, "verdict": word, "dry_run": dry_run}),
+                format!("sent a review of #{number} with {n} comments"),
+            ))
+        }
         PrCmd::Review {
             number,
             approve,
@@ -414,6 +569,115 @@ pub(crate) async fn pr_with(
     }
 }
 
+pub async fn run(cmd: &RunCmd, cx: &Context) -> Result<Outcome, CliError> {
+    let (gh, _, repo) = open_forge(cx).await?;
+    let head = if matches!(cmd, RunCmd::List) {
+        let branch = repo
+            .git
+            .run_async(
+                ["symbolic-ref", "--short", "-q", "HEAD"],
+                crate::git::Mode::Background,
+            )
+            .await
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o).trim().to_string());
+        let oid = repo
+            .git
+            .run_async(["rev-parse", "HEAD"], crate::git::Mode::Background)
+            .await
+            .ok()
+            .map(|o| String::from_utf8_lossy(&o).trim().to_string());
+        branch.zip(oid)
+    } else {
+        None
+    };
+    run_with(cmd, gh.as_ref(), head, cx.dry_run).await
+}
+
+/// CI runs through the same `Forge` calls the log pane makes.
+pub(crate) async fn run_with(
+    cmd: &RunCmd,
+    gh: &dyn Forge,
+    head: Option<(String, String)>,
+    dry_run: bool,
+) -> Result<Outcome, CliError> {
+    let caps = gh.capabilities();
+    match cmd {
+        RunCmd::List => {
+            let runs = match &head {
+                Some((b, o)) => gh.runs(b, o).await.map_err(gh_err)?,
+                None => Vec::new(),
+            };
+            let human = runs
+                .iter()
+                .map(|r| format!("{} {} [{}]", r.id, r.pipeline, state_word(r.state)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Outcome::new(
+                json!({"runs": runs.iter().map(|r| json!({"id": r.id, "pipeline": r.pipeline,
+                    "title": r.title, "state": state_word(r.state), "url": r.url}))
+                    .collect::<Vec<_>>()}),
+                human,
+            ))
+        }
+        RunCmd::View { run } => {
+            if !caps.run_logs {
+                return Err(unsupported_here("CI logs"));
+            }
+            let jobs = gh.run_jobs(*run).await.map_err(gh_err)?;
+            let human = jobs
+                .iter()
+                .map(|j| format!("{} {} [{}]", j.id, j.name, state_word(j.state)))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Ok(Outcome::new(
+                json!({"run": run, "jobs": jobs.iter().map(|j| json!({"id": j.id, "name": j.name,
+                    "stage": j.stage, "state": state_word(j.state), "url": j.url}))
+                    .collect::<Vec<_>>()}),
+                human,
+            ))
+        }
+        RunCmd::Log { run, job } => {
+            if !caps.run_logs {
+                return Err(unsupported_here("CI logs"));
+            }
+            let raw = gh.job_log(*run, *job).await.map_err(gh_err)?;
+            let log = crate::forge::job_log_lines(gh.kind(), &raw);
+            Ok(Outcome::new(
+                json!({"run": run, "job": job, "cut": log.cut, "lines": log.lines}),
+                log.lines.join("\n"),
+            ))
+        }
+        RunCmd::Rerun { run, all } => {
+            if *all {
+                if !caps.rerun_all {
+                    return Err(unsupported_here("running CI again"));
+                }
+                gh.rerun_all(*run).await.map_err(gh_err)?;
+            } else {
+                if !caps.check_reruns {
+                    return Err(unsupported_here("re-running CI jobs"));
+                }
+                gh.rerun_failed(*run).await.map_err(gh_err)?;
+            }
+            Ok(Outcome::new(
+                json!({"run": run, "all": all, "dry_run": dry_run}),
+                format!("run {run} started again"),
+            ))
+        }
+        RunCmd::Cancel { run } => {
+            if !caps.cancel_runs {
+                return Err(unsupported_here("stopping CI runs"));
+            }
+            gh.cancel_run(*run).await.map_err(gh_err)?;
+            Ok(Outcome::new(
+                json!({"run": run, "dry_run": dry_run}),
+                format!("run {run} stopped"),
+            ))
+        }
+    }
+}
+
 pub async fn notifications(cmd: &NotificationsCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (gh, login, _) = open_forge(cx).await?;
     notifications_with(cmd, gh.as_ref(), &login).await
@@ -440,44 +704,144 @@ pub(crate) async fn notifications_with(
     ))
 }
 
-pub async fn issue(cmd: &IssueCmd, cx: &Context) -> Result<Outcome, CliError> {
-    let (gh, _, _) = open_forge(cx).await?;
-    issue_with(cmd, gh.as_ref()).await
+/// Text from `--body` or `--body-file`; `what` names it in the error.
+fn text_arg(
+    body: &Option<String>,
+    body_file: &Option<std::path::PathBuf>,
+    what: &str,
+) -> Result<String, CliError> {
+    match (body, body_file) {
+        (Some(b), _) => Ok(b.clone()),
+        (None, Some(f)) => std::fs::read_to_string(f).map_err(|e| {
+            CliError::new(
+                exit::NOT_FOUND,
+                "not_found",
+                format!("{}: {e}", f.display()),
+            )
+        }),
+        (None, None) => Err(
+            CliError::new(exit::USAGE, "usage", format!("{what} is missing"))
+                .hint("pass --body TEXT or --body-file FILE"),
+        ),
+    }
 }
 
-pub(crate) async fn issue_with(cmd: &IssueCmd, gh: &dyn Forge) -> Result<Outcome, CliError> {
-    let issues = gh.issues().await.map_err(gh_err)?;
-    let row = |i: &crate::forge::Issue| {
-        json!({"number": i.number, "title": i.title, "author": i.author.login,
-            "labels": i.labels.clone(),
-            "url": i.url, "updated_at": i.updated_at})
+fn timeline_row(i: &crate::forge::TimelineItem) -> Value {
+    let (kind, state) = match &i.kind {
+        crate::forge::TimelineKind::Comment => ("comment", String::new()),
+        crate::forge::TimelineKind::Review(s) => ("review", s.clone()),
     };
-    match cmd {
-        IssueCmd::List => {
-            let human = issues
-                .iter()
-                .map(|i| format!("#{} {}", i.number, i.title))
-                .collect::<Vec<_>>()
-                .join("\n");
-            Ok(Outcome::new(
-                json!({"issues": issues.iter().map(row).collect::<Vec<_>>()}),
-                human,
-            ))
-        }
-        IssueCmd::View { number } => {
-            let i = issues.iter().find(|i| i.number == *number).ok_or_else(|| {
-                CliError::new(
-                    exit::NOT_FOUND,
-                    "not_found",
-                    format!("#{number} is not an open issue"),
-                )
-            })?;
-            Ok(Outcome::new(
-                row(i),
-                format!("#{} {}\n{}", i.number, i.title, i.url),
-            ))
-        }
+    json!({"id": i.id, "kind": kind, "state": state, "author": i.author.login, "body": i.body,
+        "created_at": i.created_at, "edited": i.edited, "url": i.url})
+}
+
+/// The comments of `pr submit-review --comments-file`: `[{"path", "line", "start_line"?,
+/// "body"}]`.
+pub(crate) fn review_comments_arg(
+    text: &str,
+) -> Result<Vec<crate::forge::NewReviewComment>, CliError> {
+    #[derive(serde::Deserialize)]
+    struct Row {
+        path: String,
+        line: u32,
+        #[serde(default)]
+        start_line: Option<u32>,
+        body: String,
     }
+    let rows: Vec<Row> = serde_json::from_str(text).map_err(|e| {
+        CliError::new(
+            exit::USAGE,
+            "usage",
+            format!("the comments file is not valid: {e}"),
+        )
+    })?;
+    Ok(rows
+        .into_iter()
+        .map(|r| crate::forge::NewReviewComment {
+            path: r.path,
+            start_line: r.start_line.unwrap_or(r.line),
+            line: r.line,
+            body: r.body,
+            commit: String::new(),
+        })
+        .collect())
+}
+
+use crate::forge::Item;
+
+/// Which list `change_with` edits.
+#[derive(Clone, Copy)]
+enum Edits {
+    Labels,
+    Assignees,
+    Reviewers,
+}
+
+fn unsupported_here(what: &str) -> CliError {
+    CliError::new(
+        exit::PRECONDITION,
+        "unsupported",
+        format!("this provider does not offer {what} from Git-eze"),
+    )
+}
+
+/// Labels, assignees or reviewers: the same `Forge` calls the pickers make.
+async fn change_with(
+    gh: &dyn Forge,
+    on: Item,
+    what: Edits,
+    add: &[String],
+    remove: &[String],
+    dry_run: bool,
+) -> Result<Outcome, CliError> {
+    let caps = gh.capabilities();
+    let (allowed, name) = match what {
+        Edits::Labels => (caps.labels, "labels"),
+        Edits::Assignees => (caps.assignees, "assignees"),
+        Edits::Reviewers => (caps.reviewer_requests, "review requests"),
+    };
+    if !allowed {
+        return Err(unsupported_here(name));
+    }
+    let c = crate::forge::Change {
+        add: add.to_vec(),
+        remove: remove.to_vec(),
+    };
+    if c.is_empty() {
+        return Err(CliError::new(exit::USAGE, "usage", "nothing to change")
+            .hint("pass --add NAME or --remove NAME"));
+    }
+    match what {
+        Edits::Labels => gh.set_labels(on, &c).await,
+        Edits::Assignees => gh.set_assignees(on, &c).await,
+        Edits::Reviewers => gh.request_reviewers(on.number(), &c).await,
+    }
+    .map_err(gh_err)?;
+    let n = on.number();
+    Ok(Outcome::new(
+        json!({"number": n, "add": c.add, "remove": c.remove, "dry_run": dry_run}),
+        format!("changed the {name} of #{n}"),
+    ))
+}
+
+async fn edit_comment_with(
+    gh: &dyn Forge,
+    on: Item,
+    id: &str,
+    body: &Option<String>,
+    body_file: &Option<std::path::PathBuf>,
+    dry_run: bool,
+) -> Result<Outcome, CliError> {
+    if !gh.capabilities().edit_comments {
+        return Err(unsupported_here("editing comments"));
+    }
+    let text = text_arg(body, body_file, "the comment's text")?;
+    gh.edit_comment(on, id, &text).await.map_err(gh_err)?;
+    let n = on.number();
+    Ok(Outcome::new(
+        json!({"number": n, "id": id, "dry_run": dry_run}),
+        format!("edited comment {id} on #{n}"),
+    ))
 }
 
 /// Accounts: the same list and saved choice the top bar's switcher uses (D15). Logins and gh
@@ -547,229 +911,8 @@ pub async fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError
     }
 }
 
+mod issue;
+pub use issue::issue;
+
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::forge::github::Gh;
-    use crate::forge::github::fake::FakeGh;
-    use crate::git::CommandLog;
-    use crate::git::Wait as _;
-
-    const PRS: &str = include_str!("../../forge/github/fixtures/pr_list.json");
-    const ISSUES: &str = include_str!("../../forge/github/fixtures/issue_list.json");
-    const CHECKS: &str = include_str!("../../forge/github/fixtures/pr_checks.json");
-    const VIEW: &str = include_str!("../../forge/github/fixtures/pr_view.json");
-
-    fn gh(f: &FakeGh) -> Gh {
-        Gh::new(&f.program, f.dir.path(), CommandLog::default(), "o/r")
-    }
-
-    #[test]
-    fn pr_list_view_and_checks_go_through_the_fake_gh() {
-        let f = FakeGh::new();
-        f.answer("pr-list", PRS);
-        f.answer("pr-view", VIEW);
-        f.answer("pr-checks", CHECKS);
-        let g = gh(&f);
-        let all = PrCmd::List {
-            assigned: false,
-            review_requested: false,
-            all: true,
-        };
-        let out = pr_with(&all, &g, "someone", None, false).wait().unwrap();
-        let n = out.data["pull_requests"].as_array().unwrap().len();
-        assert!(n > 0, "{}", out.data);
-        let mine = PrCmd::List {
-            assigned: true,
-            review_requested: false,
-            all: false,
-        };
-        let out = pr_with(&mine, &g, "nobody-at-all", None, false)
-            .wait()
-            .unwrap();
-        assert_eq!(out.data["pull_requests"].as_array().unwrap().len(), 0);
-        let out = pr_with(&PrCmd::View { number: 1 }, &g, "x", None, false)
-            .wait()
-            .unwrap();
-        assert!(out.data["title"].is_string());
-        let out = pr_with(&PrCmd::Checks { number: 1 }, &g, "x", None, false)
-            .wait()
-            .unwrap();
-        assert!(out.data["checks"].is_array());
-        let calls = f.calls();
-        assert!(
-            calls
-                .iter()
-                .all(|c| c.contains("-R o/r") || c.contains("o/r")),
-            "{calls:?}"
-        );
-    }
-
-    #[test]
-    fn issues_list_and_view_one_and_a_missing_one_is_not_found() {
-        let f = FakeGh::new();
-        f.answer("issue-list", ISSUES);
-        let g = gh(&f);
-        let out = issue_with(&IssueCmd::List, &g).wait().unwrap();
-        let first = out.data["issues"][0]["number"].as_u64().unwrap();
-        let one = issue_with(&IssueCmd::View { number: first }, &g)
-            .wait()
-            .unwrap();
-        assert_eq!(one.data["number"], first);
-        let e = issue_with(&IssueCmd::View { number: 999_999 }, &g)
-            .wait()
-            .err()
-            .unwrap();
-        assert_eq!(e.exit, exit::NOT_FOUND);
-    }
-
-    #[test]
-    fn line_comments_suggestions_and_reviews_go_through_forge() {
-        use crate::forge::fake::FakeForge;
-        use crate::forge::{Capabilities, ChangeRequestDetail, ReviewComment};
-        let mut f = FakeForge::new(Capabilities::ALL);
-        f.details.push(ChangeRequestDetail {
-            number: 3,
-            head_sha: "abc".into(),
-            ..Default::default()
-        });
-        f.review_comments.push(ReviewComment {
-            id: 1,
-            path: "a.rs".into(),
-            line: Some(2),
-            body: "```suggestion\nx\n```".into(),
-            ..Default::default()
-        });
-        let out = pr_with(&PrCmd::Comments { number: 3 }, &f, "me", None, false)
-            .wait()
-            .unwrap();
-        assert_eq!(out.data["comments"][0]["suggestion"], "x");
-        let line = PrCmd::Comment {
-            number: 3,
-            body: Some("y".into()),
-            body_file: None,
-            path: Some("a.rs".into()),
-            line: Some(4),
-            start_line: None,
-            suggest: true,
-        };
-        let out = pr_with(&line, &f, "me", None, false).wait().unwrap();
-        assert_eq!(out.data["start_line"], 4);
-        let approve = PrCmd::Review {
-            number: 3,
-            approve: true,
-            request_changes: false,
-            body: None,
-        };
-        pr_with(&approve, &f, "me", None, false).wait().unwrap();
-        let changes = PrCmd::Review {
-            number: 3,
-            approve: false,
-            request_changes: true,
-            body: None,
-        };
-        let e = pr_with(&changes, &f, "me", None, false)
-            .wait()
-            .err()
-            .unwrap();
-        assert_eq!(e.exit, exit::USAGE);
-        assert!(f.calls().contains(&"line_comment 3 a.rs:4".to_string()));
-        assert!(f.calls().contains(&"review 3".to_string()));
-        // A provider without line comments says so plainly.
-        let none = FakeForge::new(Capabilities {
-            inline_comments: false,
-            ..Capabilities::ALL
-        });
-        let e = pr_with(&line, &none, "me", None, false)
-            .wait()
-            .err()
-            .unwrap();
-        assert_eq!(e.exit, exit::PRECONDITION);
-        // Answering a thread: found by id, refused without the capability.
-        let reply = |id| PrCmd::Reply {
-            number: 3,
-            id,
-            body: Some("ok".into()),
-            body_file: None,
-        };
-        pr_with(&reply(1), &f, "me", None, false).wait().unwrap();
-        assert!(f.calls().contains(&"reply 3 1".to_string()));
-        let e = pr_with(&reply(9), &f, "me", None, false)
-            .wait()
-            .err()
-            .unwrap();
-        assert_eq!(e.exit, exit::NOT_FOUND);
-        let no_replies = FakeForge::new(Capabilities {
-            review_replies: false,
-            ..Capabilities::ALL
-        });
-        let e = pr_with(&reply(1), &no_replies, "me", None, false)
-            .wait()
-            .err()
-            .unwrap();
-        assert_eq!(e.exit, exit::PRECONDITION);
-    }
-
-    #[test]
-    fn notifications_list_what_needs_you() {
-        use crate::forge::fake::FakeForge;
-        use crate::forge::{Capabilities, ChangeRequest, CheckState, ForgeUser};
-        let mut f = FakeForge::new(Capabilities::ALL);
-        f.change_requests.push(ChangeRequest {
-            number: 8,
-            author: ForgeUser::new("me"),
-            checks_state: CheckState::Fail,
-            ..Default::default()
-        });
-        let out = notifications_with(&NotificationsCmd::List, &f, "me")
-            .wait()
-            .unwrap();
-        assert_eq!(out.data["notifications"][0]["kind"], "check_failed");
-    }
-
-    #[test]
-    fn a_dry_run_checkout_runs_nothing() {
-        let f = FakeGh::new();
-        let mut g = gh(&f);
-        g.runner.dry_run = true;
-        pr_with(&PrCmd::Checkout { number: 7 }, &g, "x", None, true)
-            .wait()
-            .unwrap();
-        assert!(f.calls().is_empty());
-        assert_eq!(g.runner.log.snapshot().len(), 1);
-    }
-
-    #[test]
-    fn pr_and_issue_commands_work_against_gitlab_through_forge() {
-        use crate::forge::gitlab::{Gl, fake::FakeGlab};
-        let f = FakeGlab::new();
-        f.answer(
-            "mr-list",
-            include_str!("../../forge/gitlab/fixtures/mr_list.json"),
-        );
-        f.answer(
-            "issue-list",
-            include_str!("../../forge/gitlab/fixtures/issue_list.json"),
-        );
-        let g = Gl::new(
-            &f.program,
-            f.dir.path(),
-            CommandLog::default(),
-            None,
-            "g/p",
-            None,
-        );
-        let all = PrCmd::List {
-            assigned: false,
-            review_requested: false,
-            all: true,
-        };
-        let out = pr_with(&all, &g, "me-reviewer", None, false)
-            .wait()
-            .unwrap();
-        assert_eq!(out.data["pull_requests"].as_array().unwrap().len(), 2);
-        let out = issue_with(&IssueCmd::List, &g).wait().unwrap();
-        assert_eq!(out.data["issues"][0]["number"], 3);
-        assert!(f.calls().iter().all(|c| c.contains("g/p")));
-    }
-}
+mod tests;

@@ -151,7 +151,7 @@ impl Repo {
 
 /// The changes a run of commits makes together: from the oldest's parent (or nothing, for a root
 /// commit) to the newest. Picked commits with gaps between them count as the whole run
-/// (decisions in plans/multi-commit-diff.md, D1 and D2).
+/// (decisions/multi-commit-diff.md, D1 and D2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Across {
     /// The revision the changes start from: the oldest commit's first parent, or the empty tree.

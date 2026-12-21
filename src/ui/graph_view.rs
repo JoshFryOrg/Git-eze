@@ -333,28 +333,36 @@ pub fn graph_cell(
                     };
                     let lx = |lane: usize| offset + PAD + LANE * lane as f32;
                     let (top_e, mid_e, bottom_e) = (0., row_h / 2., row_h);
-                    // Into the dot: down the source lane, turn, then across to the dot.
                     let (top, bottom) = if compact {
                         (&[][..], &[][..])
                     } else {
                         (&top[..], &bottom[..])
                     };
-                    for &((a, b), color) in top {
-                        // Its top half is drawn by the shift path below.
-                        if a == b && shifting.contains(&a) {
-                            continue;
-                        }
-                        draw(
-                            &elbow_path((lx(a), top_e), (lx(b), mid_e), true, CORNER),
-                            color,
-                        );
-                    }
-                    // Out of the dot: across to the target lane, turn, then down it. A lane that
-                    // only passes through and moves over is one path with two rounded turns.
-                    for &((a, b), color) in bottom {
-                        if a != column && a != b {
+                    // Every line of the row, drawn so the one reaching furthest right is on
+                    // top: where two share a stretch across, the far one keeps its colour all
+                    // the way to its lane (maintainer, 2026-12-18: a branching line wore the
+                    // near line's colour). Stable, so equal reaches keep their order.
+                    let mut lines: Vec<(bool, (usize, usize), Hsla)> = top
+                        .iter()
+                        .filter(|&&((a, b), _)| !(a == b && shifting.contains(&a)))
+                        .map(|&(e, c)| (true, e, c))
+                        .chain(bottom.iter().map(|&(e, c)| (false, e, c)))
+                        .collect();
+                    lines.sort_by_key(|&(_, (a, b), _)| a.max(b));
+                    for (is_top, (a, b), color) in lines {
+                        if is_top {
+                            // Into the dot: down the source lane, turn, then across to the dot.
+                            // (A shifting lane's top half is drawn by its shift path.)
+                            draw(
+                                &elbow_path((lx(a), top_e), (lx(b), mid_e), true, CORNER),
+                                color,
+                            );
+                        } else if a != column && a != b {
+                            // A lane that only passes through and moves over: one path, two
+                            // rounded turns.
                             draw(&shift_path(lx(a), lx(b), mid_e, bottom_e, CORNER), color);
                         } else {
+                            // Out of the dot: across to the target lane, turn, then down it.
                             draw(
                                 &elbow_path((lx(a), mid_e), (lx(b), bottom_e), false, CORNER),
                                 color,

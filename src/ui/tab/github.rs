@@ -20,7 +20,7 @@ use super::*;
 use crate::app::github_state::{self, Age, PrFilter};
 use crate::app::notify;
 use crate::forge::github;
-use crate::forge::github::text::{self, Line};
+use crate::forge::github::text;
 use crate::forge::{
     self as forge_api, Availability, ChangeRequest as PullRequest, CheckRun as Run, CheckState,
     Forge, MergeMethod, NewChangeRequest as NewPr, Problem, ReviewKind,
@@ -28,8 +28,18 @@ use crate::forge::{
 use crate::forge::{ChangeRequestDetail as PrDetail, Check};
 use crate::git::GitError;
 use crate::ui::labels::clip_with_tip;
+mod composer;
 mod dialogs;
+mod issue;
+mod logs;
+mod pending;
+mod pickers;
+mod pr;
 mod views;
+pub(super) use composer::comment_box;
+pub(super) use issue::IssueView;
+pub(super) use logs::LogView;
+pub(super) use pr::PrTab;
 
 /// How often the timer looks whether a read is due (the interval itself is
 /// `github_state::INTERVAL`).
@@ -48,6 +58,16 @@ pub(super) struct PrView {
     pub needs_fetch: bool,
     /// Comments on lines of its diff (N3a).
     pub comments: Vec<forge_api::ReviewComment>,
+    /// Its conversation: comments and reviews, oldest first.
+    pub timeline: Vec<forge_api::TimelineItem>,
+    /// The tab shown (D2).
+    pub tab: PrTab,
+    /// The commits whose whole message is unfolded, by id.
+    pub unfolded: std::collections::HashSet<String>,
+    /// The newest CI run of each pipeline for its head commit, for Re-run failed.
+    pub runs: Vec<Run>,
+    /// The ways the repository allows merging (the merge dialog offers only these).
+    pub merge_methods: Vec<MergeMethod>,
 }
 
 /// What one background read found.
@@ -413,11 +433,68 @@ impl Tab {
 
     // The pull request view
 
+    /// Where a clicked link in a pull request or issue body goes: a pull request or issue of
+    /// this repository opens in the app, a user's page and web addresses in the browser.
+    pub(super) fn link_router(&self, cx: &mut Context<Self>) -> crate::ui::markdown::OnRoute {
+        let weak = cx.entity().downgrade();
+        Arc::new(move |route, window, cx| {
+            let _ = weak.update(cx, |this, cx| this.follow_link(route, window, cx));
+        })
+    }
+
+    pub(super) fn follow_link(
+        &mut self,
+        route: crate::app::markdown::Route,
+        _window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::app::markdown::{Route, web_origin};
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        let g = &state.github;
+        match route {
+            Route::Web(u) if crate::ui::markdown::is_web(&u) => cx.open_url(&u),
+            Route::Web(_) => {}
+            Route::Ref(n) | Route::MergeRequest(n) | Route::WorkItem(n) => {
+                if g.issues.iter().any(|i| i.number == n) && !g.prs.iter().any(|p| p.number == n) {
+                    self.open_issue(n, cx);
+                } else if g.prs.iter().any(|p| p.number == n) {
+                    self.open_pr(n, cx);
+                } else if self.forge_capabilities().issues {
+                    // Not in the lists (closed, or past the first page): the issue view reads
+                    // it, and says so if it is a pull request instead.
+                    self.open_issue(n, cx);
+                } else {
+                    self.open_pr(n, cx);
+                }
+            }
+            Route::User(login) => {
+                let page = g
+                    .prs
+                    .first()
+                    .map(|p| p.url.clone())
+                    .or_else(|| g.issues.first().map(|i| i.url.clone()))
+                    .or_else(|| {
+                        self.pr_view
+                            .as_ref()
+                            .and_then(|v| v.detail.as_ref())
+                            .map(|d| d.url.clone())
+                    });
+                if let Some(origin) = page.as_deref().and_then(web_origin) {
+                    cx.open_url(&format!("{origin}/{login}"));
+                }
+            }
+        }
+    }
+
     pub(super) fn open_pr(&mut self, number: u64, cx: &mut Context<Self>) {
         let Some(gh) = self.gh(cx) else {
             return;
         };
         self.close_diff(cx);
+        self.issue_view = None;
+        self.log_view = None;
         self.pr_view = Some(PrView {
             number,
             detail: None,
@@ -426,8 +503,14 @@ impl Tab {
             files: None,
             needs_fetch: false,
             comments: Vec::new(),
+            timeline: Vec::new(),
+            tab: PrTab::default(),
+            unfolded: Default::default(),
+            runs: Vec::new(),
+            merge_methods: Vec::new(),
         });
         self.load_pr(gh, number, cx);
+        self.load_forge_meta(cx);
         cx.notify();
     }
 
@@ -445,11 +528,28 @@ impl Tab {
                 } else {
                     Vec::new()
                 };
-                Ok::<_, GitError>((detail, checks, comments))
+                let timeline = if gh.capabilities().timeline {
+                    gh.timeline(number).await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let runs = if gh.capabilities().check_reruns && !detail.from_fork {
+                    gh.runs(&detail.head_branch, &detail.head_sha)
+                        .await
+                        .unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                let methods = if gh.capabilities().merge {
+                    gh.merge_methods().await.unwrap_or_default()
+                } else {
+                    Vec::new()
+                };
+                Ok::<_, GitError>((detail, checks, comments, timeline, (runs, methods)))
             }
             .await;
             let result = match result {
-                Ok((detail, checks, comments)) => {
+                Ok((detail, checks, comments, timeline, runs)) => {
                     let local = repo.has_commit(&detail.head_sha).await
                         && repo.has_commit(&detail.base_sha).await;
                     let files = if local {
@@ -459,7 +559,7 @@ impl Tab {
                     } else {
                         None
                     };
-                    Ok((detail, checks, files, comments))
+                    Ok((detail, checks, files, comments, timeline, runs))
                 }
                 Err(e) => Err(e),
             };
@@ -468,8 +568,11 @@ impl Tab {
                     return;
                 };
                 match result {
-                    Ok((detail, checks, files, comments)) => {
+                    Ok((detail, checks, files, comments, timeline, (runs, methods))) => {
+                        view.runs = runs;
+                        view.merge_methods = methods;
                         view.comments = comments;
+                        view.timeline = timeline;
                         view.needs_fetch = files.is_none();
                         view.files = files;
                         view.detail = Some(detail);
@@ -488,6 +591,9 @@ impl Tab {
     fn reload_pr(&mut self, cx: &mut Context<Self>) {
         if let (Some(gh), Some(n)) = (self.gh(cx), self.pr_view.as_ref().map(|v| v.number)) {
             self.load_pr(gh, n, cx);
+        }
+        if let (Some(gh), Some(n)) = (self.gh(cx), self.issue_view.as_ref().map(|v| v.number)) {
+            self.load_issue(gh, n, cx);
         }
         self.refresh_github(true, cx);
     }
@@ -532,7 +638,7 @@ impl Tab {
         });
     }
 
-    fn set_pr_draft(
+    pub(super) fn set_pr_draft(
         &mut self,
         number: u64,
         draft: bool,
@@ -545,7 +651,12 @@ impl Tab {
     }
 
     /// Fetches the pull request's head so its files can be diffed here.
-    fn fetch_pr_commits(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn fetch_pr_commits(
+        &mut self,
+        number: u64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(remote) = self.repo.as_ref().and_then(|s| s.default_remote()) else {
             return;
         };
@@ -562,7 +673,7 @@ impl Tab {
     }
 
     /// A dialog with one multi-line text box; `required` refuses an empty text.
-    fn text_dialog(
+    pub(super) fn text_dialog(
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -573,7 +684,7 @@ impl Tab {
         self.text_dialog_filled(window, cx, words, required, None, on_ok);
     }
 
-    fn comment_pr(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn comment_pr(&mut self, number: u64, window: &mut Window, cx: &mut Context<Self>) {
         self.text_dialog(
             window,
             cx,
@@ -712,11 +823,14 @@ impl Tab {
                 .dropdown_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let mut menu = menu;
                     for r in &runs {
-                        let url = r.url.clone();
+                        let (run, w) = (r.clone(), weak.clone());
                         let g = check_glyph(r.check_state());
                         menu = menu.item(
                             PopupMenuItem::new(format!("{} {} {}", s::VIEW_LOGS, r.pipeline, g))
-                                .on_click(move |_, _, cx| cx.open_url(&url)),
+                                .on_click(move |_, _, cx| {
+                                    let _ =
+                                        w.update(cx, |this, cx| this.open_run_log(run.clone(), cx));
+                                }),
                         );
                     }
                     let failed: Vec<Run> = runs

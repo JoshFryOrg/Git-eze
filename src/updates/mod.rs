@@ -13,6 +13,7 @@
 //!   command first; on Linux only shown (it needs `sudo`).
 //! - Checks run at most once a day ([`check_due`]) and never when `no_update_check` is set.
 
+pub mod finish;
 pub mod release;
 pub mod version;
 
@@ -476,7 +477,8 @@ pub enum SelfUpdate {
     /// The program was swapped in place: start it again and quit.
     Swapped,
     /// A checked installer is waiting at this path (Windows): start it with
-    /// [`start_installer`] and quit so it can replace the program.
+    /// [`finish::start`] (the app) or [`start_installer`] (the command line), so it can replace
+    /// the program.
     Installer(PathBuf),
 }
 

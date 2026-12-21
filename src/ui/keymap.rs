@@ -28,6 +28,9 @@ actions!(
         ToggleTimeline,
         SelectNext,
         SelectPrev,
+        GrowPickNext,
+        GrowPickPrev,
+        ClearPicks,
         SearchBoxNext,
         SearchBoxPrev,
         StopAutoScroll,
@@ -106,6 +109,14 @@ actions!(
         PrFilterAssigned,
         PrFilterReviewRequested,
         PrFilterAll,
+        PrTabConversation,
+        PrTabCommits,
+        PrTabFiles,
+        PrTabChecks,
+        SendComment,
+        IssueFilterOpen,
+        IssueFilterClosed,
+        IssueFilterMine,
         OpenResolver,
         ContinueOperation,
         AbortOperation,
@@ -148,119 +159,12 @@ pub struct Command {
     pub area: Area,
 }
 
-/// The shortcut sheet's headings, in the order it shows them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Area {
-    General,
-    Tabs,
-    View,
-    Graph,
-    Search,
-    Files,
-    Diff,
-    Commit,
-    Branches,
-    Operations,
-    GitHub,
-    Ai,
-}
-
-impl Area {
-    pub fn label(self) -> &'static str {
-        match self {
-            Area::General => s::AREA_GENERAL,
-            Area::Tabs => s::AREA_TABS,
-            Area::View => s::AREA_VIEW,
-            Area::Graph => s::AREA_GRAPH,
-            Area::Search => s::AREA_SEARCH,
-            Area::Files => s::AREA_FILES,
-            Area::Diff => s::AREA_DIFF,
-            Area::Commit => s::AREA_COMMIT,
-            Area::Branches => s::AREA_BRANCHES,
-            Area::Operations => s::AREA_OPERATIONS,
-            Area::GitHub => s::AREA_GITHUB,
-            Area::Ai => s::AREA_AI,
-        }
-    }
-}
-
-/// The area a command id belongs to (one place, so a new command is filed by adding its id).
-pub fn area_of(id: &str) -> Area {
-    match id {
-        "open-repo"
-        | "switch-repo"
-        | "new-repo"
-        | "new-tab"
-        | "close-tab"
-        | "next-tab"
-        | "prev-tab"
-        | "new-window"
-        | "move-tab-to-new-window"
-        | "workspaces"
-        | "save-workspace" => Area::Tabs,
-        "toggle-log" | "toggle-timeline" | "toggle-theme" | "zoom-in" | "zoom-out"
-        | "zoom-reset" | "focus-graph" | "focus-files" | "focus-diff" | "go-back"
-        | "go-forward" | "toggle-sidebar" | "collapse-sections" | "expand-sections"
-        | "show-notices" => Area::View,
-        "select-next"
-        | "select-prev"
-        | "stop-auto-scroll"
-        | "toggle-first-parent"
-        | "toggle-merges-only"
-        | "switch-view"
-        | "save-view"
-        | "choose-folders"
-        | "make-faster" => Area::Graph,
-        "open-search" | "search-next" | "search-prev" | "search-box-next" | "search-box-prev"
-        | "close-search" => Area::Search,
-        "file-next" | "file-prev" | "open-file" | "collapse-folders" | "expand-folders"
-        | "stage-all" | "unstage-all" | "edit-file" | "save-file" | "back-to-diff"
-        | "open-in-editor" => Area::Files,
-        "close-diff"
-        | "find-in-diff"
-        | "next-hunk"
-        | "prev-hunk"
-        | "copy-diff-lines"
-        | "toggle-ignore-whitespace"
-        | "toggle-whole-file"
-        | "toggle-rendered"
-        | "cycle-word-highlight"
-        | "stage-selected-lines"
-        | "select-line-down"
-        | "select-line-up"
-        | "what-happened"
-        | "comment-on-line"
-        | "suggest-change" => Area::Diff,
-        "commit-staged"
-        | "stage-all-and-commit"
-        | "pick-commit-type"
-        | "insert-issue-key"
-        | "use-commit-template"
-        | "set-up-signing"
-        | "undo"
-        | "redo" => Area::Commit,
-        "fetch" | "pull" | "push" | "new-branch" | "stash" | "pop-stash" => Area::Branches,
-        "open-resolver" | "continue-operation" | "abort-operation" | "bisect-good"
-        | "bisect-bad" | "bisect-skip" | "bisect-run" | "bisect-stop" => Area::Operations,
-        "switch-account"
-        | "sign-in"
-        | "pr-filter-assigned"
-        | "pr-filter-review-requested"
-        | "pr-filter-all" => Area::GitHub,
-        id if id.starts_with("ai-") => Area::Ai,
-        _ => Area::General,
-    }
-}
-
-/// `shown` (indexes into `cmds`) grouped under their areas, areas in sheet order, each
-/// group keeping `shown`'s order. Empty areas are left out.
-pub fn by_area(cmds: &[Command], shown: &[usize]) -> Vec<(Area, Vec<usize>)> {
-    let mut groups: std::collections::BTreeMap<Area, Vec<usize>> = Default::default();
-    for &i in shown {
-        groups.entry(cmds[i].area).or_default().push(i);
-    }
-    groups.into_iter().collect()
-}
+// The headings and the command-line equivalents live beside the table; `commands()` below stays
+// the one source of commands.
+mod area;
+mod cli;
+pub use area::{Area, area_of, by_area};
+pub use cli::{Cli, cli};
 
 macro_rules! cmd {
     ($id:expr, $label:expr, $action:ident, [$($k:expr),*], $ctx:expr) => {
@@ -464,6 +368,22 @@ pub fn commands() -> Vec<Command> {
             ["up", "k"],
             G
         ),
+        cmd!(
+            "grow-pick-next",
+            s::CMD_GROW_PICK_NEXT,
+            GrowPickNext,
+            ["shift-down", "shift-j"],
+            G
+        ),
+        cmd!(
+            "grow-pick-prev",
+            s::CMD_GROW_PICK_PREV,
+            GrowPickPrev,
+            ["shift-up", "shift-k"],
+            G
+        ),
+        // Passes Escape on when nothing is picked, so "stop auto-scroll" still has it.
+        cmd!("clear-picks", s::CMD_CLEAR_PICKS, ClearPicks, ["escape"], G),
         cmd!("file-next", s::CMD_NEXT_FILE, FileNext, ["down", "j"], F),
         cmd!("file-prev", s::CMD_PREV_FILE, FilePrev, ["up", "k"], F),
         cmd!("open-file", s::CMD_OPEN_FILE, OpenFile, ["enter"], F),
@@ -723,6 +643,62 @@ pub fn commands() -> Vec<Command> {
         ),
         cmd!("pr-filter-all", s::CMD_PR_ALL, PrFilterAll, [], None),
         cmd!(
+            "pr-tab-conversation",
+            s::CMD_PR_TAB_CONVERSATION,
+            PrTabConversation,
+            ["alt-1"],
+            None
+        ),
+        cmd!(
+            "pr-tab-commits",
+            s::CMD_PR_TAB_COMMITS,
+            PrTabCommits,
+            ["alt-2"],
+            None
+        ),
+        cmd!(
+            "pr-tab-files",
+            s::CMD_PR_TAB_FILES,
+            PrTabFiles,
+            ["alt-3"],
+            None
+        ),
+        cmd!(
+            "pr-tab-checks",
+            s::CMD_PR_TAB_CHECKS,
+            PrTabChecks,
+            ["alt-4"],
+            None
+        ),
+        cmd!(
+            "send-comment",
+            s::CMD_SEND_COMMENT,
+            SendComment,
+            [concat!(MOD!(), "-enter")],
+            Some("CommentBox")
+        ),
+        cmd!(
+            "issue-filter-open",
+            s::CMD_ISSUE_OPEN,
+            IssueFilterOpen,
+            [],
+            None
+        ),
+        cmd!(
+            "issue-filter-closed",
+            s::CMD_ISSUE_CLOSED,
+            IssueFilterClosed,
+            [],
+            None
+        ),
+        cmd!(
+            "issue-filter-mine",
+            s::CMD_ISSUE_MINE,
+            IssueFilterMine,
+            [],
+            None
+        ),
+        cmd!(
             "open-resolver",
             s::CMD_OPEN_RESOLVER,
             OpenResolver,
@@ -820,139 +796,6 @@ pub fn commands() -> Vec<Command> {
             None
         ),
     ]
-}
-
-/// What a command is on the command line (CLI plan phase 5): the `git-eze-cli` words that do the
-/// same, or why it has no equivalent (pure view navigation, never silently missing).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cli {
-    /// The command line that does it, e.g. `stage --all`.
-    Command(&'static str),
-    /// Only meaningful in a window; the reason.
-    UiOnly(&'static str),
-}
-
-/// The command-line side of the command `id`; `None` for an id with no entry (a test refuses).
-pub fn cli(id: &str) -> Option<Cli> {
-    Some(match id {
-        "command-palette" => {
-            Cli::UiOnly("the palette is how the app finds commands; `git-eze-cli help` lists them")
-        }
-        "shortcut-sheet" => Cli::Command("help"),
-        "open-repo" => Cli::Command("repo open"),
-        "switch-repo" => Cli::Command("tab open"),
-        "new-repo" => Cli::Command("repo init"),
-        "new-tab" => Cli::UiOnly(
-            "an empty tab shows the welcome screen; `tab open <path>` opens a repository",
-        ),
-        "close-tab" => Cli::Command("tab close"),
-        "next-tab" => Cli::Command("tab focus"),
-        "prev-tab" => Cli::Command("tab focus"),
-        "new-window" => Cli::Command("window new"),
-        "move-tab-to-new-window" => Cli::Command("tab move --new-window"),
-        "refresh" => Cli::UiOnly("the app re-reads after every outside change"),
-        "toggle-log" => Cli::Command("log-commands"),
-        "toggle-timeline" => Cli::Command("timeline list"),
-        "open-settings" => Cli::Command("settings list"),
-        "settings-search" => Cli::Command("settings get"),
-        "settings-next-group" => Cli::UiOnly("moving through the settings page"),
-        "settings-prev-group" => Cli::UiOnly("moving through the settings page"),
-        "open-updates" => Cli::Command("update check"),
-        "show-welcome" => Cli::UiOnly("the welcome screen"),
-        "switch-account" => Cli::Command("account use"),
-        "sign-in" => Cli::UiOnly(
-            "signing in pastes a token into gh or opens the browser; run `gh auth login`",
-        ),
-        "toggle-theme" => Cli::Command("theme toggle"),
-        "zoom-in" => Cli::Command("settings set ui_scale"),
-        "zoom-out" => Cli::Command("settings set ui_scale"),
-        "zoom-reset" => Cli::Command("settings reset ui_scale"),
-        "focus-graph" => Cli::UiOnly("keyboard focus"),
-        "focus-files" => Cli::UiOnly("keyboard focus"),
-        "focus-diff" => Cli::UiOnly("keyboard focus"),
-        "go-back" => Cli::UiOnly("the view history"),
-        "go-forward" => Cli::UiOnly("the view history"),
-        "select-next" => Cli::UiOnly("selection"),
-        "select-prev" => Cli::UiOnly("selection"),
-        "file-next" => Cli::UiOnly("selection"),
-        "file-prev" => Cli::UiOnly("selection"),
-        "open-file" => Cli::Command("diff"),
-        "close-diff" => Cli::UiOnly("what the window shows"),
-        "find-in-diff" => Cli::UiOnly("finding text in the view"),
-        "next-hunk" => Cli::UiOnly("scrolling the view"),
-        "prev-hunk" => Cli::UiOnly("scrolling the view"),
-        "copy-diff-lines" => Cli::UiOnly("the clipboard"),
-        "toggle-ignore-whitespace" => Cli::UiOnly("a view option"),
-        "toggle-whole-file" => Cli::UiOnly("a view option"),
-        "toggle-rendered" => Cli::UiOnly("a view option"),
-        "cycle-word-highlight" => Cli::UiOnly("a view option"),
-        "edit-file" => Cli::UiOnly("the in-app editor"),
-        "save-file" => Cli::UiOnly("the in-app editor"),
-        "back-to-diff" => Cli::UiOnly("the in-app editor"),
-        "open-in-editor" => Cli::UiOnly("starts the user's own editor"),
-        "open-search" => Cli::Command("search"),
-        "search-next" => Cli::UiOnly("moving through search results in the view"),
-        "search-prev" => Cli::UiOnly("moving through search results in the view"),
-        "close-search" => Cli::UiOnly("what the window shows"),
-        "search-box-next" | "search-box-prev" => {
-            Cli::UiOnly("moving through search results in the view")
-        }
-        "stop-auto-scroll" => Cli::UiOnly("scrolling the view"),
-        "commit-staged" => Cli::Command("commit"),
-        "stage-all-and-commit" => Cli::Command("commit --all"),
-        "ai-commit-message" => Cli::Command("ai commit-message"),
-        "ai-review" => Cli::Command("ai review"),
-        "ai-explain-commit" => Cli::Command("ai explain"),
-        "ai-release-notes" => Cli::Command("ai summarize"),
-        "ai-accept-message" | "ai-discard-message" => Cli::UiOnly(
-            "acts on the suggestion shown in the commit box; `ai commit-message` prints its own",
-        ),
-        "stage-all" => Cli::Command("stage --all"),
-        "unstage-all" => Cli::Command("unstage --all"),
-        "undo" => Cli::Command("undo"),
-        "redo" => Cli::Command("redo"),
-        "fetch" => Cli::Command("fetch"),
-        "pull" => Cli::Command("pull"),
-        "push" => Cli::Command("push"),
-        "new-branch" => Cli::Command("branch create"),
-        "stash" => Cli::Command("stash save"),
-        "pop-stash" => Cli::Command("stash pop"),
-        "toggle-first-parent" => Cli::UiOnly("a graph filter of the window"),
-        "toggle-merges-only" => Cli::UiOnly("a graph filter of the window"),
-        "toggle-sidebar" => Cli::UiOnly("the layout"),
-        "collapse-sections" => Cli::UiOnly("the layout"),
-        "expand-sections" => Cli::UiOnly("the layout"),
-        "collapse-folders" => Cli::UiOnly("the layout"),
-        "expand-folders" => Cli::UiOnly("the layout"),
-        "pr-filter-assigned" => Cli::Command("pr list --assigned"),
-        "pr-filter-review-requested" => Cli::Command("pr list --review-requested"),
-        "pr-filter-all" => Cli::Command("pr list --all"),
-        "open-resolver" => Cli::Command("conflict list"),
-        "continue-operation" => Cli::Command("continue"),
-        "abort-operation" => Cli::Command("abort"),
-        "stage-selected-lines" => Cli::Command("stage --lines"),
-        "select-line-down" | "select-line-up" => Cli::UiOnly("selection"),
-        "switch-view" => Cli::Command("view show"),
-        "save-view" => Cli::Command("view save"),
-        "what-happened" => Cli::Command("why"),
-        "comment-on-line" => Cli::Command("pr comment --path --line"),
-        "suggest-change" => Cli::Command("pr comment --suggest"),
-        "show-notices" => Cli::Command("notifications list"),
-        "choose-folders" => Cli::Command("sparse set"),
-        "make-faster" => Cli::Command("tune list"),
-        "set-up-signing" => Cli::Command("signing setup"),
-        "workspaces" => Cli::Command("workspace list"),
-        "save-workspace" => Cli::Command("workspace save"),
-        "bisect-good" => Cli::Command("bisect good"),
-        "bisect-bad" => Cli::Command("bisect bad"),
-        "bisect-skip" => Cli::Command("bisect skip"),
-        "bisect-run" => Cli::Command("bisect run"),
-        "bisect-stop" => Cli::Command("bisect reset"),
-        "pick-commit-type" | "insert-issue-key" | "use-commit-template" => {
-            Cli::Command("commit-help")
-        }
-        _ => return None,
-    })
 }
 
 /// Binds every command's keys.

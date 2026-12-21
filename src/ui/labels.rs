@@ -372,9 +372,63 @@ pub fn on_color(c: Hsla) -> Hsla {
     }
 }
 
+/// A provider label's chip colours (D7): its own colour as a fill deep in a dark theme and pale
+/// in a light one, with black or white text, whichever reads. `None` when `hex` is not six hex
+/// digits (the chip keeps the theme's plain look).
+pub fn provider_label_look(hex: &str, dark: bool) -> Option<(Hsla, Hsla)> {
+    let hex = hex.trim_start_matches('#');
+    if hex.len() != 6 {
+        return None;
+    }
+    let n = u32::from_str_radix(hex, 16).ok()?;
+    let c: Hsla = gpui::rgb(n).into();
+    let fill = gpui::hsla(c.h, c.s.min(0.65), if dark { 0.24 } else { 0.90 }, 1.);
+    Some((fill, on_color(fill)))
+}
+
+/// WCAG contrast of two colours (1 to 21).
+pub fn contrast(a: Hsla, b: Hsla) -> f32 {
+    let lum = |c: Hsla| {
+        let rgb = c.to_rgb();
+        let lin = |v: f32| {
+            if v <= 0.04045 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(rgb.r) + 0.7152 * lin(rgb.g) + 0.0722 * lin(rgb.b)
+    };
+    let (x, y) = (lum(a), lum(b));
+    (x.max(y) + 0.05) / (x.min(y) + 0.05)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{on_color, surely_fits};
+    use super::{contrast, on_color, provider_label_look, surely_fits};
+
+    #[test]
+    fn every_provider_label_colour_reads_at_aa_in_both_themes() {
+        // Every hue at many saturations and lightnesses, as providers let users pick any.
+        for r in (0..=255u32).step_by(17) {
+            for g in (0..=255u32).step_by(17) {
+                for b in (0..=255u32).step_by(17) {
+                    let hex = format!("{:06x}", (r << 16) | (g << 8) | b);
+                    for dark in [true, false] {
+                        let (fill, text) = provider_label_look(&hex, dark).unwrap();
+                        assert!(
+                            contrast(fill, text) >= 4.5,
+                            "#{hex} in {} reads at {:.2}",
+                            if dark { "Dark" } else { "Light" },
+                            contrast(fill, text)
+                        );
+                    }
+                }
+            }
+        }
+        assert!(provider_label_look("nope", true).is_none());
+        assert!(provider_label_look("#d73a4a", false).is_some());
+    }
 
     #[test]
     fn filled_chips_pick_the_readable_text_colour() {

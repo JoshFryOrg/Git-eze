@@ -9,6 +9,7 @@ impl Tab {
         let state = self.repo.as_ref().expect("repo open");
         let pane = div()
             .id("detail")
+            .on_hover(Self::closes_label_stack(cx))
             .key_context("Files")
             .track_focus(&self.files_focus)
             .on_mouse_down(
@@ -297,6 +298,7 @@ impl Tab {
             }
             None => div()
                 .id("detail")
+                .on_hover(Self::closes_label_stack(cx))
                 .w(px(self.panels.detail))
                 .flex_none()
                 .h_full()

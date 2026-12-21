@@ -3632,6 +3632,16 @@
 ]
 },
 {
+"name": "libloading",
+"version": "0.9.1",
+"licence": "ISC",
+"authors": "Simonas Kazlauskas <libloading@kazlauskas.me>",
+"source": "https://crates.io/crates/libloading/0.9.1",
+"texts": [
+189
+]
+},
+{
 "name": "libm",
 "version": "0.2.16",
 "licence": "MIT",
@@ -7968,6 +7978,17 @@
 },
 {
 "name": "windows",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows/0.101.0",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows",
 "version": "0.57.0",
 "licence": "MIT OR Apache-2.0",
 "authors": "Microsoft",
@@ -8011,6 +8032,17 @@
 },
 {
 "name": "windows-collections",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows-collections/0.101.0",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows-collections",
 "version": "0.2.0",
 "licence": "MIT OR Apache-2.0",
 "authors": "its authors",
@@ -8026,6 +8058,17 @@
 "licence": "MIT OR Apache-2.0",
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-collections/0.3.2",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows-core",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows-core/0.101.0",
 "texts": [
 364,
 365
@@ -8066,6 +8109,17 @@
 },
 {
 "name": "windows-future",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows-future/0.101.0",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows-future",
 "version": "0.2.1",
 "licence": "MIT OR Apache-2.0",
 "authors": "its authors",
@@ -8088,6 +8142,17 @@
 },
 {
 "name": "windows-implement",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows-implement/0.101.0",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows-implement",
 "version": "0.57.0",
 "licence": "MIT OR Apache-2.0",
 "authors": "Microsoft",
@@ -8103,6 +8168,17 @@
 "licence": "MIT OR Apache-2.0",
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-implement/0.60.2",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows-interface",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows-interface/0.101.0",
 "texts": [
 364,
 365
@@ -8165,6 +8241,17 @@
 },
 {
 "name": "windows-numerics",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows-numerics/0.101.0",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows-numerics",
 "version": "0.2.0",
 "licence": "MIT OR Apache-2.0",
 "authors": "its authors",
@@ -8180,6 +8267,17 @@
 "licence": "MIT OR Apache-2.0",
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-numerics/0.3.1",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows-reference",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows-reference/0.101.0",
 "texts": [
 364,
 365
@@ -8363,10 +8461,32 @@
 },
 {
 "name": "windows-threading",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows-threading/0.101.0",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows-threading",
 "version": "0.2.1",
 "licence": "MIT OR Apache-2.0",
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-threading/0.2.1",
+"texts": [
+364,
+365
+]
+},
+{
+"name": "windows-time",
+"version": "0.101.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "its authors",
+"source": "https://crates.io/crates/windows-time/0.101.0",
 "texts": [
 364,
 365

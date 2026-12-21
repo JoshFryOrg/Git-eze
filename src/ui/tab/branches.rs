@@ -85,7 +85,25 @@ impl Tab {
         };
         let pin = (state.pinned_branch.as_deref() != Some(full_ref.as_str())).then_some(full_ref);
         state.pinned_branch = pin.clone();
-        state.relayout();
+        // Laid out again off the UI thread; the rows on screen stay until it is done.
+        let tip = state.pinned_tip();
+        let commits = state.commits.clone();
+        cx.spawn(async move |this, cx| {
+            let t2 = tip.clone();
+            let laid = cx
+                .background_spawn(async move { crate::app::repo_view::lay_out(&commits, t2) })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(state) = this.repo.as_mut()
+                    && state.pinned_tip() == tip
+                    && state.rows.len() == laid.1.len()
+                {
+                    state.take_layout(tip, laid);
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         let root = state.repo.root.clone();
         crate::ui::app_state::update_settings(cx, |st| {
             st.update_repo(&root, |p| p.pinned_branch = pin)
@@ -432,11 +450,14 @@ impl Tab {
         let busy = self.busy || self.progress.is_some();
         let mode = self.settings.pull_mode;
         let bare = self.repo.as_ref().is_some_and(|s| s.repo.bare);
-        let (ahead, behind) = self
+        // With an upstream both buttons always show their count, 0 included (maintainer,
+        // 2026-12-18); with none there is nothing to count against.
+        let counts = self
             .repo
             .as_ref()
             .and_then(|s| s.status.as_ref())
-            .map_or((0, 0), |st| (st.branch.ahead, st.branch.behind));
+            .filter(|st| st.branch.upstream.is_some())
+            .map(|st| (st.branch.ahead, st.branch.behind));
         let weak = cx.entity().downgrade();
         let weak2 = weak.clone();
         div()
@@ -445,12 +466,13 @@ impl Tab {
             .gap_1()
             .child(
                 self.tool("fetch", crate::ui::icons::FETCH, s::FETCH)
+                    .tooltip(s::FETCH_TIP)
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, w, cx| this.fetch(w, cx))),
             )
             .child(
                 self.tool("pull-main", crate::ui::icons::PULL, s::PULL)
-                    .count((behind > 0).then(|| format!("↓{behind}")))
+                    .count(counts.map(|(_, behind)| format!("↓{behind}")))
                     .tooltip(s::PULL_TIP)
                     .menu_tip(s::PULL_OPTIONS)
                     .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx)))
@@ -477,7 +499,8 @@ impl Tab {
             )
             .child(
                 self.tool("push-main", crate::ui::icons::PUSH, s::PUSH)
-                    .count((ahead > 0).then(|| format!("↑{ahead}")))
+                    .tooltip(s::PUSH_TIP)
+                    .count(counts.map(|(ahead, _)| format!("↑{ahead}")))
                     .menu_tip(s::PUSH_OPTIONS)
                     .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
                     .disabled(busy)
@@ -521,38 +544,74 @@ impl Tab {
         .detach();
     }
 
-    /// The running command's name, git's last progress line and Cancel, then what it finished;
-    /// floating over the top of the panes, so nothing under it moves when it comes and goes.
-    pub(super) fn render_progress_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// Whether the graph, and so its bar, is what the centre shows.
+    pub(super) fn graph_on_screen(&self) -> bool {
+        self.editor.is_none()
+            && self.rebase.is_none()
+            && self.conflict.is_none()
+            && self.explore.is_none()
+            && self.diff_open.is_none()
+            && self.pr_view.is_none()
+            && self.issue_view.is_none()
+    }
+
+    /// The running command's name, git's last progress line and Cancel, then what it finished.
+    fn progress_row(&self, cx: &mut Context<Self>) -> Option<Div> {
         let theme = cx.theme().clone();
-        let content = crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx);
-        let content = if let Some((label, p)) = self.progress.as_ref() {
+        let row = div().flex().items_center().gap_2().min_w_0();
+        Some(if let Some((label, p)) = self.progress.as_ref() {
             let p = p.clone();
-            content
-                .child(div().font_weight(FontWeight::SEMIBOLD).child(*label))
-                .child(
-                    div()
-                        .min_w_0()
-                        .max_w(px(crate::ui::layout::TOAST_LINE_W))
-                        .truncate()
-                        .text_color(theme.muted_foreground)
-                        .child(p.line()),
-                )
-                .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("cancel-op", crate::ui::button::Size::Small)
-                        .label(s::CANCEL)
-                        .on_click(move |_, _, _| p.cancel()),
-                    true,
-                ))
+            row.child(
+                div()
+                    .flex_none()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(*label),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .max_w(px(crate::ui::layout::TOAST_LINE_W))
+                    .truncate()
+                    .text_color(theme.muted_foreground)
+                    .child(p.line()),
+            )
+            .child(crate::ui::toolbar::pointer(
+                crate::ui::button::secondary("cancel-op", crate::ui::button::Size::Small)
+                    .label(s::CANCEL)
+                    .on_click(move |_, _, _| p.cancel()),
+                true,
+            ))
         } else {
-            content
-                .child(crate::ui::icons::inline(crate::ui::icons::DONE).text_color(theme.success))
+            row.child(crate::ui::icons::inline(crate::ui::icons::DONE).text_color(theme.success))
                 .child(
                     div()
                         .font_weight(FontWeight::SEMIBOLD)
                         .child(self.progress_done?),
                 )
-        };
+        })
+    }
+
+    /// The progress at the right of the graph's bar (maintainer, 2026-12-18: in the bar above
+    /// the graph, not floating over the column headers).
+    pub(super) fn render_progress_inline(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        Some(
+            self.progress_row(cx)?
+                .id("progress-inline")
+                .ml_auto()
+                .flex_shrink(1.)
+                .text_xs()
+                .into_any_element(),
+        )
+    }
+
+    /// The same, floating over the top of the panes while something other than the graph fills
+    /// the centre (a diff, the editor), so nothing under it moves when it comes and goes.
+    pub(super) fn render_progress_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if self.graph_on_screen() {
+            return None;
+        }
+        let theme = cx.theme().clone();
+        let content = self.progress_row(cx)?;
         Some(
             div()
                 .absolute()
@@ -572,7 +631,7 @@ impl Tab {
                         .rounded(theme.radius)
                         .shadow_md()
                         .overflow_hidden()
-                        .child(content.py_2()),
+                        .child(content.px_3().py_2()),
                 )
                 .into_any_element(),
         )
@@ -599,10 +658,11 @@ impl Tab {
                         )
                         .when(self.ai_available(cx), |d| {
                             d.child(crate::ui::toolbar::pointer(
-                                crate::ui::button::ghost(
+                                crate::ui::button::secondary(
                                     "explain-error",
                                     crate::ui::button::Size::Small,
                                 )
+                                .icon(crate::ui::icons::AI)
                                 .label(s::AI_EXPLAIN)
                                 .tooltip(s::AI_EXPLAIN_TIP)
                                 .disabled(self.busy)
@@ -617,6 +677,7 @@ impl Tab {
                                 "dismiss-error",
                                 crate::ui::button::Size::Small,
                             )
+                            .icon(crate::ui::icons::CLOSE)
                             .label(s::DISMISS)
                             .on_click(cx.listener(|this, _, _, cx| {
                                 this.op_error = None;
@@ -916,24 +977,29 @@ pub(super) enum SideItem {
         label: String,
         depth: usize,
     },
-    /// The stash and hooks (0), worktree (1) and GitHub (2) sections, each one item.
+    /// A section built whole as one item: one of the `TAIL_*` numbers.
     Tail(u8),
 }
 
+pub(super) const TAIL_STASHES: u8 = 0;
+pub(super) const TAIL_WORKTREES: u8 = 1;
+pub(super) const TAIL_ISSUES: u8 = 2;
+pub(super) const TAIL_PRS: u8 = 3;
+pub(super) const TAIL_ACTIONS: u8 = 4;
+pub(super) const TAIL_HOOKS: u8 = 5;
+
 /// Tells the list which items changed between `old` and `new`: the run between their common
 /// start and end is spliced, so the scroll position holds when rows above it do not change.
-/// The tail sections are always measured again, as their contents change without their item.
+/// The whole-section items are always measured again, as their contents change without their item.
 pub(super) fn sync_list(state: &ListState, old: &[SideItem], new: &[SideItem]) {
     let (from, old_end, new_end) = changed_run(old, new);
     if from < old_end || from < new_end {
         state.splice(from..old_end, new_end - from);
     }
-    let tails = new
-        .iter()
-        .position(|i| matches!(i, SideItem::Tail(_)))
-        .unwrap_or(new.len());
-    if tails < new.len() {
-        state.remeasure_items(tails..new.len());
+    for (ix, item) in new.iter().enumerate() {
+        if matches!(item, SideItem::Tail(_)) {
+            state.remeasure_items(ix..ix + 1);
+        }
     }
 }
 

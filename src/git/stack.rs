@@ -174,6 +174,7 @@ pub async fn open_change_requests(
                 draft: false,
                 reviewers: Vec::new(),
                 labels: Vec::new(),
+                assignees: Vec::new(),
             })
             .await?;
         out.push(Opened::Created { head, base, url });

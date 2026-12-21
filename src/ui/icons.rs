@@ -65,6 +65,7 @@ pub const PULL: IconName = IconName::ArrowDownToLine;
 pub const PUSH: IconName = IconName::ArrowUpFromLine;
 /// Create a branch.
 pub const NEW_BRANCH: IconName = IconName::GitBranchPlus;
+pub const NEW_ISSUE: IconName = IconName::SquarePlus;
 /// Undo the last git action.
 pub const UNDO: IconName = IconName::Undo2;
 /// Redo it.
@@ -110,6 +111,8 @@ pub const QUICK: IconName = IconName::Zap;
 pub const PULL_REQUEST: IconName = IconName::GitPullRequest;
 /// Issues.
 pub const ISSUE: IconName = IconName::CircleDot;
+/// The ACTIONS section: CI runs.
+pub const ACTIONS: IconName = IconName::Server;
 /// Sign in to GitHub, add an account.
 pub const ADD_ACCOUNT: IconName = IconName::UserPlus;
 /// Done, signed in.

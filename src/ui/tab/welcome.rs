@@ -674,6 +674,27 @@ impl Tab {
                     .hover(|s| s.bg(theme.list_hover))
                     .child(icons::toolbar(icons::REPO).text_color(theme.muted_foreground))
                     .child(crate::ui::labels::clip_with_tip((id, i + 10_000), name, tip).flex_1())
+                    // Takes it off the list (a moved or deleted folder) without opening it.
+                    .child(
+                        div()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(crate::ui::toolbar::pointer(
+                                crate::ui::button::ghost(
+                                    (id, i + 20_000),
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label("×")
+                                .tooltip(s::RECENT_FORGET)
+                                .on_click({
+                                    let path = path.clone();
+                                    move |_, _, cx| {
+                                        cx.stop_propagation();
+                                        app_state::update_settings(cx, |s| s.forget_recent(&path));
+                                    }
+                                }),
+                                true,
+                            )),
+                    )
                     .on_click(cx.listener({
                         let path = path.clone();
                         move |this, _, w, cx| {
@@ -709,8 +730,14 @@ fn recent_menu(
         .item(open(s::OPEN_NEW_WINDOW, tools::Target::NewWindow))
         .separator()
         .item(
-            PopupMenuItem::new(if pinned { s::UNPIN } else { s::PIN }).on_click(move |_, _, cx| {
-                app_state::update_settings(cx, |s| s.toggle_pin(&p));
+            PopupMenuItem::new(if pinned { s::UNPIN } else { s::PIN }).on_click({
+                let p = p.clone();
+                move |_, _, cx| app_state::update_settings(cx, |s| s.toggle_pin(&p))
+            }),
+        )
+        .item(
+            PopupMenuItem::new(s::RECENT_FORGET).on_click(move |_, _, cx| {
+                app_state::update_settings(cx, |s| s.forget_recent(&p));
             }),
         )
 }

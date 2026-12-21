@@ -387,11 +387,7 @@ impl Tab {
             Rendered::Markdown(text) => {
                 // Images are refused: a README's picture links would otherwise be fetched,
                 // and the app's only network of its own is author pictures.
-                body = body.child(
-                    gpui_kit::component::text::TextView::markdown("fp-markdown", text.clone())
-                        .image_source(|_| ImageSource::from(|_: &mut Window, _: &mut App| None))
-                        .selectable(true),
-                );
+                body = body.child(crate::ui::markdown::view("fp-markdown", text, None));
             }
             Rendered::Json(text) => {
                 body = body.child(

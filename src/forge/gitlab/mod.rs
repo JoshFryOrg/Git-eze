@@ -180,6 +180,12 @@ impl Forge for Gl {
         )
     }
 
+    fn closed_issues(&self) -> crate::forge::ForgeFuture<'_, Vec<Issue>> {
+        Box::pin(async move {
+            model::parse_issues(&self.read(args::issue_list_closed(&self.repo)).await?)
+        })
+    }
+
     fn releases(&self) -> crate::forge::ForgeFuture<'_, Vec<Release>> {
         Box::pin(
             async move { model::parse_releases(&self.read(args::release_list(&self.repo)).await?) },
@@ -213,10 +219,31 @@ impl Forge for Gl {
             #[derive(serde::Deserialize)]
             struct Made {
                 web_url: String,
+                #[serde(default)]
+                iid: u64,
             }
-            Ok(serde_json::from_slice::<Made>(&out)
-                .map(|m| m.web_url)
-                .unwrap_or_default())
+            let made = serde_json::from_slice::<Made>(&out).ok();
+            // The REST call takes people only as ids: they are added by name with glab after.
+            if let Some(m) = made.as_ref().filter(|m| m.iid != 0) {
+                let on = crate::forge::Item::ChangeRequest(m.iid);
+                if !new.assignees.is_empty() {
+                    let c = crate::forge::Change {
+                        add: new.assignees.clone(),
+                        remove: Vec::new(),
+                    };
+                    self.act(args::update(&self.repo, on, "assignee", &c))
+                        .await?;
+                }
+                if !new.reviewers.is_empty() {
+                    let c = crate::forge::Change {
+                        add: new.reviewers.clone(),
+                        remove: Vec::new(),
+                    };
+                    self.act(args::update(&self.repo, on, "reviewer", &c))
+                        .await?;
+                }
+            }
+            Ok(made.map(|m| m.web_url).unwrap_or_default())
         })
     }
 
@@ -279,6 +306,73 @@ impl Forge for Gl {
         })
     }
 
+    fn timeline(
+        &self,
+        number: u64,
+    ) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::TimelineItem>> {
+        Box::pin(async move {
+            model::parse_notes(
+                &self
+                    .read(args::mr_notes(&self.host, &self.repo, number))
+                    .await?,
+            )
+        })
+    }
+
+    fn issue(&self, number: u64) -> crate::forge::ForgeFuture<'_, crate::forge::IssueDetail> {
+        Box::pin(async move {
+            let one = self
+                .read(args::issue_view(&self.host, &self.repo, number))
+                .await?;
+            let notes = model::parse_notes(
+                &self
+                    .read(args::issue_notes(&self.host, &self.repo, number))
+                    .await?,
+            )?;
+            model::parse_issue(&one, notes)
+        })
+    }
+
+    fn issue_comment<'a>(
+        &'a self,
+        number: u64,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            let f = Self::file(body)?;
+            self.act(args::issue_note(&self.host, &self.repo, number, &f.path))
+                .await
+        })
+    }
+
+    fn set_issue_state(&self, number: u64, open: bool) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(args::issue_state(&self.host, &self.repo, number, open))
+                .await
+        })
+    }
+
+    /// Title and description each reach GitLab from a file; returns the new issue's address.
+    fn create_issue<'a>(
+        &'a self,
+        new: &'a crate::forge::NewIssue,
+    ) -> crate::forge::ForgeFuture<'a, String> {
+        Box::pin(async move {
+            let (title, body) = (Self::file(&new.title)?, Self::file(&new.body)?);
+            let out = self
+                .runner
+                .run_async(
+                    args::issue_create(&self.host, &self.repo, &title.path, &body.path),
+                    Mode::User,
+                )
+                .await?;
+            if self.runner.dry_run {
+                return Ok(String::new());
+            }
+            model::parse_web_url(&out)
+        })
+    }
+
     fn review_comments(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<ReviewComment>> {
         Box::pin(async move {
             let out = self
@@ -314,6 +408,128 @@ impl Forge for Gl {
                 &self.host, &self.repo, number, &f.path,
             ))
             .await
+        })
+    }
+
+    fn run_jobs(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::RunJob>> {
+        Box::pin(async move {
+            model::parse_run_jobs(
+                &self
+                    .read(args::pipeline_jobs_all(&self.host, &self.repo, run_id))
+                    .await?,
+            )
+        })
+    }
+
+    fn job_log(&self, _run_id: u64, job_id: u64) -> crate::forge::ForgeFuture<'_, Vec<u8>> {
+        Box::pin(async move {
+            self.read(args::job_trace(&self.host, &self.repo, job_id))
+                .await
+        })
+    }
+
+    fn cancel_run(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move {
+            self.act(args::pipeline_cancel(&self.host, &self.repo, run_id))
+                .await
+        })
+    }
+
+    fn labels(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::LabelInfo>> {
+        Box::pin(async move {
+            model::parse_labels(&self.read(args::label_list(&self.host, &self.repo)).await?)
+        })
+    }
+
+    fn assignable_users(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::ForgeUser>> {
+        Box::pin(async move {
+            model::parse_members(&self.read(args::members(&self.host, &self.repo)).await?)
+        })
+    }
+
+    fn set_labels<'a>(
+        &'a self,
+        on: crate::forge::Item,
+        c: &'a crate::forge::Change,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move { self.act(args::update(&self.repo, on, "label", c)).await })
+    }
+
+    fn set_assignees<'a>(
+        &'a self,
+        on: crate::forge::Item,
+        c: &'a crate::forge::Change,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move { self.act(args::update(&self.repo, on, "assignee", c)).await })
+    }
+
+    fn request_reviewers<'a>(
+        &'a self,
+        number: u64,
+        c: &'a crate::forge::Change,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            self.act(args::update(
+                &self.repo,
+                crate::forge::Item::ChangeRequest(number),
+                "reviewer",
+                c,
+            ))
+            .await
+        })
+    }
+
+    fn set_change_request_open(
+        &self,
+        number: u64,
+        open: bool,
+    ) -> crate::forge::ForgeFuture<'_, ()> {
+        Box::pin(async move { self.act(args::mr_state(&self.repo, number, open)).await })
+    }
+
+    fn edit_comment<'a>(
+        &'a self,
+        on: crate::forge::Item,
+        id: &'a str,
+        body: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            if id.is_empty() || !id.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(GitError::Other(
+                    "this comment cannot be edited from here".into(),
+                ));
+            }
+            let f = Self::file(body)?;
+            self.act(args::note_edit(&self.host, &self.repo, on, id, &f.path))
+                .await
+        })
+    }
+
+    /// Draft notes, then one publish (D4); the approval and summary follow.
+    fn submit_review<'a>(
+        &'a self,
+        number: u64,
+        r: &'a crate::forge::NewReview,
+    ) -> crate::forge::ForgeFuture<'a, ()> {
+        Box::pin(async move {
+            if !r.comments.is_empty() {
+                let m = model::parse_mr_view(&self.read(args::mr_view(&self.repo, number)).await?)?;
+                let refs = m.diff_refs.ok_or_else(|| {
+                    GitError::Other("GitLab did not say what this merge request's diff is".into())
+                })?;
+                for c in &r.comments {
+                    let f = Self::file(&model::new_draft_note(c, &refs))?;
+                    self.act(args::mr_draft_note(&self.host, &self.repo, number, &f.path))
+                        .await?;
+                }
+                self.act(args::mr_publish_drafts(&self.host, &self.repo, number))
+                    .await?;
+            }
+            match r.verdict {
+                Some(kind) => self.review(number, kind, &r.body).await,
+                None if !r.body.trim().is_empty() => self.comment(number, &r.body).await,
+                None => Ok(()),
+            }
         })
     }
 

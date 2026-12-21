@@ -57,14 +57,22 @@ and retry"). Interactive rebase lives in `ui::tab::rebase`: `RebaseEditor` (on `
 replaces the graph while open (`render_rebase`), with rows newest first, an action dropdown, drag (`on_drag` /
 `on_drop` with `DraggedRow`), keys in the `"Rebase"` key context (Up/Down, Alt+Up/Down, P R E S F D,
 Ctrl+Enter, Escape) and a message box for a reword or a squash group; the commit menu's rebase items come from
-`commit_rebase_items`. Conflicts live in `ui::tab::conflicts`: `ConflictEditor` (on `Tab`, per window) replaces the graph
-(`render_conflict`) with one choice card per conflict ("Keep current (main)" / "Take incoming (feature)" / "Keep
+`commit_rebase_items`. Conflicts live in `ui::tab::conflicts`: `ConflictEditor` (on `Tab`, per window) opens from the right
+panel's Conflicted list and sits in the centre below the graph, which keeps `layout::CONFLICT_GRAPH_SHARE` of the
+height (`render_conflict`, laid out in `layout_view`) with one choice card per conflict ("Keep current (main)" / "Take incoming (feature)" / "Keep
 both", names from `short_names`), and behind Details the current and incoming `EditorState` panes and the editable result
 with conflict rows coloured by a `LineDecorationProvider`; then the save footer; other kinds get a card (`render_special`).
 Resolving goes through `resolve_path`, which records the path on `RepoState::resolved` and opens the next
-conflicted file. GitHub lives in `ui::tab::github`: the PULL REQUESTS and ISSUES sections (`render_github_sections`,
+conflicted file. While git has paused an operation the commit box gives way to `render_op_box` (Continue, Skip,
+Abort; ids `op-continue`, `op-skip`, `op-abort`), the working tree stays selected (`merge_graph` does not jump to
+HEAD), and the in-progress banner keeps only its summary and Resolve. Switching: `checkout_local` and a remote
+checkout onto an existing branch call `show_switch` (`RepoState::show_switch`: the label bold, the WIP row on the
+new tip) before git runs and `switch_refused` (`undo_switch`) when git refuses; a worktree switch keeps the old
+folder's status dimmed behind an occluding layer (`RepoState::status_stale`) until the new one is read; a refresh
+keeps a selected commit still in the graph and otherwise selects and scrolls to the new HEAD, and never closes an
+open working-tree diff to do so. GitHub lives in `ui::tab::github`: the PULL REQUESTS and ISSUES sections (`render_github_sections`,
 filter `Tab::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`), the pull request view
-(`PrView` on `Tab`, per window, `render_pr`, shown after the diff in `render_repo`'s order), the toolbar
+(`PrView` on `Tab`, per window; `github/pr.rs`: `render_pr` draws a header (title clamped to two lines, `state_pill`, branch chips, one facts strip with empty groups hidden), actions grouped by purpose (one primary by state: Ready for review on a draft, else Merge; Review menu; Comment; Check out; the rest under `pr-more`), and the four `PrTab`s, Alt+1 to Alt+4; the Conversation tab is `timeline_card`s from `PrView::timeline`), the issue view (`IssueView`, `github/issue.rs`, `render_issue`, shown after the pull request view; New issue in the ISSUES header), every body through `ui::markdown::view` with `Tab::link_router`, the toolbar
 Checks button (`render_checks_button`), dialogs for merge, comments, reviews and "Start a pull request…"
 (`text_dialog`, `pr_dialog`), and `gh_action` for every `gh` write; reads run from `refresh_github` and the
 focused-window timer `start_github_timer`. Exploring lives in `ui::tab::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Tab`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame, Compare}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::tab::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `follow_held_branch` (called first by `checkout_local`: switches to the worktree holding the branch), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Tab::marked`, `mark`) for cherry-pick and

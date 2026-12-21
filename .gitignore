@@ -9,3 +9,4 @@ PROJECT.md
 # aislop's local run history (the config and CI baseline are kept)
 .aislop/history.jsonl
 .aislop/baseline.json
+__pycache__/
