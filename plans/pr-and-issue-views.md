@@ -46,22 +46,22 @@ screenshotted (Dark and Light) with throwaway data.
    one facts strip (reviewers, assignees, labels, checks; empty groups hidden). One primary action chosen by
    state (Merge split button with allowed methods, Mark ready, Approve), a Review split button, Check out, and
    an overflow menu. Tabs (D2), Ctrl+1..4.
-2. **(Done for GitHub and GitLab: read-only cards plus Comment in a dialog; other providers keep `timeline: false`; inline composer not built.)** **Conversation timeline**: `TimelineItem` (comment, review, event) and `Forge::timeline` per backend
+2. **(Done for GitHub, GitLab and Gitea/Forgejo; inline composer built (Ctrl+Enter sends); Azure DevOps and Bitbucket keep `timeline: false`, reasons in `rulebook/forges.md`.)** **Conversation timeline**: `TimelineItem` (comment, review, event) and `Forge::timeline` per backend
    (gh `pr view --json comments,reviews`, glab notes, tea comments, az threads, Bitbucket comments). Cards with
    face, login, time, edited mark, Markdown body; line comments grouped in place with Reply; an inline
    composer (Ctrl+Enter).
-3. **Commits, Files changed, Checks tabs**: commits by day with unfolding messages; files as path or tree
+3. **(Done: commits by day with unfolding messages, Path/Tree files sharing the staging toggle, pending review for GitHub, GitLab and Gitea, Re-run failed per pipeline.)** **Commits, Files changed, Checks tabs**: commits by day with unfolding messages; files as path or tree
    opening the centre diff with line comments and a pending review (D4); checks grouped by pipeline with Re-run
    failed.
-4. **(Done for GitHub and GitLab, with CLI; no Open / Closed / Mine filter yet; Azure, Gitea and Bitbucket keep `issue_view: false`.)** **Issue view**: `IssueDetail`, `Forge::issue`, `issue_comment`, `set_issue_state`, `create_issue` per
+4. **(Done for GitHub, GitLab and Gitea/Forgejo, with CLI and the Open / Closed / Mine filter; Azure and Bitbucket keep `issue_view: false`.)** **Issue view**: `IssueDetail`, `Forge::issue`, `issue_comment`, `set_issue_state`, `create_issue` per
    backend (gh issue, glab, tea, az boards work items (D5)); sidebar click opens it; New issue in the section
    header; Open / Closed / Mine filter. CLI `issue.comment|close|reopen|create`.
-5. **Labels, assignees, reviewers, close and reopen, edit comments**: `set_labels`, `set_assignees`,
+5. **(Done for GitHub and GitLab, with CLI; label colours contrast-checked; other providers keep the flags off.)** **Labels, assignees, reviewers, close and reopen, edit comments**: `set_labels`, `set_assignees`,
    `request_reviewers`, `set_state`, `edit_comment`, plus `labels()` and `assignable_users()` for pickers;
    capability flags; searchable picker popovers from the facts strip.
-6. **CI runs**: jobs, `run`, `job_log` (capped, D8), `cancel_run`, `rerun_all`; an in-app log pane (virtual
+6. **(Done for GitHub and GitLab (GitLab has no "run all again"); Azure, Gitea, Bitbucket off.)** **CI runs**: jobs, `run`, `job_log` (capped, D8), `cancel_run`, `rerun_all`; an in-app log pane (virtual
    list, ANSI stripped, Find); the sidebar ACTIONS rows open it. CLI `run.list|view|log|rerun|cancel`.
-7. **Merge methods, draft, create PR everywhere**: the merge dialog offers only the repo's allowed methods;
+7. **(Done: GitHub reads allowed methods, Gitea drafts as `WIP:`, assignees in the create dialog (GitHub, GitLab); reviewers and labels in the create dialog not built.)** **Merge methods, draft, create PR everywhere**: the merge dialog offers only the repo's allowed methods;
    Gitea drafts (D3); the create dialog gains assignees, reviewers and labels where capable.
 8. **Proof and docs**: a capability table test; real providers checked at the window
    (`docs/manual-checks.md`); `rulebook/forges.md`, `rulebook/ui.md`, the skills and `GLOSSARY.md` updated;
