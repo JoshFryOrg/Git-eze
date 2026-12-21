@@ -10,6 +10,9 @@ pub const MIN_WINDOW: (f32, f32) = (800., 560.);
 
 /// A video's progress bar's height.
 pub const PROGRESS_BAR: f32 = 6.;
+/// The bar above the graph (search, filter, views, progress), in rems: an icon button (1.6) and a
+/// little air, tall enough for a small labelled button so its height never changes.
+pub const GRAPH_BAR_H: f32 = 2.2;
 /// The floating progress notice: its gap below the top of the panes, its widest, and the widest
 /// of git's progress line inside it.
 pub const TOAST_INSET: f32 = 8.;
