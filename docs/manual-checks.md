@@ -13,7 +13,7 @@ and record here what they saw; the rest is for the maintainer. When a check is d
 - The commit menu (grouped submenus with icons: Reset, Rebase, Compare, Tag, Patch, Bisect, Copy).
 - Search: matches dimmed and counted ("2 of 4"), Enter steps, the field picker and icon toggles.
 - The left panel's Local, Tags, Stashes and Worktrees sections; a worktree tab; the stash node and tag labels.
-- File previews (images side by side / Swipe / Onion skin, zip list, PDF pages, rendered Markdown) in both themes.
+- File previews (images side by side / Swipe / Onion skin, zip list, PDF page strip, a font, rendered Markdown) in both themes.
 - The empty window and a repository at 900 px; the shortcut sheet; the Clone dialog.
 - AI: the commit box's Write with AI against a fake `claude` (preview, progress, draft, Use this message).
 

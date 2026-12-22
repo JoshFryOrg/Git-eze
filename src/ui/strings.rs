@@ -1,8 +1,10 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
 mod features;
+mod previews;
 mod reviews;
 pub use features::*;
+pub use previews::*;
 pub use reviews::*;
 
 pub const APP_NAME: &str = "Git-eze";

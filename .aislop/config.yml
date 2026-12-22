@@ -26,3 +26,7 @@ overrides:
   - files: ["src/forge/**", "src/git/credentials.rs", "src/git/problem.rs"]
     rules:
       ai-slop/hardcoded-url: off
+  # `ttf_parser::OutlineBuilder::curve_to` takes a curve's three points as six numbers: its trait, not ours.
+  - files: ["src/app/file_preview/font.rs"]
+    rules:
+      complexity/too-many-params: off

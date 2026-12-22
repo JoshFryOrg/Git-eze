@@ -49,6 +49,8 @@ mod ui_tests_files;
 #[cfg(test)]
 mod ui_tests_forge;
 #[cfg(test)]
+mod ui_tests_previews;
+#[cfg(test)]
 mod ui_tests_safety;
 mod updates;
 mod welcome;

@@ -348,6 +348,7 @@ mod tests {
         for f in [
             "src/ui/strings.rs",
             "src/ui/strings/features.rs",
+            "src/ui/strings/previews.rs",
             "src/ui/strings/reviews.rs",
         ] {
             found.extend(unexplained(&std::fs::read_to_string(root.join(f)).unwrap()));

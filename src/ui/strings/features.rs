@@ -476,6 +476,7 @@ pub fn fp_kind(kind: crate::app::file_preview::Kind) -> String {
         TarGz => "Compressed TAR archive".into(),
         Gzip => "Gzip file".into(),
         Pdf => "PDF document".into(),
+        Font(f) => super::fp_font_kind(f).into(),
         Mp4 => "MP4 video".into(),
         Matroska => "Matroska/WebM video".into(),
         LfsPointer => FP_LFS.into(),

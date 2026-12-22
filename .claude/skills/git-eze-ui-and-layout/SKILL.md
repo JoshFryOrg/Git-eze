@@ -43,6 +43,10 @@ commands). The graph, file list and diff each track their own focus handle with 
 summaries, "Open in player", and the rendered Markdown/CSV/JSON view behind the diff header's eye button) live in
 `ui::tab::file_preview`: a `FileView` on `DiffExtra::File` (diff panel) or `ConflictEditor::preview` (binary
 conflicts), found again through its `Target` (`file_view_mut`), whose prefix (`fp`, `fpc`) keeps element ids apart.
+Everything it draws (images, a font's letters, a PDF's pages) is decoded off the UI thread into `RenderImage`s held by
+the view's `Pictures` entity (`file_preview/pictures.rs`), whose release drops them: gpui's own image cache
+(`img(Arc<Image>)`) keeps every decoded picture until the app quits, and dropping it there still leaves the texture.
+Draw a new kind the same way, never through `img(Arc<Image>)`.
 The palette, sheet, settings page, Find bar, browse and `open_repo_in` live in
 `ui::tab::tools`.
 

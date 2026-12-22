@@ -25,7 +25,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "ui/tab/file_preview.rs",
         2,
-        "rendering PDF pages and highlighted text after the awaited read",
+        "drawing PDF pages, font samples and pictures, and highlighted text, after the awaited read",
     ),
     (
         "ui/tab/signing.rs",

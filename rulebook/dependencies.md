@@ -60,6 +60,9 @@ Written by agents and can be wrong: the maintainer is the authority.
   have been a new tree for a few hundred lines we test ourselves (the pipe's DACL test included).
 - **`raw-window-handle` 0.6** (Windows only; MIT OR Apache-2.0 OR Zlib, vetted 2026-12-22 at 0.6.2, not yanked) names the
   type gpui returns for a window's handle, to move the dragged tab's picture; already in the tree through gpui.
+- **`ttf-parser`** (MIT OR Apache-2.0, vetted 2026-12-22 at 0.25.1, the latest, not yanked; already in the tree
+  through gpui) reads a changed font's names and outlines for file previews. Safe code only, no table copied; what it
+  does not bound (glyphs made of glyphs) `app::file_preview::font` does, with a deadline.
 - **`pdfium-render`** (MIT OR Apache-2.0, vetted 2026-12-16 at 0.9.7, the latest, not yanked) draws PDF pages in
   file previews from the PDFium library beside the executable, bound at run time (`bind_to_library`), so a build
   without the library still runs. Default features off; `pdfium_latest` (the 8179 API) and `thread_safe` only, no
