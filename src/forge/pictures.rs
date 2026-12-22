@@ -101,6 +101,62 @@ pub fn github_args(url: &str) -> Vec<String> {
         .collect()
 }
 
+/// The most branch / path splits tried for one file picture (a branch name may hold `/`).
+const MAX_REF_SPLITS: usize = 4;
+
+/// A picture that is a file in a repository (`raw.githubusercontent.com/o/r/<ref>/<path>`, or
+/// `github.com/o/r/raw|blob/<ref>/<path>`): `gh api` calls for the contents API, one per way of
+/// splitting the branch from the path, shortest branch first. gh signs in only to its API host,
+/// so a private repository's raw address answers 404 (checked against GitHub, 2026-12-21).
+/// Empty for any other address.
+pub fn github_file_tries(url: &str) -> Vec<Vec<String>> {
+    let Some((host, path)) = https_host(url) else {
+        return Vec::new();
+    };
+    let path = path.split(['?', '#']).next().unwrap_or_default();
+    let parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
+    let rest = match (host.as_str(), parts.as_slice()) {
+        ("raw.githubusercontent.com", [o, r, rest @ ..]) => Some((o, r, rest)),
+        ("github.com", [o, r, kind, rest @ ..]) if *kind == "raw" || *kind == "blob" => {
+            Some((o, r, rest))
+        }
+        _ => None,
+    };
+    let Some((owner, repo, rest)) = rest else {
+        return Vec::new();
+    };
+    let ok = |s: &str| s != "." && s != ".." && !s.contains('\\');
+    if rest.len() < 2 || !rest.iter().all(|s| ok(s)) || !ok(owner) || !ok(repo) {
+        return Vec::new();
+    }
+    // `refs/heads/<name>/...` names the branch whole.
+    let (rest, fixed) = match rest {
+        ["refs", "heads", tail @ ..] if tail.len() >= 2 => (tail, true),
+        _ => (rest, false),
+    };
+    (1..rest.len())
+        .take(if fixed {
+            rest.len() - 1
+        } else {
+            MAX_REF_SPLITS
+        })
+        .map(|k| {
+            let (r, p) = (rest[..k].join("/"), rest[k..].join("/"));
+            [
+                "api",
+                "--method",
+                "GET",
+                "-H",
+                "Accept: application/vnd.github.raw",
+                &format!("repos/{owner}/{repo}/contents/{p}?ref={r}"),
+            ]
+            .iter()
+            .map(|s| s.to_string())
+            .collect()
+        })
+        .collect()
+}
+
 /// The GitLab API path of an upload in project `repo` on `host`, for `glab api`: from
 /// `https://host/group/proj/uploads/<secret>/<file>`, `https://host/-/project/<id>/uploads/...`
 /// or the relative `/uploads/<secret>/<file>` GitLab writes in bodies. `None` for any other
@@ -371,5 +427,32 @@ mod tests {
         assert_eq!(s.ready("u"), None);
         s.finish("u", Picture::Ready("p.png".into()));
         assert_eq!(s.ready("u"), Some(PathBuf::from("p.png")));
+    }
+
+    #[test]
+    fn a_repository_file_picture_goes_through_the_contents_api() {
+        let t = github_file_tries("https://raw.githubusercontent.com/o/r/feature/x/pic.png?t=1");
+        let last = |v: &Vec<String>| v.last().cloned().unwrap_or_default();
+        assert_eq!(
+            t.iter().map(last).collect::<Vec<_>>(),
+            vec![
+                "repos/o/r/contents/x/pic.png?ref=feature",
+                "repos/o/r/contents/pic.png?ref=feature/x",
+            ]
+        );
+        assert!(t[0].contains(&"Accept: application/vnd.github.raw".to_string()));
+        assert_eq!(
+            github_file_tries("https://github.com/o/r/blob/main/docs/a.png")
+                .iter()
+                .map(last)
+                .next(),
+            Some("repos/o/r/contents/docs/a.png?ref=main".to_string())
+        );
+        assert!(github_file_tries("https://github.com/user-attachments/assets/x").is_empty());
+        assert!(github_file_tries("https://raw.githubusercontent.com/o/r/main").is_empty());
+        assert!(
+            github_file_tries("https://raw.githubusercontent.com/o/r/main/../x.png").is_empty()
+        );
+        assert!(github_file_tries("https://evil.test/o/r/main/x.png").is_empty());
     }
 }

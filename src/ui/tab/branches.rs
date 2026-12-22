@@ -450,8 +450,9 @@ impl Tab {
         let busy = self.busy || self.progress.is_some();
         let mode = self.settings.pull_mode;
         let bare = self.repo.as_ref().is_some_and(|s| s.repo.bare);
-        // With an upstream both buttons always show their count, 0 included (maintainer,
-        // 2026-12-18); with none there is nothing to count against.
+        // A button shows its arrow and count only when there is something to pull or push
+        // (maintainer, 2026-12-21, replacing 2026-12-18's "0 included"); with no upstream there
+        // is nothing to count against.
         let counts = self
             .repo
             .as_ref()
@@ -472,7 +473,11 @@ impl Tab {
             )
             .child(
                 self.tool("pull-main", crate::ui::icons::PULL, s::PULL)
-                    .count(counts.map(|(_, behind)| format!("↓{behind}")))
+                    .count(
+                        counts
+                            .filter(|(_, behind)| *behind > 0)
+                            .map(|(_, behind)| format!("↓{behind}")),
+                    )
                     .tooltip(s::PULL_TIP)
                     .menu_tip(s::PULL_OPTIONS)
                     .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx)))
@@ -500,7 +505,11 @@ impl Tab {
             .child(
                 self.tool("push-main", crate::ui::icons::PUSH, s::PUSH)
                     .tooltip(s::PUSH_TIP)
-                    .count(counts.map(|(ahead, _)| format!("↑{ahead}")))
+                    .count(
+                        counts
+                            .filter(|(ahead, _)| *ahead > 0)
+                            .map(|(ahead, _)| format!("↑{ahead}")),
+                    )
                     .menu_tip(s::PUSH_OPTIONS)
                     .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
                     .disabled(busy)

@@ -164,7 +164,7 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 
 ## Plain words (git's word, and what the screen says)
 
-The UI word for each of git's own words (`rulebook/ui.md`, "Plain words"; `plans/plain-words.md`). Git's word may
+The UI word for each of git's own words (`rulebook/ui.md`, "Plain words"; `decisions/plain-words.md`). Git's word may
 stay beside the plain one in brackets, in a tooltip or in the command log, never alone. `ui::scan`'s
 `git_words_come_with_a_plain_one` test reads this table: every word it lists has a row here.
 

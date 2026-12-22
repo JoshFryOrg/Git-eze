@@ -203,14 +203,12 @@ impl Forge for Tea {
                 .act(args::pulls_create(
                     &self.repo,
                     self.login().await,
-                    &new.head,
-                    &new.base,
+                    new,
                     &if new.draft {
                         crate::forge::with_wip(&new.title, true)
                     } else {
                         new.title.clone()
                     },
-                    &new.body,
                 ))
                 .await?;
             Ok(model::parse_created_url(&out))

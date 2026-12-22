@@ -198,9 +198,13 @@ impl Forge for Az {
                 .runner
                 .run_async(args::pr_create(r, &body.path), Mode::User)
                 .await?;
-            Ok(model::parse_created(&out)
-                .map(|id| r.pr_web_url(id))
-                .unwrap_or_default())
+            let id = model::parse_created(&out);
+            // The REST body takes reviewers only as ids: they are added by name after.
+            if let Some(id) = id.filter(|_| !new.reviewers.is_empty()) {
+                self.act(args::pr_reviewers_add(r, id, &new.reviewers))
+                    .await?;
+            }
+            Ok(id.map(|id| r.pr_web_url(id)).unwrap_or_default())
         })
     }
 

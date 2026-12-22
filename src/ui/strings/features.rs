@@ -45,6 +45,9 @@ pub const JOSH_DIVERGED: &str = "Both the view and the repository have new commi
 pub const CMD_UPDATES: &str = "Updates";
 pub const UPD_TITLE: &str = "Updates";
 pub const UPD_BADGE_TIP: &str = "An update is waiting";
+pub const UPD_BANNER_READY: &str = "is ready to install";
+pub const UPD_BANNER_NOW: &str = "Update now";
+pub const UPD_BANNER_LATER: &str = "Later";
 pub const UPD_CHECK_NOW: &str = "Check now";
 pub const UPD_CHECKING: &str = "Checking…";
 pub const UPD_NEVER: &str = "Not checked yet. Check now to look for new versions through gh.";
@@ -536,6 +539,7 @@ pub const AI_REASON_LFS: &str = "large file storage";
 pub const AI_REASON_TOO_LARGE: &str = "too large";
 pub const AI_SUMMARY_ONLY: &str = "summary only";
 pub const AI_NOTHING_TO_SEND: &str = "Nothing staged can be sent.";
+pub const AI_STAGE_FIRST: &str = "Stage a change first, then AI can describe it";
 pub const AI_NOT_INSTALLED: &str = "Claude Code is not installed.";
 pub const AI_SIGNED_OUT: &str =
     "Claude Code is not signed in. Run claude auth login in a terminal.";

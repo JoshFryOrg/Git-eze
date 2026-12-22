@@ -233,6 +233,7 @@ impl Tab {
         div()
             .id(("worktree", ix))
             .flex()
+            .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
             .items_center()
             .gap_1()
             .px_2()

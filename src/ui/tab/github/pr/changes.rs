@@ -48,6 +48,7 @@ impl Tab {
                 div()
                     .id(("pr-commit-row", i))
                     .flex()
+                    .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
                     .items_center()
                     .gap_2()
                     .radius_row()

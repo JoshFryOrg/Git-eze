@@ -203,6 +203,7 @@ impl Tab {
                                 ),
                         ),
                 )
+                .children(self.render_co_authors(state, &c.id, &theme))
                 .children(self.render_signature(&c.id, cx))
                 .child(
                     div()
@@ -211,7 +212,19 @@ impl Tab {
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .font_family(theme.mono_font_family.clone())
-                        .child(format!("{} {}", s::COMMIT, &c.id[..8]))
+                        .child({
+                            // Clicking the id copies it, as the Commit id button does.
+                            let full = c.id.clone();
+                            div()
+                                .id("detail-sha")
+                                .cursor_pointer()
+                                .hover(|d| d.text_color(theme.foreground))
+                                .child(format!("{} {}", s::COMMIT, &c.id[..8]))
+                                .tooltip(crate::ui::menus::tip(s::COPY_SHA))
+                                .on_click(move |_, _, cx| {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
+                                })
+                        })
                         .child(format!(
                             "{} {}",
                             s::PARENTS,
@@ -312,6 +325,48 @@ impl Tab {
                 .when(!state.repo.bare, |d| d.child(self.render_working_tree(cx)))
                 .into_any_element(),
         }
+    }
+
+    /// The co-authors named in the commit's message (`Co-authored-by:`), each a small face with
+    /// their name on hover; nothing when there are none or the message is not read yet.
+    fn render_co_authors(
+        &self,
+        state: &RepoState,
+        id: &str,
+        theme: &gpui_kit::component::Theme,
+    ) -> Option<AnyElement> {
+        let message = state
+            .commit_message
+            .as_ref()
+            .filter(|(mid, _)| mid == id)
+            .map(|(_, m)| m)?;
+        let people = crate::git::trailers::co_authors(message);
+        if people.is_empty() {
+            return None;
+        }
+        let faces = people.into_iter().enumerate().map(|(i, p)| {
+            div()
+                .id(("co-author", i))
+                .child(avatar_face(
+                    self.avatars.get(&p.email),
+                    &p.name,
+                    px(22.),
+                    theme,
+                ))
+                .tooltip(crate::ui::menus::tip(format!("{} <{}>", p.name, p.email)))
+        });
+        Some(
+            div()
+                .flex()
+                .flex_wrap()
+                .items_center()
+                .gap_1()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(div().mr_1().child(s::CO_AUTHORS))
+                .children(faces)
+                .into_any_element(),
+        )
     }
 
     pub(in crate::ui::tab) fn render_log(&self, cx: &mut Context<Self>) -> impl IntoElement {

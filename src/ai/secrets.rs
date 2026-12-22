@@ -35,6 +35,11 @@ fn scan_line(line: &str) -> Option<&'static str> {
         if i > 0 && (b[i - 1].is_ascii_alphanumeric() || b[i - 1] == b'_') {
             continue;
         }
+        // Every token starts with an ASCII letter; slicing inside a multi-byte character (an
+        // arrow in a diff) would panic.
+        if !line.is_char_boundary(i) {
+            continue;
+        }
         let rest = &line[i..];
         let run = |from: usize, ok: fn(u8) -> bool| {
             rest.as_bytes()[from..]
@@ -68,6 +73,15 @@ fn scan_line(line: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_with_multi_byte_characters_is_scanned_without_panicking() {
+        assert_eq!(scan("x ↑ y é 中 ✓ format!(\"↑{ahead}\")"), None);
+        assert_eq!(
+            scan("↑ ghp_abcdefghijklmnopqrstuvwxyz0123"),
+            Some("GitHub token")
+        );
+    }
 
     #[test]
     fn secret_paths() {

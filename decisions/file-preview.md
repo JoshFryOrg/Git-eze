@@ -79,7 +79,7 @@ status: answered
 
 ### D5. Which file kinds should get a preview next?
 
-status: open
+status: answered
 
 **Evidence:** Built today: images, zip-family and tar lists, PDFs (first page), video (summary and playback),
 Markdown, CSV and JSON. Considered in the plan and not built: fonts, audio, SQLite, Jupyter notebooks, opening a
@@ -96,4 +96,4 @@ file inside an archive, more than one PDF page.
 
 **Recommendation:** A, because both reuse code that exists (gpui fonts, the PDFium page drawer).
 
-**Answer:**
+**Answer:** A (maintainer, 2026-12-21): fonts and more PDF pages first.

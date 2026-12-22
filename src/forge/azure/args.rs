@@ -269,6 +269,21 @@ pub fn pr_thread_reply(r: &AzRepo, id: u64, thread: &str, body_file: &Path) -> V
     a
 }
 
+/// Asks reviewers (users or groups, by name or email) on a pull request.
+pub fn pr_reviewers_add(r: &AzRepo, id: u64, reviewers: &[String]) -> Vec<String> {
+    let mut a = v(&[
+        "repos",
+        "pr",
+        "reviewer",
+        "add",
+        "--id",
+        &id.to_string(),
+        "--reviewers",
+    ]);
+    a.extend(reviewers.iter().cloned());
+    with_org(a, r)
+}
+
 pub fn pr_checkout(id: u64) -> Vec<String> {
     v(&["repos", "pr", "checkout", "--id", &id.to_string()])
 }
@@ -406,6 +421,22 @@ mod tests {
         assert!(c.contains(&"POST".to_string()) && c.last().unwrap().ends_with("body.json"));
         let t = pr_thread(&r(), 3, f);
         assert!(t.contains(&"pullRequestId=3".to_string()));
+        let rv = pr_reviewers_add(&r(), 4, &["alice@example.com".into(), "Team A".into()]);
+        assert_eq!(
+            &rv[..9],
+            &v(&[
+                "repos",
+                "pr",
+                "reviewer",
+                "add",
+                "--id",
+                "4",
+                "--reviewers",
+                "alice@example.com",
+                "Team A"
+            ])[..]
+        );
+        assert!(rv.windows(2).any(|w| w[0] == "--org"));
         let m = pr_complete(&r(), 4, MergeMethod::Squash, true);
         assert!(m.windows(2).any(|w| w == ["--squash", "true"]));
         assert!(m.windows(2).any(|w| w == ["--status", "completed"]));

@@ -77,6 +77,12 @@ pub fn danger(id: impl Into<ElementId>, size: Size) -> Button {
     size.apply(Button::new(id).danger())
 }
 
+/// A small button shown inside a list row or a line of text (a hover Stage, a Put back): held to
+/// the row's own least height, `layout::ROW_BUTTON_H`, so it never makes the row taller.
+pub fn in_row<B: gpui_kit::Styled>(b: B) -> B {
+    b.h(gpui_kit::rems(crate::ui::layout::ROW_BUTTON_H)).py_0()
+}
+
 /// A borderless button. Icon-only ones stay square: the width follows the height.
 pub fn ghost(id: impl Into<ElementId>, size: Size) -> Button {
     let b = Button::new(id).ghost();

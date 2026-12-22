@@ -274,7 +274,9 @@ impl Tab {
         let reviewers_in = line(cx, window, s::PR_REVIEWERS, String::new());
         let labels_in = line(cx, window, s::PR_LABELS, String::new());
         let assignees_in = line(cx, window, s::PR_ASSIGNEES_PH, String::new());
-        let with_assignees = self.forge_capabilities().assignees;
+        let caps = self.forge_capabilities();
+        let (with_assignees, with_reviewers, with_labels) =
+            (caps.new_assignees, caps.new_reviewers, caps.new_labels);
         let issues_in = line(cx, window, s::PR_ISSUES, String::new());
         let body_in = cx.new(|cx| {
             let mut t = TextareaState::new(window, cx)
@@ -380,14 +382,18 @@ impl Tab {
                             s::PR_BASE,
                             Input::new(&ba).cleanable(true).into_any_element(),
                         ))
-                        .child(field(
-                            s::PR_REVIEWERS,
-                            Input::new(&rv).cleanable(true).into_any_element(),
-                        ))
-                        .child(field(
-                            s::PR_LABELS,
-                            Input::new(&lb).cleanable(true).into_any_element(),
-                        ))
+                        .when(with_reviewers, |d| {
+                            d.child(field(
+                                s::PR_REVIEWERS,
+                                Input::new(&rv).cleanable(true).into_any_element(),
+                            ))
+                        })
+                        .when(with_labels, |d| {
+                            d.child(field(
+                                s::PR_LABELS,
+                                Input::new(&lb).cleanable(true).into_any_element(),
+                            ))
+                        })
                         .when(with_assignees, |d| {
                             d.child(field(
                                 s::PR_ASSIGNEES_PH,
