@@ -1378,7 +1378,7 @@ Data: `{gh, tools: [{tool, installed, latest, waiting, note}]}`
 
 ### `update install`
 
-Installs the latest Git-eze or josh through gh, checked against its SHA-256. (destructive: `--dry-run` first, then `--yes`)
+Installs the latest Git-eze, or josh (through gh), checked against its SHA-256. (destructive: `--dry-run` first, then `--yes`)
 
 Data: `{what, version, path}`
 
@@ -1410,11 +1410,47 @@ Data: `{login, changed}`
 
 - `<login>` (required)
 
+### `account git-status`
+
+The name git signs in to the repository's HTTPS remote with, and who keeps its password (never the password). (works on a repository)
+
+Data: `{host, name, keeper: nobody|plain-file|memory|helper, tokens_only}`
+
+### `account git-save`
+
+Hands a name and a token or password, read from standard input, to the user's git to keep. (works on a repository)
+
+Data: `{host, name, dry_run}`
+
+- `<name>` (required)
+
+### `account git-forget`
+
+Has git forget the login kept for a name. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{host, name, dry_run}`
+
+- `<name>`
+
 ### `ai status`
 
 Whether AI assistance is on here, the profile, and who is signed in to Claude (never a token).
 
-Data: `{enabled, off_reason?, profile, found, program?, version?, signed_in, email?, billing?}`
+Data: `{enabled, off_reason?, profile, found, program?, version?, signed_in, email?, company?, billing?}`
+
+### `ai key-set`
+
+Sets up Claude through Anthropic's API with a key read from standard input, kept by the system's password store; requests are charged.
+
+Data: `{company, model, dry_run}`
+
+- `--model`: The model to ask (default: Claude Opus 5.6)
+
+### `ai key-remove`
+
+Removes the API key and stops using Anthropic's API. (destructive: `--dry-run` first, then `--yes`)
+
+Data: `{company, dry_run}`
 
 ### `ai commit-message`
 
@@ -1495,6 +1531,20 @@ Data: `{steps: [{id, action, message?, drop_suggested, reason}], todo}`
 Reviews the staged changes for likely mistakes; lists findings, changes nothing. (works on a repository)
 
 Data: `{findings: [{path, line?, severity, message}]}`
+
+### `ai commit-split`
+
+Suggests how to split the uncommitted changes into several commits, as a plan to edit; commits nothing. (works on a repository)
+
+Data: `{base, tree, changes: [{id, path, part?, parts?}], commits: [{message, changes: [id]}], left: [id]}`
+
+### `ai commit-split-apply`
+
+Makes the commits of an `ai commit-split` plan (--plan file or -); stops at the first that fails and keeps those made. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{commits: [id], left: [id]}`
+
+- `--plan` (required): The plan's JSON file, or - for standard input
 
 ### `window list`
 

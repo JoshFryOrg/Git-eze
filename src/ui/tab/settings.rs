@@ -22,6 +22,7 @@ use crate::ui::icons;
 use crate::ui::settings_index::{self as index, Group, Item};
 use crate::ui::toolbar::pointer;
 use crate::ui::zoom::px;
+mod ai_key;
 mod more;
 mod terminal;
 

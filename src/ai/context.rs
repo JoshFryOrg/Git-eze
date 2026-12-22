@@ -298,7 +298,7 @@ pub async fn messages(repo: &Repo, range: &str, max: usize) -> Result<String, Gi
 }
 
 /// Sets `ignored` on files git's ignore rules match, tracked or not.
-async fn mark_ignored(repo: &Repo, files: &mut [FileChange]) -> Result<(), GitError> {
+pub(crate) async fn mark_ignored(repo: &Repo, files: &mut [FileChange]) -> Result<(), GitError> {
     if files.is_empty() {
         return Ok(());
     }

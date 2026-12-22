@@ -57,24 +57,13 @@ struct State {
 #[derive(Clone)]
 pub(super) struct Assist(Rc<RefCell<State>>);
 
-/// The preview's text for a request: the one-time notice when `first`, then what goes.
-pub(super) fn sends_text(sends: &Sends, first: bool) -> String {
+/// The preview's text for a request: the one-time `notice` when it is due, then what goes.
+pub(super) fn sends_text(sends: &Sends, notice: Option<String>) -> String {
     match sends {
-        Sends::Files(p) => {
-            let mut t = super::ai::preview_text(p, false);
-            if first {
-                t = format!("{}\n\n{t}", s::AI_NOTICE_ANY);
-            }
-            t
-        }
+        Sends::Files(p) => super::ai::preview_text(p, notice),
         Sends::Only(what) => {
-            let mut t = String::new();
-            if first {
-                t.push_str(s::AI_NOTICE_ANY);
-                t.push_str("\n\n");
-            }
-            t.push_str(&format!("{}: {what}", s::AI_WILL_SEND));
-            t
+            let notice = notice.map(|n| n + "\n\n").unwrap_or_default();
+            format!("{notice}{}: {what}", s::AI_WILL_SEND)
         }
     }
 }
@@ -486,7 +475,7 @@ impl Tab {
                     .await
                     .map_err(|e| super::ai::error_words(&e))?;
                 let prefs = settings.repo(&repo.root).ai;
-                let first = !settings.ai.notice_seen || !prefs.preview_seen;
+                let first = !settings.ai.seen(ready.provider.kind()) || !prefs.preview_seen;
                 Ok::<_, String>((req, sends, c, ready, first, repo.root.clone()))
             }
             .await;
@@ -501,12 +490,14 @@ impl Tab {
                 };
                 let secret = matches!(&sends, Sends::Files(p) if p.has_secret());
                 if first || secret {
-                    let text = sends_text(&sends, first);
+                    let kind = ready.provider.kind();
+                    let notice = first.then(|| s::ai_notice(s::AI_NOTICE_ANY, kind));
+                    let text = sends_text(&sends, notice);
                     let full = req.input.clone();
                     let a2 = assist.clone();
                     let next: Continue = Box::new(move |this, window, cx| {
                         crate::ui::app_state::update_settings(cx, |st| {
-                            st.ai.notice_seen = true;
+                            st.ai.mark_seen(kind);
                             st.update_repo(&root, |p| p.ai.preview_seen = true);
                         });
                         this.assist_send(a2, (req, ready, c), parse, accept, window, cx);
@@ -544,7 +535,7 @@ impl Tab {
         cx.spawn_in(window, async move |this, cx| {
             let r = async move {
                 let out = ready
-                    .cli
+                    .provider
                     .run(&req, &mut |_| {}, &progress)
                     .await
                     .map_err(|e| super::ai::error_words(&e))?;
@@ -578,10 +569,13 @@ mod tests {
 
     #[test]
     fn a_description_only_request_says_what_goes() {
-        let t = sends_text(&Sends::Only("commit subjects"), true);
+        let t = sends_text(
+            &Sends::Only("commit subjects"),
+            Some(s::AI_NOTICE_ANY.into()),
+        );
         assert!(t.starts_with(s::AI_NOTICE_ANY));
         assert!(t.ends_with("commit subjects"));
-        let t = sends_text(&Sends::Only("commit subjects"), false);
+        let t = sends_text(&Sends::Only("commit subjects"), None);
         assert!(!t.contains(s::AI_NOTICE_ANY));
     }
 }

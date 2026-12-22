@@ -873,6 +873,7 @@ mod tests {
             stream.push('\n');
         }
         let mut child = std::process::Command::new("git")
+            .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
             .args(["fast-import", "--quiet"])
             .current_dir(&dir)
             .stdin(std::process::Stdio::piped())

@@ -400,6 +400,10 @@ fn preview_json(side: &crate::app::file_preview::Side) -> Value {
         Detail::Pdf(p) => {
             v["pdf"] = json!({"pages": p.pages, "title": p.title, "version": p.version})
         }
+        Detail::Font(f) => {
+            v["font"] =
+                json!({"family": f.family, "style": f.style, "glyphs": f.glyphs, "fonts": f.fonts})
+        }
         Detail::Archive(Ok(l)) => {
             v["archive"] = json!({"files": l.entries.len(), "cut_short": l.cut_short})
         }

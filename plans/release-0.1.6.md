@@ -16,17 +16,17 @@ Everything the maintainer asked for in 0.1.6 (2026-12-21 and 2026-12-22). Delete
 | 7 | Finding: branches and commits in the palette; the toolbar's branch name opens it | done |
 | 8 | Lists: stage or unstage a folder; tags in version order with a next version offered; pull all in a workspace, catch-up only | done |
 | 9 | Looks: file name before its folder; the commit button says what it does and why it can't; quiet Changed / All files; tab dots; "Uncommitted changes"; copy icon by the commit id; one-line changes banner; graph up to the scrollbar | done |
-| 10 | Previews: fonts, and more PDF pages (`decisions/file-preview.md`, D5) | |
-| 11 | Installer: restyled screens, shown for updates too, with a ticked "Launch Git-eze" (D17) | |
-| 12 | Smaller and faster builds: measure, then cut (crypto library, embedded icons, duplicate crates, profile, parallel release jobs) | |
+| 10 | Previews: fonts, and more PDF pages (`decisions/file-preview.md`, D5) | done |
+| 11 | Installer: restyled screens, shown for updates too, with a ticked "Launch Git-eze" (D17) | done |
+| 12 | Smaller and faster builds: measure, then cut (crypto library, embedded icons, duplicate crates, profile, parallel release jobs) | done |
 | 13 | Word wrap in diffs: last, as the diff list draws rows of one height | done |
 | 14 | Built-in terminal (reverses "out of scope" in `decisions/git-eze.md`); vet the terminal crates' licences first | done |
-| 15 | HTTPS name and password sign-in, with a pasted token still offered first; handed to the user's git to keep (`git credential approve`), never stored here | |
-| 16 | Updates without `gh`: checks and downloads over HTTPS with the same checksum and confirm; `gh` stays the first choice | |
-| 17 | AI through a hosted service directly: off until set up, on a user action only, the same privacy filter and "what is sent" notice, the key in the system's credential store | |
+| 15 | HTTPS name and password sign-in, with a pasted token still offered first; handed to the user's git to keep (`git credential approve`), never stored here | done |
+| 16 | Updates without `gh`: checks and downloads over HTTPS with the same checksum and confirm; `gh` stays the first choice | done |
+| 17 | AI through a hosted service directly: off until set up, on a user action only, the same privacy filter and "what is sent" notice, the key in the system's credential store | done |
 | 18 | Start a CI run | |
 | 19 | Saved release flows, your own may run programs, a repository's only git steps (D1) | |
-| 20 | Commits split by AI | |
+| 20 | Commits split by AI: grouped, edited, then made with one confirmation; plan and apply on the command line | done |
 | 21 | Version, plugin, pictures, docs, full gate, pull request | |
 
 Phases 15 to 17 change `AGENTS.md`'s non-negotiables ("No credential is kept", "the app's only network of its own"),

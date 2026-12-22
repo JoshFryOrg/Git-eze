@@ -63,6 +63,10 @@ const LONG: &[Doing] = &[
     Doing::new(super::COMMITTING_AND_PUSHING, super::COMMITTED_AND_PUSHED)
         .on("commit")
         .dims(Dims::Changes),
+    Doing::new(super::SC_ASKING, "Changes grouped").on("ai-split"),
+    Doing::new(super::SC_CREATING, "Commits created")
+        .on("split-create")
+        .dims(Dims::All),
     Doing::new(super::MERGING, "Merged").dims(Dims::All),
     Doing::new(super::REBASING, "Commits rewritten").dims(Dims::All),
     Doing::new(super::CATCHING_UP, "Caught up").dims(Dims::All),
@@ -147,4 +151,13 @@ pub const PULLING_ALL: Doing = Doing::new("Pulling every repository of", "Pulled
 pub const SENDING: Doing = Doing::new("Sending", "Sent");
 pub const CREATING_ISSUE: Doing = Doing::new("Creating the issue", "Issue created");
 pub const OPENING_REQUESTS: Doing = Doing::new("Opening change requests", "Change requests opened");
+pub const SIGNING_IN: Doing = Doing::new("Signing in to", "Signed in to");
+pub const FORGETTING_LOGIN: Doing = Doing::new("Forgetting the login", "Login forgotten");
+pub const CHECKING_KEY: Doing = Doing::new("Trying the API key", "API key kept");
+pub const REMOVING_KEY: Doing = Doing::new("Removing the API key", "API key removed");
+pub const UPDATING_APP: Doing = Doing::new("Updating to", "Updated to");
+pub const INSTALLING_JOSH: Doing = Doing::new("Installing josh", "Installed josh");
+pub const RUNNING_COMMAND: Doing = Doing::new("Running", "Finished");
+pub const READING_CHANGES: Doing =
+    Doing::new("Reading your changes", "Changes read").on("ai-split");
 pub const ASKING_AI: Doing = Doing::new("Asking the AI", "Answered");

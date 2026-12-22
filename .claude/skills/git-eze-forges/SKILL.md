@@ -113,7 +113,7 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 ## Bitbucket Cloud (`forge/bitbucket`)
 
 The maintainer authorized direct HTTPS using a saved git credential (phase 6, 2026-12-16). Read the exception
-in `rulebook/network-and-privacy.md` before changing this boundary. `Runner::credential_fill` discards stderr
+in `rulebook/network-and-privacy.md` before changing this boundary. `Runner::credential` discards stderr
 before logging; normal `run_with_input` is unsafe for credential-helper diagnostics. Fill once per HTTP
 exchange, never cache the token, never include HTTP response text in an error, and never follow redirects.
 The transport is injected in tests; no real provider calls are permitted.

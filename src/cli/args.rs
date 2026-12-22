@@ -245,6 +245,16 @@ pub enum SkillCmd {
 pub enum AiCmd {
     /// Whether AI is on, which profile the repository uses, and who is signed in to Claude.
     Status,
+    /// Sets up Claude through Anthropic's API, without Claude Code: the API key is read from
+    /// standard input, tried, and kept by the system's password store. Requests are charged to
+    /// the key's account.
+    KeySet {
+        /// The model to ask (default: Claude Opus 5.6).
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Removes the API key and stops using Anthropic's API.
+    KeyRemove,
     /// Suggests a commit message for the staged changes; never commits. Without --yes it
     /// stops (exit 3) with what would be sent.
     CommitMessage {
@@ -294,6 +304,17 @@ pub enum AiCmd {
     RebasePlan { base: String },
     /// Reviews the staged changes for likely mistakes.
     Review,
+    /// Suggests how to split the uncommitted changes into several commits; never commits.
+    /// Without --yes it stops (exit 3) with what would be sent. Its --json is the plan
+    /// `ai commit-split-apply` takes, to edit first if you like.
+    CommitSplit,
+    /// Makes the commits of a plan from `ai commit-split`, one after another; asks no AI.
+    /// Refused when the files or the branch changed since the plan. Needs --yes.
+    CommitSplitApply {
+        /// The plan's JSON file, or - for standard input.
+        #[arg(long)]
+        plan: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -304,6 +325,13 @@ pub enum AccountCmd {
     Get,
     /// Makes the repository use LOGIN (one of `account list`).
     Use { login: String },
+    /// The name git signs in to the repository's HTTPS remote with, and who keeps the password.
+    GitStatus,
+    /// Hands a name and a token or password to git to keep; the secret is read from standard
+    /// input, never an argument.
+    GitSave { name: String },
+    /// Has git forget the login kept for NAME (default: the one this repository uses).
+    GitForget { name: Option<String> },
 }
 
 #[derive(Subcommand, Debug)]
@@ -896,9 +924,14 @@ impl Cmd {
                 AccountCmd::List => "account.list",
                 AccountCmd::Get => "account.get",
                 AccountCmd::Use { .. } => "account.use",
+                AccountCmd::GitStatus => "account.git-status",
+                AccountCmd::GitSave { .. } => "account.git-save",
+                AccountCmd::GitForget { .. } => "account.git-forget",
             },
             Cmd::Ai(c) => match c {
                 AiCmd::Status => "ai.status",
+                AiCmd::KeySet { .. } => "ai.key-set",
+                AiCmd::KeyRemove => "ai.key-remove",
                 AiCmd::CommitMessage { .. } => "ai.commit-message",
                 AiCmd::Conflict { .. } => "ai.conflict",
                 AiCmd::ExplainError { .. } => "ai.explain-error",
@@ -909,6 +942,8 @@ impl Cmd {
                 AiCmd::StashMessage => "ai.stash-message",
                 AiCmd::RebasePlan { .. } => "ai.rebase-plan",
                 AiCmd::Review => "ai.review",
+                AiCmd::CommitSplit => "ai.commit-split",
+                AiCmd::CommitSplitApply { .. } => "ai.commit-split-apply",
             },
             Cmd::Window(c) => match c {
                 WindowCmd::List => "window.list",

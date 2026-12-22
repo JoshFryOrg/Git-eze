@@ -121,6 +121,13 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   `<time>-discard/files/<id>`. Discarding a hunk or lines saves the whole file. If saving fails, nothing is
   discarded. The toolbar's Undo puts the newest back while HEAD has not moved, the timeline any for 30 days.
   Reason: uncommitted work is the one thing git's own reflog cannot bring back.
+- **Splitting the work into commits never writes a file** (2026-12-22): `git::split_commits` reads all uncommitted
+  work into a tree through an index of the app's own (`GIT_INDEX_FILE` in the temp folder), builds each commit there
+  from the bytes that were read (never a patch that could land elsewhere) and runs the user's `git commit`, hooks
+  and signing included. Every change is in one commit or stays uncommitted, checked in code (`check`) whoever made
+  the groups. It is refused when the files, the staging area or the branch changed since they were read. A commit
+  that fails stops it: those made stay, and the user's staging area has followed only the files they changed.
+  Reason: uncommitted work has no other copy, so the only safe way to rearrange it is not to touch it.
 - **A switch asks about uncommitted changes only when git refuses it** (2026-12-22): `Repo::switch_to` tries the
   plain `git switch` and answers `Blocked` with nothing changed; the app then offers to bring the changes (stash,
   switch, pop, staged files staged again) or set them aside. Our stash is found by its id, never as `stash@{0}`,
@@ -213,8 +220,8 @@ a built-in terminal.") starts the user's own shell. Reasoning and traps: `git-ez
 
 - **"Every command is logged" is about what the app runs.** The user runs the terminal's commands, so the shell is
   not started through `Runner`, nothing typed or shown is in the command log, and nothing of it is written to any
-  file or sent anywhere. Reason: people type passwords into a terminal; a log of it would be a stored secret. The
-  app itself never types a command into it, and never reads it to learn something: it notices a commit made there as
+  file or sent anywhere. Reason: people type passwords into a terminal; a log of it would be a stored secret
+  (`logging::allowed` also stops the emulator's own debug messages, which hold output). The app itself never types a command into it, and never reads it to learn something: it notices a commit made there as
   it notices one made in any terminal, through the repository's file watcher.
 - **It starts only when the user opens it**, in the repository's folder, with a full program path (never one
   looked up in that folder, where a cloned project could plant one).

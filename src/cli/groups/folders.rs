@@ -215,6 +215,8 @@ fn update_err(e: UpdateError) -> CliError {
         UpdateError::GhMissing => (exit::TOOL_MISSING, "tool_missing"),
         UpdateError::GhSignedOut => (exit::PRECONDITION, "signed_out"),
         UpdateError::NoRelease | UpdateError::NoAsset(_) => (exit::NOT_FOUND, "not_found"),
+        UpdateError::Offline => (exit::REFUSED, "offline"),
+        UpdateError::RateLimited(_) => (exit::REFUSED, "rate_limited"),
         _ => (exit::REFUSED, "refused"),
     };
     CliError::new(code, word, e.to_string())
@@ -303,7 +305,7 @@ pub async fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> 
                 InstallArg::Josh => "josh",
             };
             cx.confirm(
-                format!("the latest {word} would be downloaded through gh and installed"),
+                format!("the latest {word} would be downloaded and installed"),
                 json!({"what": word}),
             )?;
             if cx.dry_run {
@@ -341,9 +343,9 @@ async fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
         .hint("quit Git-eze (or update from its Updates page), then run this again"));
     }
     let data = crate::app::settings::data_dir();
-    let acct = updates::account_dir(gh, &cx.log, data.as_deref()).await;
-    let runner = updates::gh_runner_in(gh, &std::env::temp_dir(), &cx.log, acct.as_deref());
-    let (repo, rel) = updates::latest_app_release(&runner)
+    let from = updates::direct::source(gh, &cx.log, data.clone()).await;
+    let (repo, rel) = from
+        .latest_app_release()
         .await
         .map_err(update_err)?
         .ok_or_else(|| update_err(UpdateError::NoRelease))?;
@@ -355,7 +357,7 @@ async fn install_app(gh: &Path, cx: &Context) -> Result<Outcome, CliError> {
         .unwrap_or_else(std::env::temp_dir)
         .join("update-download");
     let done = updates::self_update(
-        &runner,
+        &from,
         repo,
         &rel,
         Platform::current(),

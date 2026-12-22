@@ -377,9 +377,12 @@ mod tests {
         for f in [
             "src/ui/strings.rs",
             "src/ui/strings/features.rs",
+            "src/ui/strings/net.rs",
             "src/ui/strings/polish.rs",
+            "src/ui/strings/previews.rs",
             "src/ui/strings/reviews.rs",
             "src/ui/strings/terminal.rs",
+            "src/ui/strings/split.rs",
         ] {
             found.extend(unexplained(&std::fs::read_to_string(root.join(f)).unwrap()));
         }

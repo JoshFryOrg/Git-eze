@@ -345,7 +345,12 @@ impl Tab {
                         Some(HookedOp::Push) => {
                             // The commit was made: only the push is retried.
                             clear(this, window, cx);
-                            if this.signin_after_push_failure(&e, false, window, cx) {
+                            if this.signin_after_failure(
+                                &e,
+                                crate::ui::tab::signin_dialog::After::Push { force: false },
+                                window,
+                                cx,
+                            ) {
                                 return;
                             }
                             this.report_hook_failure(
@@ -455,6 +460,7 @@ impl Tab {
         let can = status.map_or(Err(s::COMMIT_NOTHING), |st| can_commit(st, amend, typed));
         let ready = !busy && can.is_ok();
         let why_not = can.as_ref().err().copied();
+        let can_split = !busy && self.split.is_none() && self.has_changes();
         let ai_draft = if stash {
             None
         } else {
@@ -573,25 +579,47 @@ impl Tab {
                         // so a choice in effect is never hidden.
                         // In a row of its own so the column does not stretch it and centre its label.
                         .child(
-                            div().flex().child(
-                                crate::ui::button::ghost(
-                                    "commit-options",
-                                    crate::ui::button::Size::Small,
+                            div()
+                                .flex()
+                                .child(
+                                    crate::ui::button::ghost(
+                                        "commit-options",
+                                        crate::ui::button::Size::Small,
+                                    )
+                                    .label(s::COMMIT_OPTIONS)
+                                    .icon(if options {
+                                        crate::ui::icons::DISCLOSURE_OPEN
+                                    } else {
+                                        crate::ui::icons::DISCLOSURE_CLOSED
+                                    })
+                                    .on_click(cx.listener(
+                                        |this, _, _, cx| {
+                                            this.commit_box.options_open =
+                                                !this.commit_box.options_open;
+                                            cx.notify();
+                                        },
+                                    )),
                                 )
-                                .label(s::COMMIT_OPTIONS)
-                                .icon(if options {
-                                    crate::ui::icons::DISCLOSURE_OPEN
-                                } else {
-                                    crate::ui::icons::DISCLOSURE_CLOSED
-                                })
-                                .on_click(cx.listener(
-                                    |this, _, _, cx| {
-                                        this.commit_box.options_open =
-                                            !this.commit_box.options_open;
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
+                                .child(div().flex_1())
+                                .when(show_ai, |d| {
+                                    d.child(crate::ui::toolbar::pointer(
+                                        crate::ui::button::ghost(
+                                            "ai-split",
+                                            crate::ui::button::Size::Small,
+                                        )
+                                        .icon(crate::ui::icons::AI)
+                                        .label(s::SC_BUTTON)
+                                        .tooltip(s::SC_BUTTON_TIP)
+                                        .loading(self.spins("ai-split"))
+                                        .disabled(!can_split)
+                                        .on_click(
+                                            cx.listener(|this, _, w, cx| {
+                                                this.ai_split_commits(w, cx)
+                                            }),
+                                        ),
+                                        can_split,
+                                    ))
+                                }),
                         )
                         .when(options, |d| {
                             d.child(

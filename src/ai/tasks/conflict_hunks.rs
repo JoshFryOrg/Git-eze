@@ -246,6 +246,7 @@ pub(crate) fn conflicted_repo(t: &tempfile::TempDir) -> std::path::PathBuf {
     .unwrap();
     commit("main");
     let out = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .current_dir(&d)
         .args(id)
         .args(["merge", "side"])

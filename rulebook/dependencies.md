@@ -25,7 +25,13 @@ Written by agents and can be wrong: the maintainer is the authority.
   render the real screens. It never reaches a release build (`[dev-dependencies]` only). It added 46 test-only
   crates to `Cargo.lock` (proptest, criterion, postage, env_logger and their trees), all MIT and/or Apache-2.0,
   none yanked.
-- **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
+- **No network crate but `ureq`**, used only for the app's own few HTTPS calls (each named in `rulebook/network-and-privacy.md`).
+- **`keyring`** 4.2.0 (vetted 2026-12-22, `ai::hosted::key`) keeps a hosted AI service's key in the system's own store:
+  Credential Manager, the macOS Keychain, or the Secret Service over D-Bus. It adds `keyring-core` 1.1.0 and one store
+  per system (`windows-native-keyring-store` 1.1.0, `apple-native-keyring-store` 1.0.3,
+  `zbus-secret-service-keyring-store` 1.0.1 with `secret-service` 5.2.0), all MIT OR Apache-2.0, none yanked
+  (crates.io API). Calling each system's store ourselves would be three sets of code around a secret. The service's own
+  Rust kit was not taken: it is a beta, needs a second async runtime and HTTP client, and `ureq` is already here.
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Latest packages where we can** (maintainer, 2026-12-21), even when the UI kit asks for an older release
   of something we use too.
@@ -35,6 +41,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   `signal-hook` and `miow` 0.6.1 (MIT OR Apache-2.0), `rustix-openpty` 0.2.0 (Apache-2.0 WITH LLVM-exception OR
   Apache-2.0 OR MIT) and a second `windows-sys`, 0.59 (MIT OR Apache-2.0), all checked on crates.io, none yanked.
   `unicode-width` and `polling` are named in `Cargo.toml` for the types it shares with us and were in the tree.
+  The release program grew by 0.8 MB (58.05 to 58.85 MB on Windows, before 0.1.6's cuts).
   Terminal crates under GPL or AGPL (some editors publish theirs) are never used, copied or read. A
   bump is run and looked at like a `gpui-kit` one: `git-eze-terminal` lists what to re-check.
 - **Hand pins Dependabot cannot move.** Reason: nothing tells us when they fall behind; `cleanup` reviews them.
@@ -45,7 +52,7 @@ Written by agents and can be wrong: the maintainer is the authority.
     release from `~/.cargo/registry/src/*/two-face-<v>` over `vendor/two-face`, keep the version line's form,
     `cargo update -p two-face`, run the gate and the app. Drop the patch, the folder and the Dependabot ignore
     when gpui-kit asks for 0.5 or later.
-  - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/package.sh`; `decisions/file-preview.md` D2, vetted
+  - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/pdfium.sh`; `decisions/file-preview.md` D2, vetted
     2026-12-16): bblanchon/pdfium-binaries `chromium/8206` (2026-12-09), its non-V8 builds (no JavaScript engine).
     Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts; its `LICENSE` ships beside the library. The
     project publishes no checksum files, so the pin holds our own, which matched GitHub's recorded asset digests:
@@ -68,6 +75,9 @@ Written by agents and can be wrong: the maintainer is the authority.
   have been a new tree for a few hundred lines we test ourselves (the pipe's DACL test included).
 - **`raw-window-handle` 0.6** (Windows only; MIT OR Apache-2.0 OR Zlib, vetted 2026-12-22 at 0.6.2, not yanked) names the
   type gpui returns for a window's handle, to move the dragged tab's picture; already in the tree through gpui.
+- **`ttf-parser`** (MIT OR Apache-2.0, vetted 2026-12-22 at 0.25.1, the latest, not yanked; already in the tree
+  through gpui) reads a changed font's names and outlines for file previews. Safe code only, no table copied; what it
+  does not bound (glyphs made of glyphs) `app::file_preview::font` does, with a deadline.
 - **`pdfium-render`** (MIT OR Apache-2.0, vetted 2026-12-16 at 0.9.7, the latest, not yanked) draws PDF pages in
   file previews from the PDFium library beside the executable, bound at run time (`bind_to_library`), so a build
   without the library still runs. Default features off; `pdfium_latest` (the 8179 API) and `thread_safe` only, no

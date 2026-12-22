@@ -49,7 +49,7 @@ pub const UPD_BANNER_NOW: &str = "Update now";
 pub const UPD_BANNER_LATER: &str = "Later";
 pub const UPD_CHECK_NOW: &str = "Check now";
 pub const UPD_CHECKING: &str = "Checking…";
-pub const UPD_NEVER: &str = "Not checked yet. Check now to look for new versions through gh.";
+pub const UPD_NEVER: &str = "Not checked yet. Check now to look for new versions.";
 pub const UPD_NOTE: &str = "Nothing is installed until you confirm.";
 pub const UPD_PROGRAM: &str = "Program";
 pub const UPD_INSTALLED: &str = "Installed";
@@ -60,16 +60,15 @@ pub const UPD_UP_TO_DATE: &str = "Up to date";
 pub const UPD_UPDATE: &str = "Update";
 pub const UPD_INSTALL: &str = "Install";
 pub const UPD_RUN: &str = "Check and update";
-pub const UPD_GH_MISSING: &str =
-    "Updates need the GitHub CLI. Install it from cli.github.com, then press Check now.";
-pub const UPD_GH_SIGNED_OUT: &str = "Sign in to GitHub to look for updates.";
+pub const UPD_GH_MISSING: &str = "Git-eze updates itself without gh. The other programs need the GitHub CLI: install it from cli.github.com, then press Check now.";
+pub const UPD_GH_SIGNED_OUT: &str = "Sign in to GitHub to look for updates to the other programs.";
 pub const UPD_CLAUDE: &str = "Claude Code";
 pub const UPD_HOW_TO_INSTALL: &str = "How to install";
 pub const UPD_SIGN_IN: &str = "Sign in";
 pub const UPD_NO_RELEASE: &str = "No release has been published yet.";
 pub const UPD_SELF_TITLE: &str = "Update Git-eze?";
-pub const UPD_SELF_BODY: &str = "Downloads the release through gh, checks its SHA-256, replaces this program and restarts Git-eze. Open windows are closed and reopened from the session. Version:";
-pub const UPD_SELF_BODY_MSI: &str = "Downloads the installer through gh, checks its SHA-256, then closes Git-eze and runs the installer (msiexec, with a progress bar). Open Git-eze again when it finishes; your windows come back from the session. Version:";
+pub const UPD_SELF_BODY: &str = "Downloads the release from GitHub, checks its SHA-256, replaces this program and restarts Git-eze. Open windows are closed and reopened from the session. Version:";
+pub const UPD_SELF_BODY_MSI: &str = "Downloads the installer from GitHub, checks its SHA-256, then closes Git-eze and opens the installer. Its last screen opens the new version, with your windows back as they were. Version:";
 pub const UPD_SELF_OK: &str = "Update and restart";
 pub const UPD_JOSH_TITLE: &str = "Install josh?";
 pub const UPD_JOSH_BODY: &str = "Downloads josh from github.com/josh-project/josh releases through gh, checks its SHA-256 and puts it in Git-eze's tools folder. Version:";
@@ -80,7 +79,6 @@ pub const UPD_CMD_TITLE: &str = "Run this update command?";
 pub const UPD_CMD_BODY: &str = "Git-eze will run exactly this command:";
 pub const UPD_CMD_SHOW: &str = "Run this in a terminal (it needs administrator rights):";
 pub const UPD_CMD_DONE: &str = "The update command finished:";
-pub const UPD_WORKING: &str = "Working…";
 pub const UPD_FAILED: &str = "The update did not happen:";
 pub const SET_UPDATE_CHECK: &str = "Check for updates daily";
 
@@ -475,6 +473,7 @@ pub fn fp_kind(kind: crate::app::file_preview::Kind) -> String {
         TarGz => "Compressed TAR archive".into(),
         Gzip => "Gzip file".into(),
         Pdf => "PDF document".into(),
+        Font(f) => super::fp_font_kind(f).into(),
         Mp4 => "MP4 video".into(),
         Matroska => "Matroska/WebM video".into(),
         LfsPointer => FP_LFS.into(),
@@ -524,7 +523,8 @@ pub fn fp_more_entries(more: usize) -> String {
 // AI assistance (plan `ai-assist`). Simple by default: one button where it is needed, a short
 // preview before anything is sent, and the machinery only under More options.
 pub const AI_MESSAGE: &str = "Write with AI";
-pub const AI_MESSAGE_TIP: &str = "Suggests a message from your staged changes, using your own Claude Code. You edit it before committing.";
+pub const AI_MESSAGE_TIP: &str =
+    "Suggests a message from your staged changes. You edit it before committing.";
 pub const AI_WRITING: &str = "Writing a message…";
 pub const AI_PREVIEW_TITLE: &str = "Send to Claude?";
 pub const AI_SEND: &str = "Send";
@@ -548,15 +548,17 @@ pub const AI_BILLING: &str = "Claude refused because of billing or the cost limi
 pub const AI_NO_ANSWER: &str = "Claude did not return a usable answer.";
 pub const AI_TIMEOUT: &str = "Claude took too long and was stopped.";
 pub const AI_COST: &str = "about";
+pub const AI_COST_CENT: &str = "less than $0.01";
 pub const SET_AI: &str = "AI assistance";
 pub const SETH_AI: &str = "Uses your own Claude Code, only when you ask.";
-pub const SETK_AI: &str = "ai claude commit message suggest anthropic model";
+pub const SETK_AI: &str = "ai claude commit message suggest anthropic model api key service";
 pub const AI_STATUS_SIGNED_IN: &str = "Signed in to Claude as";
-pub const AI_STATUS_NOT_FOUND: &str = "Claude Code is not installed.";
+pub const AI_STATUS_NOT_FOUND: &str =
+    "Claude Code is not installed. You can use an API key instead, under More options.";
 pub const AI_STATUS_SIGNED_OUT: &str = "Claude Code is not signed in.";
 pub const SET_AI_CONVENTIONAL: &str = "Conventional Commits messages";
 pub const SETH_AI_CONVENTIONAL: &str = "Messages like \"feat: add search\".";
-pub const SET_AI_PROFILE: &str = "Claude account used by default";
+pub const SET_AI_PROFILE: &str = "AI account used by default";
 pub const SET_AI_REPO_FOLDER: &str = "Let Claude read a repository's own instructions";
 pub const SETH_AI_REPO_FOLDER: &str =
     "Runs in the repository folder, so its own Claude hooks and tools may run.";
@@ -579,7 +581,8 @@ pub const SETK_REPO_AI: &str = "ai claude off profile account";
 pub const AI_REPO_DEFAULT: &str = "Default";
 pub const AI_REPO_OFF: &str = "Off";
 pub const AI_SUGGEST: &str = "Suggest with AI";
-pub const AI_SUGGEST_TIP: &str = "Asks your own Claude Code for a resolution of each conflict. Nothing is saved until you accept.";
+pub const AI_SUGGEST_TIP: &str =
+    "Asks Claude for a resolution of each conflict. Nothing is saved until you accept.";
 pub const AI_SUGGESTING: &str = "Asking Claude…";
 pub const AI_SUGGESTED: &str = "Suggested";
 pub const AI_LOW_CONFIDENCE: &str = "Claude is unsure: check this one";
@@ -590,7 +593,7 @@ pub const AI_RESOLVE_ALL_OK: &str = "Save";
 pub const AI_CONFLICT_NOTICE: &str = "This file's conflicts and the lines around them go to Claude using your own Claude Code sign-in. Nothing is sent unless you ask.";
 pub const AI_EXPLAIN: &str = "Explain";
 pub const AI_EXPLAIN_TIP: &str =
-    "Asks your own Claude Code what went wrong. Only the command and git's message are sent.";
+    "Asks Claude what went wrong. Only the command and git's message are sent.";
 pub const AI_EXPLAINING: &str = "Asking Claude…";
 pub const AI_EXPLAIN_TITLE: &str = "What went wrong";
 pub const AI_ERROR_NOTICE: &str =
@@ -609,17 +612,18 @@ pub const AI_READING: &str = "Reading…";
 pub const AI_NOT_NOW: &str = "Not now";
 pub const AI_SHOW_FULL: &str = "Show full text";
 pub const AI_HIDE_FULL: &str = "Hide full text";
-pub const AI_PR_TIP: &str = "Writes the title and description from this branch's commits and changes, using your own Claude Code. You edit them before creating.";
+pub const AI_PR_TIP: &str = "Writes the title and description from this branch's commits and changes. You edit them before creating.";
 pub const AI_BRANCH_SUGGEST: &str = "Suggest names";
 pub const AI_BRANCH_TIP: &str =
-    "Type what the work is about, then ask your own Claude Code for names. Click one to use it.";
+    "Type what the work is about, then ask Claude for names. Click one to use it.";
 pub const AI_BRANCH_SENDS: &str = "what you typed and your branch prefixes";
 pub const AI_BRANCH_NEED_TEXT: &str = "Type a few words about the work first.";
 pub const AI_BRANCH_NONE: &str = "Claude's names are all taken or not allowed. Try other words.";
-pub const AI_STASH_TIP: &str = "Writes a short note from your changes, using your own Claude Code. You edit it before setting them aside.";
+pub const AI_STASH_TIP: &str =
+    "Writes a short note from your changes. You edit it before setting them aside.";
 pub const AI_NOTHING_CHANGED: &str = "There are no changes that can be sent.";
 pub const AI_REBASE_PLAN: &str = "Suggest a plan with AI";
-pub const AI_REBASE_TIP: &str = "Asks your own Claude Code how to tidy these commits. Nothing changes until you use the plan and press Start.";
+pub const AI_REBASE_TIP: &str = "Asks Claude how to tidy these commits. Nothing changes until you use the plan and press Start.";
 pub const AI_REBASE_SENDS: &str = "the subjects and file counts of these commits";
 pub const AI_PLAN_TITLE: &str = "Claude's plan";
 pub const AI_PLAN_USE: &str = "Use this plan";

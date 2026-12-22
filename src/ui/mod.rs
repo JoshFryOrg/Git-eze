@@ -3,6 +3,7 @@
 
 #[macro_use]
 pub mod keymap;
+pub mod app_icons;
 pub mod app_state;
 pub mod autoscroll;
 #[cfg(test)]

@@ -22,10 +22,24 @@ pub fn token_page_url(kind: ForgeKind, host: Option<&str>) -> Option<String> {
         ForgeKind::AzureDevOps => Some(super::azure::token_page_url(
             host.unwrap_or("https://dev.azure.com"),
         )),
-        ForgeKind::Bitbucket | ForgeKind::Gitea | ForgeKind::Plain => {
-            let _ = host;
-            None
+        ForgeKind::Bitbucket | ForgeKind::Gitea | ForgeKind::Plain => None,
+    }
+}
+
+/// Where a token for git itself is made on `host`, for the hosts whose page is known; `path` is
+/// the rest of the remote's address.
+pub fn git_token_page(host: &str, path: &str) -> Option<String> {
+    let kind = super::remote::known_host(host.split(':').next()?);
+    match kind {
+        ForgeKind::Bitbucket => {
+            Some("https://id.atlassian.com/manage-profile/security/api-tokens".into())
         }
+        ForgeKind::Gitea => Some(format!("https://{host}/user/settings/applications")),
+        ForgeKind::AzureDevOps => {
+            let org = path.split('/').next().filter(|o| !o.is_empty())?;
+            token_page_url(kind, Some(&format!("https://{host}/{org}")))
+        }
+        kind => token_page_url(kind, Some(host)),
     }
 }
 

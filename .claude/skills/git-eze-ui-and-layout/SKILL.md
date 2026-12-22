@@ -43,6 +43,10 @@ commands). The graph, file list and diff each track their own focus handle with 
 summaries, "Open in player", and the rendered Markdown/CSV/JSON view behind the diff header's eye button) live in
 `ui::tab::file_preview`: a `FileView` on `DiffExtra::File` (diff panel) or `ConflictEditor::preview` (binary
 conflicts), found again through its `Target` (`file_view_mut`), whose prefix (`fp`, `fpc`) keeps element ids apart.
+Everything it draws (images, a font's letters, a PDF's pages) is decoded off the UI thread into `RenderImage`s held by
+the view's `Pictures` entity (`file_preview/pictures.rs`), whose release drops them: gpui's own image cache
+(`img(Arc<Image>)`) keeps every decoded picture until the app quits, and dropping it there still leaves the texture.
+Draw a new kind the same way, never through `img(Arc<Image>)`.
 The palette, sheet, settings page, Find bar, browse and `open_repo_in` live in
 `ui::tab::tools`; what the palette finds besides commands (branches, loaded commits, an id asked of git) and the
 branch picker behind the toolbar's branch name live in `ui::tab::finder`, ranked by the pure `app::finder`.
@@ -350,7 +354,8 @@ before calling it done, and add the next one here in the same change that fixes 
   open or clone one (2026-12-16).
 - **The Updates page lists Claude Code** beside git, gh and josh, since the app offers its CLI (2026-12-16).
 - **The installer shows progress, a finished screen and a failure screen with its log path**; it never
-  just closes (2026-12-16, `packaging/windows/tables`).
+  just closes (2026-12-16), for an update too, and its last screen opens the app (2026-12-22,
+  `packaging/windows/git-eze.wxs`).
 - **The app icon**: a tree with a real rust texture on a rust background, the tree in a lighter rust, its
   branches and trunk drawn as a git graph (2026-12-15).
 - **Words**: the public line is "Git made easy" and the film nod stays private; the README assumes the user is in the repo folder and

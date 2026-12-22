@@ -113,6 +113,7 @@ impl Tab {
         }
         let mut live = false;
         let mut gone = Vec::new();
+        let mut shown = Vec::new();
         for fv in views {
             let Some(v) = fv.video.as_mut() else {
                 continue;
@@ -125,6 +126,7 @@ impl Tab {
                 v.seen = n;
                 v.redraw_until = None;
                 if let Some(img) = render_image(&f) {
+                    shown.push((fv.pictures.clone(), img.clone()));
                     gone.extend(v.picture.replace(img));
                 }
             }
@@ -134,6 +136,10 @@ impl Tab {
             live |= v
                 .redraw_until
                 .is_some_and(|t| std::time::Instant::now() < t);
+        }
+        // So the last picture goes when the preview closes (`Pictures`).
+        for (pictures, img) in shown {
+            pictures.update(cx, |p, _| p.video = Some(img));
         }
         for p in gone {
             // The old picture leaves the window's texture store, or each frame would stay.

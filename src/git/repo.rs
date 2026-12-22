@@ -498,6 +498,7 @@ pub(crate) mod testutil {
     pub fn sha256_supported() -> bool {
         let tmp = tempfile::tempdir().unwrap();
         let ok = Command::new("git")
+            .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
             .current_dir(tmp.path())
             .args(["init", "-q", "--object-format=sha256", "probe"])
             .env("GIT_CONFIG_NOSYSTEM", "1")
@@ -519,6 +520,7 @@ pub(crate) mod testutil {
         }
         let args = &args[..];
         let out = Command::new("git")
+            .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
             .current_dir(dir)
             .args([
                 "-c",
@@ -767,17 +769,24 @@ mod tests {
         assert!(p.contains("+hello"), "{p}");
     }
 
+    /// A test whose repository is gone gets an error, never the repository around the
+    /// temporary folder.
+    #[test]
+    fn a_vanished_test_repository_never_leads_to_a_real_one() {
+        let tmp = tempfile::tempdir().unwrap();
+        testutil::init(tmp.path());
+        std::fs::remove_dir_all(tmp.path().join(".git")).unwrap();
+        let args = ["rev-parse", "--show-toplevel"];
+        let git = Runner::new("git", tmp.path(), CommandLog::default());
+        assert!(git.run(args, Mode::User).is_err());
+        assert!(std::panic::catch_unwind(|| testutil::git(tmp.path(), &args)).is_err());
+    }
+
     #[test]
     fn opening_a_non_repo_fails_cleanly() {
         let tmp = tempfile::tempdir().unwrap();
-        // The temp dir may sit inside another repo (a home folder under git): stop git searching
-        // upwards at the temp dir's parent, for this probe only.
         let log = CommandLog::default();
-        let mut probe = Runner::new("git", tmp.path(), log);
-        probe.env.push((
-            "GIT_CEILING_DIRECTORIES".into(),
-            tmp.path().parent().unwrap().as_os_str().to_owned(),
-        ));
+        let probe = Runner::new("git", tmp.path(), log);
         let err = probe
             .run(["rev-parse", "--show-toplevel"], Mode::Background)
             .unwrap_err();

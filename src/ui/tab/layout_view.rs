@@ -275,6 +275,8 @@ impl Tab {
                     })
                     .child(if self.editor.is_some() {
                         self.render_editor(cx)
+                    } else if self.split.is_some() {
+                        self.render_split(cx)
                     } else if self.rebase.is_some() {
                         self.render_rebase(cx)
                     } else if self.conflict.is_some() {

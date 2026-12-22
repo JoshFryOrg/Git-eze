@@ -196,3 +196,15 @@ status: answered
 **Recommendation:** A, because the parser only reads documented fields and ignores the rest.
 
 **Answer:** "Test it against my local Claude sub" (maintainer, 2026-12-16): record one trivial call on the maintainer's own signed-in claude, scrub it and replace the built fixtures.
+
+### D11. May the app call a hosted AI service itself, for people without Claude Code?
+
+status: applied
+
+**Evidence:** Until 0.1.6 the app had no HTTP of its own to any AI service, so AI needed `claude` installed.
+
+**Answer:** Yes, and off until set up: "We can offer direct calls out. ... we should be open to how people work."
+(maintainer, 2026-12-22). Landed in `src/ai/hosted/`; the rules are in `rulebook/network-and-privacy.md`. Chosen by
+the agent, to change if the maintainer prefers: the Anthropic Messages API first; the key in the system's credential
+store; Claude Opus 5.6 at medium effort by default, with a $0.50 cap a request; another model may stand in when the
+first declines; setting it up makes it the default, and Claude Code's profile stays.

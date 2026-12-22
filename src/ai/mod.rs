@@ -1,5 +1,6 @@
 //! AI assistance through the user's own AI program (plan `ai-assist`; Claude Code's `claude`
-//! first). The provider runs with no tools, on a user action only, with its input on stdin; it
+//! first), or a hosted service asked with the user's own key ([`hosted`]). Either runs with no
+//! tools, on a user action only, and is given its input on stdin or in the request; it
 //! returns JSON that a pure parser per task reads, and the app does every write after the user
 //! accepts. Rules: `rulebook/network-and-privacy.md` ("AI assistance through provider programs").
 
@@ -8,6 +9,7 @@ pub mod claude;
 pub mod context;
 #[cfg(test)]
 pub(crate) mod fake;
+pub mod hosted;
 pub mod locate;
 pub mod manual;
 pub mod secrets;
@@ -17,12 +19,15 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-/// Which AI program a profile runs. Only Claude Code is built; others are designed for (A9).
+/// Who a profile asks: a program on this computer, or a hosted service ([`hosted::service`]).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum ProviderKind {
+    /// Claude Code's `claude`.
     #[default]
     Claude,
+    /// Anthropic's own API, asked over HTTPS with the user's key (D11).
+    Anthropic,
 }
 
 impl ProviderKind {
@@ -30,12 +35,14 @@ impl ProviderKind {
     pub fn label(self) -> &'static str {
         match self {
             ProviderKind::Claude => "Claude",
+            ProviderKind::Anthropic => "Anthropic API",
         }
     }
-    /// The folder name under `ai-accounts/`.
+    /// Stable: the folder name under `ai-accounts/`, and a hosted service's profile and key.
     pub fn id(self) -> &'static str {
         match self {
             ProviderKind::Claude => "claude",
+            ProviderKind::Anthropic => "anthropic",
         }
     }
 }
@@ -96,6 +103,9 @@ pub struct AiSettings {
     pub enabled: bool,
     /// The one-time notice of what is sent was shown (D1).
     pub notice_seen: bool,
+    /// The hosted services whose own notice was shown: seeing one provider's says nothing about
+    /// where another sends things, or that it charges.
+    pub services_seen: Vec<ProviderKind>,
     /// Named profiles; empty means one built-in profile, Claude with the user's own sign-in.
     pub profiles: Vec<Profile>,
     /// The profile used where a repository has no choice of its own.
@@ -111,6 +121,7 @@ impl Default for AiSettings {
         Self {
             enabled: true,
             notice_seen: false,
+            services_seen: Vec::new(),
             profiles: Vec::new(),
             default_profile: None,
             claude_path: None,
@@ -163,6 +174,51 @@ impl AiSettings {
         }
     }
 
+    /// Whether the one-time notice for `kind` was shown.
+    pub fn seen(&self, kind: ProviderKind) -> bool {
+        match kind {
+            ProviderKind::Claude => self.notice_seen,
+            service => self.services_seen.contains(&service),
+        }
+    }
+
+    pub fn mark_seen(&mut self, kind: ProviderKind) {
+        match kind {
+            ProviderKind::Claude => self.notice_seen = true,
+            service if self.seen(service) => {}
+            service => self.services_seen.push(service),
+        }
+    }
+
+    /// Adds `service` as a profile (once) and makes it the one used by default.
+    pub fn add_service(&mut self, service: &hosted::Service, model: Option<&str>) {
+        let id = service.kind.id();
+        if self.profiles.is_empty() {
+            self.profiles.push(Profile::default());
+        }
+        if !self.profiles.iter().any(|p| p.id == id) {
+            self.profiles.push(Profile {
+                id: id.into(),
+                name: service.kind.label().into(),
+                provider: service.kind,
+                timeout_secs: 180,
+                ..Profile::default()
+            });
+        }
+        if let (Some(m), Some(p)) = (model, self.profiles.iter_mut().find(|p| p.id == id)) {
+            p.model = Some(m.into());
+        }
+        self.default_profile = Some(id.into());
+    }
+
+    /// Removes `service`; what used it goes back to the first profile.
+    pub fn remove_service(&mut self, service: &hosted::Service) {
+        self.profiles.retain(|p| p.provider != service.kind);
+        if self.default_profile.as_deref() == Some(service.kind.id()) {
+            self.default_profile = None;
+        }
+    }
+
     /// The default profile: the named one if it exists, else the first.
     pub fn default_choice(&self) -> Profile {
         let all = self.all_profiles();
@@ -211,17 +267,63 @@ pub fn work_dir(data: &Path) -> PathBuf {
     data.join("ai").join("work")
 }
 
+/// The provider a profile resolved to.
+#[derive(Clone)]
+pub enum Backend {
+    Program(claude::ClaudeCli),
+    Hosted(hosted::Hosted),
+}
+
+impl Backend {
+    pub fn profile(&self) -> &Profile {
+        match self {
+            Backend::Program(p) => &p.profile,
+            Backend::Hosted(h) => &h.profile,
+        }
+    }
+
+    /// Who receives what is sent, for a hosted service.
+    pub fn service(&self) -> Option<&'static hosted::Service> {
+        hosted::service(self.kind())
+    }
+}
+
+impl Provider for Backend {
+    fn kind(&self) -> ProviderKind {
+        self.profile().provider
+    }
+
+    async fn status(&self) -> Result<SignIn, AiError> {
+        match self {
+            Backend::Program(p) => p.status().await,
+            Backend::Hosted(h) => h.status().await,
+        }
+    }
+
+    async fn run(
+        &self,
+        req: &Request,
+        on_event: &mut (dyn FnMut(Event) + Send),
+        cancel: &crate::git::runner::Progress,
+    ) -> Result<Outcome, AiError> {
+        match self {
+            Backend::Program(p) => p.run(req, on_event, cancel).await,
+            Backend::Hosted(h) => h.run(req, on_event, cancel).await,
+        }
+    }
+}
+
 /// A provider ready to run for one repository, and who is signed in to it.
 #[derive(Clone)]
 pub struct Ready {
-    pub cli: claude::ClaudeCli,
+    pub provider: Backend,
     pub sign_in: SignIn,
     /// The repository named a profile that no longer exists, so the default is used.
     pub missing_profile: Option<String>,
 }
 
-/// Resolves the profile for `repo` (or the default with none), finds `claude` and reads who is
-/// signed in. Every entry point (the app's buttons and the command line) starts here, so both
+/// Resolves the profile for `repo` (or the default with none), then finds `claude` and reads who
+/// is signed in, or reads the hosted service's key. Every entry point (the app's buttons and the command line) starts here, so both
 /// apply the same switches (D1), folder policy (D4) and cost rule (D6).
 pub async fn ready(
     settings: &crate::app::settings::Settings,
@@ -244,6 +346,18 @@ pub async fn ready(
         }
         Resolved::Use { profile, missing } => (profile, missing),
     };
+    if let Some(service) = hosted::service(profile.provider) {
+        let key = hosted::key::load(service)
+            .await
+            .map_err(|e| AiError::new(ErrorKind::KeyMissing, e.to_string()))?
+            .ok_or_else(|| AiError::new(ErrorKind::KeyMissing, "There is no API key."))?;
+        let hosted = hosted::Hosted::new(service, profile, key, log.clone());
+        return Ok(Ready {
+            sign_in: hosted.status().await?,
+            provider: Backend::Hosted(hosted),
+            missing_profile,
+        });
+    }
     let program = locate::claude(settings.ai.claude_path.as_deref())
         .ok_or_else(|| AiError::new(ErrorKind::NotInstalled, "Claude Code is not installed."))?;
     let data =
@@ -265,7 +379,7 @@ pub async fn ready(
     }
     cli.cap_cost = sign_in.bills_by_key();
     Ok(Ready {
-        cli,
+        provider: Backend::Program(cli),
         sign_in,
         missing_profile,
     })
@@ -276,6 +390,12 @@ pub async fn ready(
 pub enum ErrorKind {
     NotInstalled,
     SignedOut,
+    /// A hosted service has no key, or it could not be read.
+    KeyMissing,
+    /// A hosted service did not take the key.
+    KeyRefused,
+    /// The key is for a whole organisation, not one workspace.
+    KeyScope,
     RateLimited,
     Billing,
     /// The model declined, or the run ended in an error of its own.
@@ -355,6 +475,7 @@ pub enum Task {
     StashMessage,
     RebasePlan,
     Review,
+    SplitCommits,
 }
 
 /// Something the provider reported while it ran.
@@ -376,15 +497,11 @@ pub struct Outcome {
     pub duration_ms: u64,
 }
 
-/// An AI program the app can ask.
+/// An AI the app can ask: a program, or a hosted service.
 pub trait Provider: Send + Sync {
     fn kind(&self) -> ProviderKind;
-    /// `claude --version`.
-    fn version(&self) -> impl std::future::Future<Output = Result<String, AiError>>;
     /// Who is signed in (never a token).
     fn status(&self) -> impl std::future::Future<Output = Result<SignIn, AiError>>;
-    /// The sign-in command for a terminal the app opens; never run hidden.
-    fn login_command(&self) -> Vec<String>;
     /// Runs one request, awaited; `cancel` stops it.
     fn run(
         &self,

@@ -2,9 +2,12 @@
 //! the app calls, and shapes the answer.
 
 pub mod ai;
+pub mod ai_key;
+pub mod ai_split;
 pub mod branch;
 pub mod ease;
 pub mod folders;
+pub mod git_login;
 pub mod github;
 pub mod history;
 pub mod inspect;

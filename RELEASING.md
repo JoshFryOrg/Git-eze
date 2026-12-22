@@ -12,13 +12,13 @@ The maintainer picks every version (maintainer's answer, 2026-12-15). The first 
 2. Merge `develop` into `main` (a pull request, as every release).
 3. On `main`, tag and push: `git tag v0.1.0 && git push origin v0.1.0`. Only the maintainer pushes tags.
 
-The tag starts `.github/workflows/deploy.yml`. One job per platform runs at once, each on its own native runner:
+The tag starts `.github/workflows/deploy.yml`. Three jobs per platform (lint, test, build) run at once,
+each on its own native runner:
 x86_64 Linux (`ubuntu-latest`), aarch64 Linux (`ubuntu-24.04-arm`), Windows x86_64 MSVC (`windows-latest`), Windows arm64 MSVC (`windows-11-arm`) and
-macOS Apple silicon (`macos-latest`). Each refuses a tag that is not `v` + the `Cargo.toml` version, runs clippy and
-`cargo nextest run --no-fail-fast`, then `packaging/package.sh <target> dist` (a `--release` build, the pinned
-PDFium downloaded and its SHA-256 checked, the package), draws a PDF page with the packaged PDFium (Linux and macOS)
-or decompiles the built `.msi` and checks its screens, PATH option and `pdfium.dll` (Windows). Only when all four
-pass does the `publish` job publish one GitHub release with:
+macOS Apple silicon (`macos-latest`). Each refuses a tag that is not `v` + the `Cargo.toml` version. Lint is
+clippy; test is `cargo nextest run --no-fail-fast` with the pinned PDFium, so PDF pages are really drawn; build is
+`packaging/package.sh <target> dist` (a `--release` build, the same PDFium with its SHA-256 checked, the package and
+its contents). A further job packs each Windows `.msi` and checks its tables. Only when every one passes does the `publish` job publish one GitHub release with:
 
 - `git-eze-<version>-x86_64-unknown-linux-gnu.tar.gz`, `git-eze-<version>-aarch64-unknown-linux-gnu.tar.gz` and
   `git-eze-<version>-aarch64-apple-darwin.tar.gz` (the app, `git-eze-cli`, the PDFium library, `LICENSE`,
@@ -27,7 +27,9 @@ pass does the `publish` job publish one GitHub release with:
 - `git-eze-<version>-x86_64-pc-windows-msvc.msi` (packed by wixl from msitools on Linux; a per-user install into
   `%LocalAppData%\Programs\Git-eze`, no admin prompt, Start menu shortcut, `pdfium.dll` beside the app; a new
   version replaces the old through the unchanged UpgradeCode; replacing an older install is still to be seen on a
-  real machine). Interactive setup
+  real machine). Its screens carry the app's
+  header; an update from inside the app shows them too, without the PATH question (`GITEZE_UPDATE=1`), and the last
+  screen has "Launch Git-eze" ticked. Interactive setup
   offers "Add git-eze-cli to PATH", checked by default. Uncheck it to opt out, or pass `ADD_CLI_TO_PATH=0` to an
   unattended install. The PATH entry is per-user and MSI removes its segment on uninstall; open a new terminal
   after installation. Every run logs to `%TEMP%\MSI*.LOG`;
@@ -36,7 +38,7 @@ pass does the `publish` job publish one GitHub release with:
 - beside each, `<asset>.sha256` (`<hex>  <asset>`), which the in-app updater checks before installing.
 
 No Intel Mac yet; nothing is code-signed yet (how Windows signing would be added: `decisions/release-pipeline.md`). To rebuild an existing tag, run the workflow by hand
-with that tag: it replaces the assets of the release.
+from that tag, with that tag as its input (an older tag lacks scripts the newest workflow calls): it replaces the assets of the release.
 
 To try a package locally, on the same OS as the target: `bash packaging/package.sh <target> <scratch>/dist`. On
 Windows it stages the programs; pack them with `packaging/windows/msi.sh <target> <dist>/payload-<target> <dist>` in
@@ -44,7 +46,7 @@ an `ubuntu:26.04` container with `wixl msitools` installed.
 `docker build -f ci/Dockerfile .` runs the Linux gate from Windows; there is no Linux packaging in Docker any more.
 
 **Checking the installer**: `cargo test --test installer` checks the source (`packaging/windows/git-eze.wxs`): the
-options, progress, finished, cancelled and failed screens in the UI sequence, every button's `EndDialog`, the
+options, progress, finished, cancelled and failed screens in the UI sequence, their header pictures, the launch box, every button's `EndDialog`, the
 progress bar's events, `MsiLogging`, the per-user scope and UpgradeCode, the PATH option on by default and its
 component condition, and `pdfium.dll` beside the app. `msi.sh` checks every built `.msi`'s tables (`msiinfo
 export`), and `msiexec /a <asset>.msi /qn TARGETDIR=<folder>` unpacks one without installing it. Installing, uninstalling and clicking through the

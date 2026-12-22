@@ -1,20 +1,27 @@
 //! Fetch, pull, push, clone and the background fetch.
 
+use super::super::signin_dialog::After;
+use super::super::signin_git::CloneAsk;
 use super::*;
 
 impl Tab {
     pub(in crate::ui::tab) fn fetch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.run_long_then(
+        self.run_long_full(
             s::FETCHING,
             window,
             cx,
             move |r, p| async move {
-                let (r, p) = (&r, &p);
-                r.fetch_all(Mode::User, p).await
+                let fetched = r.fetch_all(Mode::User, &p).await;
+                fetched.map_err(|e| error_text(&e))
             },
             |this, _, cx| {
                 this.refresh_remote_tags(cx);
                 this.refresh_github(true, cx);
+            },
+            |this, e, w, cx| {
+                if !this.signin_after_failure(&e, After::Fetch, w, cx) {
+                    this.op_error = Some(e);
+                }
             },
         );
     }
@@ -29,29 +36,32 @@ impl Tab {
             self.settings.pull_mode = mode;
             super::app_state::update_settings(cx, |s| s.pull_mode = mode);
         }
-        self.run_long_then(
+        self.run_long_full(
             s::PULLING,
             window,
             cx,
             move |r, p| async move {
                 let (r, p) = (&r, &p);
-                {
-                    r.pull(mode, p).await.map_err(|e| {
-                        if branch_ops::is_diverged_error(&e) {
-                            GitError::Other(s::PULL_DIVERGED.into())
-                        } else {
-                            e
-                        }
-                    })?;
-                    // LFS files of the new commits, with their own progress (a no-op when the
-                    // checkout's filter already fetched them).
-                    if r.uses_lfs() && r.lfs_version().await.is_some() {
-                        r.lfs_pull(p).await?;
+                r.pull(mode, p).await.map_err(|e| {
+                    if branch_ops::is_diverged_error(&e) {
+                        s::PULL_DIVERGED.to_string()
+                    } else {
+                        error_text(&e)
                     }
-                    Ok(())
+                })?;
+                // LFS files of the new commits, with their own progress (a no-op when the
+                // checkout's filter already fetched them).
+                if r.uses_lfs() && r.lfs_version().await.is_some() {
+                    r.lfs_pull(p).await.map_err(|e| error_text(&e))?;
                 }
+                Ok(())
             },
             |this, _, cx| this.refresh_remote_tags(cx),
+            move |this, e, w, cx| {
+                if !this.signin_after_failure(&e, After::Pull(mode), w, cx) {
+                    this.op_error = Some(e);
+                }
+            },
         );
     }
 
@@ -155,7 +165,7 @@ impl Tab {
                 },
                 move |this, e, w, cx| {
                     if this.root() == failed_root
-                        && this.signin_after_push_failure(&e, force, w, cx)
+                        && this.signin_after_failure(&e, After::Push { force }, w, cx)
                     {
                         return;
                     }
@@ -191,21 +201,6 @@ impl Tab {
         }
     }
 
-    pub(in crate::ui::tab) fn signin_after_push_failure(
-        &mut self,
-        error: &str,
-        force: bool,
-        w: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        if error == s::ERR_SIGN_IN && self.needs_sign_in(cx) {
-            self.open_sign_in(Some(super::signin_dialog::After::Push { force }), w, cx);
-            true
-        } else {
-            false
-        }
-    }
-
     pub(in crate::ui::tab) fn start_clone(
         &mut self,
         url: String,
@@ -224,10 +219,15 @@ impl Tab {
         self.open_error = None;
         cx.spawn_in(window, async move |this, cx| {
             let target = dest.clone();
+            let ask = CloneAsk {
+                url: url.clone(),
+                dest: dest.clone(),
+                opts,
+            };
             let result =
                 async move { branch_ops::clone_with(&git, &url, &target, opts, &log, &p).await }
                     .await;
-            let _ = this.update(cx, |this, cx| {
+            let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
                 this.progress = None;
                 this.activity_dropped();
@@ -235,6 +235,8 @@ impl Tab {
                     Ok(()) => this.open(dest, cx),
                     Err(e) => {
                         let text = error_text(&e);
+                        let then = After::Clone(Box::new(ask));
+                        this.signin_after_failure(&text, then, w, cx);
                         this.open_error = Some(text.clone());
                         this.op_error = Some(text);
                     }

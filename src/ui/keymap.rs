@@ -40,6 +40,7 @@ actions!(
         StageAllAndCommit,
         AiCommitMessage,
         AiReview,
+        AiSplitCommits,
         AiExplainCommit,
         AiReleaseNotes,
         AiAcceptMessage,
@@ -549,6 +550,7 @@ pub fn commands() -> Vec<Command> {
             None
         ),
         cmd!("ai-review", s::AI_REVIEW, AiReview, [], None),
+        cmd!("ai-split-commits", s::SC_OPEN, AiSplitCommits, [], None),
         cmd!(
             "ai-explain-commit",
             s::AI_EXPLAIN_COMMIT,

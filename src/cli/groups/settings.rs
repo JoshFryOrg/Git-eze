@@ -89,7 +89,7 @@ fn store(settings: &mut Settings, scope: &Scope, value: Value) -> Result<(), Str
     Ok(())
 }
 
-fn save(file: &std::path::Path, settings: &Settings) -> Result<(), CliError> {
+pub(super) fn save(file: &std::path::Path, settings: &Settings) -> Result<(), CliError> {
     settings.save_to(file).map_err(|e| {
         CliError::new(
             exit::PRECONDITION,

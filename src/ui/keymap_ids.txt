@@ -64,6 +64,7 @@ commit-staged
 stage-all-and-commit
 ai-commit-message
 ai-review
+ai-split-commits
 ai-explain-commit
 ai-release-notes
 ai-accept-message

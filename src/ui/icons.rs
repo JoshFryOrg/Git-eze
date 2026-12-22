@@ -391,3 +391,30 @@ pub fn for_menu(label: &str) -> IconName {
 pub fn menu_icon(label: &str) -> Icon {
     Icon::new(for_menu(label))
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::AssetSource;
+    use gpui_kit::assets::IconName;
+
+    /// Every picture this map names is built in: a missing one would draw as an empty space.
+    #[test]
+    fn every_icon_the_app_names_is_built_in() {
+        let mut checked = 0;
+        for part in include_str!("icons.rs").split(": IconName = IconName::") {
+            let name = part.split(';').next().unwrap_or_default();
+            let Some(icon) = IconName::ALL.iter().find(|i| format!("{i:?}") == name) else {
+                continue;
+            };
+            let picture = super::super::app_icons::AppIcons.load(&icon.path());
+            assert!(
+                matches!(&picture, Ok(Some(p)) if p.starts_with(b"<svg")),
+                "add {name} to the list in ui/app_icons.rs"
+            );
+            checked += 1;
+        }
+        let named = include_str!("icons.rs").matches(": IconName = IconName::");
+        // One of the matches is this test's own words, twice.
+        assert_eq!(checked, named.count() - 2);
+    }
+}
