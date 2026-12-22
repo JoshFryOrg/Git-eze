@@ -133,7 +133,8 @@ lines.
   nextest on native x86_64/aarch64 Linux, Windows (MSVC) and macOS runners, each building its asset, then releases.
   Only those two workflows start CI: never start a run by hand on a branch with no PR.
 - **App runs use throwaway data**: set `GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` under the scratchpad; a
-  leak into the real data is removed at once and the maintainer told (`rulebook/project-and-stack.md`).
+  leak into the real data is removed at once and the maintainer told. They run hidden, never on the maintainer's
+  screen or taking the focus (`rulebook/project-and-stack.md`).
 - **Verified means** the gates are green AND a UI change has been run and looked at. Say what was run and what was
   not. A run over 30 minutes is asked for first.
 - Never silence a clippy lint to pass; an `#[allow]` is a last resort with its reason beside it, approved by the
