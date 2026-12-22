@@ -41,11 +41,12 @@ Written by agents and can be wrong: the maintainer is the authority.
   `check` (maintainer, 2026-12-18). Only two workflows exist, and only they start CI (maintainer, 2026-12-16):
   `pr-checks.yml` on a pull request, and `deploy.yml` on a version tag (or the maintainer re-running a tag).
   An agent never starts a run by hand (`gh workflow run`, a re-run, `workflow_dispatch`) on a branch with no
-  PR. On a tag, `deploy.yml` runs one job per platform on its own native runner, all at once: x86_64 Linux
-  (`ubuntu-latest`), aarch64 Linux (`ubuntu-24.04-arm`), Windows MSVC (`windows-latest`) and macOS Apple silicon
-  (`macos-latest`). Each runs clippy `--all-targets -D warnings` and `cargo nextest run --no-fail-fast`, then builds
-  and packages its asset (`packaging/package.sh`); the release is published only when all four pass (maintainer,
-  2026-12-16, for going public: hosted runners are free for a public repository). A change that touches platform
+  PR. On a tag, `deploy.yml` runs three jobs per platform, each on its own native runner and all at once: x86_64
+  Linux (`ubuntu-latest`), aarch64 Linux (`ubuntu-24.04-arm`), Windows MSVC x86_64 (`windows-latest`) and arm64
+  (`windows-11-arm`), and macOS Apple silicon (`macos-latest`). Lint runs clippy `--all-targets -D warnings`, test
+  runs `cargo nextest run --no-fail-fast` with the pinned PDFium, build packages the asset
+  (`packaging/package.sh`); the release is published only when every job passes (maintainer, 2026-12-16, for going
+  public: hosted runners are free for a public repository; separate jobs since 2026-12-22). A change that touches platform
   code runs `docker build -f ci/Dockerfile .` (the Linux gate) locally before its PR. Reason: one gate everywhere
   means a green CI is the same claim as a green local run.
 - **aislop scans every pull request** (maintainer's request, 2026-12-17): a second `pr-checks.yml` job runs
@@ -91,6 +92,33 @@ Written by agents and can be wrong: the maintainer is the authority.
 - Clean up fully: removing the last use of a thing removes it (strings, helpers, settings fields).
 - Logging through `tracing`; never log a secret or the user's file contents.
 
+## Size and build time (measured 2026-12-22, release 0.1.6)
+
+Clean x86_64 Windows release builds, 10 jobs, on a machine that was also building other work, so the times compare
+only roughly; the sizes are exact.
+
+| Build | `git-eze.exe` | `git-eze-cli.exe` | Clean build |
+| --- | --- | --- | --- |
+| Before: fat LTO, one codegen unit, `opt-level = 3` | 57.6 MB | 12.1 MB | 35 min |
+| Only the icons used, licence list packed | 55.8 MB | 12.2 MB | not clean (23 min for our crate and the link) |
+| and `s` for most dependencies, 16 units, fat LTO | 52.3 MB | 11.3 MB | 25 min |
+| and `s` for our crate, thin LTO (**what ships**) | 47.5 MB | 9.7 MB | 11 min |
+| the same with `3` for our crate and `serde_json` | 56.7 MB | 11.8 MB | not clean |
+
+- **What it cost to run**: opening the bench repository, scrolling its graph and a 20,000-line coloured diff took the
+  same processor time within the noise of three runs each (which was about 30%). Reading 100,000 commits in one go
+  (`git-eze-cli log --limit 100000`) took about a fifth longer, 1.9 s against 1.6 s; the app reads them in pages. A
+  crate that shows up in a profile goes in `Cargo.toml`'s `[profile.release.package]` list at `3`.
+- **`panic` stays `unwind`**: a view that fails must not end the app and lose a message being typed.
+- **`aws-lc-sys` stays**, though it compiles C for two minutes or more: `ring` was tried in its place, and `rustls`
+  marks that provider deprecated ("no support for post-quantum algorithms"). Bitbucket credentials go over this
+  connection, so its protection is not traded for build time.
+- **`windows` is built twice** (our 0.101 beside gpui's 0.62), 41 s of one core: the maintainer chose the latest
+  version (`rulebook/dependencies.md`). It ends when gpui moves.
+- **Icons are a list** (`ui::app_icons`): a new one in `ui::icons` is added there too, or its test fails.
+- **443 crates before and after** (`cargo tree -e normal,build` on Windows): every dependency we name is used, and
+  almost all the rest are gpui's.
+
 ## Speed (measured 2026-12-17; the plan `performance.md` closed with 0.1.3)
 
 - **Count processes before anything else.** A `git` process costs about 50-120 ms to start on Windows
@@ -100,7 +128,9 @@ Written by agents and can be wrong: the maintainer is the authority.
   1k changed). Opening runs one `rev-parse`; a refresh runs 13 processes (was 22), and its independent reads
   run at the same time (Environmind: graph in about 0.4 s, 5 s in 0.1.2).
 - **`git` only, no in-process reader** (maintainer, 2026-12-17, D1 A): gix is revisited only if the numbers
-  above stop being enough. **Release builds use fat LTO and one codegen unit** (D2 A). **Child processes are
+  above stop being enough. **Release builds used fat LTO and one codegen unit** (D2 A)
+  until 2026-12-22, when the maintainer asked for smaller programs and much shorter builds: now thin LTO and
+  size first (above). **Child processes are
   async** through smol's process crate (D3 A); since 0.1.3 every program call is async (`rulebook/ui.md`).
 - **Long lists are virtual**: the graph and the diff use `uniform_list`; the left panel uses `list` with
   `ListState` and splices only the rows that changed (`branches::sync_list`), 28-45 ms down to about 3 ms per

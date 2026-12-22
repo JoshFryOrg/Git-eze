@@ -49,8 +49,7 @@ fn main() {
     }
 
     gpui_kit::application()
-        // The full icon catalog: the ref labels use laptop, cloud and tag icons the default bundle lacks.
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(ui::app_icons::AppIcons)
         .run(move |cx| {
             gpui_kit::init(cx);
             ui::tab::bind_keys(cx);

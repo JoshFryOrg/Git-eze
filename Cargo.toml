@@ -132,6 +132,8 @@ objc2-core-foundation = { version = "0.3", features = ["CFString"] }
 [build-dependencies]
 # MIT; already in the tree (through gpui). Compiles the Windows icon resource in build.rs.
 embed-resource = "3"
+# As above: packs the licence list the program carries (build.rs).
+flate2 = "1.1"
 
 [dev-dependencies]
 tempfile = "3"
@@ -151,12 +153,53 @@ debug = "line-tables-only"
 opt-level = 2
 debug = false
 
-# Release builds only: whole-program optimisation for faster, smaller programs; only the tag build pays the
-# longer build (plans/performance.md D2). `panic` stays unwind so a failed view does not end the app.
+# Release builds only (measured 2026-12-22, the table in rulebook/project-and-stack.md). Size first ("s") for all
+# but what the app spends its time in: drawing, text, colouring, pictures and unpacking, listed below. Thin
+# link-time optimisation uses every core; "fat" made it about 4 MB smaller for three to four times the time. `panic`
+# stays unwind so a failed view does not end the app and lose what the user was typing. `strip` takes the
+# function names out on Linux and macOS (on Windows they are in a separate file already); a panic still says
+# what failed, in which file and on which line.
 [profile.release]
-lto = "fat"
-codegen-units = 1
-opt-level = 3
+lto = "thin"
+codegen-units = 16
+opt-level = "s"
+strip = "symbols"
+
+[profile.release.package]
+gpui.opt-level = 3
+gpui_renderer_d3d11.opt-level = 3
+gpui_renderer_wgpu.opt-level = 3
+gpui_platform_windows.opt-level = 3
+gpui_platform_linux.opt-level = 3
+gpui_platform_macos.opt-level = 3
+gpui_sum_tree.opt-level = 3
+taffy.opt-level = 3
+etagere.opt-level = 3
+cosmic-text.opt-level = 3
+harfrust.opt-level = 3
+skrifa.opt-level = 3
+swash.opt-level = 3
+unicode-segmentation.opt-level = 3
+ropey.opt-level = 3
+similar.opt-level = 3
+syntect.opt-level = 3
+fancy-regex.opt-level = 3
+regex-automata.opt-level = 3
+regex-syntax.opt-level = 3
+memchr.opt-level = 3
+aho-corasick.opt-level = 3
+png.opt-level = 3
+zune-jpeg.opt-level = 3
+image-webp.opt-level = 3
+gif.opt-level = 3
+resvg.opt-level = 3
+tiny-skia.opt-level = 3
+tiny-skia-path.opt-level = 3
+fdeflate.opt-level = 3
+miniz_oxide.opt-level = 3
+flate2.opt-level = 3
+simd-adler32.opt-level = 3
+sha2.opt-level = 3
 
 # two-face 0.5.3 for gpui-kit too, until gpui-kit asks for 0.5 itself (rulebook/dependencies.md).
 [patch.crates-io]

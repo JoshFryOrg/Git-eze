@@ -25,7 +25,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   render the real screens. It never reaches a release build (`[dev-dependencies]` only). It added 46 test-only
   crates to `Cargo.lock` (proptest, criterion, postage, env_logger and their trees), all MIT and/or Apache-2.0,
   none yanked.
-- **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
+- **No network crate but `ureq`**, used only for author pictures and Bitbucket Cloud (see `rulebook/network-and-privacy.md`).
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Latest packages where we can** (maintainer, 2026-12-21), even when the UI kit asks for an older release
   of something we use too.
@@ -37,7 +37,7 @@ Written by agents and can be wrong: the maintainer is the authority.
     release from `~/.cargo/registry/src/*/two-face-<v>` over `vendor/two-face`, keep the version line's form,
     `cargo update -p two-face`, run the gate and the app. Drop the patch, the folder and the Dependabot ignore
     when gpui-kit asks for 0.5 or later.
-  - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/package.sh`; `decisions/file-preview.md` D2, vetted
+  - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/pdfium.sh`; `decisions/file-preview.md` D2, vetted
     2026-12-16): bblanchon/pdfium-binaries `chromium/8206` (2026-12-09), its non-V8 builds (no JavaScript engine).
     Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts; its `LICENSE` ships beside the library. The
     project publishes no checksum files, so the pin holds our own, which matched GitHub's recorded asset digests:

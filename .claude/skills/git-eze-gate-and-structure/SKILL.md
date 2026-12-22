@@ -30,7 +30,7 @@ cargo test
   slow (minutes), later ones are incremental.
 - CI on a pull request (`.github/workflows/pr-checks.yml`) runs the same three on Linux, natively with a cargo
   cache; a version tag (`deploy.yml`) runs clippy and nextest on native runners for x86_64 and aarch64 Linux,
-  Windows (MSVC) and macOS (Apple silicon), each then building its own release asset. Linux needs the GPUI packages
+  Windows (MSVC) and macOS (Apple silicon) beside the build of each release asset, with no cache. Linux needs the GPUI packages
   `ci/Dockerfile` installs (xkbcommon, wayland, vulkan, xcb, fontconfig, freetype); `docker build -f ci/Dockerfile .`
   runs the Linux gate from a Windows machine. How to prove a CI change before pushing: `git-eze-ci-and-release`.
 - **Worktrees share one build folder**: a fresh worktree's own `target/` means a cold GPUI build (many minutes).

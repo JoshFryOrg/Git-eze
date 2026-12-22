@@ -29,7 +29,7 @@ updates:
       actions:
         patterns: ["*"]
 
-  # Base image: rust:1-bookworm (ci/Dockerfile, the local Linux gate). PDFium in packaging/package.sh and the
+  # Base image: rust:1-bookworm (ci/Dockerfile, the local Linux gate). PDFium in packaging/pdfium.sh and the
   # ubuntu:26.04 image wixl runs in (deploy.yml) are hand pins (rulebook/dependencies.md).
   - package-ecosystem: "docker"
     directories: ["/ci"]
