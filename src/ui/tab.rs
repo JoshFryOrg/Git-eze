@@ -27,6 +27,7 @@ mod drop;
 mod editor;
 mod explore;
 mod file_preview;
+mod finder;
 mod folders;
 mod github;
 mod history;
@@ -46,6 +47,8 @@ mod tools;
 pub(super) mod ui_tests;
 #[cfg(test)]
 mod ui_tests_files;
+#[cfg(test)]
+mod ui_tests_finding;
 #[cfg(test)]
 mod ui_tests_forge;
 #[cfg(test)]

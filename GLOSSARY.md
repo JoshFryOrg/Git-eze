@@ -133,7 +133,8 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | Markdown view | `ui::markdown::view` (the file preview) and `view_with_pictures` (pull request and issue bodies, comments): the one way the app draws Markdown, after `app::markdown::prepare` turns pictures not yet fetched into links and `#12` / `!12` / `AB#12` / `@login` into app links. | Not the commit message box. |
 | body picture | A picture in a pull request or issue description or comment, fetched through `gh api` or `glab api` (`forge::pictures`, D1); its alt text as a link until then. Off with `no_body_pictures`. | Not an author picture (avatar) or a remote picture. |
 | repository switcher (UI: Switch repository…) | The palette listing open, pinned and recent repositories (Ctrl+Shift+O, or a click on the repository name). | Not Open…, which picks a folder. |
-| command palette | Every command by name with its keys, fuzzy-matched (`ui::keymap::commands`, `app::palette`), Ctrl+Shift+P or Ctrl+P. | Not search, which finds commits. |
+| command palette | Every command by name with its keys, fuzzy-matched (`ui::keymap::commands`, `app::palette`), Ctrl+Shift+P or Ctrl+P; what is typed also finds branches and commits (`app::finder`). | Not search, which marks every matching commit in the graph. |
+| branch picker (UI: Switch to a branch…) | The palette listing every branch but the one you are on (`PaletteKind::Branches`), Ctrl+Shift+B or a click on the toolbar's branch name. | Not the left panel's list. |
 | shortcut sheet (UI: Keyboard shortcuts) | Every bound key, from the same table, F1 or Ctrl+/. | Not the palette. |
 | hub | `app::hub::Hub`: which tabs show which repository, with one file watcher per repository. | Not the command log. |
 | back / forward | The commits selected in a tab, stepped with Alt+Left / Alt+Right (`app::nav::History`). | Not undo / redo, which changes the repository. |

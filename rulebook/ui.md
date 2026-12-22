@@ -110,6 +110,11 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `app::suggest::suggestions` first ("Suggested: ..."), each a keymap command; the same list is
   `git-eze-cli suggest`. A paused operation hides everyday steps. Reason: the next step is the one the user
   most often came for.
+- **The palette finds branches and commits too** (maintainer, 2026-12-22): Enter on a branch switches to it
+  through `Tab::activate_ref`, as a double-click does; on a commit it selects it in the graph. Commits match by
+  whole typed words among those loaded, and an id not loaded is asked of git. Reason: finding a branch by name
+  should not need the left panel. The history is searched once per change of the text (`Tab::palette_typed`),
+  never while drawing.
 - **Drag and drop in the graph** (N2b, maintainer, 2026-12-16): a refs cell carries its first local branch.
   A drop involving the checked-out branch offers merge, rebase or cherry-pick as before. Dropping a onto b
   when neither is checked out offers "Check out b and merge a", "Check out a and rebase onto b", or Cancel

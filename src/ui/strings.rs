@@ -1,8 +1,10 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
 mod features;
+mod polish;
 mod reviews;
 pub use features::*;
+pub use polish::*;
 pub use reviews::*;
 
 pub const APP_NAME: &str = "Git-eze";
@@ -886,7 +888,6 @@ pub const CMD_FETCH: &str = "Fetch";
 pub const CMD_PULL: &str = "Pull";
 pub const CMD_PUSH: &str = "Push";
 pub const CMD_NEW_BRANCH: &str = "New branch…";
-pub const PALETTE_PLACEHOLDER: &str = "Type a command…";
 pub const CMD_OPEN_RESOLVER: &str = "Resolve the next conflict";
 pub const CMD_CONTINUE_OP: &str = "Continue the paused operation";
 pub const CMD_ABORT_OP: &str = "Abort the paused operation";

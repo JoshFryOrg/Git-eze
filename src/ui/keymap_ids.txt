@@ -73,6 +73,7 @@ fetch
 pull
 push
 new-branch
+switch-branch
 stash
 pop-stash
 toggle-first-parent

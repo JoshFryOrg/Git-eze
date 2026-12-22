@@ -97,6 +97,7 @@ actions!(
         Pull,
         Push,
         NewBranch,
+        SwitchBranch,
         Stash,
         PopStash,
         ToggleFirstParent,
@@ -576,6 +577,13 @@ pub fn commands() -> Vec<Command> {
         cmd!("pull", s::CMD_PULL, Pull, [], None),
         cmd!("push", s::CMD_PUSH, Push, [], None),
         cmd!("new-branch", s::CMD_NEW_BRANCH, NewBranch, [], None),
+        cmd!(
+            "switch-branch",
+            s::CMD_SWITCH_BRANCH,
+            SwitchBranch,
+            [concat!(MOD!(), "-shift-b")],
+            None
+        ),
         cmd!("stash", s::STASH, Stash, [], None),
         cmd!("pop-stash", s::POP, PopStash, [], None),
         cmd!(

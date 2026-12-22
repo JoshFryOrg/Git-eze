@@ -44,7 +44,8 @@ summaries, "Open in player", and the rendered Markdown/CSV/JSON view behind the 
 `ui::tab::file_preview`: a `FileView` on `DiffExtra::File` (diff panel) or `ConflictEditor::preview` (binary
 conflicts), found again through its `Target` (`file_view_mut`), whose prefix (`fp`, `fpc`) keeps element ids apart.
 The palette, sheet, settings page, Find bar, browse and `open_repo_in` live in
-`ui::tab::tools`.
+`ui::tab::tools`; what the palette finds besides commands (branches, loaded commits, an id asked of git) and the
+branch picker behind the toolbar's branch name live in `ui::tab::finder`, ranked by the pure `app::finder`.
 
 ## Tab structure
 

@@ -198,6 +198,11 @@ impl Tab {
                 this.create_branch_at("HEAD".into(), w, cx)
             }
         }))
+        .on_action(cx.listener(|this, _: &SwitchBranch, w, cx| {
+            if this.repo.is_some() {
+                this.open_palette(tools::PaletteKind::Branches, w, cx)
+            }
+        }))
         .on_action(cx.listener(|this, _: &Stash, w, cx| {
             if this.can_act() {
                 this.stash(String::new(), true, w, cx)

@@ -96,6 +96,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "pull" => Cli::Command("pull"),
         "push" => Cli::Command("push"),
         "new-branch" => Cli::Command("branch create"),
+        "switch-branch" => Cli::Command("checkout"),
         "stash" => Cli::Command("stash save"),
         "pop-stash" => Cli::Command("stash pop"),
         "toggle-first-parent" => Cli::UiOnly("a graph filter of the window"),
