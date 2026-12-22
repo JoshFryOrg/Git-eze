@@ -116,6 +116,9 @@ pub struct Runner {
     /// `dry_run` set and not started, and answers with empty output. Reads still run, so the
     /// exact argument vectors a write would use are what the log shows.
     pub dry_run: bool,
+    /// A failure also carries the end of what the program wrote to its output: a person's own
+    /// program (a saved flow's) reports there as often as not. Off for git and the rest.
+    pub say_output: bool,
 }
 
 impl Runner {
@@ -126,6 +129,19 @@ impl Runner {
             log,
             env: Vec::new(),
             dry_run: false,
+            say_output: false,
+        }
+    }
+
+    /// The end of `stdout`, then `stderr`, for a program asked to [`Runner::say_output`].
+    fn both(&self, stdout: &[u8], stderr: String) -> String {
+        const LAST: usize = 4000;
+        let from = stdout.len().saturating_sub(LAST);
+        match self.say_output {
+            true => format!("{}\n{stderr}", readable(&stdout[from..]).trim())
+                .trim()
+                .to_string(),
+            false => stderr,
         }
     }
 
@@ -492,7 +508,7 @@ impl Runner {
             Err(GitError::Failed {
                 command: display,
                 code: status.code(),
-                stderr,
+                stderr: self.both(&stdout, stderr),
             })
         }
     }
@@ -873,7 +889,7 @@ impl Runner {
             Err(GitError::Failed {
                 command: display,
                 code: status.code(),
-                stderr,
+                stderr: self.both(&stdout, stderr),
             })
         }
     }

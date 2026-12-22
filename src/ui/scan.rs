@@ -381,6 +381,8 @@ mod tests {
             "src/ui/strings/polish.rs",
             "src/ui/strings/previews.rs",
             "src/ui/strings/reviews.rs",
+            "src/ui/strings/flows.rs",
+            "src/ui/strings/runs.rs",
             "src/ui/strings/terminal.rs",
             "src/ui/strings/split.rs",
         ] {

@@ -27,11 +27,11 @@ pub(super) const DONE_SHOWN_MS: u64 = 2500;
 
 pub(super) fn error_text(e: &GitError) -> String {
     match e {
-        GitError::Failed { stderr, .. } if !stderr.is_empty() => {
-            super::signin_dialog::refusal_text(stderr)
-                .or_else(|| plain_error(stderr).map(str::to_string))
-                .unwrap_or_else(|| stderr.clone())
-        }
+        GitError::Failed {
+            command, stderr, ..
+        } if !stderr.is_empty() => super::signin_dialog::refusal_text(command, stderr)
+            .or_else(|| plain_error(stderr).map(str::to_string))
+            .unwrap_or_else(|| stderr.clone()),
         GitError::Cancelled => s::CANCELLED.to_string(),
         GitError::Other(m) => plain_error(m).map_or_else(|| m.clone(), str::to_string),
         other => other.to_string(),
@@ -512,18 +512,22 @@ impl Tab {
                     .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
                     .disabled(busy)
                     .menu(crate::ui::menus::full(move |menu: Menu, _, _| {
-                        let (a, b) = (weak2.clone(), weak2.clone());
+                        let (a, b, c) = (weak2.clone(), weak2.clone(), weak2.clone());
                         menu.item(
                             crate::ui::menus::item(s::PUSH).on_click(move |_, window, cx| {
                                 let _ = a.update(cx, |this, cx| this.push(false, window, cx));
                             }),
                         )
+                        .item(crate::ui::menus::item(s::FORCE_PUSH_MENU).on_click(
+                            move |_, window, cx| {
+                                let _ = b.update(cx, |this, cx| this.push(true, window, cx));
+                            },
+                        ))
+                        .separator()
                         .item(
-                            crate::ui::menus::item(s::FORCE_PUSH_MENU).on_click(
-                                move |_, window, cx| {
-                                    let _ = b.update(cx, |this, cx| this.push(true, window, cx));
-                                },
-                            ),
+                            crate::ui::menus::item(s::CMD_FLOWS).on_click(move |_, window, cx| {
+                                let _ = c.update(cx, |this, cx| this.open_flows(window, cx));
+                            }),
                         )
                     })),
             )
@@ -817,6 +821,7 @@ pub(super) fn ref_menu(
                 .separator()
                 .item(copy(s::COPY_STASH_NAME, n)),
         };
+        let built = super::start_run::with_start_run(built, &weak, &r, cx);
         super::explore::ref_explore_items(built, &weak, &r, soloing, window, cx)
     }
 }

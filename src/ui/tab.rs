@@ -30,6 +30,8 @@ mod editor;
 mod explore;
 mod file_preview;
 mod finder;
+mod flow_editor;
+mod flows;
 mod folders;
 mod github;
 mod history;
@@ -54,6 +56,8 @@ mod ui_tests_files;
 #[cfg(test)]
 mod ui_tests_finding;
 #[cfg(test)]
+mod ui_tests_flows;
+#[cfg(test)]
 mod ui_tests_forge;
 #[cfg(test)]
 mod ui_tests_lists;
@@ -63,6 +67,8 @@ mod ui_tests_looks;
 mod ui_tests_net;
 #[cfg(test)]
 mod ui_tests_previews;
+#[cfg(test)]
+mod ui_tests_runs;
 #[cfg(test)]
 mod ui_tests_safety;
 #[cfg(test)]
@@ -168,6 +174,7 @@ mod rebase;
 mod repo_sets;
 mod settings;
 mod split_commits;
+mod start_run;
 mod toolbar_view;
 use commit_menus::commit_menu;
 
@@ -330,6 +337,19 @@ pub struct Tab {
     _fetch_task: Option<Task<()>>,
     /// A short success message (a patch saved), shown until dismissed or the next write.
     op_notice: Option<String>,
+    /// The CI run just started, with the notice that says so.
+    started_run: Option<(String, crate::forge::CheckRun)>,
+    #[cfg(test)]
+    run_form: Option<Entity<start_run::RunForm>>,
+    /// A test's own flow file, and what the flow dialogs last showed.
+    #[cfg(test)]
+    test_flows: Option<PathBuf>,
+    #[cfg(test)]
+    flow_preview: Option<Entity<flows::Preview>>,
+    #[cfg(test)]
+    flow_editor: Option<Entity<flow_editor::FlowEditor>>,
+    #[cfg(test)]
+    flow_stopped: Option<(usize, Option<String>)>,
     /// The first commit picked to start a bisect, and what it was marked (N2h).
     bisect_first: Option<(String, crate::git::bisect::Mark)>,
     /// A commit or push stopped by a hook, with Retry.

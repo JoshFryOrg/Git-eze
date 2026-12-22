@@ -121,5 +121,7 @@ show-notices
 choose-folders
 make-faster
 set-up-signing
+start-run
+saved-flows
 workspaces
 save-workspace

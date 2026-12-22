@@ -540,7 +540,8 @@ pub fn minimum_scopes(
             Feature::Push | Feature::WritePulls => "write:repository",
             Feature::ReadIssues => "read:issue",
             Feature::WriteIssues => "write:issue",
-            Feature::Updates => continue,
+            // tea has no CI commands, so nothing to allow.
+            Feature::Runs | Feature::Updates => continue,
         };
         if !out.contains(&s) {
             out.push(s);

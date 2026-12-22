@@ -134,6 +134,8 @@ pub fn cli(id: &str) -> Option<Cli> {
         "choose-folders" => Cli::Command("sparse set"),
         "make-faster" => Cli::Command("tune list"),
         "set-up-signing" => Cli::Command("signing setup"),
+        "start-run" => Cli::Command("run start"),
+        "saved-flows" => Cli::Command("flow list"),
         "workspaces" => Cli::Command("workspace list"),
         "save-workspace" => Cli::Command("workspace save"),
         "bisect-good" => Cli::Command("bisect good"),

@@ -175,6 +175,7 @@ async fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Sparse(c) => Box::pin(groups::large::sparse(c, cx)).await,
         Cmd::Tune(c) => Box::pin(groups::large::tune(c, cx)).await,
         Cmd::Signing(c) => Box::pin(groups::signing::run(c, cx)).await,
+        Cmd::Flow(c) => Box::pin(groups::flow::run(c, cx)).await,
         Cmd::Workspace(c) => Box::pin(groups::repo_sets::run(c, cx)).await,
         Cmd::Search(a) => Box::pin(groups::inspect::search(a, cx)).await,
         Cmd::Blame(a) => Box::pin(groups::inspect::blame(a, cx)).await,

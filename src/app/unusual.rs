@@ -158,6 +158,22 @@ pub fn code_point(c: char) -> String {
     format!("U+{:04X}", c as u32)
 }
 
+/// `text` on one line with every character a reader cannot see written out (`[U+202E]`), for
+/// words someone else wrote: a CI file, a flow in a repository. Ordinary and no-break spaces
+/// stay; a tab or line end becomes a space.
+pub fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.trim().chars() {
+        match c {
+            '\t' | '\n' | '\r' => out.push(' '),
+            '\u{a0}' => out.push(c),
+            _ if classify(c).is_some() => out.push_str(&format!("[{}]", code_point(c))),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// Splits `0..len` at each found character: `(range, Some(found index))` for a character to box,
 /// `(range, None)` for the plain text between. Empty pieces are left out.
 pub fn pieces(len: usize, found: &[Found]) -> Vec<(Range<usize>, Option<usize>)> {

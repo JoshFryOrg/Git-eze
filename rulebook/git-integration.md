@@ -212,6 +212,21 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   --with-colons` through `Runner`. Signatures are git's own verdict (`%G?` through `git log --no-walk --stdin`,
   `Mode::Background`), read for the newest 300 commits of the graph and for the selected commit; the app never
   verifies anything itself.
+- **Saved flows** (`app::flows`; the maintainer's answer C, 2026-12-22, `decisions/release-flows.md`):
+  - **Only a person's own flows** (`flows.toml` in the config folder) may run a program or start a CI run. A
+    repository's `.git-eze/flows.toml` holds git steps only.
+  - **The repository's file is hostile input.** It is read whole or refused whole (`flows::file`): an unknown field or
+    step, a command step, a name that begins with `-` or that git would refuse, a hidden character, or more than the size
+    limits. Never skip the part that is wrong: a flow missing a step is a different flow.
+  - **What was confirmed is what runs.** `flows::run::start` reads the file and the repository again and compares the
+    whole plan; any difference runs nothing and shows the new plan. Before each pull, merge, push and tag it checks the
+    branch checked out is still the planned one, as a program step can switch it.
+  - **No second implementation**: a step calls the function its button calls. It never forces a push, never skips a hook
+    and never stashes. A step that can't work in this repository is said before anything runs.
+  - **A push goes where the preview says.** When git's settings send a plain push elsewhere, or a remote's own `push` or
+    `mirror` lines change or force what is pushed (`git::push_config`), the step is refused, not guessed at.
+  - **A command step is one program and its arguments**, found once on `PATH` (never the current folder), shown by its
+    full path and run through `Runner` with `say_output`, so a failure says what the program printed.
 
 ## The terminal
 

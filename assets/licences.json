@@ -2820,7 +2820,11 @@
 "authors": "Ethiraric <ethiraric@gmail.com>, David Aguilar <davvid@gmail.com>, Yuheng Chen <yuhengchen@sensetime.com>, Bourumir Wyngs <bourumir-wyngs@gmail.com>",
 "source": "https://crates.io/crates/granit-parser/1.3.0",
 "texts": [
-164
+164,
+165,
+166,
+167,
+168
 ]
 },
 {
@@ -2830,7 +2834,7 @@
 "authors": "Carl Lerche <me@carllerche.com>, Sean McArthur <sean@seanmonstar.com>",
 "source": "https://crates.io/crates/h2/0.4.21",
 "texts": [
-165
+169
 ]
 },
 {
@@ -2841,7 +2845,7 @@
 "source": "https://crates.io/crates/half/2.7.1",
 "texts": [
 126,
-166
+170
 ]
 },
 {
@@ -2851,7 +2855,7 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/harfrust/0.12.0",
 "texts": [
-167
+171
 ]
 },
 {
@@ -2949,7 +2953,7 @@
 "source": "https://crates.io/crates/hex/0.4.3",
 "texts": [
 21,
-168
+172
 ]
 },
 {
@@ -2960,7 +2964,7 @@
 "source": "https://crates.io/crates/hkdf/0.13.0",
 "texts": [
 6,
-169
+173
 ]
 },
 {
@@ -2971,7 +2975,7 @@
 "source": "https://crates.io/crates/hmac/0.13.0",
 "texts": [
 6,
-170
+174
 ]
 },
 {
@@ -2993,7 +2997,7 @@
 "source": "https://crates.io/crates/html5ever/0.27.0",
 "texts": [
 1,
-171
+175
 ]
 },
 {
@@ -3003,8 +3007,8 @@
 "authors": "Alex Crichton <alex@alexcrichton.com>, Carl Lerche <me@carllerche.com>, Sean McArthur <sean@seanmonstar.com>",
 "source": "https://crates.io/crates/http/1.6.0",
 "texts": [
-172,
-173
+176,
+177
 ]
 },
 {
@@ -3014,7 +3018,7 @@
 "authors": "Carl Lerche <me@carllerche.com>, Lucio Franco <luciofranco14@gmail.com>, Sean McArthur <sean@seanmonstar.com>",
 "source": "https://crates.io/crates/http-body/1.1.0",
 "texts": [
-174
+178
 ]
 },
 {
@@ -3024,7 +3028,7 @@
 "authors": "Carl Lerche <me@carllerche.com>, Lucio Franco <luciofranco14@gmail.com>, Sean McArthur <sean@seanmonstar.com>",
 "source": "https://crates.io/crates/http-body-util/0.1.5",
 "texts": [
-174
+178
 ]
 },
 {
@@ -3035,7 +3039,7 @@
 "source": "https://crates.io/crates/httparse/1.10.1",
 "texts": [
 1,
-175
+179
 ]
 },
 {
@@ -3056,7 +3060,7 @@
 "authors": "Sean McArthur <sean@seanmonstar.com>",
 "source": "https://crates.io/crates/hyper/1.13.1",
 "texts": [
-176
+180
 ]
 },
 {
@@ -3067,8 +3071,8 @@
 "source": "https://crates.io/crates/hyper-rustls/0.27.10",
 "texts": [
 1,
-177,
-178
+181,
+182
 ]
 },
 {
@@ -3078,7 +3082,7 @@
 "authors": "Sean McArthur <sean@seanmonstar.com>",
 "source": "https://crates.io/crates/hyper-util/0.1.22",
 "texts": [
-179
+183
 ]
 },
 {
@@ -3088,7 +3092,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_collections/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3098,7 +3102,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_locale_core/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3108,7 +3112,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_locale_fallback/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3118,7 +3122,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_locale_fallback_data/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3128,7 +3132,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_normalizer/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3138,7 +3142,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_normalizer_data/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3148,7 +3152,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_properties/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3158,7 +3162,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_properties_data/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3168,7 +3172,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_provider/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3178,7 +3182,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_segmenter/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3188,7 +3192,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/icu_segmenter_data/2.4.0",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3210,7 +3214,7 @@
 "source": "https://crates.io/crates/idna_adapter/1.2.2",
 "texts": [
 1,
-181
+185
 ]
 },
 {
@@ -3254,7 +3258,7 @@
 "authors": "Maid Dog <maiddogsrl@gmail.com>",
 "source": "https://crates.io/crates/imagesize/0.15.0",
 "texts": [
-182
+186
 ]
 },
 {
@@ -3276,7 +3280,7 @@
 "source": "https://crates.io/crates/indexmap/2.15.0",
 "texts": [
 1,
-183
+187
 ]
 },
 {
@@ -3286,7 +3290,7 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/inotify/0.11.5",
 "texts": [
-184
+188
 ]
 },
 {
@@ -3296,7 +3300,7 @@
 "authors": "Hanno Braun <hb@hannobraun.de>",
 "source": "https://crates.io/crates/inotify-sys/0.1.8",
 "texts": [
-184
+188
 ]
 },
 {
@@ -3307,7 +3311,7 @@
 "source": "https://crates.io/crates/inout/0.2.6",
 "texts": [
 6,
-185
+189
 ]
 },
 {
@@ -3338,8 +3342,8 @@
 "authors": "Kris Price <kris@krisprice.nz>",
 "source": "https://crates.io/crates/ipnet/2.12.3",
 "texts": [
-186,
-187
+190,
+191
 ]
 },
 {
@@ -3349,7 +3353,7 @@
 "authors": "Sean Larkin <TheLarkInn@users.noreply.github.com>",
 "source": "https://crates.io/crates/is-docker/0.2.0",
 "texts": [
-188
+192
 ]
 },
 {
@@ -3359,7 +3363,7 @@
 "authors": "Sean Larkin <TheLarkInn@users.noreply.github.com>",
 "source": "https://crates.io/crates/is-wsl/0.4.0",
 "texts": [
-188
+192
 ]
 },
 {
@@ -3545,7 +3549,7 @@
 "source": "https://crates.io/crates/jni-sys/0.3.1",
 "texts": [
 21,
-189
+193
 ]
 },
 {
@@ -3556,7 +3560,7 @@
 "source": "https://crates.io/crates/jni-sys/0.4.1",
 "texts": [
 21,
-189
+193
 ]
 },
 {
@@ -3620,7 +3624,7 @@
 "authors": "William Orr <will@worrbase.com>",
 "source": "https://crates.io/crates/kqueue/1.2.1",
 "texts": [
-190
+194
 ]
 },
 {
@@ -3630,7 +3634,7 @@
 "authors": "William Orr <will@worrbase.com>, Daniel (dmilith) Dettlaff <dmilith@me.com>",
 "source": "https://crates.io/crates/kqueue-sys/1.1.2",
 "texts": [
-190
+194
 ]
 },
 {
@@ -3641,7 +3645,7 @@
 "source": "https://crates.io/crates/kurbo/0.13.1",
 "texts": [
 30,
-191
+195
 ]
 },
 {
@@ -3662,7 +3666,7 @@
 "authors": "johannesvollmer <contact@johannesvollmer.com>",
 "source": "https://crates.io/crates/lebe/0.5.3",
 "texts": [
-192
+196
 ]
 },
 {
@@ -3673,7 +3677,7 @@
 "source": "https://crates.io/crates/libc/0.2.192",
 "texts": [
 16,
-193
+197
 ]
 },
 {
@@ -3684,7 +3688,7 @@
 "source": "https://crates.io/crates/libfuzzer-sys/0.4.13",
 "texts": [
 1,
-194
+198
 ]
 },
 {
@@ -3694,7 +3698,7 @@
 "authors": "Simonas Kazlauskas <libloading@kazlauskas.me>",
 "source": "https://crates.io/crates/libloading/0.8.9",
 "texts": [
-195
+199
 ]
 },
 {
@@ -3704,7 +3708,7 @@
 "authors": "Simonas Kazlauskas <libloading@kazlauskas.me>",
 "source": "https://crates.io/crates/libloading/0.9.1",
 "texts": [
-195
+199
 ]
 },
 {
@@ -3714,7 +3718,7 @@
 "authors": "Alex Crichton <alex@alexcrichton.com>, Amanieu d'Antras <amanieu@gmail.com>, Jorge Aparicio <japaricious@gmail.com>, Trevor Gross <tg@trevorgross.com>",
 "source": "https://crates.io/crates/libm/0.2.16",
 "texts": [
-196
+200
 ]
 },
 {
@@ -3724,7 +3728,7 @@
 "authors": "4lDO2 <4lDO2@protonmail.com>",
 "source": "https://crates.io/crates/libredox/0.1.25",
 "texts": [
-197
+201
 ]
 },
 {
@@ -3735,7 +3739,7 @@
 "source": "https://crates.io/crates/linebender_resource_handle/0.1.1",
 "texts": [
 126,
-166
+170
 ]
 },
 {
@@ -3768,7 +3772,7 @@
 "source": "https://crates.io/crates/linux-raw-sys/0.12.1",
 "texts": [
 1,
-198,
+202,
 5
 ]
 },
@@ -3779,7 +3783,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/litemap/0.8.3",
 "texts": [
-180
+184
 ]
 },
 {
@@ -3790,7 +3794,7 @@
 "source": "https://crates.io/crates/litrs/1.1.0",
 "texts": [
 16,
-199
+203
 ]
 },
 {
@@ -3822,7 +3826,7 @@
 "authors": "Kornel <kornel@geekhood.net>",
 "source": "https://crates.io/crates/loop9/0.1.5",
 "texts": [
-200
+204
 ]
 },
 {
@@ -3833,8 +3837,8 @@
 "source": "https://crates.io/crates/lru-slab/0.1.3",
 "texts": [
 30,
-201,
-202
+205,
+206
 ]
 },
 {
@@ -3844,7 +3848,7 @@
 "authors": "Markus Westerlind <marwes91@gmail.com>, Bruno Medeiros <bruno.do.medeiros@gmail.com>",
 "source": "https://crates.io/crates/lsp-types/0.97.0",
 "texts": [
-203
+207
 ]
 },
 {
@@ -3895,8 +3899,8 @@
 "source": "https://crates.io/crates/mach2/0.6.0",
 "texts": [
 16,
-204,
-205
+208,
+209
 ]
 },
 {
@@ -3907,8 +3911,8 @@
 "source": "https://crates.io/crates/mach2/0.8.1",
 "texts": [
 16,
-204,
-205
+208,
+209
 ]
 },
 {
@@ -3918,9 +3922,9 @@
 "authors": "Daniel Henry-Mantilla <daniel.henry.mantilla@gmail.com>",
 "source": "https://crates.io/crates/macro_rules_attribute/0.2.3",
 "texts": [
-206,
-207,
-208
+210,
+211,
+212
 ]
 },
 {
@@ -3930,9 +3934,9 @@
 "authors": "Daniel Henry-Mantilla <daniel.henry.mantilla@gmail.com>",
 "source": "https://crates.io/crates/macro_rules_attribute-proc_macro/0.2.3",
 "texts": [
-206,
-207,
-208
+210,
+211,
+212
 ]
 },
 {
@@ -3942,7 +3946,7 @@
 "authors": "Titus Wormer <tituswormer@gmail.com>",
 "source": "https://crates.io/crates/markdown/1.0.0",
 "texts": [
-209
+213
 ]
 },
 {
@@ -3953,7 +3957,7 @@
 "source": "https://crates.io/crates/markup5ever/0.12.1",
 "texts": [
 1,
-171
+175
 ]
 },
 {
@@ -3964,7 +3968,7 @@
 "source": "https://crates.io/crates/markup5ever_rcdom/0.3.0",
 "texts": [
 1,
-171
+175
 ]
 },
 {
@@ -3974,7 +3978,7 @@
 "authors": "Eliza Weisman <eliza@buoyant.io>",
 "source": "https://crates.io/crates/matchers/0.2.0",
 "texts": [
-210
+214
 ]
 },
 {
@@ -3984,8 +3988,8 @@
 "authors": "Philipp korber <philippkorber@gmail.com>, darkstalker <slayerbeast@gmail.com>, daboross <daboross@daboross.net>, Zac Burns (That3Percent) <that3percent@gmail.com>",
 "source": "https://crates.io/crates/maybe-owned/0.3.4",
 "texts": [
-211,
-212
+215,
+216
 ]
 },
 {
@@ -3995,7 +3999,7 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/maybe-rayon/0.1.1",
 "texts": [
-213
+217
 ]
 },
 {
@@ -4006,7 +4010,7 @@
 "source": "https://crates.io/crates/md-5/0.11.0",
 "texts": [
 6,
-214
+218
 ]
 },
 {
@@ -4028,8 +4032,8 @@
 "authors": "Dan Burkert <dan@danburkert.com>, Yevhenii Reizner <razrfalcon@gmail.com>, The Contributors",
 "source": "https://crates.io/crates/memmap2/0.9.12",
 "texts": [
-215,
-216
+219,
+220
 ]
 },
 {
@@ -4050,7 +4054,7 @@
 "source": "https://crates.io/crates/mime/0.3.18",
 "texts": [
 1,
-217
+221
 ]
 },
 {
@@ -4060,7 +4064,7 @@
 "authors": "Austin Bonander <austin.bonander@gmail.com>",
 "source": "https://crates.io/crates/mime_guess/2.0.5",
 "texts": [
-218
+222
 ]
 },
 {
@@ -4070,10 +4074,10 @@
 "authors": "Frommi <daniil.liferenko@gmail.com>, oyvindln <oyvindln@users.noreply.github.com>, Rich Geldreich richgel99@gmail.com",
 "source": "https://crates.io/crates/miniz_oxide/0.8.9",
 "texts": [
-219,
+223,
 126,
-220,
-221
+224,
+225
 ]
 },
 {
@@ -4083,10 +4087,10 @@
 "authors": "Frommi <daniil.liferenko@gmail.com>, oyvindln <oyvindln@users.noreply.github.com>, Rich Geldreich richgel99@gmail.com",
 "source": "https://crates.io/crates/miniz_oxide/0.9.1",
 "texts": [
-219,
+223,
 126,
-220,
-221
+224,
+225
 ]
 },
 {
@@ -4096,7 +4100,7 @@
 "authors": "Carl Lerche <me@carllerche.com>, Thomas de Zeeuw <thomasdezeeuw@gmail.com>, Tokio Contributors <team@tokio.rs>",
 "source": "https://crates.io/crates/mio/1.2.6",
 "texts": [
-222
+226
 ]
 },
 {
@@ -4117,8 +4121,8 @@
 "authors": "Radzivon Bartoshyk",
 "source": "https://crates.io/crates/moxcms/0.8.2",
 "texts": [
-223,
-224
+227,
+228
 ]
 },
 {
@@ -4129,7 +4133,7 @@
 "source": "https://crates.io/crates/multiversion/0.8.1",
 "texts": [
 30,
-225
+229
 ]
 },
 {
@@ -4140,7 +4144,7 @@
 "source": "https://crates.io/crates/multiversion-macros/0.8.1",
 "texts": [
 30,
-225
+229
 ]
 },
 {
@@ -4162,7 +4166,7 @@
 "source": "https://crates.io/crates/naga/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -4173,7 +4177,7 @@
 "source": "https://crates.io/crates/naga-types/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -4193,7 +4197,7 @@
 "authors": "Matt Brubeck <mbrubeck@limpet.net>, Jonathan Reem <jonathan.reem@gmail.com>",
 "source": "https://crates.io/crates/new_debug_unreachable/1.0.6",
 "texts": [
-227
+231
 ]
 },
 {
@@ -4204,7 +4208,7 @@
 "source": "https://crates.io/crates/no_std_io2/0.9.4",
 "texts": [
 21,
-228
+232
 ]
 },
 {
@@ -4215,7 +4219,7 @@
 "source": "https://crates.io/crates/nohash-hasher/0.2.0",
 "texts": [
 30,
-229
+233
 ]
 },
 {
@@ -4225,7 +4229,7 @@
 "authors": "contact@geoffroycouprie.com",
 "source": "https://crates.io/crates/nom/8.0.0",
 "texts": [
-230
+234
 ]
 },
 {
@@ -4235,7 +4239,7 @@
 "authors": "Luca Barbato <lu_zero@gentoo.org>",
 "source": "https://crates.io/crates/noop_proc_macro/0.3.0",
 "texts": [
-231
+235
 ]
 },
 {
@@ -4246,8 +4250,8 @@
 "source": "https://crates.io/crates/normpath/1.5.2",
 "texts": [
 126,
-232,
-233
+236,
+237
 ]
 },
 {
@@ -4257,7 +4261,7 @@
 "authors": "Félix Saparelli <me@passcod.name>, Daniel Faust <hessijames@gmail.com>, Aron Heinecke <Ox0p54r36@t-online.de>",
 "source": "https://crates.io/crates/notify/9.0.1",
 "texts": [
-234
+238
 ]
 },
 {
@@ -4268,7 +4272,7 @@
 "source": "https://crates.io/crates/notify-rust/4.19.0",
 "texts": [
 21,
-235
+239
 ]
 },
 {
@@ -4278,8 +4282,8 @@
 "authors": "Daniel Faust <hessijames@gmail.com>",
 "source": "https://crates.io/crates/notify-types/2.3.1",
 "texts": [
-236,
-237
+240,
+241
 ]
 },
 {
@@ -4290,7 +4294,7 @@
 "source": "https://crates.io/crates/ntapi/0.4.3",
 "texts": [
 30,
-238
+242
 ]
 },
 {
@@ -4300,7 +4304,7 @@
 "authors": "ogham@bsago.me, Ryan Scheel (Havvy) <ryan.havvy@gmail.com>, Josh Triplett <josh@joshtriplett.org>, The Nushell Project Developers",
 "source": "https://crates.io/crates/nu-ansi-term/0.50.3",
 "texts": [
-239
+243
 ]
 },
 {
@@ -4355,7 +4359,7 @@
 "source": "https://crates.io/crates/num-conv/0.2.2",
 "texts": [
 126,
-240
+244
 ]
 },
 {
@@ -4421,7 +4425,7 @@
 "source": "https://crates.io/crates/num_cpus/1.17.0",
 "texts": [
 1,
-175
+179
 ]
 },
 {
@@ -4772,7 +4776,7 @@
 "source": "https://crates.io/crates/object/0.40.0",
 "texts": [
 1,
-241
+245
 ]
 },
 {
@@ -4804,7 +4808,7 @@
 "authors": "Bilal Elmoussaoui, Sophie Herold, Maximiliano Sandoval",
 "source": "https://crates.io/crates/oo7/0.7.3",
 "texts": [
-242
+246
 ]
 },
 {
@@ -4814,7 +4818,7 @@
 "authors": "Simon Heath <icefox@dreamquest.io>",
 "source": "https://crates.io/crates/oorandom/11.1.5",
 "texts": [
-243
+247
 ]
 },
 {
@@ -4824,7 +4828,7 @@
 "authors": "Sebastian Thiel <byronimo@gmail.com>",
 "source": "https://crates.io/crates/open/5.4.5",
 "texts": [
-244
+248
 ]
 },
 {
@@ -4845,7 +4849,7 @@
 "authors": "Simon Ochsenreither <simon@ochsenreither.de>",
 "source": "https://crates.io/crates/option-ext/0.2.0",
 "texts": [
-245
+249
 ]
 },
 {
@@ -4855,7 +4859,7 @@
 "authors": "Jonathan Reem <jonathan.reem@gmail.com>, Matt Brubeck <mbrubeck@limpet.net>",
 "source": "https://crates.io/crates/ordered-float/5.5.1",
 "texts": [
-227
+231
 ]
 },
 {
@@ -4889,7 +4893,7 @@
 "texts": [
 1,
 5,
-246
+250
 ]
 },
 {
@@ -4975,7 +4979,7 @@
 "source": "https://crates.io/crates/pbkdf2/0.13.0",
 "texts": [
 6,
-247
+251
 ]
 },
 {
@@ -4985,7 +4989,7 @@
 "authors": "Alastair Carey <alastair@alastaircarey.com>",
 "source": "https://crates.io/crates/pdfium-render/0.9.8",
 "texts": [
-248
+252
 ]
 },
 {
@@ -5037,7 +5041,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf/0.11.3",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5047,7 +5051,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf/0.13.1",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5057,7 +5061,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf/0.14.0",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5067,7 +5071,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf_generator/0.13.1",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5077,7 +5081,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf_generator/0.14.0",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5087,7 +5091,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf_macros/0.13.1",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5097,7 +5101,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf_macros/0.14.0",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5107,7 +5111,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf_shared/0.11.3",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5117,7 +5121,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf_shared/0.13.1",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5127,7 +5131,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>",
 "source": "https://crates.io/crates/phf_shared/0.14.0",
 "texts": [
-249
+253
 ]
 },
 {
@@ -5137,7 +5141,7 @@
 "authors": "Yevhenii Reizner <razrfalcon@gmail.com>",
 "source": "https://crates.io/crates/pico-args/0.5.0",
 "texts": [
-250
+254
 ]
 },
 {
@@ -5191,7 +5195,7 @@
 "authors": "bvssvni <bvssvni@gmail.com>",
 "source": "https://crates.io/crates/piston-float/1.0.1",
 "texts": [
-251
+255
 ]
 },
 {
@@ -5201,7 +5205,7 @@
 "authors": "Hao Hou <haohou302@gmail.com>",
 "source": "https://crates.io/crates/plotters/0.3.7",
 "texts": [
-252
+256
 ]
 },
 {
@@ -5211,7 +5215,7 @@
 "authors": "Hao Hou <haohou302@gmail.com>",
 "source": "https://crates.io/crates/plotters-backend/0.3.7",
 "texts": [
-252
+256
 ]
 },
 {
@@ -5221,7 +5225,7 @@
 "authors": "Hao Hou <haohou302@gmail.com>",
 "source": "https://crates.io/crates/plotters-svg/0.3.7",
 "texts": [
-252
+256
 ]
 },
 {
@@ -5232,7 +5236,7 @@
 "source": "https://crates.io/crates/png/0.18.1",
 "texts": [
 1,
-253
+257
 ]
 },
 {
@@ -5254,7 +5258,7 @@
 "source": "https://crates.io/crates/pollster/0.2.5",
 "texts": [
 1,
-254
+258
 ]
 },
 {
@@ -5265,7 +5269,7 @@
 "source": "https://crates.io/crates/pollster/0.4.0",
 "texts": [
 1,
-254
+258
 ]
 },
 {
@@ -5276,7 +5280,7 @@
 "source": "https://crates.io/crates/pollster/1.0.3",
 "texts": [
 1,
-254
+258
 ]
 },
 {
@@ -5287,7 +5291,7 @@
 "source": "https://crates.io/crates/polycool/0.4.0",
 "texts": [
 30,
-191
+195
 ]
 },
 {
@@ -5319,7 +5323,7 @@
 "authors": "Austin Jones <implAustin@gmail.com>",
 "source": "https://crates.io/crates/postage/0.5.0",
 "texts": [
-255
+259
 ]
 },
 {
@@ -5329,7 +5333,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/potential_utf/0.1.6",
 "texts": [
-180
+184
 ]
 },
 {
@@ -5339,8 +5343,8 @@
 "authors": "Jacob Pratt <jacob@jhpratt.dev>",
 "source": "https://crates.io/crates/powerfmt/0.2.1",
 "texts": [
-256,
-257
+260,
+261
 ]
 },
 {
@@ -5350,8 +5354,8 @@
 "authors": "The CryptoCorrosion Contributors",
 "source": "https://crates.io/crates/ppv-lite86/0.2.21",
 "texts": [
-258,
-259
+262,
+263
 ]
 },
 {
@@ -5361,7 +5365,7 @@
 "authors": "Emilio Cobos Álvarez <emilio@crisal.io>",
 "source": "https://crates.io/crates/precomputed-hash/0.1.1",
 "texts": [
-260
+264
 ]
 },
 {
@@ -5372,7 +5376,7 @@
 "source": "https://crates.io/crates/presser/0.3.1",
 "texts": [
 51,
-261
+265
 ]
 },
 {
@@ -5425,7 +5429,7 @@
 "source": "https://crates.io/crates/proptest/1.12.0",
 "texts": [
 1,
-262
+266
 ]
 },
 {
@@ -5436,7 +5440,7 @@
 "source": "https://crates.io/crates/proptest-macro/0.6.0",
 "texts": [
 1,
-262
+266
 ]
 },
 {
@@ -5446,8 +5450,8 @@
 "authors": "Radzivon Bartoshyk",
 "source": "https://crates.io/crates/pxfm/0.2.2",
 "texts": [
-223,
-224
+227,
+228
 ]
 },
 {
@@ -5458,7 +5462,7 @@
 "source": "https://crates.io/crates/qoi/0.4.1",
 "texts": [
 51,
-263
+267
 ]
 },
 {
@@ -5469,7 +5473,7 @@
 "source": "https://crates.io/crates/quick-error/1.2.3",
 "texts": [
 21,
-264
+268
 ]
 },
 {
@@ -5480,7 +5484,7 @@
 "source": "https://crates.io/crates/quick-error/2.0.1",
 "texts": [
 21,
-264
+268
 ]
 },
 {
@@ -5490,7 +5494,7 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/quick-xml/0.41.0",
 "texts": [
-265
+269
 ]
 },
 {
@@ -5501,7 +5505,7 @@
 "source": "https://crates.io/crates/quinn/0.11.12",
 "texts": [
 30,
-266
+270
 ]
 },
 {
@@ -5512,7 +5516,7 @@
 "source": "https://crates.io/crates/quinn-proto/0.11.19",
 "texts": [
 30,
-266
+270
 ]
 },
 {
@@ -5523,7 +5527,7 @@
 "source": "https://crates.io/crates/quinn-udp/0.5.16",
 "texts": [
 30,
-266
+270
 ]
 },
 {
@@ -5564,8 +5568,8 @@
 "authors": "The Rand Project Developers, The Rust Project Developers",
 "source": "https://crates.io/crates/rand/0.10.5",
 "texts": [
-267,
-268
+271,
+272
 ]
 },
 {
@@ -5575,8 +5579,8 @@
 "authors": "The Rand Project Developers, The Rust Project Developers",
 "source": "https://crates.io/crates/rand/0.8.8",
 "texts": [
-267,
-268
+271,
+272
 ]
 },
 {
@@ -5586,8 +5590,8 @@
 "authors": "The Rand Project Developers, The Rust Project Developers",
 "source": "https://crates.io/crates/rand/0.9.5",
 "texts": [
-267,
-268
+271,
+272
 ]
 },
 {
@@ -5598,7 +5602,7 @@
 "source": "https://crates.io/crates/rand_chacha/0.3.1",
 "texts": [
 148,
-268
+272
 ]
 },
 {
@@ -5608,8 +5612,8 @@
 "authors": "The Rand Project Developers, The Rust Project Developers, The CryptoCorrosion Contributors",
 "source": "https://crates.io/crates/rand_chacha/0.9.0",
 "texts": [
-267,
-268
+271,
+272
 ]
 },
 {
@@ -5619,8 +5623,8 @@
 "authors": "The Rand Project Developers",
 "source": "https://crates.io/crates/rand_core/0.10.1",
 "texts": [
-269,
-270
+273,
+274
 ]
 },
 {
@@ -5630,8 +5634,8 @@
 "authors": "The Rand Project Developers, The Rust Project Developers",
 "source": "https://crates.io/crates/rand_core/0.6.4",
 "texts": [
-269,
-268
+273,
+272
 ]
 },
 {
@@ -5641,8 +5645,8 @@
 "authors": "The Rand Project Developers, The Rust Project Developers",
 "source": "https://crates.io/crates/rand_core/0.9.5",
 "texts": [
-269,
-268
+273,
+272
 ]
 },
 {
@@ -5652,8 +5656,8 @@
 "authors": "The Rand Project Developers",
 "source": "https://crates.io/crates/rand_pcg/0.10.3",
 "texts": [
-269,
-271
+273,
+275
 ]
 },
 {
@@ -5663,8 +5667,8 @@
 "authors": "The Rand Project Developers, The Rust Project Developers",
 "source": "https://crates.io/crates/rand_xorshift/0.5.0",
 "texts": [
-267,
-268
+271,
+272
 ]
 },
 {
@@ -5675,7 +5679,7 @@
 "source": "https://crates.io/crates/range-alloc/0.1.5",
 "texts": [
 126,
-272
+276
 ]
 },
 {
@@ -5685,8 +5689,8 @@
 "authors": "Jeff Parsons <jeff@parsons.io>",
 "source": "https://crates.io/crates/rangemap/1.9.0",
 "texts": [
-273,
-274
+277,
+278
 ]
 },
 {
@@ -5696,7 +5700,7 @@
 "authors": "Thomas Daede <tdaede@xiph.org>",
 "source": "https://crates.io/crates/rav1e/0.8.1",
 "texts": [
-275
+279
 ]
 },
 {
@@ -5706,7 +5710,7 @@
 "authors": "Kornel Lesiński <kornel@geekhood.net>",
 "source": "https://crates.io/crates/ravif/0.13.0",
 "texts": [
-276
+280
 ]
 },
 {
@@ -5717,8 +5721,8 @@
 "source": "https://crates.io/crates/raw-window-handle/0.6.2",
 "texts": [
 126,
-277,
-278
+281,
+282
 ]
 },
 {
@@ -5729,7 +5733,7 @@
 "source": "https://crates.io/crates/raw-window-metal/1.1.0",
 "texts": [
 30,
-279
+283
 ]
 },
 {
@@ -5740,7 +5744,7 @@
 "source": "https://crates.io/crates/rayon/1.12.0",
 "texts": [
 1,
-194
+198
 ]
 },
 {
@@ -5751,7 +5755,7 @@
 "source": "https://crates.io/crates/rayon-core/1.13.0",
 "texts": [
 1,
-194
+198
 ]
 },
 {
@@ -5794,7 +5798,7 @@
 "authors": "Jeremy Soller <jackpot51@gmail.com>",
 "source": "https://crates.io/crates/redox_syscall/0.5.18",
 "texts": [
-280
+284
 ]
 },
 {
@@ -5804,7 +5808,7 @@
 "authors": "Jose Narvaez <goyox86@gmail.com>, Wesley Hershberger <mggmugginsmc@gmail.com>",
 "source": "https://crates.io/crates/redox_users/0.4.6",
 "texts": [
-281
+285
 ]
 },
 {
@@ -5814,7 +5818,7 @@
 "authors": "Jose Narvaez <goyox86@gmail.com>, Wesley Hershberger <mggmugginsmc@gmail.com>",
 "source": "https://crates.io/crates/redox_users/0.5.3",
 "texts": [
-281
+285
 ]
 },
 {
@@ -5880,7 +5884,7 @@
 "source": "https://crates.io/crates/renderdoc-sys/1.1.0",
 "texts": [
 1,
-282
+286
 ]
 },
 {
@@ -5890,8 +5894,8 @@
 "authors": "Sean McArthur <sean@seanmonstar.com>",
 "source": "https://crates.io/crates/reqwest/0.12.28",
 "texts": [
-283,
-284
+287,
+288
 ]
 },
 {
@@ -5902,7 +5906,7 @@
 "source": "https://crates.io/crates/resvg/0.49.0",
 "texts": [
 126,
-285
+289
 ]
 },
 {
@@ -5912,7 +5916,7 @@
 "authors": "Kornel Lesiński <kornel@geekhood.net>, James Forster <james.forsterer@gmail.com>",
 "source": "https://crates.io/crates/rgb/0.8.53",
 "texts": [
-286
+290
 ]
 },
 {
@@ -5922,9 +5926,9 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/ring/0.17.14",
 "texts": [
-287,
-288,
-289
+291,
+292,
+293
 ]
 },
 {
@@ -5934,8 +5938,8 @@
 "authors": "Nathan Vegdahl <cessen@cessen.com>",
 "source": "https://crates.io/crates/ropey/2.0.0-beta.1",
 "texts": [
-290,
-291
+294,
+295
 ]
 },
 {
@@ -5946,7 +5950,7 @@
 "source": "https://crates.io/crates/roxmltree/0.21.3",
 "texts": [
 1,
-292
+296
 ]
 },
 {
@@ -5956,7 +5960,7 @@
 "authors": "pyrossh",
 "source": "https://crates.io/crates/rust-embed/8.14.0",
 "texts": [
-293
+297
 ]
 },
 {
@@ -5966,7 +5970,7 @@
 "authors": "pyrossh",
 "source": "https://crates.io/crates/rust-embed-impl/8.14.0",
 "texts": [
-293
+297
 ]
 },
 {
@@ -5976,7 +5980,7 @@
 "authors": "pyrossh",
 "source": "https://crates.io/crates/rust-embed-utils/8.14.0",
 "texts": [
-293
+297
 ]
 },
 {
@@ -5986,7 +5990,7 @@
 "authors": "Jason Lee <huacnlee@gmail.com>",
 "source": "https://crates.io/crates/rust-i18n/4.2.4",
 "texts": [
-294
+298
 ]
 },
 {
@@ -6050,7 +6054,7 @@
 "source": "https://crates.io/crates/rustix/1.1.6",
 "texts": [
 1,
-198,
+202,
 5
 ]
 },
@@ -6062,7 +6066,7 @@
 "source": "https://crates.io/crates/rustix-openpty/0.2.0",
 "texts": [
 1,
-198,
+202,
 5
 ]
 },
@@ -6074,8 +6078,8 @@
 "source": "https://crates.io/crates/rustls/0.23.49",
 "texts": [
 1,
-177,
-178
+181,
+182
 ]
 },
 {
@@ -6085,10 +6089,10 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/rustls-native-certs/0.8.5",
 "texts": [
-295,
+299,
 1,
-177,
-178
+181,
+182
 ]
 },
 {
@@ -6098,8 +6102,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/rustls-pki-types/1.16.0",
 "texts": [
-296,
-297
+300,
+301
 ]
 },
 {
@@ -6109,7 +6113,7 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/rustls-webpki/0.103.17",
 "texts": [
-298
+302
 ]
 },
 {
@@ -6131,7 +6135,7 @@
 "source": "https://crates.io/crates/rusty-fork/0.3.1",
 "texts": [
 1,
-262
+266
 ]
 },
 {
@@ -6142,7 +6146,7 @@
 "source": "https://crates.io/crates/ryu/1.0.23",
 "texts": [
 16,
-299
+303
 ]
 },
 {
@@ -6153,8 +6157,22 @@
 "source": "https://crates.io/crates/same-file/1.0.6",
 "texts": [
 9,
-300,
+304,
 11
+]
+},
+{
+"name": "saphyr-parser",
+"version": "0.4.1",
+"licence": "MIT OR Apache-2.0",
+"authors": "Ethiraric <ethiraric@gmail.com>, David Aguilar <davvid@gmail.com>, Yuheng Chen <yuhengchen@sensetime.com>",
+"source": "https://crates.io/crates/saphyr-parser/0.4.1",
+"texts": [
+164,
+165,
+166,
+167,
+305
 ]
 },
 {
@@ -6164,7 +6182,7 @@
 "authors": "Steven Fackler <sfackler@gmail.com>, Steffen Butzer <steffen.butzer@outlook.com>",
 "source": "https://crates.io/crates/schannel/0.1.31",
 "texts": [
-301
+306
 ]
 },
 {
@@ -6174,7 +6192,7 @@
 "authors": "Graham Esau <gesau@hotmail.co.uk>",
 "source": "https://crates.io/crates/schemars/1.2.3",
 "texts": [
-302
+307
 ]
 },
 {
@@ -6184,7 +6202,7 @@
 "authors": "Graham Esau <gesau@hotmail.co.uk>",
 "source": "https://crates.io/crates/schemars_derive/1.2.3",
 "texts": [
-302
+307
 ]
 },
 {
@@ -6206,7 +6224,7 @@
 "source": "https://crates.io/crates/scopeguard/1.2.0",
 "texts": [
 1,
-303
+308
 ]
 },
 {
@@ -6227,7 +6245,7 @@
 "source": "https://crates.io/crates/secret-service/5.2.0",
 "texts": [
 1,
-304
+309
 ]
 },
 {
@@ -6238,7 +6256,7 @@
 "source": "https://crates.io/crates/security-framework/3.7.0",
 "texts": [
 1,
-305
+310
 ]
 },
 {
@@ -6249,7 +6267,7 @@
 "source": "https://crates.io/crates/security-framework-sys/2.17.0",
 "texts": [
 1,
-305
+310
 ]
 },
 {
@@ -6260,7 +6278,7 @@
 "source": "https://crates.io/crates/self_cell/1.3.0",
 "texts": [
 30,
-306
+311
 ]
 },
 {
@@ -6392,7 +6410,7 @@
 "source": "https://crates.io/crates/serde_urlencoded/0.7.1",
 "texts": [
 16,
-307
+312
 ]
 },
 {
@@ -6402,7 +6420,7 @@
 "authors": "Armin Ronacher <armin.ronacher@active-4.com>",
 "source": "https://crates.io/crates/sha1_smol/1.0.1",
 "texts": [
-308
+313
 ]
 },
 {
@@ -6413,7 +6431,7 @@
 "source": "https://crates.io/crates/sha2/0.11.3",
 "texts": [
 6,
-214
+218
 ]
 },
 {
@@ -6423,7 +6441,7 @@
 "authors": "Eliza Weisman <eliza@buoyant.io>",
 "source": "https://crates.io/crates/sharded-slab/0.1.7",
 "texts": [
-309
+314
 ]
 },
 {
@@ -6434,7 +6452,7 @@
 "source": "https://crates.io/crates/shellexpand/3.1.2",
 "texts": [
 1,
-310
+315
 ]
 },
 {
@@ -6445,7 +6463,7 @@
 "source": "https://crates.io/crates/signal-hook/0.4.6",
 "texts": [
 1,
-311
+316
 ]
 },
 {
@@ -6456,7 +6474,7 @@
 "source": "https://crates.io/crates/signal-hook-registry/1.4.9",
 "texts": [
 1,
-311
+316
 ]
 },
 {
@@ -6466,7 +6484,7 @@
 "authors": "Marvin Countryman <me@maar.vin>",
 "source": "https://crates.io/crates/simd-adler32/0.3.10",
 "texts": [
-312
+317
 ]
 },
 {
@@ -6476,7 +6494,7 @@
 "authors": "Luca Barbato <lu_zero@gentoo.org>",
 "source": "https://crates.io/crates/simd_helpers/0.1.1",
 "texts": [
-313
+318
 ]
 },
 {
@@ -6487,7 +6505,7 @@
 "source": "https://crates.io/crates/simdutf8/0.1.5",
 "texts": [
 126,
-166
+170
 ]
 },
 {
@@ -6508,7 +6526,7 @@
 "source": "https://crates.io/crates/simplecss/0.2.2",
 "texts": [
 1,
-314
+319
 ]
 },
 {
@@ -6518,9 +6536,9 @@
 "authors": "Frank Denis <github@pureftpd.org>",
 "source": "https://crates.io/crates/siphasher/1.0.5",
 "texts": [
-315,
+320,
 30,
-279
+283
 ]
 },
 {
@@ -6563,7 +6581,7 @@
 "authors": "Carl Lerche <me@carllerche.com>",
 "source": "https://crates.io/crates/slab/0.4.12",
 "texts": [
-316
+321
 ]
 },
 {
@@ -6573,7 +6591,7 @@
 "authors": "Orson Peters <orsonpeters@gmail.com>",
 "source": "https://crates.io/crates/slotmap/1.1.1",
 "texts": [
-317
+322
 ]
 },
 {
@@ -6584,7 +6602,7 @@
 "source": "https://crates.io/crates/smallvec/1.16.6",
 "texts": [
 1,
-318
+323
 ]
 },
 {
@@ -6627,7 +6645,7 @@
 "authors": "Mathijs van de Nes <git@mathijs.vd-nes.nl>, John Ericson <git@JohnEricson.me>, Joshua Barretto <joshua.s.barretto@gmail.com>",
 "source": "https://crates.io/crates/spin/0.10.1",
 "texts": [
-319
+324
 ]
 },
 {
@@ -6637,7 +6655,7 @@
 "authors": "Mathijs van de Nes <git@mathijs.vd-nes.nl>, John Ericson <git@JohnEricson.me>, Joshua Barretto <joshua.s.barretto@gmail.com>",
 "source": "https://crates.io/crates/spin/0.9.9",
 "texts": [
-319
+324
 ]
 },
 {
@@ -6658,7 +6676,7 @@
 "source": "https://crates.io/crates/stable_deref_trait/1.2.1",
 "texts": [
 1,
-320
+325
 ]
 },
 {
@@ -6669,7 +6687,7 @@
 "source": "https://crates.io/crates/static_assertions/1.1.0",
 "texts": [
 30,
-321
+326
 ]
 },
 {
@@ -6679,8 +6697,8 @@
 "authors": "Nathan Vegdahl <cessen@cessen.com>",
 "source": "https://crates.io/crates/str_indices/0.4.4",
 "texts": [
-290,
-166
+294,
+170
 ]
 },
 {
@@ -6690,7 +6708,7 @@
 "authors": "Yevhenii Reizner <razrfalcon@gmail.com>",
 "source": "https://crates.io/crates/strict-num/0.1.1",
 "texts": [
-322
+327
 ]
 },
 {
@@ -6711,7 +6729,7 @@
 "authors": "Peter Glotfelty <peter.glotfelty@microsoft.com>",
 "source": "https://crates.io/crates/strum/0.28.0",
 "texts": [
-323
+328
 ]
 },
 {
@@ -6721,7 +6739,7 @@
 "authors": "Peter Glotfelty <peter.glotfelty@microsoft.com>",
 "source": "https://crates.io/crates/strum_macros/0.28.0",
 "texts": [
-323
+328
 ]
 },
 {
@@ -6731,7 +6749,7 @@
 "authors": "Isis Lovecruft <isis@patternsinthevoid.net>, Henry de Valence <hdevalence@hdevalence.ca>",
 "source": "https://crates.io/crates/subtle/2.6.1",
 "texts": [
-324
+329
 ]
 },
 {
@@ -6752,7 +6770,7 @@
 "source": "https://crates.io/crates/svgtypes/0.16.2",
 "texts": [
 1,
-325
+330
 ]
 },
 {
@@ -6763,7 +6781,7 @@
 "source": "https://crates.io/crates/swash/0.2.11",
 "texts": [
 1,
-326
+331
 ]
 },
 {
@@ -6805,7 +6823,7 @@
 "authors": "Nika Layzell <nika@thelayzells.com>",
 "source": "https://crates.io/crates/synstructure/0.14.0",
 "texts": [
-327
+332
 ]
 },
 {
@@ -6815,7 +6833,7 @@
 "authors": "Tristan Hume <tristan@thume.ca>",
 "source": "https://crates.io/crates/syntect/5.3.0",
 "texts": [
-328
+333
 ]
 },
 {
@@ -6826,7 +6844,7 @@
 "source": "https://crates.io/crates/sys-locale/0.3.2",
 "texts": [
 30,
-329
+334
 ]
 },
 {
@@ -6836,7 +6854,7 @@
 "authors": "Guillaume Gomez <guillaume1.gomez@gmail.com>",
 "source": "https://crates.io/crates/sysinfo/0.31.4",
 "texts": [
-330
+335
 ]
 },
 {
@@ -6847,7 +6865,7 @@
 "source": "https://crates.io/crates/system-configuration/0.8.0",
 "texts": [
 1,
-331
+336
 ]
 },
 {
@@ -6858,7 +6876,7 @@
 "source": "https://crates.io/crates/system-configuration-sys/0.6.0",
 "texts": [
 1,
-331
+336
 ]
 },
 {
@@ -6879,7 +6897,7 @@
 "source": "https://crates.io/crates/target-features/0.1.6",
 "texts": [
 30,
-332
+337
 ]
 },
 {
@@ -6889,9 +6907,9 @@
 "authors": "allenbenz, Tauri Programme within The Commons Conservancy",
 "source": "https://crates.io/crates/tauri-winrt-notification/0.8.1",
 "texts": [
-333,
+338,
 126,
-334
+339
 ]
 },
 {
@@ -6902,7 +6920,7 @@
 "source": "https://crates.io/crates/tempfile/3.27.0",
 "texts": [
 1,
-335
+340
 ]
 },
 {
@@ -6990,7 +7008,7 @@
 "authors": "The image-rs Developers",
 "source": "https://crates.io/crates/tiff/0.11.3",
 "texts": [
-336
+341
 ]
 },
 {
@@ -7001,7 +7019,7 @@
 "source": "https://crates.io/crates/time/0.3.55",
 "texts": [
 126,
-337
+342
 ]
 },
 {
@@ -7012,7 +7030,7 @@
 "source": "https://crates.io/crates/time-core/0.1.9",
 "texts": [
 126,
-337
+342
 ]
 },
 {
@@ -7032,7 +7050,7 @@
 "authors": "Yevhenii Reizner <razrfalcon@gmail.com>",
 "source": "https://crates.io/crates/tiny-skia/0.12.0",
 "texts": [
-338
+343
 ]
 },
 {
@@ -7042,7 +7060,7 @@
 "authors": "Yevhenii Reizner <razrfalcon@gmail.com>",
 "source": "https://crates.io/crates/tiny-skia-path/0.12.0",
 "texts": [
-338
+343
 ]
 },
 {
@@ -7052,7 +7070,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/tinystr/0.8.5",
 "texts": [
-180
+184
 ]
 },
 {
@@ -7063,7 +7081,7 @@
 "source": "https://crates.io/crates/tinytemplate/1.2.1",
 "texts": [
 1,
-339
+344
 ]
 },
 {
@@ -7085,7 +7103,7 @@
 "authors": "Tokio Contributors <team@tokio.rs>",
 "source": "https://crates.io/crates/tokio/1.54.2",
 "texts": [
-340
+345
 ]
 },
 {
@@ -7095,8 +7113,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/tokio-rustls/0.26.6",
 "texts": [
-341,
-342
+346,
+347
 ]
 },
 {
@@ -7106,7 +7124,7 @@
 "authors": "Tokio Contributors <team@tokio.rs>",
 "source": "https://crates.io/crates/tokio-util/0.7.20",
 "texts": [
-340
+345
 ]
 },
 {
@@ -7215,7 +7233,7 @@
 "authors": "Tower Maintainers <team@tower-rs.com>",
 "source": "https://crates.io/crates/tower/0.5.3",
 "texts": [
-343
+348
 ]
 },
 {
@@ -7225,7 +7243,7 @@
 "authors": "Tower Maintainers <team@tower-rs.com>",
 "source": "https://crates.io/crates/tower-http/0.6.11",
 "texts": [
-344
+349
 ]
 },
 {
@@ -7235,7 +7253,7 @@
 "authors": "Tower Maintainers <team@tower-rs.com>",
 "source": "https://crates.io/crates/tower-layer/0.3.3",
 "texts": [
-343
+348
 ]
 },
 {
@@ -7245,7 +7263,7 @@
 "authors": "Tower Maintainers <team@tower-rs.com>",
 "source": "https://crates.io/crates/tower-service/0.3.3",
 "texts": [
-343
+348
 ]
 },
 {
@@ -7255,7 +7273,7 @@
 "authors": "Eliza Weisman <eliza@buoyant.io>, Tokio Contributors <team@tokio.rs>",
 "source": "https://crates.io/crates/tracing/0.1.45",
 "texts": [
-345
+350
 ]
 },
 {
@@ -7265,7 +7283,7 @@
 "authors": "Tokio Contributors <team@tokio.rs>, Eliza Weisman <eliza@buoyant.io>, David Barsky <dbarsky@amazon.com>",
 "source": "https://crates.io/crates/tracing-attributes/0.1.32",
 "texts": [
-345
+350
 ]
 },
 {
@@ -7275,7 +7293,7 @@
 "authors": "Tokio Contributors <team@tokio.rs>",
 "source": "https://crates.io/crates/tracing-core/0.1.37",
 "texts": [
-345
+350
 ]
 },
 {
@@ -7285,7 +7303,7 @@
 "authors": "Tokio Contributors <team@tokio.rs>",
 "source": "https://crates.io/crates/tracing-log/0.2.0",
 "texts": [
-345
+350
 ]
 },
 {
@@ -7295,7 +7313,7 @@
 "authors": "Eliza Weisman <eliza@buoyant.io>, David Barsky <me@davidbarsky.com>, Tokio Contributors <team@tokio.rs>",
 "source": "https://crates.io/crates/tracing-subscriber/0.3.24",
 "texts": [
-345
+350
 ]
 },
 {
@@ -7305,7 +7323,7 @@
 "authors": "Manish Goregaokar <manishsmail@gmail.com>, The Servo Project Developers",
 "source": "https://crates.io/crates/triomphe/0.1.17",
 "texts": [
-346,
+351,
 24
 ]
 },
@@ -7316,7 +7334,7 @@
 "authors": "Sean McArthur <sean@seanmonstar.com>",
 "source": "https://crates.io/crates/try-lock/0.2.5",
 "texts": [
-347
+352
 ]
 },
 {
@@ -7327,7 +7345,7 @@
 "source": "https://crates.io/crates/ttf-parser/0.25.1",
 "texts": [
 1,
-325
+330
 ]
 },
 {
@@ -7337,8 +7355,8 @@
 "authors": "Cosmic <CosmicHorrorDev@pm.me>",
 "source": "https://crates.io/crates/two-face/0.5.3",
 "texts": [
-348,
-349
+353,
+354
 ]
 },
 {
@@ -7348,9 +7366,9 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/typenum/1.20.1",
 "texts": [
-350,
-351,
-352
+355,
+356,
+357
 ]
 },
 {
@@ -7360,7 +7378,7 @@
 "authors": "Azure IoT Edge Devs, Harald Hoyer <harald@redhat.com>",
 "source": "https://crates.io/crates/uds_windows/1.2.1",
 "texts": [
-353
+358
 ]
 },
 {
@@ -7371,7 +7389,7 @@
 "source": "https://crates.io/crates/unarray/0.1.4",
 "texts": [
 30,
-354
+359
 ]
 },
 {
@@ -7382,7 +7400,7 @@
 "source": "https://crates.io/crates/unicase/2.10.0",
 "texts": [
 1,
-176
+180
 ]
 },
 {
@@ -7416,7 +7434,7 @@
 "texts": [
 16,
 5,
-355
+360
 ]
 },
 {
@@ -7447,7 +7465,7 @@
 "authors": "Manish Goregaokar <manishsmail@gmail.com>",
 "source": "https://crates.io/crates/unicode-script/0.5.9",
 "texts": [
-356,
+361,
 24
 ]
 },
@@ -7470,7 +7488,7 @@
 "source": "https://crates.io/crates/unicode-vo/0.1.0",
 "texts": [
 1,
-314
+319
 ]
 },
 {
@@ -7491,7 +7509,7 @@
 "authors": "Brian Smith <brian@briansmith.org>",
 "source": "https://crates.io/crates/untrusted/0.9.0",
 "texts": [
-357
+362
 ]
 },
 {
@@ -7502,7 +7520,7 @@
 "source": "https://crates.io/crates/ureq/3.6.0",
 "texts": [
 30,
-358
+363
 ]
 },
 {
@@ -7513,7 +7531,7 @@
 "source": "https://crates.io/crates/ureq-proto/0.7.2",
 "texts": [
 30,
-359
+364
 ]
 },
 {
@@ -7535,7 +7553,7 @@
 "source": "https://crates.io/crates/usvg/0.49.0",
 "texts": [
 126,
-285
+289
 ]
 },
 {
@@ -7557,7 +7575,7 @@
 "source": "https://crates.io/crates/utf16string/0.2.0",
 "texts": [
 1,
-360
+365
 ]
 },
 {
@@ -7590,7 +7608,7 @@
 "source": "https://crates.io/crates/utf8parse/0.2.2",
 "texts": [
 16,
-361
+366
 ]
 },
 {
@@ -7612,7 +7630,7 @@
 "source": "https://crates.io/crates/uuid/1.29.3",
 "texts": [
 1,
-362
+367
 ]
 },
 {
@@ -7622,7 +7640,7 @@
 "authors": "Luca Barbato <lu_zero@gentoo.org>",
 "source": "https://crates.io/crates/v_frame/0.3.9",
 "texts": [
-363
+368
 ]
 },
 {
@@ -7653,7 +7671,7 @@
 "source": "https://crates.io/crates/vte/0.15.0",
 "texts": [
 16,
-361
+366
 ]
 },
 {
@@ -7697,7 +7715,7 @@
 "authors": "Sean McArthur <sean@seanmonstar.com>",
 "source": "https://crates.io/crates/want/0.3.2",
 "texts": [
-364
+369
 ]
 },
 {
@@ -7708,7 +7726,7 @@
 "source": "https://crates.io/crates/wasi/0.11.1+wasi-snapshot-preview1",
 "texts": [
 1,
-198,
+202,
 5
 ]
 },
@@ -7720,7 +7738,7 @@
 "source": "https://crates.io/crates/wasip2/1.0.4+wasi-0.2.12",
 "texts": [
 1,
-198,
+202,
 5
 ]
 },
@@ -7808,7 +7826,7 @@
 "authors": "Elinor Berger <elinor@safaradeg.net>",
 "source": "https://crates.io/crates/wayland-backend/0.3.17",
 "texts": [
-365
+370
 ]
 },
 {
@@ -7818,7 +7836,7 @@
 "authors": "Elinor Berger <elinor@safaradeg.net>",
 "source": "https://crates.io/crates/wayland-client/0.31.15",
 "texts": [
-365
+370
 ]
 },
 {
@@ -7828,7 +7846,7 @@
 "authors": "Elinor Berger <elinor@safaradeg.net>",
 "source": "https://crates.io/crates/wayland-cursor/0.31.14",
 "texts": [
-365
+370
 ]
 },
 {
@@ -7838,7 +7856,7 @@
 "authors": "Elinor Berger <elinor@safaradeg.net>",
 "source": "https://crates.io/crates/wayland-protocols/0.32.13",
 "texts": [
-365
+370
 ]
 },
 {
@@ -7848,7 +7866,7 @@
 "authors": "Elinor Berger <elinor@safaradeg.net>",
 "source": "https://crates.io/crates/wayland-protocols-plasma/0.3.12",
 "texts": [
-365
+370
 ]
 },
 {
@@ -7858,7 +7876,7 @@
 "authors": "Elinor Berger <elinor@safaradeg.net>",
 "source": "https://crates.io/crates/wayland-protocols-wlr/0.3.12",
 "texts": [
-365
+370
 ]
 },
 {
@@ -7868,7 +7886,7 @@
 "authors": "Elinor Berger <elinor@safaradeg.net>",
 "source": "https://crates.io/crates/wayland-scanner/0.31.11",
 "texts": [
-365
+370
 ]
 },
 {
@@ -7878,7 +7896,7 @@
 "authors": "Elinor Berger <elinor@safaradeg.net>",
 "source": "https://crates.io/crates/wayland-sys/0.31.11",
 "texts": [
-365
+370
 ]
 },
 {
@@ -7899,8 +7917,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/web-time/1.1.0",
 "texts": [
-366,
-367
+371,
+372
 ]
 },
 {
@@ -7910,7 +7928,7 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/webpki-roots/1.0.12",
 "texts": [
-368
+373
 ]
 },
 {
@@ -7921,7 +7939,7 @@
 "source": "https://crates.io/crates/weezl/0.1.12",
 "texts": [
 1,
-369
+374
 ]
 },
 {
@@ -7932,7 +7950,7 @@
 "source": "https://crates.io/crates/wgpu/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -7943,7 +7961,7 @@
 "source": "https://crates.io/crates/wgpu-core/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -7954,7 +7972,7 @@
 "source": "https://crates.io/crates/wgpu-core-deps-apple/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -7965,7 +7983,7 @@
 "source": "https://crates.io/crates/wgpu-core-deps-emscripten/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -7976,7 +7994,7 @@
 "source": "https://crates.io/crates/wgpu-core-deps-linux-android-bsd/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -7987,7 +8005,7 @@
 "source": "https://crates.io/crates/wgpu-core-deps-wasm/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -7998,7 +8016,7 @@
 "source": "https://crates.io/crates/wgpu-core-deps-windows/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -8009,7 +8027,7 @@
 "source": "https://crates.io/crates/wgpu-hal/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -8020,7 +8038,7 @@
 "source": "https://crates.io/crates/wgpu-naga-bridge/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -8031,7 +8049,7 @@
 "source": "https://crates.io/crates/wgpu-sync/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -8042,7 +8060,7 @@
 "source": "https://crates.io/crates/wgpu-types/31.0.1",
 "texts": [
 126,
-226
+230
 ]
 },
 {
@@ -8052,7 +8070,7 @@
 "authors": "Harry Fei <tiziyuanfang@gmail.com>, Jacob Kiesel <jake@bitcrafters.co>",
 "source": "https://crates.io/crates/which/8.0.7",
 "texts": [
-370
+375
 ]
 },
 {
@@ -8063,7 +8081,7 @@
 "source": "https://crates.io/crates/winapi/0.3.9",
 "texts": [
 21,
-371
+376
 ]
 },
 {
@@ -8084,7 +8102,7 @@
 "source": "https://crates.io/crates/winapi-util/0.1.11",
 "texts": [
 9,
-300,
+304,
 11
 ]
 },
@@ -8105,8 +8123,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8116,8 +8134,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows/0.57.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8127,8 +8145,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows/0.61.3",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8138,8 +8156,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows/0.62.2",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8149,7 +8167,7 @@
 "authors": "NiiightmareXD",
 "source": "https://crates.io/crates/windows-capture/1.5.0",
 "texts": [
-374
+379
 ]
 },
 {
@@ -8159,8 +8177,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-collections/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8170,8 +8188,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-collections/0.2.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8181,8 +8199,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-collections/0.3.2",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8192,8 +8210,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-core/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8203,8 +8221,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-core/0.57.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8214,8 +8232,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-core/0.61.2",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8225,8 +8243,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-core/0.62.2",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8236,8 +8254,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-future/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8247,8 +8265,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-future/0.2.1",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8258,8 +8276,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-future/0.3.2",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8269,8 +8287,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-implement/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8280,8 +8298,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-implement/0.57.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8291,8 +8309,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-implement/0.60.2",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8302,8 +8320,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-interface/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8313,8 +8331,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-interface/0.57.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8324,8 +8342,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-interface/0.59.3",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8335,8 +8353,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-link/0.1.3",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8346,8 +8364,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-link/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8357,8 +8375,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-link/0.2.1",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8379,8 +8397,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-numerics/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8390,8 +8408,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-numerics/0.2.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8401,8 +8419,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-numerics/0.3.1",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8412,8 +8430,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-reference/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8423,8 +8441,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-registry/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8434,8 +8452,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-registry/0.6.1",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8445,8 +8463,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-result/0.1.2",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8456,8 +8474,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-result/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8467,8 +8485,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-result/0.3.4",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8478,8 +8496,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-result/0.4.1",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8489,8 +8507,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-strings/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8500,8 +8518,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-strings/0.4.2",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8511,8 +8529,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-strings/0.5.1",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8522,8 +8540,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-sys/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8533,8 +8551,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-sys/0.48.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8544,8 +8562,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-sys/0.52.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8555,8 +8573,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-sys/0.59.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8566,8 +8584,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-sys/0.61.2",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8577,8 +8595,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-targets/0.48.5",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8588,8 +8606,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-targets/0.52.6",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8599,8 +8617,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows-threading/0.1.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8610,8 +8628,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-threading/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8621,8 +8639,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-threading/0.2.1",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8632,8 +8650,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-time/0.101.0",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8643,8 +8661,8 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/windows-version/0.1.7",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8654,8 +8672,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_aarch64_gnullvm/0.48.5",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8665,8 +8683,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_aarch64_gnullvm/0.52.6",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8676,8 +8694,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_aarch64_msvc/0.48.5",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8687,8 +8705,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_aarch64_msvc/0.52.6",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8698,8 +8716,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_i686_gnu/0.48.5",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8709,8 +8727,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_i686_gnu/0.52.6",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8720,8 +8738,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_i686_gnullvm/0.52.6",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8731,8 +8749,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_i686_msvc/0.48.5",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8742,8 +8760,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_i686_msvc/0.52.6",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8753,8 +8771,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_x86_64_gnu/0.48.5",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8764,8 +8782,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_x86_64_gnu/0.52.6",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8775,8 +8793,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_x86_64_gnullvm/0.48.5",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8786,8 +8804,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_x86_64_gnullvm/0.52.6",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8797,8 +8815,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_x86_64_msvc/0.48.5",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8808,8 +8826,8 @@
 "authors": "Microsoft",
 "source": "https://crates.io/crates/windows_x86_64_msvc/0.52.6",
 "texts": [
-372,
-373
+377,
+378
 ]
 },
 {
@@ -8819,7 +8837,7 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/winnow/0.7.15",
 "texts": [
-375
+380
 ]
 },
 {
@@ -8829,7 +8847,7 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/winnow/1.0.5",
 "texts": [
-375
+380
 ]
 },
 {
@@ -8840,7 +8858,7 @@
 "source": "https://crates.io/crates/wio/0.2.2",
 "texts": [
 21,
-376
+381
 ]
 },
 {
@@ -8851,7 +8869,7 @@
 "source": "https://crates.io/crates/wit-bindgen/0.57.1",
 "texts": [
 1,
-198,
+202,
 5
 ]
 },
@@ -8862,7 +8880,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/writeable/0.6.4",
 "texts": [
-180
+184
 ]
 },
 {
@@ -8883,7 +8901,7 @@
 "source": "https://crates.io/crates/x11rb/0.13.2",
 "texts": [
 30,
-377
+382
 ]
 },
 {
@@ -8894,7 +8912,7 @@
 "source": "https://crates.io/crates/x11rb-protocol/0.13.2",
 "texts": [
 30,
-377
+382
 ]
 },
 {
@@ -8904,7 +8922,7 @@
 "authors": "Remi Thebault <remi.thebault@gmail.com>",
 "source": "https://crates.io/crates/xcb/1.7.1",
 "texts": [
-378
+383
 ]
 },
 {
@@ -8914,7 +8932,7 @@
 "authors": "Samuele Esposito",
 "source": "https://crates.io/crates/xcursor/0.3.12",
 "texts": [
-379
+384
 ]
 },
 {
@@ -8924,7 +8942,7 @@
 "authors": "Remi THEBAULT <remi.thebault@gmail.com>",
 "source": "https://crates.io/crates/xkbcommon/0.8.0",
 "texts": [
-380
+385
 ]
 },
 {
@@ -8934,7 +8952,7 @@
 "authors": "Remi THEBAULT <remi.thebault@gmail.com>",
 "source": "https://crates.io/crates/xkbcommon/0.9.0",
 "texts": [
-380
+385
 ]
 },
 {
@@ -8944,9 +8962,9 @@
 "authors": "John Nunley <jtnunley01@gmail.com>",
 "source": "https://crates.io/crates/xkeysym/0.2.1",
 "texts": [
-381,
-382,
-383
+386,
+387,
+388
 ]
 },
 {
@@ -8957,7 +8975,7 @@
 "source": "https://crates.io/crates/xml5ever/0.18.1",
 "texts": [
 1,
-171
+175
 ]
 },
 {
@@ -8967,7 +8985,7 @@
 "authors": "Evgeniy Reizner <razrfalcon@gmail.com>",
 "source": "https://crates.io/crates/xmlwriter/0.1.0",
 "texts": [
-384
+389
 ]
 },
 {
@@ -8977,7 +8995,7 @@
 "authors": "Douman <douman@gmx.se>",
 "source": "https://crates.io/crates/xxhash-rust/0.8.21",
 "texts": [
-299
+303
 ]
 },
 {
@@ -8987,7 +9005,7 @@
 "authors": "Kagami Hiiragi <kagami@genshiken.org>",
 "source": "https://crates.io/crates/y4m/0.8.0",
 "texts": [
-385
+390
 ]
 },
 {
@@ -8998,7 +9016,7 @@
 "source": "https://crates.io/crates/yazi/0.2.2",
 "texts": [
 1,
-386
+391
 ]
 },
 {
@@ -9008,7 +9026,7 @@
 "authors": "Austin Bonander <austin.bonander@gmail.com>, The Servo Project Developers, YesLogic Pty. Ltd. <info@yeslogic.com>",
 "source": "https://crates.io/crates/yeslogic-fontconfig-sys/6.0.2",
 "texts": [
-387
+392
 ]
 },
 {
@@ -9018,7 +9036,7 @@
 "authors": "Manish Goregaokar <manishsmail@gmail.com>",
 "source": "https://crates.io/crates/yoke/0.8.4",
 "texts": [
-180
+184
 ]
 },
 {
@@ -9028,7 +9046,7 @@
 "authors": "Manish Goregaokar <manishsmail@gmail.com>",
 "source": "https://crates.io/crates/yoke-derive/0.8.4",
 "texts": [
-180
+184
 ]
 },
 {
@@ -9038,7 +9056,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zbus/5.19.0",
 "texts": [
-388
+393
 ]
 },
 {
@@ -9048,7 +9066,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zbus/6.6.0",
 "texts": [
-388
+393
 ]
 },
 {
@@ -9089,7 +9107,7 @@
 "authors": "Marc-André Lureau <marcandre.lureau@redhat.com>, Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zbus_macros/5.19.0",
 "texts": [
-388
+393
 ]
 },
 {
@@ -9099,7 +9117,7 @@
 "authors": "Marc-André Lureau <marcandre.lureau@redhat.com>, Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zbus_macros/6.6.0",
 "texts": [
-388
+393
 ]
 },
 {
@@ -9109,7 +9127,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zbus_names/4.3.5",
 "texts": [
-388
+393
 ]
 },
 {
@@ -9119,7 +9137,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>, turbocooler <turbocooler@cocaine.ninja>",
 "source": "https://crates.io/crates/zbus_utils/6.2.0",
 "texts": [
-388
+393
 ]
 },
 {
@@ -9129,7 +9147,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zbus_xml/5.2.1",
 "texts": [
-388
+393
 ]
 },
 {
@@ -9139,7 +9157,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zcheapstr/1.4.0",
 "texts": [
-389
+394
 ]
 },
 {
@@ -9171,7 +9189,7 @@
 "authors": "Siddharth <siddharth99c@gmail.com>, Pranav <pranav2000joglekar@gmail.com>",
 "source": "https://crates.io/crates/zed-scap/0.3.0",
 "texts": [
-390
+395
 ]
 },
 {
@@ -9181,7 +9199,7 @@
 "authors": "Riey <creeper844@gmail.com>",
 "source": "https://crates.io/crates/zed-xim/0.3.0",
 "texts": [
-391
+396
 ]
 },
 {
@@ -9212,7 +9230,7 @@
 "source": "https://crates.io/crates/zeno/0.3.3",
 "texts": [
 1,
-326
+331
 ]
 },
 {
@@ -9222,9 +9240,9 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/zerocopy/0.8.66",
 "texts": [
-392,
-393,
-394
+397,
+398,
+399
 ]
 },
 {
@@ -9234,9 +9252,9 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/zerocopy-derive/0.8.66",
 "texts": [
-392,
-393,
-394
+397,
+398,
+399
 ]
 },
 {
@@ -9246,7 +9264,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/zerofrom/0.1.8",
 "texts": [
-180
+184
 ]
 },
 {
@@ -9256,7 +9274,7 @@
 "authors": "Manish Goregaokar <manishsmail@gmail.com>",
 "source": "https://crates.io/crates/zerofrom-derive/0.1.8",
 "texts": [
-180
+184
 ]
 },
 {
@@ -9267,7 +9285,7 @@
 "source": "https://crates.io/crates/zeroize/1.9.2",
 "texts": [
 30,
-395
+400
 ]
 },
 {
@@ -9288,7 +9306,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/zerotrie/0.2.5",
 "texts": [
-180
+184
 ]
 },
 {
@@ -9298,7 +9316,7 @@
 "authors": "The ICU4X Project Developers",
 "source": "https://crates.io/crates/zerovec/0.11.9",
 "texts": [
-180
+184
 ]
 },
 {
@@ -9308,7 +9326,7 @@
 "authors": "Manish Goregaokar <manishsmail@gmail.com>",
 "source": "https://crates.io/crates/zerovec-derive/0.11.7",
 "texts": [
-180
+184
 ]
 },
 {
@@ -9318,7 +9336,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zgvariant/2.0.0",
 "texts": [
-396
+401
 ]
 },
 {
@@ -9328,7 +9346,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zgvariant_derive/2.0.0",
 "texts": [
-396
+401
 ]
 },
 {
@@ -9338,7 +9356,7 @@
 "authors": "its authors",
 "source": "https://crates.io/crates/zlib-rs/0.6.9",
 "texts": [
-397
+402
 ]
 },
 {
@@ -9358,7 +9376,7 @@
 "authors": "Zeeshan Ali Khan <zeenix@gmail.com>",
 "source": "https://crates.io/crates/zocket/0.2.1",
 "texts": [
-398
+403
 ]
 },
 {
@@ -9368,7 +9386,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zruntime/0.2.5",
 "texts": [
-399
+404
 ]
 },
 {
@@ -9379,8 +9397,8 @@
 "source": "https://crates.io/crates/zune-core/0.5.4",
 "texts": [
 30,
-400,
-401
+405,
+406
 ]
 },
 {
@@ -9401,8 +9419,8 @@
 "source": "https://crates.io/crates/zune-jpeg/0.5.15",
 "texts": [
 30,
-400,
-401
+405,
+406
 ]
 },
 {
@@ -9412,7 +9430,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zvariant/5.15.1",
 "texts": [
-388
+393
 ]
 },
 {
@@ -9422,7 +9440,7 @@
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zvariant_derive/5.15.1",
 "texts": [
-388
+393
 ]
 },
 {
@@ -9601,6 +9619,10 @@
 "Copyright 2022 - 2025 Zed Industries, Inc.\nCopyright 2026 Longbridge.\n\n\nApache License\n                           Version 2.0, January 2004\n                        http://www.apache.org/licenses/\n\n\n   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n\n   1. Definitions.\n\n\n      \"License\" shall mean the terms and conditions for use, reproduction,\n      and distribution as defined by Sections 1 through 9 of this document.\n\n\n      \"Licensor\" shall mean the copyright owner or entity authorized by\n      the copyright owner that is granting the License.\n\n\n      \"Legal Entity\" shall mean the union of the acting entity and all\n      other entities that control, are controlled by, or are under common\n      control with that entity. For the purposes of this definition,\n      \"control\" means (i) the power, direct or indirect, to cause the\n      direction or management of such entity, whether by contract or\n      otherwise, or (ii) ownership of fifty percent (50%) or more of the\n      outstanding shares, or (iii) beneficial ownership of such entity.\n\n\n      \"You\" (or \"Your\") shall mean an individual or Legal Entity\n      exercising permissions granted by this License.\n\n\n      \"Source\" form shall mean the preferred form for making modifications,\n      including but not limited to software source code, documentation\n      source, and configuration files.\n\n\n      \"Object\" form shall mean any form resulting from mechanical\n      transformation or translation of a Source form, including but\n      not limited to compiled object code, generated documentation,\n      and conversions to other media types.\n\n\n      \"Work\" shall mean the work of authorship, whether in Source or\n      Object form, made available under the License, as indicated by a\n      copyright notice that is included in or attached to the work\n      (an example is provided in the Appendix below).\n\n\n      \"Derivative Works\" shall mean any work, whether in Source or Object\n      form, that is based on (or derived from) the Work and for which the\n      editorial revisions, annotations, elaborations, or other modifications\n      represent, as a whole, an original work of authorship. For the purposes\n      of this License, Derivative Works shall not include works that remain\n      separable from, or merely link (or bind by name) to the interfaces of,\n      the Work and Derivative Works thereof.\n\n\n      \"Contribution\" shall mean any work of authorship, including\n      the original version of the Work and any modifications or additions\n      to that Work or Derivative Works thereof, that is intentionally\n      submitted to Licensor for inclusion in the Work by the copyright owner\n      or by an individual or Legal Entity authorized to submit on behalf of\n      the copyright owner. For the purposes of this definition, \"submitted\"\n      means any form of electronic, verbal, or written communication sent\n      to the Licensor or its representatives, including but not limited to\n      communication on electronic mailing lists, source code control systems,\n      and issue tracking systems that are managed by, or on behalf of, the\n      Licensor for the purpose of discussing and improving the Work, but\n      excluding communication that is conspicuously marked or otherwise\n      designated in writing by the copyright owner as \"Not a Contribution.\"\n\n\n      \"Contributor\" shall mean Licensor and any individual or Legal Entity\n      on behalf of whom a Contribution has been received by Licensor and\n      subsequently incorporated within the Work.\n\n\n   2. Grant of Copyright License. Subject to the terms and conditions of\n      this License, each Contributor hereby grants to You a perpetual,\n      worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n      copyright license to reproduce, prepare Derivative Works of,\n      publicly display, publicly perform, sublicense, and distribute the\n      Work and such Derivative Works in Source or Object form.\n\n\n   3. Grant of Patent License. Subject to the terms and conditions of\n      this License, each Contributor hereby grants to You a perpetual,\n      worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n      (except as stated in this section) patent license to make, have made,\n      use, offer to sell, sell, import, and otherwise transfer the Work,\n      where such license applies only to those patent claims licensable\n      by such Contributor that are necessarily infringed by their\n      Contribution(s) alone or by combination of their Contribution(s)\n      with the Work to which such Contribution(s) was submitted. If You\n      institute patent litigation against any entity (including a\n      cross-claim or counterclaim in a lawsuit) alleging that the Work\n      or a Contribution incorporated within the Work constitutes direct\n      or contributory patent infringement, then any patent licenses\n      granted to You under this License for that Work shall terminate\n      as of the date such litigation is filed.\n\n\n   4. Redistribution. You may reproduce and distribute copies of the\n      Work or Derivative Works thereof in any medium, with or without\n      modifications, and in Source or Object form, provided that You\n      meet the following conditions:\n\n\n      (a) You must give any other recipients of the Work or\n          Derivative Works a copy of this License; and\n\n\n      (b) You must cause any modified files to carry prominent notices\n          stating that You changed the files; and\n\n\n      (c) You must retain, in the Source form of any Derivative Works\n          that You distribute, all copyright, patent, trademark, and\n          attribution notices from the Source form of the Work,\n          excluding those notices that do not pertain to any part of\n          the Derivative Works; and\n\n\n      (d) If the Work includes a \"NOTICE\" text file as part of its\n          distribution, then any Derivative Works that You distribute must\n          include a readable copy of the attribution notices contained\n          within such NOTICE file, excluding those notices that do not\n          pertain to any part of the Derivative Works, in at least one\n          of the following places: within a NOTICE text file distributed\n          as part of the Derivative Works; within the Source form or\n          documentation, if provided along with the Derivative Works; or,\n          within a display generated by the Derivative Works, if and\n          wherever such third-party notices normally appear. The contents\n          of the NOTICE file are for informational purposes only and\n          do not modify the License. You may add Your own attribution\n          notices within Derivative Works that You distribute, alongside\n          or as an addendum to the NOTICE text from the Work, provided\n          that such additional attribution notices cannot be construed\n          as modifying the License.\n\n\n      You may add Your own copyright statement to Your modifications and\n      may provide additional or different license terms and conditions\n      for use, reproduction, or distribution of Your modifications, or\n      for any such Derivative Works as a whole, provided Your use,\n      reproduction, and distribution of the Work otherwise complies with\n      the conditions stated in this License.\n\n\n   5. Submission of Contributions. Unless You explicitly state otherwise,\n      any Contribution intentionally submitted for inclusion in the Work\n      by You to the Licensor shall be under the terms and conditions of\n      this License, without any additional terms or conditions.\n      Notwithstanding the above, nothing herein shall supersede or modify\n      the terms of any separate license agreement you may have executed\n      with Licensor regarding such Contributions.\n\n\n   6. Trademarks. This License does not grant permission to use the trade\n      names, trademarks, service marks, or product names of the Licensor,\n      except as required for reasonable and customary use in describing the\n      origin of the Work and reproducing the content of the NOTICE file.\n\n\n   7. Disclaimer of Warranty. Unless required by applicable law or\n      agreed to in writing, Licensor provides the Work (and each\n      Contributor provides its Contributions) on an \"AS IS\" BASIS,\n      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or\n      implied, including, without limitation, any warranties or conditions\n      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A\n      PARTICULAR PURPOSE. You are solely responsible for determining the\n      appropriateness of using or redistributing the Work and assume any\n      risks associated with Your exercise of permissions under this License.\n\n\n   8. Limitation of Liability. In no event and under no legal theory,\n      whether in tort (including negligence), contract, or otherwise,\n      unless required by applicable law (such as deliberate and grossly\n      negligent acts) or agreed to in writing, shall any Contributor be\n      liable to You for damages, including any direct, indirect, special,\n      incidental, or consequential damages of any character arising as a\n      result of this License or out of the use or inability to use the\n      Work (including but not limited to damages for loss of goodwill,\n      work stoppage, computer failure or malfunction, or any and all\n      other commercial damages or losses), even if such Contributor\n      has been advised of the possibility of such damages.\n\n\n   9. Accepting Warranty or Additional Liability. While redistributing\n      the Work or Derivative Works thereof, You may choose to offer,\n      and charge a fee for, acceptance of support, warranty, indemnity,\n      or other liability obligations and/or rights consistent with this\n      License. However, in accepting such obligations, You may act only\n      on Your own behalf and on Your sole responsibility, not on behalf\n      of any other Contributor, and only if You agree to indemnify,\n      defend, and hold each Contributor harmless for any liability\n      incurred by, or claims asserted against, such Contributor by reason\n      of your accepting any such warranty or additional liability.\n\n\n   END OF TERMS AND CONDITIONS",
 "This component ships no licence file. It is under Apache-2.0, with the copyright of its authors; the standard Apache-2.0 text follows.\n\nApache License\n                        Version 2.0, January 2004\n                     http://www.apache.org/licenses/\n\nTERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n1. Definitions.\n\n   \"License\" shall mean the terms and conditions for use, reproduction,\n   and distribution as defined by Sections 1 through 9 of this document.\n\n   \"Licensor\" shall mean the copyright owner or entity authorized by\n   the copyright owner that is granting the License.\n\n   \"Legal Entity\" shall mean the union of the acting entity and all\n   other entities that control, are controlled by, or are under common\n   control with that entity. For the purposes of this definition,\n   \"control\" means (i) the power, direct or indirect, to cause the\n   direction or management of such entity, whether by contract or\n   otherwise, or (ii) ownership of fifty percent (50%) or more of the\n   outstanding shares, or (iii) beneficial ownership of such entity.\n\n   \"You\" (or \"Your\") shall mean an individual or Legal Entity\n   exercising permissions granted by this License.\n\n   \"Source\" form shall mean the preferred form for making modifications,\n   including but not limited to software source code, documentation\n   source, and configuration files.\n\n   \"Object\" form shall mean any form resulting from mechanical\n   transformation or translation of a Source form, including but\n   not limited to compiled object code, generated documentation,\n   and conversions to other media types.\n\n   \"Work\" shall mean the work of authorship, whether in Source or\n   Object form, made available under the License, as indicated by a\n   copyright notice that is included in or attached to the work\n   (an example is provided in the Appendix below).\n\n   \"Derivative Works\" shall mean any work, whether in Source or Object\n   form, that is based on (or derived from) the Work and for which the\n   editorial revisions, annotations, elaborations, or other modifications\n   represent, as a whole, an original work of authorship. For the purposes\n   of this License, Derivative Works shall not include works that remain\n   separable from, or merely link (or bind by name) to the interfaces of,\n   the Work and Derivative Works thereof.\n\n   \"Contribution\" shall mean any work of authorship, including\n   the original version of the Work and any modifications or additions\n   to that Work or Derivative Works thereof, that is intentionally\n   submitted to Licensor for inclusion in the Work by the copyright owner\n   or by an individual or Legal Entity authorized to submit on behalf of\n   the copyright owner. For the purposes of this definition, \"submitted\"\n   means any form of electronic, verbal, or written communication sent\n   to the Licensor or its representatives, including but not limited to\n   communication on electronic mailing lists, source code control systems,\n   and issue tracking systems that are managed by, or on behalf of, the\n   Licensor for the purpose of discussing and improving the Work, but\n   excluding communication that is conspicuously marked or otherwise\n   designated in writing by the copyright owner as \"Not a Contribution.\"\n\n   \"Contributor\" shall mean Licensor and any individual or Legal Entity\n   on behalf of whom a Contribution has been received by Licensor and\n   subsequently incorporated within the Work.\n\n2. Grant of Copyright License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   copyright license to reproduce, prepare Derivative Works of,\n   publicly display, publicly perform, sublicense, and distribute the\n   Work and such Derivative Works in Source or Object form.\n\n3. Grant of Patent License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   (except as stated in this section) patent license to make, have made,\n   use, offer to sell, sell, import, and otherwise transfer the Work,\n   where such license applies only to those patent claims licensable\n   by such Contributor that are necessarily infringed by their\n   Contribution(s) alone or by combination of their Contribution(s)\n   with the Work to which such Contribution(s) was submitted. If You\n   institute patent litigation against any entity (including a\n   cross-claim or counterclaim in a lawsuit) alleging that the Work\n   or a Contribution incorporated within the Work constitutes direct\n   or contributory patent infringement, then any patent licenses\n   granted to You under this License for that Work shall terminate\n   as of the date such litigation is filed.\n\n4. Redistribution. You may reproduce and distribute copies of the\n   Work or Derivative Works thereof in any medium, with or without\n   modifications, and in Source or Object form, provided that You\n   meet the following conditions:\n\n   (a) You must give any other recipients of the Work or\n       Derivative Works a copy of this License; and\n\n   (b) You must cause any modified files to carry prominent notices\n       stating that You changed the files; and\n\n   (c) You must retain, in the Source form of any Derivative Works\n       that You distribute, all copyright, patent, trademark, and\n       attribution notices from the Source form of the Work,\n       excluding those notices that do not pertain to any part of\n       the Derivative Works; and\n\n   (d) If the Work includes a \"NOTICE\" text file as part of its\n       distribution, then any Derivative Works that You distribute must\n       include a readable copy of the attribution notices contained\n       within such NOTICE file, excluding those notices that do not\n       pertain to any part of the Derivative Works, in at least one\n       of the following places: within a NOTICE text file distributed\n       as part of the Derivative Works; within the Source form or\n       documentation, if provided along with the Derivative Works; or,\n       within a display generated by the Derivative Works, if and\n       wherever such third-party notices normally appear. The contents\n       of the NOTICE file are for informational purposes only and\n       do not modify the License. You may add Your own attribution\n       notices within Derivative Works that You distribute, alongside\n       or as an addendum to the NOTICE text from the Work, provided\n       that such additional attribution notices cannot be construed\n       as modifying the License.\n\n   You may add Your own copyright statement to Your modifications and\n   may provide additional or different license terms and conditions\n   for use, reproduction, or distribution of Your modifications, or\n   for any such Derivative Works as a whole, provided Your use,\n   reproduction, and distribution of the Work otherwise complies with\n   the conditions stated in this License.\n\n5. Submission of Contributions. Unless You explicitly state otherwise,\n   any Contribution intentionally submitted for inclusion in the Work\n   by You to the Licensor shall be under the terms and conditions of\n   this License, without any additional terms or conditions.\n   Notwithstanding the above, nothing herein shall supersede or modify\n   the terms of any separate license agreement you may have executed\n   with Licensor regarding such Contributions.\n\n6. Trademarks. This License does not grant permission to use the trade\n   names, trademarks, service marks, or product names of the Licensor,\n   except as required for reasonable and customary use in describing the\n   origin of the Work and reproducing the content of the NOTICE file.\n\n7. Disclaimer of Warranty. Unless required by applicable law or\n   agreed to in writing, Licensor provides the Work (and each\n   Contributor provides its Contributions) on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or\n   implied, including, without limitation, any warranties or conditions\n   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A\n   PARTICULAR PURPOSE. You are solely responsible for determining the\n   appropriateness of using or redistributing the Work and assume any\n   risks associated with Your exercise of permissions under this License.\n\n8. Limitation of Liability. In no event and under no legal theory,\n   whether in tort (including negligence), contract, or otherwise,\n   unless required by applicable law (such as deliberate and grossly\n   negligent acts) or agreed to in writing, shall any Contributor be\n   liable to You for damages, including any direct, indirect, special,\n   incidental, or consequential damages of any character arising as a\n   result of this License or out of the use or inability to use the\n   Work (including but not limited to damages for loss of goodwill,\n   work stoppage, computer failure or malfunction, or any and all\n   other commercial damages or losses), even if such Contributor\n   has been advised of the possibility of such damages.\n\n9. Accepting Warranty or Additional Liability. While redistributing\n   the Work or Derivative Works thereof, You may choose to offer,\n   and charge a fee for, acceptance of support, warranty, indemnity,\n   or other liability obligations and/or rights consistent with this\n   License. However, in accepting such obligations, You may act only\n   on Your own behalf and on Your sole responsibility, not on behalf\n   of any other Contributor, and only if You agree to indemnify,\n   defend, and hold each Contributor harmless for any liability\n   incurred by, or claims asserted against, such Contributor by reason\n   of your accepting any such warranty or additional liability.\n\nEND OF TERMS AND CONDITIONS\n\nAPPENDIX: How to apply the Apache License to your work.\n\n   To apply the Apache License to your work, attach the following\n   boilerplate notice, with the fields enclosed by brackets \"[]\"\n   replaced with your own identifying information. (Don't include\n   the brackets!)  The text should be enclosed in the appropriate\n   comment syntax for the file format. We also recommend that a\n   file or class name and description of purpose be included on the\n   same \"printed page\" as the copyright notice for easier\n   identification within third-party archives.\n\nCopyright [yyyy] [name of copyright owner]\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n\thttp://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.",
 "ISC License\n\nCopyright (c) 2026 Lucide Icons and Contributors\n\nPermission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee is hereby granted, provided that the above\ncopyright notice and this permission notice appear in all copies.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHOR DISCLAIMS ALL WARRANTIES\nWITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF\nMERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR\nANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\nWHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN\nACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF\nOR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.\n\n---\n\nThe following Lucide icons are derived from the Feather project:\n\nairplay, alert-circle, alert-octagon, alert-triangle, aperture, arrow-down-circle, arrow-down-left, arrow-down-right, arrow-down, arrow-left-circle, arrow-left, arrow-right-circle, arrow-right, arrow-up-circle, arrow-up-left, arrow-up-right, arrow-up, at-sign, calendar, cast, check, chevron-down, chevron-left, chevron-right, chevron-up, chevrons-down, chevrons-left, chevrons-right, chevrons-up, circle, clipboard, clock, code, columns, command, compass, corner-down-left, corner-down-right, corner-left-down, corner-left-up, corner-right-down, corner-right-up, corner-up-left, corner-up-right, crosshair, database, divide-circle, divide-square, dollar-sign, download, external-link, feather, frown, hash, headphones, help-circle, info, italic, key, layout, life-buoy, link-2, link, loader, lock, log-in, log-out, maximize, meh, minimize, minimize-2, minus-circle, minus-square, minus, monitor, moon, more-horizontal, more-vertical, move, music, navigation-2, navigation, octagon, pause-circle, percent, plus-circle, plus-square, plus, power, radio, rss, search, server, share, shopping-bag, sidebar, smartphone, smile, square, table-2, tablet, target, terminal, trash-2, trash, triangle, tv, type, upload, x-circle, x-octagon, x-square, x, zoom-in, zoom-out\n\nThe MIT License (MIT) (for the icons listed above)\n\nCopyright (c) 2013-present Cole Bemis\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+"Copyright (c) 2015 Chen Yuheng\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n\thttp://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n\n\n                              Apache License\n                        Version 2.0, January 2004\n                     http://www.apache.org/licenses/\n\nTERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n1. Definitions.\n\n   \"License\" shall mean the terms and conditions for use, reproduction,\n   and distribution as defined by Sections 1 through 9 of this document.\n\n   \"Licensor\" shall mean the copyright owner or entity authorized by\n   the copyright owner that is granting the License.\n\n   \"Legal Entity\" shall mean the union of the acting entity and all\n   other entities that control, are controlled by, or are under common\n   control with that entity. For the purposes of this definition,\n   \"control\" means (i) the power, direct or indirect, to cause the\n   direction or management of such entity, whether by contract or\n   otherwise, or (ii) ownership of fifty percent (50%) or more of the\n   outstanding shares, or (iii) beneficial ownership of such entity.\n\n   \"You\" (or \"Your\") shall mean an individual or Legal Entity\n   exercising permissions granted by this License.\n\n   \"Source\" form shall mean the preferred form for making modifications,\n   including but not limited to software source code, documentation\n   source, and configuration files.\n\n   \"Object\" form shall mean any form resulting from mechanical\n   transformation or translation of a Source form, including but\n   not limited to compiled object code, generated documentation,\n   and conversions to other media types.\n\n   \"Work\" shall mean the work of authorship, whether in Source or\n   Object form, made available under the License, as indicated by a\n   copyright notice that is included in or attached to the work\n   (an example is provided in the Appendix below).\n\n   \"Derivative Works\" shall mean any work, whether in Source or Object\n   form, that is based on (or derived from) the Work and for which the\n   editorial revisions, annotations, elaborations, or other modifications\n   represent, as a whole, an original work of authorship. For the purposes\n   of this License, Derivative Works shall not include works that remain\n   separable from, or merely link (or bind by name) to the interfaces of,\n   the Work and Derivative Works thereof.\n\n   \"Contribution\" shall mean any work of authorship, including\n   the original version of the Work and any modifications or additions\n   to that Work or Derivative Works thereof, that is intentionally\n   submitted to Licensor for inclusion in the Work by the copyright owner\n   or by an individual or Legal Entity authorized to submit on behalf of\n   the copyright owner. For the purposes of this definition, \"submitted\"\n   means any form of electronic, verbal, or written communication sent\n   to the Licensor or its representatives, including but not limited to\n   communication on electronic mailing lists, source code control systems,\n   and issue tracking systems that are managed by, or on behalf of, the\n   Licensor for the purpose of discussing and improving the Work, but\n   excluding communication that is conspicuously marked or otherwise\n   designated in writing by the copyright owner as \"Not a Contribution.\"\n\n   \"Contributor\" shall mean Licensor and any individual or Legal Entity\n   on behalf of whom a Contribution has been received by Licensor and\n   subsequently incorporated within the Work.\n\n2. Grant of Copyright License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   copyright license to reproduce, prepare Derivative Works of,\n   publicly display, publicly perform, sublicense, and distribute the\n   Work and such Derivative Works in Source or Object form.\n\n3. Grant of Patent License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   (except as stated in this section) patent license to make, have made,\n   use, offer to sell, sell, import, and otherwise transfer the Work,\n   where such license applies only to those patent claims licensable\n   by such Contributor that are necessarily infringed by their\n   Contribution(s) alone or by combination of their Contribution(s)\n   with the Work to which such Contribution(s) was submitted. If You\n   institute patent litigation against any entity (including a\n   cross-claim or counterclaim in a lawsuit) alleging that the Work\n   or a Contribution incorporated within the Work constitutes direct\n   or contributory patent infringement, then any patent licenses\n   granted to You under this License for that Work shall terminate\n   as of the date such litigation is filed.\n\n4. Redistribution. You may reproduce and distribute copies of the\n   Work or Derivative Works thereof in any medium, with or without\n   modifications, and in Source or Object form, provided that You\n   meet the following conditions:\n\n   (a) You must give any other recipients of the Work or\n       Derivative Works a copy of this License; and\n\n   (b) You must cause any modified files to carry prominent notices\n       stating that You changed the files; and\n\n   (c) You must retain, in the Source form of any Derivative Works\n       that You distribute, all copyright, patent, trademark, and\n       attribution notices from the Source form of the Work,\n       excluding those notices that do not pertain to any part of\n       the Derivative Works; and\n\n   (d) If the Work includes a \"NOTICE\" text file as part of its\n       distribution, then any Derivative Works that You distribute must\n       include a readable copy of the attribution notices contained\n       within such NOTICE file, excluding those notices that do not\n       pertain to any part of the Derivative Works, in at least one\n       of the following places: within a NOTICE text file distributed\n       as part of the Derivative Works; within the Source form or\n       documentation, if provided along with the Derivative Works; or,\n       within a display generated by the Derivative Works, if and\n       wherever such third-party notices normally appear. The contents\n       of the NOTICE file are for informational purposes only and\n       do not modify the License. You may add Your own attribution\n       notices within Derivative Works that You distribute, alongside\n       or as an addendum to the NOTICE text from the Work, provided\n       that such additional attribution notices cannot be construed\n       as modifying the License.\n\n   You may add Your own copyright statement to Your modifications and\n   may provide additional or different license terms and conditions\n   for use, reproduction, or distribution of Your modifications, or\n   for any such Derivative Works as a whole, provided Your use,\n   reproduction, and distribution of the Work otherwise complies with\n   the conditions stated in this License.\n\n5. Submission of Contributions. Unless You explicitly state otherwise,\n   any Contribution intentionally submitted for inclusion in the Work\n   by You to the Licensor shall be under the terms and conditions of\n   this License, without any additional terms or conditions.\n   Notwithstanding the above, nothing herein shall supersede or modify\n   the terms of any separate license agreement you may have executed\n   with Licensor regarding such Contributions.\n\n6. Trademarks. This License does not grant permission to use the trade\n   names, trademarks, service marks, or product names of the Licensor,\n   except as required for reasonable and customary use in describing the\n   origin of the Work and reproducing the content of the NOTICE file.\n\n7. Disclaimer of Warranty. Unless required by applicable law or\n   agreed to in writing, Licensor provides the Work (and each\n   Contributor provides its Contributions) on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or\n   implied, including, without limitation, any warranties or conditions\n   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A\n   PARTICULAR PURPOSE. You are solely responsible for determining the\n   appropriateness of using or redistributing the Work and assume any\n   risks associated with Your exercise of permissions under this License.\n\n8. Limitation of Liability. In no event and under no legal theory,\n   whether in tort (including negligence), contract, or otherwise,\n   unless required by applicable law (such as deliberate and grossly\n   negligent acts) or agreed to in writing, shall any Contributor be\n   liable to You for damages, including any direct, indirect, special,\n   incidental, or consequential damages of any character arising as a\n   result of this License or out of the use or inability to use the\n   Work (including but not limited to damages for loss of goodwill,\n   work stoppage, computer failure or malfunction, or any and all\n   other commercial damages or losses), even if such Contributor\n   has been advised of the possibility of such damages.\n\n9. Accepting Warranty or Additional Liability. While redistributing\n   the Work or Derivative Works thereof, You may choose to offer,\n   and charge a fee for, acceptance of support, warranty, indemnity,\n   or other liability obligations and/or rights consistent with this\n   License. However, in accepting such obligations, You may act only\n   on Your own behalf and on Your sole responsibility, not on behalf\n   of any other Contributor, and only if You agree to indemnify,\n   defend, and hold each Contributor harmless for any liability\n   incurred by, or claims asserted against, such Contributor by reason\n   of your accepting any such warranty or additional liability.\n\nEND OF TERMS AND CONDITIONS",
+"The MIT License (MIT)\n\nCopyright (c) 2015 Chen Yuheng\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
+"Copyright (c) 2023 Ethiraric\n\nLicensed under the Apache License, Version 2.0 (the \"License\");\nyou may not use this file except in compliance with the License.\nYou may obtain a copy of the License at\n\n\thttp://www.apache.org/licenses/LICENSE-2.0\n\nUnless required by applicable law or agreed to in writing, software\ndistributed under the License is distributed on an \"AS IS\" BASIS,\nWITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.\nSee the License for the specific language governing permissions and\nlimitations under the License.\n\n\n                              Apache License\n                        Version 2.0, January 2004\n                     http://www.apache.org/licenses/\n\nTERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION\n\n1. Definitions.\n\n   \"License\" shall mean the terms and conditions for use, reproduction,\n   and distribution as defined by Sections 1 through 9 of this document.\n\n   \"Licensor\" shall mean the copyright owner or entity authorized by\n   the copyright owner that is granting the License.\n\n   \"Legal Entity\" shall mean the union of the acting entity and all\n   other entities that control, are controlled by, or are under common\n   control with that entity. For the purposes of this definition,\n   \"control\" means (i) the power, direct or indirect, to cause the\n   direction or management of such entity, whether by contract or\n   otherwise, or (ii) ownership of fifty percent (50%) or more of the\n   outstanding shares, or (iii) beneficial ownership of such entity.\n\n   \"You\" (or \"Your\") shall mean an individual or Legal Entity\n   exercising permissions granted by this License.\n\n   \"Source\" form shall mean the preferred form for making modifications,\n   including but not limited to software source code, documentation\n   source, and configuration files.\n\n   \"Object\" form shall mean any form resulting from mechanical\n   transformation or translation of a Source form, including but\n   not limited to compiled object code, generated documentation,\n   and conversions to other media types.\n\n   \"Work\" shall mean the work of authorship, whether in Source or\n   Object form, made available under the License, as indicated by a\n   copyright notice that is included in or attached to the work\n   (an example is provided in the Appendix below).\n\n   \"Derivative Works\" shall mean any work, whether in Source or Object\n   form, that is based on (or derived from) the Work and for which the\n   editorial revisions, annotations, elaborations, or other modifications\n   represent, as a whole, an original work of authorship. For the purposes\n   of this License, Derivative Works shall not include works that remain\n   separable from, or merely link (or bind by name) to the interfaces of,\n   the Work and Derivative Works thereof.\n\n   \"Contribution\" shall mean any work of authorship, including\n   the original version of the Work and any modifications or additions\n   to that Work or Derivative Works thereof, that is intentionally\n   submitted to Licensor for inclusion in the Work by the copyright owner\n   or by an individual or Legal Entity authorized to submit on behalf of\n   the copyright owner. For the purposes of this definition, \"submitted\"\n   means any form of electronic, verbal, or written communication sent\n   to the Licensor or its representatives, including but not limited to\n   communication on electronic mailing lists, source code control systems,\n   and issue tracking systems that are managed by, or on behalf of, the\n   Licensor for the purpose of discussing and improving the Work, but\n   excluding communication that is conspicuously marked or otherwise\n   designated in writing by the copyright owner as \"Not a Contribution.\"\n\n   \"Contributor\" shall mean Licensor and any individual or Legal Entity\n   on behalf of whom a Contribution has been received by Licensor and\n   subsequently incorporated within the Work.\n\n2. Grant of Copyright License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   copyright license to reproduce, prepare Derivative Works of,\n   publicly display, publicly perform, sublicense, and distribute the\n   Work and such Derivative Works in Source or Object form.\n\n3. Grant of Patent License. Subject to the terms and conditions of\n   this License, each Contributor hereby grants to You a perpetual,\n   worldwide, non-exclusive, no-charge, royalty-free, irrevocable\n   (except as stated in this section) patent license to make, have made,\n   use, offer to sell, sell, import, and otherwise transfer the Work,\n   where such license applies only to those patent claims licensable\n   by such Contributor that are necessarily infringed by their\n   Contribution(s) alone or by combination of their Contribution(s)\n   with the Work to which such Contribution(s) was submitted. If You\n   institute patent litigation against any entity (including a\n   cross-claim or counterclaim in a lawsuit) alleging that the Work\n   or a Contribution incorporated within the Work constitutes direct\n   or contributory patent infringement, then any patent licenses\n   granted to You under this License for that Work shall terminate\n   as of the date such litigation is filed.\n\n4. Redistribution. You may reproduce and distribute copies of the\n   Work or Derivative Works thereof in any medium, with or without\n   modifications, and in Source or Object form, provided that You\n   meet the following conditions:\n\n   (a) You must give any other recipients of the Work or\n       Derivative Works a copy of this License; and\n\n   (b) You must cause any modified files to carry prominent notices\n       stating that You changed the files; and\n\n   (c) You must retain, in the Source form of any Derivative Works\n       that You distribute, all copyright, patent, trademark, and\n       attribution notices from the Source form of the Work,\n       excluding those notices that do not pertain to any part of\n       the Derivative Works; and\n\n   (d) If the Work includes a \"NOTICE\" text file as part of its\n       distribution, then any Derivative Works that You distribute must\n       include a readable copy of the attribution notices contained\n       within such NOTICE file, excluding those notices that do not\n       pertain to any part of the Derivative Works, in at least one\n       of the following places: within a NOTICE text file distributed\n       as part of the Derivative Works; within the Source form or\n       documentation, if provided along with the Derivative Works; or,\n       within a display generated by the Derivative Works, if and\n       wherever such third-party notices normally appear. The contents\n       of the NOTICE file are for informational purposes only and\n       do not modify the License. You may add Your own attribution\n       notices within Derivative Works that You distribute, alongside\n       or as an addendum to the NOTICE text from the Work, provided\n       that such additional attribution notices cannot be construed\n       as modifying the License.\n\n   You may add Your own copyright statement to Your modifications and\n   may provide additional or different license terms and conditions\n   for use, reproduction, or distribution of Your modifications, or\n   for any such Derivative Works as a whole, provided Your use,\n   reproduction, and distribution of the Work otherwise complies with\n   the conditions stated in this License.\n\n5. Submission of Contributions. Unless You explicitly state otherwise,\n   any Contribution intentionally submitted for inclusion in the Work\n   by You to the Licensor shall be under the terms and conditions of\n   this License, without any additional terms or conditions.\n   Notwithstanding the above, nothing herein shall supersede or modify\n   the terms of any separate license agreement you may have executed\n   with Licensor regarding such Contributions.\n\n6. Trademarks. This License does not grant permission to use the trade\n   names, trademarks, service marks, or product names of the Licensor,\n   except as required for reasonable and customary use in describing the\n   origin of the Work and reproducing the content of the NOTICE file.\n\n7. Disclaimer of Warranty. Unless required by applicable law or\n   agreed to in writing, Licensor provides the Work (and each\n   Contributor provides its Contributions) on an \"AS IS\" BASIS,\n   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or\n   implied, including, without limitation, any warranties or conditions\n   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A\n   PARTICULAR PURPOSE. You are solely responsible for determining the\n   appropriateness of using or redistributing the Work and assume any\n   risks associated with Your exercise of permissions under this License.\n\n8. Limitation of Liability. In no event and under no legal theory,\n   whether in tort (including negligence), contract, or otherwise,\n   unless required by applicable law (such as deliberate and grossly\n   negligent acts) or agreed to in writing, shall any Contributor be\n   liable to You for damages, including any direct, indirect, special,\n   incidental, or consequential damages of any character arising as a\n   result of this License or out of the use or inability to use the\n   Work (including but not limited to damages for loss of goodwill,\n   work stoppage, computer failure or malfunction, or any and all\n   other commercial damages or losses), even if such Contributor\n   has been advised of the possibility of such damages.\n\n9. Accepting Warranty or Additional Liability. While redistributing\n   the Work or Derivative Works thereof, You may choose to offer,\n   and charge a fee for, acceptance of support, warranty, indemnity,\n   or other liability obligations and/or rights consistent with this\n   License. However, in accepting such obligations, You may act only\n   on Your own behalf and on Your sole responsibility, not on behalf\n   of any other Contributor, and only if You agree to indemnify,\n   defend, and hold each Contributor harmless for any liability\n   incurred by, or claims asserted against, such Contributor by reason\n   of your accepting any such warranty or additional liability.\n\nEND OF TERMS AND CONDITIONS",
+"The MIT License (MIT)\n\nCopyright (c) 2023 Ethiraric\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
 "Inherited license notices:\n\nCode up to and including commit `da52a68615f2ecdd6b7e4567019f280c433c1521` is licensed by Chen Yuheng under either of:\n  - [Apache License, Version 2.0](.licenses/ChenYuheng-Apache) (http://www.apache.org/licenses/LICENSE-2.0)\n  - [MIT License](.licenses/ChenYuheng-MIT) (http://opensource.org/licenses/MIT)\n\nCode modifications starting with commit `1d71a23b151dcc12b289d0f06d8207dd9c764216` (included) are licensed by Ethiraric under either of:\n  - [Apache License, Version 2.0](.licenses/Ethiraric-Apache) (http://www.apache.org/licenses/LICENSE-2.0)\n  - [MIT License](.licenses/Ethiraric-MIT) (http://opensource.org/licenses/MIT)\n\ngranit-parser modification notice:\n\nModifications after commit `825edf857426d034954523fed19599635cbb5043` are Copyright (c) 2026 Bourumir Wyngs and licensed under MIT OR Apache-2.0.\n\nRedistributions of this Work must include all inherited and new license notices, including the notices for Chen Yuheng, Ethiraric, and Bourumir Wyngs.",
 "Copyright (c) 2017 h2 authors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
 "MIT License\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
@@ -9738,6 +9760,7 @@
 "Except as otherwise noted, this project is licensed under the following\n(ISC-style) terms:\n\nCopyright 2015 Brian Smith.\n\nPermission to use, copy, modify, and/or distribute this software for any\npurpose with or without fee is hereby granted, provided that the above\ncopyright notice and this permission notice appear in all copies.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\" AND THE AUTHORS DISCLAIM ALL WARRANTIES\nWITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF\nMERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHORS BE LIABLE FOR\nANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES\nWHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN\nACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF\nOR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.\n\nThe files under third-party/chromium are licensed as described in\nthird-party/chromium/LICENSE.",
 "Boost Software License - Version 1.0 - August 17th, 2003\n\nPermission is hereby granted, free of charge, to any person or organization\nobtaining a copy of the software and accompanying documentation covered by\nthis license (the \"Software\") to use, reproduce, display, distribute,\nexecute, and transmit the Software, and to prepare derivative works of the\nSoftware, and to permit third-parties to whom the Software is furnished to\ndo so, all subject to the following:\n\nThe copyright notices in the Software and this entire statement, including\nthe above license grant, this restriction and the following disclaimer,\nmust be included in all copies of the Software, in whole or in part, and\nall derivative works of the Software, unless such copies or derivative\nworks are solely in the form of machine-executable object code generated by\na source language processor.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE, TITLE AND NON-INFRINGEMENT. IN NO EVENT\nSHALL THE COPYRIGHT HOLDERS OR ANYONE DISTRIBUTING THE SOFTWARE BE LIABLE\nFOR ANY DAMAGES OR OTHER LIABILITY, WHETHER IN CONTRACT, TORT OR OTHERWISE,\nARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
 "The MIT License (MIT)\n\nCopyright (c) 2017 Andrew Gallant\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE.",
+"Code up to and including commit `da52a68615f2ecdd6b7e4567019f280c433c1521` is licensed by Chen Yuheng under either of:\n  - [Apache License, Version 2.0](.licenses/ChenYuheng-Apache) (http://www.apache.org/licenses/LICENSE-2.0)\n  - [MIT License](./licenses/ChenYuheng-MIT) (http://opensource.org/licenses/MIT)\n\nCode modifications starting with commit `1d71a23b151dcc12b289d0f06d8207dd9c764216` (included) are licenced by Ethiraric under either of:\n  - [Apache License, Version 2.0](.licenses/Ethiraric-Apache) (http://www.apache.org/licenses/LICENSE-2.0)\n  - [MIT License](./licenses/Ethiraric-MIT) (http://opensource.org/licenses/MIT)\n\nRedistributions of this Work must include licenses of both Chen Yuheng and Ethiraric.",
 "Copyright (c) 2015 steffengy\nPortions of `src/link.rs` copyright (c) Microsoft Corporation.\n\nPermission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the \"Software\"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.",
 "MIT License\n\nCopyright (c) 2019 Graham Esau\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
 "Copyright (c) 2016-2019 Ulrik Sverdrup \"bluss\" and scopeguard developers\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",

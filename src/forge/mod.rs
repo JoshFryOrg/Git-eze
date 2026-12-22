@@ -7,6 +7,7 @@ pub mod accounts;
 pub mod azure;
 pub mod bitbucket;
 pub mod capabilities;
+pub mod dispatch;
 #[cfg(test)]
 pub mod fake;
 pub mod gitea;
@@ -24,6 +25,7 @@ use std::sync::Arc;
 use crate::git::{CommandLog, GitError};
 
 pub use capabilities::Capabilities;
+pub use dispatch::{NewRun, StartedRun, Workflow};
 pub use github::{Availability, Problem};
 pub use none::NoForge;
 pub use remote::{RemoteForge, detect, format_host_overrides, parse_host_overrides};
@@ -79,6 +81,7 @@ impl ForgeKind {
             // A new pull request takes labels in its JSON body and reviewers by `az repos pr
             // reviewer add` after; Azure DevOps pull requests have no assignees.
             ForgeKind::AzureDevOps => Capabilities {
+                start_runs: false,
                 new_assignees: false,
                 run_logs: false,
                 cancel_runs: false,
@@ -103,6 +106,7 @@ impl ForgeKind {
             // view read and write through `tea api`, typed text in a JSON file.
             // `tea pulls create` takes `--labels` and `--assignees` but has no reviewers flag.
             ForgeKind::Gitea => Capabilities {
+                start_runs: false,
                 new_reviewers: false,
                 run_logs: false,
                 cancel_runs: false,
@@ -278,6 +282,16 @@ pub trait Forge: Send + Sync {
     /// Starts every job of a run again. Refused without `rerun_all`.
     fn rerun_all(&self, _run_id: u64) -> ForgeFuture<'_, ()> {
         Box::pin(async { Err(unsupported("running CI again")) })
+    }
+    /// What can be started by hand on the branch or tag `on`, with the values each asks for.
+    /// Empty without `start_runs`.
+    fn workflows<'a>(&'a self, _on: &'a str) -> ForgeFuture<'a, Vec<Workflow>> {
+        Box::pin(async { Ok(Vec::new()) })
+    }
+    /// Starts a run by hand, its values checked by [`dispatch::fill`]. Refused without
+    /// `start_runs`.
+    fn start_run<'a>(&'a self, _new: &'a NewRun) -> ForgeFuture<'a, StartedRun> {
+        Box::pin(async { Err(unsupported("starting CI runs")) })
     }
     /// The repository's labels with their colours; none, or no capability, is an empty list.
     fn labels(&self) -> ForgeFuture<'_, Vec<LabelInfo>> {

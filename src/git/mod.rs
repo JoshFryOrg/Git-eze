@@ -33,6 +33,7 @@ pub mod patch;
 pub mod preview;
 pub mod problem;
 pub mod pulls;
+pub mod push_config;
 pub mod rebase;
 pub mod reflog;
 pub mod refs;

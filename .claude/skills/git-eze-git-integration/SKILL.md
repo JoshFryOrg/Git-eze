@@ -266,3 +266,15 @@ settings. Migration may finish for the original repo; its next read safely retri
   login back and says `NotKept` when it is not there.
 - A name or password with a line break would add fields of its own to the credential text: refused (`BadText`).
 - Tests reset the machine's helpers with a local empty `credential.helper`, then add `store --file=` in the temp folder.
+
+## Saved flows (`app::flows`, 0.1.6 phase 19; `decisions/release-flows.md`)
+
+- `file` (strict read and write), `values` (`{version}`), `plan` (what will run), `run` (runs that and nothing else). The
+  app and `git-eze-cli flow` both go through `Place::plan` and `run::start`.
+- **A new kind of step** needs: `Step`, `Step::git_only` (may a stranger's file hold it?), `read_step` and `check_step`,
+  `values::names`, `plan::step`, whose `Facts` must be moved on to how the repository is after it, `command`,
+  `run::step` calling the function its button calls, and the words in `ui/strings/flows.rs`.
+- `run::start` compares whole plans, so a fact that should stop a changed run belongs in `Planned`.
+- A dialog with no field starts on Cancel: UI tests press `ask-ok`, never Enter.
+- Not checked before the run: whether a workflow a CI step names can be started, and its values. That would ask the server
+  while previewing; the step says so when it is reached.

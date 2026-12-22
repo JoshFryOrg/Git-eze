@@ -83,6 +83,23 @@ pub enum RunCmd {
     },
     /// Stops a run still going.
     Cancel { run: u64 },
+    /// What can be started by hand on a branch or tag, with the values each asks for.
+    Workflows {
+        /// The branch or tag, as the server names it (default the checked-out branch).
+        #[arg(long = "ref")]
+        on: Option<String>,
+    },
+    /// Starts a CI run by hand.
+    Start {
+        /// The workflow's name, file or number (may be left out when there is only one).
+        workflow: Option<String>,
+        /// The branch or tag, as the server names it (default the checked-out branch).
+        #[arg(long = "ref")]
+        on: Option<String>,
+        /// A value it asks for, NAME=VALUE; repeat for more.
+        #[arg(long = "input", value_name = "NAME=VALUE")]
+        inputs: Vec<String>,
+    },
 }
 
 #[derive(Args, Debug)]
@@ -598,4 +615,46 @@ pub struct ListArgs {
     /// Only pinned repositories.
     #[arg(long)]
     pub pinned: bool,
+}
+
+#[derive(Subcommand, Debug)]
+pub enum FlowCmd {
+    /// Your saved flows and this repository's.
+    List,
+    /// One flow's steps as written, and the values it asks for.
+    Show(FlowPick),
+    /// Every step filled in, as it would run now, and the plan's name for `flow run --plan`.
+    Plan {
+        #[command(flatten)]
+        flow: FlowPick,
+        /// A value the flow asks for, NAME=VALUE; repeat for more.
+        #[arg(long = "value", value_name = "NAME=VALUE")]
+        values: Vec<String>,
+    },
+    /// Runs a flow, stopping at the first step that fails.
+    Run {
+        #[command(flatten)]
+        flow: FlowPick,
+        /// A value the flow asks for, NAME=VALUE; repeat for more.
+        #[arg(long = "value", value_name = "NAME=VALUE")]
+        values: Vec<String>,
+        /// The plan you looked at (`flow plan`); needed for a flow from the repository.
+        #[arg(long)]
+        plan: Option<String>,
+    },
+}
+
+#[derive(Args, Debug)]
+pub struct FlowPick {
+    /// The flow's name.
+    pub name: String,
+    /// Whose flow it is (default yours, then the repository's).
+    #[arg(long)]
+    pub from: Option<FlowFrom>,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlowFrom {
+    Mine,
+    Repository,
 }

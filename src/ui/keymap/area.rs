@@ -102,9 +102,12 @@ pub fn area_of(id: &str) -> Area {
             Area::Branches
         }
         "open-resolver" | "continue-operation" | "abort-operation" | "bisect-good"
-        | "bisect-bad" | "bisect-skip" | "bisect-run" | "bisect-stop" => Area::Operations,
+        | "bisect-bad" | "bisect-skip" | "bisect-run" | "bisect-stop" | "saved-flows" => {
+            Area::Operations
+        }
         "switch-account"
         | "sign-in"
+        | "start-run"
         | "pr-filter-assigned"
         | "pr-filter-review-requested"
         | "pr-filter-all"

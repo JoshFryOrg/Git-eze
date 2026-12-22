@@ -280,13 +280,15 @@ impl Tab {
     }
 
     /// The ACTIONS section: the CI runs on the checked-out branch's latest commit, the
-    /// Checks button's list, each opening its log in the browser. Shown only when there are runs.
+    /// Checks button's list, each opening its log, and the button that starts one by hand. Shown
+    /// when there are runs, or when one can be started.
     pub(in crate::ui::tab) fn render_actions(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let Some(state) = self.repo.as_ref() else {
             return Vec::new();
         };
         let runs = &state.github.head_runs;
-        if runs.is_empty() {
+        let able = self.forge_capabilities().start_runs && state.github.login().is_some();
+        if runs.is_empty() && !able {
             return Vec::new();
         }
         let theme = cx.theme().clone();
@@ -297,6 +299,19 @@ impl Tab {
                 format!("{} ({})", s::ACTIONS, runs.len()),
                 cx,
             )
+            .when(able, |d| {
+                d.child(crate::ui::toolbar::pointer(
+                    crate::ui::button::ghost("start-run", crate::ui::button::Size::Small)
+                        .icon(crate::ui::icons::START_RUN)
+                        .tooltip(s::CMD_START_RUN)
+                        .on_click(cx.listener(|t, _, w, cx| {
+                            // The header under it folds the section.
+                            cx.stop_propagation();
+                            t.open_start_run(None, w, cx);
+                        })),
+                    true,
+                ))
+            })
             .into_any_element(),
         ];
         if !self.section_open("actions") {

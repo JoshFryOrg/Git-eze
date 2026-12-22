@@ -87,6 +87,7 @@ fn feature_label(f: Feature) -> &'static str {
         Feature::ReadIssues => s::TOK_FEATURE_READ_ISSUES,
         Feature::WriteIssues => s::TOK_FEATURE_WRITE_ISSUES,
         Feature::Checks => s::TOK_FEATURE_CHECKS,
+        Feature::Runs => s::TOK_FEATURE_RUNS,
         Feature::Updates => s::TOK_FEATURE_UPDATES,
     }
 }
@@ -112,12 +113,13 @@ pub(super) fn summary_line(features: &[Feature]) -> String {
 
 /// A refused write in plain words, with the permission it needs and the token page; `None` when
 /// `stderr` is not a permission refusal (shown as git's or gh's own text then).
-pub(super) fn refusal_text(stderr: &str) -> Option<String> {
-    let r = permissions::refusal(stderr)?;
+pub(super) fn refusal_text(command: &str, stderr: &str) -> Option<String> {
+    let r = permissions::refusal_of(command, stderr)?;
     let what = match r {
         Refusal::Push => s::TOK_REFUSED_PUSH,
         Refusal::PullRequest => s::TOK_REFUSED_PR,
         Refusal::Issue => s::TOK_REFUSED_ISSUE,
+        Refusal::Run => s::TOK_REFUSED_RUN,
         Refusal::Other => "",
     };
     let first = match r.needs() {
