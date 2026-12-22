@@ -145,7 +145,7 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Backup refs before every destructive action** (N1c; maintainer's D1 and D2, 2026-12-15): `git::backup` writes
   `refs/git-eze/backup/<unix time>-<action>/<what>` with `git update-ref` (a user action) inside the typed write
   itself, so the app and the command line both get it: `reset`, `merge`, `rebase` (plain and interactive), `drop`,
-  `delete-branch`, `drop-stash` (`<what>` is `stash`), `force-push` (`remotes/<upstream>`, the last fetched tip)
+  `delete-branch`, `drop-stash` (`<what>` is `stash`), `force-push` (`remotes/<remote>/<branch>`, the last fetched tip of where the push goes, upstream set or not)
   and a timeline `put-back`. They sit outside `refs/heads` and `refs/tags`, so they are never pushed and never
   listed as branches (`refs.rs` reads only those); the private-refs graph walk excludes them. Each is a timeline
   moment; the first open of a repository in a run removes those older than 30 days (`prune_backups`,

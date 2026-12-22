@@ -711,6 +711,28 @@ fn force_with_lease_is_refused_when_the_remote_moved() {
 }
 
 #[test]
+fn a_force_push_without_an_upstream_is_previewed_and_backed_up() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, remote, repo) = with_remote(tmp.path());
+    commit(&dir, "o", "replaced");
+    git(&dir, &["push", "-q", "origin", "main"]);
+    let replaced = git(&dir, &["rev-parse", "HEAD"]);
+    git(&dir, &["branch", "--unset-upstream"]);
+    git(&dir, &["commit", "-q", "--amend", "-m", "rewritten"]);
+    let p = repo.preview(&crate::git::preview::Risky::ForcePush);
+    let p = p.wait().unwrap();
+    assert_eq!(p.lost.len(), 1, "the confirmation names it");
+    assert!(!p.remote_moved);
+    repo.push_branch(false, true, &Progress::default()).unwrap();
+    let on_remote = git(&remote, &["log", "-1", "--format=%s"]);
+    assert_eq!(on_remote.trim(), "rewritten");
+    let backups = repo.backups().wait().unwrap();
+    assert_eq!(backups.len(), 1);
+    assert_eq!(backups[0].what, "remotes/origin/main");
+    assert_eq!(backups[0].id, replaced.trim());
+}
+
+#[test]
 fn clones_with_progress_and_cancels() {
     let tmp = tempfile::tempdir().unwrap();
     let (_dir, remote, _repo) = with_remote(tmp.path());

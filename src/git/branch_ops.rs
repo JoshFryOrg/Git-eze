@@ -789,22 +789,9 @@ impl Repo {
         }
         if force {
             // What the remote branch held at the last fetch: the commits a force-push replaces.
-            if let Ok(up) = self
-                .git
-                .run_async(
-                    [
-                        "rev-parse",
-                        "--abbrev-ref",
-                        "--symbolic-full-name",
-                        "@{upstream}",
-                    ],
-                    Mode::Background,
-                )
-                .await
-            {
-                let up = String::from_utf8_lossy(&up).trim().to_string();
-                self.backup("force-push", "@{upstream}", &format!("remotes/{up}"))
-                    .await?;
+            if let Some(to) = self.push_target().await {
+                let what = format!("remotes/{}", to.name);
+                self.backup("force-push", &to.seen, &what).await?;
             }
             args.push("--force-with-lease".into());
             args.push("--force-if-includes".into());
