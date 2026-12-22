@@ -30,7 +30,7 @@ cargo test
   slow (minutes), later ones are incremental.
 - CI on a pull request (`.github/workflows/pr-checks.yml`) runs the same three on Linux, natively with a cargo
   cache; a version tag (`deploy.yml`) runs clippy and nextest on native runners for x86_64 and aarch64 Linux,
-  Windows (MSVC) and macOS (Apple silicon), each then building its own release asset. Linux needs the GPUI packages
+  Windows (MSVC) and macOS (Apple silicon) beside the build of each release asset, with no cache. Linux needs the GPUI packages
   `ci/Dockerfile` installs (xkbcommon, wayland, vulkan, xcb, fontconfig, freetype); `docker build -f ci/Dockerfile .`
   runs the Linux gate from a Windows machine. How to prove a CI change before pushing: `git-eze-ci-and-release`.
 - **Worktrees share one build folder**: a fresh worktree's own `target/` means a cold GPUI build (many minutes).
@@ -109,7 +109,7 @@ Two levels. **Typed-call tests** run the exact functions a view calls, on temp r
 | Saved view restores columns (hidden, order, widths) | `ui_tests` `applying_a_view_restores_its_columns` | |
 | Right-clicked graph row marked while its menu is open | `ui_tests` `a_right_clicked_row_is_marked_while_its_menu_is_open` | |
 | Shortcut sheet grouped by area, searchable | `ui_tests` `the_shortcut_sheet_draws_grouped_and_searchable` | the headings, seen |
-| File previews: a changed PNG with both sizes and the compare modes; an 11 MB zip with "Preview anyway" then its list; a binary conflict's two stages; a CSV rendered and back; a video's "Open in player" buttons | `ui_tests` `a_changed_image_previews_both_sides_and_switches_compare_modes`, `a_large_archive_offers_preview_anyway_then_lists_its_files`, `a_binary_conflict_previews_both_versions`, `a_csv_change_can_be_shown_rendered_as_a_table`, `a_changed_video_offers_the_system_player_for_each_side`; parsers in `app::file_preview` (random-bytes test included) | the pictures, swipe and onion skin drawn (the test platform paints no image), the system player opening |
+| File previews: a changed PNG with both sizes and the compare modes; an 11 MB zip with "Preview anyway" then its list; a binary conflict's two stages; a CSV rendered and back; a video's "Open in player" buttons; a font's letters; a PDF's page strip; pictures freed on close | `ui_tests_previews`; `ui_tests` `a_changed_image_previews_both_sides_and_switches_compare_modes`, `a_large_archive_offers_preview_anyway_then_lists_its_files`, `a_binary_conflict_previews_both_versions`, `a_csv_change_can_be_shown_rendered_as_a_table`, `a_changed_video_offers_the_system_player_for_each_side`; parsers in `app::file_preview` (random-bytes test included; real PDF pages with `GIT_EZE_TEST_PDFIUM`) | the pictures, swipe and onion skin drawn (the test platform paints no image), the system player opening |
 | Windows installer screens, logging, PATH option | `tests/installer.rs` (source tables; `msiinfo` steps in `RELEASING.md`) | running the `.msi` on Windows and clicking through (no headless Windows Installer) |
 
 A new end-to-end flow test goes in this table.

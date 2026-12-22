@@ -83,8 +83,10 @@ fn every_installer_screen_exists_and_is_in_the_ui_sequence() {
     let options = show("PathOptions");
     assert_eq!(attr(&options, "After").as_deref(), Some("FileCost"));
     assert!(
-        seq.contains(r#"<Show Dialog="PathOptions" After="FileCost">NOT Installed</Show>"#),
-        "the options screen only on a first install"
+        seq.contains(
+            r#"<Show Dialog="PathOptions" After="FileCost">NOT Installed AND NOT GITEZE_UPDATE</Show>"#
+        ),
+        "the options screen only on a first install, never for an update"
     );
     assert_eq!(
         attr(&show("ProgressDlg"), "Before").as_deref(),
@@ -148,10 +150,63 @@ fn every_screen_button_is_wired_and_progress_is_reported() {
         .is_some()
     );
     let failed = element(&src, "Dialog", "FailedDlg");
-    let body = element(&failed, "Control", "Body");
     assert!(
-        attr(&body, "Text").is_some_and(|t| t.contains("[MsiLogFileLocation]")),
+        find_tag(&failed, 0, "Control", &["[MsiLogFileLocation]"]).is_some(),
         "the failure screen shows where the log is"
+    );
+}
+
+#[test]
+fn every_screen_has_the_header_and_its_pictures_are_there() {
+    let src = wxs();
+    for d in DIALOGS {
+        let dialog = element(&src, "Dialog", d);
+        for (control, picture) in [
+            ("HeaderIcon", "HeaderIconBmp"),
+            ("Header", "HeaderBmp"),
+            ("Accent", "AccentBmp"),
+        ] {
+            let (_, c) = find_tag(&dialog, 0, "Control", &[&format!("Id=\"{control}\"")])
+                .unwrap_or_else(|| panic!("{d} has no {control}"));
+            assert_eq!(attr(&c, "Type").as_deref(), Some("Bitmap"));
+            assert_eq!(attr(&c, "Text").as_deref(), Some(picture), "{d}.{control}");
+        }
+    }
+    for file in ["header-icon.bmp", "header.bmp", "accent.bmp"] {
+        assert!(src.contains(&format!("SourceFile=\"$(var.Art)/{file}\"")));
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/windows");
+        let bytes = std::fs::read(path.join(file)).expect(file);
+        assert!(bytes.starts_with(b"BM"), "{file} is a BMP");
+    }
+}
+
+#[test]
+fn the_finished_screen_launches_the_app_when_its_box_is_ticked() {
+    let src = wxs();
+    assert!(
+        src.contains(r#"<Property Id="LAUNCH_APP" Value="1" />"#),
+        "ticked"
+    );
+    let done = element(&src, "Dialog", "DoneDlg");
+    let (_, launch) = find_tag(&done, 0, "Control", &["Id=\"Launch\""]).expect("the box");
+    assert_eq!(attr(&launch, "Type").as_deref(), Some("CheckBox"));
+    assert_eq!(attr(&launch, "Property").as_deref(), Some("LAUNCH_APP"));
+    let finish = element(&done, "Control", "Finish");
+    let (run_at, run) = find_tag(&finish, 0, "Publish", &["Event=\"DoAction\""]).expect("runs it");
+    assert_eq!(attr(&run, "Value").as_deref(), Some("LaunchApp"));
+    assert!(attr(&run, "Condition").is_some_and(|c| c.starts_with("LAUNCH_APP = 1")));
+    let (close_at, _) = find_tag(&finish, 0, "Publish", &["Event=\"EndDialog\""]).unwrap();
+    assert!(run_at < close_at, "launched before the screen closes");
+    let (_, action) = find_tag(&src, 0, "CustomAction", &["Id=\"LaunchApp\""]).expect("action");
+    assert_eq!(attr(&action, "FileKey").as_deref(), Some("AppExe"));
+    assert_eq!(
+        attr(&action, "Return").as_deref(),
+        Some("asyncNoWait"),
+        "the installer never waits for the app to close"
+    );
+    assert!(
+        !src.contains("<Custom Action=\"LaunchApp\""),
+        "in no sequence, so a silent install starts nothing"
     );
 }
 

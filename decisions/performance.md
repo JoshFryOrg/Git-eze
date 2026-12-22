@@ -47,7 +47,9 @@ code and a smaller binary, at several times the release build time.
 
 **Recommendation:** A, because it costs nothing at run time and only the tag build pays.
 
-**Answer:** A, fat LTO and one codegen unit for release builds (maintainer, 2026-12-17).
+**Answer:** A, fat LTO and one codegen unit for release builds (maintainer, 2026-12-17). Replaced on 2026-12-22 by
+thin LTO and size first, on the maintainer's request for small programs and much shorter builds: 57.6 MB to 47.5 MB
+and 35 to 11 minutes, measured (`rulebook/project-and-stack.md`, "Size and build time").
 
 ### D3. May the app add `smol`'s process crate for async child processes?
 

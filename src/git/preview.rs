@@ -375,6 +375,7 @@ mod tests {
     /// `merge-tree --merge-base` needs git 2.40 (Debian bookworm's 2.39 in CI has none).
     fn merge_base_supported(dir: &std::path::Path) -> bool {
         std::process::Command::new("git")
+            .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
             .current_dir(dir)
             .args([
                 "merge-tree",

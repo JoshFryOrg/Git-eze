@@ -251,9 +251,14 @@ pub fn pick_app(release: &Release, p: Platform) -> Option<Pick> {
     )
 }
 
-/// `msiexec /i <file> /passive`: the installer with a progress bar and no questions.
+/// `msiexec /i <file> GITEZE_UPDATE=1`: the installer's own screens, as at a first install, without
+/// the question an update has already had answered (packaging/windows/git-eze.wxs).
 pub fn msiexec_args(msi: &Path) -> Vec<OsString> {
-    vec!["/i".into(), msi.as_os_str().to_owned(), "/passive".into()]
+    vec![
+        "/i".into(),
+        msi.as_os_str().to_owned(),
+        "GITEZE_UPDATE=1".into(),
+    ]
 }
 
 /// How the installer is started so the app can quit while it runs: `cmd /c start "<title>"
@@ -508,7 +513,7 @@ mod tests {
         );
         assert_eq!(
             s(msiexec_args(Path::new("r.msi"))),
-            ["/i", "r.msi", "/passive"]
+            ["/i", "r.msi", "GITEZE_UPDATE=1"]
         );
         let (p, a) = installer_launch(Path::new("r.msi"));
         assert_eq!(p, std::path::PathBuf::from("cmd"));
@@ -521,7 +526,7 @@ mod tests {
                 "msiexec",
                 "/i",
                 "r.msi",
-                "/passive"
+                "GITEZE_UPDATE=1"
             ]
         );
     }

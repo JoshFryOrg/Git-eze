@@ -81,6 +81,17 @@ const REPO_VARS: [&str; 8] = [
     "GIT_PREFIX",
 ];
 
+/// Keeps a test's git inside the temporary folder: when its repository is deleted under it (Windows
+/// clears temporary files on a full disk), git would search upwards and work on a real one, such
+/// as a home folder under git (2026-12-22). For every git a test starts, here or by itself.
+#[cfg(test)]
+pub(crate) const CEILING: &str = "GIT_CEILING_DIRECTORIES";
+#[cfg(test)]
+pub(crate) fn ceiling() -> PathBuf {
+    // Without the separator `temp_dir` can end in.
+    std::env::temp_dir().components().collect()
+}
+
 /// How a command is run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -1060,6 +1071,8 @@ impl Runner {
         for name in REPO_VARS {
             cmd.env_remove(name);
         }
+        #[cfg(test)]
+        cmd.env(CEILING, ceiling());
         cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
         if mode == Mode::Background {
             // Never take index.lock behind the user's own git, and never block on a prompt (git's

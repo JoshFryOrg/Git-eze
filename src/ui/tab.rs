@@ -58,6 +58,8 @@ mod ui_tests_lists;
 #[cfg(test)]
 mod ui_tests_looks;
 #[cfg(test)]
+mod ui_tests_previews;
+#[cfg(test)]
 mod ui_tests_safety;
 #[cfg(test)]
 mod ui_tests_wrap;

@@ -253,14 +253,14 @@ impl Tab {
                         )
                         .await?;
                         // Windows: a copy of the app runs the installer once the app has
-                        // quit, then starts the new version (`updates::finish`).
+                        // quit (`updates::finish`); its last screen starts the new version.
                         if let updates::SelfUpdate::Installer(msi) = &done {
                             updates::finish::start(&exe, msi)?;
                         }
                         Ok((exe, done))
                     },
-                    // Quit so the installer can replace the program (the helper starts the new
-                    // one after it); a swapped program is started here (the app itself, the one
+                    // Quit so the installer can replace the program (its last screen starts
+                    // the new one); a swapped program is started here (the app itself, the one
                     // spawn outside Runner).
                     |_, (exe, done), _, cx| match done {
                         updates::SelfUpdate::Installer(_) => cx.quit(),

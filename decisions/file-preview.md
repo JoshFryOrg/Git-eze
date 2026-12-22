@@ -79,21 +79,12 @@ status: answered
 
 ### D5. Which file kinds should get a preview next?
 
-status: answered
+status: applied
 
-**Evidence:** Built today: images, zip-family and tar lists, PDFs (first page), video (summary and playback),
-Markdown, CSV and JSON. Considered in the plan and not built: fonts, audio, SQLite, Jupyter notebooks, opening a
-file inside an archive, more than one PDF page.
-
-- **A. Fonts and more PDF pages first (recommended).** Example: a changed `.ttf` shows "The quick brown fox" in
-  the old and new font; a PDF shows a strip of its first few pages. Drawback: fonts load from bytes into gpui's
-  font system for the session.
-- **B. Jupyter notebooks first.** Example: an `.ipynb` change shows its cells as text and output pictures.
-  Drawback: notebook output can be large and needs its own layout.
-- **C. Opening a file inside an archive.** Example: click `word/media/image2.png` in a `.docx` list to see it.
-  Drawback: needs decompression and a nested view.
-- **D. None for now.** Drawback: those files keep showing only their size and type.
-
-**Recommendation:** A, because both reuse code that exists (gpui fonts, the PDFium page drawer).
-
-**Answer:** A (maintainer, 2026-12-21): fonts and more PDF pages first.
+**Answer:** A (maintainer, 2026-12-21): fonts and more PDF pages first. Landed in release 0.1.6 phase 10. A PDF draws
+the first 5 pages of each version with a strip that says which pages changed, were added or removed, by what they
+look like page by page (a page put in at the start moves every later one). A font shows its name, style and glyph
+count, and its letters drawn as a picture of their outlines (`app::file_preview::font`), never loaded into gpui's or
+the system's font engine: a font from a repository is untrusted, and one loaded into gpui stays for the session. WOFF
+and WOFF2 are named but not drawn: unpacking them needs a Brotli decoder and a table rebuilder. Still open for later:
+notebooks (B) and a file inside an archive (C).

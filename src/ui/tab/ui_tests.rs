@@ -210,6 +210,7 @@ fn long_repo(tmp: &Path, n: usize) -> PathBuf {
         stream.push('\n');
     }
     let mut child = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .args(["fast-import", "--quiet"])
         .current_dir(&dir)
         .stdin(std::process::Stdio::piped())
@@ -712,6 +713,7 @@ fn a_binary_conflict_previews_both_versions(cx: &mut TestAppContext) {
     std::fs::write(dir.join("logo.png"), png(20, 20, 2)).unwrap();
     git(&dir, &["commit", "-q", "-am", "ours"]);
     let merge = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .current_dir(&dir)
         .args([
             "-c",
@@ -898,6 +900,7 @@ fn a_merge_stopping_on_a_conflict_selects_the_working_copy(cx: &mut TestAppConte
     });
     h.settle(cx);
     let merge = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .current_dir(&dir)
         .args([
             "-c",
@@ -936,6 +939,7 @@ fn a_merge_conflict_sits_in_the_right_panel_with_the_graph_kept(cx: &mut TestApp
     std::fs::write(dir.join("a.txt"), "ours\n").unwrap();
     git(&dir, &["commit", "-q", "-am", "ours"]);
     let merge = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .current_dir(&dir)
         .args([
             "-c",

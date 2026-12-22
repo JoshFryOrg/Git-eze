@@ -89,8 +89,8 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **Updates go through `gh`** (maintainer's request, 2026-12-15): Git-eze's own releases (the public repo,
   read by `gh release` with the user's sign-in; `Rix-Group/Git-eze`; asset names start `git-eze-`) and `josh`'s published binaries are downloaded by `gh release
   download`, checked against their published SHA-256, and installed only after the user confirms. On Windows
-  Git-eze's update is its `.msi`, started as `msiexec /i <file> /passive` through `Runner` while the app quits
-  (D14, 2026-12-15); elsewhere the `tar.gz` is unpacked and swapped in. `git` and `gh`
+  Git-eze's update is its `.msi`, started as `msiexec /i <file> GITEZE_UPDATE=1` through `Runner` while the app
+  quits, with the installer's own screens (D14, D17, 2026-12-22); elsewhere the `tar.gz` is unpacked and swapped in. `git` and `gh`
   update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
   as the exact command first. Checks run at most once a day and are off with the "Check for updates daily" switch in Settings > Advanced (`no_update_check`).
   Archives are unpacked by the system `tar` through `Runner`. Code: `src/updates/`, `ui::tab::updates`.

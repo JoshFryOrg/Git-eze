@@ -218,6 +218,7 @@ fn merge(dir: &Path, extra: &[&str]) {
     args.extend_from_slice(extra);
     args.extend_from_slice(&["merge", "-q", "feature"]);
     let out = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .current_dir(dir)
         .args(["-c", "user.name=T", "-c", "user.email=t@e"])
         .args(&args)

@@ -118,11 +118,13 @@ fn a_new_repository_starts_on_the_chosen_branch_and_can_commit_its_files() {
     // must be refused, folder missing or not; the rest needs a temp folder outside any
     // repository, or one the enclosing repository ignores.
     let outer = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .args(["rev-parse", "--show-toplevel"])
         .current_dir(tmp.path())
         .output()
         .unwrap();
     let outer_ignores = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .args(["check-ignore", "-q", "--"])
         .arg(&dir)
         .current_dir(tmp.path())

@@ -3,10 +3,12 @@
 mod activity;
 mod features;
 mod polish;
+mod previews;
 mod reviews;
 pub use activity::*;
 pub use features::*;
 pub use polish::*;
+pub use previews::*;
 pub use reviews::*;
 
 pub const APP_NAME: &str = "Git-eze";
