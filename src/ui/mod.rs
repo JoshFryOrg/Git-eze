@@ -27,6 +27,7 @@ pub mod size;
 pub mod status;
 pub mod strings;
 pub mod tab;
+mod tab_ghost;
 #[cfg(test)]
 pub(crate) mod test_harness;
 pub mod toolbar;

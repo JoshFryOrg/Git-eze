@@ -219,7 +219,7 @@ impl Tab {
                 let root = repo.root.clone();
                 self.linked_worktree = crate::git::worktree::is_linked(&root);
                 app_state::update_settings(cx, |s| s.touch_recent(&root));
-                if let Some(old) = self.root() {
+                if let Some(old) = self.root().filter(|old| *old != root) {
                     app_state::release_repo(&old, self.id, cx);
                 }
                 app_state::acquire_repo(&root, cx.entity().downgrade(), cx);
@@ -257,12 +257,16 @@ impl Tab {
                 // branches and remotes: keep them on screen and swap only what belongs to the
                 // folder, so the switch feels like a checkout rather than a reopen (maintainer,
                 // 2026-12-18). The refresh below brings the new folder's status and HEAD.
+                // A tab moved from another window arrives with its repository as it was.
+                let same = |s: &RepoState| s.repo.root == root;
                 let sibling = self.repo.take().filter(|s| {
-                    s.worktrees
-                        .iter()
-                        .any(|w| crate::git::worktree::same_path(&w.path, &root))
+                    same(s)
+                        || s.worktrees
+                            .iter()
+                            .any(|w| crate::git::worktree::same_path(&w.path, &root))
                 });
                 let state = match sibling {
+                    Some(state) if same(&state) => state,
                     Some(mut state) => {
                         state.repo = repo;
                         // The old folder's status stays on screen, dimmed and not acted on,

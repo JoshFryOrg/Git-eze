@@ -43,6 +43,9 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   initial, tag icon, a crossed cloud for a tag the remote lacks). Logic in `app::ref_labels`.
 - **Consistency**: the same job uses the same component, word and behaviour everywhere; a pattern used twice
   becomes one shared function.
+- **Tabs drag as in a browser** (maintainer, 2026-12-22: "like Chrome tabs"): the others make room at once along the
+  bar, a mark shows the landing place on another window's bar, anywhere else opens a window under the pointer, and
+  Escape puts it back. What was typed goes along; a window left empty closes. The tab menu does the same by keyboard.
 - **Keyboard**: every action reachable without a mouse. **Every command lives in one table,
   `ui::keymap::commands`**, which binds its keys and fills the command palette and the shortcut sheet; a test
   refuses a key bound twice in one context. Reason: three lists drift apart (phase 13). Each command also has a

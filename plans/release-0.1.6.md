@@ -6,10 +6,10 @@ Everything the maintainer asked for in 0.1.6 (2026-12-21 and 2026-12-22). Delete
 
 | # | What | State |
 | --- | --- | --- |
-| 1 | One label for `main` and `origin/main` without tracking; hover label stack flush; worktrees never listed or staged; fast-forward from branch menus | built, in test |
-| 2 | Up and Down in the file lists follow the rows on screen; a diff shows before its colours | built, in test |
-| 3 | The menus' compares pick both rows, as Ctrl+click does; the separate compare page is gone | built, in test |
-| 4 | Tabs drag as in a browser: live reorder, onto another window's tab bar, out to a new window under the pointer; the commit message being typed moves with the tab | next |
+| 1 | One label for `main` and `origin/main` without tracking; hover label stack flush; worktrees never listed or staged; fast-forward from branch menus | done |
+| 2 | Up and Down in the file lists follow the rows on screen; a diff shows before its colours | done |
+| 3 | The menus' compares pick both rows, as Ctrl+click does; the separate compare page is gone | done |
+| 4 | Tabs drag as in a browser: live reorder, onto another window's tab bar, out to a new window under the pointer; the commit message being typed moves with the tab | done |
 | 5 | Git fixes: pull with rebase keeps local merges; opening `upstream/x` never moves an `x` that follows another remote; inherited `GIT_DIR` and friends never aim the app at another repository; passwords in clone addresses never shown | |
 | 6 | Safety: Discard can be put back; changes that block a switch can be brought along or left in a stash | |
 | 7 | Finding: branches and commits in the palette; the toolbar's branch name opens it | |

@@ -171,8 +171,8 @@ fn run(req: Request, cx: &mut App) -> Result<Value, Refusal> {
             }
             let _ = h.update(cx, |_, w, cx| {
                 s.update(cx, |s, cx| match target {
-                    Some(t) => s.move_to_window(ix, t, w, cx),
-                    None => s.move_to_new_window(ix, w, cx),
+                    Some(t) => s.move_to_window(ix, t, None, w, cx),
+                    None => s.move_to_new_window(ix, None, w, cx),
                 });
             });
             Ok(json!({"id": id, "changed": true}))

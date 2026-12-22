@@ -17,7 +17,7 @@ use crate::ui::strings as s;
 use crate::ui::test_harness::{self, Harness};
 
 /// A repository with one commit on `main`, in the folder `name` under `tmp`.
-pub(super) fn small_repo(tmp: &Path, name: &str) -> PathBuf {
+pub(crate) fn small_repo(tmp: &Path, name: &str) -> PathBuf {
     let dir = tmp.join(name);
     std::fs::create_dir(&dir).unwrap();
     init(&dir);

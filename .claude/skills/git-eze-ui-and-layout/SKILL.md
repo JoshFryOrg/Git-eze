@@ -27,7 +27,13 @@ scale), the open windows, and `app::hub::Hub` with one file watcher per reposito
 one: defer it (`cx.defer`), or the entity is borrowed twice. A `Tab` tells its `Shell` about itself with
 `TabEvent` (`Changed`: title and session; `Duplicate`: the repository is open elsewhere and got the
 focus). The session (`app::session`) is written by `app_state::save_session` on every tab or bounds change.
-GPUI drags do not cross windows, so tabs move with "Move tab to new window" / "Move tab to window: X".
+Tabs drag as in a browser (`ui::shell::drag`, 2026-12-22): GPUI's own drag stops at the window's edge, but the
+window a press starts in keeps the mouse, so that window follows the whole drag in screen coordinates and
+`app::tab_drag` (pure) says what the pointer is over. Escape is an `intercept_keystrokes`, as a key listener only
+hears keys on the focused path. A `Tab` cannot change window (its inputs' listeners belong to one), so it is
+rebuilt there from `tab::Moved`: **a new thing a user can type or pick in a tab goes into `Moved`, or moving the tab
+loses it.** Outside the window a popup picture follows the pointer on Windows only (`ui::tab_ghost`); Wayland tells
+no window its place, so there a tab can only be dragged out, or moved with the menu.
 
 Commands: `ui::keymap::commands` is the one table (label, keys, key context, action) that binds keys and fills
 the palette (gpui-kit `command::Command`, ranked by `app::palette`, `filterable(false)`) and the shortcut

@@ -88,7 +88,12 @@ windows-sys = { version = "0.101", features = [
     "Win32_System_IO",
     "Win32_System_Pipes",
     "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
 ] }
+# The window handle GPUI hands out, to move the dragged tab's picture (`ui::tab_ghost`). MIT OR
+# Apache-2.0 OR Zlib; already in the tree through gpui, which returns its types but does not
+# re-export them (vetted 2026-12-22 at 0.6.2, not yanked).
+raw-window-handle = "0.6"
 
 # In-app video playback through Windows' own Media Foundation (plan file-preview P7b; MIT OR
 # Apache-2.0, Microsoft; vetted 2026-12-17; 0.101 since 0.1.4, a second copy beside gpui's 0.62,

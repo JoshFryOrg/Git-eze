@@ -43,7 +43,7 @@ mod staging;
 mod timeline;
 mod tools;
 #[cfg(test)]
-mod ui_tests;
+pub(super) mod ui_tests;
 #[cfg(test)]
 mod ui_tests_files;
 #[cfg(test)]
@@ -139,6 +139,7 @@ mod graph_rows;
 mod layout_view;
 mod lifecycle;
 mod loading;
+mod moving;
 mod picked;
 mod rebase;
 mod repo_sets;
@@ -544,6 +545,8 @@ impl Tab {
         self.repo.is_some() && !self.busy
     }
 }
+
+pub use moving::Moved;
 
 impl Render for Tab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
