@@ -31,6 +31,8 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Pasteable command in the log | `git::runner::display_command` (POSIX quoting) |
 | No locks or prompts for background reads | `Runner::command`: `Mode::Background` sets `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0` |
 | Untranslated output | `Runner::command` sets `LC_ALL=C`, `LANG=C` |
+| The folder decides the repository | `Runner::command` clears `REPO_VARS` (`GIT_DIR`, `GIT_INDEX_FILE`...), which a hook or a shell may have set (2026-12-22). `cli::Context::repo` alone passes `GIT_INDEX_FILE` back on for the current folder, so a hook sees the index `git commit -a` made for it |
+| Passwords in addresses | `hide_passwords`, in `display_command`, `readable` (every stderr) and `Progress`: the log, errors and progress show `name:***@host`. A new place that keeps a program's words goes through it |
 | No console window flashing on Windows | `Runner::command`: `CREATE_NO_WINDOW` |
 | Exit codes that are not failures | `Runner::run_accepting` (e.g. `git diff --no-index` exits 1) |
 | Typed reads | `git::repo::Repo` (`status`, `refs`, `log_page`, `commit_files`, `patch`, `git_path`, `github_repo`) |

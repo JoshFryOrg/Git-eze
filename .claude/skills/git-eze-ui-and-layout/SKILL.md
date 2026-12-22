@@ -319,7 +319,8 @@ before calling it done, and add the next one here in the same change that fixes 
   on the remote, or both, each with a confirmation (2026-12-15, 2026-12-16).
 - **Double-clicking a remote branch** (`origin/main`): no local branch creates one tracking it; a local one
   that is behind fast-forwards; one that is ahead or has diverged asks before a reset, with a backup ref
-  (2026-12-16).
+  (2026-12-16). When `main` follows another remote, `upstream/main` opens as `upstream-main`
+  (`Repo::local_branch_for`), never by moving it.
 - **The checked-out branch catches up from a click**: when it is behind its remote, or from the menu of any
   branch ahead of it, "fast-forward" moves it straight ahead or not at all (`repo_view::catch_up_target`,
   `Repo::fast_forward`, 2026-12-22).

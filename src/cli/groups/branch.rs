@@ -270,7 +270,10 @@ pub async fn checkout(a: &CheckoutArgs, cx: &Context) -> Result<Outcome, CliErro
         (Some(a.target.clone()), false)
     } else if remote.is_some() {
         let remotes = repo.remotes().await.map_err(CliError::git)?;
-        let name = crate::git::branch_ops::local_name_for(&a.target, &remotes)
+        let name = repo
+            .local_branch_for(&a.target, &remotes)
+            .await
+            .map_err(CliError::git)?
             .ok_or_else(|| not_found("remote branch", &a.target))?;
         repo.checkout_remote(&a.target, &name)
             .await

@@ -3,7 +3,8 @@
 Written by agents and can be wrong: the maintainer is the authority. Reasoning and traps: the
 `git-eze-git-integration` skill.
 
-- **Every command goes through `Runner`** (`src/git/runner.rs`) and is recorded in the `CommandLog`. Never spawn
+- **Every command goes through `Runner`** (`src/git/runner.rs`) and is recorded in the `CommandLog`, with any
+  password in an address shown as `***`. Never spawn
   `git` or `gh` any other way. Reason: the command log is the product's promise that anything the app did can be
   pasted into a terminal, and one spawn point is where `Mode` is applied.
 - **An AI suggestion is written only by the app's typed writes after the user accepts it** (`decisions/ai-assist.md`):

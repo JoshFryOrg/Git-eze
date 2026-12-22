@@ -60,7 +60,8 @@ impl Tab {
         cx.notify();
     }
 
-    /// Double-click on a remote branch: no local branch creates one tracking it; the same
+    /// Double-click on a remote branch: no local branch creates one tracking it (under a name of
+    /// its own when that name already follows another remote); the same
     /// commit checks it out; only behind checks out and fast-forwards; ahead or diverged asks
     /// (check out as it is, the default, or reset to the remote after a backup). Changes to
     /// tracked files refuse with a plain reason.
@@ -71,20 +72,25 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         let remotes = self.remotes();
-        let Some(local) = branch_ops::local_name_for(&remote_branch, &remotes) else {
-            return;
-        };
         let Some(repo) = self.repo.as_ref().map(|st| st.repo.clone()) else {
             return;
         };
-        let (rb, lb) = (remote_branch.clone(), local.clone());
+        let rb = remote_branch.clone();
         cx.spawn_in(window, async move |this, cx| {
             let read = async move {
-                let plan = repo.remote_checkout_plan(&rb, &lb).await?;
+                let Some(local) = repo.local_branch_for(&rb, &remotes).await? else {
+                    return Ok(None);
+                };
+                let plan = repo.remote_checkout_plan(&rb, &local).await?;
                 let dirty = repo.has_tracked_changes().await?;
-                Ok::<_, GitError>((plan, dirty))
+                Ok::<_, GitError>(Some((local, plan, dirty)))
             }
             .await;
+            let (local, read) = match read {
+                Ok(None) => return,
+                Ok(Some((local, plan, dirty))) => (local, Ok((plan, dirty))),
+                Err(e) => (String::new(), Err(e)),
+            };
             let _ = this.update_in(cx, |this, window, cx| match read {
                 Err(e) => {
                     this.op_error = Some(error_text(&e));

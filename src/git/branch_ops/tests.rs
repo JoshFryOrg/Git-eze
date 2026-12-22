@@ -387,11 +387,6 @@ fn pure_helpers() {
             ("my.fork".to_string(), "git@x:y".to_string())
         ]
     );
-    let remotes = vec!["origin".to_string()];
-    assert_eq!(
-        local_name_for("origin/feat/x", &remotes).as_deref(),
-        Some("feat/x")
-    );
 }
 
 #[test]
@@ -745,4 +740,55 @@ fn clones_with_progress_and_cancels() {
     )
     .wait();
     assert!(res.is_ok() || matches!(res, Err(GitError::Cancelled)));
+}
+
+/// Opening `upstream/main` never touches a `main` that follows `origin`: it gets its own branch.
+#[test]
+fn another_remotes_namesake_opens_as_a_branch_of_its_own() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, remote, repo) = with_remote(tmp.path());
+    git(
+        &dir,
+        &["remote", "add", "upstream", remote.to_str().unwrap()],
+    );
+    git(&dir, &["fetch", "-q", "upstream"]);
+    let remotes = ["origin".to_string(), "upstream".to_string()];
+    let name = |b: &str| repo.local_branch_for(b, &remotes).wait().unwrap();
+    assert_eq!(name("origin/main").as_deref(), Some("main"));
+    assert_eq!(name("upstream/main").as_deref(), Some("upstream-main"));
+    assert_eq!(name("nowhere/main"), None);
+    repo.checkout_remote("upstream/main", "upstream-main")
+        .wait()
+        .unwrap();
+    // Opened again, it is the same branch; one that follows nothing is taken as it is.
+    assert_eq!(name("upstream/main").as_deref(), Some("upstream-main"));
+    git(&dir, &["branch", "--unset-upstream", "main"]);
+    assert_eq!(name("upstream/main").as_deref(), Some("main"));
+}
+
+/// Pull with rebase replays a merge made here as a merge, not as its commits in a line.
+#[test]
+fn a_rebasing_pull_keeps_a_local_merge() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, remote, repo) = with_remote(tmp.path());
+    git(
+        tmp.path(),
+        &["clone", "-q", remote.to_str().unwrap(), "other"],
+    );
+    let other = tmp.path().join("other");
+    commit(&other, "o", "remote work");
+    git(&other, &["push", "-q", "origin", "main"]);
+    git(&dir, &["switch", "-q", "-c", "side"]);
+    commit(&dir, "s", "side work");
+    git(&dir, &["switch", "-q", "main"]);
+    git(&dir, &["merge", "-q", "--no-ff", "-m", "join side", "side"]);
+    repo.pull(PullMode::Rebase, &Progress::default())
+        .wait()
+        .unwrap();
+    let merges = git(&dir, &["log", "--merges", "--format=%s"]);
+    assert_eq!(merges.trim(), "join side");
+    assert_eq!(
+        git(&dir, &["rev-list", "--count", "HEAD..origin/main"]).trim(),
+        "0"
+    );
 }

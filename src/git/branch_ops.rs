@@ -21,7 +21,8 @@ pub enum PullMode {
     FfIfPossible,
     /// Only fast-forward; fails when the branches have diverged (`git pull --ff-only`).
     FfOnly,
-    /// Rebase local commits onto the upstream (`git pull --rebase`).
+    /// Rebase local commits onto the upstream, keeping merges made here (`git pull
+    /// --rebase=merges`; plain `--rebase` would flatten them).
     Rebase,
 }
 
@@ -30,7 +31,7 @@ impl PullMode {
         match self {
             PullMode::FfIfPossible => &["pull", "--progress", "--no-rebase", "--ff"],
             PullMode::FfOnly => &["pull", "--progress", "--ff-only"],
-            PullMode::Rebase => &["pull", "--progress", "--rebase"],
+            PullMode::Rebase => &["pull", "--progress", "--rebase=merges"],
         }
     }
 }
@@ -155,11 +156,6 @@ pub fn lost_args(plan: &DeletePlan, which: DeleteWhere) -> Option<Vec<String>> {
     a.push("--".into());
     Some(a)
 }
-/// The local branch name a remote branch checks out as: the part after the remote.
-pub fn local_name_for(remote_branch: &str, remotes: &[String]) -> Option<String> {
-    super::refs::split_remote(remote_branch, remotes).map(|(_, b)| b.to_string())
-}
-
 /// The folder a clone of `url` goes into by default: its last path part without `.git`.
 pub fn clone_folder_name(url: &str) -> Option<String> {
     let trimmed = url.trim().trim_end_matches(['/', '\\']);
@@ -261,6 +257,50 @@ impl Repo {
     pub async fn checkout_and_rebase(&self, branch: &str, onto: &str) -> Result<(), GitError> {
         self.checkout_for_integration(branch, onto).await?;
         self.rebase_onto(onto).await
+    }
+
+    /// The local branch to use for `remote_branch` (`upstream/main`): its own name, unless a
+    /// branch of that name follows another remote branch. That one is somebody else's `main`,
+    /// so this gets a name of its own (`upstream-main`). `None` when no remote has it.
+    pub async fn local_branch_for(
+        &self,
+        remote_branch: &str,
+        remotes: &[String],
+    ) -> Result<Option<String>, GitError> {
+        let Some((remote, name)) = super::refs::split_remote(remote_branch, remotes) else {
+            return Ok(None);
+        };
+        let ours = format!("refs/remotes/{remote_branch}");
+        let mut local = name.to_string();
+        for n in 1.. {
+            let out = self
+                .git
+                .run_async(
+                    [
+                        "for-each-ref",
+                        "--format=%(refname)%00%(upstream)",
+                        &format!("refs/heads/{local}"),
+                    ],
+                    Mode::Background,
+                )
+                .await?;
+            // The pattern also matches branches under `<local>/`.
+            let out = String::from_utf8_lossy(&out);
+            let own = format!("refs/heads/{local}");
+            let follows = out
+                .lines()
+                .filter_map(|l| l.split_once('\0'))
+                .find(|(name, _)| *name == own)
+                .map(|(_, upstream)| upstream);
+            if follows.is_none_or(|up| up.is_empty() || up == ours) {
+                break;
+            }
+            local = match n {
+                1 => format!("{remote}-{name}"),
+                _ => format!("{remote}-{name}-{n}"),
+            };
+        }
+        Ok(Some(local))
     }
 
     /// Checks out a remote branch: switches to the local branch of the same name if there is
