@@ -296,7 +296,7 @@ fn to_screen(window: &Window, at: Point<Pixels>) -> (f32, f32) {
 /// A screen point in `window`'s own coordinates.
 pub(crate) fn from_screen(window: &Window, at: (f32, f32)) -> Point<Pixels> {
     let (o, k) = (window.bounds().origin, screen_scale(window));
-    point(gpui_kit::px(at.0 / k) - o.x, gpui_kit::px(at.1 / k) - o.y)
+    point(Pixels::from(at.0 / k) - o.x, Pixels::from(at.1 / k) - o.y)
 }
 
 /// Follows a held tab: its moves and its release.

@@ -14,6 +14,7 @@ fn put_back_json(p: &PutBack) -> Value {
     match p {
         PutBack::Reset(id) => json!({"kind": "reset", "id": id}),
         PutBack::Branch { name, id } => json!({"kind": "branch", "name": name, "id": id}),
+        PutBack::File { id, path } => json!({"kind": "file", "id": id, "path": path}),
         PutBack::Stash { id, message } => json!({"kind": "stash", "id": id, "message": message}),
     }
 }

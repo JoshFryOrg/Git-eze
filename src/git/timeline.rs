@@ -33,13 +33,18 @@ pub enum PutBack {
     Branch { name: String, id: String },
     /// Put a dropped stash back on the list (`git stash store`).
     Stash { id: String, message: String },
+    /// Put a discarded file back as it was (`git restore` from what Discard saved).
+    File { id: String, path: String },
 }
 
 impl PutBack {
     /// The commit it puts back.
     pub fn id(&self) -> &str {
         match self {
-            PutBack::Reset(id) | PutBack::Branch { id, .. } | PutBack::Stash { id, .. } => id,
+            PutBack::Reset(id)
+            | PutBack::Branch { id, .. }
+            | PutBack::Stash { id, .. }
+            | PutBack::File { id, .. } => id,
         }
     }
 }
@@ -327,6 +332,7 @@ impl Repo {
                 run(vec!["branch", "--", name, id]).await
             }
             PutBack::Stash { id, message } => run(vec!["stash", "store", "-m", message, id]).await,
+            PutBack::File { id, .. } => self.put_file_back(id).await,
         }
     }
 }

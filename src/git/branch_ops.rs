@@ -354,14 +354,8 @@ impl Repo {
         }))
     }
 
-    /// Checks out `local` and fast-forwards it to `remote_branch` (it is only behind).
-    pub async fn checkout_and_fast_forward(
-        &self,
-        remote_branch: &str,
-        local: &str,
-    ) -> Result<(), GitError> {
-        self.check_branch_name(local).await?;
-        self.user(vec!["switch".into(), local.into()]).await?;
+    /// Fast-forwards the checked-out branch to `remote_branch` (it is only behind).
+    pub(super) async fn fast_forward_to(&self, remote_branch: &str) -> Result<(), GitError> {
         self.user(vec![
             "merge".into(),
             "--ff-only".into(),

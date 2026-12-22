@@ -148,7 +148,7 @@ impl Tab {
             .cloned()
     }
 
-    fn head_id(&self) -> Option<String> {
+    pub(super) fn head_id(&self) -> Option<String> {
         self.repo.as_ref()?.status.as_ref()?.branch.oid.clone()
     }
 
@@ -736,9 +736,18 @@ impl Tab {
         if self.busy {
             return;
         }
-        let Some(state) = self.repo.as_ref() else {
+        let Some(state) = self.repo.as_mut() else {
             return;
         };
+        if let Some(d) = state.take_discarded() {
+            self.run_write(
+                window,
+                cx,
+                move |r| async move { r.put_file_back(&d.id).await.map_err(|e| error_text(&e)) },
+                |_, _, _| {},
+            );
+            return;
+        }
         let plan = match &state.undo {
             Ok(p) => p.clone(),
             Err(_) => return,
@@ -819,6 +828,9 @@ impl Tab {
         let Some(state) = self.repo.as_ref() else {
             return s::NOTHING_TO_UNDO.into();
         };
+        if let Some(d) = state.last_discarded() {
+            return format!("{} {} {}", s::UNDO_TIP, s::UNDO_DISCARD, d.path);
+        }
         match &state.undo {
             Ok(_) if state.undo_pushed => s::UNDO_PUSHED.into(),
             Ok(p) => format!("{} {}", s::UNDO_TIP, p.undoes),

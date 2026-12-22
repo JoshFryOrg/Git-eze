@@ -352,10 +352,9 @@ impl Shell {
             .map(|ix| self.render_tab(ix, &weak, &others, cx).into_any_element())
             .collect();
         if let Some(at) = self.landing {
-            let mark = div()
+            let mark = crate::ui::size::landing_mark(div())
                 .flex_none()
                 .w(px(3.))
-                .h(px(20.))
                 .rounded_full()
                 .bg(cx.theme().drag_border);
             tabs.insert(at.min(tabs.len()), mark.into_any_element());

@@ -162,7 +162,8 @@ impl Tab {
     ) -> impl IntoElement {
         let busy = self.busy || self.progress.is_some();
         let state = self.repo.as_ref();
-        let can_undo = state.is_some_and(|s| s.undo.is_ok() && !s.undo_pushed);
+        let can_undo = state
+            .is_some_and(|s| s.last_discarded().is_some() || (s.undo.is_ok() && !s.undo_pushed));
         let redo = state.and_then(|s| s.current_redo());
         let redo_tip = redo.map_or(s::NOTHING_TO_REDO.to_string(), |r| {
             format!("{} {}", s::REDO_TIP, r.what)

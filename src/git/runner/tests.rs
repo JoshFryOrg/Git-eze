@@ -72,22 +72,28 @@ fn records_failures_in_the_log() {
 fn a_password_in_an_address_is_never_shown() {
     for (text, shown) in [
         ("https://github.com/o/r.git", "https://github.com/o/r.git"),
-        ("https://alice@host/r", "https://alice@host/r"),
-        ("https://alice:s3cret@host/r", "https://alice:***@host/r"),
-        ("https://a:p@ss@host/r x", "https://a:***@host/r x"),
-        ("git@host:o/r.git", "git@host:o/r.git"),
-        ("https://host/a@b", "https://host/a@b"),
+        ("https://alice@example.com/r", "https://alice@example.com/r"),
         (
-            "unable to access 'https://x-access-token:tok@host/r/': 403, see http://b:c@d",
-            "unable to access 'https://x-access-token:***@host/r/': 403, see http://b:***@d",
+            "https://alice:s3cret@example.com/r",
+            "https://alice:***@example.com/r",
+        ),
+        (
+            "https://a:p@ss@example.com/r x",
+            "https://a:***@example.com/r x",
+        ),
+        ("git@host:o/r.git", "git@host:o/r.git"),
+        ("https://example.com/a@b", "https://example.com/a@b"),
+        (
+            "unable to access 'https://x-access-token:tok@example.com/r/': 403, see http://b:c@d",
+            "unable to access 'https://x-access-token:***@example.com/r/': 403, see http://b:***@d",
         ),
     ] {
         assert_eq!(hide_passwords(text), shown);
     }
     let token = "t".repeat(40);
     assert_eq!(
-        hide_passwords(&format!("https://{token}@host/r")),
-        "https://***@host/r"
+        hide_passwords(&format!("https://{token}@example.com/r")),
+        "https://***@example.com/r"
     );
 
     // Neither the log nor the error holds it, whatever git says.

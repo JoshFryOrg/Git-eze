@@ -46,6 +46,7 @@ impl Tab {
             PutBack::Branch { name, id } => {
                 format!("{what}\n\n{} {name} ({})", s::TL_DESC_BRANCH, short(id))
             }
+            PutBack::File { .. } => format!("{what}\n\n{}", s::TL_DESC_FILE),
             PutBack::Stash { .. } => format!("{what}\n\n{}", s::TL_DESC_STASH),
         };
         self.confirm_as(

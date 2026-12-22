@@ -89,10 +89,10 @@ pub const STAGE: &str = "Stage";
 pub const UNSTAGE: &str = "Unstage";
 pub const DISCARD: &str = "Discard changes";
 pub const DISCARD_TITLE: &str = "Discard changes?";
-pub const DISCARD_FILE: &str = "The changes to this file will be lost. This cannot be undone.";
+pub const DISCARD_FILE: &str =
+    "The file goes back to how it was. You can undo this for 30 days, in the Timeline.";
 pub const DISCARD_HUNK_TITLE: &str = "Discard these lines?";
-pub const DISCARD_HUNK: &str =
-    "The selected changes will be removed from the file. This cannot be undone.";
+pub const DISCARD_HUNK: &str = "The selected changes will be removed from the file. You can undo this for 30 days, in the Timeline.";
 pub const CANCEL: &str = "Cancel";
 pub const IGNORE_FILE: &str = "Add file to .gitignore";
 pub const IGNORE_FOLDER: &str = "Add folder to .gitignore";
@@ -171,7 +171,19 @@ pub const REMOTE_CHECKOUT_KEEP_A: &str = "Switch to";
 pub const REMOTE_CHECKOUT_KEEP_B: &str = "as it is";
 pub const REMOTE_CHECKOUT_RESET_A: &str = "Replace with";
 pub const REMOTE_CHECKOUT_RESET_B: &str = "to";
-pub const REMOTE_CHECKOUT_DIRTY: &str = "You have changes that aren't committed. Commit them, or set them aside with Stash, before switching branches.";
+pub const SWITCH_BLOCKED_TITLE: &str = "What about your uncommitted changes?";
+pub const SWITCH_BLOCKED_DESC: &str = "Some of the files you changed are different there.";
+pub const SWITCH_BRING: &str = "Bring my changes";
+pub const SWITCH_LEAVE: &str = "Set them aside (stash)";
+pub const SWITCH_LEFT: &str = "Your changes are set aside (stash). Find them in the sidebar.";
+pub const SWITCH_CLASHED: &str = "Switched, but some of your changes didn't fit there. Sort out the files marked as conflicts. All your changes are also still set aside (stash).";
+/// Where the user was, when not on a branch.
+pub const SWITCH_HERE: &str = "a commit";
+/// The stash's message: "Moved from main to topic".
+pub const STASH_MOVED: &str = "Moved from";
+pub const STASH_MOVED_TO: &str = "to";
+/// The stash's message: "Left on main".
+pub const STASH_LEFT: &str = "Left on";
 pub const NEW_REPO_MENU: &str = "New repository…";
 /// The suggested folder name for a new repository.
 pub const NEW_REPO_SUGGESTED: &str = "new-repository";
@@ -343,6 +355,8 @@ pub const UNDO_TIP: &str = "Undo";
 pub const REDO_TIP: &str = "Redo";
 pub const NOTHING_TO_UNDO: &str = "Nothing to undo";
 pub const NOTHING_TO_REDO: &str = "Nothing to redo";
+/// After "Undo:", before the file's path.
+pub const UNDO_DISCARD: &str = "discard changes to";
 pub const UNDO_INITIAL: &str = "Nothing to undo: this is the first commit";
 pub const UNDO_UNKNOWN: &str = "Cannot undo this kind of action here:";
 pub const UNDO_PUSHED: &str =

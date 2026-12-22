@@ -12,6 +12,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::menu::PopupMenu;
 
 use super::*;
+use crate::app::repo_view::Discarded;
 use crate::git::hooks::HookedOp;
 use crate::git::ops::{self, ApplyTo, CommitOptions, IgnoreKind};
 use crate::git::patch::{Direction, FilePatch, PatchError};
@@ -343,7 +344,7 @@ impl Tab {
         );
     }
 
-    fn discard_file(
+    pub(super) fn discard_file(
         &mut self,
         entry: FileEntry,
         staged: bool,
@@ -359,17 +360,26 @@ impl Tab {
             s::DISCARD,
             move |this, window, cx| {
                 let e = entry.clone();
-                this.run_write(
+                let path = e.path.clone();
+                this.run_write_with(
                     window,
                     cx,
                     move |r| async move {
                         let r = &r;
                         r.discard(&e, staged).await.map_err(|e| e.to_string())
                     },
-                    |_, _, _| {},
+                    move |this, saved, _, _| this.discarded(saved, path),
                 );
             },
         );
+    }
+
+    /// Undo offers to put back what was just discarded.
+    fn discarded(&mut self, saved: Option<String>, path: String) {
+        let head = self.head_id();
+        if let (Some(id), Some(state)) = (saved, self.repo.as_mut()) {
+            state.discarded.push(Discarded { id, path, head });
+        }
     }
 
     fn ignore(&mut self, pattern: String, window: &mut Window, cx: &mut Context<Self>) {
@@ -516,16 +526,30 @@ impl Tab {
     ) {
         let run = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let patch = patch.clone();
-            this.run_write(
+            // Discarding lines rewrites the file: it is saved whole first.
+            let path = this
+                .diff_open
+                .as_ref()
+                .filter(|_| action == HunkAction::Discard)
+                .map(|s| s.path().to_string());
+            let lost = path.clone().unwrap_or_default();
+            this.run_write_with(
                 window,
                 cx,
                 move |r| async move {
                     let r = &r;
+                    let saved = match &path {
+                        Some(p) => r.save_file(p, false).await,
+                        None => Ok(None),
+                    }
+                    .map_err(|e| e.to_string())?;
                     r.apply(&patch, action.target())
                         .await
-                        .map_err(|e| e.to_string())
+                        .map_err(|e| e.to_string())?;
+                    Ok(saved)
                 },
-                |this, _, cx| {
+                move |this, saved, _, cx| {
+                    this.discarded(saved, lost);
                     this.line_selection = None;
                     cx.notify();
                 },

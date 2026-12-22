@@ -111,7 +111,19 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   tab's `CommandLog` (the user's own successful commands, for the record only). "Put it back" is `reset --keep`
   (git refuses rather than overwrite uncommitted work), `git branch <name> <id>` for a branch deleted since it was
   last checked out, or `git stash store`; each is confirmed, and runs with `GIT_REFLOG_ACTION=git-eze put back`.
+  A discarded file comes back with `git restore` after what is there now is saved the same way.
   Reason: putting one thing back must never lose another.
+- **Discard saves the file first** (maintainer, 2026-12-22: "let's build all of the features"): `git::discarded`
+  writes the file as it was (and its staged version, as that commit's parent) into a commit built with an index of
+  the app's own (`GIT_INDEX_FILE` in the temp folder, never the user's staging area), kept by a backup ref
+  `<time>-discard/files/<id>`. Discarding a hunk or lines saves the whole file. If saving fails, nothing is
+  discarded. The toolbar's Undo puts the newest back while HEAD has not moved, the timeline any for 30 days.
+  Reason: uncommitted work is the one thing git's own reflog cannot bring back.
+- **A switch asks about uncommitted changes only when git refuses it** (2026-12-22): `Repo::switch_to` tries the
+  plain `git switch` and answers `Blocked` with nothing changed; the app then offers to bring the changes (stash,
+  switch, pop, staged files staged again) or set them aside. Our stash is found by its id, never as `stash@{0}`,
+  because worktrees share the list. A switch that then fails puts the changes back; changes that clash stay in the
+  stash too. Reason: git carries most changes along by itself, so asking first is a needless question.
 - **A risky action shows its preview in its confirmation** (N1b, 2026-12-16): reset, merge, rebase and force-push
   go through `Tab::confirm_with_preview`, which runs `Repo::preview` off the UI thread: commits left on no
   branch, remote branch or tag (`log HEAD ^target --not --branches --remotes --tags`, the moving branch excluded),

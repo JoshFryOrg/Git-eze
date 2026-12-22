@@ -48,7 +48,7 @@ pub(super) fn open_repo(cx: &mut TestAppContext, dir: &Path, theme: ThemeChoice)
 }
 
 /// The label of the observed element `id` (kit buttons report their text as their label).
-fn label(h: &Harness, cx: &mut TestAppContext, id: &'static str) -> String {
+pub(super) fn label(h: &Harness, cx: &mut TestAppContext, id: &'static str) -> String {
     h.with(cx, |window, _| {
         window
             .find(id)
@@ -58,7 +58,7 @@ fn label(h: &Harness, cx: &mut TestAppContext, id: &'static str) -> String {
     })
 }
 
-fn dialog_open(h: &Harness, cx: &mut TestAppContext) -> bool {
+pub(super) fn dialog_open(h: &Harness, cx: &mut TestAppContext) -> bool {
     h.with(cx, |window, cx| {
         gpui_kit::component::WindowExt::has_active_dialog(window, cx)
     })
@@ -876,35 +876,6 @@ fn a_branch_switch_shows_at_once_and_never_blanks(cx: &mut TestAppContext) {
     h.settle(cx);
     assert_eq!(head(cx), Some(Some("topic".to_string())), "git agreed");
     assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "topic");
-}
-
-/// A refused switch is put back, with git's reason: the old branch is the checked-out one again.
-#[gpui_kit::test]
-fn a_refused_branch_switch_is_put_back(cx: &mut TestAppContext) {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = small_repo(tmp.path(), "repo");
-    git(&dir, &["checkout", "-q", "-b", "topic"]);
-    std::fs::write(dir.join("a.txt"), "topic\n").unwrap();
-    git(&dir, &["commit", "-q", "-am", "on topic"]);
-    git(&dir, &["checkout", "-q", "main"]);
-    // A change git refuses to carry over to topic.
-    std::fs::write(dir.join("a.txt"), "mine\n").unwrap();
-    let h = open_repo(cx, &dir, ThemeChoice::Dark);
-    let tab = h.tab(cx, 0);
-    h.settle(cx);
-    h.with(cx, |window, cx| {
-        tab.update(cx, |t, cx| t.checkout_local("topic".into(), window, cx))
-    });
-    h.settle(cx);
-    tab.read_with(cx, |t, _| {
-        let st = t
-            .repo
-            .as_ref()
-            .and_then(|s| s.status.as_ref())
-            .expect("status kept");
-        assert_eq!(st.branch.head.as_deref(), Some("main"), "put back");
-        assert!(t.op_error.is_some(), "git's reason is shown");
-    });
 }
 
 /// A merge started outside the app while a commit is selected: once the refresh finds it

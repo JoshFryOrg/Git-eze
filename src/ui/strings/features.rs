@@ -105,6 +105,7 @@ pub const TL_PUT_BACK_TITLE: &str = "Put this back?";
 pub const TL_DESC_RESET: &str = "The current branch moves back to this commit. Uncommitted changes are kept; git stops rather than overwrite them. A backup of where it is now is kept for 30 days.";
 pub const TL_DESC_BRANCH: &str = "The branch is made again:";
 pub const TL_DESC_STASH: &str = "The changes go back on the set-aside list.";
+pub const TL_DESC_FILE: &str = "The file goes back to how it was before you discarded it.";
 pub const TL_SRC_REFLOG: &str = "git";
 pub const TL_SRC_STASH: &str = "set aside";
 pub const TL_SRC_APP: &str = "app";

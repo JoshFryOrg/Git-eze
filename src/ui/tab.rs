@@ -48,6 +48,8 @@ pub(super) mod ui_tests;
 mod ui_tests_files;
 #[cfg(test)]
 mod ui_tests_forge;
+#[cfg(test)]
+mod ui_tests_safety;
 mod updates;
 mod welcome;
 mod why;

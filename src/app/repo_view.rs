@@ -56,6 +56,16 @@ fn is_ahead(commits: &[Commit], from: &str, to: &str) -> bool {
     false
 }
 
+/// A file whose changes were just discarded, saved by `git::discarded`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Discarded {
+    /// The commit holding the file as it was.
+    pub id: String,
+    pub path: String,
+    /// HEAD at the time: once it moves, Undo is about that move first.
+    pub head: Option<String>,
+}
+
 pub struct RepoState {
     pub repo: Repo,
     pub status: Option<Status>,
@@ -118,6 +128,8 @@ pub struct RepoState {
     pub undo: Result<Plan, NoUndo>,
     /// Undo would take away a commit that is already pushed: the app never does that.
     pub undo_pushed: bool,
+    /// Files discarded since the repository was opened, newest last, for Undo.
+    pub discarded: Vec<Discarded>,
     /// Undos that can be redone, newest last.
     pub redo: Vec<Redo>,
     /// The hooks git runs here (read-only list).
@@ -253,6 +265,7 @@ impl RepoState {
             bisect: None,
             undo: Err(NoUndo::Nothing),
             undo_pushed: false,
+            discarded: Vec::new(),
             redo: Vec::new(),
             hooks: Hooks::default(),
             compare: None,
@@ -488,6 +501,17 @@ impl RepoState {
     pub fn current_redo(&self) -> Option<&Redo> {
         let head = self.status.as_ref()?.branch.oid.as_deref()?;
         self.redo.last().filter(|r| r.after == head)
+    }
+
+    /// The discard Undo would put back now: the newest, while HEAD is where it was then.
+    pub fn last_discarded(&self) -> Option<&Discarded> {
+        let head = &self.status.as_ref()?.branch.oid;
+        self.discarded.last().filter(|d| d.head == *head)
+    }
+
+    pub fn take_discarded(&mut self) -> Option<Discarded> {
+        self.last_discarded()?;
+        self.discarded.pop()
     }
 
     pub fn refs_of(&self, kind: RefKind) -> impl Iterator<Item = &Ref> {

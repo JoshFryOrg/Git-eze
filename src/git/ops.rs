@@ -110,8 +110,25 @@ impl Repo {
 
     /// Throws away a file's changes. From the unstaged list (`staged = false`) only the working
     /// tree is reset to the index; from the staged list both go back to HEAD. An untracked file is
-    /// deleted, and a newly added one is removed from the index, then deleted.
-    pub async fn discard(&self, entry: &FileEntry, staged: bool) -> Result<(), GitError> {
+    /// deleted, and a newly added one is removed from the index, then deleted. The file as it
+    /// was is saved first (`git::discarded`), for Undo and the timeline to put back; returns the
+    /// saved commit.
+    pub async fn discard(
+        &self,
+        entry: &FileEntry,
+        staged: bool,
+    ) -> Result<Option<String>, GitError> {
+        let added = matches!(
+            entry.state,
+            FileState::Tracked {
+                index: Change::Added,
+                ..
+            }
+        );
+        let saved = match entry.state {
+            FileState::Conflicted { .. } | FileState::Ignored => None,
+            _ => self.save_file(&entry.path, staged || added).await?,
+        };
         let path = vec![entry.path.clone()];
         match &entry.state {
             FileState::Untracked => {
@@ -143,7 +160,8 @@ impl Repo {
             FileState::Conflicted { .. } | FileState::Ignored => Err(GitError::Other(
                 "conflicted and ignored files are not discarded here".into(),
             )),
-        }
+        }?;
+        Ok(saved)
     }
 
     /// Stages (or, with `stage` false, unstages) only the changed lines of `path` numbered

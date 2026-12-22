@@ -29,6 +29,11 @@ pub fn tab_bar<B: Styled>(b: B) -> B {
     b.h(rems(2.3))
 }
 
+/// The mark in the tab bar where a dragged tab will land: about 1.45em.
+pub fn landing_mark<B: Styled>(b: B) -> B {
+    b.h(rems(1.45))
+}
+
 /// One tab, and a header row in a list (a sidebar section, the graph's column header): about
 /// 1.85em.
 pub fn header_row<B: Styled>(b: B) -> B {
