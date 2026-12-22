@@ -393,9 +393,13 @@ impl Tab {
                     }
                     let total = under.len();
                     let toggle_path = path.clone();
+                    let files = under.iter().map(|i| entries[*i].1.clone()).collect();
+                    let folder = super::staging::folder::FolderOf { kind, path, files };
+                    let action = self.folder_action(id, key, &folder, cx);
                     div()
                         .id((id, key))
                         .flex()
+                        .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
                         .items_center()
                         .gap_1()
                         .pr_1()
@@ -427,12 +431,13 @@ impl Tab {
                                     .child(total.to_string()),
                             )
                         })
+                        .children(action)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let key = (id, toggle_path.clone());
                             this.open_folders.insert(key, !opened);
                             cx.notify();
                         }))
-                        .context_menu(crate::ui::menus::full(self.folder_menu(path, cx)))
+                        .context_menu(crate::ui::menus::full(self.folder_menu(folder, cx)))
                         .into_any_element()
                 }
                 TreeRow::File { depth, name, index } => {

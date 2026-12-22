@@ -976,6 +976,7 @@ pub(super) fn staging_allowed(ws: crate::git::diff::Whitespace) -> bool {
 }
 
 mod commit;
+pub(in crate::ui::tab) mod folder;
 mod menu;
 #[cfg(test)]
 mod tests;

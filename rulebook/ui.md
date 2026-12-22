@@ -247,11 +247,20 @@ The app must hang together: one look for one job, everywhere. The S0 audit (in t
   a small ghost button showing one `ui::icons` picture, named by a tooltip from `strings.rs`, selected while a
   toggle is on; a group of exclusive options there is `ui::button::icon_segmented` (one bordered box, the chosen
   one selected). Reason: labelled buttons pushed the diff header into a sideways scroll on an ordinary pane.
+- **A folder row of a working-tree list stages or unstages the whole folder** (maintainer, 2026-12-22;
+  `ui::tab::staging::folder`): in its menu, and as a button drawn always, not on hover, so Tab reaches it. Files in
+  conflict there stay as they are (`Repo::stage_folder`).
+- **Tags are listed newest version first** (maintainer, 2026-12-22; `app::version_order`), v0.10 before v0.9 and a
+  release before its pre-releases, in the left panel and `tag list`. Create tag offers the next version in the
+  repository's own style, to keep or change.
 - **Workspaces (N3e)**: a workspace is a named set (`app::repo_sets`), and `Tab` is one repository's view
   (`ui::tab::Tab`, maintainer, 2026-12-16; `GLOSSARY.md`). A set lives in the settings (`[workspaces]`), saved from the open
   tabs of a window; opening it fills an empty tab with the first repository and adds the others as tabs of the same
   window, leaving any already open where they are. The status overview and Fetch all read each repository in turn
-  off the UI thread; one that fails is named and the rest go on. Removing a set never touches the repositories.
+  off the UI thread; one that fails is named and the rest go on. **Pull all only
+  catches up** (maintainer, 2026-12-22; `app::catch_up`, the CLI's `workspace pull` too): each branch moves straight
+  ahead (`git merge --ff-only --no-autostash`) or is left untouched and listed with its reason, never merged,
+  rebased or stashed, whatever git's settings say. Reason: a merge in a repository not on screen is a surprise. Removing a set never touches the repositories.
 
 ## The README's pictures (maintainer, 2026-12-17)
 

@@ -4,16 +4,37 @@
 use gpui_kit::component::WindowExt as _;
 
 use super::*;
+use crate::app::catch_up::{self, CaughtUp, Left, Line};
 use crate::app::repo_sets::{self, RepoLine};
 use crate::ui::button::{self, Size};
 use crate::ui::zoom::px;
 
-fn line_text(l: &RepoLine) -> String {
-    let name = l
-        .path
-        .file_name()
+fn repo_name(path: &std::path::Path) -> String {
+    path.file_name()
         .map(|f| f.to_string_lossy().into_owned())
-        .unwrap_or_else(|| l.path.display().to_string());
+        .unwrap_or_else(|| path.display().to_string())
+}
+
+/// What "Pull all" did to one repository, in plain words.
+fn pulled_text(l: &Line) -> String {
+    let what = match &l.result {
+        CaughtUp::Moved(n) => s::ws_moved(*n),
+        CaughtUp::Already => s::WS_UP_TO_DATE.into(),
+        CaughtUp::Left(Left::Paused) => s::WS_LEFT_PAUSED.into(),
+        CaughtUp::Left(Left::NoBranch) => s::WS_LEFT_NO_BRANCH.into(),
+        CaughtUp::Left(Left::NoUpstream) => s::WS_LEFT_NO_UPSTREAM.into(),
+        CaughtUp::Left(Left::Changes) => s::WS_LEFT_CHANGES.into(),
+        CaughtUp::Left(Left::Diverged { ahead, behind }) => s::ws_left_diverged(*ahead, *behind),
+        CaughtUp::Left(Left::Failed(why)) => s::ws_left_failed(why),
+    };
+    match &l.branch {
+        Some(b) => format!("{}  ·  {b}  ·  {what}", repo_name(&l.path)),
+        None => format!("{}  ·  {what}", repo_name(&l.path)),
+    }
+}
+
+fn line_text(l: &RepoLine) -> String {
+    let name = repo_name(&l.path);
     if let Some(e) = &l.error {
         return format!("{name}: {e}");
     }
@@ -249,6 +270,7 @@ impl Tab {
                 );
             }
             let (wf, n) = (weak.clone(), name.clone());
+            let (wp, np) = (weak.clone(), name.clone());
             dialog
                 .title(format!("{}: {name}", s::WS_STATUS))
                 .w(px(600.))
@@ -262,6 +284,16 @@ impl Tab {
                                     w.close_dialog(cx);
                                     let n = n.clone();
                                     let _ = wf.update(cx, |t, cx| t.fetch_repo_set(n, w, cx));
+                                }),
+                        )
+                        .child(
+                            button::secondary("ws-pull", Size::Regular)
+                                .label(s::WS_PULL_ALL)
+                                .tooltip(s::WS_PULL_ALL_TIP)
+                                .on_click(move |_, w, cx| {
+                                    w.close_dialog(cx);
+                                    let n = np.clone();
+                                    let _ = wp.update(cx, |t, cx| t.pull_repo_set(n, w, cx));
                                 }),
                         )
                         .child(
@@ -303,5 +335,71 @@ impl Tab {
             });
         })
         .detach();
+    }
+
+    /// "Pull all": every repository's branch catches up where nothing needs merging
+    /// (`app::catch_up`), then what happened to each is listed.
+    pub(super) fn pull_repo_set(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(paths) = app_state::settings(cx).repo_sets.get(&name).cloned() else {
+            return;
+        };
+        let (git, log) = (self.settings.git(), self.log.clone());
+        self.op_notice = Some(s::WS_PULLING.into());
+        cx.notify();
+        cx.spawn_in(window, async move |this, cx| {
+            let lines = catch_up::all(&git, &paths, &log, false).await;
+            let _ = this.update_in(cx, |this, w, cx| {
+                this.op_notice = None;
+                for l in &lines {
+                    let path = l.path.clone();
+                    cx.defer(move |cx| app_state::repo_changed(path, None, cx));
+                }
+                this.pulled_dialog(name, lines, w, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn pulled_dialog(
+        &mut self,
+        name: String,
+        lines: Vec<Line>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        window.open_dialog(cx, move |dialog, _, cx| {
+            let theme = cx.theme().clone();
+            let rows = lines.iter().enumerate().map(|(i, l)| {
+                let (icon, colour) = match l.result {
+                    CaughtUp::Left(_) => (crate::ui::icons::WARNING, theme.warning),
+                    _ => (crate::ui::icons::DONE, theme.success),
+                };
+                div()
+                    .id(("ws-pulled", i))
+                    .flex()
+                    .items_start()
+                    .gap_2()
+                    .child(crate::ui::icons::row(icon).flex_none().text_color(colour))
+                    .child(div().flex_1().min_w_0().child(pulled_text(l)))
+            });
+            let body = div().flex().flex_col().gap_2().text_sm().children(rows);
+            dialog
+                .title(format!("{}: {name}", s::WS_PULLED_TITLE))
+                .w(px(600.))
+                .child(body)
+                .footer(
+                    crate::ui::pattern::dialog_footer().child(
+                        button::primary("ws-pulled-close", Size::Regular)
+                            .label(s::CLOSE)
+                            .on_click(|_, w, cx| w.close_dialog(cx)),
+                    ),
+                )
+        });
     }
 }

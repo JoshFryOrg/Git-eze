@@ -332,6 +332,9 @@ pub fn for_menu(label: &str) -> IconName {
         (&["compare", "differences"], COMPARE),
         (&["what happened", "why"], WHY),
         (&["worktree"], WORKTREE),
+        // Before "tag", which "stage" holds.
+        (&["unstage"], UNSTAGE),
+        (&["stage"], STAGE),
         (&["tag"], TAG),
         (
             &["pull request", "change request", "merge request"],
@@ -341,8 +344,6 @@ pub fn for_menu(label: &str) -> IconName {
         (&["suggest"], SUGGEST),
         (&["fast-forward"], FAST_FORWARD),
         (&["stack"], STACK),
-        (&["unstage"], UNSTAGE),
-        (&["stage"], STAGE),
         (&["pop"], STASH_POP),
         (&["apply"], STASH_APPLY),
         (&["stash"], STASH),

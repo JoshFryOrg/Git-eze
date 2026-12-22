@@ -430,7 +430,13 @@ impl Tab {
         out: &mut Vec<SideItem>,
         mut leaf: impl FnMut(usize, String, usize) -> SideItem,
     ) {
-        let rows = crate::app::name_tree::build(names.iter().copied());
+        // Tags are versions, newest first; everything else goes by name.
+        let rows = if section == "tags" {
+            use crate::app::version_order::newest_first;
+            crate::app::name_tree::build_by(names.iter().copied(), newest_first)
+        } else {
+            crate::app::name_tree::build(names.iter().copied())
+        };
         let key = |path: &str| format!("{section}:{path}");
         let shown =
             crate::app::name_tree::visible(&rows, |p| !self.closed_folders.contains(&key(p)));

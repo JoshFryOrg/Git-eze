@@ -396,7 +396,12 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut fields = vec![(s::TAG_NAME, String::new())];
+        // The version after the newest one, in the repository's own style, to keep or change.
+        let next = self.repo.as_ref().and_then(|st| {
+            let tags = st.refs.iter().filter(|r| r.kind == RefKind::Tag);
+            crate::app::version_order::next(&tags.map(|r| r.name.as_str()).collect::<Vec<_>>())
+        });
+        let mut fields = vec![(s::TAG_NAME, next.unwrap_or_default())];
         if annotated {
             fields.push((s::TAG_MESSAGE, String::new()));
         }

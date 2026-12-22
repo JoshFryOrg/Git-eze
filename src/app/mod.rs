@@ -2,6 +2,7 @@
 //! repository, one open repository, time formatting, fuzzy matching.
 
 pub mod autocomplete;
+pub mod catch_up;
 pub mod commit_help;
 pub mod diff_rows;
 pub mod drop;
@@ -31,6 +32,7 @@ pub mod syntax;
 pub mod tab_drag;
 pub mod time;
 pub mod unusual;
+pub mod version_order;
 pub mod views;
 pub mod watch_filter;
 pub mod word_diff;

@@ -1,8 +1,9 @@
 //! Folds a flat list of slash-separated names (branches, tags) into folders for the left panel:
 //! `feature/a/b` shows as folder `feature` > folder `a` > `b`. Unlike `file_tree`, single-child
 //! folders are never merged, so each slash is one level. Folders come before names at each level,
-//! both in name order; each folder carries how many names sit below it.
+//! both in name order (or an order given); each folder carries how many names sit below it.
 
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -43,7 +44,15 @@ impl Node {
     }
 }
 
+/// How names and folders of one level are put in order.
+type Order = fn(&str, &str) -> Ordering;
+
 pub fn build<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<NameRow> {
+    build_by(names, str::cmp)
+}
+
+/// As [`build`], in `order` at each level (tags go newest version first).
+pub fn build_by<'a>(names: impl IntoIterator<Item = &'a str>, order: Order) -> Vec<NameRow> {
     let mut root = Node::default();
     for (index, full) in names.into_iter().enumerate() {
         let mut parts: Vec<&str> = full.split('/').filter(|p| !p.is_empty()).collect();
@@ -55,12 +64,14 @@ pub fn build<'a>(names: impl IntoIterator<Item = &'a str>) -> Vec<NameRow> {
         node.leaves.push((leaf.to_string(), index));
     }
     let mut rows = Vec::new();
-    emit(&root, 0, "", &mut rows);
+    emit(&root, 0, "", order, &mut rows);
     rows
 }
 
-fn emit(node: &Node, depth: usize, prefix: &str, rows: &mut Vec<NameRow>) {
-    for (name, child) in &node.folders {
+fn emit(node: &Node, depth: usize, prefix: &str, order: Order, rows: &mut Vec<NameRow>) {
+    let mut folders: Vec<_> = node.folders.iter().collect();
+    folders.sort_by(|a, b| order(a.0, b.0));
+    for (name, child) in folders {
         let path = format!("{prefix}{name}");
         rows.push(NameRow::Folder {
             depth,
@@ -68,10 +79,10 @@ fn emit(node: &Node, depth: usize, prefix: &str, rows: &mut Vec<NameRow>) {
             path: path.clone(),
             count: child.count(),
         });
-        emit(child, depth + 1, &format!("{path}/"), rows);
+        emit(child, depth + 1, &format!("{path}/"), order, rows);
     }
     let mut leaves = node.leaves.clone();
-    leaves.sort();
+    leaves.sort_by(|a, b| order(&a.0, &b.0).then(a.1.cmp(&b.1)));
     for (name, index) in leaves {
         rows.push(NameRow::Leaf { depth, name, index });
     }
@@ -118,6 +129,23 @@ mod tests {
             name: name.into(),
             index,
         }
+    }
+
+    #[test]
+    fn tags_go_newest_version_first_at_each_level() {
+        let names = ["v0.9", "app/v1.2", "v0.10", "app/v1.10", "v0.10-rc.1"];
+        let rows = build_by(names, crate::app::version_order::newest_first);
+        assert_eq!(
+            rows,
+            vec![
+                f(0, "app", "app", 2),
+                l(1, "v1.10", 3),
+                l(1, "v1.2", 1),
+                l(0, "v0.10", 2),
+                l(0, "v0.10-rc.1", 4),
+                l(0, "v0.9", 0),
+            ]
+        );
     }
 
     #[test]

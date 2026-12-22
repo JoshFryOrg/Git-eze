@@ -1218,6 +1218,18 @@ fn signing_setup_needs_yes_and_check_reads_the_signature() {
     assert_eq!(v["data"]["format"], "ssh");
 }
 
+/// A clone behind its origin moves straight ahead.
+fn pulls_a_clone_ahead(env: &Env, origin: &Path) {
+    let clone = origin.with_file_name("behind");
+    env.git(origin, &["clone", "-q", ".", s(&clone)]);
+    env.git(origin, &["commit", "-q", "--allow-empty", "-m", "two"]);
+    env.json(&["workspace", "save", "clones", s(&clone)]);
+    let (code, v) = env.json(&["workspace", "pull", "clones"]);
+    assert_eq!(code, 0, "{v}");
+    assert_eq!(v["data"]["repos"][0]["commits"], 1);
+    assert_eq!(v["data"]["repos"][0]["left"], serde_json::Value::Null);
+}
+
 #[test]
 fn workspaces_save_status_fetch_and_remove() {
     let env = Env::new();
@@ -1237,6 +1249,11 @@ fn workspaces_save_status_fetch_and_remove() {
     assert_eq!(v["data"]["repos"][1]["changed"], 1);
     let (code, v) = env.json(&["workspace", "fetch", "team", "--dry-run"]);
     assert_eq!(code, 0, "{v}");
+    // Neither has anything to pull from: both are left, each with its reason.
+    let (code, v) = env.json(&["workspace", "pull", "team"]);
+    assert_eq!(code, 1, "{v}");
+    assert_eq!(v["data"]["repos"][0]["left"]["reason"], "no_upstream");
+    pulls_a_clone_ahead(&env, &a);
     // Opening needs the running app.
     let (code, v) = env.json(&["workspace", "open", "team"]);
     assert_eq!(code, 7, "{v}");

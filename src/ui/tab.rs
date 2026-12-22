@@ -52,6 +52,8 @@ mod ui_tests_finding;
 #[cfg(test)]
 mod ui_tests_forge;
 #[cfg(test)]
+mod ui_tests_lists;
+#[cfg(test)]
 mod ui_tests_safety;
 mod updates;
 mod welcome;

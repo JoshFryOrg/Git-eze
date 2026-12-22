@@ -293,11 +293,13 @@ pub async fn checkout(a: &CheckoutArgs, cx: &Context) -> Result<Outcome, CliErro
 
 pub async fn tag(cmd: &TagCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (_, repo) = cx.open().await?;
-    let tags: Vec<Ref> = refs(&repo)
+    let mut tags: Vec<Ref> = refs(&repo)
         .await?
         .into_iter()
         .filter(|r| matches!(r.kind, RefKind::Tag))
         .collect();
+    // Newest version first, as the app's left panel lists them.
+    tags.sort_by(|a, b| crate::app::version_order::newest_first(&a.name, &b.name));
     match cmd {
         TagCmd::List => {
             let human = tags
