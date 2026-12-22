@@ -32,6 +32,11 @@ Written by agents and can be wrong: the maintainer is the authority.
   `zbus-secret-service-keyring-store` 1.0.1 with `secret-service` 5.2.0), all MIT OR Apache-2.0, none yanked
   (crates.io API). Calling each system's store ourselves would be three sets of code around a secret. The service's own
   Rust kit was not taken: it is a beta, needs a second async runtime and HTTP client, and `ureq` is already here.
+- **`saphyr-parser`** (MIT OR Apache-2.0, vetted 2026-12-22 at 0.4.1, the latest, not yanked) reads the YAML of a CI file,
+  to know which values a run asks for (`forge::dispatch::yaml`). It adds one crate: `arraydeque` 0.5.1 and `thiserror` 2
+  were already here. Only its event parser: the file is someone else's, so the size, depth and alias limits are ours.
+  Not taken: `saphyr` and `yaml-rust2` (more crates, and they copy aliases without a limit), `serde_yaml` and its
+  forks (unmaintained, and they turn words into types). gh and glab have no command that lists a workflow's inputs.
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Latest packages where we can** (maintainer, 2026-12-21), even when the UI kit asks for an older release
   of something we use too.

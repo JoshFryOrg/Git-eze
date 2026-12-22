@@ -113,6 +113,8 @@ pub const PULL_REQUEST: IconName = IconName::GitPullRequest;
 pub const ISSUE: IconName = IconName::CircleDot;
 /// The ACTIONS section: CI runs.
 pub const ACTIONS: IconName = IconName::Server;
+/// Start a CI run by hand.
+pub const START_RUN: IconName = IconName::CirclePlay;
 /// Sign in to GitHub, add an account.
 pub const ADD_ACCOUNT: IconName = IconName::UserPlus;
 /// Done, signed in.
@@ -312,6 +314,7 @@ pub fn for_menu(label: &str) -> IconName {
     let has = |w: &str| l.contains(w);
     const RULES: &[(&[&str], IconName)] = &[
         (&["copy"], COPY),
+        (&["ci run"], START_RUN),
         (&["unpin"], UNPIN),
         (&["pin "], PIN),
         (&["force push", "force-push"], FORCE_PUSH),

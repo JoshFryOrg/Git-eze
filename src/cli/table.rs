@@ -785,6 +785,16 @@ pub const COMMANDS: &[Spec] = &[
         "{run, dry_run}",
     ))),
     repo(spec(
+        "run.workflows",
+        "What can be started by hand on a branch or tag, with the values each asks for",
+        "{repo, ref, workflows: [{id, name, path, inputs: [{name, description, kind, required, default, options}]}]}",
+    )),
+    repo(destructive(spec(
+        "run.start",
+        "Starts a CI run by hand on a branch or tag",
+        "{repo, workflow, ref, inputs: {name: value}, run, url, dry_run}",
+    ))),
+    repo(spec(
         "issue.list",
         "Open issues; --closed the latest closed, --mine yours (written or assigned)",
         "{issues: [{number, title, author, labels, assignees, url}]}",

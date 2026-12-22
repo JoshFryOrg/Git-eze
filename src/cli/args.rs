@@ -899,6 +899,8 @@ impl Cmd {
                 RunCmd::Log { .. } => "run.log",
                 RunCmd::Rerun { .. } => "run.rerun",
                 RunCmd::Cancel { .. } => "run.cancel",
+                RunCmd::Workflows { .. } => "run.workflows",
+                RunCmd::Start { .. } => "run.start",
             },
             Cmd::Issue(c) => match c {
                 IssueCmd::List { .. } => "issue.list",

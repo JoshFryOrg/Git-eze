@@ -83,6 +83,23 @@ pub enum RunCmd {
     },
     /// Stops a run still going.
     Cancel { run: u64 },
+    /// What can be started by hand on a branch or tag, with the values each asks for.
+    Workflows {
+        /// The branch or tag, as the server names it (default the checked-out branch).
+        #[arg(long = "ref")]
+        on: Option<String>,
+    },
+    /// Starts a CI run by hand.
+    Start {
+        /// The workflow's name, file or number (may be left out when there is only one).
+        workflow: Option<String>,
+        /// The branch or tag, as the server names it (default the checked-out branch).
+        #[arg(long = "ref")]
+        on: Option<String>,
+        /// A value it asks for, NAME=VALUE; repeat for more.
+        #[arg(long = "input", value_name = "NAME=VALUE")]
+        inputs: Vec<String>,
+    },
 }
 
 #[derive(Args, Debug)]

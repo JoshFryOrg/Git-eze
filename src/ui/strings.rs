@@ -6,6 +6,7 @@ mod net;
 mod polish;
 mod previews;
 mod reviews;
+mod runs;
 mod split;
 pub use activity::*;
 pub use features::*;
@@ -13,6 +14,7 @@ pub use net::*;
 pub use polish::*;
 pub use previews::*;
 pub use reviews::*;
+pub use runs::*;
 pub use split::*;
 
 pub const APP_NAME: &str = "Git-eze";

@@ -571,6 +571,12 @@ pub(crate) async fn pr_with(
 
 pub async fn run(cmd: &RunCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (gh, _, repo) = open_forge(cx).await?;
+    if let RunCmd::Workflows { on } | RunCmd::Start { on, .. } = cmd {
+        let on = start::place(on.as_deref(), &repo).await?;
+        let (_, settings) = cx.settings()?;
+        let name = repo.origin_forge(&settings.forge_hosts).await.repo;
+        return start::start_with(cmd, gh.as_ref(), (&name, &on), cx).await;
+    }
     let head = if matches!(cmd, RunCmd::List) {
         let branch = repo
             .git
@@ -675,6 +681,8 @@ pub(crate) async fn run_with(
                 format!("run {run} stopped"),
             ))
         }
+        // `run` hands these to `start` before it gets here.
+        RunCmd::Workflows { .. } | RunCmd::Start { .. } => Err(unsupported_here("this")),
     }
 }
 
@@ -915,6 +923,7 @@ pub async fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError
 }
 
 mod issue;
+pub(crate) mod start;
 pub use issue::issue;
 
 #[cfg(test)]

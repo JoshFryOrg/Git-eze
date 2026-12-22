@@ -119,5 +119,6 @@ show-notices
 choose-folders
 make-faster
 set-up-signing
+start-run
 workspaces
 save-workspace

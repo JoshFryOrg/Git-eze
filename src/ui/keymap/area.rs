@@ -105,6 +105,7 @@ pub fn area_of(id: &str) -> Area {
         | "bisect-bad" | "bisect-skip" | "bisect-run" | "bisect-stop" => Area::Operations,
         "switch-account"
         | "sign-in"
+        | "start-run"
         | "pr-filter-assigned"
         | "pr-filter-review-requested"
         | "pr-filter-all"

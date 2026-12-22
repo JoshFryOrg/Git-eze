@@ -19,7 +19,7 @@ overrides:
     rules:
       security/hardcoded-secret: off
   # Stand-in programs for tests (`FakeClaude`, `FakeGh` and the rest): failing loudly is their job.
-  - files: ["src/ai/fake.rs", "src/forge/fake.rs"]
+  - files: ["src/ai/fake.rs", "src/forge/fake.rs", "src/forge/gitlab/fake.rs"]
     rules:
       ai-slop/rust-non-test-unwrap: off
   # Tests of the login git keeps, and the tests' own local server, are about addresses.

@@ -387,6 +387,19 @@ impl Tab {
                 d.child(
                     crate::ui::pattern::banner(crate::ui::pattern::Tone::Info, cx)
                         .child(clip("op-notice", n).flex_1())
+                        .when_some(self.run_of_notice(), |d, run| {
+                            d.child(crate::ui::toolbar::pointer(
+                                crate::ui::button::secondary(
+                                    "open-started-run",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .label(s::RUN_OPEN)
+                                .on_click(
+                                    cx.listener(move |t, _, _, cx| t.open_run_log(run.clone(), cx)),
+                                ),
+                                true,
+                            ))
+                        })
                         .child(crate::ui::toolbar::pointer(
                             crate::ui::button::secondary(
                                 "dismiss-notice",

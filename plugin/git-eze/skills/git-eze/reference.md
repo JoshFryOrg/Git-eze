@@ -1274,6 +1274,24 @@ Data: `{run, dry_run}`
 
 - `<run>` (required)
 
+### `run workflows`
+
+What can be started by hand on a branch or tag, with the values each asks for. (works on a repository)
+
+Data: `{repo, ref, workflows: [{id, name, path, inputs: [{name, description, kind, required, default, options}]}]}`
+
+- `--ref`: The branch or tag, as the server names it (default the checked-out branch)
+
+### `run start`
+
+Starts a CI run by hand on a branch or tag. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{repo, workflow, ref, inputs: {name: value}, run, url, dry_run}`
+
+- `<workflow>`: The workflow's name, file or number (may be left out when there is only one)
+- `--ref`: The branch or tag, as the server names it (default the checked-out branch)
+- `--input`: A value it asks for, NAME=VALUE; repeat for more
+
 ### `issue list`
 
 Open issues; --closed the latest closed, --mine yours (written or assigned). (works on a repository)

@@ -28,6 +28,14 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
 - **Sign-in is per provider, behind capabilities**: `token_signin` and `browser_signin` say which ways the dialog
   offers; `forge::signin` gives the token page (the self-hosted host's own), the CLI check and the paste. The token
   goes to the provider's CLI on standard input and is wiped.
+- **Starting a CI run by hand** (0.1.6 phase 18) follows `Capabilities::start_runs` (`Forge::workflows(ref)`, then
+  `Forge::start_run`): GitHub and GitLab; Azure DevOps, Gitea, Bitbucket and plain git keep it off, and nothing shows.
+  The values are checked in one place, `forge::dispatch::fill`, for the app, the command line and saved flows. One
+  confirmation names the repository, the workflow, the branch or tag and every value; the command line needs `--yes`.
+  Typed values go in a JSON file, never as arguments. The CI file is someone else's: it is read as text within limits
+  (`dispatch::yaml`), and its words are shown through `app::unusual::plain`. **No test or agent starts a real run.**
+- **A refused GitHub write names the permission it needs** (`permissions::refusal_of`, shown by `github::gh_error`).
+  `gh api` does not say what was refused, so the command is read too.
 - **Tests never reach a real provider**: fixtures and fake CLIs only (`forge::github::fake::FakeGh`).
 - **App updates stay on GitHub** (`src/updates/` keeps using `gh` directly), whichever provider a repo uses.
 - **Plain git is a first-class backend** (`ForgeKind::Plain`, `NoForge`): no remote, a folder or `file://`

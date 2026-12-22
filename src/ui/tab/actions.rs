@@ -291,6 +291,7 @@ impl Tab {
         .on_action(cx.listener(|this, _: &ChooseFolders, w, cx| this.open_sparse(w, cx)))
         .on_action(cx.listener(|this, _: &MakeFaster, w, cx| this.open_tunes(w, cx)))
         .on_action(cx.listener(|this, _: &SetUpSigning, w, cx| this.open_signing(w, cx)))
+        .on_action(cx.listener(|this, _: &StartRun, w, cx| this.open_start_run(None, w, cx)))
         .on_action(cx.listener(|this, _: &OpenWorkspaces, w, cx| this.open_repo_sets(w, cx)))
         .on_action(cx.listener(|this, _: &SaveWorkspace, w, cx| this.save_repo_set(w, cx)))
         .on_action(cx.listener(|this, _: &BisectGood, w, cx| {

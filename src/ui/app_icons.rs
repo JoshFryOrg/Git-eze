@@ -32,6 +32,7 @@ icon_assets!(
         ChevronRight,
         CircleCheck,
         CircleDot,
+        CirclePlay,
         ClipboardPaste,
         Cloud,
         CloudDownload,

@@ -19,6 +19,10 @@ pub struct FakeForge {
     pub default_branch: String,
     /// Pictures it owns, by address, with their bytes.
     pub pictures: Vec<(String, Vec<u8>)>,
+    /// What can be started by hand.
+    pub workflows: Vec<Workflow>,
+    /// Why starting a run is refused, when it is.
+    pub start_refused: Option<String>,
     /// Every call, `name args`, in order.
     pub calls: Mutex<Vec<String>>,
 }
@@ -180,6 +184,45 @@ impl Forge for FakeForge {
             async move { self.act(self.capabilities().check_reruns, format!("rerun {run_id}")) },
         )
     }
+    fn workflows<'a>(&'a self, on: &'a str) -> crate::forge::ForgeFuture<'a, Vec<Workflow>> {
+        Box::pin(async move {
+            self.note(format!("workflows {on}"));
+            Ok(if self.capabilities().start_runs {
+                self.workflows.clone()
+            } else {
+                Vec::new()
+            })
+        })
+    }
+    fn start_run<'a>(&'a self, new: &'a NewRun) -> crate::forge::ForgeFuture<'a, StartedRun> {
+        Box::pin(async move {
+            let values: Vec<String> = new
+                .values
+                .iter()
+                .map(|v| format!(" {}={}", v.name, v.value))
+                .collect();
+            self.act(
+                self.capabilities().start_runs,
+                format!(
+                    "start {} on {}{}",
+                    new.workflow.name,
+                    new.on,
+                    values.concat()
+                ),
+            )?;
+            if let Some(stderr) = self.start_refused.clone() {
+                return Err(GitError::Failed {
+                    command: "gh api repos/o/r/actions/workflows/11/dispatches -X POST".into(),
+                    code: Some(1),
+                    stderr,
+                });
+            }
+            Ok(StartedRun {
+                id: Some(77),
+                url: "https://example.invalid/runs/77".into(),
+            })
+        })
+    }
     fn review_comments(&self, number: u64) -> crate::forge::ForgeFuture<'_, Vec<ReviewComment>> {
         Box::pin(async move {
             self.note(format!("review_comments {number}"));
@@ -259,6 +302,11 @@ pub fn contract(f: &dyn Forge) {
         "review"
     );
     assert_eq!(f.rerun_failed(1).wait().is_ok(), c.check_reruns, "re-run");
+    if !c.start_runs {
+        let none = f.workflows("main").wait().expect("listing never fails");
+        assert!(none.is_empty(), "nothing to start without the capability");
+        assert!(f.start_run(&NewRun::default()).wait().is_err(), "start");
+    }
     assert!(
         f.review_comments(1).wait().is_ok(),
         "line comments read as none"

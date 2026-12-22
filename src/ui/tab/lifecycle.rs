@@ -98,6 +98,9 @@ impl Tab {
             _progress_task: None,
             _fetch_task: None,
             op_notice: None,
+            started_run: None,
+            #[cfg(test)]
+            run_form: None,
             bisect_first: None,
             hook_failure: None,
             rebase: None,

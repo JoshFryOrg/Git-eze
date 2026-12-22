@@ -63,6 +63,8 @@ mod ui_tests_net;
 #[cfg(test)]
 mod ui_tests_previews;
 #[cfg(test)]
+mod ui_tests_runs;
+#[cfg(test)]
 mod ui_tests_safety;
 #[cfg(test)]
 mod ui_tests_split;
@@ -165,6 +167,7 @@ mod rebase;
 mod repo_sets;
 mod settings;
 mod split_commits;
+mod start_run;
 mod toolbar_view;
 use commit_menus::commit_menu;
 
@@ -325,6 +328,10 @@ pub struct Tab {
     _fetch_task: Option<Task<()>>,
     /// A short success message (a patch saved), shown until dismissed or the next write.
     op_notice: Option<String>,
+    /// The CI run just started, with the notice that says so.
+    started_run: Option<(String, crate::forge::CheckRun)>,
+    #[cfg(test)]
+    run_form: Option<Entity<start_run::RunForm>>,
     /// The first commit picked to start a bisect, and what it was marked (N2h).
     bisect_first: Option<(String, crate::git::bisect::Mark)>,
     /// A commit or push stopped by a hook, with Retry.
