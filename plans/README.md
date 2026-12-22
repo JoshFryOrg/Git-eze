@@ -6,7 +6,7 @@ knowledge to `rulebook/` and the skills). Checked on 2026-12-17: every plan is c
 `rename-git-eze`, `cli-and-plugin`, `next-features`); they are in the history. What still wants a person at the window is
 `docs/manual-checks.md`; the usability script is `docs/usability-script.md`.
 
-Nothing in progress.
+In progress: [release-0.1.6](release-0.1.6.md).
 
 Closed in 0.1.5: `switching-and-conflicts` (proved on screen in both themes at wide and narrow widths,
 2026-12-21), `pr-and-issue-views` and `plain-words` (answers in `decisions/`; the provider matrix is the
