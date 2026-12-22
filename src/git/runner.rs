@@ -13,7 +13,7 @@ mod log;
 mod progress;
 
 pub use credential::Credential;
-use log::unix_now;
+pub(crate) use log::unix_now;
 pub use log::{CommandLog, LogEntry};
 use progress::readable;
 pub use progress::{Progress, display_command, hide_passwords, last_progress_line};

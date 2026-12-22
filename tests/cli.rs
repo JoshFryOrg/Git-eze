@@ -1378,3 +1378,21 @@ fn a_git_login_is_saved_and_forgotten_without_showing_it() {
     let file = std::fs::read_to_string(&kept).unwrap();
     assert!(!file.contains("made-up"));
 }
+
+/// The tests' data folder is throwaway, so the system's real password store is never touched
+/// and the key has nowhere to go: that is said before anything is sent.
+#[test]
+fn an_ai_key_with_nowhere_to_keep_it_is_refused_and_never_shown() {
+    let env = Env::new();
+    let (code, text) = json_with_input(&env, &["--json", "ai", "key-set"], "sk-made-up\n");
+    assert_ne!(code, 0);
+    assert!(text.contains("no_key_store"), "{text}");
+    assert!(!text.contains("sk-made-up"), "{text}");
+    let unknown = ["--json", "ai", "key-set", "--model", "nope"];
+    let (_, text) = json_with_input(&env, &unknown, "sk-made-up\n");
+    assert!(text.contains("claude-opus-5-6"), "{text}");
+    let (code, _) = env.json(&["ai", "key-remove"]);
+    assert_ne!(code, 0, "it asks for --yes");
+    let (code, _) = env.json(&["ai", "key-remove", "--yes"]);
+    assert_eq!(code, 0);
+}

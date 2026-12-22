@@ -45,7 +45,7 @@ fn refused(e: LoginError, tokens_only: bool) -> CliError {
     }
 }
 
-fn read_secret() -> Result<Secret, CliError> {
+pub(super) fn read_secret() -> Result<Secret, CliError> {
     let mut text = String::new();
     std::io::stdin()
         .take(MAX_SECRET)

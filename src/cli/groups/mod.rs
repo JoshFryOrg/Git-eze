@@ -2,6 +2,7 @@
 //! the app calls, and shapes the answer.
 
 pub mod ai;
+pub mod ai_key;
 pub mod branch;
 pub mod ease;
 pub mod folders;

@@ -110,7 +110,8 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **AI assistance through provider programs** (maintainer's request, 2026-12-15; `decisions/ai-assist.md`, D1-D7). Code:
   `src/ai/`.
   - The provider is the user's own program (`claude` first), found in settings then on `PATH` (`ai::locate`), run
-    through `Runner` as an argument vector; the app has no AI SDK and no HTTP of its own to any AI service.
+    through `Runner` as an argument vector. The one other way is a hosted service the user set up with their own key
+    (below).
   - **No tools, no session, no customisations**: every call is `claude -p --output-format stream-json --verbose
     --include-partial-messages --json-schema <schema> --tools "" --permission-mode dontAsk
     --no-session-persistence --strict-mcp-config --disable-slash-commands --system-prompt <one fixed line>`, plus
@@ -142,7 +143,22 @@ Written by agents and can be wrong: the maintainer is the authority.
     API key or console billing (D6).
   - **The app writes, never the provider**: a suggestion is applied by the app's typed writes after the user
     accepts it.
-  - **Tests make no AI calls**: a fake provider program (`ai::fake::FakeClaude`) and recorded JSON fixtures.
+  - **Tests make no AI calls**: a fake provider program (`ai::fake::FakeClaude`), recorded JSON fixtures, and a local
+    test server for the hosted service.
+- **AI through a hosted service** (maintainer, 2026-12-22: "We can offer direct calls out."; `decisions/ai-assist.md`
+  D11). Code: `src/ai/hosted/`. One service so far, the Anthropic Messages API.
+  - **Off until the user sets it up** in Settings (or `git-eze-cli ai key-set`) with a key of their own, and then on a
+    user action only, through the same filter, limits, timeout and Cancel as the program. Its one-time notice is its
+    own (`AiSettings::services_seen`): it names the service and says each request is charged to the user's account.
+  - **The key** is typed into a masked field, or read from stdin, held as a `secret::Secret`, and tried with a free
+    request before it is kept. It lives in the system's credential store (`hosted::key`), is never shown again, and
+    Remove deletes it. With no store, the app says so and holds it in memory until it closes; the command line, which
+    would forget it at once, refuses. A run with `GIT_EZE_DATA_DIR` never touches the store.
+  - **It goes into one header, to `api.anthropic.com`, over HTTPS.** No redirect is followed. An error holds the
+    kind, status and request id, never the service's own text, which could quote what was sent. The command log
+    says `POST <address> [N bytes]`. `logging::allowed` drops `ureq`'s trace events, which would print headers.
+  - **Cost**: every request is charged, so the price is always shown, and the longest answer asked for is worked out
+    from the profile's cap (`max_cost_usd`). A second model standing in for one that declined can go past the cap.
 - **The control channel is local only** (CLI plan D3, phase 4; `src/control/`): a per-user named pipe on Windows
   (DACL granting only the current user's SID, `PIPE_REJECT_REMOTE_CLIENTS`, the first instance claimed so the name
   cannot be squatted) or a Unix socket (0700 folder, 0600 socket, the peer's uid checked), never a TCP port.

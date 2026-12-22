@@ -245,6 +245,16 @@ pub enum SkillCmd {
 pub enum AiCmd {
     /// Whether AI is on, which profile the repository uses, and who is signed in to Claude.
     Status,
+    /// Sets up Claude through Anthropic's API, without Claude Code: the API key is read from
+    /// standard input, tried, and kept by the system's password store. Requests are charged to
+    /// the key's account.
+    KeySet {
+        /// The model to ask (default: Claude Opus 5.6).
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Removes the API key and stops using Anthropic's API.
+    KeyRemove,
     /// Suggests a commit message for the staged changes; never commits. Without --yes it
     /// stops (exit 3) with what would be sent.
     CommitMessage {
@@ -906,6 +916,8 @@ impl Cmd {
             },
             Cmd::Ai(c) => match c {
                 AiCmd::Status => "ai.status",
+                AiCmd::KeySet { .. } => "ai.key-set",
+                AiCmd::KeyRemove => "ai.key-remove",
                 AiCmd::CommitMessage { .. } => "ai.commit-message",
                 AiCmd::Conflict { .. } => "ai.conflict",
                 AiCmd::ExplainError { .. } => "ai.explain-error",

@@ -265,6 +265,8 @@ pub struct Tab {
     ai_found: std::cell::Cell<Option<bool>>,
     /// Settings' AI status line (`claude auth status`), read when Settings opens.
     ai_status: Option<String>,
+    /// The open API key dialog's field.
+    ai_key_input: Option<Entity<gpui_kit::component::input::InputState>>,
     /// Claude's commit message while it streams and until it is used or discarded.
     ai_draft: Option<ai::AiDraft>,
     /// A refresh was asked for while one was running.

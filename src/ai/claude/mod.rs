@@ -41,6 +41,16 @@ impl ClaudeCli {
         r
     }
 
+    /// `claude --version`.
+    pub async fn version(&self) -> Result<String, AiError> {
+        let out = self
+            .runner(&self.app_dir)
+            .run_async(["--version"], Mode::Background)
+            .await
+            .map_err(spawn_error)?;
+        Ok(String::from_utf8_lossy(&out).trim().to_string())
+    }
+
     /// The folder a call runs in.
     pub fn call_dir(&self) -> PathBuf {
         match (self.profile.workdir, &self.repo_dir) {
@@ -70,15 +80,6 @@ impl Provider for ClaudeCli {
         ProviderKind::Claude
     }
 
-    async fn version(&self) -> Result<String, AiError> {
-        let out = self
-            .runner(&self.app_dir)
-            .run_async(["--version"], Mode::Background)
-            .await
-            .map_err(spawn_error)?;
-        Ok(String::from_utf8_lossy(&out).trim().to_string())
-    }
-
     async fn status(&self) -> Result<SignIn, AiError> {
         // Signed out exits 1 with the same JSON.
         let out = self
@@ -87,12 +88,6 @@ impl Provider for ClaudeCli {
             .await
             .map_err(spawn_error)?;
         model::parse_status(&out)
-    }
-
-    fn login_command(&self) -> Vec<String> {
-        let mut c = vec![self.program.to_string_lossy().into_owned()];
-        c.extend(args::login(false));
-        c
     }
 
     async fn run(

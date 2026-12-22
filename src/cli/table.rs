@@ -877,8 +877,18 @@ pub const COMMANDS: &[Spec] = &[
     spec(
         "ai.status",
         "Whether AI assistance is on here, the profile, and who is signed in to Claude (never a token)",
-        "{enabled, off_reason?, profile, found, program?, version?, signed_in, email?, billing?}",
+        "{enabled, off_reason?, profile, found, program?, version?, signed_in, email?, company?, billing?}",
     ),
+    spec(
+        "ai.key-set",
+        "Sets up Claude through Anthropic's API with a key read from standard input, kept by the system's password store; requests are charged",
+        "{company, model, dry_run}",
+    ),
+    destructive(spec(
+        "ai.key-remove",
+        "Removes the API key and stops using Anthropic's API",
+        "{company, dry_run}",
+    )),
     repo(spec(
         "ai.commit-message",
         "Suggests a commit message for the staged changes through the user's claude; sends only with --yes, never commits",

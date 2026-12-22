@@ -1,5 +1,5 @@
 //! Async helpers. The one way blocking I/O that has no async form is awaited: HTTPS through `ureq` (author
-//! pictures, Bitbucket Cloud, updates without gh) and the few file and archive steps of an update. The tree has no
+//! pictures, Bitbucket Cloud, updates without gh, a hosted AI service) and the few file and archive steps of an update. The tree has no
 //! async TLS client (`rulebook/dependencies.md`: no new dependency without strong reason), so
 //! that work runs on smol's blocking pool, whose threads are made as needed and are not GPUI's,
 //! and the caller awaits it holding no thread.

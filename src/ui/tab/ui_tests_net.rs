@@ -185,3 +185,128 @@ fn a_refused_push_asks_for_a_sign_in_and_other_failures_do_not(cx: &mut TestAppC
         assert_eq!(f.error.as_deref(), Some(s::GL_AGAIN));
     });
 }
+
+const API_KEY: &str = "sk-made-up-api-key";
+
+/// A commit message as the hosted service streams it.
+fn hosted_reply() -> crate::test_server::Reply {
+    let events = [
+        r#"{"type":"message_start","message":{"model":"claude-opus-5-6","usage":{"input_tokens":10}}}"#,
+        r#"{"type":"content_block_start","content_block":{"type":"text","text":""}}"#,
+        r#"{"type":"content_block_delta","delta":{"type":"text_delta","text":"{\"subject\":\"Say more\",\"body\":\"\"}"}}"#,
+        r#"{"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":5}}"#,
+        r#"{"type":"message_stop"}"#,
+    ];
+    let body: String = events.iter().map(|e| format!("data: {e}\n\n")).collect();
+    crate::test_server::Reply::new(200, body)
+}
+
+fn save_api_key(h: &Harness, cx: &mut TestAppContext) {
+    let field = type_api_key(h, cx);
+    h.settle(cx);
+    cx.update(|cx| assert_eq!(field.read(cx).value(), "", "the field is emptied at once"));
+}
+
+/// Types a key and says Save, without waiting for the answer.
+fn type_api_key(
+    h: &Harness,
+    cx: &mut TestAppContext,
+) -> gpui_kit::Entity<gpui_kit::component::input::InputState> {
+    let tab = h.tab(cx, 0);
+    h.with(cx, |w, cx| tab.update(cx, |t, cx| t.open_ai_key(w, cx)));
+    h.settle(cx);
+    let field = h.with(cx, |w, cx| {
+        let i = tab.read(cx).ai_key_input.clone().unwrap();
+        i.update(cx, |i, cx| i.set_value(API_KEY, w, cx));
+        i
+    });
+    h.with(cx, |w, cx| {
+        w.dispatch_action(
+            Box::new(gpui_kit::component::dialog::Confirm { secondary: false }),
+            cx,
+        )
+    });
+    field
+}
+
+#[gpui_kit::test]
+fn cancelling_while_a_key_is_tried_keeps_nothing(cx: &mut TestAppContext) {
+    use crate::ai::hosted;
+    use crate::test_server::{Reply, Server};
+    let tmp = tempfile::tempdir().unwrap();
+    let h = open_repo(cx, &small_repo(tmp.path(), "repo"), ThemeChoice::Dark);
+    let yes = Server::start(|_| Reply::new(200, "{}"));
+    hosted::use_server(&yes.url);
+    type_api_key(&h, cx);
+    h.with(cx, |w, cx| {
+        w.dispatch_action(Box::new(gpui_kit::component::dialog::Cancel), cx)
+    });
+    h.settle(cx);
+    assert!(!dialog_open(&h, cx));
+    cx.update(|cx| assert!(crate::ui::app_state::settings(cx).ai.profiles.is_empty()));
+    let kept = hosted::key::load(&hosted::anthropic::SERVICE);
+    assert!(crate::git::Wait::wait(kept).unwrap().is_none());
+}
+
+#[gpui_kit::test]
+fn an_api_key_is_tried_kept_and_used_with_a_notice_of_its_own(cx: &mut TestAppContext) {
+    use crate::ai::hosted;
+    use crate::test_server::{Reply, Server};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+
+    // A key the service does not take is not kept, and the dialog stays.
+    let no = Server::start(|_| Reply::new(401, "{}"));
+    hosted::use_server(&no.url);
+    save_api_key(&h, cx);
+    assert!(dialog_open(&h, cx));
+    let settings =
+        |cx: &mut TestAppContext| cx.update(|cx| crate::ui::app_state::settings(cx).clone());
+    assert!(settings(cx).ai.profiles.is_empty());
+    h.with(cx, |w, cx| {
+        use gpui_kit::component::WindowExt as _;
+        w.close_dialog(cx)
+    });
+
+    let yes = Server::start(|r| match r.method.as_str() {
+        "GET" => Reply::new(200, "{}"),
+        _ => hosted_reply(),
+    });
+    hosted::use_server(&yes.url);
+    save_api_key(&h, cx);
+    assert!(!dialog_open(&h, cx));
+    let now = settings(cx);
+    assert_eq!(
+        now.ai.default_choice().provider,
+        crate::ai::ProviderKind::Anthropic
+    );
+    assert!(!format!("{now:?}").contains(API_KEY));
+
+    // Someone who knows the notice for Claude Code still sees this one before anything goes.
+    cx.update(|cx| crate::ui::app_state::update_settings(cx, |s| s.ai.notice_seen = true));
+    std::fs::write(dir.join("new.txt"), "more\n").unwrap();
+    git(&dir, &["add", "new.txt"]);
+    cx.update(|cx| assert!(tab.read(cx).ai_available(cx)));
+    h.with(cx, |w, cx| {
+        tab.update(cx, |t, cx| t.ai_commit_message(w, cx))
+    });
+    h.settle(cx);
+    assert!(dialog_open(&h, cx));
+    assert_eq!(yes.seen().len(), 1, "only the key was tried so far");
+    h.with(cx, |w, cx| {
+        w.dispatch_action(
+            Box::new(gpui_kit::component::dialog::Confirm { secondary: false }),
+            cx,
+        )
+    });
+    h.settle(cx);
+    tab.read_with(cx, |t, _| {
+        assert_eq!(t.ai_draft.as_ref().unwrap().shown(), "Say more");
+        assert_eq!(t.op_notice.as_deref(), Some(s::AI_COST_CENT));
+        let log = format!("{:?}", t.log.snapshot());
+        assert!(log.contains("Anthropic POST") && !log.contains(API_KEY));
+    });
+    assert!(settings(cx).ai.seen(crate::ai::ProviderKind::Anthropic));
+}

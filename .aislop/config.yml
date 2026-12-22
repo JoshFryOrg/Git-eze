@@ -27,6 +27,6 @@ overrides:
     rules:
       ai-slop/hardcoded-url: off
   # Provider backends name their providers' fixed API and sign-in addresses.
-  - files: ["src/forge/**", "src/git/credentials.rs", "src/git/problem.rs"]
+  - files: ["src/forge/**", "src/git/credentials.rs", "src/git/problem.rs", "src/ai/hosted/anthropic.rs"]
     rules:
       ai-slop/hardcoded-url: off

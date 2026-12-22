@@ -44,8 +44,11 @@ impl Tab {
                 select("set-ai-profile", choices),
             ));
         }
+        col = col.children(self.render_ai_key(cx));
+        // A hosted service is sent text, never given a folder.
+        let program = crate::ai::hosted::service(st.ai.default_choice().provider).is_none();
         let repo_folder = st.ai.default_choice().workdir == crate::ai::WorkdirPolicy::Repository;
-        col = col.child(row(
+        let folder_row = row(
             s::SET_AI_REPO_FOLDER,
             Some(s::SETH_AI_REPO_FOLDER.into()),
             switch("set-ai-folder", repo_folder, |s| {
@@ -60,7 +63,8 @@ impl Tab {
                     };
                 }
             }),
-        ));
+        );
+        col = col.children(program.then_some(folder_row));
         col = col.child(row(
             s::SET_AI_ADD,
             Some(s::SETH_AI_ADD.into()),

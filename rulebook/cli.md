@@ -72,4 +72,5 @@ Written by agents and can be wrong: the maintainer is the authority. From the CL
   the same preview with exit 0. They resolve the profile with `ai::ready` (the app's switches, D1; folder policy,
   D4; cost only for API-key sign-ins, D6), never write anything (`ai commit-message` prints a message, it never
   commits), and are tested through `*_with` functions with `ai::fake::FakeClaude`. Codes: `claude_missing` (6),
-  `signed_out`, `ai_off`, `nothing_staged` (5), `no_answer`, `rate_limited`, `timeout` (1).
+  `signed_out`, `ai_off`, `nothing_staged` (5), `no_answer`, `rate_limited`, `timeout` (1), and for a hosted service
+  `key_missing`, `key_refused`, `key_scope`. `ai key-set` reads the key from stdin, never an argument.

@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 
-use git_eze::{app, cli, git, ui, updates};
+use git_eze::{app, cli, git, logging, ui, updates};
+use tracing_subscriber::filter::filter_fn;
+use tracing_subscriber::prelude::*;
 
 fn main() {
     // Helper mode: git runs this binary as the interactive rebase's sequence editor.
@@ -30,8 +32,14 @@ fn main() {
             .with_env_filter(filter)
             .with_ansi(false)
             .with_writer(f)
+            .finish()
+            .with(filter_fn(logging::allowed))
             .init(),
-        None => tracing_subscriber::fmt().with_env_filter(filter).init(),
+        None => tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .finish()
+            .with(filter_fn(logging::allowed))
+            .init(),
     }
 
     // The program left aside by the last self-update can go now that it is not running.

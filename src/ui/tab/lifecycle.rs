@@ -80,6 +80,7 @@ impl Tab {
             op_error: None,
             ai_found: Default::default(),
             ai_status: None,
+            ai_key_input: None,
             ai_draft: None,
             refresh_pending: false,
             progress_done: None,
