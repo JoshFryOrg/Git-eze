@@ -85,6 +85,13 @@ Written by agents and can be wrong: the maintainer is the authority.
   auth login`, and never signs in or copies an account between folders. Reason: `gh auth switch` changes the
   account of every terminal on the machine, so it happens only when the user asked for exactly that. Author
   pictures' `gh api` lookups use the repository's account. Code: `github::accounts::follow_terminals`.
+- **The built-in terminal gets the repository's account as a folder, never a token** (D15; 2026-12-22): a
+  repository with an account of its own starts the shell with that provider's config folder set (`GH_CONFIG_DIR`,
+  `GLAB_CONFIG_DIR`, `AZURE_CONFIG_DIR`), so `gh` typed there acts as the account the app shows; with no account
+  chosen nothing is set. It is set when the shell starts, so a later choice needs "Start again". Gitea's is
+  left alone: its folder is `XDG_CONFIG_HOME`, which would move every other program's settings too. What is typed
+  and shown is never logged, kept or sent (`rulebook/git-integration.md`, "The terminal"). Code:
+  `ui::tab::terminal::account_env`.
 - **`no_avatars = true` in settings turns all of it off**; initials on a name-picked colour are shown instead.
 - **Updates go through `gh`** (maintainer's request, 2026-12-15): Git-eze's own releases (the public repo,
   read by `gh release` with the user's sign-in; `Rix-Group/Git-eze`; asset names start `git-eze-`) and `josh`'s published binaries are downloaded by `gh release

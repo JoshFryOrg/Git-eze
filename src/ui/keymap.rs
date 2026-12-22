@@ -26,6 +26,8 @@ actions!(
         Refresh,
         ToggleLog,
         ToggleTimeline,
+        ToggleTerminal,
+        LeaveTerminal,
         SelectNext,
         SelectPrev,
         GrowPickNext,
@@ -273,6 +275,22 @@ pub fn commands() -> Vec<Command> {
             ToggleTimeline,
             [],
             None
+        ),
+        // The key left of 1, under Escape: Ctrl+Shift with it, beside the command log's Ctrl.
+        // Keyboards without that key have Alt+F12.
+        cmd!(
+            "toggle-terminal",
+            s::CMD_TOGGLE_TERMINAL,
+            ToggleTerminal,
+            ["ctrl-shift-`", "alt-f12"],
+            None
+        ),
+        cmd!(
+            "leave-terminal",
+            s::CMD_LEAVE_TERMINAL,
+            LeaveTerminal,
+            ["shift-escape"],
+            Some("Terminal")
         ),
         cmd!(
             "open-settings",

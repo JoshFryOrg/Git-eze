@@ -58,6 +58,7 @@ impl Tab {
             _commit_task: None,
             tree_view: false,
             splitter: None,
+            dock: Default::default(),
             live_layout: None,
             panels: layout::panels(1280., &Default::default()),
             sidebar_peek: false,

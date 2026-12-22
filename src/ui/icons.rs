@@ -50,6 +50,8 @@ pub const FOLDER: IconName = IconName::Folder;
 pub const APP_SETTINGS: IconName = IconName::Settings;
 /// The command log.
 pub const COMMAND_LOG: IconName = IconName::SquareTerminal;
+/// The built-in terminal.
+pub const TERMINAL: IconName = IconName::Terminal;
 /// More actions (the toolbar's overflow menu).
 pub const MORE: IconName = IconName::Ellipsis;
 /// Fold or unfold the left panel.

@@ -130,6 +130,14 @@ impl Tab {
                         })),
                 )
             })
+            .when(!self.narrow && self.repo.is_some(), |d| {
+                d.child(
+                    self.tool("terminal", crate::ui::icons::TERMINAL, s::TERM_TITLE)
+                        .tooltip(crate::ui::keymap::tip_with_keys("toggle-terminal"))
+                        .selected(self.terminal_shown())
+                        .on_click(cx.listener(|this, _, w, cx| this.click_terminal(w, cx))),
+                )
+            })
             .when(!self.narrow, |d| {
                 d.child(
                     self.tool("log", crate::ui::icons::COMMAND_LOG, s::TB_LOG)
@@ -196,6 +204,7 @@ impl Tab {
             s::SHOW_LOG
         };
         let height = px(crate::ui::toolbar::HEIGHT_NARROW);
+        let has_repo = self.repo.is_some();
         // Icon-only, so the square ghost (a bordered button's label padding pushed the icon out
         // of sight), on the same soft pill as the toolbar items beside it.
         let button = crate::ui::button::ghost("toolbar-more", crate::ui::button::Size::Regular)
@@ -217,6 +226,15 @@ impl Tab {
                                     let _ = weak.update(cx, |t, cx| f(t, w, cx));
                                 })
                         };
+                    let menu = if has_repo {
+                        menu.item(item(
+                            s::CMD_TOGGLE_TERMINAL,
+                            crate::ui::icons::TERMINAL,
+                            |t, w, cx| t.click_terminal(w, cx),
+                        ))
+                    } else {
+                        menu
+                    };
                     menu.item(item(
                         s::OPEN_REPO,
                         crate::ui::icons::OPEN_REPO,

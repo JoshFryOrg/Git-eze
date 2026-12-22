@@ -38,6 +38,12 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "scanning working-tree files for conflict markers",
     ),
     (
+        "ui/terminal.rs",
+        1,
+        "finding the shell on disk and making its pseudoterminal; its output is read on a thread \
+         of its own, never here",
+    ),
+    (
         "ui/tab/worktrees.rs",
         1,
         "adding up the LFS store's size on disk",

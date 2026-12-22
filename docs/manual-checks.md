@@ -162,6 +162,12 @@ banner and range shading, and the workspace overview. The command line's unverif
 pushed branch, `update install`, and `pr create` against GitHub. Review comments against real GitLab, Azure
 DevOps and Gitea servers (tested on fake programs only).
 
+## Built-in terminal (0.1.6)
+
+Seen running on Windows in both themes; still to try by hand: typing with an input method (Japanese, dead keys),
+Ctrl+C / Ctrl+V / Ctrl+D and Alt keys on a real keyboard, Ctrl+click on a link, the clipboard both ways, moving
+the tab to another window while something runs, WSL as the shell, and all of it on macOS and Linux.
+
 ## Quick test steps
 
 1. `cargo run -- C:\repos\Git-eze`: the window opens on this repo; the graph shows the same commits, labels and

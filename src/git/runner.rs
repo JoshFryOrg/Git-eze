@@ -72,7 +72,7 @@ async fn async_output(cmd: Command, input: Option<&[u8]>) -> std::io::Result<std
 }
 
 /// What git sets for its hooks, naming the repository, its files and its index.
-const REPO_VARS: [&str; 8] = [
+pub const REPO_VARS: [&str; 8] = [
     "GIT_DIR",
     "GIT_WORK_TREE",
     "GIT_INDEX_FILE",

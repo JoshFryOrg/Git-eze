@@ -191,4 +191,5 @@ checklist for local and GitHub features. Its source is AGPLv3: ideas only, no co
 | Git LFS full: detect and install, track/untrack, real content in diffs, locking, storage | 12 |
 | Tabs, palette, keyboard navigation, themes, scaling, diff search and word highlights, image diffs | 13 |
 | Multiple windows: new window, open in new window, tab drag-out, shared per-repo state, session restore | 13b |
-| Out of scope for now: built-in editor and terminal, git-annex, Markdown/Mermaid previews, permalinks to forges other than GitHub, cloud patches | - |
+| Built-in terminal (maintainer, 2026-12-22: "We should add a built-in terminal.", reversing "out of scope") | 0.1.6, phase 14 (done) |
+| Out of scope for now: git-annex, Markdown/Mermaid previews, permalinks to forges other than GitHub, cloud patches | - |

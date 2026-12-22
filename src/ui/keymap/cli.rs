@@ -31,6 +31,8 @@ pub fn cli(id: &str) -> Option<Cli> {
         "refresh" => Cli::UiOnly("the app re-reads after every outside change"),
         "toggle-log" => Cli::Command("log-commands"),
         "toggle-timeline" => Cli::Command("timeline list"),
+        "toggle-terminal" => Cli::UiOnly("the shell it shows is a command line already"),
+        "leave-terminal" => Cli::UiOnly("keyboard focus"),
         "open-settings" => Cli::Command("settings list"),
         "settings-search" => Cli::Command("settings get"),
         "settings-next-group" => Cli::UiOnly("moving through the settings page"),

@@ -113,6 +113,7 @@ icon_assets!(
         SquarePlus,
         SquareTerminal,
         Tag,
+        Terminal,
         TextAlignStart,
         TextCursorInput,
         TextWrap,

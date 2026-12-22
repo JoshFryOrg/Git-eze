@@ -39,6 +39,8 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | diff | The view of a patch in the centre (`gpui_kit::component::diff`), unified or split. | Not the patch text; the diff component parses its own copy. |
 | line selection | The range of diff lines the user picked, kept by the tab in `line_selection` from `DiffEvent`s. | Not the diff component's own selection, which it clears on any click. |
 | discard | Throw away changes (`Repo::discard`, `ApplyTo::WorktreeReverse`), always after a confirmation; the file is saved first (`git::discarded`), so Undo and the Timeline can put it back. | Not unstage, which keeps the change in the working tree. |
+| terminal (built-in) | The user's own shell running in a panel of a repository's tab (`crate::terminal`, `ui::tab::terminal::Dock`). | Not the command log, which shows what the app runs, and not the system's own terminal, which sign-ins open. |
+| shell (terminal) | The program the terminal runs (`pwsh`, `bash`, `zsh`; `terminal::shell::Launch`). | Not `ui::shell::Shell`, which is a window and its tabs. |
 | command log | The record of every `git`/`gh` command the app ran (`git::runner::CommandLog` of `LogEntry`), shown in the bottom panel, copyable. | Not `git log`, and not the app's `tracing` output. |
 | runner | `git::runner::Runner`: the one place `git` and `gh` are spawned, as argument vectors, logged. | Not a shell; it never builds a command string to run. |
 | Mode::Background | A read the app starts by itself: `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0`, `GH_PROMPT_DISABLED=1`, takes no optional locks and never prompts. | Not "async": both modes run off the UI thread. |

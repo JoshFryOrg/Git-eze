@@ -81,27 +81,12 @@ impl Shell {
         let handle = window.window_handle();
         let shell = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
-            // A tab with unsaved edits asks first; the window closes once it is answered.
-            let dirty = shell.upgrade().and_then(|sh| {
-                let ix = sh
-                    .read(cx)
-                    .tabs
-                    .iter()
-                    .position(|t| t.read(cx).editor_dirty())?;
-                Some((sh, ix))
-            });
-            if let Some((sh, ix)) = dirty {
-                sh.update(cx, |this, cx| {
-                    this.activate_now(ix, window, cx);
-                    this.guarded(ix, true, window, cx, move |_, w, cx| {
-                        app_state::window_closing(handle, cx);
-                        w.remove_window();
-                    });
-                });
-                return false;
+            let may = shell.update(cx, |this, cx| this.may_close(window, cx));
+            if may.unwrap_or(true) {
+                app_state::window_closing(handle, cx);
+                return true;
             }
-            app_state::window_closing(handle, cx);
-            true
+            false
         });
         if let Some(moved) = moved {
             this.push_moved(moved, 0, window, cx);
@@ -228,6 +213,47 @@ impl Shell {
         });
     }
 
+    /// Whether the window can close now. When a tab has unsaved edits, or something runs in a
+    /// terminal, it asks instead, and closes the window itself once everything is answered.
+    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(ix) = self.tabs.iter().position(|t| t.read(cx).editor_dirty()) {
+            self.activate_now(ix, window, cx);
+            self.guarded(ix, true, window, cx, |this, w, cx| {
+                if this.may_close(w, cx) {
+                    close_window(w, cx);
+                }
+            });
+            return false;
+        }
+        let ids = self.tabs.iter().map(|t| t.entity_id()).collect::<Vec<_>>();
+        self.terminals_free(&ids, window, cx, |_, w, cx| close_window(w, cx))
+    }
+
+    /// Whether nothing runs in the terminals of the tabs `ids`; else it asks, and does `then`
+    /// when they may end.
+    fn terminals_free(
+        &mut self,
+        ids: &[EntityId],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> bool {
+        let running: Vec<String> = self
+            .tabs
+            .iter()
+            .filter(|t| ids.contains(&t.entity_id()))
+            .flat_map(|t| t.read(cx).terminal_running(cx))
+            .collect();
+        if running.is_empty() {
+            return true;
+        }
+        let weak = cx.entity().downgrade();
+        super::tab::terminal::ask_to_end(&running, window, cx, move |window, cx| {
+            let _ = weak.update(cx, |this, cx| then(this, window, cx));
+        });
+        false
+    }
+
     /// Switches to the tab at `ix`, asking first when the tab being left has unsaved edits.
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix == self.active || ix >= self.tabs.len() {
@@ -275,15 +301,20 @@ impl Shell {
         }
     }
 
-    /// Closes a tab, asking first when its editor has unsaved edits.
+    /// Closes a tab, asking first when its editor has unsaved edits or its terminal is busy.
     pub fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         // The tab is found again by identity: the list may change while the prompt is open.
         let Some(id) = self.tabs.get(ix).map(|t| t.entity_id()) else {
             return;
         };
         self.guarded(ix, true, window, cx, move |this, w, cx| {
-            if let Some(ix) = this.index_of(id) {
-                this.close_now(ix, w, cx)
+            let close = move |this: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+                if let Some(ix) = this.index_of(id) {
+                    this.close_now(ix, w, cx)
+                }
+            };
+            if this.terminals_free(&[id], w, cx, close) {
+                close(this, w, cx);
             }
         });
     }
@@ -534,15 +565,35 @@ impl Shell {
             });
             return;
         }
-        if keep < self.tabs.len() {
-            let t = self.tabs[keep].clone();
-            self.tabs = vec![t];
-            self.active = 0;
-            self.focus_active(window, cx);
-            cx.defer(app_state::save_session);
-            cx.notify();
+        let only = move |this: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            if let Some(keep) = this.index_of(kept) {
+                let t = this.tabs[keep].clone();
+                this.tabs = vec![t];
+                this.active = 0;
+                this.focus_active(w, cx);
+                cx.defer(app_state::save_session);
+                cx.notify();
+            }
+        };
+        let others: Vec<EntityId> = self
+            .tabs
+            .iter()
+            .map(|t| t.entity_id())
+            .filter(|id| *id != kept)
+            .collect();
+        if self.terminals_free(&others, window, cx, only) {
+            only(self, window, cx);
         }
     }
+}
+
+/// Closes `window`, everything in it having been asked about. Once the shell's own change is done:
+/// saving the session reads every shell, and reading one while it changes ends the app.
+fn close_window(window: &mut Window, cx: &mut Context<Shell>) {
+    window.defer(cx, |window, cx| {
+        app_state::window_closing(window.window_handle(), cx);
+        window.remove_window();
+    });
 }
 
 impl Render for Shell {

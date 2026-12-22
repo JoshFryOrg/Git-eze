@@ -53,10 +53,10 @@ pub fn area_of(id: &str) -> Area {
         | "move-tab-to-new-window"
         | "workspaces"
         | "save-workspace" => Area::Tabs,
-        "toggle-log" | "toggle-timeline" | "toggle-theme" | "zoom-in" | "zoom-out"
-        | "zoom-reset" | "focus-graph" | "focus-files" | "focus-diff" | "go-back"
-        | "go-forward" | "toggle-sidebar" | "collapse-sections" | "expand-sections"
-        | "show-notices" => Area::View,
+        "toggle-log" | "toggle-timeline" | "toggle-terminal" | "leave-terminal"
+        | "toggle-theme" | "zoom-in" | "zoom-out" | "zoom-reset" | "focus-graph"
+        | "focus-files" | "focus-diff" | "go-back" | "go-forward" | "toggle-sidebar"
+        | "collapse-sections" | "expand-sections" | "show-notices" => Area::View,
         "select-next"
         | "select-prev"
         | "grow-pick-next"

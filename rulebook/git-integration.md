@@ -212,3 +212,26 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   --with-colons` through `Runner`. Signatures are git's own verdict (`%G?` through `git log --no-walk --stdin`,
   `Mode::Background`), read for the newest 300 commits of the graph and for the selected commit; the app never
   verifies anything itself.
+
+## The terminal
+
+The built-in terminal (`src/terminal/`, `ui::terminal`, `ui::tab::terminal`; maintainer, 2026-12-22: "We should add
+a built-in terminal.") starts the user's own shell. Reasoning and traps: `git-eze-terminal`.
+
+- **"Every command is logged" is about what the app runs.** The user runs the terminal's commands, so the shell is
+  not started through `Runner`, nothing typed or shown is in the command log, and nothing of it is written to any
+  file or sent anywhere. Reason: people type passwords into a terminal; a log of it would be a stored secret
+  (`logging::allowed` also stops the emulator's own debug messages, which hold output). The app itself never types a command into it, and never reads it to learn something: it notices a commit made there as
+  it notices one made in any terminal, through the repository's file watcher.
+- **It starts only when the user opens it**, in the repository's folder, with a full program path (never one
+  looked up in that folder, where a cloned project could plant one).
+- **What is printed is hostile.** Everything passes `terminal::filter` before the emulator. No escape sequence may
+  reach the clipboard, the window's title, a file, a program or any setting; only `http` and `https` links are kept,
+  opened by Ctrl or Cmd with a click, and one whose text shows another address asks first. New sequences are let
+  through one at a time, each with a test. Reason: showing a file or a commit message must never do anything.
+- **Everything has a limit**: lines kept (`SCROLLBACK`), links, marks on a character, answers waiting for the
+  program. Reason: a program that prints without end must not freeze the window or fill memory.
+- **Nothing is left running.** Closing a terminal, tab or window ends its console programs, after asking when
+  something other than a shell runs; a program with a window of its own, opened from the shell, stays.
+  Updating the app from the Updates page quits without that question.
+- **Text that would run on pasting asks first**, unless the program says it takes pasted text whole.

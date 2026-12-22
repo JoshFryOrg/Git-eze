@@ -14,6 +14,7 @@ pub struct Moved {
     stash_mode: bool,
     skip_hooks: bool,
     marked: Vec<String>,
+    terminal: Option<terminal::MovedTerminal>,
 }
 
 impl Tab {
@@ -39,6 +40,7 @@ impl Tab {
             stash_mode: self.commit_box.stash_mode,
             skip_hooks: self.commit_box.skip_hooks,
             marked: std::mem::take(&mut self.marked),
+            terminal: self.hand_over_terminal(),
         }
     }
 
@@ -46,6 +48,7 @@ impl Tab {
     pub(crate) fn receive(&mut self, moved: Moved, window: &mut Window, cx: &mut Context<Self>) {
         self.log = moved.log;
         self.avatars = moved.avatars;
+        self.receive_terminal(moved.terminal, window, cx);
         self.commit_box.amend = moved.amend;
         self.commit_box.stash_mode = moved.stash_mode;
         self.commit_box.skip_hooks = moved.skip_hooks;
