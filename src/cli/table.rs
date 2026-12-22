@@ -836,7 +836,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     destructive(spec(
         "update.install",
-        "Installs the latest Git-eze or josh through gh, checked against its SHA-256",
+        "Installs the latest Git-eze, or josh (through gh), checked against its SHA-256",
         "{what, version, path}",
     )),
     spec(

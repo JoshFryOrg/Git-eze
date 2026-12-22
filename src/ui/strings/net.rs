@@ -39,3 +39,13 @@ pub const GL_FORGET_TITLE: &str = "Forget this login?";
 pub const GL_FORGET_BODY: &str =
     "Your git forgets the password or token kept for this name. You sign in again next time.";
 pub const GL_FORGOTTEN: &str = "The saved login was forgotten.";
+
+// Updates without gh (`updates::direct`)
+
+pub const UPD_OFFLINE: &str =
+    "GitHub could not be reached. Check your connection, then press Check now.";
+pub const UPD_LIMITED: &str =
+    "GitHub answers only so many requests an hour without a sign-in. Try again later, or sign in.";
+pub const UPD_LIMITED_IN: &str =
+    "GitHub answers only so many requests an hour without a sign-in. Sign in, or try again in";
+pub const UPD_LIMITED_MINUTES: &str = "minutes.";

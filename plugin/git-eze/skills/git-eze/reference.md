@@ -1370,7 +1370,7 @@ Data: `{gh, tools: [{tool, installed, latest, waiting, note}]}`
 
 ### `update install`
 
-Installs the latest Git-eze or josh through gh, checked against its SHA-256. (destructive: `--dry-run` first, then `--yes`)
+Installs the latest Git-eze, or josh (through gh), checked against its SHA-256. (destructive: `--dry-run` first, then `--yes`)
 
 Data: `{what, version, path}`
 

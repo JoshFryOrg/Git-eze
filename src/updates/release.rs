@@ -51,6 +51,8 @@ pub struct Asset {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Release {
+    // gh's name for it, and the GitHub API's own (`updates::direct`).
+    #[serde(alias = "tag_name")]
     pub tag_name: String,
     #[serde(default)]
     pub assets: Vec<Asset>,
@@ -66,10 +68,10 @@ impl Release {
     }
 }
 
-/// Reads `gh release view --json tagName,assets`.
+/// Reads `gh release view --json tagName,assets`, or the same release from the GitHub API.
 pub fn parse_release(out: &[u8]) -> Result<Release, GitError> {
     serde_json::from_slice(out).map_err(|e| GitError::Parse {
-        what: "gh release view",
+        what: "the release",
         detail: e.to_string(),
     })
 }

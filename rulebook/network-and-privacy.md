@@ -94,6 +94,13 @@ Written by agents and can be wrong: the maintainer is the authority.
   update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
   as the exact command first. Checks run at most once a day and are off with the "Check for updates daily" switch in Settings > Advanced (`no_update_check`).
   Archives are unpacked by the system `tar` through `Runner`. Code: `src/updates/`, `ui::tab::updates`.
+- **Without a working `gh`, the app's own updates come straight from GitHub** (maintainer, 2026-12-22: "We can offer
+  direct calls out. For gh, we should ideally use that as it uses our PAT token flow, but we should be open to how
+  people work."). `updates::direct::source` picks gh whenever it is there and signed in. The direct way asks only
+  `api.github.com` and `github.com`, and follows a redirect itself, only over HTTPS and only to the two hosts GitHub
+  serves release files from (`FILE_HOSTS`). No credential, cookie or detail of the user goes with it; the version
+  choice, SHA-256 check and confirmation are the same; sizes are capped; being offline or over GitHub's hourly limit
+  is said plainly. "Check for updates daily" turns it off too. josh, git and gh still need gh to look for a newer one.
 - **Anything else that needs the network goes through `git` or `gh`.** A new network call of the app's own is the
   maintainer's decision, asked first.
 - **Tests make no network calls**: avatar tests cover the pure URL and hash functions only; GitHub tests parse
