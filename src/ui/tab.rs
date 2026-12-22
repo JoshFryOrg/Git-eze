@@ -54,6 +54,8 @@ mod ui_tests_forge;
 #[cfg(test)]
 mod ui_tests_lists;
 #[cfg(test)]
+mod ui_tests_looks;
+#[cfg(test)]
 mod ui_tests_safety;
 mod updates;
 mod welcome;
@@ -171,6 +173,15 @@ pub enum TabEvent {
 }
 
 impl EventEmitter<TabEvent> for Tab {}
+
+/// What a tab shows beside its title about its repository.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabMark {
+    /// The operation git has paused there, in words.
+    pub paused: Option<&'static str>,
+    /// Files with uncommitted changes.
+    pub changed: usize,
+}
 
 pub struct Tab {
     /// This view's id, for the shared repository list.
@@ -455,6 +466,17 @@ impl Tab {
     /// The tab shows a worktree icon: this tab is a linked worktree.
     pub fn is_linked_worktree(&self) -> bool {
         self.repo.is_some() && self.linked_worktree
+    }
+
+    /// What the tab's mark says: a paused operation, uncommitted changes, or neither.
+    pub fn tab_mark(&self) -> TabMark {
+        let Some(st) = self.repo.as_ref() else {
+            return TabMark::default();
+        };
+        TabMark {
+            paused: st.in_progress.map(history::panels::paused_words),
+            changed: st.status.as_ref().map_or(0, |s| s.files.len()),
+        }
     }
 
     pub fn tab_title(&self) -> String {

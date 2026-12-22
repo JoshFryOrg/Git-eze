@@ -42,3 +42,35 @@ pub fn ws_left_diverged(ahead: u32, behind: u32) -> String {
 pub fn ws_left_failed(why: &str) -> String {
     format!("left as it was: {why}")
 }
+
+// Uncommitted changes: the graph's top row, the line above a shown commit, a tab's mark
+
+pub const UNCOMMITTED: &str = "Uncommitted changes";
+pub const UNCOMMITTED_VIEW: &str = "View";
+
+pub fn staged_count(n: usize) -> String {
+    format!("{n} staged")
+}
+
+pub fn uncommitted_files(n: usize) -> String {
+    if n == 1 {
+        "1 uncommitted file".into()
+    } else {
+        format!("{n} uncommitted files")
+    }
+}
+
+// The commit button: what it will do, or why it can't
+
+pub const COMMIT_NOTHING: &str = "Nothing to commit";
+pub const COMMIT_CONFLICTS_FIRST: &str = "Resolve the conflicts first";
+pub const COMMIT_STAGE_FIRST: &str = "Stage a file first";
+pub const COMMIT_MESSAGE_FIRST: &str = "Write a message first";
+
+pub fn commit_files(n: usize) -> String {
+    if n == 1 {
+        "Commit 1 file".into()
+    } else {
+        format!("Commit {n} files")
+    }
+}

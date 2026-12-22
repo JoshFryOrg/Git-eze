@@ -16,7 +16,7 @@ use super::app_state;
 use super::keymap::{CloseTab, MoveTabToNewWindow, NewTab, NewWindow, NextTab, PrevTab};
 use super::labels::clip;
 use super::strings as s;
-use super::tab::{Moved, Tab, TabEvent};
+use super::tab::{Moved, Tab, TabEvent, TabMark};
 use super::tab_ghost::{Ghost, GhostWindow};
 use crate::app::session::WindowSession;
 use crate::app::tab_drag::{self, Place, Rect, Target};
@@ -146,6 +146,15 @@ impl Shell {
             }
         });
         self._subs.push(sub);
+        // A tab behind the front one is not drawn, so the bar follows its mark here.
+        let mut mark = ws.read(cx).tab_mark();
+        self._subs.push(cx.observe(&ws, move |_, ws, cx| {
+            let now = ws.read(cx).tab_mark();
+            if now != mark {
+                mark = now;
+                cx.notify();
+            }
+        }));
         self.tabs.push(ws);
         self.active = self.tabs.len() - 1;
     }
@@ -411,6 +420,16 @@ impl Shell {
             .root()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| title.to_string());
+        let mark = t.read(cx).tab_mark();
+        let mut tip = tip;
+        for line in mark
+            .paused
+            .map(String::from)
+            .into_iter()
+            .chain((mark.changed > 0).then(|| s::uncommitted_files(mark.changed)))
+        {
+            tip = format!("{tip}\n{line}");
+        }
         let active = ix == self.active;
         let (w1, others) = (weak.clone(), others.to_vec());
         let id = t.entity_id();
@@ -454,6 +473,7 @@ impl Shell {
                         .text_color(theme.muted_foreground),
                 )
             })
+            .children(tab_mark(ix, mark, &theme))
             .child(
                 clip(("tab-title", ix), title.to_string())
                     .flex_1()
@@ -605,6 +625,40 @@ impl Render for Shell {
 }
 
 /// A tab's right-click menu: close, close others, and move to a new or another window.
+/// A tab's mark: a warning sign while an operation is paused there, else a dot for uncommitted
+/// changes. What it means is in the tab's tooltip and in the mark's accessible name.
+fn tab_mark(ix: usize, mark: TabMark, theme: &gpui_kit::component::Theme) -> Option<Stateful<Div>> {
+    let (words, shape) = match mark {
+        TabMark {
+            paused: Some(words),
+            ..
+        } => (
+            words.to_string(),
+            crate::ui::icons::inline(crate::ui::icons::WARNING)
+                .text_color(theme.warning)
+                .into_any_element(),
+        ),
+        TabMark { changed: 0, .. } => return None,
+        TabMark { changed, .. } => (
+            s::uncommitted_files(changed),
+            div()
+                .size(px(crate::ui::layout::TAB_DOT))
+                .rounded_full()
+                .bg(theme.foreground)
+                .into_any_element(),
+        ),
+    };
+    Some(
+        div()
+            .id(("tab-mark", ix))
+            .flex_none()
+            .mr_1()
+            .role(gpui_kit::accesskit::Role::Image)
+            .aria_label(words)
+            .child(shape),
+    )
+}
+
 fn tab_menu(
     menu: PopupMenu,
     ix: usize,

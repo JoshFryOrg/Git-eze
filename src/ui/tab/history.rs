@@ -1019,6 +1019,6 @@ pub(super) fn commit_link(github: Option<String>, id: &str) -> Option<String> {
     github.map(|repo| history::github_commit_url(&repo, id))
 }
 
-mod panels;
+pub(in crate::ui::tab) mod panels;
 #[cfg(test)]
 mod tests;

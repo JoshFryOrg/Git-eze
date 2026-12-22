@@ -39,17 +39,10 @@ impl Tab {
                         .mx(rems(-0.75))
                         .mt(rems(-0.75))
                         .rounded_none()
-                        .child(div().flex_1().min_w_0().child(format!(
-                            "{in_flight} {}",
-                            if in_flight == 1 {
-                                s::WD_CHANGES_ONE
-                            } else {
-                                s::WD_CHANGES_MANY
-                            }
-                        )))
+                        .child(clip("wd-count", s::uncommitted_files(in_flight)).flex_1())
                         .child(crate::ui::toolbar::pointer(
                             crate::ui::button::secondary("wd-view", crate::ui::button::Size::Small)
-                                .label(s::WD_VIEW)
+                                .label(s::UNCOMMITTED_VIEW)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.select(Selection::WorkingTree, cx)
                                 })),
@@ -197,8 +190,9 @@ impl Tab {
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .font_family(theme.mono_font_family.clone())
+                        .items_center()
                         .child({
-                            // Clicking the id copies it, as the Commit id button does.
+                            // Clicking the id copies it, as the icon beside it does.
                             let full = c.id.clone();
                             div()
                                 .id("detail-sha")
@@ -210,6 +204,17 @@ impl Tab {
                                     cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
                                 })
                         })
+                        .child(crate::ui::button::in_row(
+                            crate::ui::button::icon(
+                                "copy-sha",
+                                crate::ui::icons::COPY,
+                                s::COPY_SHA,
+                                false,
+                            )
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
+                            }),
+                        ))
                         .child(format!(
                             "{} {}",
                             s::PARENTS,
@@ -220,16 +225,6 @@ impl Tab {
                                 .join(", ")
                         )),
                 )
-                .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("copy-sha", crate::ui::button::Size::Regular)
-                        .icon(crate::ui::icons::COPY)
-                        .label(s::COMMIT_ID_BUTTON)
-                        .tooltip(s::COPY_SHA)
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
-                        }),
-                    true,
-                ))
                 .child(
                     div()
                         .flex()
@@ -243,18 +238,19 @@ impl Tab {
                 )
                 .child({
                     let weak = cx.entity().downgrade();
-                    crate::ui::button::segmented(
+                    // In a row of its own, so the column does not stretch it.
+                    div().flex().child(crate::ui::button::segmented(
                         "files-scope",
                         vec![
                             crate::ui::button::Segment::new(s::FILES_CHANGED_ONLY, !all),
                             crate::ui::button::Segment::new(s::FILES_ALL, all)
                                 .tip(s::FILES_ALL_TIP),
                         ],
-                        crate::ui::button::Size::Small,
                         move |i, _, cx| {
                             let _ = weak.update(cx, |this, cx| this.set_all_files(i == 1, cx));
                         },
-                    )
+                        theme.border,
+                    ))
                 })
                 .when_some(all_error, |p, e| {
                     p.child(div().text_color(theme.danger).child(e))

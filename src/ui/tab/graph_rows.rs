@@ -162,7 +162,7 @@ impl Tab {
             - self.panels.sidebar
             - self.panels.detail
             - layout::SPLITTER * 2.
-            - 24.;
+            - crate::ui::zoom::unzoom(gpui_kit::px(layout::SCROLLBAR_W));
         let lanes = self
             .repo
             .as_ref()
@@ -713,7 +713,8 @@ impl Tab {
         let content = self.wip_row_content(cx);
         let mut content = Some(content);
         let mut out = base;
-        for col in self.graph_cols.clone() {
+        for (i, &col) in self.graph_cols.iter().enumerate() {
+            let ahead = &self.graph_cols[i..];
             let width = match col {
                 GraphColumn::Refs => prefs.refs_width,
                 GraphColumn::Author => prefs.author_width,
@@ -746,6 +747,9 @@ impl Tab {
                         .pl_2()
                         .children(content.take().unwrap_or_default()),
                 ),
+                // Empty cells after the message give their room to it, unless the lanes come later
+                // and must stay in their column.
+                _ if content.is_none() && !ahead.contains(&GraphColumn::Graph) => out,
                 _ => out.child(div().flex_none().w(px(width))),
             };
         }

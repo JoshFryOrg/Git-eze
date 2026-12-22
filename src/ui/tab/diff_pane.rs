@@ -3,6 +3,33 @@
 use super::*;
 use crate::ui::zoom::px;
 
+/// A file's name, then its folder, small and muted: short of room, the folder gives way first.
+fn file_label(
+    id: &str,
+    key: usize,
+    path: String,
+    theme: &gpui_kit::component::Theme,
+) -> Vec<AnyElement> {
+    let name_id = SharedString::from(format!("{id}-label-{key}"));
+    match path.trim_end_matches('/').rfind('/') {
+        None => vec![clip(name_id, path).flex_1().into_any_element()],
+        Some(at) => vec![
+            clip(name_id, path[at + 1..].to_string())
+                .flex_shrink(1.)
+                .into_any_element(),
+            clip(
+                SharedString::from(format!("{id}-folder-{key}")),
+                path[..at].to_string(),
+            )
+            .flex_grow(1.)
+            .flex_shrink(1000.)
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .into_any_element(),
+        ],
+    }
+}
+
 impl Tab {
     pub(in crate::ui::tab) fn render_diff(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
@@ -348,7 +375,7 @@ impl Tab {
                 .when(active, |d| d.bg(theme.list_active))
                 .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
                 .child(super::status::mark(&badge, &theme))
-                .child(clip(SharedString::from(format!("{id}-label-{key}")), label).flex_1())
+                .children(file_label(id, key, label, &theme))
                 .children(self.lfs_marks(&path_for_marks, key, cx))
                 .children(action)
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {

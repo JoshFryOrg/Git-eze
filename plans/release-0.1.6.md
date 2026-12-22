@@ -14,7 +14,7 @@ Everything the maintainer asked for in 0.1.6 (2026-12-21 and 2026-12-22). Delete
 | 6 | Safety: Discard can be put back; changes that block a switch can be brought along or left in a stash | done |
 | 7 | Finding: branches and commits in the palette; the toolbar's branch name opens it | done |
 | 8 | Lists: stage or unstage a folder; tags in version order with a next version offered; pull all in a workspace, catch-up only | done |
-| 9 | Looks: file name before its folder; the commit button says what it does and why it can't; quiet Changed / All files; tab dots; "Uncommitted changes"; copy icon by the commit id; one-line changes banner; graph up to the scrollbar | |
+| 9 | Looks: file name before its folder; the commit button says what it does and why it can't; quiet Changed / All files; tab dots; "Uncommitted changes"; copy icon by the commit id; one-line changes banner; graph up to the scrollbar | done |
 | 10 | Previews: fonts, and more PDF pages (`decisions/file-preview.md`, D5) | |
 | 11 | Installer: restyled screens, shown for updates too, with a ticked "Launch Git-eze" (D17) | |
 | 12 | Smaller and faster builds: measure, then cut (crypto library, embedded icons, duplicate crates, profile, parallel release jobs) | |
