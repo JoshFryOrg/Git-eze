@@ -791,6 +791,7 @@ impl Tab {
                         &pics,
                         px((width - room).max(40.)),
                         Some(lane),
+                        self.is_switching(first),
                     )
                     .h(px(chip_height(&theme))),
                 )
@@ -849,6 +850,7 @@ impl Tab {
                             &pics,
                             chip_max,
                             Some(lane),
+                            self.is_switching(l),
                         )
                         .h(px(chip_height(&theme)))
                         // As wide as the cell at least, so the stack lines up as one column.

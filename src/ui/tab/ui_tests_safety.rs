@@ -74,3 +74,29 @@ fn undo_puts_a_discarded_file_back(cx: &mut TestAppContext) {
     h.settle(cx);
     assert_eq!(read(), "mine\n");
 }
+
+/// While a switch runs the header says so, its label spins instead of being ticked and the
+/// sections about to change are dimmed; it is over only once the new branch is on screen.
+#[gpui_kit::test]
+fn a_running_switch_is_shown_until_it_is_on_screen(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["branch", "topic"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.settle(cx);
+    let solid = |cx: &mut TestAppContext| tab.read_with(cx, |t, _| t.solidity(s::Dims::All));
+    assert_eq!(solid(cx), 1.);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.checkout_local("topic".into(), window, cx))
+    });
+    tab.read_with(cx, |t, _| {
+        assert_eq!(t.switching_to().as_deref(), Some("topic"), "from the start");
+        assert!(!t.is_working(), "a blink shows nothing");
+    });
+    tab.update(cx, |t, _| t.activity_shown_now());
+    assert!(solid(cx) < 1.);
+    h.settle(cx);
+    assert_eq!(solid(cx), 1.);
+    tab.read_with(cx, |t, _| assert_eq!(t.switching_to(), None));
+}

@@ -257,7 +257,14 @@ impl Tab {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(self.render_sidebar(cx))
+                    .child(
+                        div()
+                            .flex_none()
+                            .h_full()
+                            .flex()
+                            .opacity(self.solidity(s::Dims::All))
+                            .child(self.render_sidebar(cx)),
+                    )
                     .when(!panels.folded, |d| {
                         d.child(self.splitter(
                             "split-sidebar",
@@ -319,13 +326,25 @@ impl Tab {
                         // screen while the new folder's status is read.
                         crate::ui::pattern::waiting(s::OPENING_REPO, cx).into_any_element()
                     } else {
-                        self.render_graph(window, cx).into_any_element()
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .flex()
+                            .opacity(self.solidity(s::Dims::All))
+                            .child(self.render_graph(window, cx))
+                            .into_any_element()
                     })
                     .child(self.splitter("split-detail", layout::Edge::Detail, detail_w, cx))
-                    .child(self.render_detail(cx)),
+                    .child(
+                        div()
+                            .flex_none()
+                            .h_full()
+                            .flex()
+                            .opacity(self.solidity(s::Dims::Changes))
+                            .child(self.render_detail(cx)),
+                    ),
             )
-            .relative()
-            .children(self.render_progress_toast(cx))
     }
 
     pub(in crate::ui::tab) fn view_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {

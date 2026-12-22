@@ -35,6 +35,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   toolbar, shortcut); one confirm for anything destructive, naming the thing; errors in plain words (git's own
   stderr in the error banner) with the next step offered; no settings needed for common work; progress with
   Cancel for anything slow (`Tab::run_long`). Each phase's proof runs the action cold, without docs.
+- **Every action shows that it is running, the same way** (maintainer, 2026-12-22): the header bar says what is
+  happening in a few words ("Switching to topic"), with a spinner, git's percentage where it gives one, Cancel where
+  it can be stopped and a line along its lower edge; what it changes is dimmed and its buttons are off until the
+  result is drawn; then it says it is done ("Switched to topic"). Nothing shows for an action over in 150 ms, so
+  quick ones don't flicker. No view invents its own spinner, banner or dimming: `Tab::doing` before the write.
+  Reason: a branch switch gave no sign of running until it had finished.
 - **Nothing overflows its column** (maintainer's request, 2026-12-14): graph columns, left panel rows, file
   lists, detail pane, toolbar labels. Every text cell clips with an ellipsis (`ui::labels::clip`) and shows its
   full value in a tooltip. Recipe in the `git-eze-ui-and-layout` skill.

@@ -19,6 +19,7 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         if self.repo.as_ref().is_some_and(|s| s.bisect.is_some()) {
+            self.doing(s::MARKING, "");
             self.run_write(
                 window,
                 cx,
@@ -42,6 +43,7 @@ impl Tab {
                 } else {
                     (other, id)
                 };
+                self.doing(s::MARKING, "");
                 self.run_write(
                     window,
                     cx,
@@ -76,6 +78,7 @@ impl Tab {
         if !self.repo.as_ref().is_some_and(|s| s.bisect.is_some()) || !self.can_act() {
             return;
         }
+        self.doing(s::MARKING, "");
         self.run_write(
             window,
             cx,
@@ -130,6 +133,7 @@ impl Tab {
             s::BISECT_STOP_BODY.to_string(),
             s::BISECT_STOP,
             |this, w, cx| {
+                this.doing(s::ENDING_SEARCH, "");
                 this.run_write(
                     w,
                     cx,

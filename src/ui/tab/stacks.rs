@@ -41,6 +41,7 @@ impl Tab {
             cx.notify();
             return;
         };
+        self.doing(s::SAVING_STACK, "");
         self.run_write_with(
             window,
             cx,
@@ -73,6 +74,7 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.doing(s::SAVING_STACK, "");
         self.run_write(
             window,
             cx,
@@ -164,6 +166,7 @@ impl Tab {
         let Some(target) = self.forge_target(cx) else {
             return;
         };
+        self.doing(s::OPENING_REQUESTS, "");
         self.run_write_with(
             window,
             cx,

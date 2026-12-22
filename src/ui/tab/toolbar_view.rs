@@ -76,7 +76,7 @@ impl Tab {
                         this.open_palette(tools::PaletteKind::Repos, w, cx)
                     })),
             )
-            .children(branch.map(|b| {
+            .children(self.switching_to().map(String::from).or(branch).map(|b| {
                 clip("branch-title", b)
                     .flex_shrink(1.)
                     .max_w(px(260.))
@@ -88,7 +88,16 @@ impl Tab {
                     .child(self.render_remote_buttons(cx))
                     .children(self.render_checks_button(cx))
             })
-            .child(div().flex_1())
+            // What is running: always here, in the bar's free room (maintainer, 2026-12-22).
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex()
+                    .justify_center()
+                    .px_3()
+                    .children(self.activity_status(cx)),
+            )
             .when(self.narrow, |d| d.child(self.render_more_menu(cx)))
             .when(!self.narrow, |d| d.child(self.render_open_button(cx)))
             .when(
@@ -135,7 +144,12 @@ impl Tab {
                         ),
                 )
             });
-        div().flex_none().relative().child(bar).children(shades)
+        div()
+            .flex_none()
+            .relative()
+            .child(bar)
+            .children(shades)
+            .children(self.activity_line())
     }
 
     /// On a narrow window: Open, Clone (the wide Open button's menu order) and the command log

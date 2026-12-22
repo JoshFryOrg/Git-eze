@@ -1,7 +1,9 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
+mod activity;
 mod features;
 mod reviews;
+pub use activity::*;
 pub use features::*;
 pub use reviews::*;
 
@@ -277,8 +279,8 @@ pub const CLONE_URL_HINT: &str = "https://github.com/owner/name";
 pub const CLONE_SAVE_IN: &str = "Save in";
 pub const CLONE_CHOOSE: &str = "Choose…";
 pub const CLONE_INTO: &str = "Clones into";
-pub const LOCAL_ONLY: &str = "local only: not on the remote";
 pub const NOT_PUSHED: &str = "not pushed";
+pub const LOCAL_ONLY: &str = "local only: not on the remote";
 
 // History operations, undo and redo, stashes, patches, hooks
 pub const RESET_MENU: &str = "Reset current branch to here";

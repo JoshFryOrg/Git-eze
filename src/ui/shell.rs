@@ -454,6 +454,10 @@ impl Shell {
                         .text_color(theme.muted_foreground),
                 )
             })
+            // A tab you are looking at says it in its own header bar.
+            .when(!active && t.read(cx).is_working(), |d| {
+                d.child(crate::ui::pattern::spinner(cx))
+            })
             .child(
                 clip(("tab-title", ix), title.to_string())
                     .flex_1()

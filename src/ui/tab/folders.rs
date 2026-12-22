@@ -83,6 +83,7 @@ impl Tab {
             return;
         }
         self.op_notice = Some(s::JOSH_OPENING.to_string());
+        self.doing(s::OPENING_VIEW, "");
         self.run_write_with(
             window,
             cx,
@@ -171,6 +172,7 @@ impl Tab {
                 }
                 this.op_notice = Some(s::JOSH_OPENING.to_string());
                 let d2 = dest.clone();
+                this.doing(s::SPLITTING, "");
                 this.run_write_with(
                     w,
                     cx,
@@ -203,6 +205,7 @@ impl Tab {
             s::JOSH_CLEAR_BODY.into(),
             s::JOSH_CLEAR,
             |this, w, cx| {
+                this.doing(s::CLEARING_VIEWS, "");
                 this.run_write_with(
                     w,
                     cx,
@@ -232,6 +235,7 @@ impl Tab {
             cx.notify();
             return;
         };
+        self.doing(s::WRITING_BACK, "");
         self.run_write_with(
             window,
             cx,

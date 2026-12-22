@@ -524,7 +524,8 @@ impl Tab {
             .and_then(|s| s.held_elsewhere(&r.name))
             .map(|w| format!("{} {}", s::WT_ELSEWHERE, w.path.display()));
         let is_head = r.is_head;
-        let text = if is_head {
+        let switching = is_head && self.switching_to().is_some_and(|to| to == r.name);
+        let text = if is_head && !switching {
             format!("● {label}")
         } else {
             label
@@ -535,6 +536,7 @@ impl Tab {
             .pl(px(8. + 12. * depth as f32))
             // Bold on the name only: a style on the row passes down into its right-click menu
             // (maintainer, 2026-12-18: the menu came out bold).
+            .when(switching, |d| d.child(crate::ui::pattern::spinner(cx)))
             .child(
                 crate::ui::labels::clip(("branch-name", ix), text)
                     .flex_1()

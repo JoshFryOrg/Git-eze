@@ -233,6 +233,7 @@ impl Tab {
                 format!("{sum}\n\n{body}")
             }
         };
+        self.doing(s::ASKING_AI, "");
         self.run_write_full(
             window,
             cx,

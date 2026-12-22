@@ -65,6 +65,7 @@ impl Tab {
         } else {
             format!("{title}\n\n{body}")
         };
+        self.doing(s::SETTING_ASIDE, "");
         self.run_write(
             window,
             cx,
@@ -535,7 +536,8 @@ impl Tab {
                                 crate::ui::button::Size::Regular,
                             )
                             .w_full()
-                            .label(if busy { s::WORKING } else { s::STASH_CHANGES })
+                            .loading(self.spins("stash-main"))
+                            .label(s::STASH_CHANGES)
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, w, cx| this.stash_from_box(w, cx))),
                             !busy,
@@ -601,13 +603,8 @@ impl Tab {
                                     crate::ui::button::Size::Regular,
                                 )
                                 .w_full()
-                                .label(if busy {
-                                    s::WORKING
-                                } else if amend {
-                                    s::AMEND_BTN
-                                } else {
-                                    s::COMMIT_BTN
-                                })
+                                .loading(self.spins("commit"))
+                                .label(if amend { s::AMEND_BTN } else { s::COMMIT_BTN })
                                 .disabled(busy)
                                 .on_click(
                                     cx.listener(|this, _, w, cx| this.commit(false, false, w, cx)),

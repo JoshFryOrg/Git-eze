@@ -57,6 +57,7 @@ impl Tab {
             desc,
             move |this, w, cx| {
                 let p = p.clone();
+                this.doing(s::PUTTING_BACK, "");
                 this.run_write(
                     w,
                     cx,
@@ -79,6 +80,7 @@ impl Tab {
             s::BACKUPS_CLEAR_BODY.into(),
             s::BACKUPS_CLEAR,
             |this, w, cx| {
+                this.doing(s::CLEARING_BACKUPS, "");
                 this.run_write_with(
                     w,
                     cx,

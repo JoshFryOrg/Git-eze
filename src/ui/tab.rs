@@ -16,6 +16,7 @@ use crate::ui::{button::IconSegment, icons};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 
 mod accounts;
+mod activity;
 mod ai;
 mod ai_assist;
 mod bisect;
@@ -277,10 +278,14 @@ pub struct Tab {
     /// they stay until the menu closes, or the menu (its trigger) would vanish with them.
     refs_held: bool,
     /// The long command running now (fetch, pull, push, clone) and its progress.
-    progress: Option<(&'static str, crate::git::runner::Progress)>,
-    /// What the last long command finished ("Pushed"), shown until the refresh after it has
-    /// redrawn the graph and a moment more, so the moved branch is seen with the notice.
-    progress_done: Option<&'static str>,
+    progress: Option<crate::git::runner::Progress>,
+    /// What the user's action is doing, shown until its result is on screen (`activity`).
+    activity: Option<activity::Activity>,
+    activity_ids: u64,
+    /// What it finished ("Pushed"), shown for a moment more.
+    activity_done: Option<SharedString>,
+    /// The words for the write about to start.
+    next_doing: Option<(s::Doing, SharedString)>,
     /// A saved view's search, applied on the next frame (`Some(None)` closes the search).
     view_search: Option<Option<crate::git::search::Query>>,
     _progress_task: Option<Task<()>>,
@@ -652,7 +657,7 @@ impl Tab {
         icon: IconName,
         label: impl Into<SharedString>,
     ) -> crate::ui::toolbar::ToolbarButton {
-        crate::ui::button::toolbar(id, icon, label, self.narrow)
+        crate::ui::button::toolbar(id, icon, label, self.narrow).running(self.spins(id))
     }
 
     /// The panel widths and graph columns: as being dragged, else as saved.

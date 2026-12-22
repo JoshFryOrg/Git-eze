@@ -82,7 +82,10 @@ impl Tab {
             ai_status: None,
             ai_draft: None,
             refresh_pending: false,
-            progress_done: None,
+            activity: None,
+            activity_ids: 0,
+            activity_done: None,
+            next_doing: None,
             view_search: None,
             hovered_row: None,
             line_selection: None,
@@ -624,8 +627,8 @@ impl Tab {
     /// What follows every refresh once its graph is in place.
     fn refresh_ended(&mut self, cx: &mut Context<Self>) {
         self.read_signatures(cx);
-        if self.progress_done.is_some() && !self.refresh_pending {
-            self.clear_done_later(cx);
+        if !self.refresh_pending {
+            self.activity_on_screen(cx);
         }
         if std::mem::take(&mut self.refresh_pending) {
             self.refresh(cx);

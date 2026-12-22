@@ -27,6 +27,11 @@ impl Tab {
         let shown = backup.clone();
         let again = to.clone();
         let left = matches!(changes, Changes::Leave(_));
+        let name = match &to {
+            To::Branch(n) | To::Remote { local: n, .. } | To::CatchUp { local: n, .. } => n.clone(),
+            To::Commit(id) => crate::git::oid::short(id, 7).to_string(),
+        };
+        self.doing(s::SWITCHING, &name);
         self.run_write_full(
             window,
             cx,
@@ -45,6 +50,7 @@ impl Tab {
                 Switched::Done => {}
                 Switched::Clashed => this.op_error = Some(s::SWITCH_CLASHED.to_string()),
                 Switched::Blocked => {
+                    this.activity_dropped();
                     this.show_switch_undone(shown);
                     this.ask_changes(again, window, cx);
                 }
@@ -245,6 +251,7 @@ impl Tab {
                             w.close_dialog(cx);
                             let (rb, lb) = (rr.clone(), lr.clone());
                             let _ = wr.update(cx, |this, cx| {
+                                this.doing(s::RESETTING_BRANCH, &lb);
                                 this.run_write(
                                     w,
                                     cx,
@@ -309,6 +316,7 @@ impl Tab {
             s::RENAME,
             move |this, v, window, cx| {
                 let (old, new) = (old.clone(), v[0].clone());
+                this.doing(s::RENAMING_BRANCH, &new);
                 this.run_write(
                     window,
                     cx,
@@ -566,6 +574,7 @@ impl Tab {
             s::SET_UPSTREAM,
             move |this, v, window, cx| {
                 let (branch, up) = (branch.clone(), v[0].clone());
+                this.doing(s::LINKING_BRANCH, "");
                 this.run_write(
                     window,
                     cx,
@@ -595,6 +604,7 @@ impl Tab {
             s::DELETE,
             move |this, window, cx| {
                 let name = name.clone();
+                this.doing(s::DELETING_TAG, &name);
                 this.run_write(
                     window,
                     cx,

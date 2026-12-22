@@ -16,6 +16,7 @@ impl Tab {
             cx.notify();
             return;
         }
+        self.doing(s::SETTING_ASIDE, "");
         self.run_write(
             window,
             cx,
@@ -89,6 +90,7 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.doing(s::BRINGING_BACK, "");
         self.run_write(
             window,
             cx,
@@ -142,6 +144,7 @@ impl Tab {
             s::DELETE,
             move |this, w, cx| {
                 let sel = sel.clone();
+                this.doing(s::DELETING_STASH, "");
                 this.run_write(
                     w,
                     cx,

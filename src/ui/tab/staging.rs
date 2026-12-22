@@ -122,6 +122,9 @@ impl Tab {
             return;
         };
         let repo = state.repo.clone();
+        if self.progress.is_none() {
+            self.activity_begin(None, cx);
+        }
         self.busy = true;
         self.op_error = None;
         self.op_notice = None;
@@ -132,10 +135,10 @@ impl Tab {
             let result = f(repo).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
-                if let Some((label, _)) = this.progress.take()
-                    && result.is_ok()
-                {
-                    this.progress_done = Some(super::branches::done_label(label));
+                this.progress = None;
+                match &result {
+                    Ok(_) => this.activity_written(),
+                    Err(_) => this.activity_dropped(),
                 }
                 // Rows move after a write; the pointer's row is found again on its next move.
                 this.hovered_row = None;
@@ -282,6 +285,7 @@ impl Tab {
         let p = paths.clone();
         self.with_marker_check(paths, window, cx, move |this, window, cx| {
             let p = p.clone();
+            this.doing(s::STAGING, "");
             this.run_write(
                 window,
                 cx,
@@ -295,6 +299,7 @@ impl Tab {
     }
 
     fn unstage_paths(&mut self, paths: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::UNSTAGING, "");
         self.run_write(
             window,
             cx,
@@ -320,6 +325,7 @@ impl Tab {
             return;
         }
         self.with_marker_check(paths, window, cx, |this, window, cx| {
+            this.doing(s::STAGING, "");
             this.run_write(
                 window,
                 cx,
@@ -333,6 +339,7 @@ impl Tab {
     }
 
     pub(super) fn unstage_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::UNSTAGING, "");
         self.run_write(
             window,
             cx,
@@ -361,6 +368,7 @@ impl Tab {
             move |this, window, cx| {
                 let e = entry.clone();
                 let path = e.path.clone();
+                this.doing(s::DISCARDING, &path);
                 this.run_write_with(
                     window,
                     cx,
@@ -383,6 +391,7 @@ impl Tab {
     }
 
     fn ignore(&mut self, pattern: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::IGNORING, "");
         self.run_write(
             window,
             cx,
@@ -533,6 +542,7 @@ impl Tab {
                 .filter(|_| action == HunkAction::Discard)
                 .map(|s| s.path().to_string());
             let lost = path.clone().unwrap_or_default();
+            this.doing(s::APPLYING_LINES, "");
             this.run_write_with(
                 window,
                 cx,
