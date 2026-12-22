@@ -35,7 +35,8 @@ Written by agents and can be wrong: the maintainer is the authority. From the CL
 - **Settings are written only through `Settings::save_to`** (write then rename). The app watches the file and
   merges an outside change in (`settings::merge`, three-way, leaf by leaf, the file winning where it changed), and
   merges before its own save, so neither side clobbers the other.
-- **Nothing reads or stores a credential**; commands are argument vectors; tests use `tempfile` repos and throwaway
+- **Nothing stores a credential** (`account git-save` takes one on standard input, never as an argument, and hands
+  it to the user's git); commands are argument vectors; tests use `tempfile` repos and throwaway
   `GIT_EZE_*_DIR` folders (`tests/cli.rs`).
 - **GitHub commands run the user's `gh`** with the account the app shows for the repository
   (`github::accounts::shown_account`, D15), through `github::Gh`; origin not on GitHub is exit 5 `not_github`, gh
@@ -71,4 +72,8 @@ Written by agents and can be wrong: the maintainer is the authority. From the CL
   the same preview with exit 0. They resolve the profile with `ai::ready` (the app's switches, D1; folder policy,
   D4; cost only for API-key sign-ins, D6), never write anything (`ai commit-message` prints a message, it never
   commits), and are tested through `*_with` functions with `ai::fake::FakeClaude`. Codes: `claude_missing` (6),
-  `signed_out`, `ai_off`, `nothing_staged` (5), `no_answer`, `rate_limited`, `timeout` (1).
+  `signed_out`, `ai_off`, `nothing_staged` (5), `no_answer`, `rate_limited`, `timeout` (1), and for a hosted service
+  `key_missing`, `key_refused`, `key_scope`. `ai key-set` reads the key from stdin, never an argument.
+  `ai commit-split` prints a plan and commits nothing; `ai commit-split-apply` sends nothing and makes the plan's
+  commits. The plan holds the commit and the tree it was made from, so one made before the files changed is refused
+  (`plan_outdated`, 5), and an edited one goes through the same check as the app's (`bad_plan`, 2).

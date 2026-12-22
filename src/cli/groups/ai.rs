@@ -15,6 +15,10 @@ use crate::cli::output::{CliError, Outcome};
 pub async fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
     match cmd {
         AiCmd::Status => status(cx).await,
+        AiCmd::KeySet { model } => super::ai_key::set(model.as_deref(), cx).await,
+        AiCmd::CommitSplit => super::ai_split::plan(cx).await,
+        AiCmd::CommitSplitApply { plan } => super::ai_split::apply(plan, cx).await,
+        AiCmd::KeyRemove => super::ai_key::remove(cx).await,
         AiCmd::CommitMessage { draft } => {
             let (settings, repo) = cx.open().await?;
             let prefs = settings.repo(&repo.root).ai;
@@ -64,6 +68,14 @@ pub async fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
     }
 }
 
+/// Who gets what is sent, in the question asked before it goes; a hosted service also charges.
+fn receiver(ready: &ai::Ready) -> String {
+    match ready.provider.service() {
+        Some(service) => format!("{0} (charged to your {0} account)", service.company),
+        None => ready.provider.profile().name.clone(),
+    }
+}
+
 /// Sends one request after the command line's preview: `--dry-run` answers `data` and sends
 /// nothing; without `--yes` it stops (exit 3) saying `what`; otherwise the answer's JSON comes
 /// back, with the cost added to `extra` for API-key sign-ins (D6).
@@ -77,12 +89,9 @@ pub(crate) async fn send(
     if cx.dry_run {
         return Ok(None);
     }
-    cx.confirm(
-        format!("this sends {what} to {}", ready.cli.profile.name),
-        data,
-    )?;
+    cx.confirm(format!("this sends {what} to {}", receiver(ready)), data)?;
     let out = ready
-        .cli
+        .provider
         .run(req, &mut |_| {}, &crate::git::runner::Progress::default())
         .await
         .map_err(ai_error)?;
@@ -95,12 +104,12 @@ pub(crate) async fn send(
 }
 
 /// A dry run's answer: what would be sent.
-fn dry(mut data: Value) -> Outcome {
+pub(super) fn dry(mut data: Value) -> Outcome {
     data["dry_run"] = json!(true);
     Outcome::new(data, "dry run: nothing was sent")
 }
 
-fn with_cost(mut d: Value, cost: Option<f64>) -> Value {
+pub(super) fn with_cost(mut d: Value, cost: Option<f64>) -> Value {
     if let Some(c) = cost {
         d["cost_usd"] = json!(c);
     }
@@ -108,7 +117,7 @@ fn with_cost(mut d: Value, cost: Option<f64>) -> Value {
 }
 
 /// Files a prepared diff sends and holds back, for the preview's `data` and words.
-fn diff_preview(p: &crate::ai::context::Prepared) -> (String, Value) {
+pub(super) fn diff_preview(p: &crate::ai::context::Prepared) -> (String, Value) {
     let names: Vec<&str> = p.files.iter().map(|f| f.path.as_str()).collect();
     let mut what = format!(
         "{} file(s) ({} bytes): {}",
@@ -403,7 +412,7 @@ pub(crate) async fn conflict_with(
     cx: &Context,
 ) -> Result<Outcome, CliError> {
     let data = json!({
-        "profile": ready.cli.profile.name,
+        "profile": ready.provider.profile().name,
         "files": input.prepared.files,
         "bytes": input.prepared.bytes(),
         "conflicts": input.doc.conflicts(),
@@ -418,12 +427,12 @@ pub(crate) async fn conflict_with(
             "this sends the {} conflict(s) of {} and the lines around them to {}",
             input.doc.conflicts(),
             input.path,
-            ready.cli.profile.name
+            receiver(ready)
         ),
         data,
     )?;
     let out = ready
-        .cli
+        .provider
         .run(
             &conflict_hunks::request(input),
             &mut |_| {},
@@ -485,7 +494,7 @@ pub(crate) async fn commit_message_with(
     input: &commit_message::Input,
     cx: &Context,
 ) -> Result<Outcome, CliError> {
-    let data = preview(input, &ready.cli.profile.name);
+    let data = preview(input, &ready.provider.profile().name);
     if cx.dry_run {
         let mut d = data;
         d["dry_run"] = json!(true);
@@ -526,7 +535,7 @@ pub(crate) async fn commit_message_with(
         format!(
             "this sends {} to {}{}",
             names.join(", "),
-            ready.cli.profile.name,
+            receiver(ready),
             if held.is_empty() {
                 String::new()
             } else {
@@ -536,7 +545,7 @@ pub(crate) async fn commit_message_with(
         data,
     )?;
     let out = ready
-        .cli
+        .provider
         .run(
             &commit_message::request(input),
             &mut |_| {},
@@ -580,6 +589,13 @@ async fn status(cx: &Context) -> Result<Outcome, CliError> {
                 d["missing_profile"] = json!(m);
             }
         }
+    }
+    let hosted = match &resolved {
+        ai::Resolved::Use { profile, .. } => ai::hosted::service(profile.provider),
+        ai::Resolved::Off(_) => None,
+    };
+    if let Some(service) = hosted {
+        return super::ai_key::status(service, d).await;
     }
     if let Some(p) = &program {
         d["program"] = json!(p);
@@ -641,6 +657,13 @@ pub(crate) fn ai_error(e: AiError) -> CliError {
             "signed_out",
             Some("run `claude auth login` in a terminal"),
         ),
+        ErrorKind::KeyMissing => (
+            exit::PRECONDITION,
+            "key_missing",
+            Some("`git-eze-cli ai key-set` with the key on standard input, or Settings in the app"),
+        ),
+        ErrorKind::KeyRefused => (exit::REFUSED, "key_refused", None),
+        ErrorKind::KeyScope => (exit::REFUSED, "key_scope", None),
         ErrorKind::Off => (
             exit::PRECONDITION,
             "ai_off",
@@ -696,14 +719,14 @@ mod tests {
         let fake = FakeClaude::new();
         fake.reply(include_str!("../../ai/claude/fixtures/stream-ok.jsonl"));
         let ready = ai::Ready {
-            cli: ai::claude::ClaudeCli {
+            provider: ai::Backend::Program(ai::claude::ClaudeCli {
                 program: fake.program.clone(),
                 profile: ai::Profile::default(),
                 app_dir: fake.dir.path().join("work"),
                 repo_dir: Some(d.clone()),
                 cap_cost: false,
                 log: repo.git.log.clone(),
-            },
+            }),
             sign_in: ai::SignIn {
                 logged_in: true,
                 auth_method: Some("claude.ai".into()),
@@ -762,14 +785,14 @@ mod tests {
         ]}});
         fake.reply(&format!("{answer}\n"));
         let ready = ai::Ready {
-            cli: ai::claude::ClaudeCli {
+            provider: ai::Backend::Program(ai::claude::ClaudeCli {
                 program: fake.program.clone(),
                 profile: ai::Profile::default(),
                 app_dir: fake.dir.path().join("work"),
                 repo_dir: None,
                 cap_cost: false,
                 log: repo.git.log.clone(),
-            },
+            }),
             sign_in: ai::SignIn {
                 logged_in: true,
                 ..ai::SignIn::default()
@@ -809,14 +832,14 @@ mod tests {
                 "structured_output": {"explanation": "Behind.", "steps": ["Pull first"], "command": "git pull"}})
         ));
         let mut ready = ai::Ready {
-            cli: ai::claude::ClaudeCli {
+            provider: ai::Backend::Program(ai::claude::ClaudeCli {
                 program: fake.program.clone(),
                 profile: ai::Profile::default(),
                 app_dir: fake.dir.path().join("work"),
                 repo_dir: None,
                 cap_cost: false,
                 log: crate::git::CommandLog::default(),
-            },
+            }),
             sign_in: ai::SignIn {
                 logged_in: true,
                 auth_method: Some("api_key".into()),

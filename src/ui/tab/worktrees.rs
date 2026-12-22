@@ -425,6 +425,7 @@ impl Tab {
     pub(super) fn switch_to_worktree(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_diff(cx);
         self.rebase = None;
+        self.split = None;
         self.conflict = None;
         self.repo_page = None;
         self.open(path, cx);
@@ -441,6 +442,7 @@ impl Tab {
         if target == super::tools::Target::Here {
             self.close_diff(cx);
             self.rebase = None;
+            self.split = None;
             self.conflict = None;
             self.repo_page = None;
         }

@@ -94,6 +94,13 @@ Written by agents and can be wrong: the maintainer is the authority.
   update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
   as the exact command first. Checks run at most once a day and are off with the "Check for updates daily" switch in Settings > Advanced (`no_update_check`).
   Archives are unpacked by the system `tar` through `Runner`. Code: `src/updates/`, `ui::tab::updates`.
+- **Without a working `gh`, the app's own updates come straight from GitHub** (maintainer, 2026-12-22: "We can offer
+  direct calls out. For gh, we should ideally use that as it uses our PAT token flow, but we should be open to how
+  people work."). `updates::direct::source` picks gh whenever it is there and signed in. The direct way asks only
+  `api.github.com` and `github.com`, and follows a redirect itself, only over HTTPS and only to the two hosts GitHub
+  serves release files from (`FILE_HOSTS`). No credential, cookie or detail of the user goes with it; the version
+  choice, SHA-256 check and confirmation are the same; sizes are capped; being offline or over GitHub's hourly limit
+  is said plainly. "Check for updates daily" turns it off too. josh, git and gh still need gh to look for a newer one.
 - **Anything else that needs the network goes through `git` or `gh`.** A new network call of the app's own is the
   maintainer's decision, asked first.
 - **Tests make no network calls**: avatar tests cover the pure URL and hash functions only; GitHub tests parse
@@ -103,7 +110,8 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **AI assistance through provider programs** (maintainer's request, 2026-12-15; `decisions/ai-assist.md`, D1-D7). Code:
   `src/ai/`.
   - The provider is the user's own program (`claude` first), found in settings then on `PATH` (`ai::locate`), run
-    through `Runner` as an argument vector; the app has no AI SDK and no HTTP of its own to any AI service.
+    through `Runner` as an argument vector. The one other way is a hosted service the user set up with their own key
+    (below).
   - **No tools, no session, no customisations**: every call is `claude -p --output-format stream-json --verbose
     --include-partial-messages --json-schema <schema> --tools "" --permission-mode dontAsk
     --no-session-persistence --strict-mcp-config --disable-slash-commands --system-prompt <one fixed line>`, plus
@@ -135,7 +143,22 @@ Written by agents and can be wrong: the maintainer is the authority.
     API key or console billing (D6).
   - **The app writes, never the provider**: a suggestion is applied by the app's typed writes after the user
     accepts it.
-  - **Tests make no AI calls**: a fake provider program (`ai::fake::FakeClaude`) and recorded JSON fixtures.
+  - **Tests make no AI calls**: a fake provider program (`ai::fake::FakeClaude`), recorded JSON fixtures, and a local
+    test server for the hosted service.
+- **AI through a hosted service** (maintainer, 2026-12-22: "We can offer direct calls out."; `decisions/ai-assist.md`
+  D11). Code: `src/ai/hosted/`. One service so far, the Anthropic Messages API.
+  - **Off until the user sets it up** in Settings (or `git-eze-cli ai key-set`) with a key of their own, and then on a
+    user action only, through the same filter, limits, timeout and Cancel as the program. Its one-time notice is its
+    own (`AiSettings::services_seen`): it names the service and says each request is charged to the user's account.
+  - **The key** is typed into a masked field, or read from stdin, held as a `secret::Secret`, and tried with a free
+    request before it is kept. It lives in the system's credential store (`hosted::key`), is never shown again, and
+    Remove deletes it. With no store, the app says so and holds it in memory until it closes; the command line, which
+    would forget it at once, refuses. A run with `GIT_EZE_DATA_DIR` never touches the store.
+  - **It goes into one header, to `api.anthropic.com`, over HTTPS.** No redirect is followed. An error holds the
+    kind, status and request id, never the service's own text, which could quote what was sent. The command log
+    says `POST <address> [N bytes]`. `logging::allowed` drops `ureq`'s trace events, which would print headers.
+  - **Cost**: every request is charged, so the price is always shown, and the longest answer asked for is worked out
+    from the profile's cap (`max_cost_usd`). A second model standing in for one that declined can go past the cap.
 - **The control channel is local only** (CLI plan D3, phase 4; `src/control/`): a per-user named pipe on Windows
   (DACL granting only the current user's SID, `PIPE_REJECT_REMOTE_CLIENTS`, the first instance claimed so the name
   cannot be squatted) or a Unix socket (0700 folder, 0600 socket, the peer's uid checked), never a TCP port.
@@ -149,10 +172,10 @@ Written by agents and can be wrong: the maintainer is the authority.
 
 Bitbucket Cloud is the authorized exception to the provider CLI and direct-network rules above.
 `forge::bitbucket` asks the user's git for a saved credential using `git credential fill` through
-`Runner::credential_fill`, in background mode with prompts disabled (`GCM_INTERACTIVE=Never` too).
+`Runner::credential` (`Credential::Fill`), in background mode with prompts disabled (`GCM_INTERACTIVE=Never` too).
 Git applies the repository's configured credential username and helper, with its default selection when
 no username is configured. The app consumes the password as an API Bearer token for one HTTPS request to
-`api.bitbucket.org/2.0/`, then drops the credential. It never stores, logs, approves or rejects credentials;
+`api.bitbucket.org/2.0/`, then drops the credential. The Bitbucket code never stores, logs, approves or rejects credentials;
 git remains their owner. No credential cache, token environment variable or app account folder is used.
 
 The transport refuses redirects and non-API pagination links, bounds each response and request duration,
@@ -163,3 +186,23 @@ Tests use an injected transport and throwaway git repositories, never the real p
 Sources checked 2026-12-16: https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/
 (API tokens support Bearer authentication without the REST Basic-auth email),
 https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/ (PR API).
+
+## Signing in to git with a name and a token or password (2026-12-22)
+
+The maintainer, 2026-12-22: "We should allow for HTTPS passwords also, however by default we want to offer PAT
+tokens. We can offer direct calls out. For gh, we should ideally use that as it uses our PAT token flow, but we
+should be open to how people work." So (`git::saved_login`, `ui::tab::signin_git`, `git-eze-cli account git-save`):
+
+- **A token stays first and is the default**; "Use a name and password" is the second choice, for any HTTPS remote.
+  GitHub tokens still go to gh where it is installed. Plain HTTP is refused: it sends the password in the open.
+- **The user's git keeps it, never the app**: `git credential approve` on stdin. It is read back once with `fill`,
+  because `approve` says nothing when a helper drops what it is given, then tried with `ls-remote`. One the server
+  refuses is forgotten at once (`git credential reject`), so it can be typed again.
+- **No helper set up is said before anything is typed**, and there is then no field. `store` (a plain text file) and
+  `cache` (memory) are named as what they are.
+- **Hosts known to refuse account passwords** (`Target::tokens_only`: GitHub, Bitbucket Cloud, Azure DevOps; checked
+  against their docs 2026-12-22) lead back to a token. GitLab and Codeberg refuse one only with two-step sign-in, so
+  the screen says to use a token then.
+- **The text lives in a `secret::Secret`** (its `Debug` hides it, wiped on drop). It is in no argument, address, log,
+  error or setting, and everything a helper prints is dropped (`runner::Credential`). The tests use a made-up secret
+  and look for it in each.

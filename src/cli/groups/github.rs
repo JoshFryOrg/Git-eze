@@ -864,6 +864,9 @@ pub async fn account(cmd: &AccountCmd, cx: &Context) -> Result<Outcome, CliError
                 human,
             ))
         }
+        AccountCmd::GitStatus | AccountCmd::GitSave { .. } | AccountCmd::GitForget { .. } => {
+            super::git_login::run(cmd, cx).await
+        }
         AccountCmd::Get => {
             let repo = cx.repo(&settings).await?;
             let chosen = settings.repo(&repo.root).gh_account;

@@ -78,6 +78,10 @@ pdfium-render = { version = "0.9.7", default-features = false, features = ["pdfi
 # MIT OR Apache-2.0; already in the tree through gpui (vetted 2026-12-22 at 0.25.1, the latest, not
 # yanked). Reads a changed font's names and draws its letters in file previews; safe code only.
 ttf-parser = "0.25"
+# MIT OR Apache-2.0 (vetted 2026-12-22 at 4.2.0, not yanked; tree in rulebook/dependencies.md). Keeps a hosted AI
+# service's key in the system's own store: Credential Manager, Keychain, or the Secret Service over the zbus
+# already here.
+keyring = { version = "4.2", default-features = false, features = ["v1"] }
 
 # The control channel's endpoint (CLI plan D3, D6): a named pipe on Windows with a DACL for the
 # current user only, a Unix socket with the peer's uid checked elsewhere. Both crates are already

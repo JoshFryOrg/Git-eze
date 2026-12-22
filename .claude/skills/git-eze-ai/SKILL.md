@@ -3,7 +3,7 @@ name: git-eze-ai
 description: Use in Git-eze before changing AI assistance (src/ai/, the AI commands in src/cli/groups/ai.rs, src/ui/tab/ai.rs): adding a task, changing what is sent, the claude CLI flags, sign-in folders, or tests that need a provider.
 ---
 
-last-verified: 2026-12-17
+last-verified: 2026-12-22
 
 # AI assistance: the reasoning
 
@@ -12,7 +12,7 @@ Rules live in `rulebook/network-and-privacy.md` ("AI assistance through provider
 
 ## How a call is made
 
-- One provider today: the user's `claude` CLI (`src/ai/claude/`). Flags were checked against `claude --help`
+- Two providers: the user's `claude` CLI (`src/ai/claude/`, this section) and a hosted service (below). Flags were checked against `claude --help`
   2.1.346 and code.claude.com/docs/en/headless; check again before adding one.
 - Every call: `-p --output-format stream-json --verbose --include-partial-messages --json-schema <schema>
   --tools "" --permission-mode dontAsk --no-session-persistence --strict-mcp-config --disable-slash-commands
@@ -22,6 +22,24 @@ Rules live in `rulebook/network-and-privacy.md` ("AI assistance through provider
 - `--max-budget-usd` and the cost line only for API-key sign-ins (`SignIn::bills_by_key`, D6).
 - Accounts are `CLAUDE_CONFIG_DIR` folders under the app data dir (`ai-accounts/claude/<n>`); the app never sets a
   key or token. Sign-in runs `claude` in a terminal (`ai::accounts::add`).
+
+## The hosted service (`src/ai/hosted/`)
+
+`ai::Backend` is the program or the service; tasks only see `Provider`, so they need nothing extra. `hosted/mod.rs`
+is the call (retries, cancel, timeout, log), `anthropic.rs` the format (pure: body, stream reader, errors, prices),
+`key.rs` the store. Another service is a `ProviderKind`, a `Service` and a format module.
+
+Checked against platform.claude.com/docs on 2026-12-22; check again before changing any of it:
+
+- `anthropic-version: 2026-10-21`; effort is set explicitly and `thinking` left out. The models and prices are in
+  `anthropic::SERVICE`. The free key check is `GET /v1/models?limit=1`.
+- Structured output refuses `minimum`, `maxItems`, `maxLength` and the like, so `anthropic::schema` moves them into the
+  description; each task's `parse` still enforces them. A new task's schema goes through the "every task" test.
+- `"fallbacks": "default"` lets another model answer when the first declines. The answer is the **last** text block,
+  and `usage.iterations` prices each attempt.
+- A key for a whole organisation needs a workspace header; the app asks for a single-workspace key instead.
+
+Tests: `hosted::use_server(url)` points the thread at `test_server`, and `key.rs` has a store of its own under test.
 
 ## What is sent
 
@@ -45,6 +63,14 @@ user sees it before the first send per repo.
    hands the answer to `accept`, which only fills fields; the dialog's own OK does the write. One-field
    dialogs use `field_dialog` (create branch, stash). A standalone answer uses `ai_run_and_show` (Copy).
    The commit box streams `Event::Text` into `AiDraft`, greyed until "Use this message".
+
+**Commits split by AI** (`tasks/split_commits.rs`, `ui::tab::split_commits`, `cli::groups::ai_split`): the model is
+sent numbered changes and answers with numbers, so it can only sort what is there. `offered` maps a number to the
+changes it stands for (a file sent as its stat line is one number for all its hunks); a held-back file gets no
+number and stays uncommitted unless the user moves it in. `parse` keeps a change in the first commit that names
+it. The preview is shown every time, because the work sent is not only what the user staged. `Prepared.text` is the
+numbered text, so "Show full text" shows what really goes. When making the commits stops early, the editor stays open over the changes as they are then (`git::split_commits::carry`), because a
+message someone typed is not to be lost; for the same reason a commit emptied by moving stays, marked, and is not made.
 
 Why the preview is inline in dialogs: a second dialog over the first would hide the fields the answer fills.
 The commit box has no dialog, so it uses `ai_preview_dialog`.

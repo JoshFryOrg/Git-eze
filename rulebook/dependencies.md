@@ -25,7 +25,13 @@ Written by agents and can be wrong: the maintainer is the authority.
   render the real screens. It never reaches a release build (`[dev-dependencies]` only). It added 46 test-only
   crates to `Cargo.lock` (proptest, criterion, postage, env_logger and their trees), all MIT and/or Apache-2.0,
   none yanked.
-- **No network crate but `ureq`**, used only for author pictures and Bitbucket Cloud (see `rulebook/network-and-privacy.md`).
+- **No network crate but `ureq`**, used only for the app's own few HTTPS calls (each named in `rulebook/network-and-privacy.md`).
+- **`keyring`** 4.2.0 (vetted 2026-12-22, `ai::hosted::key`) keeps a hosted AI service's key in the system's own store:
+  Credential Manager, the macOS Keychain, or the Secret Service over D-Bus. It adds `keyring-core` 1.1.0 and one store
+  per system (`windows-native-keyring-store` 1.1.0, `apple-native-keyring-store` 1.0.3,
+  `zbus-secret-service-keyring-store` 1.0.1 with `secret-service` 5.2.0), all MIT OR Apache-2.0, none yanked
+  (crates.io API). Calling each system's store ourselves would be three sets of code around a secret. The service's own
+  Rust kit was not taken: it is a beta, needs a second async runtime and HTTP client, and `ureq` is already here.
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Latest packages where we can** (maintainer, 2026-12-21), even when the UI kit asks for an older release
   of something we use too.
