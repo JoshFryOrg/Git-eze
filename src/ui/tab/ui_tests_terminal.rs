@@ -211,6 +211,24 @@ fn closing_a_busy_window_asks_and_then_closes(cx: &mut TestAppContext) {
 }
 
 #[gpui_kit::test]
+fn updating_the_app_names_what_is_still_running(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let (h, view) = open_terminal(cx, &dir);
+    let body = |cx: &mut TestAppContext| {
+        h.tab(cx, 0)
+            .update(cx, |t, cx| t.self_update_body("9.9.9", cx))
+    };
+    assert!(!body(cx).contains("Still running"));
+    run_long(&h, &view, cx);
+    let named = body(cx);
+    assert!(
+        named.contains("9.9.9") && named.contains("Updating ends it"),
+        "{named}"
+    );
+}
+
+#[gpui_kit::test]
 fn exit_closes_the_panel_and_a_failure_stays(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();
     let dir = small_repo(tmp.path(), "repo");

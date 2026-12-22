@@ -39,7 +39,7 @@ pub(super) struct MovedTerminal {
 }
 
 /// The programs a question names, the first few of them.
-fn named(running: &[String]) -> String {
+pub(super) fn named(running: &[String]) -> String {
     const MOST: usize = 4;
     let mut names: Vec<&str> = running.iter().map(String::as_str).collect();
     names.sort_unstable();

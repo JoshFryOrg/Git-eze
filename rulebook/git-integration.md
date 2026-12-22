@@ -233,5 +233,5 @@ a built-in terminal.") starts the user's own shell. Reasoning and traps: `git-ez
   program. Reason: a program that prints without end must not freeze the window or fill memory.
 - **Nothing is left running.** Closing a terminal, tab or window ends its console programs, after asking when
   something other than a shell runs; a program with a window of its own, opened from the shell, stays.
-  Updating the app from the Updates page quits without that question.
+  Updating the app names those programs, in every window, in its own confirmation.
 - **Text that would run on pasting asks first**, unless the program says it takes pasted text whole.

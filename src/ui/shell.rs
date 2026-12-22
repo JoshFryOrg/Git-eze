@@ -229,6 +229,16 @@ impl Shell {
         self.terminals_free(&ids, window, cx, |_, w, cx| close_window(w, cx))
     }
 
+    /// The programs running in the terminals of this window's tabs, `except` one (a tab that asks
+    /// from inside its own update cannot be read).
+    pub fn terminals_running(&self, except: EntityId, cx: &App) -> Vec<String> {
+        self.tabs
+            .iter()
+            .filter(|t| t.entity_id() != except)
+            .flat_map(|t| t.read(cx).terminal_running(cx))
+            .collect()
+    }
+
     /// Whether nothing runs in the terminals of the tabs `ids`; else it asks, and does `then`
     /// when they may end.
     fn terminals_free(

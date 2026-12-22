@@ -42,6 +42,10 @@ pub fn term_end_body(programs: &str) -> String {
     format!("Still running in the terminal: {programs}. Closing ends it.")
 }
 
+pub fn term_update_body(programs: &str) -> String {
+    format!("Still running in the terminal: {programs}. Updating ends it.")
+}
+
 pub fn term_and_more(count: usize) -> String {
     format!(" and {count} more")
 }

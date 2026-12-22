@@ -205,6 +205,29 @@ impl Tab {
         );
     }
 
+    /// What updating does. It closes every window, so it names the programs still running in
+    /// their terminals.
+    pub(super) fn self_update_body(&self, version: &str, cx: &Context<Self>) -> String {
+        let body = if Platform::current().os == Os::Windows {
+            s::UPD_SELF_BODY_MSI
+        } else {
+            s::UPD_SELF_BODY
+        };
+        let this = cx.entity_id();
+        let mut running = self.terminal_running(cx);
+        for (_, shell) in app_state::shells(cx) {
+            if let Some(shell) = shell.upgrade() {
+                running.extend(shell.read(cx).terminals_running(this, cx));
+            }
+        }
+        let mut out = format!("{body} {version}");
+        if !running.is_empty() {
+            out.push_str("\n\n");
+            out.push_str(&s::term_update_body(&super::terminal::named(&running)));
+        }
+        out
+    }
+
     fn confirm_self_update(
         &mut self,
         version: String,
@@ -220,14 +243,7 @@ impl Tab {
             cx,
             ButtonVariant::Primary,
             (s::UPD_SELF_TITLE, s::UPD_SELF_OK),
-            format!(
-                "{} {version}",
-                if Platform::current().os == Os::Windows {
-                    s::UPD_SELF_BODY_MSI
-                } else {
-                    s::UPD_SELF_BODY
-                }
-            ),
+            self.self_update_body(&version, cx),
             move |this, w, cx| {
                 let (gh, log) = (this.settings.gh(), this.log.clone());
                 this.doing(s::UPDATING_APP, &version);
