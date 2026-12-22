@@ -96,10 +96,7 @@ impl Tab {
                                 .child(div().text_xs().child(s::AK_KEY))
                                 .child(Input::new(&input).cleanable(true)),
                         )
-                        .children(now.error.map(|e| line(e, theme.danger)))
-                        .when(now.busy, |d| {
-                            d.child(line(s::AK_CHECKING.into(), theme.muted_foreground))
-                        }),
+                        .children(now.error.map(|e| line(e, theme.danger))),
                 )
                 .confirm()
                 .ok_text(s::AK_SAVE)
@@ -138,6 +135,8 @@ impl Tab {
         w.refresh();
         let service: &'static Service = &anthropic::SERVICE;
         let hosted = Hosted::new(service, Profile::default(), key.clone(), self.log.clone());
+        self.doing(s::CHECKING_KEY, "");
+        let shown = self.activity_begin(None, cx);
         cx.spawn_in(w, async move |this, cx| {
             let kept = async {
                 hosted.check_key().await?;
@@ -150,6 +149,10 @@ impl Tab {
             .await;
             let _ = this.update_in(cx, |this, w, cx| {
                 state.borrow_mut().busy = false;
+                match kept {
+                    Ok(Some(_)) => this.activity_over(shown, cx),
+                    _ => this.activity_dropped(),
+                }
                 match kept {
                     Err(e) => state.borrow_mut().error = Some(crate::ui::tab::ai::error_words(&e)),
                     Ok(None) => {}
@@ -178,17 +181,21 @@ impl Tab {
             s::AK_REMOVE_TITLE,
             s::AK_REMOVE_BODY.into(),
             s::AK_REMOVE,
-            |_, w, cx| {
+            |this, w, cx| {
+                this.doing(s::REMOVING_KEY, "");
+                let shown = this.activity_begin(None, cx);
                 cx.spawn_in(w, async move |this, cx| {
                     let gone = key::forget(&anthropic::SERVICE).await;
                     let _ = this.update_in(cx, |this, _, cx| {
                         if gone.is_ok() {
+                            this.activity_over(shown, cx);
                             app_state::update_settings(cx, |s| {
                                 s.ai.remove_service(&anthropic::SERVICE)
                             });
                             this.op_notice = Some(s::AK_REMOVED.into());
                             this.read_ai_status(cx);
                         } else {
+                            this.activity_dropped();
                             this.op_error = Some(s::AK_NOT_REMOVED.into());
                         }
                         cx.notify();

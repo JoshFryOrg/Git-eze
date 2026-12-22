@@ -124,14 +124,17 @@ impl Tab {
         let page = self.updates_page.get_or_insert_with(Default::default);
         page.busy = true;
         page.error = None;
-        page.notice = Some(s::UPD_WORKING.into());
-        cx.notify();
+        page.notice = None;
+        let shown = self.activity_begin(None, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = work().await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Some(p) = this.updates_page.as_mut() {
                     p.busy = false;
-                    p.notice = None;
+                }
+                match result.is_ok() {
+                    true => this.activity_over(shown, cx),
+                    false => this.activity_dropped(),
                 }
                 match result {
                     Ok(v) => done(this, v, window, cx),
@@ -184,6 +187,7 @@ impl Tab {
             body,
             |this, w, cx| {
                 let (gh, log) = (this.settings.gh(), this.log.clone());
+                this.doing(s::INSTALLING_JOSH, "");
                 this.run_update(
                     w,
                     cx,
@@ -224,8 +228,9 @@ impl Tab {
                     s::UPD_SELF_BODY
                 }
             ),
-            |this, w, cx| {
+            move |this, w, cx| {
                 let (gh, log) = (this.settings.gh(), this.log.clone());
+                this.doing(s::UPDATING_APP, &version);
                 this.run_update(
                     w,
                     cx,
@@ -289,6 +294,7 @@ impl Tab {
             move |this, w, cx| {
                 let (c, git, log) = (c.clone(), this.settings.git(), this.log.clone());
                 let shown = c.display();
+                this.doing(s::RUNNING_COMMAND, &shown);
                 this.run_update(
                     w,
                     cx,

@@ -306,12 +306,18 @@ impl Tab {
             self.repo.as_ref().map(|st| st.repo.clone()),
         );
         let cloning = matches!(f.then, Some(After::Clone(_)));
+        self.doing(s::SIGNING_IN, &target.host);
+        let shown = self.activity_begin(None, cx);
         cx.spawn_in(w, async move |this, cx| {
             let r = match repo.filter(|_| !cloning) {
                 Some(repo) => repo.save_login(&target, &user, secret).await,
                 None => saved_login::save(&runner, &target, &user, secret).await,
             };
             let _ = this.update_in(cx, |this, w, cx| {
+                match r.is_ok() {
+                    true => this.activity_over(shown, cx),
+                    false => this.activity_dropped(),
+                }
                 this.signin_git_saved(r.map(|()| target), token, w, cx)
             });
         })
@@ -508,6 +514,7 @@ impl Tab {
             s::GL_FORGET,
             move |this, w, cx| {
                 let user = user.clone();
+                this.doing(s::FORGETTING_LOGIN, "");
                 this.run_write(
                     w,
                     cx,

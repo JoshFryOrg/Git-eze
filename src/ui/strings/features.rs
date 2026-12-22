@@ -79,7 +79,6 @@ pub const UPD_CMD_TITLE: &str = "Run this update command?";
 pub const UPD_CMD_BODY: &str = "Git-eze will run exactly this command:";
 pub const UPD_CMD_SHOW: &str = "Run this in a terminal (it needs administrator rights):";
 pub const UPD_CMD_DONE: &str = "The update command finished:";
-pub const UPD_WORKING: &str = "Working…";
 pub const UPD_FAILED: &str = "The update did not happen:";
 pub const SET_UPDATE_CHECK: &str = "Check for updates daily";
 

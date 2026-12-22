@@ -83,7 +83,6 @@ pub const AK_BODY: &str = "Make a key on Anthropic's site, then paste it here. E
 pub const AK_GET: &str = "Get a key";
 pub const AK_KEY: &str = "API key";
 pub const AK_SAVE: &str = "Save";
-pub const AK_CHECKING: &str = "Checking the key…";
 pub const AK_EMPTY: &str = "Paste your API key first.";
 pub const AK_KEPT: &str = "Claude is ready. This computer's password store keeps the key.";
 pub const AK_KEPT_SESSION: &str = "Claude is ready. This computer has nowhere safe to keep the key, so you will need to paste it again after closing Git-eze.";
