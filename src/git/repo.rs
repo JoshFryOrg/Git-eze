@@ -170,7 +170,9 @@ impl Repo {
             st.branch.head = head;
             return Ok(st);
         }
-        status::parse(&self.git.run_async(status::ARGS, Mode::Background).await?)
+        let mut st = status::parse(&self.git.run_async(status::ARGS, Mode::Background).await?)?;
+        self.without_worktrees(&mut st).await?;
+        Ok(st)
     }
 
     pub async fn refs(&self) -> Result<Vec<refs::Ref>, GitError> {

@@ -28,6 +28,9 @@ pub struct CommitOptions {
     pub skip_hooks: bool,
 }
 
+/// The pathspec for the whole work tree.
+const TOP: &str = ":/";
+
 fn with_paths(mut args: Vec<String>, paths: &[String]) -> Vec<String> {
     args.push("--".into());
     args.extend(paths.iter().cloned());
@@ -73,7 +76,12 @@ impl Repo {
 
     /// Stages files, including deletions.
     pub async fn stage(&self, paths: &[String]) -> Result<(), GitError> {
-        self.write(with_paths(strs(&["add", "-A"]), paths)).await
+        let mut paths = paths.to_vec();
+        // Only a folder can hold a worktree, and a worktree is never staged.
+        if paths.iter().any(|p| p == TOP || self.root.join(p).is_dir()) {
+            paths.extend(self.worktree_excludes().await?);
+        }
+        self.write(with_paths(strs(&["add", "-A"]), &paths)).await
     }
 
     /// Opens one file's change in the user's own diff tool (`git difftool -y`, git's
@@ -88,7 +96,7 @@ impl Repo {
     }
 
     pub async fn stage_all(&self) -> Result<(), GitError> {
-        self.write(strs(&["add", "-A"])).await
+        self.stage(&[TOP.to_string()]).await
     }
 
     /// Unstages files (works before the first commit too).

@@ -163,6 +163,10 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
   compare with `worktree::same_path`, never `==`.
 - **A branch is checked out in one worktree only**: look it up in `RepoState::worktrees` before checkout and
   offer to switch there; `worktree::is_held_error` covers a stale list.
+- **A worktree inside the work tree is never a change and never staged** (maintainer, 2026-12-22): git lists it
+  as an untracked folder and `git add` records it as a broken submodule. `Repo::without_worktrees` drops it from
+  every status, `worktree_excludes` keeps folder and whole-tree staging out of it. Another repository's folder
+  still shows.
 - **`git submodule status` puts a describe part after the path** only when checked out; cut it only then.
 - **Local-path submodules need `protocol.file.allow=always`** in tests (git 2.38.1+); tests pass it through
   `GIT_CONFIG_COUNT` on the runner.
