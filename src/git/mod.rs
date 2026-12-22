@@ -38,6 +38,7 @@ pub mod reflog;
 pub mod refs;
 pub mod repo;
 pub mod runner;
+pub mod saved_login;
 pub mod search;
 pub mod signing;
 pub mod stack;

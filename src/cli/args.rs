@@ -304,6 +304,13 @@ pub enum AccountCmd {
     Get,
     /// Makes the repository use LOGIN (one of `account list`).
     Use { login: String },
+    /// The name git signs in to the repository's HTTPS remote with, and who keeps the password.
+    GitStatus,
+    /// Hands a name and a token or password to git to keep; the secret is read from standard
+    /// input, never an argument.
+    GitSave { name: String },
+    /// Has git forget the login kept for NAME (default: the one this repository uses).
+    GitForget { name: Option<String> },
 }
 
 #[derive(Subcommand, Debug)]
@@ -893,6 +900,9 @@ impl Cmd {
                 AccountCmd::List => "account.list",
                 AccountCmd::Get => "account.get",
                 AccountCmd::Use { .. } => "account.use",
+                AccountCmd::GitStatus => "account.git-status",
+                AccountCmd::GitSave { .. } => "account.git-save",
+                AccountCmd::GitForget { .. } => "account.git-forget",
             },
             Cmd::Ai(c) => match c {
                 AiCmd::Status => "ai.status",

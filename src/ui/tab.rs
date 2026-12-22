@@ -37,6 +37,7 @@ mod publish;
 mod review;
 mod signin;
 mod signin_dialog;
+mod signin_git;
 mod signing;
 mod stacks;
 mod staging;
@@ -48,6 +49,8 @@ pub(super) mod ui_tests;
 mod ui_tests_files;
 #[cfg(test)]
 mod ui_tests_forge;
+#[cfg(test)]
+mod ui_tests_net;
 #[cfg(test)]
 mod ui_tests_safety;
 mod updates;

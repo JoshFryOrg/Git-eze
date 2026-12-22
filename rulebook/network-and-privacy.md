@@ -149,10 +149,10 @@ Written by agents and can be wrong: the maintainer is the authority.
 
 Bitbucket Cloud is the authorized exception to the provider CLI and direct-network rules above.
 `forge::bitbucket` asks the user's git for a saved credential using `git credential fill` through
-`Runner::credential_fill`, in background mode with prompts disabled (`GCM_INTERACTIVE=Never` too).
+`Runner::credential` (`Credential::Fill`), in background mode with prompts disabled (`GCM_INTERACTIVE=Never` too).
 Git applies the repository's configured credential username and helper, with its default selection when
 no username is configured. The app consumes the password as an API Bearer token for one HTTPS request to
-`api.bitbucket.org/2.0/`, then drops the credential. It never stores, logs, approves or rejects credentials;
+`api.bitbucket.org/2.0/`, then drops the credential. The Bitbucket code never stores, logs, approves or rejects credentials;
 git remains their owner. No credential cache, token environment variable or app account folder is used.
 
 The transport refuses redirects and non-API pagination links, bounds each response and request duration,
@@ -163,3 +163,23 @@ Tests use an injected transport and throwaway git repositories, never the real p
 Sources checked 2026-12-16: https://support.atlassian.com/bitbucket-cloud/docs/using-api-tokens/
 (API tokens support Bearer authentication without the REST Basic-auth email),
 https://developer.atlassian.com/cloud/bitbucket/rest/api-group-pullrequests/ (PR API).
+
+## Signing in to git with a name and a token or password (2026-12-22)
+
+The maintainer, 2026-12-22: "We should allow for HTTPS passwords also, however by default we want to offer PAT
+tokens. We can offer direct calls out. For gh, we should ideally use that as it uses our PAT token flow, but we
+should be open to how people work." So (`git::saved_login`, `ui::tab::signin_git`, `git-eze-cli account git-save`):
+
+- **A token stays first and is the default**; "Use a name and password" is the second choice, for any HTTPS remote.
+  GitHub tokens still go to gh where it is installed. Plain HTTP is refused: it sends the password in the open.
+- **The user's git keeps it, never the app**: `git credential approve` on stdin. It is read back once with `fill`,
+  because `approve` says nothing when a helper drops what it is given, then tried with `ls-remote`. One the server
+  refuses is forgotten at once (`git credential reject`), so it can be typed again.
+- **No helper set up is said before anything is typed**, and there is then no field. `store` (a plain text file) and
+  `cache` (memory) are named as what they are.
+- **Hosts known to refuse account passwords** (`Target::tokens_only`: GitHub, Bitbucket Cloud, Azure DevOps; checked
+  against their docs 2026-12-22) lead back to a token. GitLab and Codeberg refuse one only with two-step sign-in, so
+  the screen says to use a token then.
+- **The text lives in a `secret::Secret`** (its `Debug` hides it, wiped on drop). It is in no argument, address, log,
+  error or setting, and everything a helper prints is dropped (`runner::Credential`). The tests use a made-up secret
+  and look for it in each.

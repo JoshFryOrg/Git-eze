@@ -79,9 +79,10 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
   user's own AI command-line program (Claude Code's `claude` first), which signs in itself, in a terminal, while
   the app reads only who is signed in. The app never
   stores, logs or sends a credential anywhere except handing it straight to the user's git or gh, which keep it (a
-  token pasted on the Accounts page goes to `gh auth login --with-token` on stdin; maintainer's decision,
-  2026-12-15). **The app's only network of its own is author pictures** (maintainer's request,
-  2026-12-14): public images over HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`,
+  pasted token goes to `gh auth login --with-token` on stdin, 2026-12-15; a token, or a name and password for any
+  HTTPS remote, to `git credential approve` on stdin, 2026-12-22: "We should allow for HTTPS passwords also,
+  however by default we want to offer PAT tokens"). **The app's only network of its own is author pictures**
+  (maintainer's request, 2026-12-14): public images over HTTPS with no credentials, from GitHub (`avatars.githubusercontent.com`,
   `github.com/<login>.png`) or Gravatar (sent a SHA-256 of the email), cached on disk, and off when
   `no_avatars = true` in settings. Anything else that needs the network goes through `git` or `gh`.
   Pictures in pull request and issue text come through the provider's `gh api` or `glab api` (D1,

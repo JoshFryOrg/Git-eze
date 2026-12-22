@@ -1326,3 +1326,55 @@ fn branches_delete_here_on_the_remote_or_both_and_worktrees_take_their_branch() 
     assert!(!wt.exists());
     assert!(env.git(&r, &["branch", "--list", "wtb"]).trim().is_empty());
 }
+
+/// Runs with `--json` and `input` on standard input.
+fn json_with_input(env: &Env, args: &[&str], input: &str) -> (i32, String) {
+    use std::io::Write;
+    let mut child = env
+        .cmd(args)
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(input.as_bytes()).unwrap();
+    drop(stdin);
+    let out = child.wait_with_output().unwrap();
+    let text = [out.stdout, out.stderr].concat();
+    (out.status.code().unwrap(), String::from_utf8(text).unwrap())
+}
+
+#[test]
+fn a_git_login_is_saved_and_forgotten_without_showing_it() {
+    let env = Env::new();
+    let dir = env.repo_with_commit("r");
+    env.git(
+        &dir,
+        &["remote", "add", "origin", "https://127.0.0.1:1/a/b.git"],
+    );
+    let repo = dir.to_str().unwrap();
+    let save = ["--json", "account", "git-save", "me", "--repo", repo];
+    let (code, text) = json_with_input(&env, &save, "made-up-secret\n");
+    assert_ne!(code, 0);
+    assert!(text.contains("no_credential_helper"), "{text}");
+
+    let kept = env.root.join("kept");
+    let helper = format!("store --file={}", kept.to_str().unwrap().replace('\\', "/"));
+    env.git(&dir, &["config", "credential.helper", &helper]);
+    let (code, text) = json_with_input(&env, &save, "made-up-secret\n");
+    assert_eq!(code, 0, "{text}");
+    assert!(!text.contains("made-up"), "{text}");
+    let file = std::fs::read_to_string(&kept).unwrap();
+    assert!(file.contains("me:made-up-secret@"), "{file}");
+
+    let (_, v) = env.json(&["account", "git-status", "--repo", repo]);
+    assert_eq!(v["data"]["name"], "me");
+    assert_eq!(v["data"]["keeper"], "plain-file");
+    let (code, _) = env.json(&["account", "git-forget", "--repo", repo]);
+    assert_ne!(code, 0, "it asks for --yes");
+    let (code, _) = env.json(&["account", "git-forget", "--yes", "--repo", repo]);
+    assert_eq!(code, 0);
+    let file = std::fs::read_to_string(&kept).unwrap();
+    assert!(!file.contains("made-up"));
+}

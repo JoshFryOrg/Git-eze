@@ -35,7 +35,8 @@ Written by agents and can be wrong: the maintainer is the authority. From the CL
 - **Settings are written only through `Settings::save_to`** (write then rename). The app watches the file and
   merges an outside change in (`settings::merge`, three-way, leaf by leaf, the file winning where it changed), and
   merges before its own save, so neither side clobbers the other.
-- **Nothing reads or stores a credential**; commands are argument vectors; tests use `tempfile` repos and throwaway
+- **Nothing stores a credential** (`account git-save` takes one on standard input, never as an argument, and hands
+  it to the user's git); commands are argument vectors; tests use `tempfile` repos and throwaway
   `GIT_EZE_*_DIR` folders (`tests/cli.rs`).
 - **GitHub commands run the user's `gh`** with the account the app shows for the repository
   (`github::accounts::shown_account`, D15), through `github::Gh`; origin not on GitHub is exit 5 `not_github`, gh

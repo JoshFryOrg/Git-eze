@@ -28,3 +28,13 @@ each provider, whose client ID ships inside Git-eze, and the app holding tokens 
 
 **Answer:** No (maintainer, 2026-12-16). Sign-in stays with the user's own programs, plus the token paste of D1.
 Not to be re-proposed without a new reason.
+
+### D3. May Git-eze take a name and password for git over HTTPS, not only a token?
+
+status: applied
+
+**Answer:** Yes (maintainer, 2026-12-22): "We should allow for HTTPS passwords also, however by default we want to
+offer PAT tokens. We can offer direct calls out. For gh, we should ideally use that as it uses our PAT token flow, but
+we should be open to how people work." The token stays the first choice. The user's git keeps what is typed
+(`git credential approve`), never the app. Landed in `git::saved_login` and the sign-in dialog; the rule is in
+`rulebook/network-and-privacy.md`, "Signing in to git with a name and a token or password".

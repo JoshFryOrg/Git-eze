@@ -12,5 +12,8 @@ pub mod git;
 pub mod graph;
 pub mod josh;
 pub mod offload;
+pub mod secret;
+#[cfg(test)]
+pub mod test_server;
 pub mod ui;
 pub mod updates;

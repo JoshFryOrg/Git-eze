@@ -14,6 +14,8 @@ pub enum Way {
     Token,
     /// gh's browser sign-in with a one-time code.
     Browser,
+    /// A name and password, kept by the user's git (`git::saved_login`).
+    Password,
 }
 
 /// One screen of the dialog.
@@ -30,6 +32,8 @@ pub enum Screen {
     Permissions,
     /// Waiting for gh's browser sign-in.
     Browser,
+    /// The name with a password or token that git keeps.
+    GitLogin,
     /// Signed in.
     Done,
 }
@@ -50,6 +54,7 @@ impl Screen {
         match (self, way) {
             (Screen::Choose, Way::Token) => Some(Screen::Token),
             (Screen::Choose, Way::Browser) => Some(Screen::Browser),
+            (Screen::Choose, Way::Password) => Some(Screen::GitLogin),
             (Screen::Permissions, _) => Some(Screen::Token),
             _ => None,
         }
@@ -58,7 +63,7 @@ impl Screen {
     /// Where Back goes; `None` on a first screen and on Done.
     pub fn back(self) -> Option<Screen> {
         match self {
-            Screen::Token | Screen::Browser => Some(Screen::Choose),
+            Screen::Token | Screen::Browser | Screen::GitLogin => Some(Screen::Choose),
             Screen::Permissions => Some(Screen::Token),
             Screen::NeedGh | Screen::Choose | Screen::Done => None,
         }

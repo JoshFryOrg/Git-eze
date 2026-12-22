@@ -5,6 +5,7 @@ pub mod ai;
 pub mod branch;
 pub mod ease;
 pub mod folders;
+pub mod git_login;
 pub mod github;
 pub mod history;
 pub mod inspect;

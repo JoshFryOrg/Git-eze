@@ -223,7 +223,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 ## Bitbucket credential reads (maintainer exception, 2026-12-16)
 
 The Bitbucket Cloud backend alone consumes a saved git credential for one HTTP exchange (see the explicit
-exception in `rulebook/network-and-privacy.md`). Use `Runner::credential_fill`, whose stderr is discarded
+exception in `rulebook/network-and-privacy.md`). Use `Runner::credential`, whose stderr is discarded
 before logging/errors, with terminal/askpass/GCM interaction disabled. A normal `run_with_input` would retain
 helper stderr and can leak diagnostics containing a password. Keep the exact HTTPS origin path when applying
 `credential.useHttpPath`: `team/repo` and `team/repo.git` can select different helper records. Account choice
@@ -258,3 +258,10 @@ not an ancestor; other errors must be surfaced
 A refresh that imports legacy stack settings carries its repository root through completion. If the tab
 has opened a different repository in the meantime, discard that result before updating state or clearing
 settings. Migration may finish for the original repo; its next read safely retries the identical links.
+
+## Saving a login (`git::saved_login`, 2026-12-22)
+
+- `git credential approve` exits 0 whatever the helper does with it (gh's helper ignores `store`), so `save` reads the
+  login back and says `NotKept` when it is not there.
+- A name or password with a line break would add fields of its own to the credential text: refused (`BadText`).
+- Tests reset the machine's helpers with a local empty `credential.helper`, then add `store --file=` in the temp folder.

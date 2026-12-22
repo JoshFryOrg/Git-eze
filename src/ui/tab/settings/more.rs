@@ -359,13 +359,32 @@ impl Tab {
                     Item::RepoMore,
                     s::ACCT_GIT_SIGNIN,
                     Some(who.into()),
-                    pointer(
-                        small("set-git-login", s::SET_CHANGE, !busy).on_click(cx.listener(
-                            move |this, _, w, cx| this.prompt_git_login(url.clone(), w, cx),
-                        )),
-                        !busy,
-                    )
-                    .into_any_element(),
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(pointer(
+                            small("set-git-login-in", s::GL_SIGN_IN, !busy).on_click(
+                                cx.listener(|this, _, w, cx| this.open_git_sign_in(w, cx)),
+                            ),
+                            !busy,
+                        ))
+                        .children(si.username.clone().map(|user| {
+                            pointer(
+                                small("set-git-login-forget", s::GL_FORGET, !busy).on_click(
+                                    cx.listener(move |this, _, w, cx| {
+                                        this.forget_git_login(user.clone(), w, cx)
+                                    }),
+                                ),
+                                !busy,
+                            )
+                        }))
+                        .child(pointer(
+                            small("set-git-login", s::SET_CHANGE, !busy).on_click(cx.listener(
+                                move |this, _, w, cx| this.prompt_git_login(url.clone(), w, cx),
+                            )),
+                            !busy,
+                        ))
+                        .into_any_element(),
                 ));
             }
         }

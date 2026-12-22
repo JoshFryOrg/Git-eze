@@ -859,6 +859,21 @@ pub const COMMANDS: &[Spec] = &[
         "Makes the repository use one of the signed-in accounts",
         "{login, changed}",
     )),
+    repo(spec(
+        "account.git-status",
+        "The name git signs in to the repository's HTTPS remote with, and who keeps its password (never the password)",
+        "{host, name, keeper: nobody|plain-file|memory|helper, tokens_only}",
+    )),
+    repo(spec(
+        "account.git-save",
+        "Hands a name and a token or password, read from standard input, to the user's git to keep",
+        "{host, name, dry_run}",
+    )),
+    destructive(repo(spec(
+        "account.git-forget",
+        "Has git forget the login kept for a name",
+        "{host, name, dry_run}",
+    ))),
     spec(
         "ai.status",
         "Whether AI assistance is on here, the profile, and who is signed in to Claude (never a token)",

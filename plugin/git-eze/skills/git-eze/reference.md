@@ -1402,6 +1402,28 @@ Data: `{login, changed}`
 
 - `<login>` (required)
 
+### `account git-status`
+
+The name git signs in to the repository's HTTPS remote with, and who keeps its password (never the password). (works on a repository)
+
+Data: `{host, name, keeper: nobody|plain-file|memory|helper, tokens_only}`
+
+### `account git-save`
+
+Hands a name and a token or password, read from standard input, to the user's git to keep. (works on a repository)
+
+Data: `{host, name, dry_run}`
+
+- `<name>` (required)
+
+### `account git-forget`
+
+Has git forget the login kept for a name. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{host, name, dry_run}`
+
+- `<name>`
+
 ### `ai status`
 
 Whether AI assistance is on here, the profile, and who is signed in to Claude (never a token).
