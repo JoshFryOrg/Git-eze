@@ -250,7 +250,10 @@ phase 10 pushed the same way. How to apply them when building a view:
   demo repository, screenshot repositories and test fixtures that show a name.
 - **Text in a circle** (initials, a remote's letter) that cannot sit exactly centred goes a pixel
   high, never low (`labels::circle_badge`, 2026-12-18).
-- **Push and Pull show what they would move** (2026-12-18): ↑ahead on Push, ↓behind on Pull.
+- **Push and Pull show what they would move** (2026-12-18): ↑ahead on Push, ↓behind on Pull, and nothing
+  at all when there is nothing to move (2026-12-21).
+- **The bar above the graph has a fixed height** (`layout::GRAPH_BAR_H`, 2026-12-21): the progress and its
+  Cancel button come and go without moving the graph.
 
 - **Ref labels** (2026-12-18): the tick first, then the name, then every other icon and count at
   the end; solid fills (`labels::chip_fill`, `on_color` for a filled chip) so the text reads; the

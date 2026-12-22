@@ -359,7 +359,21 @@ impl crate::forge::Forge for Gh {
     }
 
     fn picture<'a>(&'a self, url: &'a str) -> crate::forge::ForgeFuture<'a, Vec<u8>> {
-        Box::pin(async move { self.read(crate::forge::pictures::github_args(url)).await })
+        Box::pin(async move {
+            // A file in a repository: the contents API, which gh signs in to (a private
+            // repository's raw address answers 404 without it); else the address itself.
+            let mut last = None;
+            for argv in crate::forge::pictures::github_file_tries(url) {
+                match self.read(argv).await {
+                    Ok(b) => return Ok(b),
+                    Err(e) => last = Some(e),
+                }
+            }
+            match self.read(crate::forge::pictures::github_args(url)).await {
+                Ok(b) => Ok(b),
+                Err(e) => Err(last.unwrap_or(e)),
+            }
+        })
     }
 
     fn cancel_run(&self, run_id: u64) -> crate::forge::ForgeFuture<'_, ()> {

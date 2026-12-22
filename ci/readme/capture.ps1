@@ -6,10 +6,14 @@
 param(
   [string]$Exe = "target\release\git-eze.exe",
   [int]$Width = 1400,
-  [int]$Height = 860
+  [int]$Height = 860,
+  # Internal: one theme's pictures. A second start of the app from the same PowerShell draws only black, so
+  # each theme runs in its own.
+  [string]$Theme = ""
 )
 $ErrorActionPreference = "Stop"
 $root = Resolve-Path "$PSScriptRoot\..\.."
+$exeArg = $Exe
 $exe = Resolve-Path (Join-Path $root $Exe)
 $out = Join-Path $root "docs\images"
 $work = Join-Path ([IO.Path]::GetTempPath()) "git-eze-readme"
@@ -29,7 +33,11 @@ public static class ReadmeWin {
 
 # Only the copy this script started (the built exe), never a Git-eze the user has open.
 function Get-OurApp { Get-Process git-eze -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$exe" } }
-function Stop-OurApp { Get-OurApp | Stop-Process -Force }
+# Waits for the old copy to exit, or the next start finds its dying window and pictures it black.
+function Stop-OurApp {
+  Get-OurApp | Stop-Process -Force
+  for ($i = 0; $i -lt 50 -and (Get-OurApp); $i++) { Start-Sleep -Milliseconds 200 }
+}
 function Get-AppWindow {
   for ($i = 0; $i -lt 100; $i++) {
     $p = Get-OurApp | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
@@ -38,7 +46,7 @@ function Get-AppWindow {
   }
   throw "the app's window did not open"
 }
-function Save-Picture([string]$name) {
+function Save-Picture([string]$name, [int]$tries = 0) {
   $h = Get-AppWindow
   $r = New-Object ReadmeWin+RECT
   [ReadmeWin]::GetWindowRect($h, [ref]$r) | Out-Null
@@ -47,6 +55,13 @@ function Save-Picture([string]$name) {
   $dc = $g.GetHdc()
   [ReadmeWin]::PrintWindow($h, $dc, 2) | Out-Null
   $g.ReleaseHdc($dc)
+  # A window that has not drawn its first frame yet pictures black: wait for it.
+  if ($bmp.GetPixel([int]($bmp.Width / 2), 60).ToArgb() -eq -16777216 -and $tries -lt 40) {
+    $g.Dispose(); $bmp.Dispose()
+    [ReadmeWin]::PostMessage($h, 0x200, 0, (Lp 5 5)) | Out-Null
+    Start-Sleep -Milliseconds 500
+    return Save-Picture $name ($tries + 1)
+  }
   $bmp.Save((Join-Path $out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()
   Write-Host "saved docs/images/$name.png"
@@ -74,17 +89,32 @@ function Start-App([string]$theme) {
   Start-Sleep -Seconds 6
 }
 
+if ($Theme -eq "light") {
+  Start-App "light"
+  Save-Picture "main-window-light"
+  Stop-OurApp
+  exit 0
+}
+if ($Theme -eq "dark") {
+  Start-App "dark"
+  Save-Picture "main-window"
+  # "Forecast tomorrow from the last week" (the eighth commit row), then, once its file list has
+  # loaded, its changed file: the diff.
+  Send-Click 600 377
+  Start-Sleep -Seconds 2
+  # The first click on the freshly loaded list only takes the pointer; the second opens the diff.
+  Send-Click 1150 389
+  Start-Sleep -Seconds 1
+  Send-Click 1150 389
+  Start-Sleep -Seconds 3
+  Save-Picture "diff"
+  Stop-OurApp
+  exit 0
+}
+
 & "$env:ProgramFiles\Git\bin\bash.exe" (Join-Path $PSScriptRoot "demo-repo.sh") ((Join-Path $work "demo") -replace '\\', '/')
 if ($LASTEXITCODE -ne 0) { throw "demo-repo.sh failed" }
-
-Start-App "dark"
-Save-Picture "main-window"
-# "Round readings to one decimal place" (eighth row of the graph), then its changed file: the diff.
-Send-Click 600 377
-Send-Click 1150 342
-Start-Sleep -Seconds 2
-Save-Picture "diff"
-
-Start-App "light"
-Save-Picture "main-window-light"
-Stop-OurApp
+foreach ($t in "dark", "light") {
+  pwsh -NoProfile -File $PSCommandPath -Exe $exeArg -Width $Width -Height $Height -Theme $t
+  if ($LASTEXITCODE -ne 0) { throw "the $t pictures failed" }
+}

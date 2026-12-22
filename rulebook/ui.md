@@ -180,7 +180,7 @@ eight rules bind every new screen and every change to an old one. Reasoning and 
    an existing flow needs a reason. Reason: screens grow a line at a time unless someone counts (maintainer,
    2026-12-15).
 
-## Plain words (2026-12-18, `plans/plain-words.md`)
+## Plain words (2026-12-18, `decisions/plain-words.md`)
 
 - **Say what happens to the user's files and branches, not git's word for it.** Each of git's own words (HEAD,
   detached, checkout, upstream, rebase, stash, fast-forward, cherry-pick, reflog, ref, index) has one UI word in
@@ -278,3 +278,10 @@ committing it.
   Comment and Check out, and everything else in the "More actions" menu. An action the provider
   cannot do is hidden through `Capabilities`.
 - **An issue opens in the app** where `Capabilities::issue_view` allows, else in the browser.
+
+## Nothing moves when a control comes and goes
+
+- **A row or bar that can show a button (on hover, by permission, when data loads, while busy) is
+  at least that button's height**: `layout::ROW_BUTTON_H` for a small button, a fixed height for
+  a bar (`layout::GRAPH_BAR_H`). Reason: a Stage button on hover, a Cancel in the graph bar and a
+  Put back in the timeline each pushed everything below them down (maintainer, 2026-12-21).

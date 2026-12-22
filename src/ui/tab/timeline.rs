@@ -174,7 +174,7 @@ impl Tab {
             .flex()
             .gap_2()
             .items_center()
-            .min_h(px(24.))
+            .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
             .hover(|s| s.bg(theme.list_hover))
             .child(
                 div()
@@ -205,13 +205,16 @@ impl Tab {
             .when_some(m.put_back.clone(), |d, p| {
                 let what = m.what.clone();
                 d.child(
-                    crate::ui::button::secondary(("tl-put", i), crate::ui::button::Size::Small)
-                        .label(s::TL_PUT_BACK)
-                        .tooltip(s::TL_PUT_BACK_TIP)
-                        .disabled(busy)
-                        .on_click(cx.listener(move |this, _, w, cx| {
-                            this.put_back(p.clone(), what.clone(), w, cx)
-                        })),
+                    crate::ui::button::in_row(crate::ui::button::secondary(
+                        ("tl-put", i),
+                        crate::ui::button::Size::Small,
+                    ))
+                    .label(s::TL_PUT_BACK)
+                    .tooltip(s::TL_PUT_BACK_TIP)
+                    .disabled(busy)
+                    .on_click(cx.listener(move |this, _, w, cx| {
+                        this.put_back(p.clone(), what.clone(), w, cx)
+                    })),
                 )
             })
             .into_any_element()

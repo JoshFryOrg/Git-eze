@@ -992,15 +992,19 @@ impl Tab {
             };
             body = body.child(
                 row()
+                    .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
                     .text_sm()
                     .text_color(theme.warning)
                     .child(icons::toolbar(icons::WARNING))
                     .child(div().flex_1().min_w_0().child(text))
                     .when_some(fix, |d, label| {
                         d.child(
-                            crate::ui::button::secondary("si-fix", crate::ui::button::Size::Small)
-                                .label(label)
-                                .on_click(cx.listener(|this, _, w, cx| this.signin_fix(w, cx))),
+                            crate::ui::button::in_row(crate::ui::button::secondary(
+                                "si-fix",
+                                crate::ui::button::Size::Small,
+                            ))
+                            .label(label)
+                            .on_click(cx.listener(|this, _, w, cx| this.signin_fix(w, cx))),
                         )
                     }),
             );

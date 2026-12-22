@@ -654,12 +654,41 @@ impl Tab {
         state.commit_files = None;
         let repo = state.repo.clone();
         self._commit_task = Some(cx.spawn(async move |this, cx| {
-            let (files, message, sigs) = {
+            // The message first and on its own: it is quick, and a commit with many files
+            // must not hold its description back until the file list is read.
+            let message = {
+                let (repo, id) = (repo.clone(), id.clone());
+                async move { repo.commit_message(&id).await }.await
+            };
+            let still = this
+                .update(cx, |this, cx| {
+                    let Some(state) = this.repo.as_mut() else {
+                        return false;
+                    };
+                    if !state.selected_commit().is_some_and(|c| c.id == id) {
+                        return false;
+                    }
+                    if let Ok(m) = message {
+                        let wanted = crate::git::trailers::co_authors(&m)
+                            .into_iter()
+                            // No commit: its GitHub author is the primary author, not this one.
+                            .map(|c| (c.email, String::new()))
+                            .collect();
+                        state.commit_message = Some((id.clone(), m));
+                        this.request_avatars(wanted, cx);
+                    }
+                    cx.notify();
+                    true
+                })
+                .unwrap_or(false);
+            if !still {
+                return;
+            }
+            let (files, sigs) = {
                 let id = id.clone();
                 async move {
                     (
                         repo.commit_files(&id).await,
-                        repo.commit_message(&id).await,
                         repo.signatures(std::slice::from_ref(&id)).await,
                     )
                 }
@@ -669,9 +698,6 @@ impl Tab {
                 if let Some(state) = this.repo.as_mut()
                     && state.selected_commit().is_some_and(|c| c.id == id)
                 {
-                    if let Ok(m) = message {
-                        state.commit_message = Some((id.clone(), m));
-                    }
                     if let Ok(found) = sigs {
                         state.sigs.extend(found);
                     }

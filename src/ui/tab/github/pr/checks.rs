@@ -56,6 +56,7 @@ impl Tab {
                 out.push(
                     div()
                         .flex()
+                        .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
                         .items_center()
                         .gap_2()
                         .pt_1()
@@ -79,10 +80,10 @@ impl Tab {
                             )
                         }))
                         .children(failed_run.map(|run| {
-                            crate::ui::button::secondary(
+                            crate::ui::button::in_row(crate::ui::button::secondary(
                                 ("pr-rerun", g),
                                 crate::ui::button::Size::Small,
-                            )
+                            ))
                             .label(s::RERUN_FAILED_JOBS)
                             .disabled(self.busy)
                             .on_click(cx.listener(

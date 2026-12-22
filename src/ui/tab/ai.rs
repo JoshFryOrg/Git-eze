@@ -219,6 +219,11 @@ impl Tab {
         }
         let settings = crate::ui::app_state::settings(cx).clone();
         let log = self.log.clone();
+        // Shown at once ("Writing with AI..."), while the changes are read and Claude is checked.
+        self.ai_draft = Some(AiDraft {
+            stream: Arc::default(),
+            answer: None,
+        });
         let draft = {
             let sum = self.commit_box.summary.read(cx).value().to_string();
             let body = self.commit_box.description.read(cx).value().to_string();
@@ -255,6 +260,8 @@ impl Tab {
             },
             |this, (ready, input, first), window, cx| {
                 if first || input.staged.has_secret() {
+                    // The preview asks first; the draft comes back if the user sends.
+                    this.ai_draft = None;
                     let text = preview_text(&input.staged, first);
                     let full = commit_message::request(&input).input;
                     let ready = Arc::new((ready, input));
@@ -273,6 +280,7 @@ impl Tab {
                 }
             },
             |this, e, _, cx| {
+                this.ai_draft = None;
                 this.op_error = Some(e);
                 cx.notify();
             },

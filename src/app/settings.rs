@@ -26,6 +26,8 @@ pub struct Settings {
     /// Turn off pictures in pull request and issue descriptions and comments (fetched through
     /// the provider's own program, `gh` or `glab`; D1). Off, they stay links.
     pub no_body_pictures: bool,
+    /// The Git-eze version whose banner the user put off with "Later"; a newer one asks again.
+    pub update_later: Option<String>,
     /// `theme = "dark"` (the default) or `"light"`.
     pub theme: ThemeChoice,
     /// Most recent first.
@@ -240,6 +242,7 @@ impl Default for Settings {
             tea_path: None,
             no_avatars: false,
             no_body_pictures: false,
+            update_later: None,
             theme: ThemeChoice::default(),
             recent: Vec::new(),
             pull_mode: Default::default(),

@@ -465,10 +465,12 @@ impl Tab {
         let (wa, wb, wc) = (weak.clone(), weak.clone(), weak.clone());
         div()
             .flex()
+            .flex_none()
             .items_center()
             .gap_1()
             .px_2()
-            .py_1()
+            // A fixed height, so the progress and its Cancel button never move the graph.
+            .h(rems(crate::ui::layout::GRAPH_BAR_H))
             .overflow_hidden()
             .border_b_1()
             .border_color(theme.border)
@@ -543,7 +545,8 @@ impl Tab {
                     .child(crate::ui::toolbar::pointer(
                         crate::ui::button::secondary(
                             ("filter-clear", i),
-                            crate::ui::button::Size::Regular,
+                            // Small: a Regular button is taller than the fixed graph bar.
+                            crate::ui::button::Size::Small,
                         )
                         .label("×")
                         .tooltip(s::CLEAR_FILTER)

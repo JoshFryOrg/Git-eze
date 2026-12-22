@@ -320,6 +320,8 @@ impl Tab {
             div()
                 .id((id, key))
                 .flex()
+                // The hover Stage / Unstage / Resolve button must not make the row taller.
+                .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
                 .items_center()
                 .gap_2()
                 .px_1()

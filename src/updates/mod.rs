@@ -13,6 +13,7 @@
 //!   command first; on Linux only shown (it needs `sudo`).
 //! - Checks run at most once a day ([`check_due`]) and never when `no_update_check` is set.
 
+pub mod commands;
 pub mod finish;
 pub mod release;
 pub mod version;
@@ -23,6 +24,7 @@ use sha2::{Digest, Sha256};
 
 use crate::forge::github::{self, Availability};
 use crate::git::{CommandLog, GitError, Mode, Runner};
+pub use commands::{UpdateCommand, install_command, run_update_command, update_command};
 use release::{Os, Packing, Pick, Platform, Release};
 
 /// The programs the Updates page lists.
@@ -84,6 +86,19 @@ pub struct Report {
 impl Report {
     pub fn any_waiting(&self) -> bool {
         self.tools.iter().any(ToolStatus::update_waiting)
+    }
+
+    /// The new Git-eze version to offer in the window's banner: one is waiting, gh can fetch
+    /// it, and it is not the version the user put off with "Later".
+    pub fn app_update_to_offer(&self, later: Option<&str>) -> Option<String> {
+        if self.gh != GhState::Ready {
+            return None;
+        }
+        let app = self.tools.iter().find(|t| t.tool == Tool::App)?;
+        if !app.update_waiting() {
+            return None;
+        }
+        app.latest_version().filter(|v| Some(v.as_str()) != later)
     }
 }
 
@@ -546,116 +561,6 @@ pub async fn start_installer(msi: &Path, log: &CommandLog) -> Result<(), UpdateE
         .map_err(|e| UpdateError::Failed(e.to_string()))
 }
 
-// git and gh through their own channel
-
-/// A command that updates git or gh, shown before it runs.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct UpdateCommand {
-    pub program: String,
-    pub args: Vec<String>,
-    /// False where the app only shows it (Linux: it needs `sudo` in a terminal).
-    pub runnable: bool,
-}
-
-impl UpdateCommand {
-    pub fn display(&self) -> String {
-        std::iter::once(self.program.as_str())
-            .chain(self.args.iter().map(String::as_str))
-            .collect::<Vec<_>>()
-            .join(" ")
-    }
-}
-
-fn cmd(program: &str, args: &[&str], runnable: bool) -> UpdateCommand {
-    UpdateCommand {
-        program: program.into(),
-        args: args.iter().map(|a| a.to_string()).collect(),
-        runnable,
-    }
-}
-
-/// How git, gh or Claude Code is updated on `os` (None for the app and josh, which the app
-/// installs).
-pub fn update_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
-    Some(match (tool, os) {
-        (Tool::Git, Os::Windows) => cmd("git", &["update-git-for-windows", "-y"], true),
-        (Tool::Gh, Os::Windows) => cmd(
-            "winget",
-            &[
-                "upgrade",
-                "--id",
-                "GitHub.cli",
-                "-e",
-                "--accept-source-agreements",
-                "--accept-package-agreements",
-            ],
-            true,
-        ),
-        (Tool::Git, Os::Mac) => cmd("brew", &["upgrade", "git"], true),
-        (Tool::Gh, Os::Mac) => cmd("brew", &["upgrade", "gh"], true),
-        (Tool::Git, Os::Linux) => cmd("sudo", &["apt", "install", "--only-upgrade", "git"], false),
-        (Tool::Gh, Os::Linux) => cmd("sudo", &["apt", "install", "--only-upgrade", "gh"], false),
-        (Tool::Claude, _) => cmd("claude", &["update"], true),
-        _ => return None,
-    })
-}
-
-/// How git or gh is installed on `os` when it is missing (the welcome's Install button; None for
-/// the app and josh). The winget ids and package names are the ones git-scm.com and
-/// cli.github.com give.
-pub fn install_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
-    let winget = |id: &str| {
-        cmd(
-            "winget",
-            &[
-                "install",
-                "--id",
-                id,
-                "-e",
-                "--source",
-                "winget",
-                "--accept-source-agreements",
-                "--accept-package-agreements",
-            ],
-            true,
-        )
-    };
-    Some(match (tool, os) {
-        (Tool::Git, Os::Windows) => winget("Git.Git"),
-        (Tool::Gh, Os::Windows) => winget("GitHub.cli"),
-        (Tool::Git, Os::Mac) => cmd("brew", &["install", "git"], true),
-        (Tool::Gh, Os::Mac) => cmd("brew", &["install", "gh"], true),
-        (Tool::Git, Os::Linux) => cmd("sudo", &["apt", "install", "git"], false),
-        (Tool::Gh, Os::Linux) => cmd("sudo", &["apt", "install", "gh"], false),
-        _ => return None,
-    })
-}
-
-/// Runs a runnable update command (logged; a user action). `git` is the configured git path, so
-/// `update-git-for-windows` updates the git the app uses.
-pub async fn run_update_command(
-    c: &UpdateCommand,
-    git: &Path,
-    log: &CommandLog,
-) -> Result<(), UpdateError> {
-    if !c.runnable {
-        return Err(UpdateError::Failed(c.display()));
-    }
-    let program = if c.program == "git" {
-        git.to_path_buf()
-    } else if c.program == "claude" {
-        // `claude.cmd` on some Windows installs: the same lookup AI assistance uses.
-        crate::ai::locate::claude(None).unwrap_or_else(|| PathBuf::from("claude"))
-    } else {
-        PathBuf::from(&c.program)
-    };
-    Runner::new(program, std::env::temp_dir(), log.clone())
-        .run_async(&c.args, Mode::User)
-        .await
-        .map(|_| ())
-        .map_err(|e| UpdateError::Failed(e.to_string()))
-}
-
 // At most daily
 
 pub const DAY_SECS: u64 = 24 * 60 * 60;
@@ -1068,5 +973,44 @@ mod tests {
         assert_eq!(got, SelfUpdate::Installer(work.join(name)));
         assert_eq!(std::fs::read(work.join(name)).unwrap(), body);
         assert!(!current.exists(), "nothing swapped on Windows");
+    }
+}
+
+#[cfg(test)]
+mod offer_tests {
+    use super::*;
+
+    fn report(gh: GhState, installed: &str, latest: &str) -> Report {
+        Report {
+            gh,
+            tools: vec![ToolStatus {
+                tool: Tool::App,
+                installed: Some(installed.into()),
+                latest: Some(Release {
+                    tag_name: format!("v{latest}"),
+                    assets: Vec::new(),
+                }),
+                latest_note: None,
+            }],
+        }
+    }
+
+    #[test]
+    fn offers_a_newer_app_until_it_is_put_off() {
+        let r = report(GhState::Ready, "0.1.4", "0.1.5");
+        assert_eq!(r.app_update_to_offer(None).as_deref(), Some("0.1.5"));
+        assert_eq!(r.app_update_to_offer(Some("0.1.5")), None);
+        assert_eq!(
+            r.app_update_to_offer(Some("0.1.4")).as_deref(),
+            Some("0.1.5")
+        );
+        assert_eq!(
+            report(GhState::Ready, "0.1.5", "0.1.5").app_update_to_offer(None),
+            None
+        );
+        assert_eq!(
+            report(GhState::SignedOut, "0.1.4", "0.1.5").app_update_to_offer(None),
+            None
+        );
     }
 }

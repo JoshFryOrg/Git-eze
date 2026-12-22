@@ -5,7 +5,7 @@ area: ui
 # Plain words everywhere
 
 Someone new to git can use every screen. The word list is `GLOSSARY.md`, "Plain words"; the rule is
-`rulebook/ui.md`, "Plain words"; the work was `plans/plain-words.md`.
+`rulebook/ui.md`, "Plain words"; the work was the plain-words plan (closed in 0.1.5).
 
 ## Decisions
 

@@ -96,8 +96,6 @@ const SELECTED_TINT: f32 = 0.40;
 /// How strongly the checked-out commit's row is tinted with its lane's colour: between the
 /// others' faint tint and the selection (the maintainer's reference, 2026-12-18).
 const HEAD_TINT: f32 = 0.22;
-/// A row picked with Ctrl or Shift: between the selected row and the head (multi-commit diff).
-const PICKED_TINT: f32 = 0.30;
 /// Every graph row's tint: its lane's colour, dimmed and mostly greyed (maintainer, 2026-12-18:
 /// the full-colour bands were too bright).
 const LANE_TINT: f32 = 0.10;
@@ -599,6 +597,7 @@ impl Render for Tab {
             .bg(theme.background)
             .text_color(theme.foreground)
             .text_sm()
+            .children(self.render_update_banner(cx))
             .child(self.render_toolbar(cx))
             .child(div().flex_1().min_h_0().child(body))
             .when(self.show_timeline && self.repo.is_some(), |d| {
