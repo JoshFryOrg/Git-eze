@@ -17,10 +17,10 @@ pub const ACTION: &str = "discard";
 pub const FILES: &str = "files/";
 
 /// An index file of our own, removed when done.
-struct OwnIndex(PathBuf);
+pub(super) struct OwnIndex(PathBuf);
 
 impl OwnIndex {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         static N: AtomicU64 = AtomicU64::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
         let name = format!("git-eze-index-{}-{n}", std::process::id());
@@ -28,6 +28,10 @@ impl OwnIndex {
         // One left by a crashed run with this process id would add its files.
         let _ = std::fs::remove_file(&own.0);
         own
+    }
+
+    pub(super) fn path(&self) -> &Path {
+        &self.0
     }
 }
 

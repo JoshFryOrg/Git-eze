@@ -41,6 +41,7 @@ pub mod runner;
 pub mod saved_login;
 pub mod search;
 pub mod signing;
+pub mod split_commits;
 pub mod stack;
 pub mod stash;
 pub mod status;
