@@ -270,6 +270,15 @@ fn cancel_and_the_time_limit_stop_a_call() {
 }
 
 #[test]
+fn an_answer_that_stops_says_whether_time_ran_out() {
+    let kind = |e| broken_off(e).kind;
+    let late = ureq::Error::Timeout(ureq::Timeout::Global).into_io();
+    assert_eq!(kind(late), ErrorKind::Timeout);
+    let gone = std::io::ErrorKind::UnexpectedEof.into();
+    assert_eq!(kind(gone), ErrorKind::Other);
+}
+
+#[test]
 fn a_request_over_the_cost_limit_is_not_sent() {
     let server = Server::start(|_| Reply::new(200, answer("{}")));
     let h = to(&server);

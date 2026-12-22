@@ -201,7 +201,7 @@ impl Hosted {
         left: Duration,
         tell: &Tell,
     ) -> Result<(Value, Option<f64>), Failed> {
-        let (agent, began) = (self.agent(left), Instant::now());
+        let agent = self.agent(left);
         let mut post = self
             .headers(agent.post(format!("{}/v1/messages", self.base)))?
             .header("content-type", "application/json");
@@ -229,10 +229,7 @@ impl Hosted {
         let mut reader = anthropic::Reader::default();
         for line in std::io::BufReader::new(stream).lines() {
             tell.stopped()?;
-            let line = line.map_err(|_| match began.elapsed() < left {
-                true => cut_off(),
-                false => too_long(),
-            })?;
+            let line = line.map_err(broken_off)?;
             if let Some(words) = reader.line(&line, req.task)? {
                 tell.event(Event::Text(words));
             }
@@ -344,6 +341,15 @@ fn no_connection(e: &ureq::Error) -> AiError {
             ErrorKind::Other,
             "Anthropic could not be reached. Check your connection.",
         ),
+    }
+}
+
+/// An answer that stopped part way. The library says when the time limit was why; the clock can't
+/// be asked, as the system may end a wait a few milliseconds early.
+fn broken_off(e: std::io::Error) -> AiError {
+    match ureq::Error::from(e) {
+        ureq::Error::Timeout(_) => too_long(),
+        _ => cut_off(),
     }
 }
 
