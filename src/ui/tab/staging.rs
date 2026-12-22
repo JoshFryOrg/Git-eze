@@ -907,21 +907,26 @@ impl Tab {
         // The ring that marks this row is drawn in the graph column (`graph_view::wip_cell`).
         let mut out = vec![if typed.is_empty() {
             div()
-                .flex_1()
                 .min_w_0()
                 .truncate()
                 .italic()
                 .text_color(theme.muted_foreground)
-                .child(s::WIP)
+                .child(s::UNCOMMITTED)
                 .into_any_element()
         } else {
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(typed)
-                .into_any_element()
+            div().min_w_0().truncate().child(typed).into_any_element()
         }];
+        let staged = state.status.as_ref().map_or(0, |s| s.staged().count());
+        if staged > 0 {
+            out.push(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(s::staged_count(staged))
+                    .into_any_element(),
+            );
+        }
         if m > 0 {
             out.push(count("✎ ", m, theme.yellow));
         }
@@ -986,6 +991,7 @@ pub(super) fn staging_allowed(ws: crate::git::diff::Whitespace) -> bool {
 }
 
 mod commit;
+pub(in crate::ui::tab) mod folder;
 mod menu;
 #[cfg(test)]
 mod tests;

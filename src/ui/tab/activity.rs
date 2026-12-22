@@ -61,8 +61,9 @@ impl Tab {
         self.next_doing = Some((doing, about.to_string().into()));
     }
 
-    /// Starts showing what [`Self::doing`] named (or `long`, a long command's own words).
-    pub(super) fn activity_begin(&mut self, long: Option<Doing>, cx: &mut Context<Self>) {
+    /// Starts showing what [`Self::doing`] named (or `long`, a long command's own words), and
+    /// answers which activity it is, for [`Self::activity_over`].
+    pub(super) fn activity_begin(&mut self, long: Option<Doing>, cx: &mut Context<Self>) -> u64 {
         let next = self.next_doing.take();
         let (doing, about) = match long {
             Some(d) => (d, next.map(|n| n.1).unwrap_or_default()),
@@ -94,6 +95,17 @@ impl Tab {
             }
         })
         .detach();
+        id
+    }
+
+    /// Work outside this repository has finished, so no refresh here will show it. Nothing
+    /// happens when another activity has taken its place.
+    pub(super) fn activity_over(&mut self, id: u64, cx: &mut Context<Self>) {
+        if self.activity.as_ref().is_some_and(|a| a.id == id) {
+            self.activity_written();
+            self.activity_on_screen(cx);
+            cx.notify();
+        }
     }
 
     /// Git has finished: shown until the refresh that follows.

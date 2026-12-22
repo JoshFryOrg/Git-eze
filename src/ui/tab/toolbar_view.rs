@@ -76,12 +76,12 @@ impl Tab {
                         this.open_palette(tools::PaletteKind::Repos, w, cx)
                     })),
             )
-            .children(self.switching_to().map(String::from).or(branch).map(|b| {
-                clip("branch-title", b)
-                    .flex_shrink(1.)
-                    .max_w(px(260.))
-                    .text_color(theme.muted_foreground)
-            }))
+            .children(
+                self.switching_to()
+                    .map(String::from)
+                    .or(branch)
+                    .map(|b| self.render_branch_switch(b, cx)),
+            )
             .when(self.repo.is_some(), |d| {
                 d.child(self.render_history_buttons(cx))
                     .child(crate::ui::toolbar::separator(cx))
@@ -150,6 +150,39 @@ impl Tab {
             .child(bar)
             .children(shades)
             .children(self.activity_line())
+    }
+
+    /// The branch you are on: a click opens the palette ready to pick another.
+    fn render_branch_switch(&self, branch: String, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let tip = format!(
+            "{branch}\n{}",
+            crate::ui::keymap::tip_with_keys("switch-branch")
+        );
+        div()
+            .id("branch-switch")
+            .flex_shrink(1.)
+            .min_w(px(48.))
+            .max_w(px(260.))
+            .px_1()
+            .radius_box()
+            .cursor_pointer()
+            .text_color(theme.muted_foreground)
+            .hover(|d| d.bg(theme.list_hover))
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(crate::ui::labels::clip_with_tip(
+                "branch-title",
+                branch,
+                tip,
+            ))
+            .child(icons::inline(icons::MENU_CARET).flex_none())
+            .on_click(
+                cx.listener(|this, _, w, cx| {
+                    this.open_palette(tools::PaletteKind::Branches, w, cx)
+                }),
+            )
     }
 
     /// On a narrow window: Open, Clone (the wide Open button's menu order) and the command log

@@ -45,6 +45,7 @@ copy-diff-lines
 toggle-ignore-whitespace
 toggle-whole-file
 toggle-rendered
+toggle-wrap
 cycle-word-highlight
 edit-file
 save-file
@@ -73,6 +74,7 @@ fetch
 pull
 push
 new-branch
+switch-branch
 stash
 pop-stash
 toggle-first-parent

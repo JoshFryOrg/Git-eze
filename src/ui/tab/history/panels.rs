@@ -3,6 +3,17 @@
 use super::*;
 use crate::ui::zoom::px;
 
+/// The paused operation in words, for the banner over the graph and the tab's mark.
+pub(in crate::ui::tab) fn paused_words(op: InProgress) -> &'static str {
+    match op {
+        InProgress::Merge => s::IN_PROGRESS_MERGE,
+        InProgress::CherryPick => s::IN_PROGRESS_CHERRY_PICK,
+        InProgress::Revert => s::IN_PROGRESS_REVERT,
+        InProgress::Rebase => s::IN_PROGRESS_REBASE,
+        InProgress::Am => s::IN_PROGRESS_AM,
+    }
+}
+
 impl Tab {
     pub(in crate::ui::tab) fn stash(
         &mut self,
@@ -283,14 +294,10 @@ impl Tab {
             })
             .when_some(op, |d, op| {
                 let text = match op {
-                    InProgress::Merge => s::IN_PROGRESS_MERGE,
-                    InProgress::CherryPick => s::IN_PROGRESS_CHERRY_PICK,
-                    InProgress::Revert => s::IN_PROGRESS_REVERT,
                     InProgress::Rebase if conflicts == 0 && !resolved_some => {
                         s::IN_PROGRESS_REBASE_STOPPED
                     }
-                    InProgress::Rebase => s::IN_PROGRESS_REBASE,
-                    InProgress::Am => s::IN_PROGRESS_AM,
+                    op => paused_words(op),
                 };
                 let text = match state.and_then(|s| s.rebase.as_ref()) {
                     Some(at) if text == s::IN_PROGRESS_REBASE => rebase_where(at),

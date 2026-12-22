@@ -70,6 +70,8 @@ pub struct Settings {
     pub welcome_done: bool,
     /// Diffs show the old and new side by side ("Split") instead of one column ("Unified").
     pub diff_split: bool,
+    /// Long lines in a diff wrap instead of scrolling sideways.
+    pub diff_wrap: bool,
     /// Draw invisible and unusual characters (zero-width, odd spaces, direction controls,
     /// look-alike letters) as small outlined boxes in diffs, blame and file views (N2k). On by
     /// default.
@@ -261,6 +263,7 @@ impl Default for Settings {
             auto_commit_graph: true,
             welcome_done: false,
             diff_split: false,
+            diff_wrap: false,
             show_unusual_chars: true,
             os_notifications: false,
             repo_sets: Default::default(),

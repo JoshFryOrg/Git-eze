@@ -714,6 +714,11 @@ pub const COMMANDS: &[Spec] = &[
         "Fetches every remote of each repository of a workspace",
         "{name, repos: [{path, ok, error}]}",
     ),
+    spec(
+        "workspace.pull",
+        "Catches up each repository of a workspace, never merging or rebasing; the rest are left untouched with the reason (exit 1)",
+        "{name, repos: [{path, branch, commits, left: null | {reason, detail}}]}",
+    ),
     gui(spec(
         "workspace.open",
         "Opens a workspace's repositories in the running app, one tab each (exit 7 when it is not running)",

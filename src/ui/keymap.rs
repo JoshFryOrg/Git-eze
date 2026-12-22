@@ -77,6 +77,7 @@ actions!(
         ToggleWholeFile,
         ToggleRendered,
         CycleWordHighlight,
+        ToggleWrap,
         EditFile,
         SaveFile,
         BackToDiff,
@@ -97,6 +98,7 @@ actions!(
         Pull,
         Push,
         NewBranch,
+        SwitchBranch,
         Stash,
         PopStash,
         ToggleFirstParent,
@@ -420,6 +422,13 @@ pub fn commands() -> Vec<Command> {
         ),
         cmd!("toggle-rendered", s::CMD_RENDERED, ToggleRendered, [], None),
         cmd!(
+            "toggle-wrap",
+            s::CMD_WRAP_LINES,
+            ToggleWrap,
+            ["alt-z"],
+            None
+        ),
+        cmd!(
             "cycle-word-highlight",
             s::CMD_WORD_HIGHLIGHT,
             CycleWordHighlight,
@@ -576,6 +585,13 @@ pub fn commands() -> Vec<Command> {
         cmd!("pull", s::CMD_PULL, Pull, [], None),
         cmd!("push", s::CMD_PUSH, Push, [], None),
         cmd!("new-branch", s::CMD_NEW_BRANCH, NewBranch, [], None),
+        cmd!(
+            "switch-branch",
+            s::CMD_SWITCH_BRANCH,
+            SwitchBranch,
+            [concat!(MOD!(), "-shift-b")],
+            None
+        ),
         cmd!("stash", s::STASH, Stash, [], None),
         cmd!("pop-stash", s::POP, PopStash, [], None),
         cmd!(

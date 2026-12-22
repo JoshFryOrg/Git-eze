@@ -308,9 +308,9 @@ impl Tab {
                             )
                             .into_any_element()
                     } else if self.explore.is_some() {
-                        self.render_explore(cx)
+                        self.render_explore(window, cx)
                     } else if self.diff_open.is_some() {
-                        self.render_diff(cx).into_any_element()
+                        self.render_diff(window, cx).into_any_element()
                     } else if self.log_view.is_some() {
                         self.render_log_view(window, cx)
                     } else if self.pr_view.is_some() {

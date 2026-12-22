@@ -1,0 +1,77 @@
+//! UI tests of 0.1.6's looks: what the commit button says, and what a tab shows about its
+//! repository.
+
+use gpui_kit::TestAppContext;
+use gpui_kit::test::TestWindowExt;
+
+use super::ui_tests::{label, open_repo, small_repo};
+use crate::app::repo_view::Selection;
+use crate::app::settings::ThemeChoice;
+use crate::git::repo::testutil::git;
+use crate::ui::strings as s;
+
+#[gpui_kit::test]
+fn the_commit_button_says_what_it_does_and_why_it_cannot(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    for f in ["one.txt", "two.txt"] {
+        std::fs::write(dir.join(f), "new\n").unwrap();
+    }
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| t.select(Selection::WorkingTree, cx));
+    h.settle(cx);
+    assert_eq!(label(&h, cx, "commit"), s::COMMIT_STAGE_FIRST);
+    h.with(cx, |window, cx| window.click("stage-all", cx));
+    h.settle(cx);
+    assert_eq!(label(&h, cx, "commit"), s::COMMIT_MESSAGE_FIRST);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| {
+            let summary = t.commit_box.summary.clone();
+            summary.update(cx, |i, cx| i.set_value("two files", window, cx));
+        })
+    });
+    h.settle(cx);
+    assert_eq!(label(&h, cx, "commit"), "Commit 2 files");
+    h.with(cx, |window, cx| window.click("commit", cx));
+    h.settle(cx);
+    assert_eq!(git(&dir, &["log", "-1", "--format=%s"]), "two files\n");
+    tab.update(cx, |t, cx| t.select(Selection::WorkingTree, cx));
+    h.settle(cx);
+    assert_eq!(label(&h, cx, "commit"), s::COMMIT_NOTHING);
+    // Amending needs nothing staged.
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.set_amend(true, window, cx))
+    });
+    h.settle(cx);
+    assert_eq!(label(&h, cx, "commit"), s::AMEND_BTN);
+}
+
+#[gpui_kit::test]
+fn a_tab_marks_uncommitted_changes_and_a_paused_merge(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["checkout", "-q", "-b", "other"]);
+    std::fs::write(dir.join("a.txt"), "theirs\n").unwrap();
+    git(&dir, &["commit", "-q", "-a", "-m", "theirs"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    std::fs::write(dir.join("a.txt"), "ours\n").unwrap();
+    git(&dir, &["commit", "-q", "-a", "-m", "ours"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let mark = |cx: &mut TestAppContext| tab.read_with(cx, |t, _| t.tab_mark());
+    assert_eq!((mark(cx).paused, mark(cx).changed), (None, 0));
+
+    std::fs::write(dir.join("new.txt"), "n\n").unwrap();
+    tab.update(cx, |t, cx| t.refresh(cx));
+    h.settle(cx);
+    assert_eq!((mark(cx).paused, mark(cx).changed), (None, 1));
+
+    let repo = crate::git::repo::testutil::user_repo(&dir);
+    use crate::git::{Mode, Wait};
+    let merge = repo.git.run_async(["merge", "other"], Mode::User).wait();
+    assert!(merge.is_err(), "it conflicts");
+    tab.update(cx, |t, cx| t.refresh(cx));
+    h.settle(cx);
+    assert_eq!(mark(cx).paused, Some(s::IN_PROGRESS_MERGE));
+}

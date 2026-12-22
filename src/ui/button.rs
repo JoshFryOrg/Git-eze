@@ -161,29 +161,36 @@ impl Segment {
 
 type OnPick = std::rc::Rc<dyn Fn(usize, &mut gpui_kit::Window, &mut gpui_kit::App)>;
 
-/// The one segmented control (Path / Tree, Unified / Split, Changed / All files): a row of
-/// [`choice`] buttons, the chosen one primary; `on_pick` gets the index clicked.
+/// A group of exclusive options drawn as quiet ghost buttons in one bordered box, as
+/// [`icon_segmented`] does: a switch must not compete with the panel's real action.
 pub fn segmented(
     id: &'static str,
     options: Vec<Segment>,
-    size: Size,
     on_pick: impl Fn(usize, &mut gpui_kit::Window, &mut gpui_kit::App) + 'static,
+    border: gpui_kit::Hsla,
 ) -> gpui_kit::Div {
+    use crate::ui::size::Radius as _;
     use gpui_kit::ParentElement as _;
+    use gpui_kit::component::Selectable as _;
     let on_pick: OnPick = std::rc::Rc::new(on_pick);
     gpui_kit::div()
         .flex()
         .flex_none()
-        .gap_1()
+        .items_center()
+        .border_1()
+        .border_color(border)
+        .radius_box()
         .children(options.into_iter().enumerate().map(|(i, o)| {
             let f = on_pick.clone();
-            let mut b = choice((id, i), o.chosen, size)
+            let mut b = ghost((id, i), Size::Small)
+                .px_2()
                 .label(o.label)
+                .selected(o.chosen)
                 .on_click(move |_, w, cx| f(i, w, cx));
             if let Some(t) = o.tip {
                 b = b.tooltip(t);
             }
-            crate::ui::toolbar::pointer(b, true)
+            crate::ui::toolbar::pointer(b, !o.chosen)
         }))
 }
 

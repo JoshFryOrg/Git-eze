@@ -179,6 +179,8 @@ pub const HIGHLIGHT_LETTERS: IconName = IconName::CaseLower;
 pub const HIGHLIGHT_LINES: IconName = IconName::TextAlignStart;
 /// Ignore whitespace.
 pub const IGNORE_WHITESPACE: IconName = IconName::Space;
+/// Long lines wrap in the diff.
+pub const WRAP_LINES: IconName = IconName::TextWrap;
 /// More whitespace options.
 pub const WHITESPACE_MORE: IconName = IconName::SlidersHorizontal;
 /// Show the whole file rather than only the changes.
@@ -332,6 +334,9 @@ pub fn for_menu(label: &str) -> IconName {
         (&["compare", "differences"], COMPARE),
         (&["what happened", "why"], WHY),
         (&["worktree"], WORKTREE),
+        // Before "tag", which "stage" holds.
+        (&["unstage"], UNSTAGE),
+        (&["stage"], STAGE),
         (&["tag"], TAG),
         (
             &["pull request", "change request", "merge request"],
@@ -341,8 +346,6 @@ pub fn for_menu(label: &str) -> IconName {
         (&["suggest"], SUGGEST),
         (&["fast-forward"], FAST_FORWARD),
         (&["stack"], STACK),
-        (&["unstage"], UNSTAGE),
-        (&["stage"], STAGE),
         (&["pop"], STASH_POP),
         (&["apply"], STASH_APPLY),
         (&["stash"], STASH),

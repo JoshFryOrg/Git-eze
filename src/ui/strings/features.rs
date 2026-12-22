@@ -11,7 +11,6 @@ pub const JOSH_INSTALL: &str = "Install folder views";
 pub const JOSH_SHA1_ONLY: &str = "Folder views work only in SHA-1 repositories.";
 pub const JOSH_NEEDED: &str =
     "Folder views are not installed. Install them in Settings, Repository.";
-pub const JOSH_OPENING: &str = "Making the folder view…";
 pub const JOSH_SECTION: &str = "Folder views";
 pub const JOSH_PROGRAM: &str = "Folder view program";
 pub const JOSH_VIEWS_NONE: &str = "No folder views of this repository yet.";
@@ -905,7 +904,6 @@ pub const WS_NOTHING_OPEN: &str = "Open a repository first.";
 pub const WS_DETACHED: &str = "no branch";
 pub const WS_CLEAN: &str = "nothing changed";
 pub const WS_FETCH_ALL: &str = "Fetch all";
-pub const WS_FETCHING: &str = "Fetching every repository of the workspace…";
 
 pub fn ws_repos(n: usize) -> String {
     if n == 1 {

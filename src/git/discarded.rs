@@ -16,7 +16,8 @@ pub const ACTION: &str = "discard";
 /// What a saved file's backup is filed under (`<what>` in the ref's name).
 pub const FILES: &str = "files/";
 
-/// An index file of our own, removed when done.
+/// An index file of our own, removed when done. In a folder of its own, as git also writes
+/// `<index>.lock` beside it, and that has failed in a crowded temporary folder.
 struct OwnIndex(PathBuf);
 
 impl OwnIndex {
@@ -24,16 +25,20 @@ impl OwnIndex {
         static N: AtomicU64 = AtomicU64::new(0);
         let n = N.fetch_add(1, Ordering::Relaxed);
         let name = format!("git-eze-index-{}-{n}", std::process::id());
-        let own = Self(std::env::temp_dir().join(name));
+        let dir = std::env::temp_dir().join(name);
         // One left by a crashed run with this process id would add its files.
-        let _ = std::fs::remove_file(&own.0);
-        own
+        let _ = std::fs::remove_dir_all(&dir);
+        // If it can't be made, git says so when it writes the index.
+        let _ = std::fs::create_dir_all(&dir);
+        Self(dir.join("index"))
     }
 }
 
 impl Drop for OwnIndex {
     fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
+        if let Some(dir) = self.0.parent() {
+            let _ = std::fs::remove_dir_all(dir);
+        }
     }
 }
 

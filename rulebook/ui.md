@@ -116,6 +116,11 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `app::suggest::suggestions` first ("Suggested: ..."), each a keymap command; the same list is
   `git-eze-cli suggest`. A paused operation hides everyday steps. Reason: the next step is the one the user
   most often came for.
+- **The palette finds branches and commits too** (maintainer, 2026-12-22): Enter on a branch switches to it
+  through `Tab::activate_ref`, as a double-click does; on a commit it selects it in the graph. Commits match by
+  whole typed words among those loaded, and an id not loaded is asked of git. Reason: finding a branch by name
+  should not need the left panel. The history is searched once per change of the text (`Tab::palette_typed`),
+  never while drawing.
 - **Drag and drop in the graph** (N2b, maintainer, 2026-12-16): a refs cell carries its first local branch.
   A drop involving the checked-out branch offers merge, rebase or cherry-pick as before. Dropping a onto b
   when neither is checked out offers "Check out b and merge a", "Check out a and rebase onto b", or Cancel
@@ -248,11 +253,31 @@ The app must hang together: one look for one job, everywhere. The S0 audit (in t
   a small ghost button showing one `ui::icons` picture, named by a tooltip from `strings.rs`, selected while a
   toggle is on; a group of exclusive options there is `ui::button::icon_segmented` (one bordered box, the chosen
   one selected). Reason: labelled buttons pushed the diff header into a sideways scroll on an ordinary pane.
+- **A folder row of a working-tree list stages or unstages the whole folder** (maintainer, 2026-12-22;
+  `ui::tab::staging::folder`): in its menu, and as a button drawn always, not on hover, so Tab reaches it. Files in
+  conflict there stay as they are (`Repo::stage_folder`).
+- **Tags are listed newest version first** (maintainer, 2026-12-22; `app::version_order`), v0.10 before v0.9 and a
+  release before its pre-releases, in the left panel and `tag list`. Create tag offers the next version in the
+  repository's own style, to keep or change.
+- **Wrap lines in a diff** (maintainer, 2026-12-22): a toolbar switch (Alt+Z), off by default and remembered, for the
+  unified and split views. Off, the diff is drawn exactly as before. On, there is no sideways scroll, so nothing
+  may be cut or covered: a word longer than the line breaks, and text stops short of the overview strip. Hunk
+  steps, Find, the overview and the line selection work the same both ways.
+- **The quiet looks of 0.1.6** (maintainer, 2026-12-22). A file row shows the file's name first, then its folder,
+  small and muted, and the folder gives way first (`diff_pane::file_label`). The commit button says what it will do
+  ("Commit 3 files") and is off, saying why, when it can't ("Stage a file first"; `staging::commit::can_commit`). A
+  switch between views (`segmented`, `icon_segmented`) is quiet ghost buttons in one box, never a primary button. A
+  tab's state is a shape and words, never colour alone (`shell::tab_mark`). The graph leaves only the scrollbar's
+  width (`layout::SCROLLBAR_W`) free at its right edge. Reason: the name, the next step and the state are what
+  people look for; everything else steps back.
 - **Workspaces (N3e)**: a workspace is a named set (`app::repo_sets`), and `Tab` is one repository's view
   (`ui::tab::Tab`, maintainer, 2026-12-16; `GLOSSARY.md`). A set lives in the settings (`[workspaces]`), saved from the open
   tabs of a window; opening it fills an empty tab with the first repository and adds the others as tabs of the same
   window, leaving any already open where they are. The status overview and Fetch all read each repository in turn
-  off the UI thread; one that fails is named and the rest go on. Removing a set never touches the repositories.
+  off the UI thread; one that fails is named and the rest go on. **Pull all only
+  catches up** (maintainer, 2026-12-22; `app::catch_up`, the CLI's `workspace pull` too): each branch moves straight
+  ahead (`git merge --ff-only --no-autostash`) or is left untouched and listed with its reason, never merged,
+  rebased or stashed, whatever git's settings say. Reason: a merge in a repository not on screen is a surprise. Removing a set never touches the repositories.
 
 ## The README's pictures (maintainer, 2026-12-17)
 

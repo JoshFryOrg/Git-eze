@@ -155,6 +155,7 @@ impl Tab {
             .on_action(
                 cx.listener(|this, _: &CycleWordHighlight, _, cx| this.cycle_word_highlight(cx)),
             )
+            .on_action(cx.listener(|this, _: &ToggleWrap, _, cx| this.toggle_wrap(cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.open_settings_page(w, cx)))
             .on_action(cx.listener(|this, _: &OpenUpdates, _, cx| this.open_updates_page(cx)))
             .on_action(cx.listener(|this, _: &ShowWelcome, w, cx| this.open_welcome(w, cx)))
@@ -196,6 +197,11 @@ impl Tab {
         .on_action(cx.listener(|this, _: &NewBranch, w, cx| {
             if this.can_act() {
                 this.create_branch_at("HEAD".into(), w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &SwitchBranch, w, cx| {
+            if this.repo.is_some() {
+                this.open_palette(tools::PaletteKind::Branches, w, cx)
             }
         }))
         .on_action(cx.listener(|this, _: &Stash, w, cx| {

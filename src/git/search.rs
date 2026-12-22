@@ -189,6 +189,15 @@ pub fn parse_ids(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<String>, GitE
 }
 
 impl Repo {
+    /// The one commit whose id starts with `prefix` (hex digits), wherever it is; `None` when
+    /// there is none, or more than one. A branch named like the prefix is not an answer.
+    pub async fn commit_by_prefix(&self, prefix: &str) -> Option<super::log::Commit> {
+        let args = ["log", "-1", super::log::FORMAT, prefix, "--"];
+        let out = self.git.run_async(args, Mode::Background).await.ok()?;
+        let found = super::log::parse(&out).ok()?.into_iter().next()?;
+        found.id.starts_with(prefix).then_some(found)
+    }
+
     /// One page of matching ids in the graph's order, and whether more may follow. Runs through
     /// `progress` so a newer search can cancel it.
     pub async fn search(
@@ -325,6 +334,12 @@ mod tests {
         assert_eq!(find("^need", Field::ChangedLines), vec![head.clone()]);
         assert_eq!(find("SUB", Field::Path), vec![head.clone()]);
         assert!(find("nothing like this", Field::Message).is_empty());
+
+        // One commit by the start of its id; a branch of that name is not an answer.
+        let found = repo.commit_by_prefix(&head[..7]).wait().unwrap();
+        assert_eq!(found.id, head);
+        git(dir, &["branch", "abcdef"]);
+        assert!(repo.commit_by_prefix("abcdef").wait().is_none());
     }
 
     #[test]

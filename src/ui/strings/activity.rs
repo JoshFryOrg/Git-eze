@@ -139,6 +139,10 @@ pub const SAVING_SETTING: Doing = Doing::new("Saving", "Saved");
 pub const CLEANING_LFS: Doing = Doing::new("Removing old LFS files", "Old LFS files removed");
 pub const UPDATING_LFS: Doing = Doing::new("Updating LFS", "LFS updated");
 
+// Every repository of a workspace
+pub const FETCHING_ALL: Doing = Doing::new("Fetching every repository of", "Fetched");
+pub const PULLING_ALL: Doing = Doing::new("Pulling every repository of", "Pulled");
+
 // The server
 pub const SENDING: Doing = Doing::new("Sending", "Sent");
 pub const CREATING_ISSUE: Doing = Doing::new("Creating the issue", "Issue created");
