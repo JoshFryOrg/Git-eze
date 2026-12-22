@@ -291,6 +291,22 @@ impl Tab {
             }))
     }
 
+    /// Opens a row of a file list: a conflict in the conflict editor, any other as a diff.
+    pub(in crate::ui::tab) fn open_file_row(
+        &mut self,
+        kind: ListKind,
+        source: PatchSource,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match (source, kind) {
+            (PatchSource::Unstaged { path }, ListKind::Conflicted) => {
+                self.open_conflict(path, window, cx)
+            }
+            (source, _) => self.open_diff(source, cx),
+        }
+    }
+
     /// A clickable file list, as paths or as a folder tree. Each entry: (badge, path, source).
     pub(in crate::ui::tab) fn file_rows(
         &self,
@@ -309,6 +325,7 @@ impl Tab {
                    source: PatchSource,
                    cx: &mut Context<Self>| {
             let active = open.as_ref() == Some(&source);
+            self.shown_files.borrow_mut().push((kind, source.clone()));
             let path = source.path().to_string();
             let action = if hovered == Some((id, key)) {
                 self.row_action(kind, path.clone(), key, cx)
@@ -342,14 +359,9 @@ impl Tab {
                     }
                     cx.notify();
                 }))
-                .on_click(
-                    cx.listener(move |this, _, window, cx| match (&source, kind) {
-                        (PatchSource::Unstaged { path }, ListKind::Conflicted) => {
-                            this.open_conflict(path.clone(), window, cx)
-                        }
-                        _ => this.open_diff(source.clone(), cx),
-                    }),
-                )
+                .on_click(cx.listener(move |this, _, window, cx| {
+                    this.open_file_row(kind, source.clone(), window, cx)
+                }))
                 .context_menu(crate::ui::menus::full(menu))
                 .into_any_element()
         };

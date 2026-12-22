@@ -564,73 +564,31 @@ impl Tab {
         window.focus(&handle, cx);
         // Moving to the files with no diff open opens the first one.
         if pane == 1 && self.diff_open.is_none() {
-            self.step_file(0, cx);
+            self.step_file(0, window, cx);
         }
         cx.notify();
     }
 
-    /// The files the right pane lists now, in order.
-    fn visible_sources(&self) -> Vec<PatchSource> {
-        let Some(state) = self.repo.as_ref() else {
-            return Vec::new();
-        };
-        match state.selected_commit() {
-            Some(c) => match (&state.compare, &state.commit_files) {
-                (Some((cid, files)), _) if *cid == c.id => files
-                    .iter()
-                    .map(|f| PatchSource::Compare {
-                        id: c.id.clone(),
-                        file: f.clone(),
-                    })
-                    .collect(),
-                (_, Some((cid, files))) if *cid == c.id => files
-                    .iter()
-                    .map(|f| PatchSource::Commit {
-                        id: c.id.clone(),
-                        file: f.clone(),
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            },
-            None => {
-                let Some(st) = state.status.as_ref() else {
-                    return Vec::new();
-                };
-                let unstaged = st.unstaged().map(|f| {
-                    if matches!(f.state, FileState::Untracked) {
-                        PatchSource::Untracked {
-                            path: f.path.clone(),
-                        }
-                    } else {
-                        PatchSource::Unstaged {
-                            path: f.path.clone(),
-                        }
-                    }
-                });
-                let staged = st.staged().map(|f| PatchSource::Staged {
-                    path: f.path.clone(),
-                });
-                unstaged.chain(staged).collect()
-            }
-        }
-    }
-
     /// Opens the next (`1`), previous (`-1`) or current (`0`) file of the right pane.
-    pub(super) fn step_file(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let list = self.visible_sources();
+    pub(super) fn step_file(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let list = self.shown_files.borrow().clone();
         if list.is_empty() {
             return;
         }
-        let at = self
-            .diff_open
-            .as_ref()
-            .and_then(|o| list.iter().position(|s| s == o));
+        let at = match (&self.conflict, &self.diff_open) {
+            (Some(c), _) => list
+                .iter()
+                .position(|(k, s)| *k == staging::ListKind::Conflicted && s.path() == c.path),
+            (None, Some(o)) => list.iter().position(|(_, s)| s == o),
+            (None, None) => None,
+        };
         let next = match at {
             None => 0,
             Some(i) => (i as isize + delta).clamp(0, list.len() as isize - 1) as usize,
         };
         if at != Some(next) {
-            self.open_diff(list[next].clone(), cx);
+            let (kind, source) = list[next].clone();
+            self.open_file_row(kind, source, window, cx);
         }
     }
 

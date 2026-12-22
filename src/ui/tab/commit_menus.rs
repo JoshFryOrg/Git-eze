@@ -64,7 +64,7 @@ pub(super) fn commit_menu(
                     &i,
                     Tab::compare_with_worktree,
                 ));
-            explore::commit_explore_items(m, &w, &i, marked)
+            explore::commit_explore_items(m, &w, &i)
         });
         let (w, i) = (weak.clone(), id.clone());
         let menu = crate::ui::menus::sub(menu, s::TAG_SUBMENU, window, cx, move |m, _, _| {

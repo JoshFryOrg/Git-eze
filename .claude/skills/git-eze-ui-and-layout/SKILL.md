@@ -75,7 +75,7 @@ filter `Tab::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`)
 (`PrView` on `Tab`, per window; `github/pr.rs`: `render_pr` draws a header (title clamped to two lines, `state_pill`, branch chips, one facts strip with empty groups hidden), actions grouped by purpose (one primary by state: Ready for review on a draft, else Merge; Review menu; Comment; Check out; the rest under `pr-more`), and the four `PrTab`s, Alt+1 to Alt+4; the Conversation tab is `timeline_card`s from `PrView::timeline`), the issue view (`IssueView`, `github/issue.rs`, `render_issue`, shown after the pull request view; New issue in the ISSUES header), every body through `ui::markdown::view` with `Tab::link_router`, the toolbar
 Checks button (`render_checks_button`), dialogs for merge, comments, reviews and "Start a pull request…"
 (`text_dialog`, `pr_dialog`), and `gh_action` for every `gh` write; reads run from `refresh_github` and the
-focused-window timer `start_github_timer`. Exploring lives in `ui::tab::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Tab`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame, Compare}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::tab::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `follow_held_branch` (called first by `checkout_local`: switches to the worktree holding the branch), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Tab::marked`, `mark`) for cherry-pick and
+focused-window timer `start_github_timer`. Exploring lives in `ui::tab::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Tab`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::tab::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `follow_held_branch` (called first by `checkout_local`: switches to the worktree holding the branch), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Tab::marked`, `mark`) for cherry-pick and
 squash of several. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 
@@ -260,6 +260,9 @@ phase 10 pushed the same way. How to apply them when building a view:
   hover stack sits flush under the cell, chips at their own size with no gap, no box around them,
   and the chip under the pointer fills with its lane colour. Worktrees go by folder name: one
   named like its branch marks that label, any other is its own entry (`ref_labels::place_worktrees`).
+  Only the first label of the stack lines up with the graph's own; the rest follow it with no gap
+  (2026-12-22). `main` and `origin/main` on one commit are ONE label, tracked or not
+  (`ref_labels::remote_copy`), and Push then sets the tracking (2026-12-22).
   Dark lane colours are vivid (`assets/themes/generate.py`).
 
 Each of these was reported by the maintainer after an agent shipped it wrong. Check a change against them
@@ -311,6 +314,16 @@ before calling it done, and add the next one here in the same change that fixes 
 - **Double-clicking a remote branch** (`origin/main`): no local branch creates one tracking it; a local one
   that is behind fast-forwards; one that is ahead or has diverged asks before a reset, with a backup ref
   (2026-12-16).
+- **The checked-out branch catches up from a click**: when it is behind its remote, or from the menu of any
+  branch ahead of it, "fast-forward" moves it straight ahead or not at all (`repo_view::catch_up_target`,
+  `Repo::fast_forward`, 2026-12-22).
+- **Every compare is a pick** (2026-12-22: "act as if I ctrl+click another row"): a compare item selects both
+  rows through `Tab::pick_pair`, loading pages until both are there; never a view of its own.
+- **The arrows follow the file rows on screen** (2026-12-22): `file_rows` records each row as it draws it
+  (`Tab::shown_files`) and `step_file` walks that list. Never git's order: groups, folders and folding differ.
+  The key context "Files" is on the lists only, never round the commit box: "j" and "k" are letters there.
+- **A file opens at once** (2026-12-22): `open_diff` reads the patch and both sides together, shows the patch
+  uncoloured, then adds the colours; a reload keeps its coloured rows until the new ones are ready.
 - **A user can start a repository** (New repository: folder, first branch, optional first commit) as well as
   open or clone one (2026-12-16).
 - **The Updates page lists Claude Code** beside git, gh and josh, since the app offers its CLI (2026-12-16).

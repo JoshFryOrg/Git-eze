@@ -361,6 +361,16 @@ impl Repo {
             .map(|_| ())
     }
 
+    /// Moves the current branch forward to `full_ref` (`refs/heads/x`), never making a merge
+    /// commit: git refuses when the two have parted.
+    pub async fn fast_forward(&self, full_ref: &str) -> Result<(), GitError> {
+        self.backup_head("fast-forward").await?;
+        self.git
+            .run_async(["merge", "--ff-only", full_ref], Mode::User)
+            .await
+            .map(|_| ())
+    }
+
     /// Replays the current branch's own commits on top of `onto`.
     pub async fn rebase_onto(&self, onto: &str) -> Result<(), GitError> {
         self.backup_head("rebase").await?;
@@ -617,6 +627,30 @@ body
         assert_eq!(backups.len(), 1);
         assert!(backups[0].refname.ends_with("-merge/main"));
         assert_eq!(backups[0].id, before);
+    }
+
+    #[test]
+    fn a_fast_forward_moves_straight_ahead_or_not_at_all() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        let base = commit(&dir, "a", "1", "one");
+        git(&dir, &["checkout", "-q", "-b", "side"]);
+        let ahead = commit(&dir, "b", "2", "two");
+        git(&dir, &["checkout", "-q", "main"]);
+        repo.fast_forward("refs/heads/side").wait().unwrap();
+        assert_eq!(git(&dir, &["rev-parse", "main"]).trim(), ahead);
+        let backups = repo.backups().wait().unwrap();
+        assert_eq!(backups[0].id, base, "Undo can go back");
+        // Parted: refused, and nothing moves.
+        let mine = commit(&dir, "c", "3", "mine");
+        git(&dir, &["checkout", "-q", "side"]);
+        commit(&dir, "d", "4", "theirs");
+        git(&dir, &["checkout", "-q", "main"]);
+        assert!(repo.fast_forward("refs/heads/side").wait().is_err());
+        assert_eq!(git(&dir, &["rev-parse", "main"]).trim(), mine);
     }
 
     #[test]

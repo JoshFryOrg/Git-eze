@@ -339,6 +339,7 @@ pub fn for_menu(label: &str) -> IconName {
         ),
         (&["comment"], COMMENT),
         (&["suggest"], SUGGEST),
+        (&["fast-forward"], FAST_FORWARD),
         (&["stack"], STACK),
         (&["unstage"], UNSTAGE),
         (&["stage"], STAGE),

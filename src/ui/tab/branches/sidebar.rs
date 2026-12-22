@@ -515,7 +515,9 @@ impl Tab {
             }
             t.trim().to_string()
         };
-        let unpushed = crate::app::ref_labels::is_unpushed(&r);
+        let unpushed = self.repo.as_ref().is_some_and(|st| {
+            crate::app::ref_labels::is_unpushed(&r, &st.refs, st.default_remote().as_deref())
+        });
         let elsewhere = self
             .repo
             .as_ref()

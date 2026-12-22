@@ -44,9 +44,9 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "ui/tab/lifecycle.rs",
-        3,
-        "parsing a patch, reading its working-tree side for syntax colours and laying out its \
-         rows after the awaited read; reading .gitattributes on refresh; merging a refresh's page into the loaded graph",
+        4,
+        "parsing a patch and laying out its rows after the awaited read; reading its \
+         working-tree side and colouring its rows; reading .gitattributes on refresh; merging a refresh's page into the loaded graph",
     ),
     ("ui/tab.rs", 1, "checking the folder being opened exists"),
     (

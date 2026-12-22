@@ -67,12 +67,22 @@ impl Tab {
     pub(in crate::ui::tab) fn clear_picked(&mut self, cx: &mut Context<Self>) {
         self.marked.clear();
         self.picked = None;
+        if let Some(state) = self.repo.as_mut()
+            && state.compare.take().is_some()
+        {
+            self.close_diff(cx);
+        }
         cx.notify();
     }
 
     /// The panel's content while two or more commits are picked, or `None` to show one commit.
     pub(in crate::ui::tab) fn render_picked(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let state = self.repo.as_ref()?;
+        if let Some((id, files)) = &state.compare
+            && let Some(c) = state.selected_commit().filter(|c| c.id == *id)
+        {
+            return Some(self.render_with_worktree(c, files, cx));
+        }
         if self.marked.len() < 2 {
             return None;
         }
@@ -171,6 +181,71 @@ impl Tab {
                 )
             }
         }
+    }
+
+    /// The panel while a commit is compared with the working directory: the same shape as picked
+    /// commits, with the working directory as the other pick.
+    fn render_with_worktree(
+        &self,
+        c: &crate::git::log::Commit,
+        files: &[crate::git::diff::ChangedFile],
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = cx.theme().clone();
+        let entries = files
+            .iter()
+            .map(|f| {
+                (
+                    f.status.to_string(),
+                    f.path.clone(),
+                    PatchSource::Compare {
+                        id: c.id.clone(),
+                        file: f.clone(),
+                    },
+                )
+            })
+            .collect();
+        let rows = self.file_rows("wfile", ListKind::Commit, entries, cx);
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(s::COMPARED_WITH_WORKTREE),
+            )
+            .child(crate::ui::toolbar::pointer(
+                crate::ui::button::secondary("picked-one", crate::ui::button::Size::Small)
+                    .label(s::PICKED_ONE)
+                    .on_click(cx.listener(|this, _, _, cx| this.clear_picked(cx))),
+                true,
+            ))
+            .child(self.picked_card(0, c, &theme, cx))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .child(
+                        div()
+                            .pt_2()
+                            .text_xs()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme.muted_foreground)
+                            .child(format!("{} ({})", s::CHANGED_FILES, files.len())),
+                    )
+                    .child(self.view_toggle(cx)),
+            )
+            .when(files.is_empty(), |d| {
+                d.child(
+                    div()
+                        .text_color(theme.muted_foreground)
+                        .child(s::NO_DIFFERENCES),
+                )
+            })
+            .children(rows)
+            .into_any_element()
     }
 
     /// One picked commit on one line: picture, subject and short id (the author and age are in

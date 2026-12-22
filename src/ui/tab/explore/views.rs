@@ -65,21 +65,6 @@ impl Tab {
                 self.render_browse(cx),
                 None,
             ),
-            Explore::Compare { a, b, .. } => {
-                let (a2, b2) = (a.clone(), b.clone());
-                let swap =
-                    crate::ui::button::secondary("compare-swap", crate::ui::button::Size::Regular)
-                        .label(s::SWAP)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.open_compare(b2.clone(), a2.clone(), cx)
-                        }))
-                        .into_any_element();
-                (
-                    format!("{} ↔ {}", self.rev_name(a), self.rev_name(b)),
-                    self.render_compare(cx),
-                    Some(swap),
-                )
-            }
         };
         div()
             .flex_1()
@@ -561,96 +546,6 @@ impl Tab {
         )
         .size_full()
         .into_any_element()
-    }
-
-    pub(in crate::ui::tab) fn render_compare(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
-        let Some(Explore::Compare { a, b, result }) = self.explore.as_ref() else {
-            return div().into_any_element();
-        };
-        let c = match result {
-            None => return crate::ui::pattern::loading(s::LOADING, cx).into_any_element(),
-            Some(Err(e)) => return self.message_line(e, cx),
-            Some(Ok(c)) => c.clone(),
-        };
-        let (a, b) = (a.clone(), b.clone());
-        let (an, bn) = (self.rev_name(&a), self.rev_name(&b));
-        let open = self.diff_open.clone();
-        let heading = |t: String| {
-            div()
-                .px_3()
-                .pt_2()
-                .text_xs()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted_foreground)
-                .child(t)
-        };
-        let mut pane = div()
-            .id("compare-scroll")
-            .size_full()
-            .overflow_y_scrollbar()
-            .flex()
-            .flex_col()
-            .child(heading(format!("{} ({})", s::FILES_DIFFER, c.files.len())));
-        if c.files.is_empty() {
-            pane = pane.child(self.message_line(s::SAME_REVISIONS, cx));
-        }
-        for (i, f) in c.files.iter().enumerate() {
-            let source = PatchSource::Between {
-                from: a.clone(),
-                to: b.clone(),
-                file: f.clone(),
-            };
-            let active = open.as_ref() == Some(&source);
-            let label = match &f.old_path {
-                Some(old) => format!("{old} → {}", f.path),
-                None => f.path.clone(),
-            };
-            let items = self.file_explore_items(Some(b.clone()), &f.path, f.status == 'D', cx);
-            pane = pane.child(
-                div()
-                    .id(("cmp-file", i))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .px_3()
-                    .cursor_pointer()
-                    .when(active, |d| d.bg(theme.list_active))
-                    .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
-                    .child(crate::ui::status::mark(&f.status.to_string(), &theme))
-                    .child(clip(("cmp-file-label", i), label).flex_1())
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_diff(source.clone(), cx)))
-                    .context_menu(crate::ui::menus::full(move |menu, _, _| items(menu))),
-            );
-        }
-        for (side, name, list, total) in [
-            ("a", &an, &c.only_a, c.count_a),
-            ("b", &bn, &c.only_b, c.count_b),
-        ] {
-            let more = if total > list.len() {
-                format!(", {} {}", s::LIMITED_TO, list.len())
-            } else {
-                String::new()
-            };
-            pane = pane.child(heading(format!("{} {name} ({total}{more})", s::ONLY_IN)));
-            for (i, commit) in list.iter().enumerate() {
-                let id = commit.id.clone();
-                pane =
-                    pane.child(
-                        self.commit_line(
-                            SharedString::from(format!("cmp-{side}-{i}")),
-                            commit,
-                            None,
-                            false,
-                            cx,
-                        )
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.jump_to_commit(id.clone(), true, cx)
-                        })),
-                    );
-            }
-        }
-        pane.into_any_element()
     }
 
     /// A commit message with its web addresses, commit ids and `#n` clickable.

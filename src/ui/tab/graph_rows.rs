@@ -390,8 +390,11 @@ impl Tab {
             Selection::WorkingTree => ix == 0,
             Selection::Commit(i) => ix == i + 1,
         };
-        let marked =
-            ix > 0 && self.marked.len() > 1 && self.marked.contains(&state.commits[ix - 1].id);
+        let marked = if ix > 0 {
+            self.marked.len() > 1 && self.marked.contains(&state.commits[ix - 1].id)
+        } else {
+            state.compare.is_some() // The selected commit is compared with this row.
+        };
         let (hit, current_hit) = if ix > 0 {
             self.search_hit(&state.commits[ix - 1].id)
         } else {
@@ -483,13 +486,25 @@ impl Tab {
                 d.hover(|s| s.bg(theme.list_hover))
             })
             .when(dimmed, |d| d.opacity(SEARCH_DIM))
-            .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+            .on_click(cx.listener(move |this, ev: &ClickEvent, w, cx| {
                 let selection = if ix == 0 {
                     Selection::WorkingTree
                 } else {
                     Selection::Commit(ix - 1)
                 };
                 let m = ev.modifiers();
+                // Ctrl+click on the working directory's row compares it with the commit.
+                if ix == 0
+                    && m.secondary(cx)
+                    && let Some(id) = this
+                        .repo
+                        .as_ref()
+                        .and_then(|s| s.selected_commit())
+                        .map(|c| c.id.clone())
+                {
+                    this.compare_with_worktree(id, w, cx);
+                    return;
+                }
                 this.mark(ix, m.secondary(cx), m.shift);
                 this.select(selection, cx);
                 this.load_picked(cx);
@@ -768,14 +783,17 @@ impl Tab {
         let room = if badge.is_some() { 96. } else { 36. };
         if let Some(first) = labels.first() {
             cell = cell
-                .child(label_chip_plain(
-                    ("ref-first", ix),
-                    first,
-                    &theme,
-                    &pics,
-                    px((width - room).max(40.)),
-                    Some(lane),
-                ))
+                .child(
+                    label_chip_plain(
+                        ("ref-first", ix),
+                        first,
+                        &theme,
+                        &pics,
+                        px((width - room).max(40.)),
+                        Some(lane),
+                    )
+                    .h(px(chip_height(&theme))),
+                )
                 .when(labels.len() > 1, |d| {
                     d.child(
                         div()
@@ -818,11 +836,6 @@ impl Tab {
             let other = l.elsewhere.clone().map(std::path::PathBuf::from);
             let item = div()
                 .id(SharedString::from(format!("ref-item-{ix}-{i}")))
-                // A whole row tall, centred as the cell centres its chip, so the first label
-                // does not jump when the stack opens over it.
-                .h(px(row_height(&theme)))
-                .flex()
-                .items_center()
                 .pl_1()
                 .cursor_pointer()
                 // Flush, one under the next, with no gap (maintainer, 2026-12-18).
@@ -837,6 +850,7 @@ impl Tab {
                             chip_max,
                             Some(lane),
                         )
+                        .h(px(chip_height(&theme)))
                         // As wide as the cell at least, so the stack lines up as one column.
                         .min_w(px(width - 8.))
                         .hover(|d| {
@@ -873,6 +887,9 @@ impl Tab {
         }
         let panel = div()
             .id(("refs-panel", ix))
+            // The first label lands exactly on the cell's own chip, centred in the row; the
+            // rest follow it with no gap (maintainer, 2026-12-22).
+            .pt(px((row_height(&theme) - chip_height(&theme)) / 2.))
             .flex()
             .flex_col()
             .children(items);

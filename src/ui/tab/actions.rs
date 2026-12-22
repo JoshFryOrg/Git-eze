@@ -134,9 +134,9 @@ impl Tab {
             .on_action(cx.listener(|this, _: &FocusGraph, w, cx| this.focus_pane(0, w, cx)))
             .on_action(cx.listener(|this, _: &FocusFiles, w, cx| this.focus_pane(1, w, cx)))
             .on_action(cx.listener(|this, _: &FocusDiff, w, cx| this.focus_pane(2, w, cx)))
-            .on_action(cx.listener(|this, _: &FileNext, _, cx| this.step_file(1, cx)))
-            .on_action(cx.listener(|this, _: &FilePrev, _, cx| this.step_file(-1, cx)))
-            .on_action(cx.listener(|this, _: &OpenFile, _, cx| this.step_file(0, cx)))
+            .on_action(cx.listener(|this, _: &FileNext, w, cx| this.step_file(1, w, cx)))
+            .on_action(cx.listener(|this, _: &FilePrev, w, cx| this.step_file(-1, w, cx)))
+            .on_action(cx.listener(|this, _: &OpenFile, w, cx| this.step_file(0, w, cx)))
             .on_action(cx.listener(|this, _: &CloseDiff, w, cx| {
                 this.close_diff(cx);
                 window_focus(w, &this.graph_focus, cx);

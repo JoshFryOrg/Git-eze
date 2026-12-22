@@ -720,10 +720,18 @@ impl Tab {
         let (nc, ns, nu) = (conflicted.len(), staged.len(), unstaged.len());
         let resolved = self.resolved_rows(cx);
         let conflicted = self.file_rows("conflicted", ListKind::Conflicted, conflicted, cx);
-        let staged = self.file_rows("staged", ListKind::Staged, staged, cx);
+        // Built in the order they are drawn: Up and Down step through the rows as built.
         let unstaged = self.file_rows("unstaged", ListKind::Unstaged, unstaged, cx);
+        let staged = self.file_rows("staged", ListKind::Staged, staged, cx);
         let lists = div()
             .id("wt-lists")
+            // Only the lists, never the commit box below: "j" and "k" are letters there.
+            .key_context("Files")
+            .track_focus(&self.files_focus)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, w, cx| window_focus(w, &this.files_focus, cx)),
+            )
             .flex_1()
             .min_h(rems(FILES_MIN))
             .overflow_y_scrollbar()

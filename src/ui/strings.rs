@@ -308,13 +308,17 @@ pub const APPLY_PATCH_PROBLEM: &str =
 pub const APPLY: &str = "Apply";
 pub const COMPARE_MENU: &str = "Compare with working directory";
 pub const COMPARED_WITH_WORKTREE: &str = "Compared with working directory";
-pub const SHOW_COMMIT_CHANGES: &str = "Show this commit's changes";
 pub const NO_DIFFERENCES: &str = "No differences: the working directory matches this commit.";
 pub const VS_WORKTREE: &str = "vs working directory";
 pub const COPY_COMMIT_LINK: &str = "Copy link to commit on GitHub";
 pub const COPY_BRANCH_LINK: &str = "Copy link to branch on GitHub";
 pub const MERGE_INTO_CURRENT: &str = "Merge into current branch";
 pub const REBASE_CURRENT_ONTO: &str = "Put the current branch's commits on top of this (rebase)";
+/// The menu item that moves the current branch forward to `to`.
+pub fn catch_up(current: &str, to: &str) -> String {
+    format!("Catch {current} up to {to} (fast-forward)")
+}
+pub const CATCHING_UP: &str = "Catching up…";
 pub const MERGING: &str = "Merging…";
 pub const REBASING: &str = "Rewriting commits (rebase)…";
 pub const STOPPED_FOR_CONFLICTS: &str = "Stopped for conflicts. Press Resolve to go through each file in conflict, then press Continue; or press Abort to go back to where you were.";
@@ -703,16 +707,11 @@ pub const BOUNDARY_TIP: &str = "The oldest commit looked at: the line may be old
 pub const NO_HISTORY: &str = "No commits on this branch touched this file.";
 pub const COMPARE_WITH: &str = "Compare with…";
 pub const COMPARE_WITH_CURRENT: &str = "Compare with current branch";
-pub const COMPARE_MARKED: &str = "Compare the two selected commits";
 pub const COMPARE_TITLE: &str = "Compare with";
 pub const COMPARE_FIELD: &str = "Branch, tag or commit id";
 pub const COMPARE: &str = "Compare";
-pub const SWAP: &str = "Swap";
-pub const FILES_DIFFER: &str = "Files that differ";
-pub const ONLY_IN: &str = "Only in";
 pub const NOT_A_REVISION: &str = "names no commit here.";
 pub const SAME_REVISIONS: &str = "Both sides are the same commit: nothing differs.";
-pub const LIMITED_TO: &str = "showing the newest";
 
 // Worktrees, submodules, LFS, bare repositories
 pub const WORKTREES: &str = "Worktrees";

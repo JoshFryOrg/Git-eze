@@ -800,6 +800,24 @@ pub(super) fn ref_menu(
                     ))
             }
         };
+        // Only while the current branch can move straight forward: no greyed item otherwise.
+        let catch_up = |m: Menu| {
+            let Some((label, full)) = weak.upgrade().and_then(|w| {
+                let st = w.read(cx).repo.as_ref()?;
+                let to = st.catch_up_target(&r)?;
+                let current = st.refs.iter().find(|x| x.is_head)?;
+                let full = crate::app::repo_view::full_branch_ref(to)?;
+                Some((s::catch_up(&current.name, &to.name), full))
+            }) else {
+                return m;
+            };
+            let weak = weak.clone();
+            m.item(
+                crate::ui::menus::item(label).on_click(move |_, window, cx| {
+                    let _ = weak.update(cx, |t, cx| t.fast_forward(full.clone(), window, cx));
+                }),
+            )
+        };
         let built = match r.kind {
             RefKind::Branch => {
                 let m = menu
@@ -809,6 +827,7 @@ pub(super) fn ref_menu(
                         n.clone(),
                         Tab::create_branch_at,
                     ))
+                    .map(catch_up)
                     .item(
                         item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch)
                             .disabled(r.is_head),
@@ -869,6 +888,7 @@ pub(super) fn ref_menu(
                         n.clone(),
                         Tab::create_branch_at,
                     ))
+                    .map(catch_up)
                     .item(item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch));
                 crate::ui::menus::sub(m, s::REBASE_SUBMENU, window, cx, rebase_sub(n.clone()))
                     .item(super::github::start_pr_item(&weak, &n, can_cr))

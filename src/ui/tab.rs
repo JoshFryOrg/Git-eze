@@ -45,6 +45,8 @@ mod tools;
 #[cfg(test)]
 mod ui_tests;
 #[cfg(test)]
+mod ui_tests_files;
+#[cfg(test)]
 mod ui_tests_forge;
 mod updates;
 mod welcome;
@@ -86,6 +88,11 @@ pub const ROW_HEIGHT: f32 = 26.;
 pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
     // The theme font size is already zoomed; rows are sized in unzoomed pixels.
     ROW_HEIGHT.max(crate::ui::zoom::unzoom(theme.font_size) * 1.625)
+}
+
+/// A ref label's height on a graph row: 2px of the row above and below it.
+pub fn chip_height(theme: &gpui_kit::component::Theme) -> f32 {
+    row_height(theme) - 4.
 }
 
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
@@ -335,6 +342,11 @@ pub struct Tab {
     /// A commit to select once the graph has loaded far enough, and whether to say so when it
     /// is not there.
     pending_jump: Option<(String, bool)>,
+    /// Two commits to pick together (a menu's compare) once the graph has read both.
+    pending_pair: Option<(String, String)>,
+    /// The file rows the right panel drew, top to bottom, each with its list: what Up and Down
+    /// step through, so they always follow the screen (lists, folder tree, closed folders).
+    shown_files: std::cell::RefCell<Vec<(staging::ListKind, PatchSource)>>,
     /// The repository settings page (LFS storage, locks), shown in place of the graph.
     repo_page: Option<worktrees::RepoPage>,
     /// The submodule summary or LFS view for the open diff.

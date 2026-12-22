@@ -549,11 +549,13 @@ impl Tab {
         else {
             return;
         };
+        self.explore = None;
+        self.marked = vec![id.clone()];
+        self.picked = None;
         self.select(Selection::Commit(ix), cx);
-        let Some(state) = self.repo.as_mut() else {
+        let Some(state) = self.repo.as_ref() else {
             return;
         };
-        state.compare = None;
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
             let files = {
@@ -605,6 +607,23 @@ impl Tab {
                 });
             },
         );
+    }
+
+    /// Moves the current branch forward to `full_ref`. Nothing is rewritten or lost and Undo
+    /// takes it back, so it does not ask first.
+    pub(super) fn fast_forward(
+        &mut self,
+        full_ref: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_long(s::CATCHING_UP, window, cx, move |r, _| async move {
+            r.fast_forward(&full_ref)
+                .await
+                .explained(&r)
+                .await
+                .map_err(GitError::Other)
+        });
     }
 
     pub(super) fn rebase_onto(
