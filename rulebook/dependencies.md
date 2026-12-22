@@ -8,6 +8,10 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **Dependabot covers every manifest** (`.github/dependabot.yml`): `cargo` at `/` and `github-actions` at `/`,
   daily, grouped, nothing auto-merges. A new manifest owes an entry in the same change. Reason: nothing fails when
   one is missed; it just goes stale.
+- **Every workflow action is pinned by full commit hash, with its exact version in a comment**
+  (`uses: actions/checkout@<40-hex> # v7.0.1`); Dependabot's `github-actions` entry moves both (maintainer,
+  2026-12-22). Reason: a tag can be moved to other code after it is vetted, and the release job runs with
+  `contents: write`.
 - **A dependency is vetted before it lands**: maintained, licence compatible with MIT (no copyleft), small
   footprint, latest version. Prefer the standard library or an existing dependency. Reason: every crate is code
   we ship.
