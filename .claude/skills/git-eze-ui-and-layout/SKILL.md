@@ -140,8 +140,17 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   (unified rows, split pairs, word marks from `app::word_diff`). One `uniform_list` with
   `ListHorizontalSizingBehavior::Unconstrained` draws every row at `ui::size::diff_row` (the small button's
   height, so dividers can hold buttons); each row is `w_full` plus `min_w` of the longest line measured with the
-  mono font's `m` advance, so tints reach the pane edge and past it under sideways scroll. No syntax colours:
-  gpui-kit's syntect highlighter is `pub(crate)`.
+  mono font's `m` advance, so tints reach the pane edge and past it under sideways scroll. Syntax colours come
+  from our own `app::syntax`.
+- **Wrap lines** (0.1.6, `ui::tab::diff_wrap`): a second way of drawing the same rows, never a change to the
+  first. `uniform_list` can only draw one height, so wrapped rows go through GPUI's `list`, which measures the
+  rows near the screen alone (20,000 lines: about 28 ms a frame in a debug build, against 30 ms unwrapped).
+  What bites: `list` drops every height hint when its width changes, its first layout included, and it can only
+  scroll a row to the top. So `Wrap::place` waits for the pane's width (a canvas tells the tab, with
+  `cx.defer`: `on_next_frame` never runs in a UI test), and centres a row by `WrappedLines`, a guess of each
+  row's lines from its characters. Everything that scrolls the diff calls `Tab::show_diff_row`, and everything
+  that asks what is on top calls `Tab::diff_top`: a `uniform_list` never tells its scroll handle where its rows
+  are, so `logical_scroll_top` on it always says row 0.
 
 ## Buttons, icons and patterns (one set)
 

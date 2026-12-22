@@ -74,3 +74,8 @@ pub fn commit_files(n: usize) -> String {
         format!("Commit {n} files")
     }
 }
+
+// Long lines in a diff
+
+pub const CMD_WRAP_LINES: &str = "Wrap long lines in the diff";
+pub const WRAP_LINES_TIP: &str = "Wrap lines";

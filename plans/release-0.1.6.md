@@ -18,7 +18,7 @@ Everything the maintainer asked for in 0.1.6 (2026-12-21 and 2026-12-22). Delete
 | 10 | Previews: fonts, and more PDF pages (`decisions/file-preview.md`, D5) | |
 | 11 | Installer: restyled screens, shown for updates too, with a ticked "Launch Git-eze" (D17) | |
 | 12 | Smaller and faster builds: measure, then cut (crypto library, embedded icons, duplicate crates, profile, parallel release jobs) | |
-| 13 | Word wrap in diffs: last, as the diff list draws rows of one height | |
+| 13 | Word wrap in diffs: last, as the diff list draws rows of one height | done |
 | 14 | Built-in terminal (reverses "out of scope" in `decisions/git-eze.md`); vet the terminal crates' licences first | |
 | 15 | HTTPS name and password sign-in, with a pasted token still offered first; handed to the user's git to keep (`git credential approve`), never stored here | |
 | 16 | Updates without `gh`: checks and downloads over HTTPS with the same checksum and confirm; `gh` stays the first choice | |

@@ -23,6 +23,7 @@ mod branches;
 mod clone;
 mod conflicts;
 mod diff_view;
+mod diff_wrap;
 mod drop;
 mod editor;
 mod explore;
@@ -57,6 +58,8 @@ mod ui_tests_lists;
 mod ui_tests_looks;
 #[cfg(test)]
 mod ui_tests_safety;
+#[cfg(test)]
+mod ui_tests_wrap;
 mod updates;
 mod welcome;
 mod why;
@@ -217,6 +220,8 @@ pub struct Tab {
     /// How finely changed lines are compared (`None`: whole lines only).
     diff_words: Option<crate::app::word_diff::Unit>,
     diff_scroll: UniformListScrollHandle,
+    /// "Wrap lines" and the list drawn while it is on.
+    diff_wrap: diff_wrap::Wrap,
     /// A line selection is being dragged.
     diff_drag: bool,
     diff_open: Option<PatchSource>,

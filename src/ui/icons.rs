@@ -179,6 +179,8 @@ pub const HIGHLIGHT_LETTERS: IconName = IconName::CaseLower;
 pub const HIGHLIGHT_LINES: IconName = IconName::TextAlignStart;
 /// Ignore whitespace.
 pub const IGNORE_WHITESPACE: IconName = IconName::Space;
+/// Long lines wrap in the diff.
+pub const WRAP_LINES: IconName = IconName::TextWrap;
 /// More whitespace options.
 pub const WHITESPACE_MORE: IconName = IconName::SlidersHorizontal;
 /// Show the whole file rather than only the changes.

@@ -155,6 +155,7 @@ impl Tab {
             .on_action(
                 cx.listener(|this, _: &CycleWordHighlight, _, cx| this.cycle_word_highlight(cx)),
             )
+            .on_action(cx.listener(|this, _: &ToggleWrap, _, cx| this.toggle_wrap(cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.open_settings_page(w, cx)))
             .on_action(cx.listener(|this, _: &OpenUpdates, _, cx| this.open_updates_page(cx)))
             .on_action(cx.listener(|this, _: &ShowWelcome, w, cx| this.open_welcome(w, cx)))

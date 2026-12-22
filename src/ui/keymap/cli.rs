@@ -64,6 +64,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "prev-hunk" => Cli::UiOnly("scrolling the view"),
         "copy-diff-lines" => Cli::UiOnly("the clipboard"),
         "toggle-ignore-whitespace" => Cli::UiOnly("a view option"),
+        "toggle-wrap" => Cli::UiOnly("a view option"),
         "toggle-whole-file" => Cli::UiOnly("a view option"),
         "toggle-rendered" => Cli::UiOnly("a view option"),
         "cycle-word-highlight" => Cli::UiOnly("a view option"),

@@ -138,6 +138,7 @@ differs from the code word, the row says so. Written by agents and can be wrong:
 | branch picker (UI: Switch to a branch…) | The palette listing every branch but the one you are on (`PaletteKind::Branches`), Ctrl+Shift+B or a click on the toolbar's branch name. | Not the left panel's list. |
 | shortcut sheet (UI: Keyboard shortcuts) | Every bound key, from the same table, F1 or Ctrl+/. | Not the palette. |
 | hub | `app::hub::Hub`: which tabs show which repository, with one file watcher per repository. | Not the command log. |
+| wrap lines | A diff's long lines going on to more lines instead of past the pane's edge (`settings.diff_wrap`, `ui::tab::diff_wrap`). A row is still one line of the file. | Not a hunk's or the file's line count, which it never changes. |
 | back / forward | The commits selected in a tab, stepped with Alt+Left / Alt+Right (`app::nav::History`). | Not undo / redo, which changes the repository. |
 | whole file (UI: Whole file / Changes only) | The diff showing every line of the file rather than the changes with three lines around them. | Not blame. |
 | first parent / merges only | Graph modes in the Filter menu: follow only a merge's first parent, or show only merge commits (`Walk`). | Not "show only this branch". |

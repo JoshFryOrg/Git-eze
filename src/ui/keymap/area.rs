@@ -80,6 +80,7 @@ pub fn area_of(id: &str) -> Area {
         | "prev-hunk"
         | "copy-diff-lines"
         | "toggle-ignore-whitespace"
+        | "toggle-wrap"
         | "toggle-whole-file"
         | "toggle-rendered"
         | "cycle-word-highlight"

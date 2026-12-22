@@ -253,6 +253,10 @@ The app must hang together: one look for one job, everywhere. The S0 audit (in t
 - **Tags are listed newest version first** (maintainer, 2026-12-22; `app::version_order`), v0.10 before v0.9 and a
   release before its pre-releases, in the left panel and `tag list`. Create tag offers the next version in the
   repository's own style, to keep or change.
+- **Wrap lines in a diff** (maintainer, 2026-12-22): a toolbar switch (Alt+Z), off by default and remembered, for the
+  unified and split views. Off, the diff is drawn exactly as before. On, there is no sideways scroll, so nothing
+  may be cut or covered: a word longer than the line breaks, and text stops short of the overview strip. Hunk
+  steps, Find, the overview and the line selection work the same both ways.
 - **The quiet looks of 0.1.6** (maintainer, 2026-12-22). A file row shows the file's name first, then its folder,
   small and muted, and the folder gives way first (`diff_pane::file_label`). The commit button says what it will do
   ("Commit 3 files") and is off, saying why, when it can't ("Stage a file first"; `staging::commit::can_commit`). A

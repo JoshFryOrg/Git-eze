@@ -77,6 +77,7 @@ actions!(
         ToggleWholeFile,
         ToggleRendered,
         CycleWordHighlight,
+        ToggleWrap,
         EditFile,
         SaveFile,
         BackToDiff,
@@ -420,6 +421,13 @@ pub fn commands() -> Vec<Command> {
             None
         ),
         cmd!("toggle-rendered", s::CMD_RENDERED, ToggleRendered, [], None),
+        cmd!(
+            "toggle-wrap",
+            s::CMD_WRAP_LINES,
+            ToggleWrap,
+            ["alt-z"],
+            None
+        ),
         cmd!(
             "cycle-word-highlight",
             s::CMD_WORD_HIGHLIGHT,
