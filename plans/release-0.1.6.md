@@ -16,7 +16,7 @@ Everything the maintainer asked for in 0.1.6 (2026-12-21 and 2026-12-22). Delete
 | 8 | Lists: stage or unstage a folder; tags in version order with a next version offered; pull all in a workspace, catch-up only | |
 | 9 | Looks: file name before its folder; the commit button says what it does and why it can't; quiet Changed / All files; tab dots; "Uncommitted changes"; copy icon by the commit id; one-line changes banner; graph up to the scrollbar | |
 | 10 | Previews: fonts, and more PDF pages (`decisions/file-preview.md`, D5) | |
-| 11 | Installer: restyled screens, shown for updates too, with a ticked "Launch Git-eze" (D17) | |
+| 11 | Installer: restyled screens, shown for updates too, with a ticked "Launch Git-eze" (D17) | done |
 | 12 | Smaller and faster builds: measure, then cut (crypto library, embedded icons, duplicate crates, profile, parallel release jobs) | done |
 | 13 | Word wrap in diffs: last, as the diff list draws rows of one height | |
 | 14 | Built-in terminal (reverses "out of scope" in `decisions/git-eze.md`); vet the terminal crates' licences first | |

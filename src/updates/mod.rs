@@ -4,7 +4,7 @@
 //!
 //! - **Git-eze** comes from the app repository's releases ([`release::APP_REPOS`]),
 //!   checked against its published SHA-256. On Windows it is the `.msi` installer, started with
-//!   `msiexec /i <file> /passive` while the app quits ([`self_update`] returns
+//!   `msiexec /i <file> GITEZE_UPDATE=1` while the app quits ([`self_update`] returns
 //!   [`SelfUpdate::Installer`]). On macOS and Linux it is unpacked with the system `tar` and swapped
 //!   in for the running program ([`swap_binary`]: the running file is renamed aside and removed
 //!   at the next start by [`clean_old_binary`]).
@@ -550,7 +550,7 @@ pub async fn self_update(
     result
 }
 
-/// Starts the checked installer (`msiexec /i <file> /passive`, through `cmd /c start` so it
+/// Starts the checked installer (`msiexec`, through `cmd /c start` so it
 /// keeps running once the app quits). Logged through [`Runner`]; a user action.
 pub async fn start_installer(msi: &Path, log: &CommandLog) -> Result<(), UpdateError> {
     let (program, args) = release::installer_launch(msi);

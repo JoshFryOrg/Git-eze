@@ -151,7 +151,8 @@ on a throwaway repo and the result confirmed with `git log`:
   reading the GitHub panel again as that account; two tabs on different accounts showing their own; hidden
   with one account; "Switch GitHub account" in the palette; the settings toggle "Terminals follow the app's
   GitHub account" and `gh auth status` in a terminal changing on tab switch, and the "not signed in" notice;
-  the Windows update confirm text, msiexec starting and the app quitting (needs a real release with an MSI);
+  the Windows update confirm text, the installer's screens opening as the app quits, without the PATH question, and
+  its ticked "Launch Git-eze" box opening the new version once (needs a real release with an MSI);
   both themes; Tab reaching the button.
 
 ## Owed from the closed `next-features` and `cli-and-plugin` plans

@@ -27,7 +27,9 @@ its contents). A further job packs each Windows `.msi` and checks its tables. On
 - `git-eze-<version>-x86_64-pc-windows-msvc.msi` (packed by wixl from msitools on Linux; a per-user install into
   `%LocalAppData%\Programs\Git-eze`, no admin prompt, Start menu shortcut, `pdfium.dll` beside the app; a new
   version replaces the old through the unchanged UpgradeCode; replacing an older install is still to be seen on a
-  real machine). Interactive setup
+  real machine). Its screens carry the app's
+  header; an update from inside the app shows them too, without the PATH question (`GITEZE_UPDATE=1`), and the last
+  screen has "Launch Git-eze" ticked. Interactive setup
   offers "Add git-eze-cli to PATH", checked by default. Uncheck it to opt out, or pass `ADD_CLI_TO_PATH=0` to an
   unattended install. The PATH entry is per-user and MSI removes its segment on uninstall; open a new terminal
   after installation. Every run logs to `%TEMP%\MSI*.LOG`;
@@ -44,7 +46,7 @@ an `ubuntu:26.04` container with `wixl msitools` installed.
 `docker build -f ci/Dockerfile .` runs the Linux gate from Windows; there is no Linux packaging in Docker any more.
 
 **Checking the installer**: `cargo test --test installer` checks the source (`packaging/windows/git-eze.wxs`): the
-options, progress, finished, cancelled and failed screens in the UI sequence, every button's `EndDialog`, the
+options, progress, finished, cancelled and failed screens in the UI sequence, their header pictures, the launch box, every button's `EndDialog`, the
 progress bar's events, `MsiLogging`, the per-user scope and UpgradeCode, the PATH option on by default and its
 component condition, and `pdfium.dll` beside the app. `msi.sh` checks every built `.msi`'s tables (`msiinfo
 export`), and `msiexec /a <asset>.msi /qn TARGETDIR=<folder>` unpacks one without installing it. Installing, uninstalling and clicking through the

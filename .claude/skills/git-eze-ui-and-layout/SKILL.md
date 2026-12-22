@@ -335,7 +335,8 @@ before calling it done, and add the next one here in the same change that fixes 
   open or clone one (2026-12-16).
 - **The Updates page lists Claude Code** beside git, gh and josh, since the app offers its CLI (2026-12-16).
 - **The installer shows progress, a finished screen and a failure screen with its log path**; it never
-  just closes (2026-12-16, `packaging/windows/tables`).
+  just closes (2026-12-16), for an update too, and its last screen opens the app (2026-12-22,
+  `packaging/windows/git-eze.wxs`).
 - **The app icon**: a tree with a real rust texture on a rust background, the tree in a lighter rust, its
   branches and trunk drawn as a git graph (2026-12-15).
 - **Words**: the public line is "Git made easy" and the film nod stays private; the README assumes the user is in the repo folder and

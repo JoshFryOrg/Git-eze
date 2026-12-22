@@ -28,6 +28,7 @@ wixl --ext ui -a "$arch" -D Version="$version" \
   -D Exe="$payload/git-eze.exe" -D CliExe="$payload/git-eze-cli.exe" -D License=LICENSE \
   -D ThirdParty=assets/licences.txt \
   -D Pdfium="$payload/pdfium.dll" -D PdfiumLicense="$payload/LICENSE-pdfium" \
+  -D Art=packaging/windows \
   -o "$msi" packaging/windows/git-eze.wxs
 
 # The essentials, read back from the built tables.
@@ -37,10 +38,27 @@ need() {
   table "$tbl" | grep -qF -- "$want" || { echo "built MSI lacks $want in $tbl" >&2; exit 1; }
 }
 for d in PathOptions ProgressDlg DoneDlg CancelledDlg FailedDlg; do need Dialog "$d"; done
-need InstallUISequence $'PathOptions\tNOT Installed'
+# An update (updates::release::msiexec_args passes GITEZE_UPDATE=1) asks nothing and shows the other screens.
+need InstallUISequence $'PathOptions\tNOT Installed AND NOT GITEZE_UPDATE\t'
+need InstallUISequence $'ProgressDlg\t\t'
 need InstallUISequence $'DoneDlg\t\t-1'
 need InstallUISequence $'FailedDlg\t\t-3'
 need ControlEvent $'PathOptions\tInstall\tEndDialog\tReturn'
+# "Launch Git-eze" on the finished screen: ticked, run before the screen closes, from the installed file (type 18),
+# not waited for and its exit code ignored (+192), and never by a silent install.
+need Property $'LAUNCH_APP\t1'
+need CheckBox $'LAUNCH_APP\t1'
+need CustomAction $'LaunchApp\t210\tAppExe\t'
+need ControlEvent $'DoneDlg\tFinish\tDoAction\tLaunchApp\tLAUNCH_APP = 1'
+launch_at=$(table ControlEvent | tr -d '\r' | awk -F'\t' '$1 == "DoneDlg" && $3 == "DoAction" { print $6 }')
+close_at=$(table ControlEvent | tr -d '\r' | awk -F'\t' '$1 == "DoneDlg" && $3 == "EndDialog" { print $6 }')
+[ "$launch_at" -lt "$close_at" ] || { echo "built MSI closes the finished screen before launching" >&2; exit 1; }
+if table InstallExecuteSequence | grep -q LaunchApp; then echo "built MSI launches on a silent install" >&2; exit 1; fi
+# Listed as streams: exporting the Binary table writes its files into the current folder.
+streams=$(msiinfo streams "$msi")
+for b in HeaderIconBmp HeaderBmp AccentBmp; do
+  grep -qxF "Binary.$b" <<< "$streams" || { echo "built MSI lacks the picture $b" >&2; exit 1; }
+done
 need EventMapping $'ProgressDlg\tBar\tSetProgress\tProgress'
 need Component $'CliPath\t{78873CBC-C17B-4CB1-878E-084971B745E8}\tINSTALLDIR\t260\tADD_CLI_TO_PATH = 1'
 need Environment $'=PATH\t[~];[INSTALLDIR]\tCliPath'

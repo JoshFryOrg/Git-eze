@@ -86,6 +86,16 @@ the program, `git-eze-cli` and the PDFium library, which `updates::self_update` 
   (modeless), `DoneDlg`, `CancelledDlg`, `FailedDlg` (shows `[MsiLogFileLocation]`), on `OnExit` success, cancel
   and error. `tests/installer.rs` reads the source; `msiinfo export <msi> <Table>` shows what a built MSI holds. wixl
   has no `RemoveFolder Directory=` and no arm64 label (the arm64 package is labelled x64).
+- **Looks** (2026-12-22): every screen is 370 x 184 dialog units, half the usual height, because Windows Installer
+  scales a picture to its control and MSI pictures are BMP only: the header is a small plain square stretched across plus an
+  icon tile (`make_header.py` draws them from the app icon; run it again when the icon changes).
+- **An update shows the same screens** (`GITEZE_UPDATE=1`, the property `updates::release::msiexec_args` passes, leaves
+  out `PathOptions`). `DoneDlg`'s ticked box runs `LaunchApp` (type 210: the installed exe, not waited for) from its
+  Finish button, before `EndDialog`. It is in no sequence, so it runs as the user and never in a silent install.
+- **wixl traps**: it drops a `<Publish>` element's inner text (use the `Condition` attribute), and `msiinfo export
+  <msi> Binary` writes files into the current folder, so check pictures with `msiinfo streams`.
+- **Look at a screen without installing**: Windows Installer's automation object has `EnableUIPreview` and
+  `ViewDialog`; capture the window with `PrintWindow`. Tick boxes are drawn empty there whatever their property holds.
 - `Environment` with `Action="set" Part="last" Permanent="no" System="no"` writes `=-PATH` / `[~];[INSTALLDIR]`:
   one user PATH segment, removed on uninstall. The `CliPath` component's `Condition="ADD_CLI_TO_PATH = 1"` lets the
   checkbox (or `ADD_CLI_TO_PATH=0` unattended) skip only that.
