@@ -22,6 +22,8 @@ pub const ROW_BUTTON_H: f32 = 1.6;
 pub const TOAST_INSET: f32 = 8.;
 /// A toolbar button's "something waits" dot (Updates): its size and its inset from the corner.
 pub const BADGE_DOT: f32 = 9.;
+/// A tab's dot for uncommitted changes.
+pub const TAB_DOT: f32 = 6.;
 /// A Settings row's text field or dropdown.
 pub const SETTING_FIELD_W: f32 = 240.;
 /// The share of the centre the graph keeps above a file being resolved (the rest is the
@@ -70,6 +72,9 @@ pub fn fit_width(content: f32) -> f32 {
 /// Below this right-panel width, a row of two buttons stacks them full width. At the default
 /// panel width (320) "Stage all and commit" did not fit beside "Commit and push" and was clipped.
 pub const BUTTON_ROW_MIN: f32 = 360.;
+/// The kit's scrollbar track (`gpui_base::scrollbar`), the same at every zoom: all the graph
+/// leaves free at its right edge.
+pub const SCROLLBAR_W: f32 = 16.;
 /// The thin strip between panels that the mouse drags.
 pub const SPLITTER: f32 = 6.;
 

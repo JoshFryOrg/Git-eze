@@ -42,6 +42,7 @@ pub struct ToolbarButton {
     menu: Option<MenuFn>,
     menu_tip: SharedString,
     count: Option<SharedString>,
+    running: bool,
 }
 
 impl ToolbarButton {
@@ -64,6 +65,7 @@ impl ToolbarButton {
             menu: None,
             menu_tip: SharedString::from(crate::ui::strings::TOOLBAR_OPTIONS),
             count: None,
+            running: false,
         }
     }
 
@@ -95,6 +97,12 @@ impl ToolbarButton {
         self
     }
 
+    /// What it started is running: a spinner in the icon's place, and it is not dimmed.
+    pub fn running(mut self, running: bool) -> Self {
+        self.running = running;
+        self
+    }
+
     /// The caret's tooltip ("Pull options…").
     pub fn menu_tip(mut self, tip: impl Into<SharedString>) -> Self {
         self.menu_tip = tip.into();
@@ -112,12 +120,12 @@ impl ToolbarButton {
 }
 
 /// The action's icon, with its count beside it when there is one ("↑2" on Push).
-fn icon_and_count(icon: IconName, count: Option<SharedString>, theme: &Theme) -> Div {
+fn icon_and_count(icon: AnyElement, count: Option<SharedString>, theme: &Theme) -> Div {
     div()
         .flex()
         .items_center()
         .gap_0p5()
-        .child(crate::ui::icons::toolbar(icon))
+        .child(icon)
         .when_some(count, |d, n| {
             d.child(
                 div()
@@ -145,6 +153,11 @@ impl RenderOnce for ToolbarButton {
             .clone();
         let focused = focus.is_focused(window);
         let enabled = !self.disabled;
+        let icon = if self.running {
+            crate::ui::pattern::spinner(cx).into_any_element()
+        } else {
+            crate::ui::icons::toolbar(self.icon).into_any_element()
+        };
         let tip = self.tip.clone();
         let height = px(if self.narrow { HEIGHT_NARROW } else { HEIGHT });
         // At rest every action wears a faint surface so it reads as a button; hover and press
@@ -185,7 +198,7 @@ impl RenderOnce for ToolbarButton {
             .when(self.narrow || tip != self.label, |d| {
                 d.tooltip(crate::ui::menus::tip(tip.clone()))
             })
-            .child(icon_and_count(self.icon, self.count.clone(), &theme))
+            .child(icon_and_count(icon, self.count.clone(), &theme))
             .when(!self.narrow, |d| {
                 d.child(
                     div()
@@ -205,7 +218,7 @@ impl RenderOnce for ToolbarButton {
             .rounded_md()
             .overflow_hidden()
             .bg(rest)
-            .when(!enabled, |d| d.opacity(0.45));
+            .when(!enabled && !self.running, |d| d.opacity(0.45));
         match self.menu {
             None => pill.child(main).into_any_element(),
             Some(menu) => {

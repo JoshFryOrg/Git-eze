@@ -31,6 +31,11 @@ pub struct CommitOptions {
 /// The pathspec for the whole work tree.
 const TOP: &str = ":/";
 
+/// The pathspec for one path from the work tree's top, its `*` and `[` taken as they are.
+fn literal(path: &str) -> String {
+    format!(":(top,literal){path}")
+}
+
 fn with_paths(mut args: Vec<String>, paths: &[String]) -> Vec<String> {
     args.push("--".into());
     args.extend(paths.iter().cloned());
@@ -102,6 +107,34 @@ impl Repo {
     /// Unstages files (works before the first commit too).
     pub async fn unstage(&self, paths: &[String]) -> Result<(), GitError> {
         self.write(with_paths(strs(&["reset", "-q"]), paths)).await
+    }
+
+    /// Stages everything under `folder`, by the files that changed there. Files in conflict are
+    /// left: staging one would record it as resolved, and `git add` does so even for one an
+    /// exclude pathspec names (git 2.56).
+    pub async fn stage_folder(&self, folder: &str) -> Result<(), GitError> {
+        let under = format!("{folder}/");
+        let files = self.status().await?.files.into_iter().filter(|f| {
+            f.is_unstaged()
+                && !matches!(f.state, FileState::Conflicted { .. })
+                && f.path.starts_with(&under)
+        });
+        // On stdin: a folder can hold more files than a command line takes.
+        let list: String = files.map(|f| literal(&f.path) + "\0").collect();
+        if list.is_empty() {
+            return Ok(());
+        }
+        let args = strs(&["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"]);
+        self.git
+            .run_accepting_with_input_async(args, Mode::User, Some(list.as_bytes()), &[0])
+            .await
+            .map(|_| ())
+    }
+
+    /// Unstages everything under `folder`; the files keep their changes.
+    pub async fn unstage_folder(&self, folder: &str) -> Result<(), GitError> {
+        self.write(with_paths(strs(&["reset", "-q"]), &[literal(folder)]))
+            .await
     }
 
     pub async fn unstage_all(&self) -> Result<(), GitError> {
@@ -594,6 +627,53 @@ mod tests {
         assert!(status_of(&st, "a b.txt").is_staged(), "deletions stage too");
         repo.unstage_all().wait().unwrap();
         assert_eq!(repo.status().wait().unwrap().staged().count(), 0);
+    }
+
+    #[test]
+    fn a_folder_stages_and_unstages_whole_but_never_its_conflicts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let repo = user_repo(dir);
+        let put = |f: &str, text: &str| std::fs::write(dir.join(f), text).unwrap();
+        // The second folder is what the first name would match as a pattern.
+        std::fs::create_dir(dir.join("a[b]")).unwrap();
+        std::fs::create_dir(dir.join("ab")).unwrap();
+        put("a[b]/both.txt", "base\n");
+        put("a[b]/gone.txt", "x\n");
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "base"]);
+        git(dir, &["checkout", "-q", "-b", "other"]);
+        put("a[b]/both.txt", "theirs\n");
+        git(dir, &["commit", "-q", "-a", "-m", "theirs"]);
+        git(dir, &["checkout", "-q", "main"]);
+        put("a[b]/both.txt", "ours\n");
+        git(dir, &["commit", "-q", "-a", "-m", "ours"]);
+        let merge = repo.git.run_async(["merge", "other"], Mode::User).wait();
+        assert!(merge.is_err(), "it conflicts");
+        std::fs::remove_file(dir.join("a[b]/gone.txt")).unwrap();
+        put("a[b]/new.txt", "n\n");
+        put("ab/outside.txt", "o\n");
+
+        let staged = || {
+            let st = repo.status().wait().unwrap();
+            let mut names: Vec<_> = st.staged().map(|f| f.path.clone()).collect();
+            names.sort();
+            names
+        };
+        repo.stage_folder("a[b]").wait().unwrap();
+        assert_eq!(staged(), ["a[b]/gone.txt", "a[b]/new.txt"]);
+        let st = repo.status().wait().unwrap();
+        assert!(matches!(
+            status_of(&st, "a[b]/both.txt").state,
+            FileState::Conflicted { .. }
+        ));
+        git(dir, &["merge", "--abort"]);
+        put("a[b]/new.txt", "n\n");
+        put("ab/outside.txt", "o\n");
+        git(dir, &["add", "-A"]);
+        repo.unstage_folder("a[b]").wait().unwrap();
+        assert_eq!(staged(), ["ab/outside.txt"]);
     }
 
     #[test]

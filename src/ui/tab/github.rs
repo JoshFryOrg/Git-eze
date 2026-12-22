@@ -619,6 +619,7 @@ impl Tab {
         let Some(gh) = self.gh(cx) else {
             return;
         };
+        self.doing(s::SENDING, "");
         self.run_write(
             window,
             cx,

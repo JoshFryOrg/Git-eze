@@ -3,8 +3,39 @@
 use super::*;
 use crate::ui::zoom::px;
 
+/// A file's name, then its folder, small and muted: short of room, the folder gives way first.
+fn file_label(
+    id: &str,
+    key: usize,
+    path: String,
+    theme: &gpui_kit::component::Theme,
+) -> Vec<AnyElement> {
+    let name_id = SharedString::from(format!("{id}-label-{key}"));
+    match path.trim_end_matches('/').rfind('/') {
+        None => vec![clip(name_id, path).flex_1().into_any_element()],
+        Some(at) => vec![
+            clip(name_id, path[at + 1..].to_string())
+                .flex_shrink(1.)
+                .into_any_element(),
+            clip(
+                SharedString::from(format!("{id}-folder-{key}")),
+                path[..at].to_string(),
+            )
+            .flex_grow(1.)
+            .flex_shrink(1000.)
+            .text_xs()
+            .text_color(theme.muted_foreground)
+            .into_any_element(),
+        ],
+    }
+}
+
 impl Tab {
-    pub(in crate::ui::tab) fn render_diff(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(in crate::ui::tab) fn render_diff(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement {
         let theme = cx.theme().clone();
         let source = self.diff_open.clone().expect("diff open");
         let split = self.diff_split;
@@ -122,6 +153,18 @@ impl Tab {
                                             theme.border,
                                         )
                                     })
+                                    .child(crate::ui::toolbar::pointer(
+                                        crate::ui::button::icon(
+                                            "diff-wrap",
+                                            icons::WRAP_LINES,
+                                            s::WRAP_LINES_TIP,
+                                            self.diff_wrap.on,
+                                        )
+                                        .on_click(cx.listener(|this, _, _, cx| {
+                                            this.toggle_wrap(cx)
+                                        })),
+                                        true,
+                                    ))
                                     .child(crate::ui::toolbar::pointer(
                                         crate::ui::button::icon(
                                             "diff-ws",
@@ -272,7 +315,7 @@ impl Tab {
                 let rows = if let Some(r) = self.render_rendered(cx) {
                     Some(r)
                 } else if self.diff_error.is_none() && !hide_text {
-                    self.render_diff_rows(cx)
+                    self.render_diff_rows(window, cx)
                 } else {
                     None
                 };
@@ -348,7 +391,7 @@ impl Tab {
                 .when(active, |d| d.bg(theme.list_active))
                 .when(!active, |d| d.hover(|s| s.bg(theme.list_hover)))
                 .child(super::status::mark(&badge, &theme))
-                .child(clip(SharedString::from(format!("{id}-label-{key}")), label).flex_1())
+                .children(file_label(id, key, label, &theme))
                 .children(self.lfs_marks(&path_for_marks, key, cx))
                 .children(action)
                 .on_hover(cx.listener(move |this, over: &bool, _, cx| {
@@ -393,9 +436,13 @@ impl Tab {
                     }
                     let total = under.len();
                     let toggle_path = path.clone();
+                    let files = under.iter().map(|i| entries[*i].1.clone()).collect();
+                    let folder = super::staging::folder::FolderOf { kind, path, files };
+                    let action = self.folder_action(id, key, &folder, cx);
                     div()
                         .id((id, key))
                         .flex()
+                        .min_h(rems(crate::ui::layout::ROW_BUTTON_H))
                         .items_center()
                         .gap_1()
                         .pr_1()
@@ -427,12 +474,13 @@ impl Tab {
                                     .child(total.to_string()),
                             )
                         })
+                        .children(action)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             let key = (id, toggle_path.clone());
                             this.open_folders.insert(key, !opened);
                             cx.notify();
                         }))
-                        .context_menu(crate::ui::menus::full(self.folder_menu(path, cx)))
+                        .context_menu(crate::ui::menus::full(self.folder_menu(folder, cx)))
                         .into_any_element()
                 }
                 TreeRow::File { depth, name, index } => {

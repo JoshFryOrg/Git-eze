@@ -214,6 +214,7 @@ impl Tab {
             base,
             move |this, w, cx| {
                 let id = reset_id.clone();
+                this.doing(s::RESETTING, "");
                 this.run_write(
                     w,
                     cx,
@@ -234,6 +235,7 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         let is_merge = self.commit_by_id(&id).is_some_and(|c| c.parents.len() > 1);
+        self.doing(s::REVERTING, "");
         self.run_write(
             window,
             cx,
@@ -247,6 +249,7 @@ impl Tab {
 
     pub(super) fn cherry_pick(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let is_merge = self.commit_by_id(&id).is_some_and(|c| c.parents.len() > 1);
+        self.doing(s::COPYING_COMMITS, "");
         self.run_write(
             window,
             cx,
@@ -322,6 +325,7 @@ impl Tab {
                             } else {
                                 format!("{}\n\n{}", v[0], v[1])
                             };
+                            this.doing(s::REWORDING, "");
                             this.run_write(
                                 w,
                                 cx,
@@ -402,6 +406,7 @@ impl Tab {
                     s::DROP_OK,
                     move |t, w, cx| {
                         let id = id.clone();
+                        t.doing(s::DROPPING, "");
                         t.run_write(
                             w,
                             cx,
@@ -435,6 +440,7 @@ impl Tab {
             if let Ok(Ok(Some(file))) = path.await {
                 let _ = this.update_in(cx, |this, window, cx| {
                     let shown = file.display().to_string();
+                    this.doing(s::SAVING_PATCH, "");
                     this.run_write(
                         window,
                         cx,
@@ -512,6 +518,7 @@ impl Tab {
                     desc,
                     move |this, w, cx| {
                         let file = file.clone();
+                        this.doing(s::APPLYING_PATCH, "");
                         this.run_write(
                             w,
                             cx,
@@ -685,6 +692,7 @@ impl Tab {
     }
 
     fn continue_op(&mut self, op: InProgress, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::CONTINUING, "");
         self.run_write(
             window,
             cx,
@@ -697,6 +705,7 @@ impl Tab {
     }
 
     fn skip_op(&mut self, op: InProgress, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::SKIPPING, "");
         self.run_write(
             window,
             cx,
@@ -717,6 +726,7 @@ impl Tab {
             s::ABORT_BODY.into(),
             s::ABORT,
             move |this, window, cx| {
+                this.doing(s::ABORTING, "");
                 this.run_write(
                     window,
                     cx,
@@ -740,6 +750,7 @@ impl Tab {
             return;
         };
         if let Some(d) = state.take_discarded() {
+            self.doing(s::UNDOING, "");
             self.run_write(
                 window,
                 cx,
@@ -770,6 +781,7 @@ impl Tab {
         };
         let what = plan.undoes.clone();
         let action = plan.action.clone();
+        self.doing(s::UNDOING, "");
         self.run_write_with(
             window,
             cx,
@@ -809,6 +821,7 @@ impl Tab {
         if let Some(state) = self.repo.as_mut() {
             state.redo.pop();
         }
+        self.doing(s::REDOING, "");
         self.run_write(
             window,
             cx,
@@ -1019,6 +1032,6 @@ pub(super) fn commit_link(github: Option<String>, id: &str) -> Option<String> {
     github.map(|repo| history::github_commit_url(&repo, id))
 }
 
-mod panels;
+pub(in crate::ui::tab) mod panels;
 #[cfg(test)]
 mod tests;

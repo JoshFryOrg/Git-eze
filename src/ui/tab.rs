@@ -16,6 +16,7 @@ use crate::ui::{button::IconSegment, icons};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 
 mod accounts;
+mod activity;
 mod ai;
 mod ai_assist;
 mod bisect;
@@ -23,10 +24,12 @@ mod branches;
 mod clone;
 mod conflicts;
 mod diff_view;
+mod diff_wrap;
 mod drop;
 mod editor;
 mod explore;
 mod file_preview;
+mod finder;
 mod folders;
 mod github;
 mod history;
@@ -48,11 +51,19 @@ pub(super) mod ui_tests;
 #[cfg(test)]
 mod ui_tests_files;
 #[cfg(test)]
+mod ui_tests_finding;
+#[cfg(test)]
 mod ui_tests_forge;
+#[cfg(test)]
+mod ui_tests_lists;
+#[cfg(test)]
+mod ui_tests_looks;
 #[cfg(test)]
 mod ui_tests_net;
 #[cfg(test)]
 mod ui_tests_safety;
+#[cfg(test)]
+mod ui_tests_wrap;
 mod updates;
 mod welcome;
 mod why;
@@ -170,6 +181,15 @@ pub enum TabEvent {
 
 impl EventEmitter<TabEvent> for Tab {}
 
+/// What a tab shows beside its title about its repository.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabMark {
+    /// The operation git has paused there, in words.
+    pub paused: Option<&'static str>,
+    /// Files with uncommitted changes.
+    pub changed: usize,
+}
+
 pub struct Tab {
     /// This view's id, for the shared repository list.
     id: EntityId,
@@ -204,6 +224,8 @@ pub struct Tab {
     /// How finely changed lines are compared (`None`: whole lines only).
     diff_words: Option<crate::app::word_diff::Unit>,
     diff_scroll: UniformListScrollHandle,
+    /// "Wrap lines" and the list drawn while it is on.
+    diff_wrap: diff_wrap::Wrap,
     /// A line selection is being dragged.
     diff_drag: bool,
     diff_open: Option<PatchSource>,
@@ -282,10 +304,14 @@ pub struct Tab {
     /// they stay until the menu closes, or the menu (its trigger) would vanish with them.
     refs_held: bool,
     /// The long command running now (fetch, pull, push, clone) and its progress.
-    progress: Option<(&'static str, crate::git::runner::Progress)>,
-    /// What the last long command finished ("Pushed"), shown until the refresh after it has
-    /// redrawn the graph and a moment more, so the moved branch is seen with the notice.
-    progress_done: Option<&'static str>,
+    progress: Option<crate::git::runner::Progress>,
+    /// What the user's action is doing, shown until its result is on screen (`activity`).
+    activity: Option<activity::Activity>,
+    activity_ids: u64,
+    /// What it finished ("Pushed"), shown for a moment more.
+    activity_done: Option<SharedString>,
+    /// The words for the write about to start.
+    next_doing: Option<(s::Doing, SharedString)>,
     /// A saved view's search, applied on the next frame (`Some(None)` closes the search).
     view_search: Option<Option<crate::git::search::Query>>,
     _progress_task: Option<Task<()>>,
@@ -455,6 +481,17 @@ impl Tab {
     /// The tab shows a worktree icon: this tab is a linked worktree.
     pub fn is_linked_worktree(&self) -> bool {
         self.repo.is_some() && self.linked_worktree
+    }
+
+    /// What the tab's mark says: a paused operation, uncommitted changes, or neither.
+    pub fn tab_mark(&self) -> TabMark {
+        let Some(st) = self.repo.as_ref() else {
+            return TabMark::default();
+        };
+        TabMark {
+            paused: st.in_progress.map(history::panels::paused_words),
+            changed: st.status.as_ref().map_or(0, |s| s.files.len()),
+        }
     }
 
     pub fn tab_title(&self) -> String {
@@ -657,7 +694,7 @@ impl Tab {
         icon: IconName,
         label: impl Into<SharedString>,
     ) -> crate::ui::toolbar::ToolbarButton {
-        crate::ui::button::toolbar(id, icon, label, self.narrow)
+        crate::ui::button::toolbar(id, icon, label, self.narrow).running(self.spins(id))
     }
 
     /// The panel widths and graph columns: as being dragged, else as saved.

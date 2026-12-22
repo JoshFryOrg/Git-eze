@@ -44,7 +44,8 @@ summaries, "Open in player", and the rendered Markdown/CSV/JSON view behind the 
 `ui::tab::file_preview`: a `FileView` on `DiffExtra::File` (diff panel) or `ConflictEditor::preview` (binary
 conflicts), found again through its `Target` (`file_view_mut`), whose prefix (`fp`, `fpc`) keeps element ids apart.
 The palette, sheet, settings page, Find bar, browse and `open_repo_in` live in
-`ui::tab::tools`.
+`ui::tab::tools`; what the palette finds besides commands (branches, loaded commits, an id asked of git) and the
+branch picker behind the toolbar's branch name live in `ui::tab::finder`, ranked by the pure `app::finder`.
 
 ## Tab structure
 
@@ -99,8 +100,13 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   (`ui::background_work` lists each, `rulebook/ui.md`).
   Writes use `Tab::run_write(window, cx, f, on_ok)`: sets `busy`, runs `f(&Repo)` off the thread, records
   `op_error`, calls `refresh_soon` (which queues behind a running refresh) and reopens a working-tree diff.
-- **Long commands**: `Tab::run_long(label, ...)` shows the progress banner (git's last `--progress` line,
-  Cancel) and runs through `run_write`; one at a time. `run_write_with` hands a success value to its callback
+- **Showing what runs** (`ui::tab::activity`, 2026-12-22): every write is announced by
+  `self.doing(s::X, about)` just before `run_write*`, `X` being a `Doing` in `strings/activity.rs` (words while
+  running and when done, the toolbar button that spins, `Dims`: nothing, the changes panel, or everything). A
+  scan test (`every_action_says_what_it_is_doing`) lists a write without one. The activity ends when the refresh
+  has drawn the result, not when git exits. Views only ask: `solidity` (opacity), `spins`, `is_switching`.
+- **Long commands**: `Tab::run_long(label, ...)` adds git's last `--progress` line, its percentage and Cancel to
+  the header bar's words (`activity_line`) and runs through `run_write`; one at a time. `run_write_with` hands a success value to its callback
   (used for the unmerged-delete second confirm). Errors go to `op_error`, shown in the banner above the panes.
 - **Custom failure handling**: `run_write_full` / `run_long_full` take an `on_err`; commit and push use it to show
   the failed-hook banner (`report_hook_failure`, with a `RetryFn`) instead of the plain error. Success messages
@@ -139,8 +145,17 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   (unified rows, split pairs, word marks from `app::word_diff`). One `uniform_list` with
   `ListHorizontalSizingBehavior::Unconstrained` draws every row at `ui::size::diff_row` (the small button's
   height, so dividers can hold buttons); each row is `w_full` plus `min_w` of the longest line measured with the
-  mono font's `m` advance, so tints reach the pane edge and past it under sideways scroll. No syntax colours:
-  gpui-kit's syntect highlighter is `pub(crate)`.
+  mono font's `m` advance, so tints reach the pane edge and past it under sideways scroll. Syntax colours come
+  from our own `app::syntax`.
+- **Wrap lines** (0.1.6, `ui::tab::diff_wrap`): a second way of drawing the same rows, never a change to the
+  first. `uniform_list` can only draw one height, so wrapped rows go through GPUI's `list`, which measures the
+  rows near the screen alone (20,000 lines: about 28 ms a frame in a debug build, against 30 ms unwrapped).
+  What bites: `list` drops every height hint when its width changes, its first layout included, and it can only
+  scroll a row to the top. So `Wrap::place` waits for the pane's width (a canvas tells the tab, with
+  `cx.defer`: `on_next_frame` never runs in a UI test), and centres a row by `WrappedLines`, a guess of each
+  row's lines from its characters. Everything that scrolls the diff calls `Tab::show_diff_row`, and everything
+  that asks what is on top calls `Tab::diff_top`: a `uniform_list` never tells its scroll handle where its rows
+  are, so `logical_scroll_top` on it always says row 0.
 
 ## Buttons, icons and patterns (one set)
 
@@ -258,8 +273,8 @@ phase 10 pushed the same way. How to apply them when building a view:
   high, never low (`labels::circle_badge`, 2026-12-18).
 - **Push and Pull show what they would move** (2026-12-18): ↑ahead on Push, ↓behind on Pull, and nothing
   at all when there is nothing to move (2026-12-21).
-- **The bar above the graph has a fixed height** (`layout::GRAPH_BAR_H`, 2026-12-21): the progress and its
-  Cancel button come and go without moving the graph.
+- **The bar above the graph has a fixed height** (`layout::GRAPH_BAR_H`, 2026-12-21): nothing that
+  comes and goes in it moves the graph. What is running is said in the header bar, not here.
 
 - **Ref labels** (2026-12-18): the tick first, then the name, then every other icon and count at
   the end; solid fills (`labels::chip_fill`, `on_color` for a filled chip) so the text reads; the

@@ -10,6 +10,7 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.doing(s::SETTING_ASIDE, "");
         self.run_write(
             window,
             cx,
@@ -30,6 +31,7 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.doing(s::OPENING_TOOL, "");
         self.run_write(
             window,
             cx,
@@ -65,6 +67,7 @@ impl Tab {
             if let Ok(Ok(Some(file))) = picked.await {
                 let _ = this.update_in(cx, |this, window, cx| {
                     let shown = file.display().to_string();
+                    this.doing(s::SAVING_PATCH, "");
                     this.run_write(
                         window,
                         cx,
@@ -102,6 +105,7 @@ impl Tab {
             s::DELETE_FILE,
             move |this, window, cx| {
                 let (root, path) = (root.clone(), path.clone());
+                this.doing(s::DELETING_FILE, "");
                 this.run_write(
                     window,
                     cx,

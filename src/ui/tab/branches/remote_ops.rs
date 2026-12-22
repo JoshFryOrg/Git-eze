@@ -230,6 +230,7 @@ impl Tab {
             let _ = this.update_in(cx, |this, w, cx| {
                 this.busy = false;
                 this.progress = None;
+                this.activity_dropped();
                 match result {
                     Ok(()) => this.open(dest, cx),
                     Err(e) => {

@@ -257,7 +257,14 @@ impl Tab {
                     .flex_1()
                     .min_h_0()
                     .flex()
-                    .child(self.render_sidebar(cx))
+                    .child(
+                        div()
+                            .flex_none()
+                            .h_full()
+                            .flex()
+                            .opacity(self.solidity(s::Dims::All))
+                            .child(self.render_sidebar(cx)),
+                    )
                     .when(!panels.folded, |d| {
                         d.child(self.splitter(
                             "split-sidebar",
@@ -301,9 +308,9 @@ impl Tab {
                             )
                             .into_any_element()
                     } else if self.explore.is_some() {
-                        self.render_explore(cx)
+                        self.render_explore(window, cx)
                     } else if self.diff_open.is_some() {
-                        self.render_diff(cx).into_any_element()
+                        self.render_diff(window, cx).into_any_element()
                     } else if self.log_view.is_some() {
                         self.render_log_view(window, cx)
                     } else if self.pr_view.is_some() {
@@ -319,13 +326,25 @@ impl Tab {
                         // screen while the new folder's status is read.
                         crate::ui::pattern::waiting(s::OPENING_REPO, cx).into_any_element()
                     } else {
-                        self.render_graph(window, cx).into_any_element()
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .h_full()
+                            .flex()
+                            .opacity(self.solidity(s::Dims::All))
+                            .child(self.render_graph(window, cx))
+                            .into_any_element()
                     })
                     .child(self.splitter("split-detail", layout::Edge::Detail, detail_w, cx))
-                    .child(self.render_detail(cx)),
+                    .child(
+                        div()
+                            .flex_none()
+                            .h_full()
+                            .flex()
+                            .opacity(self.solidity(s::Dims::Changes))
+                            .child(self.render_detail(cx)),
+                    ),
             )
-            .relative()
-            .children(self.render_progress_toast(cx))
     }
 
     pub(in crate::ui::tab) fn view_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {

@@ -429,6 +429,7 @@ impl Tab {
         f: impl FnOnce(Repo, String) -> F + Send + 'static,
     ) {
         let p = path.clone();
+        self.doing(s::RESOLVING, "");
         self.run_write(
             window,
             cx,
@@ -472,6 +473,7 @@ impl Tab {
                     return;
                 };
                 let bytes = bytes.clone();
+                this.doing(s::RESOLVING, "");
                 this.run_write(
                     window,
                     cx,
@@ -506,6 +508,7 @@ impl Tab {
             move |this, window, cx| {
                 let p = path.clone();
                 let q = path.clone();
+                this.doing(s::REOPENING, "");
                 this.run_write(
                     window,
                     cx,

@@ -100,6 +100,8 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   beside the target that is renamed over it, keeping the line endings (the more common one in a mixed file), the
   BOM and UTF-8. Reason: these are the user's files, not git's; a half-written file or a changed line ending would
   show as noise in the next diff, and git's own files change only through git.
+- **`git add` resolves a conflict even in a path an exclude pathspec names** (git 2.56, 2026-12-22): staging a
+  folder lists its changed files on stdin instead (`Repo::stage_folder`).
 - **Conflicts are resolved on the file's bytes** (phase 9): markers are parsed from the raw file (`git::conflict::Doc`), only the hunks the user resolves change, and a hand edit keeps every untouched line's bytes (`conflict::apply_edit`), so line endings and encodings survive. Resolutions are recorded only through git (`add`, `rm`, `checkout --ours|--theirs`, `update-index --cacheinfo` for a submodule) and undone with `checkout -m`, confirmed. Reason: rewriting a whole file would change line endings the user never touched and show as noise in the merge commit.
 - **Undo never takes back a push** (maintainer's direction, phase 7): Undo is driven by HEAD's reflog
   (`git::reflog::plan`) and refuses when HEAD is on a remote and the undo would take it off the branch. Undo and

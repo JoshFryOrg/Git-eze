@@ -559,7 +559,6 @@ impl Tab {
                         .text_color(theme.muted_foreground),
                 )
             })
-            .children(self.render_progress_inline(cx))
             .into_any_element()
     }
 
@@ -851,6 +850,7 @@ impl Tab {
         });
         let run = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let (rev, path) = (rev.clone(), path.clone());
+            this.doing(s::RESTORING_FILE, "");
             this.run_write(
                 window,
                 cx,

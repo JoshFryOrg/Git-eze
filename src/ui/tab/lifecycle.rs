@@ -25,6 +25,7 @@ impl Tab {
         window.focus(&focus, cx);
         let commit_box = Self::new_commit_box(window, cx);
         let diff_split = settings.diff_split;
+        let diff_wrap = diff_wrap::Wrap::new(settings.diff_wrap);
         let mut this = Self {
             id: cx.entity_id(),
             focus,
@@ -48,6 +49,7 @@ impl Tab {
             diff_split,
             diff_words: Some(crate::app::word_diff::Unit::Words),
             diff_scroll: UniformListScrollHandle::new(),
+            diff_wrap,
             diff_drag: false,
             diff_open: None,
             diff_error: None,
@@ -83,7 +85,10 @@ impl Tab {
             ai_key_input: None,
             ai_draft: None,
             refresh_pending: false,
-            progress_done: None,
+            activity: None,
+            activity_ids: 0,
+            activity_done: None,
+            next_doing: None,
             view_search: None,
             hovered_row: None,
             line_selection: None,
@@ -625,8 +630,8 @@ impl Tab {
     /// What follows every refresh once its graph is in place.
     fn refresh_ended(&mut self, cx: &mut Context<Self>) {
         self.read_signatures(cx);
-        if self.progress_done.is_some() && !self.refresh_pending {
-            self.clear_done_later(cx);
+        if !self.refresh_pending {
+            self.activity_on_screen(cx);
         }
         if std::mem::take(&mut self.refresh_pending) {
             self.refresh(cx);
@@ -795,6 +800,7 @@ impl Tab {
             self.diff_rows = None;
             self.diff_shown = None;
             self.diff_scroll = UniformListScrollHandle::new();
+            self.diff_wrap.new_file();
         }
         let ws = self.diff_ws();
         let unit = self.diff_words;

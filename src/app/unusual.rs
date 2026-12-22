@@ -176,6 +176,33 @@ pub fn pieces(len: usize, found: &[Found]) -> Vec<(Range<usize>, Option<usize>)>
     out
 }
 
+/// `pieces` of `text` with its plain ones cut into words, each keeping the spaces after it.
+pub fn words(
+    text: &str,
+    pieces: Vec<(Range<usize>, Option<usize>)>,
+) -> Vec<(Range<usize>, Option<usize>)> {
+    let mut out = Vec::new();
+    for (range, which) in pieces {
+        if which.is_some() {
+            out.push((range, which));
+            continue;
+        }
+        let mut at = range.start;
+        let mut spaced = false;
+        for (i, c) in text[range.clone()].char_indices() {
+            if spaced && c != ' ' {
+                out.push((at..range.start + i, None));
+                at = range.start + i;
+            }
+            spaced = c == ' ';
+        }
+        if at < range.end {
+            out.push((at..range.end, None));
+        }
+    }
+    out
+}
+
 /// A whole-text layout difference a conflict view points out (N2k), since the boxes above
 /// only see one line at a time and a conflict's two sides are shown with line ends dropped.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -367,6 +394,27 @@ mod tests {
         );
         assert_eq!(pieces(3, &[]), vec![(0..3, None)]);
         assert!(pieces(0, &[]).is_empty());
+    }
+
+    #[test]
+    fn words_keep_the_spaces_after_them_and_leave_boxes_whole() {
+        let s = "  one two\u{200B} three";
+        let p = words(s, pieces(s.len(), &find(s)));
+        let got: Vec<(&str, bool)> = p
+            .iter()
+            .map(|(r, w)| (&s[r.clone()], w.is_some()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("  ", false),
+                ("one ", false),
+                ("two", false),
+                ("\u{200B}", true),
+                (" ", false),
+                ("three", false)
+            ]
+        );
     }
 
     #[test]

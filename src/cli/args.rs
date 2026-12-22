@@ -642,6 +642,8 @@ pub enum WorkspaceCmd {
     Status { name: String },
     /// Fetches every remote of each repository.
     Fetch { name: String },
+    /// Fetches and catches up each repository's branch, only where nothing needs merging.
+    Pull { name: String },
     /// Opens the workspace's repositories in the running app, one tab each.
     Open { name: String },
 }
@@ -864,6 +866,7 @@ impl Cmd {
                 WorkspaceCmd::Remove { .. } => "workspace.remove",
                 WorkspaceCmd::Status { .. } => "workspace.status",
                 WorkspaceCmd::Fetch { .. } => "workspace.fetch",
+                WorkspaceCmd::Pull { .. } => "workspace.pull",
                 WorkspaceCmd::Open { .. } => "workspace.open",
             },
             Cmd::Signing(c) => match c {

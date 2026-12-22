@@ -466,6 +466,7 @@ impl Tab {
                                 s::RS_LFS_PRUNE_BODY.into(),
                                 s::RS_LFS_PRUNE,
                                 |this, w, cx| {
+                                    this.doing(s::CLEANING_LFS, "");
                                     this.run_write(
                                         w,
                                         cx,

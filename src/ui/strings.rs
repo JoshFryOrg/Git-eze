@@ -1,10 +1,14 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
+mod activity;
 mod features;
 mod net;
+mod polish;
 mod reviews;
+pub use activity::*;
 pub use features::*;
 pub use net::*;
+pub use polish::*;
 pub use reviews::*;
 
 pub const APP_NAME: &str = "Git-eze";
@@ -33,7 +37,6 @@ pub const EOL_ONLY_MIXED: &str =
     "Only the line endings changed, between Windows (CRLF) and Unix (LF). The text is the same.";
 pub const COPY_SHA: &str = "Copy commit id";
 /// The detail pane's copy button: its copy icon says what a click does.
-pub const COMMIT_ID_BUTTON: &str = "Commit id";
 pub const CONFLICTED: &str = "Conflicted";
 pub const SPEEDING_UP: &str = "Speeding up history for this repository…";
 pub const SPED_UP: &str = "History will now load faster";
@@ -125,7 +128,6 @@ pub const SKIP_HOOKS: &str = "Skip checks before commit";
 pub const SKIP_HOOKS_TIP: &str =
     "Commits without running this repository's commit checks (git commit --no-verify).";
 pub const COMMIT_OPTIONS: &str = "Options";
-pub const COMMIT_BTN: &str = "Commit";
 pub const AMEND_BTN: &str = "Amend commit";
 pub const STASH_FILE: &str = "Set this file aside (stash)";
 pub const OPEN_DIFF_TOOL: &str = "Open in external diff tool";
@@ -141,11 +143,7 @@ pub const STASH_CHANGES: &str = "Set changes aside (stash)";
 pub const NEED_SUMMARY: &str = "Write a summary first.";
 pub const NOTHING_STAGED: &str =
     "Nothing is staged. Stage some changes, or use Stage all and commit.";
-pub const WIP: &str = "// WIP";
 /// Above a commit's details while the working tree has changes: "1 file change in working directory".
-pub const WD_CHANGES_ONE: &str = "file change in working directory";
-pub const WD_CHANGES_MANY: &str = "file changes in working directory";
-pub const WD_VIEW: &str = "View change";
 pub const CONFLICT_TITLE: &str = "Stage a file with conflict markers?";
 pub const CONFLICT_DESC: &str =
     "These files still contain conflict markers (<<<<<<<, =======, >>>>>>>):";
@@ -279,8 +277,8 @@ pub const CLONE_URL_HINT: &str = "https://github.com/owner/name";
 pub const CLONE_SAVE_IN: &str = "Save in";
 pub const CLONE_CHOOSE: &str = "Choose…";
 pub const CLONE_INTO: &str = "Clones into";
-pub const LOCAL_ONLY: &str = "local only: not on the remote";
 pub const NOT_PUSHED: &str = "not pushed";
+pub const LOCAL_ONLY: &str = "local only: not on the remote";
 
 // History operations, undo and redo, stashes, patches, hooks
 pub const RESET_MENU: &str = "Reset current branch to here";
@@ -888,7 +886,6 @@ pub const CMD_FETCH: &str = "Fetch";
 pub const CMD_PULL: &str = "Pull";
 pub const CMD_PUSH: &str = "Push";
 pub const CMD_NEW_BRANCH: &str = "New branch…";
-pub const PALETTE_PLACEHOLDER: &str = "Type a command…";
 pub const CMD_OPEN_RESOLVER: &str = "Resolve the next conflict";
 pub const CMD_CONTINUE_OP: &str = "Continue the paused operation";
 pub const CMD_ABORT_OP: &str = "Abort the paused operation";

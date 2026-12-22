@@ -74,6 +74,12 @@ Written by agents and can be wrong: the maintainer is the authority.
   `GIT_EZE_CACHE_DIR` (and `GIT_EZE_DATA_DIR`, phase 12b: installed tools and folder views) to a throwaway folder
   under the scratchpad, and never reads or writes the OS folders' `Git-eze` folders. All are
   read once at start (`app::settings::{config_dir, cache_dir, data_dir}`).
+- **An agent's app run never shows on the maintainer's screen or takes the focus** (maintainer, 2026-12-22). On
+  Windows the script that drives the app runs on a desktop of its own (`CreateDesktopW`, then `CreateProcessW` with
+  that desktop in `lpDesktop`); `PrintWindow` and posted messages work there. Inside it every program starts with
+  no console (`CREATE_NO_WINDOW`; `ProcessStartInfo.CreateNoWindow` in PowerShell), never `Start-Process`: a debug
+  build is a console program, and Windows hands a new console to its default terminal app, which opens on the
+  user's own desktop whichever desktop asked.
 - **A test build never reads the user's folders** (`#[cfg(test)]` in `settings::os_dir`): its tests use `tempfile`
   folders.
 - **If testing ever leaks into the maintainer's real Git-eze data** (settings, recent list, avatar cache), the

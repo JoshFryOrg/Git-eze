@@ -733,6 +733,27 @@ impl Repo {
             .map(|_| ())
     }
 
+    /// Fetches what the current branch syncs with, and nothing else.
+    pub async fn fetch_upstream(&self, progress: &Progress) -> Result<(), GitError> {
+        self.git
+            .run_streaming_async(["fetch", "--progress"], Mode::User, progress)
+            .await
+            .map(|_| ())
+    }
+
+    /// Whether the branch the current one syncs with still exists here.
+    pub async fn has_upstream_commit(&self) -> bool {
+        let args = ["rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"];
+        self.git.run_async(args, Mode::Background).await.is_ok()
+    }
+
+    /// Moves the current branch straight ahead to the one it syncs with, or refuses: never a
+    /// merge commit, a rebase or a stash, whatever the user's settings say.
+    pub async fn catch_up(&self) -> Result<(), GitError> {
+        let args = ["merge", "--ff-only", "--no-autostash", "@{upstream}"];
+        self.git.run_async(args, Mode::User).await.map(|_| ())
+    }
+
     pub async fn pull(&self, how: PullMode, progress: &Progress) -> Result<(), GitError> {
         self.git
             .run_streaming_async(how.args().iter().copied(), Mode::User, progress)

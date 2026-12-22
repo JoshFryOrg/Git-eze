@@ -341,6 +341,35 @@ mod tests {
             .collect()
     }
 
+    /// Every write says what it is doing (`ui::tab::activity`), never only "Working…".
+    #[test]
+    fn every_action_says_what_it_is_doing() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui/tab");
+        let mut silent = Vec::new();
+        let mut all = Vec::new();
+        files(&root, &mut all);
+        for file in all {
+            let text = std::fs::read_to_string(&file).unwrap();
+            let lines: Vec<&str> = text.lines().collect();
+            for (i, l) in lines.iter().enumerate() {
+                let starts = ["run_write(", "run_write_with(", "run_write_full("]
+                    .iter()
+                    .any(|w| l.trim_end().ends_with(w) && l.contains(&format!(".{w}")));
+                // The helpers that every write goes through.
+                let helper = file.ends_with("branches.rs") && l.trim() != "this.run_write("
+                    || lines[..i]
+                        .iter()
+                        .rev()
+                        .take(24)
+                        .any(|b| b.contains(".doing("));
+                if starts && !helper {
+                    silent.push(format!("{}:{}", file.display(), i + 1));
+                }
+            }
+        }
+        assert!(silent.is_empty(), "call `doing` first: {silent:?}");
+    }
+
     #[test]
     fn git_words_come_with_a_plain_one() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -349,9 +378,16 @@ mod tests {
             "src/ui/strings.rs",
             "src/ui/strings/features.rs",
             "src/ui/strings/net.rs",
+            "src/ui/strings/polish.rs",
             "src/ui/strings/reviews.rs",
         ] {
             found.extend(unexplained(&std::fs::read_to_string(root.join(f)).unwrap()));
+        }
+        // What the app says it is doing: `Doing::new("Switching to", "Switched to")`.
+        let doing = std::fs::read_to_string(root.join("src/ui/strings/activity.rs")).unwrap();
+        for said in doing.split("Doing::new(\"").skip(1) {
+            let said = said.split(')').next().unwrap_or_default();
+            found.extend(bare_git_word(said).map(|w| format!("{said}: \"{w}\"")));
         }
         assert!(
             found.is_empty(),

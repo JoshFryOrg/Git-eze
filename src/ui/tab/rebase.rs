@@ -397,6 +397,7 @@ impl Tab {
         let dirty = self.has_changes();
         let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let base = base.clone();
+            this.doing(s::REWRITING, "");
             this.run_write(
                 window,
                 cx,
@@ -599,6 +600,7 @@ impl Tab {
         let dirty = self.has_changes();
         let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let (base, items) = (base.clone(), items.clone());
+            this.doing(s::REWRITING, "");
             this.run_write(
                 window,
                 cx,
@@ -772,6 +774,7 @@ impl Tab {
             .iter()
             .any(|id| self.commit_by_id(id).is_some_and(|c| c.parents.len() > 1));
         self.marked.clear();
+        self.doing(s::COPYING_COMMITS, "");
         self.run_write(
             window,
             cx,

@@ -2,6 +2,29 @@
 
 use super::*;
 
+/// What the commit button will do, or why it can't do it yet.
+fn can_commit(
+    st: &crate::git::status::Status,
+    amend: bool,
+    typed: bool,
+) -> Result<String, &'static str> {
+    let staged = st.staged().count();
+    let conflict = |f: &FileEntry| matches!(f.state, FileState::Conflicted { .. });
+    if st.files.iter().any(conflict) {
+        Err(s::COMMIT_CONFLICTS_FIRST)
+    } else if st.files.is_empty() && !amend {
+        Err(s::COMMIT_NOTHING)
+    } else if staged == 0 && !amend {
+        Err(s::COMMIT_STAGE_FIRST)
+    } else if !typed {
+        Err(s::COMMIT_MESSAGE_FIRST)
+    } else if amend {
+        Ok(s::AMEND_BTN.into())
+    } else {
+        Ok(s::commit_files(staged))
+    }
+}
+
 impl Tab {
     pub(in crate::ui::tab) fn new_commit_box(
         window: &mut Window,
@@ -65,6 +88,7 @@ impl Tab {
         } else {
             format!("{title}\n\n{body}")
         };
+        self.doing(s::SETTING_ASIDE, "");
         self.run_write(
             window,
             cx,
@@ -430,11 +454,12 @@ impl Tab {
         let stash = b.stash_mode;
         let show_ai = show_ai && !stash;
         // Nothing staged means nothing to describe: the AI button waits for a staged change.
-        let staged = self
-            .repo
-            .as_ref()
-            .and_then(|st| st.status.as_ref())
-            .is_some_and(|st| st.staged().next().is_some());
+        let status = self.repo.as_ref().and_then(|st| st.status.as_ref());
+        let staged = status.is_some_and(|st| st.staged().next().is_some());
+        let typed = !b.summary.read(cx).value().trim().is_empty();
+        let can = status.map_or(Err(s::COMMIT_NOTHING), |st| can_commit(st, amend, typed));
+        let ready = !busy && can.is_ok();
+        let why_not = can.as_ref().err().copied();
         let ai_draft = if stash {
             None
         } else {
@@ -540,7 +565,8 @@ impl Tab {
                                 crate::ui::button::Size::Regular,
                             )
                             .w_full()
-                            .label(if busy { s::WORKING } else { s::STASH_CHANGES })
+                            .loading(self.spins("stash-main"))
+                            .label(s::STASH_CHANGES)
                             .disabled(busy)
                             .on_click(cx.listener(|this, _, w, cx| this.stash_from_box(w, cx))),
                             !busy,
@@ -606,18 +632,16 @@ impl Tab {
                                     crate::ui::button::Size::Regular,
                                 )
                                 .w_full()
-                                .label(if busy {
-                                    s::WORKING
-                                } else if amend {
-                                    s::AMEND_BTN
-                                } else {
-                                    s::COMMIT_BTN
+                                .loading(self.spins("commit"))
+                                .label(match &can {
+                                    Ok(does) => does.clone(),
+                                    Err(why) => why.to_string(),
                                 })
-                                .disabled(busy)
+                                .disabled(!ready)
                                 .on_click(
                                     cx.listener(|this, _, w, cx| this.commit(false, false, w, cx)),
                                 ),
-                                !busy,
+                                ready,
                             )
                             .w_full(),
                         )
@@ -640,13 +664,14 @@ impl Tab {
                                         .min_w_0()
                                         .overflow_hidden()
                                         .label(s::COMMIT_AND_PUSH)
-                                        .disabled(busy)
+                                        .when_some(why_not, |b, why| b.tooltip(why))
+                                        .disabled(!ready)
                                         .on_click(
                                             cx.listener(|this, _, w, cx| {
                                                 this.commit(false, true, w, cx)
                                             }),
                                         ),
-                                        !busy,
+                                        ready,
                                     )
                                     // The wrapper shares the row, not only the button inside it: two
                                     // full-width wrappers ran past the panel's right edge.

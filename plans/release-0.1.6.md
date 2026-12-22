@@ -12,13 +12,14 @@ Everything the maintainer asked for in 0.1.6 (2026-12-21 and 2026-12-22). Delete
 | 4 | Tabs drag as in a browser: live reorder, onto another window's tab bar, out to a new window under the pointer; the commit message being typed moves with the tab | done |
 | 5 | Git fixes: pull with rebase keeps local merges; opening `upstream/x` never moves an `x` that follows another remote; inherited `GIT_DIR` and friends never aim the app at another repository; passwords in clone addresses never shown | done |
 | 6 | Safety: Discard can be put back; changes that block a switch can be brought along or left in a stash | done |
-| 7 | Finding: branches and commits in the palette; the toolbar's branch name opens it | |
-| 8 | Lists: stage or unstage a folder; tags in version order with a next version offered; pull all in a workspace, catch-up only | |
-| 9 | Looks: file name before its folder; the commit button says what it does and why it can't; quiet Changed / All files; tab dots; "Uncommitted changes"; copy icon by the commit id; one-line changes banner; graph up to the scrollbar | |
+| 6a | Every action shows that it is running: words, progress and Cancel in the header bar, a spinner where it acts, sections dimmed and buttons off until the result is drawn | done |
+| 7 | Finding: branches and commits in the palette; the toolbar's branch name opens it | done |
+| 8 | Lists: stage or unstage a folder; tags in version order with a next version offered; pull all in a workspace, catch-up only | done |
+| 9 | Looks: file name before its folder; the commit button says what it does and why it can't; quiet Changed / All files; tab dots; "Uncommitted changes"; copy icon by the commit id; one-line changes banner; graph up to the scrollbar | done |
 | 10 | Previews: fonts, and more PDF pages (`decisions/file-preview.md`, D5) | |
 | 11 | Installer: restyled screens, shown for updates too, with a ticked "Launch Git-eze" (D17) | |
 | 12 | Smaller and faster builds: measure, then cut (crypto library, embedded icons, duplicate crates, profile, parallel release jobs) | |
-| 13 | Word wrap in diffs: last, as the diff list draws rows of one height | |
+| 13 | Word wrap in diffs: last, as the diff list draws rows of one height | done |
 | 14 | Built-in terminal (reverses "out of scope" in `decisions/git-eze.md`); vet the terminal crates' licences first | |
 | 15 | HTTPS name and password sign-in, with a pasted token still offered first; handed to the user's git to keep (`git credential approve`), never stored here | done |
 | 16 | Updates without `gh`: checks and downloads over HTTPS with the same checksum and confirm; `gh` stays the first choice | done |

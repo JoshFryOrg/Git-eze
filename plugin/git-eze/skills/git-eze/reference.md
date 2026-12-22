@@ -1168,6 +1168,14 @@ Data: `{name, repos: [{path, ok, error}]}`
 
 - `<name>` (required)
 
+### `workspace pull`
+
+Catches up each repository of a workspace, never merging or rebasing; the rest are left untouched with the reason (exit 1).
+
+Data: `{name, repos: [{path, branch, commits, left: null | {reason, detail}}]}`
+
+- `<name>` (required)
+
 ### `workspace open`
 
 Opens a workspace's repositories in the running app, one tab each (exit 7 when it is not running). (needs the running app)

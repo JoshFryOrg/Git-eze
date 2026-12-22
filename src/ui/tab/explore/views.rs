@@ -4,7 +4,11 @@ use super::*;
 use crate::ui::zoom::px;
 
 impl Tab {
-    pub(in crate::ui::tab) fn render_explore(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(in crate::ui::tab) fn render_explore(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = cx.theme().clone();
         let with_diff = self.diff_open.is_some();
         let (title, body, extra) = match self.explore.as_ref().expect("explore open") {
@@ -117,7 +121,13 @@ impl Tab {
                     .child(body),
             )
             .when(with_diff, |d| {
-                d.child(div().flex_1().min_h_0().flex().child(self.render_diff(cx)))
+                d.child(
+                    div()
+                        .flex_1()
+                        .min_h_0()
+                        .flex()
+                        .child(self.render_diff(window, cx)),
+                )
             })
             .into_any_element()
     }

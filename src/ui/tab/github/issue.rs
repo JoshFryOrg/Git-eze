@@ -384,6 +384,7 @@ impl Tab {
         let Some(gh) = self.gh(cx) else {
             return;
         };
+        self.doing(s::CREATING_ISSUE, "");
         self.run_write_with(
             window,
             cx,
