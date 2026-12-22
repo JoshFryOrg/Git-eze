@@ -28,6 +28,7 @@ pub mod status;
 pub mod strings;
 pub mod tab;
 mod tab_ghost;
+mod terminal;
 #[cfg(test)]
 pub(crate) mod test_harness;
 pub mod toolbar;

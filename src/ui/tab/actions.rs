@@ -105,6 +105,8 @@ impl Tab {
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::on_toggle_log))
             .on_action(cx.listener(Self::on_toggle_timeline))
+            .on_action(cx.listener(Self::on_toggle_terminal))
+            .on_action(cx.listener(Self::on_leave_terminal))
             .on_action(cx.listener(Self::on_stop_autoscroll))
             .on_action(cx.listener(Self::on_commit))
             .on_action(cx.listener(Self::on_stage_and_commit))

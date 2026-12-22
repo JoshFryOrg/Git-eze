@@ -16,7 +16,7 @@ Git made easy.
 A fast desktop Git client written in Rust with [GPUI](https://www.gpui.rs/). It has no accounts and no sign-in:
 every Git operation runs **your own `git`**, and every GitHub operation runs **your own `gh`**, so your
 credential helpers, SSH keys, signing, hooks and `gh auth` work exactly as they do in a terminal. Every command
-it runs is shown in the command log, ready to paste.
+it runs is shown in the command log, ready to paste, and your own shell is one click away in a built-in terminal.
 
 ![Git-eze showing a repository's history, branches and uncommitted changes](docs/images/main-window.png)
 

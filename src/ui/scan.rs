@@ -379,6 +379,7 @@ mod tests {
             "src/ui/strings/features.rs",
             "src/ui/strings/polish.rs",
             "src/ui/strings/reviews.rs",
+            "src/ui/strings/terminal.rs",
         ] {
             found.extend(unexplained(&std::fs::read_to_string(root.join(f)).unwrap()));
         }

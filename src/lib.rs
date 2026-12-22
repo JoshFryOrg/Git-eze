@@ -12,5 +12,6 @@ pub mod git;
 pub mod graph;
 pub mod josh;
 pub mod offload;
+pub mod terminal;
 pub mod ui;
 pub mod updates;

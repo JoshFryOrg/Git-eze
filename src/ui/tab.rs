@@ -43,6 +43,7 @@ mod signin_dialog;
 mod signing;
 mod stacks;
 mod staging;
+pub(super) mod terminal;
 mod timeline;
 mod tools;
 #[cfg(test)]
@@ -59,6 +60,8 @@ mod ui_tests_lists;
 mod ui_tests_looks;
 #[cfg(test)]
 mod ui_tests_safety;
+#[cfg(test)]
+mod ui_tests_terminal;
 #[cfg(test)]
 mod ui_tests_wrap;
 mod updates;
@@ -238,6 +241,8 @@ pub struct Tab {
     /// A panel or column edge being dragged, and the layout as dragged so far (saved on drop).
     splitter: Option<layout::Splitter>,
     live_layout: Option<crate::app::settings::LayoutPrefs>,
+    /// The built-in terminal, under the panes.
+    dock: terminal::Dock,
     /// Panel widths fitted to the window at the last render.
     panels: layout::Panels,
     /// The left panel shown in full although the window is narrow enough to fold it.
@@ -630,11 +635,16 @@ impl Render for Tab {
             // While autoscrolling, the pointer is followed anywhere in the window, and any button
             // press stops it (the middle button's own toggle is handled on the graph).
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                this.drag_terminal(e, cx);
                 if let Some(auto) = this.autoscroll.as_mut() {
                     auto.pointer = e.position;
                     cx.notify();
                 }
             }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.drop_terminal_edge(cx)),
+            )
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, cx| {
                 if this.autoscroll.is_some() && e.button != MouseButton::Middle {
                     this.stop_autoscroll(cx);
@@ -653,7 +663,8 @@ impl Render for Tab {
             .text_sm()
             .children(self.render_update_banner(cx))
             .child(self.render_toolbar(cx))
-            .child(div().flex_1().min_h_0().child(body))
+            .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+            .children(self.render_terminal(window, cx))
             .when(self.show_timeline && self.repo.is_some(), |d| {
                 d.child(self.render_timeline(cx))
             })

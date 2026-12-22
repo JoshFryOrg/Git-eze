@@ -29,6 +29,14 @@ Written by agents and can be wrong: the maintainer is the authority.
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Latest packages where we can** (maintainer, 2026-12-21), even when the UI kit asks for an older release
   of something we use too.
+- **`alacritty_terminal`** (Apache-2.0, vetted 2026-12-22 at 0.26.0, the latest, not yanked; maintained by the
+  Alacritty project) is the built-in terminal's emulator and pseudoterminal, ConPTY on Windows. Default features off.
+  Its tree added `vte` 0.15.0 (Apache-2.0 OR MIT), `cursor-icon` 1.2.0 (MIT OR Apache-2.0 OR Zlib), `home` 0.5.12,
+  `signal-hook` and `miow` 0.6.1 (MIT OR Apache-2.0), `rustix-openpty` 0.2.0 (Apache-2.0 WITH LLVM-exception OR
+  Apache-2.0 OR MIT) and a second `windows-sys`, 0.59 (MIT OR Apache-2.0), all checked on crates.io, none yanked.
+  `unicode-width` and `polling` are named in `Cargo.toml` for the types it shares with us and were in the tree.
+  Terminal crates under GPL or AGPL (some editors publish theirs) are never used, copied or read. A
+  bump is run and looked at like a `gpui-kit` one: `git-eze-terminal` lists what to re-check.
 - **Hand pins Dependabot cannot move.** Reason: nothing tells us when they fall behind; `cleanup` reviews them.
   - **two-face 0.5.3** (`vendor/two-face`, `[patch.crates-io]` in `Cargo.toml`; maintainer, 2026-12-21): the
     crates.io release copied unchanged except its version, renumbered `0.4.99+upstream.0.5.3` so gpui-kit, which

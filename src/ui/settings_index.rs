@@ -71,6 +71,7 @@ pub enum Item {
     UpdateCheck,
     AutoCommitGraph,
     PrivateRefs,
+    TerminalShell,
     TerminalsFollow,
     Josh,
     Programs,
@@ -105,6 +106,13 @@ pub fn entries() -> Vec<Entry> {
     vec![
         e(Pull, General, s::SET_PULL, s::SETH_PULL, s::SETK_PULL),
         e(Fetch, General, s::SET_FETCH, s::SETH_FETCH, s::SETK_FETCH),
+        e(
+            TerminalShell,
+            General,
+            s::SET_TERM_SHELL,
+            s::SETH_TERM_SHELL,
+            s::SETK_TERM_SHELL,
+        ),
         e(PrBase, General, s::SET_PR_BASE, "", s::SETK_PR_BASE),
         e(Restore, General, s::SET_RESTORE, "", s::SETK_RESTORE),
         e(Ai, General, s::SET_AI, s::SETH_AI, s::SETK_AI),

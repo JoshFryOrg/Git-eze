@@ -319,3 +319,13 @@ committing it.
   at least that button's height**: `layout::ROW_BUTTON_H` for a small button, a fixed height for
   a bar (`layout::GRAPH_BAR_H`). Reason: a Stage button on hover, a Cancel in the graph bar and a
   Put back in the timeline each pushed everything below them down (maintainer, 2026-12-21).
+
+## The terminal
+
+- **One per tab, under the graph and the diff**, remembered by height, never opened by itself (2026-12-22, agent's
+  choices, to confirm). Hiding it keeps the shell; `exit` closes the panel; a shell that failed stays to be read.
+- **Every key goes to the program** while the terminal has the keyboard, but for: show or hide (Ctrl+Shift+`,
+  Alt+F12), leave to the graph (Shift+Escape), copy, paste and scrolling (`terminal::keys::own`). Ctrl+C copies
+  only when text is selected. Reason: a shortcut taken from a full-screen program is a key it can never see, and
+  without a way out a keyboard user is trapped.
+- **Its colours come from the theme** and stay readable on it (`terminal::colours`).

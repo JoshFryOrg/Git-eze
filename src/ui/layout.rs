@@ -43,6 +43,17 @@ pub const TOAST_LINE_W: f32 = 360.;
 pub const SELECTED_BAR: f32 = 3.;
 /// The command log's height.
 pub const LOG_HEIGHT: f32 = 200.;
+/// The terminal's least height, and what the graph or diff and the toolbar above keep.
+pub const TERMINAL_MIN: f32 = 100.;
+pub const TERMINAL_ABOVE: f32 = 260.;
+
+/// The terminal's height in a window `room` high, from the height it was dragged to.
+pub fn terminal_height(wanted: f32, room: f32) -> f32 {
+    wanted
+        .min(room - TERMINAL_ABOVE)
+        .clamp(TERMINAL_MIN, f32::MAX)
+}
+
 /// An explore view's list (file history, blame) when the diff shows below it.
 pub const EXPLORE_LIST_HEIGHT: f32 = 240.;
 
@@ -263,6 +274,14 @@ mod tests {
         assert_eq!(fit_width(100.2), 117.);
         assert_eq!(fit_width(5.), COLUMN_MIN);
         assert_eq!(fit_width(900.), COLUMN_MAX);
+    }
+
+    #[test]
+    fn the_terminal_leaves_room_above_it_and_never_vanishes() {
+        assert_eq!(terminal_height(260., 900.), 260.);
+        assert_eq!(terminal_height(2000., 900.), 640.);
+        assert_eq!(terminal_height(10., 900.), TERMINAL_MIN);
+        assert_eq!(terminal_height(260., 200.), TERMINAL_MIN);
     }
 
     #[test]

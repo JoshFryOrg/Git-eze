@@ -39,6 +39,13 @@ fn main() {
         updates::clean_old_binary(&exe);
     }
 
+    // A shell in the built-in terminal takes these over from the app, and git there would work on
+    // another repository than its folder's.
+    for name in git::runner::REPO_VARS {
+        // SAFETY: nothing else runs yet that could read or change the environment.
+        unsafe { std::env::remove_var(name) };
+    }
+
     let initial = std::env::args_os().nth(1).map(PathBuf::from);
 
     // One app per data folder: when one is already running, it opens the repository (or a new

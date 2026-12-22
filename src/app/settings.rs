@@ -57,6 +57,9 @@ pub struct Settings {
     /// terminals use (`gh auth switch` in their own gh config) to that repository's account, when
     /// it is signed in there (phase 13e). Off by default.
     pub terminals_follow_account: bool,
+    /// The shell the built-in terminal starts; `None` picks one of those on this computer
+    /// (`terminal::shell::found`).
+    pub terminal_shell: Option<PathBuf>,
     /// Choices remembered for each repository, by its folder ([`Settings::repo`]).
     pub repos: std::collections::BTreeMap<String, RepoPrefs>,
     /// Panel widths and graph columns, as the user last dragged and chose them.
@@ -145,6 +148,8 @@ pub struct LayoutPrefs {
     pub sha_width: f32,
     /// The left panel is folded to a rail of icons (also forced on a narrow window).
     pub sidebar_folded: bool,
+    /// The built-in terminal's height.
+    pub terminal_height: f32,
 }
 
 impl Default for LayoutPrefs {
@@ -160,6 +165,7 @@ impl Default for LayoutPrefs {
             graph_width: 0.,
             sha_width: 72.,
             sidebar_folded: false,
+            terminal_height: 260.,
         }
     }
 }
@@ -258,6 +264,7 @@ impl Default for Settings {
             restore_session: true,
             no_update_check: false,
             terminals_follow_account: false,
+            terminal_shell: None,
             repos: Default::default(),
             layout: LayoutPrefs::default(),
             auto_commit_graph: true,

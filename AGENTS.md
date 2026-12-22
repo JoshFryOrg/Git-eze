@@ -45,6 +45,7 @@ that makes one wrong updates it in the same commit.
 | AI assistance: provider calls, what is sent, AI tasks | `src/ai/`, `src/cli/groups/ai.rs`, `src/ui/tab/ai.rs`, `ai_assist.rs` | `rulebook/network-and-privacy.md` | `git-eze-ai` |
 | Command line, control channel, Claude Code plugin | `src/cli/`, `src/control/`, `plugin/` | `rulebook/cli.md` | `git-eze-cli` |
 | Providers (forges): the `Forge` trait, backends, capabilities | `src/forge/` | `rulebook/forges.md` | `git-eze-forges` |
+| Built-in terminal | `src/terminal/`, `src/ui/terminal*`, `src/ui/tab/terminal.rs` | `rulebook/git-integration.md`, `rulebook/ui.md` | `git-eze-terminal` |
 | Dependencies, Dependabot, moving `gpui-kit` | `Cargo.toml`, `.github/dependabot.yml` | `rulebook/dependencies.md` | |
 
 ### Code map
@@ -106,6 +107,7 @@ Full text and reasons: `rulebook/network-and-privacy.md`, `rulebook/project-and-
 - **Background reads use `Mode::Background`** (`GIT_OPTIONAL_LOCKS=0`, no prompts) so the app never takes
   `index.lock` behind the user's terminal. Only user actions use `Mode::User`.
 - **Every command is logged** through `Runner` into the `CommandLog`. Never spawn `git`/`gh`/`josh` any other way.
+  (What the user types in the built-in terminal is theirs: never logged.)
 - **Never edit git's pointers or staging area** (refs, HEAD, index, config): those change only through the user's
   `git`, and in-progress state is found with `git rev-parse --git-path`. `josh` may add objects to the user's
   object store and keep private refs under `refs/josh/` (never shown as branches, clearable by the app)

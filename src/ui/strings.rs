@@ -4,10 +4,12 @@ mod activity;
 mod features;
 mod polish;
 mod reviews;
+mod terminal;
 pub use activity::*;
 pub use features::*;
 pub use polish::*;
 pub use reviews::*;
+pub use terminal::*;
 
 pub const APP_NAME: &str = "Git-eze";
 pub const OPEN_REPO: &str = "Open repository…";

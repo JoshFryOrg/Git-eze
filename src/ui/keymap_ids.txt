@@ -12,6 +12,8 @@ move-tab-to-new-window
 refresh
 toggle-log
 toggle-timeline
+toggle-terminal
+leave-terminal
 open-settings
 settings-search
 settings-next-group
