@@ -101,6 +101,14 @@ impl Tab {
             started_run: None,
             #[cfg(test)]
             run_form: None,
+            #[cfg(test)]
+            test_flows: None,
+            #[cfg(test)]
+            flow_preview: None,
+            #[cfg(test)]
+            flow_editor: None,
+            #[cfg(test)]
+            flow_stopped: None,
             bisect_first: None,
             hook_failure: None,
             rebase: None,

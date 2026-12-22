@@ -11,6 +11,7 @@ pub mod file_preview;
 pub mod file_tree;
 pub mod find;
 pub mod finder;
+pub mod flows;
 pub mod github_state;
 pub mod hub;
 pub mod licences;

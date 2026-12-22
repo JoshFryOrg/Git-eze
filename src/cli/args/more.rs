@@ -616,3 +616,45 @@ pub struct ListArgs {
     #[arg(long)]
     pub pinned: bool,
 }
+
+#[derive(Subcommand, Debug)]
+pub enum FlowCmd {
+    /// Your saved flows and this repository's.
+    List,
+    /// One flow's steps as written, and the values it asks for.
+    Show(FlowPick),
+    /// Every step filled in, as it would run now, and the plan's name for `flow run --plan`.
+    Plan {
+        #[command(flatten)]
+        flow: FlowPick,
+        /// A value the flow asks for, NAME=VALUE; repeat for more.
+        #[arg(long = "value", value_name = "NAME=VALUE")]
+        values: Vec<String>,
+    },
+    /// Runs a flow, stopping at the first step that fails.
+    Run {
+        #[command(flatten)]
+        flow: FlowPick,
+        /// A value the flow asks for, NAME=VALUE; repeat for more.
+        #[arg(long = "value", value_name = "NAME=VALUE")]
+        values: Vec<String>,
+        /// The plan you looked at (`flow plan`); needed for a flow from the repository.
+        #[arg(long)]
+        plan: Option<String>,
+    },
+}
+
+#[derive(Args, Debug)]
+pub struct FlowPick {
+    /// The flow's name.
+    pub name: String,
+    /// Whose flow it is (default yours, then the repository's).
+    #[arg(long)]
+    pub from: Option<FlowFrom>,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FlowFrom {
+    Mine,
+    Repository,
+}

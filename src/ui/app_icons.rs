@@ -82,6 +82,8 @@ icon_assets!(
         MessageSquarePlus,
         Minus,
         MonitorCloud,
+        MoveDown,
+        MoveUp,
         Navigation,
         Package,
         PanelLeft,

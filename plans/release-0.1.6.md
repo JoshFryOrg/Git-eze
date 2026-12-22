@@ -25,7 +25,7 @@ Everything the maintainer asked for in 0.1.6 (2026-12-21 and 2026-12-22). Delete
 | 16 | Updates without `gh`: checks and downloads over HTTPS with the same checksum and confirm; `gh` stays the first choice | done |
 | 17 | AI through a hosted service directly: off until set up, on a user action only, the same privacy filter and "what is sent" notice, the key in the system's credential store | done |
 | 18 | Start a CI run | done |
-| 19 | Saved release flows, your own may run programs, a repository's only git steps (D1) | |
+| 19 | Saved release flows, your own may run programs, a repository's only git steps (D1) | done |
 | 20 | Commits split by AI: grouped, edited, then made with one confirmation; plan and apply on the command line | done |
 | 21 | Version, plugin, pictures, docs, full gate, pull request | |
 

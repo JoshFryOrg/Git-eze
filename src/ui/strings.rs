@@ -2,6 +2,7 @@
 
 mod activity;
 mod features;
+mod flows;
 mod net;
 mod polish;
 mod previews;
@@ -10,6 +11,7 @@ mod runs;
 mod split;
 pub use activity::*;
 pub use features::*;
+pub use flows::*;
 pub use net::*;
 pub use polish::*;
 pub use previews::*;

@@ -467,6 +467,21 @@ pub fn command_words(command: &str) -> Option<Vec<String>> {
     Some(argv)
 }
 
+/// `words` as one line that [`command_words`] splits back into the same words.
+pub fn join_words(words: &[String]) -> String {
+    let one = |w: &String| {
+        let bare = |c: char| c.is_alphanumeric() || "-_./:=@+,%{}".contains(c);
+        let bare = |c: char| bare(c) || (cfg!(windows) && c == '\\');
+        if !w.is_empty() && w.chars().all(bare) {
+            return w.clone();
+        }
+        // Single quotes keep everything but themselves.
+        let parts: Vec<String> = w.split('\'').map(|p| format!("'{p}'")).collect();
+        parts.join("\"'\"")
+    };
+    words.iter().map(one).collect::<Vec<_>>().join(" ")
+}
+
 /// Opens `file` in `editor` (`core.editor`, see [`editor_argv`]) without waiting for it, or with
 /// the OS default program when no editor is set.
 pub fn open_in_editor(editor: Option<&str>, file: &Path) -> std::io::Result<()> {
@@ -534,6 +549,27 @@ mod tests {
     use crate::git::diff::PatchSource;
     use crate::git::patch::{Direction, FilePatch};
     use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn joined_words_split_back_into_the_same_ones() {
+        for words in [
+            &["npm", "test"][..],
+            &[
+                "a b",
+                "",
+                "it's",
+                "\"q\"",
+                "'\"'",
+                "C:\\x y\\z",
+                "&&",
+                "$(x)",
+                "{v}",
+            ],
+        ] {
+            let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+            assert_eq!(command_words(&join_words(&words)), Some(words));
+        }
+    }
 
     #[test]
     fn editor_command_lines_become_argument_vectors() {

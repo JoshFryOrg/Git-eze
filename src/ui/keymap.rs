@@ -140,6 +140,7 @@ actions!(
         SetUpSigning,
         OpenWorkspaces,
         StartRun,
+        OpenFlows,
         SaveWorkspace,
         BisectGood,
         BisectBad,
@@ -807,6 +808,7 @@ pub fn commands() -> Vec<Command> {
         cmd!("make-faster", s::CMD_TUNES, MakeFaster, [], None),
         cmd!("set-up-signing", s::CMD_SIGNING, SetUpSigning, [], None),
         cmd!("start-run", s::CMD_START_RUN, StartRun, [], None),
+        cmd!("saved-flows", s::CMD_FLOWS, OpenFlows, [], None),
         cmd!("workspaces", s::CMD_WORKSPACES, OpenWorkspaces, [], None),
         cmd!(
             "save-workspace",

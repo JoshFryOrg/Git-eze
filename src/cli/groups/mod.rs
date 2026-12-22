@@ -6,6 +6,7 @@ pub mod ai_key;
 pub mod ai_split;
 pub mod branch;
 pub mod ease;
+pub mod flow;
 pub mod folders;
 pub mod git_login;
 pub mod github;

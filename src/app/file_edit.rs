@@ -295,6 +295,53 @@ pub fn save(path: &Path, text: &str, format: Format) -> std::io::Result<()> {
     result
 }
 
+/// Writes `text` to the work-tree file `rel` under `root`, making it and its folders when they are
+/// missing (a shared flow file). `expected` is what the file held when it was read, `None` when
+/// it was not there: anything else on disk now is [`SaveError::Changed`]. Checked like every
+/// write here, before and after the folders are made, so a link never leads the write outside.
+pub fn write_in_tree(
+    root: &Path,
+    rel: &str,
+    text: &str,
+    format: Format,
+    expected: Option<Stamp>,
+) -> Result<Result<Stamp, SaveError>, Refusal> {
+    let path = match resolve(root, rel) {
+        Ok(path) => path,
+        Err(Refusal::Missing) => {
+            let io = |e: std::io::Error| Refusal::Io(e.to_string());
+            let root = root.canonicalize().map_err(io)?;
+            let mut dir = root.clone();
+            let (folders, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+            for part in folders.split('/').filter(|p| !p.is_empty()) {
+                dir.push(part);
+                match std::fs::create_dir(&dir) {
+                    Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(io(e)),
+                    _ => {}
+                }
+                // An existing folder may be a link.
+                dir = dir.canonicalize().map_err(io)?;
+                let inside = dir.strip_prefix(&root).map_err(|_| Refusal::Outside)?;
+                let git = |c: Component| c.as_os_str().eq_ignore_ascii_case(".git");
+                if !dir.is_dir() || inside.components().any(git) {
+                    return Err(Refusal::Outside);
+                }
+            }
+            let path = dir.join(name);
+            // Something there that is no readable file: a folder, or a link to nowhere.
+            if path.symlink_metadata().is_ok() {
+                return Err(Refusal::Missing);
+            }
+            path
+        }
+        Err(e) => return Err(e),
+    };
+    if expected.is_none() && path.exists() {
+        return Ok(Err(SaveError::Changed));
+    }
+    Ok(save_checked(&path, text, format, expected))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

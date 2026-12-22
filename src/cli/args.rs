@@ -187,6 +187,9 @@ pub enum Cmd {
     /// Commit signing: set it up with an SSH or GPG key, and check a commit's signature.
     #[command(subcommand)]
     Signing(SigningCmd),
+    /// Saved flows: a list of steps, such as a release, run together.
+    #[command(subcommand)]
+    Flow(FlowCmd),
     /// Workspaces: named sets of repositories opened, fetched and checked together.
     #[command(subcommand)]
     Workspace(WorkspaceCmd),
@@ -870,6 +873,12 @@ impl Cmd {
                 SparseCmd::Set { .. } => "sparse.set",
                 SparseCmd::Add { .. } => "sparse.add",
                 SparseCmd::Disable => "sparse.disable",
+            },
+            Cmd::Flow(c) => match c {
+                FlowCmd::List => "flow.list",
+                FlowCmd::Show(_) => "flow.show",
+                FlowCmd::Plan { .. } => "flow.plan",
+                FlowCmd::Run { .. } => "flow.run",
             },
             Cmd::Workspace(c) => match c {
                 WorkspaceCmd::List => "workspace.list",

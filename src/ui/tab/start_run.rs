@@ -426,6 +426,24 @@ impl Tab {
         );
     }
 
+    /// Keeps the CI run a flow started, for the "Open the run" button of the notice `said`.
+    pub(super) fn note_run(
+        &mut self,
+        run: Option<StartedRun>,
+        plan: &crate::app::flows::plan::Plan,
+        said: &str,
+    ) {
+        use crate::app::flows::plan::Act;
+        let last = plan.steps.iter().rev().find_map(|p| match &p.act {
+            Act::StartRun { workflow, on, .. } => Some((plain(workflow), plain(on))),
+            _ => None,
+        });
+        self.started_run = run
+            .zip(last)
+            .and_then(|(run, (name, on))| started_run(run, name, on))
+            .map(|r| (said.to_string(), r));
+    }
+
     /// The run the notice on screen is about, for its "Open the run" button.
     pub(super) fn run_of_notice(&self) -> Option<crate::forge::CheckRun> {
         let (said, run) = self.started_run.as_ref()?;

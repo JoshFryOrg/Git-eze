@@ -30,6 +30,8 @@ mod editor;
 mod explore;
 mod file_preview;
 mod finder;
+mod flow_editor;
+mod flows;
 mod folders;
 mod github;
 mod history;
@@ -52,6 +54,8 @@ pub(super) mod ui_tests;
 mod ui_tests_files;
 #[cfg(test)]
 mod ui_tests_finding;
+#[cfg(test)]
+mod ui_tests_flows;
 #[cfg(test)]
 mod ui_tests_forge;
 #[cfg(test)]
@@ -332,6 +336,15 @@ pub struct Tab {
     started_run: Option<(String, crate::forge::CheckRun)>,
     #[cfg(test)]
     run_form: Option<Entity<start_run::RunForm>>,
+    /// A test's own flow file, and what the flow dialogs last showed.
+    #[cfg(test)]
+    test_flows: Option<PathBuf>,
+    #[cfg(test)]
+    flow_preview: Option<Entity<flows::Preview>>,
+    #[cfg(test)]
+    flow_editor: Option<Entity<flow_editor::FlowEditor>>,
+    #[cfg(test)]
+    flow_stopped: Option<(usize, Option<String>)>,
     /// The first commit picked to start a bisect, and what it was marked (N2h).
     bisect_first: Option<(String, crate::git::bisect::Mark)>,
     /// A commit or push stopped by a hook, with Retry.

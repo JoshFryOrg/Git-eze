@@ -1129,6 +1129,42 @@ Checks every file out again. (destructive: `--dry-run` first, then `--yes`; work
 
 Data: `{changed}`
 
+### `flow list`
+
+Your saved flows and this repository's; a flow file that can't be used is a problem. (works on a repository)
+
+Data: `{flows: [{name, from, asks, steps}], problems: [{from, problem}]}`
+
+### `flow show`
+
+One saved flow's steps as written, and the values it asks for. (works on a repository)
+
+Data: `{name, from, asks, steps}`
+
+- `<name>` (required): The flow's name
+- `--from` one of mine, repository: Whose flow it is (default yours, then the repository's)
+
+### `flow plan`
+
+Every step of a flow filled in, as it would run now, with the plan's name. (works on a repository)
+
+Data: `{flow, from, plan, steps: [{do, branch, command, ...}], dry_run}`
+
+- `<name>` (required): The flow's name
+- `--from` one of mine, repository: Whose flow it is (default yours, then the repository's)
+- `--value`: A value the flow asks for, NAME=VALUE; repeat for more
+
+### `flow run`
+
+Runs a saved flow, stopping at the first step that fails; a repository's flow also needs --plan. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{flow, from, plan, steps, states: [done | failed | not run], run?, dry_run}`
+
+- `<name>` (required): The flow's name
+- `--from` one of mine, repository: Whose flow it is (default yours, then the repository's)
+- `--value`: A value the flow asks for, NAME=VALUE; repeat for more
+- `--plan`: The plan you looked at (`flow plan`); needed for a flow from the repository
+
 ### `workspace list`
 
 The saved workspaces (named sets of repositories) and their folders.

@@ -512,18 +512,22 @@ impl Tab {
                     .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
                     .disabled(busy)
                     .menu(crate::ui::menus::full(move |menu: Menu, _, _| {
-                        let (a, b) = (weak2.clone(), weak2.clone());
+                        let (a, b, c) = (weak2.clone(), weak2.clone(), weak2.clone());
                         menu.item(
                             crate::ui::menus::item(s::PUSH).on_click(move |_, window, cx| {
                                 let _ = a.update(cx, |this, cx| this.push(false, window, cx));
                             }),
                         )
+                        .item(crate::ui::menus::item(s::FORCE_PUSH_MENU).on_click(
+                            move |_, window, cx| {
+                                let _ = b.update(cx, |this, cx| this.push(true, window, cx));
+                            },
+                        ))
+                        .separator()
                         .item(
-                            crate::ui::menus::item(s::FORCE_PUSH_MENU).on_click(
-                                move |_, window, cx| {
-                                    let _ = b.update(cx, |this, cx| this.push(true, window, cx));
-                                },
-                            ),
+                            crate::ui::menus::item(s::CMD_FLOWS).on_click(move |_, window, cx| {
+                                let _ = c.update(cx, |this, cx| this.open_flows(window, cx));
+                            }),
                         )
                     })),
             )

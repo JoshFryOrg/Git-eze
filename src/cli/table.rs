@@ -689,6 +689,26 @@ pub const COMMANDS: &[Spec] = &[
         "Checks every file out again",
         "{changed}",
     ))),
+    repo(spec(
+        "flow.list",
+        "Your saved flows and this repository's; a flow file that can't be used is a problem",
+        "{flows: [{name, from, asks, steps}], problems: [{from, problem}]}",
+    )),
+    repo(spec(
+        "flow.show",
+        "One saved flow's steps as written, and the values it asks for",
+        "{name, from, asks, steps}",
+    )),
+    repo(spec(
+        "flow.plan",
+        "Every step of a flow filled in, as it would run now, with the plan's name",
+        "{flow, from, plan, steps: [{do, branch, command, ...}], dry_run}",
+    )),
+    repo(destructive(spec(
+        "flow.run",
+        "Runs a saved flow, stopping at the first step that fails; a repository's flow also needs --plan",
+        "{flow, from, plan, steps, states: [done | failed | not run], run?, dry_run}",
+    ))),
     spec(
         "workspace.list",
         "The saved workspaces (named sets of repositories) and their folders",
