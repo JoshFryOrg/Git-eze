@@ -26,7 +26,7 @@ Everything the maintainer asked for in 0.1.6 (2026-12-21 and 2026-12-22). Delete
 | 17 | AI through a hosted service directly: off until set up, on a user action only, the same privacy filter and "what is sent" notice, the key in the system's credential store | done |
 | 18 | Start a CI run | |
 | 19 | Saved release flows, your own may run programs, a repository's only git steps (D1) | |
-| 20 | Commits split by AI | |
+| 20 | Commits split by AI: grouped, edited, then made with one confirmation; plan and apply on the command line | done |
 | 21 | Version, plugin, pictures, docs, full gate, pull request | |
 
 Phases 15 to 17 change `AGENTS.md`'s non-negotiables ("No credential is kept", "the app's only network of its own"),

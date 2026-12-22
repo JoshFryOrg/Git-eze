@@ -64,6 +64,14 @@ user sees it before the first send per repo.
    dialogs use `field_dialog` (create branch, stash). A standalone answer uses `ai_run_and_show` (Copy).
    The commit box streams `Event::Text` into `AiDraft`, greyed until "Use this message".
 
+**Commits split by AI** (`tasks/split_commits.rs`, `ui::tab::split_commits`, `cli::groups::ai_split`): the model is
+sent numbered changes and answers with numbers, so it can only sort what is there. `offered` maps a number to the
+changes it stands for (a file sent as its stat line is one number for all its hunks); a held-back file gets no
+number and stays uncommitted unless the user moves it in. `parse` keeps a change in the first commit that names
+it. The preview is shown every time, because the work sent is not only what the user staged. `Prepared.text` is the
+numbered text, so "Show full text" shows what really goes. When making the commits stops early, the editor stays open over the changes as they are then (`git::split_commits::carry`), because a
+message someone typed is not to be lost; for the same reason a commit emptied by moving stays, marked, and is not made.
+
 Why the preview is inline in dialogs: a second dialog over the first would hide the fields the answer fills.
 The commit box has no dialog, so it uses `ai_preview_dialog`.
 

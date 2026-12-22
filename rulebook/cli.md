@@ -74,3 +74,6 @@ Written by agents and can be wrong: the maintainer is the authority. From the CL
   commits), and are tested through `*_with` functions with `ai::fake::FakeClaude`. Codes: `claude_missing` (6),
   `signed_out`, `ai_off`, `nothing_staged` (5), `no_answer`, `rate_limited`, `timeout` (1), and for a hosted service
   `key_missing`, `key_refused`, `key_scope`. `ai key-set` reads the key from stdin, never an argument.
+  `ai commit-split` prints a plan and commits nothing; `ai commit-split-apply` sends nothing and makes the plan's
+  commits. The plan holds the commit and the tree it was made from, so one made before the files changed is refused
+  (`plan_outdated`, 5), and an edited one goes through the same check as the app's (`bad_plan`, 2).

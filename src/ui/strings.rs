@@ -5,11 +5,13 @@ mod features;
 mod net;
 mod polish;
 mod reviews;
+mod split;
 pub use activity::*;
 pub use features::*;
 pub use net::*;
 pub use polish::*;
 pub use reviews::*;
+pub use split::*;
 
 pub const APP_NAME: &str = "Git-eze";
 pub const OPEN_REPO: &str = "Open repository…";

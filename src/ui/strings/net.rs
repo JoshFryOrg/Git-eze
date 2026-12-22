@@ -107,6 +107,7 @@ mod tests {
     fn every_ai_notice_names_the_service_and_says_it_charges() {
         for n in [
             s::AI_NOTICE,
+            s::SC_NOTICE,
             s::AI_NOTICE_ANY,
             s::AI_CONFLICT_NOTICE,
             s::AI_ERROR_NOTICE,

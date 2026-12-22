@@ -89,7 +89,7 @@ impl ChangedFile {
 }
 
 /// The smallest thing that can be put in a commit: one hunk of one file, or whole files.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Change {
     /// Indexes into [`Work::files`]; more than one only when they cannot be apart.
     pub files: Vec<usize>,
@@ -143,6 +143,35 @@ impl Work {
             .filter(|c| self.changes[*c].files.contains(&ix))
             .collect()
     }
+}
+
+/// What a change does, without where: a hunk keeps its lines and loses its place, so it is
+/// recognised after others in its file were committed.
+fn body(text: &str) -> String {
+    let hunks = split_hunks(text);
+    if hunks.is_empty() {
+        return text.to_string();
+    }
+    let lines = |h: &&str| h.split_inclusive('\n').skip(1).collect::<String>();
+    hunks.iter().map(lines).collect()
+}
+
+/// `groups` over the work as it is now, after some of it was committed or edited: each change
+/// that is still there keeps its commit, and one that is gone or different leaves it. A group
+/// keeps its message even with nothing left in it. Pure.
+pub fn carry(was: &Work, now: &Work, groups: &[Group]) -> Vec<Group> {
+    let mut there: HashMap<(&str, String), Vec<usize>> = HashMap::new();
+    for id in (0..now.changes.len()).rev() {
+        let key = (now.path(id), body(&now.text(id)));
+        there.entry(key).or_default().push(id);
+    }
+    let mut out = groups.to_vec();
+    for g in &mut out {
+        let find = |id: &usize| there.get_mut(&(was.path(*id), body(&was.text(*id))))?.pop();
+        g.changes = g.changes.iter().filter_map(find).collect();
+        g.changes.sort_unstable();
+    }
+    out
 }
 
 /// One commit to be made.

@@ -1532,6 +1532,20 @@ Reviews the staged changes for likely mistakes; lists findings, changes nothing.
 
 Data: `{findings: [{path, line?, severity, message}]}`
 
+### `ai commit-split`
+
+Suggests how to split the uncommitted changes into several commits, as a plan to edit; commits nothing. (works on a repository)
+
+Data: `{base, tree, changes: [{id, path, part?, parts?}], commits: [{message, changes: [id]}], left: [id]}`
+
+### `ai commit-split-apply`
+
+Makes the commits of an `ai commit-split` plan (--plan file or -); stops at the first that fails and keeps those made. (destructive: `--dry-run` first, then `--yes`; works on a repository)
+
+Data: `{commits: [id], left: [id]}`
+
+- `--plan` (required): The plan's JSON file, or - for standard input
+
 ### `window list`
 
 The running app's windows and their tabs. (needs the running app)

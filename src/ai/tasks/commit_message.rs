@@ -35,6 +35,15 @@ pub struct Input {
     pub draft: String,
 }
 
+/// The branch's last 20 subjects, for their style. An unborn branch has none.
+pub async fn recent_subjects(repo: &Repo) -> Vec<String> {
+    let args = ["log", "--format=%s", "-20", "--no-color"];
+    let out = repo.git.run_async(args, Mode::Background).await;
+    let text = out.unwrap_or_default();
+    let text = String::from_utf8_lossy(&text);
+    text.lines().map(str::to_string).collect()
+}
+
 /// Reads the staged changes (filtered), the branch and its last 20 subjects.
 pub async fn gather(
     repo: &Repo,
@@ -43,21 +52,7 @@ pub async fn gather(
     draft: &str,
 ) -> Result<Input, GitError> {
     let staged = context::filter(context::staged(repo).await?, limits);
-    // An unborn branch has no log: no subjects.
-    let subjects = repo
-        .git
-        .run_async(
-            ["log", "--format=%s", "-20", "--no-color"],
-            Mode::Background,
-        )
-        .await
-        .map(|o| {
-            String::from_utf8_lossy(&o)
-                .lines()
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
+    let subjects = recent_subjects(repo).await;
     let branch = repo
         .git
         .run_accepting_with_input_async(

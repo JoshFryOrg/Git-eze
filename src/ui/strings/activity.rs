@@ -63,6 +63,10 @@ const LONG: &[Doing] = &[
     Doing::new(super::COMMITTING_AND_PUSHING, super::COMMITTED_AND_PUSHED)
         .on("commit")
         .dims(Dims::Changes),
+    Doing::new(super::SC_ASKING, "Changes grouped").on("ai-split"),
+    Doing::new(super::SC_CREATING, "Commits created")
+        .on("split-create")
+        .dims(Dims::All),
     Doing::new(super::MERGING, "Merged").dims(Dims::All),
     Doing::new(super::REBASING, "Commits rewritten").dims(Dims::All),
     Doing::new(super::CATCHING_UP, "Caught up").dims(Dims::All),
@@ -154,4 +158,6 @@ pub const REMOVING_KEY: Doing = Doing::new("Removing the API key", "API key remo
 pub const UPDATING_APP: Doing = Doing::new("Updating to", "Updated to");
 pub const INSTALLING_JOSH: Doing = Doing::new("Installing josh", "Installed josh");
 pub const RUNNING_COMMAND: Doing = Doing::new("Running", "Finished");
+pub const READING_CHANGES: Doing =
+    Doing::new("Reading your changes", "Changes read").on("ai-split");
 pub const ASKING_AI: Doing = Doing::new("Asking the AI", "Answered");

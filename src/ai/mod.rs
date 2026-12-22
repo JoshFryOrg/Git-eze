@@ -475,6 +475,7 @@ pub enum Task {
     StashMessage,
     RebasePlan,
     Review,
+    SplitCommits,
 }
 
 /// Something the provider reported while it ran.

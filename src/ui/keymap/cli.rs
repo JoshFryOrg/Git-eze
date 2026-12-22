@@ -83,6 +83,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "commit-staged" => Cli::Command("commit"),
         "stage-all-and-commit" => Cli::Command("commit --all"),
         "ai-commit-message" => Cli::Command("ai commit-message"),
+        "ai-split-commits" => Cli::Command("ai commit-split"),
         "ai-review" => Cli::Command("ai review"),
         "ai-explain-commit" => Cli::Command("ai explain"),
         "ai-release-notes" => Cli::Command("ai summarize"),

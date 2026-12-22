@@ -63,6 +63,8 @@ mod ui_tests_net;
 #[cfg(test)]
 mod ui_tests_safety;
 #[cfg(test)]
+mod ui_tests_split;
+#[cfg(test)]
 mod ui_tests_wrap;
 mod updates;
 mod welcome;
@@ -160,11 +162,13 @@ mod picked;
 mod rebase;
 mod repo_sets;
 mod settings;
+mod split_commits;
 mod toolbar_view;
 use commit_menus::commit_menu;
 
 pub fn bind_keys(cx: &mut App) {
     rebase::bind_rebase_keys(cx);
+    split_commits::bind_split_keys(cx);
     tools::bind_tool_keys(cx);
     super::keymap::bind(cx);
     // After the window-wide keys, so the editor's own undo, redo and find outrank them.
@@ -325,6 +329,8 @@ pub struct Tab {
     hook_failure: Option<history::HookFailure>,
     /// The interactive rebase editor, shown in place of the graph while open.
     rebase: Option<rebase::RebaseEditor>,
+    /// The uncommitted changes being split into commits, in place of the graph.
+    split: Option<split_commits::SplitEditor>,
     /// Commits marked with Ctrl+click or Shift+click in the graph (for cherry-pick and squash of
     /// several).
     marked: Vec<String>,

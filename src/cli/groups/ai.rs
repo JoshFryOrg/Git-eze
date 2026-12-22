@@ -16,6 +16,8 @@ pub async fn run(cmd: &AiCmd, cx: &Context) -> Result<Outcome, CliError> {
     match cmd {
         AiCmd::Status => status(cx).await,
         AiCmd::KeySet { model } => super::ai_key::set(model.as_deref(), cx).await,
+        AiCmd::CommitSplit => super::ai_split::plan(cx).await,
+        AiCmd::CommitSplitApply { plan } => super::ai_split::apply(plan, cx).await,
         AiCmd::KeyRemove => super::ai_key::remove(cx).await,
         AiCmd::CommitMessage { draft } => {
             let (settings, repo) = cx.open().await?;
@@ -102,12 +104,12 @@ pub(crate) async fn send(
 }
 
 /// A dry run's answer: what would be sent.
-fn dry(mut data: Value) -> Outcome {
+pub(super) fn dry(mut data: Value) -> Outcome {
     data["dry_run"] = json!(true);
     Outcome::new(data, "dry run: nothing was sent")
 }
 
-fn with_cost(mut d: Value, cost: Option<f64>) -> Value {
+pub(super) fn with_cost(mut d: Value, cost: Option<f64>) -> Value {
     if let Some(c) = cost {
         d["cost_usd"] = json!(c);
     }
@@ -115,7 +117,7 @@ fn with_cost(mut d: Value, cost: Option<f64>) -> Value {
 }
 
 /// Files a prepared diff sends and holds back, for the preview's `data` and words.
-fn diff_preview(p: &crate::ai::context::Prepared) -> (String, Value) {
+pub(super) fn diff_preview(p: &crate::ai::context::Prepared) -> (String, Value) {
     let names: Vec<&str> = p.files.iter().map(|f| f.path.as_str()).collect();
     let mut what = format!(
         "{} file(s) ({} bytes): {}",

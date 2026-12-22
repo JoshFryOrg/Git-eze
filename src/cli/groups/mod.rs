@@ -3,6 +3,7 @@
 
 pub mod ai;
 pub mod ai_key;
+pub mod ai_split;
 pub mod branch;
 pub mod ease;
 pub mod folders;

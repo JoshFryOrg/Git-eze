@@ -944,6 +944,16 @@ pub const COMMANDS: &[Spec] = &[
         "Reviews the staged changes for likely mistakes; lists findings, changes nothing",
         "{findings: [{path, line?, severity, message}]}",
     )),
+    repo(spec(
+        "ai.commit-split",
+        "Suggests how to split the uncommitted changes into several commits, as a plan to edit; commits nothing",
+        "{base, tree, changes: [{id, path, part?, parts?}], commits: [{message, changes: [id]}], left: [id]}",
+    )),
+    destructive(repo(spec(
+        "ai.commit-split-apply",
+        "Makes the commits of an `ai commit-split` plan (--plan file or -); stops at the first that fails and keeps those made",
+        "{commits: [id], left: [id]}",
+    ))),
     gui(spec(
         "window.list",
         "The running app's windows and their tabs",

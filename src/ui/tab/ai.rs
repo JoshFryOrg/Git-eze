@@ -300,13 +300,7 @@ impl Tab {
                     let full = commit_message::request(&input).input;
                     let ready = Arc::new((ready, input));
                     this.ai_preview_dialog(window, cx, text, full, move |this, window, cx| {
-                        if let Some(state) = this.repo.as_ref() {
-                            let root = state.repo.root.clone();
-                            crate::ui::app_state::update_settings(cx, |st| {
-                                st.ai.mark_seen(kind);
-                                st.update_repo(&root, |p| p.ai.preview_seen = true);
-                            });
-                        }
+                        this.ai_preview_seen(kind, cx);
                         this.ai_send_commit_message(ready.0.clone(), ready.1.clone(), window, cx);
                     });
                 } else {
@@ -319,6 +313,17 @@ impl Tab {
                 cx.notify();
             },
         );
+    }
+
+    /// The first preview was sent from here: later ones show only when something is held back.
+    pub(super) fn ai_preview_seen(&self, kind: ai::ProviderKind, cx: &mut Context<Self>) {
+        if let Some(state) = self.repo.as_ref() {
+            let root = state.repo.root.clone();
+            crate::ui::app_state::update_settings(cx, |st| {
+                st.ai.mark_seen(kind);
+                st.update_repo(&root, |p| p.ai.preview_seen = true);
+            });
+        }
     }
 
     fn ai_send_commit_message(

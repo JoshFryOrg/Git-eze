@@ -304,6 +304,17 @@ pub enum AiCmd {
     RebasePlan { base: String },
     /// Reviews the staged changes for likely mistakes.
     Review,
+    /// Suggests how to split the uncommitted changes into several commits; never commits.
+    /// Without --yes it stops (exit 3) with what would be sent. Its --json is the plan
+    /// `ai commit-split-apply` takes, to edit first if you like.
+    CommitSplit,
+    /// Makes the commits of a plan from `ai commit-split`, one after another; asks no AI.
+    /// Refused when the files or the branch changed since the plan. Needs --yes.
+    CommitSplitApply {
+        /// The plan's JSON file, or - for standard input.
+        #[arg(long)]
+        plan: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -931,6 +942,8 @@ impl Cmd {
                 AiCmd::StashMessage => "ai.stash-message",
                 AiCmd::RebasePlan { .. } => "ai.rebase-plan",
                 AiCmd::Review => "ai.review",
+                AiCmd::CommitSplit => "ai.commit-split",
+                AiCmd::CommitSplitApply { .. } => "ai.commit-split-apply",
             },
             Cmd::Window(c) => match c {
                 WindowCmd::List => "window.list",

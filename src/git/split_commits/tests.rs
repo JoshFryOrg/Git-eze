@@ -364,3 +364,30 @@ fn any_split_of_any_edit_ends_at_the_same_bytes() {
         assert_eq!(std::fs::read_to_string(p.dir.join("f.txt")).unwrap(), new);
     }
 }
+
+#[test]
+fn a_plan_is_carried_over_to_what_is_left() {
+    let mut old = twelve("one", "twelve");
+    old.push_str(&twelve("thirteen", "end"));
+    let new = old.replace("one\n", "ONE\n").replace("end\n", "END\n");
+    let new = new.replace("twelve\nthirteen", "12\n13");
+    let p = place(&[("a.txt", old.as_bytes()), ("b.txt", b"b\n")]);
+    write(&p.dir, "a.txt", &new);
+    write(&p.dir, "b.txt", "B\n");
+    let work = p.repo.read_work().wait().unwrap();
+    assert_eq!(work.changes.len(), 4);
+    let groups = [
+        group("Middle", &[1]),
+        group("Rest", &[2, 3]),
+        group("", &[]),
+    ];
+    let go = Progress::default();
+    let made = p.repo.commit_groups(&work, &groups[..1], &go);
+    assert_eq!(made.wait().unwrap().commits.len(), 1);
+    write(&p.dir, "b.txt", "edited since\n");
+    let now = p.repo.read_work().wait().unwrap();
+    let still = carry(&work, &now, &groups[1..]);
+    // The end of a.txt is its second change now; b.txt is not what it was, so it is left out.
+    assert_eq!(still, [group("Rest", &[1]), group("", &[])]);
+    assert!(now.text(1).contains("+END"));
+}

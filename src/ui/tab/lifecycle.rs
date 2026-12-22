@@ -101,6 +101,7 @@ impl Tab {
             bisect_first: None,
             hook_failure: None,
             rebase: None,
+            split: None,
             marked: Vec::new(),
             pick_anchor: None,
             conflict: None,

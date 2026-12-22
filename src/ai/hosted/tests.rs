@@ -360,6 +360,8 @@ fn every_task_works_through_the_service() {
             "steps" => json!({"steps": []}),
             "findings" => json!({"findings": [{"path": "a", "severity": "low", "message": "m",
                 "item_end": true}]}),
+            "commits" => json!({"commits": [{"changes": [1], "subject": "Add it", "body": "",
+                "item_end": true}]}),
             other => panic!("{other}"),
         };
         Reply::new(200, answer(&a.to_string()))
@@ -382,6 +384,8 @@ fn every_task_works_through_the_service() {
     rebase_plan::parse(&ask(Task::RebasePlan, rebase_plan::SCHEMA), &[]).unwrap();
     let found = review::parse(&ask(Task::Review, review::SCHEMA), &["a".into()]).unwrap();
     assert_eq!(found.len(), 1);
+    let split = ask(Task::SplitCommits, split_commits::SCHEMA);
+    assert_eq!(split_commits::parse(&split, &[vec![0]]).unwrap().len(), 1);
     assert_eq!(server.seen().len(), tasks::SCHEMAS.len());
 }
 
