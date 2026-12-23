@@ -500,10 +500,10 @@
 },
 {
 "name": "async-io",
-"version": "2.6.0",
+"version": "2.7.0",
 "licence": "Apache-2.0 OR MIT",
 "authors": "Stjepan Glavina <stjepang@gmail.com>",
-"source": "https://crates.io/crates/async-io/2.6.0",
+"source": "https://crates.io/crates/async-io/2.7.0",
 "texts": [
 1,
 5
@@ -705,10 +705,10 @@
 },
 {
 "name": "base62",
-"version": "2.2.6",
+"version": "2.3.0",
 "licence": "MIT",
 "authors": "François Bernier <frankbernier@gmail.com>, Chai T. Rex <ChaiTRex@users.noreply.github.com>",
-"source": "https://crates.io/crates/base62/2.2.6",
+"source": "https://crates.io/crates/base62/2.3.0",
 "texts": [
 47
 ]
@@ -835,10 +835,10 @@
 },
 {
 "name": "block-buffer",
-"version": "0.12.2",
+"version": "0.12.3",
 "licence": "MIT OR Apache-2.0",
 "authors": "RustCrypto Developers",
-"source": "https://crates.io/crates/block-buffer/0.12.2",
+"source": "https://crates.io/crates/block-buffer/0.12.3",
 "texts": [
 6,
 56
@@ -1095,10 +1095,10 @@
 },
 {
 "name": "cipher",
-"version": "0.5.2",
+"version": "0.5.3",
 "licence": "MIT OR Apache-2.0",
 "authors": "RustCrypto Developers",
-"source": "https://crates.io/crates/cipher/0.5.2",
+"source": "https://crates.io/crates/cipher/0.5.3",
 "texts": [
 6,
 70
@@ -1485,10 +1485,10 @@
 },
 {
 "name": "ctor",
-"version": "1.0.14",
+"version": "1.0.15",
 "licence": "Apache-2.0 OR MIT",
 "authors": "Matt Mastracci <matthew@mastracci.com>",
-"source": "https://crates.io/crates/ctor/1.0.14",
+"source": "https://crates.io/crates/ctor/1.0.15",
 "texts": [
 21,
 90
@@ -3065,10 +3065,10 @@
 },
 {
 "name": "hyper-rustls",
-"version": "0.27.10",
+"version": "0.27.11",
 "licence": "Apache-2.0 OR ISC OR MIT",
 "authors": "its authors",
-"source": "https://crates.io/crates/hyper-rustls/0.27.10",
+"source": "https://crates.io/crates/hyper-rustls/0.27.11",
 "texts": [
 1,
 181,
@@ -3326,10 +3326,10 @@
 },
 {
 "name": "inventory",
-"version": "0.3.25",
+"version": "0.3.27",
 "licence": "MIT OR Apache-2.0",
 "authors": "David Tolnay <dtolnay@gmail.com>",
-"source": "https://crates.io/crates/inventory/0.3.25",
+"source": "https://crates.io/crates/inventory/0.3.27",
 "texts": [
 16,
 5
@@ -3405,6 +3405,17 @@
 "licence": "MIT OR Apache-2.0",
 "authors": "bluss",
 "source": "https://crates.io/crates/itertools/0.14.0",
+"texts": [
+1,
+109
+]
+},
+{
+"name": "itertools",
+"version": "0.16.0",
+"licence": "MIT OR Apache-2.0",
+"authors": "bluss",
+"source": "https://crates.io/crates/itertools/0.16.0",
 "texts": [
 1,
 109
@@ -3639,10 +3650,10 @@
 },
 {
 "name": "kurbo",
-"version": "0.13.1",
+"version": "0.13.2",
 "licence": "Apache-2.0 OR MIT",
 "authors": "its authors",
-"source": "https://crates.io/crates/kurbo/0.13.1",
+"source": "https://crates.io/crates/kurbo/0.13.2",
 "texts": [
 30,
 195
@@ -3744,10 +3755,10 @@
 },
 {
 "name": "link-section",
-"version": "0.19.4",
+"version": "0.19.5",
 "licence": "Apache-2.0 OR MIT",
 "authors": "Matt Mastracci <matthew@mastracci.com>",
-"source": "https://crates.io/crates/link-section/0.19.4",
+"source": "https://crates.io/crates/link-section/0.19.5",
 "texts": [
 21,
 90
@@ -4266,10 +4277,10 @@
 },
 {
 "name": "notify-rust",
-"version": "4.19.0",
+"version": "4.19.1",
 "licence": "MIT OR Apache-2.0",
 "authors": "Hendrik Sollich <hendrik@hoodie.de>",
-"source": "https://crates.io/crates/notify-rust/4.19.0",
+"source": "https://crates.io/crates/notify-rust/4.19.1",
 "texts": [
 21,
 239
@@ -4864,10 +4875,10 @@
 },
 {
 "name": "ordered-stream",
-"version": "0.2.0",
+"version": "0.2.1",
 "licence": "MIT OR Apache-2.0",
-"authors": "Daniel De Graaf <code@danieldg.net>, Zeeshan Ali Khan <zeeshanak@gnome.org>",
-"source": "https://crates.io/crates/ordered-stream/0.2.0",
+"authors": "Daniel De Graaf <code@danieldg.net>, Zeeshan Ali Khan <zeenix@z-gala.xyz>",
+"source": "https://crates.io/crates/ordered-stream/0.2.1",
 "texts": [
 1,
 5
@@ -5445,10 +5456,10 @@
 },
 {
 "name": "pxfm",
-"version": "0.2.2",
+"version": "0.2.3",
 "licence": "BSD-3-Clause OR Apache-2.0",
 "authors": "Radzivon Bartoshyk",
-"source": "https://crates.io/crates/pxfm/0.2.2",
+"source": "https://crates.io/crates/pxfm/0.2.3",
 "texts": [
 227,
 228
@@ -5684,10 +5695,10 @@
 },
 {
 "name": "rangemap",
-"version": "1.9.0",
+"version": "1.10.0",
 "licence": "MIT/Apache-2.0",
 "authors": "Jeff Parsons <jeff@parsons.io>",
-"source": "https://crates.io/crates/rangemap/1.9.0",
+"source": "https://crates.io/crates/rangemap/1.10.0",
 "texts": [
 277,
 278
@@ -6037,10 +6048,10 @@
 },
 {
 "name": "rustc-hash",
-"version": "2.1.4",
+"version": "2.1.5",
 "licence": "Apache-2.0 OR MIT",
 "authors": "The Rust Project Developers",
-"source": "https://crates.io/crates/rustc-hash/2.1.4",
+"source": "https://crates.io/crates/rustc-hash/2.1.5",
 "texts": [
 16,
 5
@@ -6048,10 +6059,10 @@
 },
 {
 "name": "rustix",
-"version": "1.1.6",
+"version": "1.1.7",
 "licence": "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT",
 "authors": "Dan Gohman <dev@sunfishcode.online>, Jakub Konka <kubkon@jakubkonka.com>",
-"source": "https://crates.io/crates/rustix/1.1.6",
+"source": "https://crates.io/crates/rustix/1.1.7",
 "texts": [
 1,
 202,
@@ -6596,10 +6607,10 @@
 },
 {
 "name": "smallvec",
-"version": "1.16.6",
+"version": "1.16.7",
 "licence": "MIT OR Apache-2.0",
 "authors": "The Servo Project Developers",
-"source": "https://crates.io/crates/smallvec/1.16.6",
+"source": "https://crates.io/crates/smallvec/1.16.7",
 "texts": [
 1,
 323
@@ -6959,10 +6970,10 @@
 },
 {
 "name": "thiserror",
-"version": "2.0.21",
+"version": "2.0.23",
 "licence": "MIT OR Apache-2.0",
 "authors": "David Tolnay <dtolnay@gmail.com>",
-"source": "https://crates.io/crates/thiserror/2.0.21",
+"source": "https://crates.io/crates/thiserror/2.0.23",
 "texts": [
 16,
 5
@@ -6981,10 +6992,10 @@
 },
 {
 "name": "thiserror-impl",
-"version": "2.0.21",
+"version": "2.0.23",
 "licence": "MIT OR Apache-2.0",
 "authors": "David Tolnay <dtolnay@gmail.com>",
-"source": "https://crates.io/crates/thiserror-impl/2.0.21",
+"source": "https://crates.io/crates/thiserror-impl/2.0.23",
 "texts": [
 16,
 5
@@ -7098,10 +7109,10 @@
 },
 {
 "name": "tokio",
-"version": "1.54.2",
+"version": "1.55.0",
 "licence": "MIT",
 "authors": "Tokio Contributors <team@tokio.rs>",
-"source": "https://crates.io/crates/tokio/1.54.2",
+"source": "https://crates.io/crates/tokio/1.55.0",
 "texts": [
 345
 ]
@@ -7184,10 +7195,10 @@
 },
 {
 "name": "toml_edit",
-"version": "0.25.21+spec-1.1.0",
+"version": "0.25.22+spec-1.1.0",
 "licence": "MIT OR Apache-2.0",
 "authors": "its authors",
-"source": "https://crates.io/crates/toml_edit/0.25.21+spec-1.1.0",
+"source": "https://crates.io/crates/toml_edit/0.25.22+spec-1.1.0",
 "texts": [
 19,
 20
@@ -7624,13 +7635,23 @@
 },
 {
 "name": "uuid",
-"version": "1.29.3",
+"version": "1.30.0",
 "licence": "Apache-2.0 OR MIT",
 "authors": "its authors",
-"source": "https://crates.io/crates/uuid/1.29.3",
+"source": "https://crates.io/crates/uuid/1.30.0",
 "texts": [
 1,
 367
+]
+},
+{
+"name": "uuid-rng-internal",
+"version": "1.30.0",
+"licence": "Apache-2.0 OR MIT",
+"authors": "uuid-rs contributors",
+"source": "https://crates.io/crates/uuid-rng-internal/1.30.0",
+"texts": [
+0
 ]
 },
 {
@@ -9061,10 +9082,10 @@
 },
 {
 "name": "zbus",
-"version": "6.6.0",
+"version": "6.8.0",
 "licence": "MIT",
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
-"source": "https://crates.io/crates/zbus/6.6.0",
+"source": "https://crates.io/crates/zbus/6.8.0",
 "texts": [
 393
 ]
@@ -9112,10 +9133,10 @@
 },
 {
 "name": "zbus_macros",
-"version": "6.6.0",
+"version": "6.8.0",
 "licence": "MIT",
 "authors": "Marc-André Lureau <marcandre.lureau@redhat.com>, Zeeshan Ali Khan <zeeshanak@gnome.org>",
-"source": "https://crates.io/crates/zbus_macros/6.6.0",
+"source": "https://crates.io/crates/zbus_macros/6.8.0",
 "texts": [
 393
 ]
@@ -9351,10 +9372,10 @@
 },
 {
 "name": "zlib-rs",
-"version": "0.6.9",
+"version": "0.6.10",
 "licence": "Zlib",
 "authors": "its authors",
-"source": "https://crates.io/crates/zlib-rs/0.6.9",
+"source": "https://crates.io/crates/zlib-rs/0.6.10",
 "texts": [
 402
 ]
@@ -9380,47 +9401,59 @@
 ]
 },
 {
+"name": "zoter",
+"version": "0.3.0",
+"licence": "MIT",
+"authors": "Zeeshan Ali Khan <zeenix@gmail.com>",
+"source": "https://crates.io/crates/zoter/0.3.0",
+"texts": [
+404
+]
+},
+{
 "name": "zruntime",
 "version": "0.2.5",
 "licence": "MIT",
 "authors": "Zeeshan Ali Khan <zeeshanak@gnome.org>",
 "source": "https://crates.io/crates/zruntime/0.2.5",
 "texts": [
-404
+405
 ]
 },
 {
 "name": "zune-core",
-"version": "0.5.4",
+"version": "0.5.5",
 "licence": "MIT OR Apache-2.0 OR Zlib",
 "authors": "its authors",
-"source": "https://crates.io/crates/zune-core/0.5.4",
+"source": "https://crates.io/crates/zune-core/0.5.5",
 "texts": [
 30,
-405,
-406
+406,
+407
 ]
 },
 {
 "name": "zune-inflate",
-"version": "0.2.54",
+"version": "0.2.55",
 "licence": "MIT OR Apache-2.0 OR Zlib",
 "authors": "its authors",
-"source": "https://crates.io/crates/zune-inflate/0.2.54",
+"source": "https://crates.io/crates/zune-inflate/0.2.55",
 "texts": [
-0
+30,
+406,
+407
 ]
 },
 {
 "name": "zune-jpeg",
-"version": "0.5.15",
+"version": "0.5.17",
 "licence": "MIT OR Apache-2.0 OR Zlib",
 "authors": "caleb <etemesicaleb@gmail.com>",
-"source": "https://crates.io/crates/zune-jpeg/0.5.15",
+"source": "https://crates.io/crates/zune-jpeg/0.5.17",
 "texts": [
 30,
-405,
-406
+406,
+407
 ]
 },
 {
@@ -9859,6 +9892,7 @@
 "Copyright (c) 2026 Zeeshan Ali Khan & zgvariant contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
 "(C) 2024 Trifecta Tech Foundation \n\nThis software is provided 'as-is', without any express or implied\nwarranty. In no event will the authors be held liable for any damages\narising from the use of this software.\n\nPermission is granted to anyone to use this software for any purpose,\nincluding commercial applications, and to alter it and redistribute it\nfreely, subject to the following restrictions:\n\n1. The origin of this software must not be misrepresented; you must not\n   claim that you wrote the original software. If you use this software\n   in a product, an acknowledgment in the product documentation would be\n   appreciated but is not required.\n\n2. Altered source versions must be plainly marked as such, and must not be\n   misrepresented as being the original software.\n\n3. This notice may not be removed or altered from any source distribution.",
 "Copyright (c) 2026 Zeeshan Ali Khan & zocket contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
+"Copyright (c) 2026 Zeeshan Ali Khan & zoter contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.",
 "Copyright (c) 2026 Zeeshan Ali Khan & zruntime contributors\n\nPermission is hereby granted, free of charge, to any\nperson obtaining a copy of this software and associated\ndocumentation files (the \"Software\"), to deal in the\nSoftware without restriction, including without\nlimitation the rights to use, copy, modify, merge,\npublish, distribute, sublicense, and/or sell copies of\nthe Software, and to permit persons to whom the Software\nis furnished to do so, subject to the following\nconditions:\n\nThe above copyright notice and this permission notice\nshall be included in all copies or substantial portions\nof the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF\nANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED\nTO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A\nPARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT\nSHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY\nCLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION\nOF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR\nIN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER\nDEALINGS IN THE SOFTWARE.\n\nThe broadcast channel (`src/broadcast.rs`), its tests (`src/tests/broadcast.rs`) and its\nbenchmark (`benches/broadcast.rs`) come from the async-broadcast crate\n(https://github.com/smol-rs/async-broadcast), under the license above and this notice:\n\nCopyright (c) 2020 Yoshua Wuyts, Stjepan Glavina & Zeeshan Ali Khan",
 "MIT License\n\nCopyright (c) zune-image developers\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in all\ncopies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE\nSOFTWARE.",
 "zlib License\n\n(C) zune-image developers\n\nThis software is provided 'as-is', without any express or implied\nwarranty. In no event will the authors be held liable for any damages\narising from the use of this software.\n\nPermission is granted to anyone to use this software for any purpose,\nincluding commercial applications, and to alter it and redistribute it\nfreely, subject to the following restrictions:\n\n1. The origin of this software must not be misrepresented; you must not\n   claim that you wrote the original software. If you use this software\n   in a product, an acknowledgment in the product documentation would be\n   appreciated but is not required.\n2. Altered source versions must be plainly marked as such, and must not be\n   misrepresented as being the original software.\n3. This notice may not be removed or altered from any source distribution."
