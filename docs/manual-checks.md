@@ -165,14 +165,11 @@ DevOps and Gitea servers (tested on fake programs only).
 ## Owed from 0.1.6
 
 On a throwaway repo, in both themes where colour is touched:
-- **Branch labels**: `main` beside `origin/main` without tracking shows as one label; a branch behind another is
-  fast-forwarded from its menu, whether checked out or not; a worktree inside the work tree is never listed.
-- **File lists**: Up and Down move to the row shown above or below; a large file's diff shows before its colours;
-  a menu's compare selects both rows, as Ctrl+click does.
-- **A blocked switch and a discard**: bring the changes along, leave them in a stash, put a discard back.
+- **A large file's diff** shows before its colours, and how long that takes against 0.1.5.
+- **A blocked switch**: finish it both ways, bringing the changes along and leaving them in a stash.
 - **Start a CI run**: on real GitHub and GitLab repositories, from the ACTIONS section and a branch's menu; the
   notice's "Open the run"; a refusal when the token may not start runs.
-- **Saved flows**: the Push menu's entry, the list, the editor, the preview, sharing, and a flow that stops.
+- **Saved flows**: the preview, a full run, sharing, and a flow that stops.
 - **Updating with a terminal busy**: the confirmation names the programs still running.
 - **Installer**: a real install and an update through its new screens, with "Launch Git-eze" ticked.
 - **macOS and Linux**: a window opened from a release build, and a terminal in it.
