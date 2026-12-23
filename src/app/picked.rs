@@ -38,6 +38,7 @@ pub fn run_len(newest: &str, oldest: &str, commits: &[Commit]) -> Option<usize> 
 /// The commits of a Shift+click run between graph rows `a` and `b` (indexes into `commits`, in
 /// either order): the rows between them that the newer one reaches through its parents, so a
 /// commit of another branch drawn in between is left out and a merged branch's commits are in.
+/// Both ends are always in, since both rows were clicked.
 pub fn run_between(a: usize, b: usize, commits: &[Commit]) -> Vec<String> {
     let (newest, oldest) = (a.min(b), a.max(b));
     let Some(slice) = commits.get(newest..=oldest) else {
@@ -55,6 +56,7 @@ pub fn run_between(a: usize, b: usize, commits: &[Commit]) -> Vec<String> {
             }
         }
     }
+    reached[slice.len() - 1] = true;
     slice
         .iter()
         .zip(reached)
@@ -132,6 +134,19 @@ mod tests {
         assert_eq!(run_len("d", "b", &list), Some(3));
         assert_eq!(run_len("d", "d", &list), Some(1));
         assert_eq!(run_len("d", "side", &list), None);
+    }
+
+    #[test]
+    fn a_shift_run_keeps_the_clicked_end_on_another_branch() {
+        let c = |id: &str, parent: &str| Commit {
+            id: id.into(),
+            parents: vec![parent.into()],
+            ..Commit::default()
+        };
+        // d and c on one branch, side on another: each end was clicked, so each is picked.
+        let list = vec![c("d", "c"), c("c", "b"), c("side", "b"), c("b", "a")];
+        assert_eq!(run_between(0, 2, &list), ["d", "c", "side"]);
+        assert_eq!(run_between(2, 0, &list), ["d", "c", "side"]);
     }
 
     #[test]
