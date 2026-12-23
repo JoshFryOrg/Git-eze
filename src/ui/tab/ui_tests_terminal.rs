@@ -22,13 +22,24 @@ fn plain_shell() -> std::path::PathBuf {
     }
 }
 
+/// A program that gives an error at once and reads nothing.
+fn failing_shell() -> std::path::PathBuf {
+    if cfg!(windows) {
+        Path::new(&std::env::var_os("SystemRoot").unwrap()).join(r"System32\findstr.exe")
+    } else {
+        "/usr/bin/false".into()
+    }
+}
+
+fn use_shell(cx: &mut TestAppContext, shell: std::path::PathBuf) {
+    cx.update(|cx| crate::ui::app_state::update_settings(cx, |s| s.terminal_shell = Some(shell)));
+}
+
 fn open_terminal(cx: &mut TestAppContext, dir: &Path) -> (Harness, Entity<TerminalView>) {
     // The shell and its output are on threads of their own.
     cx.executor().allow_parking();
     let h = open_repo(cx, dir, ThemeChoice::Dark);
-    cx.update(|cx| {
-        crate::ui::app_state::update_settings(cx, |s| s.terminal_shell = Some(plain_shell()))
-    });
+    use_shell(cx, plain_shell());
     h.settle(cx);
     toggle(&h, cx);
     let view = h
@@ -234,10 +245,18 @@ fn exit_closes_the_panel_and_a_failure_stays(cx: &mut TestAppContext) {
     let dir = small_repo(tmp.path(), "repo");
     let (h, view) = open_terminal(cx, &dir);
     let tab = h.tab(cx, 0);
+    let shown = |cx: &mut TestAppContext| tab.read_with(cx, |t, _| t.terminal_shown());
+    // `exit` passes on the last command's code, which is no failure of the shell.
     say(&view, cx, "exit 3");
+    wait(&h, cx, "the panel to go", |cx| !shown(cx));
+    // This "shell" ends with an error of its own, with nothing typed.
+    use_shell(cx, failing_shell());
+    toggle(&h, cx);
+    let view = tab.read_with(cx, |t, _| t.terminal_view()).unwrap();
     wait(&h, cx, "the end", |cx| view.read_with(cx, |v, _| v.over()));
-    assert!(tab.read_with(cx, |t, _| t.terminal_shown()));
+    assert!(shown(cx));
     // "Start again" in the header.
+    use_shell(cx, plain_shell());
     h.with(cx, |window, cx| window.click("terminal-start", cx));
     h.settle(cx);
     h.frame(cx);
@@ -247,9 +266,7 @@ fn exit_closes_the_panel_and_a_failure_stays(cx: &mut TestAppContext) {
         again.read_with(cx, |v, _| !v.shown().is_empty())
     });
     say(&again, cx, "exit");
-    wait(&h, cx, "the panel to go", |cx| {
-        !tab.read_with(cx, |t, _| t.terminal_shown())
-    });
+    wait(&h, cx, "the panel to go again", |cx| !shown(cx));
 }
 
 /// Several lines on the clipboard are asked about where the shell would run them at once.

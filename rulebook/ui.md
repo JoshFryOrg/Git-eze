@@ -323,7 +323,9 @@ committing it.
 ## The terminal
 
 - **One per tab, under the graph and the diff**, remembered by height, never opened by itself (2026-12-22, agent's
-  choices, to confirm). Hiding it keeps the shell; `exit` closes the panel; a shell that failed stays to be read.
+  choices, to confirm). Hiding it keeps the shell; `exit` closes the panel, whatever the last
+  command's code (it is the shell's too); a shell that failed (killed, or an error before anything was typed) stays
+  to be read.
 - **Every key goes to the program** while the terminal has the keyboard, but for: show or hide (Ctrl+Shift+`,
   Alt+F12), leave to the graph (Shift+Escape), copy, paste and scrolling (`terminal::keys::own`). Ctrl+C copies
   only when text is selected. Reason: a shortcut taken from a full-screen program is a key it can never see, and
