@@ -132,7 +132,8 @@ fn jobs_in_the_background_or_paused_are_named_and_ended() {
     say(&s, "sleep 120 &");
     let both = || s.running() == ["sleep", "tail"];
     wait("both jobs", &s, both);
-    say(&s, "kill -STOP $!; echo at-the-$((1 + 1))nd-prompt");
+    // `%2`: the old bash that is `/bin/sh` on macOS takes the `!` of `$!;` for its history.
+    say(&s, "kill -STOP %2; echo at-the-$((1 + 1))nd-prompt");
     wait("the prompt", &s, || text(&s).contains("at-the-2nd-prompt"));
     assert!(both());
     let processes = s.processes.clone().unwrap();
@@ -142,6 +143,19 @@ fn jobs_in_the_background_or_paused_are_named_and_ended() {
     while processes.left() > 0 {
         assert!(Instant::now() < until, "{} left", processes.left());
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Killed is not left: there may be something to read, whatever was typed before.
+#[cfg(unix)]
+#[test]
+fn a_killed_shell_failed_and_a_left_one_did_not() {
+    let dir = tempfile::tempdir().unwrap();
+    for (line, failed) in [("kill -KILL $$", true), ("false; exit", false)] {
+        let s = open(dir.path());
+        say(&s, line);
+        wait("the end", &s, || s.ended());
+        assert_eq!(s.failed(), failed, "{line}: {:?}", s.exit_code());
     }
 }
 

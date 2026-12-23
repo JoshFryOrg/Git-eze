@@ -232,10 +232,13 @@ impl Tab {
 
     /// A shell left with `exit` takes its panel along; one that failed stays to be read.
     fn terminal_ended(&mut self, code: Option<i32>, window: &mut Window, cx: &mut Context<Self>) {
-        if code == Some(0) {
-            self.end_terminal(window, cx);
-        } else if let Some(p) = &mut self.dock.panel {
+        let Some(p) = &mut self.dock.panel else {
+            return;
+        };
+        if p.view.read(cx).session().is_none_or(|s| s.failed()) {
             p.ended = Some(code);
+        } else {
+            self.end_terminal(window, cx);
         }
         cx.notify();
     }
