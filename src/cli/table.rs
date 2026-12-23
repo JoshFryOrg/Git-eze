@@ -689,6 +689,26 @@ pub const COMMANDS: &[Spec] = &[
         "Checks every file out again",
         "{changed}",
     ))),
+    repo(spec(
+        "flow.list",
+        "Your saved flows and this repository's; a flow file that can't be used is a problem",
+        "{flows: [{name, from, asks, steps}], problems: [{from, problem}]}",
+    )),
+    repo(spec(
+        "flow.show",
+        "One saved flow's steps as written, and the values it asks for",
+        "{name, from, asks, steps}",
+    )),
+    repo(spec(
+        "flow.plan",
+        "Every step of a flow filled in, as it would run now, with the plan's name",
+        "{flow, from, plan, steps: [{do, branch, command, ...}], dry_run}",
+    )),
+    repo(destructive(spec(
+        "flow.run",
+        "Runs a saved flow, stopping at the first step that fails; a repository's flow also needs --plan",
+        "{flow, from, plan, steps, states: [done | failed | not run], run?, dry_run}",
+    ))),
     spec(
         "workspace.list",
         "The saved workspaces (named sets of repositories) and their folders",
@@ -713,6 +733,11 @@ pub const COMMANDS: &[Spec] = &[
         "workspace.fetch",
         "Fetches every remote of each repository of a workspace",
         "{name, repos: [{path, ok, error}]}",
+    ),
+    spec(
+        "workspace.pull",
+        "Catches up each repository of a workspace, never merging or rebasing; the rest are left untouched with the reason (exit 1)",
+        "{name, repos: [{path, branch, commits, left: null | {reason, detail}}]}",
     ),
     gui(spec(
         "workspace.open",
@@ -780,6 +805,16 @@ pub const COMMANDS: &[Spec] = &[
         "{run, dry_run}",
     ))),
     repo(spec(
+        "run.workflows",
+        "What can be started by hand on a branch or tag, with the values each asks for",
+        "{repo, ref, workflows: [{id, name, path, inputs: [{name, description, kind, required, default, options}]}]}",
+    )),
+    repo(destructive(spec(
+        "run.start",
+        "Starts a CI run by hand on a branch or tag",
+        "{repo, workflow, ref, inputs: {name: value}, run, url, dry_run}",
+    ))),
+    repo(spec(
         "issue.list",
         "Open issues; --closed the latest closed, --mine yours (written or assigned)",
         "{issues: [{number, title, author, labels, assignees, url}]}",
@@ -836,7 +871,7 @@ pub const COMMANDS: &[Spec] = &[
     ),
     destructive(spec(
         "update.install",
-        "Installs the latest Git-eze or josh through gh, checked against its SHA-256",
+        "Installs the latest Git-eze, or josh (through gh), checked against its SHA-256",
         "{what, version, path}",
     )),
     spec(
@@ -859,11 +894,36 @@ pub const COMMANDS: &[Spec] = &[
         "Makes the repository use one of the signed-in accounts",
         "{login, changed}",
     )),
+    repo(spec(
+        "account.git-status",
+        "The name git signs in to the repository's HTTPS remote with, and who keeps its password (never the password)",
+        "{host, name, keeper: nobody|plain-file|memory|helper, tokens_only}",
+    )),
+    repo(spec(
+        "account.git-save",
+        "Hands a name and a token or password, read from standard input, to the user's git to keep",
+        "{host, name, dry_run}",
+    )),
+    destructive(repo(spec(
+        "account.git-forget",
+        "Has git forget the login kept for a name",
+        "{host, name, dry_run}",
+    ))),
     spec(
         "ai.status",
         "Whether AI assistance is on here, the profile, and who is signed in to Claude (never a token)",
-        "{enabled, off_reason?, profile, found, program?, version?, signed_in, email?, billing?}",
+        "{enabled, off_reason?, profile, found, program?, version?, signed_in, email?, company?, billing?}",
     ),
+    spec(
+        "ai.key-set",
+        "Sets up Claude through Anthropic's API with a key read from standard input, kept by the system's password store; requests are charged",
+        "{company, model, dry_run}",
+    ),
+    destructive(spec(
+        "ai.key-remove",
+        "Removes the API key and stops using Anthropic's API",
+        "{company, dry_run}",
+    )),
     repo(spec(
         "ai.commit-message",
         "Suggests a commit message for the staged changes through the user's claude; sends only with --yes, never commits",
@@ -914,6 +974,16 @@ pub const COMMANDS: &[Spec] = &[
         "Reviews the staged changes for likely mistakes; lists findings, changes nothing",
         "{findings: [{path, line?, severity, message}]}",
     )),
+    repo(spec(
+        "ai.commit-split",
+        "Suggests how to split the uncommitted changes into several commits, as a plan to edit; commits nothing",
+        "{base, tree, changes: [{id, path, part?, parts?}], commits: [{message, changes: [id]}], left: [id]}",
+    )),
+    destructive(repo(spec(
+        "ai.commit-split-apply",
+        "Makes the commits of an `ai commit-split` plan (--plan file or -); stops at the first that fails and keeps those made",
+        "{commits: [id], left: [id]}",
+    ))),
     gui(spec(
         "window.list",
         "The running app's windows and their tabs",

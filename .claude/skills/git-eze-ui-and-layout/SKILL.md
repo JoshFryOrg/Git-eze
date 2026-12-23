@@ -27,7 +27,13 @@ scale), the open windows, and `app::hub::Hub` with one file watcher per reposito
 one: defer it (`cx.defer`), or the entity is borrowed twice. A `Tab` tells its `Shell` about itself with
 `TabEvent` (`Changed`: title and session; `Duplicate`: the repository is open elsewhere and got the
 focus). The session (`app::session`) is written by `app_state::save_session` on every tab or bounds change.
-GPUI drags do not cross windows, so tabs move with "Move tab to new window" / "Move tab to window: X".
+Tabs drag as in a browser (`ui::shell::drag`, 2026-12-22): GPUI's own drag stops at the window's edge, but the
+window a press starts in keeps the mouse, so that window follows the whole drag in screen coordinates and
+`app::tab_drag` (pure) says what the pointer is over. Escape is an `intercept_keystrokes`, as a key listener only
+hears keys on the focused path. A `Tab` cannot change window (its inputs' listeners belong to one), so it is
+rebuilt there from `tab::Moved`: **a new thing a user can type or pick in a tab goes into `Moved`, or moving the tab
+loses it.** Outside the window a popup picture follows the pointer on Windows only (`ui::tab_ghost`); Wayland tells
+no window its place, so there a tab can only be dragged out, or moved with the menu.
 
 Commands: `ui::keymap::commands` is the one table (label, keys, key context, action) that binds keys and fills
 the palette (gpui-kit `command::Command`, ranked by `app::palette`, `filterable(false)`) and the shortcut
@@ -37,8 +43,13 @@ commands). The graph, file list and diff each track their own focus handle with 
 summaries, "Open in player", and the rendered Markdown/CSV/JSON view behind the diff header's eye button) live in
 `ui::tab::file_preview`: a `FileView` on `DiffExtra::File` (diff panel) or `ConflictEditor::preview` (binary
 conflicts), found again through its `Target` (`file_view_mut`), whose prefix (`fp`, `fpc`) keeps element ids apart.
+Everything it draws (images, a font's letters, a PDF's pages) is decoded off the UI thread into `RenderImage`s held by
+the view's `Pictures` entity (`file_preview/pictures.rs`), whose release drops them: gpui's own image cache
+(`img(Arc<Image>)`) keeps every decoded picture until the app quits, and dropping it there still leaves the texture.
+Draw a new kind the same way, never through `img(Arc<Image>)`.
 The palette, sheet, settings page, Find bar, browse and `open_repo_in` live in
-`ui::tab::tools`.
+`ui::tab::tools`; what the palette finds besides commands (branches, loaded commits, an id asked of git) and the
+branch picker behind the toolbar's branch name live in `ui::tab::finder`, ranked by the pure `app::finder`.
 
 ## Tab structure
 
@@ -75,7 +86,7 @@ filter `Tab::pr_filter`), graph badges (`pr_badge`, drawn in `render_refs_cell`)
 (`PrView` on `Tab`, per window; `github/pr.rs`: `render_pr` draws a header (title clamped to two lines, `state_pill`, branch chips, one facts strip with empty groups hidden), actions grouped by purpose (one primary by state: Ready for review on a draft, else Merge; Review menu; Comment; Check out; the rest under `pr-more`), and the four `PrTab`s, Alt+1 to Alt+4; the Conversation tab is `timeline_card`s from `PrView::timeline`), the issue view (`IssueView`, `github/issue.rs`, `render_issue`, shown after the pull request view; New issue in the ISSUES header), every body through `ui::markdown::view` with `Tab::link_router`, the toolbar
 Checks button (`render_checks_button`), dialogs for merge, comments, reviews and "Start a pull request…"
 (`text_dialog`, `pr_dialog`), and `gh_action` for every `gh` write; reads run from `refresh_github` and the
-focused-window timer `start_github_timer`. Exploring lives in `ui::tab::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Tab`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame, Compare}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::tab::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `follow_held_branch` (called first by `checkout_local`: switches to the worktree holding the branch), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Tab::marked`, `mark`) for cherry-pick and
+focused-window timer `start_github_timer`. Exploring lives in `ui::tab::explore`: the bar over the graph (`render_graph_bar`: Search, Filter, chips), the search bar (`SearchBar` on `Tab`, per window, key context `"SearchBar"`; Ctrl+F, F3, Shift+F3, Escape), graph tints from `search_hit`, `jump_to_commit` / `jump_to_rev` (pages load until the commit is there, `pending_jump` resumed after `load_more`), `Explore::{History, Blame}` replacing the graph (`render_explore`, the diff below the list), `file_explore_items` added to every file menu, `ref_explore_items` / `commit_explore_items` on ref and commit menus, and `render_message` (an `InteractiveText` with clickable addresses, ids and `#n`). Worktrees, submodules, LFS and bare repositories live in `ui::tab::worktrees`: the WORKTREES and SUBMODULES sections (`render_worktree_sections`), `switch_to_worktree` (reopens the window on another folder through `open`), `create_worktree`, `follow_held_branch` (called first by `checkout_local`: switches to the worktree holding the branch), the LFS / bare banner (`render_lfs_banner`), `lfs_file_items` (a builder added to working-tree file menus), `lfs_marks` (badge and lock in file rows), `load_diff_extra` / `render_diff_extra` (submodule summary above a diff, LFS view replacing pointer text) and `RepoPage`, the data Settings' Repository group shows (`load_repo_page`; the toolbar's Repo opens Settings there). Ctrl/Shift+click marks graph rows (`Tab::marked`, `mark`) for cherry-pick and
 squash of several. The right pane follows `Selection::{WorkingTree, Commit(ix)}`; the diff replaces
 the graph in the centre.
 
@@ -93,8 +104,13 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   (`ui::background_work` lists each, `rulebook/ui.md`).
   Writes use `Tab::run_write(window, cx, f, on_ok)`: sets `busy`, runs `f(&Repo)` off the thread, records
   `op_error`, calls `refresh_soon` (which queues behind a running refresh) and reopens a working-tree diff.
-- **Long commands**: `Tab::run_long(label, ...)` shows the progress banner (git's last `--progress` line,
-  Cancel) and runs through `run_write`; one at a time. `run_write_with` hands a success value to its callback
+- **Showing what runs** (`ui::tab::activity`, 2026-12-22): every write is announced by
+  `self.doing(s::X, about)` just before `run_write*`, `X` being a `Doing` in `strings/activity.rs` (words while
+  running and when done, the toolbar button that spins, `Dims`: nothing, the changes panel, or everything). A
+  scan test (`every_action_says_what_it_is_doing`) lists a write without one. The activity ends when the refresh
+  has drawn the result, not when git exits. Views only ask: `solidity` (opacity), `spins`, `is_switching`.
+- **Long commands**: `Tab::run_long(label, ...)` adds git's last `--progress` line, its percentage and Cancel to
+  the header bar's words (`activity_line`) and runs through `run_write`; one at a time. `run_write_with` hands a success value to its callback
   (used for the unmerged-delete second confirm). Errors go to `op_error`, shown in the banner above the panes.
 - **Custom failure handling**: `run_write_full` / `run_long_full` take an `on_err`; commit and push use it to show
   the failed-hook banner (`report_hook_failure`, with a `RetryFn`) instead of the plain error. Success messages
@@ -133,8 +149,17 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   (unified rows, split pairs, word marks from `app::word_diff`). One `uniform_list` with
   `ListHorizontalSizingBehavior::Unconstrained` draws every row at `ui::size::diff_row` (the small button's
   height, so dividers can hold buttons); each row is `w_full` plus `min_w` of the longest line measured with the
-  mono font's `m` advance, so tints reach the pane edge and past it under sideways scroll. No syntax colours:
-  gpui-kit's syntect highlighter is `pub(crate)`.
+  mono font's `m` advance, so tints reach the pane edge and past it under sideways scroll. Syntax colours come
+  from our own `app::syntax`.
+- **Wrap lines** (0.1.6, `ui::tab::diff_wrap`): a second way of drawing the same rows, never a change to the
+  first. `uniform_list` can only draw one height, so wrapped rows go through GPUI's `list`, which measures the
+  rows near the screen alone (20,000 lines: about 28 ms a frame in a debug build, against 30 ms unwrapped).
+  What bites: `list` drops every height hint when its width changes, its first layout included, and it can only
+  scroll a row to the top. So `Wrap::place` waits for the pane's width (a canvas tells the tab, with
+  `cx.defer`: `on_next_frame` never runs in a UI test), and centres a row by `WrappedLines`, a guess of each
+  row's lines from its characters. Everything that scrolls the diff calls `Tab::show_diff_row`, and everything
+  that asks what is on top calls `Tab::diff_top`: a `uniform_list` never tells its scroll handle where its rows
+  are, so `logical_scroll_top` on it always says row 0.
 
 ## Buttons, icons and patterns (one set)
 
@@ -252,14 +277,17 @@ phase 10 pushed the same way. How to apply them when building a view:
   high, never low (`labels::circle_badge`, 2026-12-18).
 - **Push and Pull show what they would move** (2026-12-18): ↑ahead on Push, ↓behind on Pull, and nothing
   at all when there is nothing to move (2026-12-21).
-- **The bar above the graph has a fixed height** (`layout::GRAPH_BAR_H`, 2026-12-21): the progress and its
-  Cancel button come and go without moving the graph.
+- **The bar above the graph has a fixed height** (`layout::GRAPH_BAR_H`, 2026-12-21): nothing that
+  comes and goes in it moves the graph. What is running is said in the header bar, not here.
 
 - **Ref labels** (2026-12-18): the tick first, then the name, then every other icon and count at
   the end; solid fills (`labels::chip_fill`, `on_color` for a filled chip) so the text reads; the
   hover stack sits flush under the cell, chips at their own size with no gap, no box around them,
   and the chip under the pointer fills with its lane colour. Worktrees go by folder name: one
   named like its branch marks that label, any other is its own entry (`ref_labels::place_worktrees`).
+  Only the first label of the stack lines up with the graph's own; the rest follow it with no gap
+  (2026-12-22). `main` and `origin/main` on one commit are ONE label, tracked or not
+  (`ref_labels::remote_copy`), and Push then sets the tracking (2026-12-22).
   Dark lane colours are vivid (`assets/themes/generate.py`).
 
 Each of these was reported by the maintainer after an agent shipped it wrong. Check a change against them
@@ -310,12 +338,24 @@ before calling it done, and add the next one here in the same change that fixes 
   on the remote, or both, each with a confirmation (2026-12-15, 2026-12-16).
 - **Double-clicking a remote branch** (`origin/main`): no local branch creates one tracking it; a local one
   that is behind fast-forwards; one that is ahead or has diverged asks before a reset, with a backup ref
-  (2026-12-16).
+  (2026-12-16). When `main` follows another remote, `upstream/main` opens as `upstream-main`
+  (`Repo::local_branch_for`), never by moving it.
+- **The checked-out branch catches up from a click**: when it is behind its remote, or from the menu of any
+  branch ahead of it, "fast-forward" moves it straight ahead or not at all (`repo_view::catch_up_target`,
+  `Repo::fast_forward`, 2026-12-22).
+- **Every compare is a pick** (2026-12-22: "act as if I ctrl+click another row"): a compare item selects both
+  rows through `Tab::pick_pair`, loading pages until both are there; never a view of its own.
+- **The arrows follow the file rows on screen** (2026-12-22): `file_rows` records each row as it draws it
+  (`Tab::shown_files`) and `step_file` walks that list. Never git's order: groups, folders and folding differ.
+  The key context "Files" is on the lists only, never round the commit box: "j" and "k" are letters there.
+- **A file opens at once** (2026-12-22): `open_diff` reads the patch and both sides together, shows the patch
+  uncoloured, then adds the colours; a reload keeps its coloured rows until the new ones are ready.
 - **A user can start a repository** (New repository: folder, first branch, optional first commit) as well as
   open or clone one (2026-12-16).
 - **The Updates page lists Claude Code** beside git, gh and josh, since the app offers its CLI (2026-12-16).
 - **The installer shows progress, a finished screen and a failure screen with its log path**; it never
-  just closes (2026-12-16, `packaging/windows/tables`).
+  just closes (2026-12-16), for an update too, and its last screen opens the app (2026-12-22,
+  `packaging/windows/git-eze.wxs`).
 - **The app icon**: a tree with a real rust texture on a rust background, the tree in a lighter rust, its
   branches and trunk drawn as a git graph (2026-12-15).
 - **Words**: the public line is "Git made easy" and the film nod stays private; the README assumes the user is in the repo folder and

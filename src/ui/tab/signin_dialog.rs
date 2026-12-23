@@ -33,6 +33,9 @@ pub(super) enum After {
     Push {
         force: bool,
     },
+    Fetch,
+    Pull(crate::git::branch_ops::PullMode),
+    Clone(Box<super::signin_git::CloneAsk>),
     PullRequest {
         branch: String,
     },
@@ -70,6 +73,8 @@ pub(super) struct SignInFlow {
     pub kind: crate::forge::ForgeKind,
     /// Its host, for a self-hosted server's token page.
     pub host: Option<String>,
+    /// The saved login git itself would use, when the remote is HTTPS (`signin_git`).
+    pub git: Option<super::signin_git::GitLogin>,
 }
 
 /// The checklist label of each feature.
@@ -82,6 +87,7 @@ fn feature_label(f: Feature) -> &'static str {
         Feature::ReadIssues => s::TOK_FEATURE_READ_ISSUES,
         Feature::WriteIssues => s::TOK_FEATURE_WRITE_ISSUES,
         Feature::Checks => s::TOK_FEATURE_CHECKS,
+        Feature::Runs => s::TOK_FEATURE_RUNS,
         Feature::Updates => s::TOK_FEATURE_UPDATES,
     }
 }
@@ -107,12 +113,13 @@ pub(super) fn summary_line(features: &[Feature]) -> String {
 
 /// A refused write in plain words, with the permission it needs and the token page; `None` when
 /// `stderr` is not a permission refusal (shown as git's or gh's own text then).
-pub(super) fn refusal_text(stderr: &str) -> Option<String> {
-    let r = permissions::refusal(stderr)?;
+pub(super) fn refusal_text(command: &str, stderr: &str) -> Option<String> {
+    let r = permissions::refusal_of(command, stderr)?;
     let what = match r {
         Refusal::Push => s::TOK_REFUSED_PUSH,
         Refusal::PullRequest => s::TOK_REFUSED_PR,
         Refusal::Issue => s::TOK_REFUSED_ISSUE,
+        Refusal::Run => s::TOK_REFUSED_RUN,
         Refusal::Other => "",
     };
     let first = match r.needs() {
@@ -179,12 +186,22 @@ impl Tab {
             }
             _ => (crate::forge::ForgeKind::GitHub, None),
         };
+        // git itself was refused: only GitHub's gh also signs git in, so elsewhere git keeps it.
+        let keep_in_git = match &then {
+            Some(After::Clone(_)) => true,
+            Some(After::Push { .. } | After::Fetch | After::Pull(_)) => self
+                .repo
+                .as_ref()
+                .is_some_and(|s| s.forge.kind != crate::forge::ForgeKind::GitHub),
+            _ => false,
+        };
         let way = if kind.capabilities().browser_signin {
             Way::default()
         } else {
             Way::Token
         };
-        self.signin_flow = Some(SignInFlow {
+        let mut flow = SignInFlow {
+            git: Some(super::signin_git::GitLogin::new(window, cx)),
             kind,
             host,
             way,
@@ -193,7 +210,12 @@ impl Tab {
             folder,
             then,
             ..Default::default()
-        });
+        };
+        if keep_in_git {
+            flow.keep_in_git();
+        }
+        self.signin_flow = Some(flow);
+        self.signin_read_git(window, cx);
         self.signin_check_gh(cx);
         let weak = cx.entity().downgrade();
         let (ok, cancel) = (weak.clone(), weak.clone());
@@ -233,8 +255,9 @@ impl Tab {
 
     /// Looks for gh quietly; the first screen is the choice, or the install screen.
     fn signin_check_gh(&mut self, cx: &mut Context<Self>) {
-        if let Some(f) = self.flow() {
-            f.gh_found = None;
+        match self.flow() {
+            Some(f) if f.through_cli() => f.gh_found = None,
+            _ => return,
         }
         let kind = self
             .signin_flow
@@ -244,7 +267,7 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let found = async move { crate::forge::signin::cli_found(kind, &gh, &log).await }.await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(f) = this.flow() {
+                if let Some(f) = this.flow().filter(|f| f.through_cli()) {
                     f.gh_found = Some(found);
                     if matches!(f.screen, Screen::Choose | Screen::NeedGh) {
                         f.screen = Screen::first(found);
@@ -256,7 +279,7 @@ impl Tab {
         .detach();
     }
 
-    fn signin_go(&mut self, to: Screen, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn signin_go(&mut self, to: Screen, w: &mut Window, cx: &mut Context<Self>) {
         let Some(f) = self.flow() else {
             return;
         };
@@ -277,7 +300,7 @@ impl Tab {
     }
 
     /// Next (Enter): the next screen, Sign in on the token screen, or close on Done.
-    fn signin_next(&mut self, w: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn signin_next(&mut self, w: &mut Window, cx: &mut Context<Self>) {
         let Some(f) = self.signin_flow.clone() else {
             return;
         };
@@ -292,6 +315,8 @@ impl Tab {
             }
             Screen::NeedGh => self.signin_check_gh(cx),
             Screen::Browser => {}
+            Screen::GitLogin => self.signin_git_save(w, cx),
+            Screen::Choose if !f.through_cli() => self.signin_go(Screen::GitLogin, w, cx),
             s => {
                 if let Some(to) = s.next(f.way) {
                     self.signin_go(to, w, cx);
@@ -534,16 +559,7 @@ impl Tab {
         if problem.is_none()
             && let Some(then) = then
         {
-            match then {
-                After::Push { force } => self.push(force, w, cx),
-                After::PullRequest { branch } => self.start_pull_request(branch, w, cx),
-                After::GitHub => {}
-                After::Publish => {
-                    w.close_dialog(cx);
-                    self.signin_flow = None;
-                    self.open_publish(true, w, cx);
-                }
-            }
+            self.signin_carry_on(then, w, cx);
         }
     }
 
@@ -680,6 +696,7 @@ impl Tab {
         let Some(f) = self.signin_flow.clone() else {
             return dialog;
         };
+        let dialog = dialog.title(f.title());
         let theme = cx.theme().clone();
         let has_repo = self.repo.is_some();
         let muted = |t: String| div().text_sm().text_color(theme.muted_foreground).child(t);
@@ -726,6 +743,7 @@ impl Tab {
                             .on_click(cx.listener(|this, _, _, cx| this.signin_check_gh(cx))),
                         ),
                 );
+                body = body.children(self.render_without_gh(&f, cx));
                 let os = tl::Os::current(std::env::consts::OS);
                 details.push(format!(
                     "{} {}",
@@ -735,24 +753,16 @@ impl Tab {
                 footer = footer.child(cancel);
             }
             Screen::Choose => {
-                let ix = match f.way {
-                    Way::Token => 0,
-                    Way::Browser => 1,
-                };
-                let browser = f.kind.capabilities().browser_signin;
-                let mut group = RadioGroup::vertical("si-way")
-                    .child(Radio::new("si-way-token").label(s::SI_WAY_TOKEN));
-                if browser {
-                    group = group.child(Radio::new("si-way-browser").label(s::SI_WAY_BROWSER));
-                }
-                body = body.child(group.selected_index(Some(ix)).on_click(cx.listener(
-                    |this, ix: &usize, _, cx| {
-                        if let Some(g) = this.flow() {
-                            g.way = if *ix == 1 && g.kind.capabilities().browser_signin {
-                                Way::Browser
-                            } else {
-                                Way::Token
-                            };
+                let ways = f.ways();
+                let ix = ways.iter().position(|w| w.0 == f.way);
+                let group = RadioGroup::vertical("si-way").children(
+                    ways.iter()
+                        .map(|(_, id, label)| Radio::new(*id).label(*label)),
+                );
+                body = body.child(group.selected_index(ix).on_click(cx.listener(
+                    move |this, ix: &usize, _, cx| {
+                        if let (Some(g), Some(w)) = (this.flow(), ways.get(*ix)) {
+                            g.way = w.0;
                         }
                         cx.notify();
                     },
@@ -835,6 +845,10 @@ impl Tab {
                     !f.busy,
                     cx,
                 ));
+            }
+            Screen::GitLogin => {
+                body = body.child(self.render_git_login(&f, &mut details, cx));
+                footer = footer.child(back).children(self.git_login_button(&f, cx));
             }
             Screen::Permissions => {
                 body = body.child(div().child(s::SI_PERMS_TITLE)).child(

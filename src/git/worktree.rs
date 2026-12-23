@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 
 use super::repo::Repo;
+use super::status::{FileEntry, FileState, Status};
 use super::{GitError, Mode};
 
 pub const LIST_ARGS: [&str; 4] = ["worktree", "list", "--porcelain", "-z"];
@@ -151,20 +152,53 @@ pub fn is_dirty_error(e: &GitError) -> bool {
         if stderr.contains("contains modified or untracked files") || stderr.contains("use --force"))
 }
 
+/// The linked worktrees inside `root`, as paths relative to it with `/`.
+fn nested(list: &[Worktree], root: &Path) -> Vec<String> {
+    let norm = |p: &Path| p.to_string_lossy().replace('\\', "/");
+    let root = std::fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    let top = format!("{}/", norm(&root).trim_end_matches('/'));
+    list.iter()
+        .filter_map(|w| {
+            let p = norm(&std::fs::canonicalize(&w.path).ok()?);
+            Some(p.strip_prefix(&top)?.trim_end_matches('/').to_string())
+        })
+        .collect()
+}
+
 impl Repo {
+    /// Drops this repository's own worktrees from a status: git lists one kept inside the work
+    /// tree as an untracked folder, and it is never a change (maintainer, 2026-12-22). Untracked
+    /// files are listed singly, so only a nested repository's path ends in `/`: the worktree list
+    /// is read only then.
+    pub(super) async fn without_worktrees(&self, st: &mut Status) -> Result<(), GitError> {
+        let folder = |f: &FileEntry| f.state == FileState::Untracked && f.path.ends_with('/');
+        if st.files.iter().any(folder) {
+            let ours = nested(&self.worktrees().await?, &self.root);
+            st.files
+                .retain(|f| !(folder(f) && ours.iter().any(|w| w == f.path.trim_end_matches('/'))));
+        }
+        Ok(())
+    }
+
+    /// Pathspecs that keep `git add` out of the worktrees inside this one: adding one would
+    /// record it as a broken submodule.
+    pub(super) async fn worktree_excludes(&self) -> Result<Vec<String>, GitError> {
+        Ok(nested(&self.worktrees().await?, &self.root)
+            .into_iter()
+            .map(|p| format!(":(top,exclude,literal){p}"))
+            .collect())
+    }
+
     pub async fn worktrees(&self) -> Result<Vec<Worktree>, GitError> {
         parse(&self.git.run_async(LIST_ARGS, Mode::Background).await?)
     }
 
     /// How many files differ in another worktree (`status` run there, `Mode::Background`).
     pub async fn worktree_changes(&self, path: &Path) -> Result<usize, GitError> {
-        let mut r = self.git.clone();
-        r.dir = path.to_path_buf();
-        Ok(
-            super::status::parse(&r.run_async(super::status::ARGS, Mode::Background).await?)?
-                .files
-                .len(),
-        )
+        let mut there = self.clone();
+        there.git.dir = path.to_path_buf();
+        there.root = path.to_path_buf();
+        Ok(there.status().await?.files.len())
     }
 
     pub async fn add_worktree(&self, path: &Path, start: &Start) -> Result<(), GitError> {
@@ -272,6 +306,44 @@ worktree C:/w t\0HEAD f5cdb1f98ff4ec954a03d99240f6b220a638bad1\0branch refs/head
         assert!(parse(b"HEAD abc\0\0").is_err());
         assert!(held_elsewhere(&l, "gb", Path::new("C:/r")).is_some());
         assert!(held_elsewhere(&l, "main", Path::new("C:\\r\\")).is_none());
+    }
+
+    #[test]
+    fn a_worktree_inside_the_work_tree_is_never_a_change_or_staged() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("main repo");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        std::fs::write(dir.join("a"), "a\n").unwrap();
+        git(&dir, &["add", "a"]);
+        git(&dir, &["commit", "-q", "-m", "one"]);
+        git(
+            &dir,
+            &["worktree", "add", "-q", "-b", "side", "wt/side [1]"],
+        );
+        // Another repository's folder is not ours: it still shows.
+        std::fs::create_dir(dir.join("other")).unwrap();
+        init(&dir.join("other"));
+        let repo = user_repo(&dir);
+        let names = || -> Vec<String> {
+            let st = repo.status().wait().unwrap();
+            st.files.into_iter().map(|f| f.path).collect()
+        };
+        assert_eq!(names(), ["other/"]);
+        std::fs::remove_dir_all(dir.join("other")).unwrap();
+        assert_eq!(repo.worktree_changes(&dir).wait().unwrap(), 0);
+
+        std::fs::write(dir.join("wt/note.txt"), "n\n").unwrap();
+        let staged = || git(&dir, &["diff", "--cached", "--name-only"]);
+        repo.stage_all().wait().unwrap();
+        assert_eq!(staged().trim(), "wt/note.txt");
+        repo.unstage_all().wait().unwrap();
+        repo.stage(&["wt".into()]).wait().unwrap();
+        assert_eq!(staged().trim(), "wt/note.txt");
+        // Named outright it is refused too, never recorded as a submodule.
+        repo.unstage_all().wait().unwrap();
+        let _ = repo.stage(&["wt/side [1]/".into()]).wait();
+        assert_eq!(staged().trim(), "");
     }
 
     #[test]

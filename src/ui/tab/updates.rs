@@ -41,6 +41,11 @@ fn error_message(e: &UpdateError) -> String {
                 release::JOSH_INSTALL_DOCS
             )
         }
+        UpdateError::Offline => s::UPD_OFFLINE.into(),
+        UpdateError::RateLimited(Some(m)) => {
+            format!("{} {m} {}", s::UPD_LIMITED_IN, s::UPD_LIMITED_MINUTES)
+        }
+        UpdateError::RateLimited(None) => s::UPD_LIMITED.into(),
         other => format!("{} {other}", s::UPD_FAILED),
     }
 }
@@ -60,9 +65,8 @@ enum RowAction {
 fn row_action(st: &ToolStatus, gh_ready: bool, p: Platform) -> RowAction {
     let waiting = st.update_waiting();
     match st.tool {
-        Tool::App if waiting && gh_ready => {
-            RowAction::SelfUpdate(st.latest_version().unwrap_or_default())
-        }
+        // Fetched as it was found: through gh, or directly.
+        Tool::App if waiting => RowAction::SelfUpdate(st.latest_version().unwrap_or_default()),
         Tool::Josh => {
             if p.os == Os::Linux
                 || st
@@ -120,14 +124,17 @@ impl Tab {
         let page = self.updates_page.get_or_insert_with(Default::default);
         page.busy = true;
         page.error = None;
-        page.notice = Some(s::UPD_WORKING.into());
-        cx.notify();
+        page.notice = None;
+        let shown = self.activity_begin(None, cx);
         cx.spawn_in(window, async move |this, cx| {
             let result = work().await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if let Some(p) = this.updates_page.as_mut() {
                     p.busy = false;
-                    p.notice = None;
+                }
+                match result.is_ok() {
+                    true => this.activity_over(shown, cx),
+                    false => this.activity_dropped(),
                 }
                 match result {
                     Ok(v) => done(this, v, window, cx),
@@ -180,6 +187,7 @@ impl Tab {
             body,
             |this, w, cx| {
                 let (gh, log) = (this.settings.gh(), this.log.clone());
+                this.doing(s::INSTALLING_JOSH, "");
                 this.run_update(
                     w,
                     cx,
@@ -197,6 +205,29 @@ impl Tab {
         );
     }
 
+    /// What updating does. It closes every window, so it names the programs still running in
+    /// their terminals.
+    pub(super) fn self_update_body(&self, version: &str, cx: &Context<Self>) -> String {
+        let body = if Platform::current().os == Os::Windows {
+            s::UPD_SELF_BODY_MSI
+        } else {
+            s::UPD_SELF_BODY
+        };
+        let this = cx.entity_id();
+        let mut running = self.terminal_running(cx);
+        for (_, shell) in app_state::shells(cx) {
+            if let Some(shell) = shell.upgrade() {
+                running.extend(shell.read(cx).terminals_running(this, cx));
+            }
+        }
+        let mut out = format!("{body} {version}");
+        if !running.is_empty() {
+            out.push_str("\n\n");
+            out.push_str(&s::term_update_body(&super::terminal::named(&running)));
+        }
+        out
+    }
+
     fn confirm_self_update(
         &mut self,
         version: String,
@@ -212,29 +243,18 @@ impl Tab {
             cx,
             ButtonVariant::Primary,
             (s::UPD_SELF_TITLE, s::UPD_SELF_OK),
-            format!(
-                "{} {version}",
-                if Platform::current().os == Os::Windows {
-                    s::UPD_SELF_BODY_MSI
-                } else {
-                    s::UPD_SELF_BODY
-                }
-            ),
-            |this, w, cx| {
+            self.self_update_body(&version, cx),
+            move |this, w, cx| {
                 let (gh, log) = (this.settings.gh(), this.log.clone());
+                this.doing(s::UPDATING_APP, &version);
                 this.run_update(
                     w,
                     cx,
                     move || async move {
                         let data = crate::app::settings::data_dir();
-                        let acct = updates::account_dir(&gh, &log, data.as_deref()).await;
-                        let runner = updates::gh_runner_in(
-                            &gh,
-                            &std::env::temp_dir(),
-                            &log,
-                            acct.as_deref(),
-                        );
-                        let (repo, rel) = updates::latest_app_release(&runner)
+                        let from = updates::direct::source(&gh, &log, data).await;
+                        let (repo, rel) = from
+                            .latest_app_release()
                             .await?
                             .ok_or(UpdateError::NoRelease)?;
                         let exe = std::env::current_exe()
@@ -243,7 +263,7 @@ impl Tab {
                             .unwrap_or_else(std::env::temp_dir)
                             .join("update-download");
                         let done = updates::self_update(
-                            &runner,
+                            &from,
                             repo,
                             &rel,
                             Platform::current(),
@@ -253,14 +273,14 @@ impl Tab {
                         )
                         .await?;
                         // Windows: a copy of the app runs the installer once the app has
-                        // quit, then starts the new version (`updates::finish`).
+                        // quit (`updates::finish`); its last screen starts the new version.
                         if let updates::SelfUpdate::Installer(msi) = &done {
                             updates::finish::start(&exe, msi)?;
                         }
                         Ok((exe, done))
                     },
-                    // Quit so the installer can replace the program (the helper starts the new
-                    // one after it); a swapped program is started here (the app itself, the one
+                    // Quit so the installer can replace the program (its last screen starts
+                    // the new one); a swapped program is started here (the app itself, the one
                     // spawn outside Runner).
                     |_, (exe, done), _, cx| match done {
                         updates::SelfUpdate::Installer(_) => cx.quit(),
@@ -290,6 +310,7 @@ impl Tab {
             move |this, w, cx| {
                 let (c, git, log) = (c.clone(), this.settings.git(), this.log.clone());
                 let shown = c.display();
+                this.doing(s::RUNNING_COMMAND, &shown);
                 this.run_update(
                     w,
                     cx,
@@ -443,7 +464,11 @@ impl Tab {
                     .latest_version()
                     // While gh is missing or signed out the banner above says so; the column
                     // does not repeat gh's own words ("gh is not signed in") on every row.
-                    .or_else(|| st.latest_note.clone().filter(|_| gh_ready))
+                    // Git-eze's own row is read without it, so its note is its own.
+                    .or_else(|| {
+                        let own = gh_ready || st.tool == Tool::App;
+                        st.latest_note.clone().filter(|_| own)
+                    })
                     .unwrap_or_else(|| s::UPD_UNKNOWN.into());
                 let clickable = !matches!(
                     row_action(st, gh_ready, p),
@@ -453,11 +478,16 @@ impl Tab {
                     match row_action(st, gh_ready, p) {
                         RowAction::None => div()
                             .text_color(theme.muted_foreground)
-                            .child(if st.update_waiting() || st.installed.is_none() {
-                                ""
-                            } else {
-                                s::UPD_UP_TO_DATE
-                            })
+                            .child(
+                                if st.update_waiting()
+                                    || st.installed.is_none()
+                                    || st.latest.is_none()
+                                {
+                                    ""
+                                } else {
+                                    s::UPD_UP_TO_DATE
+                                },
+                            )
                             .into_any_element(),
                         RowAction::SelfUpdate(v) => crate::ui::button::primary(
                             ("upd-act", 0usize),
@@ -695,7 +725,11 @@ mod tests {
         ));
         assert!(matches!(
             row_action(&st(Tool::App, Some("0.1.0"), Some("v0.2.0")), false, WIN),
-            RowAction::None
+            RowAction::SelfUpdate(v) if v == "0.2.0"
+        ));
+        assert!(matches!(
+            row_action(&st(Tool::Gh, Some("2.1.0"), None), false, WIN),
+            RowAction::Command(_)
         ));
         assert!(matches!(
             row_action(&st(Tool::Gh, Some("2.1.0"), Some("v2.2.0")), true, WIN),

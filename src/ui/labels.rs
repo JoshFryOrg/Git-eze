@@ -6,7 +6,6 @@ use gpui_kit::component::Theme;
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
-use super::strings as s;
 use crate::ui::zoom::px;
 
 /// Each remote's picture on disk (the GitHub owner's), when loaded; others get a drawn circle.
@@ -218,19 +217,8 @@ fn place_icons_in(label: &Label, theme: &Theme, pics: &RemotePics, c: Hsla) -> V
 }
 
 /// One ref label: icons, the name (clipped), and ↑/↓ counts for a local branch off its upstream.
-/// `max` bounds its width so a long name ends in an ellipsis.
-pub fn label_chip(
-    id: impl Into<ElementId>,
-    label: &Label,
-    theme: &Theme,
-    pics: &RemotePics,
-    max: Pixels,
-    tint: Option<Hsla>,
-) -> Div {
-    chip(id, label, theme, pics, max, tint, true)
-}
-
-/// A label with no tooltip of its own: the graph's refs cell, whose hover opens a panel that
+/// `max` bounds its width so a long name ends in an ellipsis; `switching` puts a spinner in the
+/// tick's place. It has no tooltip of its own: it is for the graph's refs cell, whose hover opens a panel that
 /// already shows every full name (a tooltip there opened on top of that panel).
 pub fn label_chip_plain(
     id: impl Into<ElementId>,
@@ -239,18 +227,7 @@ pub fn label_chip_plain(
     pics: &RemotePics,
     max: Pixels,
     tint: Option<Hsla>,
-) -> Div {
-    chip(id, label, theme, pics, max, tint, false)
-}
-
-fn chip(
-    id: impl Into<ElementId>,
-    label: &Label,
-    theme: &Theme,
-    pics: &RemotePics,
-    max: Pixels,
-    tint: Option<Hsla>,
-    tipped: bool,
+    switching: bool,
 ) -> Div {
     // In the graph a label wears its lane's colour (border, wash and icons); the name stays in
     // the text colour so it reads at AA on any lane.
@@ -262,15 +239,6 @@ fn chip(
     if label.behind > 0 {
         counts.push_str(&format!("↓{}", label.behind));
     }
-    let tip = match (
-        label.kind == LabelKind::Tag,
-        label.local_only,
-        &label.elsewhere,
-    ) {
-        (true, true, _) => format!("{} ({})", label.r#ref.name, s::LOCAL_ONLY),
-        (_, _, Some(dir)) => format!("{}\n{} {dir}", label.r#ref.name, s::WT_ELSEWHERE),
-        _ => label.r#ref.name.clone(),
-    };
     div()
         .flex()
         .flex_none()
@@ -296,27 +264,26 @@ fn chip(
             theme.foreground
         })
         .when(label.is_head, |d| {
-            d.font_weight(FontWeight::BOLD)
-                .child(crate::ui::icons::inline(crate::ui::icons::CURRENT).flex_none())
+            d.font_weight(FontWeight::BOLD).child(if switching {
+                crate::ui::pattern::spinner_in(on_color(c)).into_any_element()
+            } else {
+                crate::ui::icons::inline(crate::ui::icons::CURRENT)
+                    .flex_none()
+                    .into_any_element()
+            })
         })
         // The tick, then the text, then every other icon and count at the chip's end
         // (maintainer, 2026-12-18).
-        .map(|d| {
-            if tipped {
-                d.child(clip_with_tip(id, label.text.clone(), tip).flex_1())
-            } else {
-                d.child(
-                    div()
-                        .id(id)
-                        .flex_1()
-                        .min_w_0()
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(label.text.clone()),
-                )
-            }
-        })
+        .child(
+            div()
+                .id(id)
+                .flex_1()
+                .min_w_0()
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .child(label.text.clone()),
+        )
         .when(!counts.is_empty(), |d| {
             d.child(div().flex_none().child(counts))
         })

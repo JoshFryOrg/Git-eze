@@ -28,6 +28,14 @@ pub struct CommitOptions {
     pub skip_hooks: bool,
 }
 
+/// The pathspec for the whole work tree.
+const TOP: &str = ":/";
+
+/// The pathspec for one path from the work tree's top, its `*` and `[` taken as they are.
+fn literal(path: &str) -> String {
+    format!(":(top,literal){path}")
+}
+
 fn with_paths(mut args: Vec<String>, paths: &[String]) -> Vec<String> {
     args.push("--".into());
     args.extend(paths.iter().cloned());
@@ -73,7 +81,12 @@ impl Repo {
 
     /// Stages files, including deletions.
     pub async fn stage(&self, paths: &[String]) -> Result<(), GitError> {
-        self.write(with_paths(strs(&["add", "-A"]), paths)).await
+        let mut paths = paths.to_vec();
+        // Only a folder can hold a worktree, and a worktree is never staged.
+        if paths.iter().any(|p| p == TOP || self.root.join(p).is_dir()) {
+            paths.extend(self.worktree_excludes().await?);
+        }
+        self.write(with_paths(strs(&["add", "-A"]), &paths)).await
     }
 
     /// Opens one file's change in the user's own diff tool (`git difftool -y`, git's
@@ -88,12 +101,40 @@ impl Repo {
     }
 
     pub async fn stage_all(&self) -> Result<(), GitError> {
-        self.write(strs(&["add", "-A"])).await
+        self.stage(&[TOP.to_string()]).await
     }
 
     /// Unstages files (works before the first commit too).
     pub async fn unstage(&self, paths: &[String]) -> Result<(), GitError> {
         self.write(with_paths(strs(&["reset", "-q"]), paths)).await
+    }
+
+    /// Stages everything under `folder`, by the files that changed there. Files in conflict are
+    /// left: staging one would record it as resolved, and `git add` does so even for one an
+    /// exclude pathspec names (git 2.56).
+    pub async fn stage_folder(&self, folder: &str) -> Result<(), GitError> {
+        let under = format!("{folder}/");
+        let files = self.status().await?.files.into_iter().filter(|f| {
+            f.is_unstaged()
+                && !matches!(f.state, FileState::Conflicted { .. })
+                && f.path.starts_with(&under)
+        });
+        // On stdin: a folder can hold more files than a command line takes.
+        let list: String = files.map(|f| literal(&f.path) + "\0").collect();
+        if list.is_empty() {
+            return Ok(());
+        }
+        let args = strs(&["add", "-A", "--pathspec-from-file=-", "--pathspec-file-nul"]);
+        self.git
+            .run_accepting_with_input_async(args, Mode::User, Some(list.as_bytes()), &[0])
+            .await
+            .map(|_| ())
+    }
+
+    /// Unstages everything under `folder`; the files keep their changes.
+    pub async fn unstage_folder(&self, folder: &str) -> Result<(), GitError> {
+        self.write(with_paths(strs(&["reset", "-q"]), &[literal(folder)]))
+            .await
     }
 
     pub async fn unstage_all(&self) -> Result<(), GitError> {
@@ -102,8 +143,25 @@ impl Repo {
 
     /// Throws away a file's changes. From the unstaged list (`staged = false`) only the working
     /// tree is reset to the index; from the staged list both go back to HEAD. An untracked file is
-    /// deleted, and a newly added one is removed from the index, then deleted.
-    pub async fn discard(&self, entry: &FileEntry, staged: bool) -> Result<(), GitError> {
+    /// deleted, and a newly added one is removed from the index, then deleted. The file as it
+    /// was is saved first (`git::discarded`), for Undo and the timeline to put back; returns the
+    /// saved commit.
+    pub async fn discard(
+        &self,
+        entry: &FileEntry,
+        staged: bool,
+    ) -> Result<Option<String>, GitError> {
+        let added = matches!(
+            entry.state,
+            FileState::Tracked {
+                index: Change::Added,
+                ..
+            }
+        );
+        let saved = match entry.state {
+            FileState::Conflicted { .. } | FileState::Ignored => None,
+            _ => self.save_file(&entry.path, staged || added).await?,
+        };
         let path = vec![entry.path.clone()];
         match &entry.state {
             FileState::Untracked => {
@@ -135,7 +193,8 @@ impl Repo {
             FileState::Conflicted { .. } | FileState::Ignored => Err(GitError::Other(
                 "conflicted and ignored files are not discarded here".into(),
             )),
-        }
+        }?;
+        Ok(saved)
     }
 
     /// Stages (or, with `stage` false, unstages) only the changed lines of `path` numbered
@@ -408,6 +467,21 @@ pub fn command_words(command: &str) -> Option<Vec<String>> {
     Some(argv)
 }
 
+/// `words` as one line that [`command_words`] splits back into the same words.
+pub fn join_words(words: &[String]) -> String {
+    let one = |w: &String| {
+        let bare = |c: char| c.is_alphanumeric() || "-_./:=@+,%{}".contains(c);
+        let bare = |c: char| bare(c) || (cfg!(windows) && c == '\\');
+        if !w.is_empty() && w.chars().all(bare) {
+            return w.clone();
+        }
+        // Single quotes keep everything but themselves.
+        let parts: Vec<String> = w.split('\'').map(|p| format!("'{p}'")).collect();
+        parts.join("\"'\"")
+    };
+    words.iter().map(one).collect::<Vec<_>>().join(" ")
+}
+
 /// Opens `file` in `editor` (`core.editor`, see [`editor_argv`]) without waiting for it, or with
 /// the OS default program when no editor is set.
 pub fn open_in_editor(editor: Option<&str>, file: &Path) -> std::io::Result<()> {
@@ -475,6 +549,27 @@ mod tests {
     use crate::git::diff::PatchSource;
     use crate::git::patch::{Direction, FilePatch};
     use crate::git::repo::testutil::{git, init, user_repo};
+
+    #[test]
+    fn joined_words_split_back_into_the_same_ones() {
+        for words in [
+            &["npm", "test"][..],
+            &[
+                "a b",
+                "",
+                "it's",
+                "\"q\"",
+                "'\"'",
+                "C:\\x y\\z",
+                "&&",
+                "$(x)",
+                "{v}",
+            ],
+        ] {
+            let words: Vec<String> = words.iter().map(|w| w.to_string()).collect();
+            assert_eq!(command_words(&join_words(&words)), Some(words));
+        }
+    }
 
     #[test]
     fn editor_command_lines_become_argument_vectors() {
@@ -568,6 +663,53 @@ mod tests {
         assert!(status_of(&st, "a b.txt").is_staged(), "deletions stage too");
         repo.unstage_all().wait().unwrap();
         assert_eq!(repo.status().wait().unwrap().staged().count(), 0);
+    }
+
+    #[test]
+    fn a_folder_stages_and_unstages_whole_but_never_its_conflicts() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let repo = user_repo(dir);
+        let put = |f: &str, text: &str| std::fs::write(dir.join(f), text).unwrap();
+        // The second folder is what the first name would match as a pattern.
+        std::fs::create_dir(dir.join("a[b]")).unwrap();
+        std::fs::create_dir(dir.join("ab")).unwrap();
+        put("a[b]/both.txt", "base\n");
+        put("a[b]/gone.txt", "x\n");
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "base"]);
+        git(dir, &["checkout", "-q", "-b", "other"]);
+        put("a[b]/both.txt", "theirs\n");
+        git(dir, &["commit", "-q", "-a", "-m", "theirs"]);
+        git(dir, &["checkout", "-q", "main"]);
+        put("a[b]/both.txt", "ours\n");
+        git(dir, &["commit", "-q", "-a", "-m", "ours"]);
+        let merge = repo.git.run_async(["merge", "other"], Mode::User).wait();
+        assert!(merge.is_err(), "it conflicts");
+        std::fs::remove_file(dir.join("a[b]/gone.txt")).unwrap();
+        put("a[b]/new.txt", "n\n");
+        put("ab/outside.txt", "o\n");
+
+        let staged = || {
+            let st = repo.status().wait().unwrap();
+            let mut names: Vec<_> = st.staged().map(|f| f.path.clone()).collect();
+            names.sort();
+            names
+        };
+        repo.stage_folder("a[b]").wait().unwrap();
+        assert_eq!(staged(), ["a[b]/gone.txt", "a[b]/new.txt"]);
+        let st = repo.status().wait().unwrap();
+        assert!(matches!(
+            status_of(&st, "a[b]/both.txt").state,
+            FileState::Conflicted { .. }
+        ));
+        git(dir, &["merge", "--abort"]);
+        put("a[b]/new.txt", "n\n");
+        put("ab/outside.txt", "o\n");
+        git(dir, &["add", "-A"]);
+        repo.unstage_folder("a[b]").wait().unwrap();
+        assert_eq!(staged(), ["ab/outside.txt"]);
     }
 
     #[test]

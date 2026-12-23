@@ -151,6 +151,7 @@ impl Tab {
             desc,
             move |this, w, cx| {
                 let dirs = dirs.clone();
+                this.doing(s::CHOOSING_FOLDERS, "");
                 this.run_write(
                     w,
                     cx,
@@ -279,6 +280,7 @@ impl Tab {
             (s::TUNE_TITLE, s::TUNE_ON),
             format!("{name}\n\n{} {key} = {value}", s::TUNE_CONFIRM),
             move |this, w, cx| {
+                this.doing(s::SAVING_SETTING, "");
                 this.run_write(
                     w,
                     cx,

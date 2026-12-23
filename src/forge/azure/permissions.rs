@@ -17,6 +17,8 @@ pub fn needs(f: Feature) -> Option<(&'static str, &'static str)> {
         Feature::ReadIssues => Some(("Work Items", READ)),
         Feature::WriteIssues => Some(("Work Items", WRITE)),
         Feature::Checks => Some(("Build", READ)),
+        // The app starts no pipelines here (`Capabilities::start_runs`).
+        Feature::Runs => None,
         // App updates come from GitHub, whatever the repository uses.
         Feature::Updates => None,
     }

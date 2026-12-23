@@ -1,10 +1,11 @@
 //! Updates (phase 13c): Git-eze itself, `git`, `gh` and `josh`. Every network call goes through
-//! the user's `gh` (`gh release view/download`), every spawn through [`Runner`] (logged), and
+//! the user's `gh` (`gh release view/download`), except the app's own releases while gh is
+//! missing or signed out ([`direct`]). Every spawn goes through [`Runner`] (logged), and
 //! nothing is installed until the user confirms in the UI (`ui::tab::updates`).
 //!
 //! - **Git-eze** comes from the app repository's releases ([`release::APP_REPOS`]),
 //!   checked against its published SHA-256. On Windows it is the `.msi` installer, started with
-//!   `msiexec /i <file> /passive` while the app quits ([`self_update`] returns
+//!   `msiexec /i <file> GITEZE_UPDATE=1` while the app quits ([`self_update`] returns
 //!   [`SelfUpdate::Installer`]). On macOS and Linux it is unpacked with the system `tar` and swapped
 //!   in for the running program ([`swap_binary`]: the running file is renamed aside and removed
 //!   at the next start by [`clean_old_binary`]).
@@ -14,6 +15,7 @@
 //! - Checks run at most once a day ([`check_due`]) and never when `no_update_check` is set.
 
 pub mod commands;
+pub mod direct;
 pub mod finish;
 pub mod release;
 pub mod version;
@@ -88,12 +90,9 @@ impl Report {
         self.tools.iter().any(ToolStatus::update_waiting)
     }
 
-    /// The new Git-eze version to offer in the window's banner: one is waiting, gh can fetch
-    /// it, and it is not the version the user put off with "Later".
+    /// The new Git-eze version to offer in the window's banner: one is waiting (found
+    /// through gh or directly, and fetched the same way), and it is not the version the user put off with "Later".
     pub fn app_update_to_offer(&self, later: Option<&str>) -> Option<String> {
-        if self.gh != GhState::Ready {
-            return None;
-        }
         let app = self.tools.iter().find(|t| t.tool == Tool::App)?;
         if !app.update_waiting() {
             return None;
@@ -117,6 +116,15 @@ pub enum UpdateError {
     NoChecksum(String),
     #[error("the download of {asset} does not match its published SHA-256")]
     ChecksumMismatch { asset: String },
+    #[error("GitHub could not be reached")]
+    Offline,
+    /// The minutes until GitHub answers again, when it said.
+    #[error("GitHub answers only so many requests an hour without a sign-in")]
+    RateLimited(Option<u64>),
+    #[error("GitHub sent the download to an address Git-eze does not trust")]
+    OtherHost,
+    #[error("the download is larger than any release should be")]
+    TooLarge,
     #[error("{0}")]
     Failed(String),
 }
@@ -256,7 +264,8 @@ pub fn source_repo(tool: Tool, p: Platform) -> Option<&'static str> {
     }
 }
 
-/// Checks every program: versions with `--version`, latest releases through gh.
+/// Checks every program: versions with `--version`, latest releases through gh, the app's own
+/// directly when gh cannot.
 pub async fn check(
     git: &Path,
     gh: &Path,
@@ -265,11 +274,28 @@ pub async fn check(
     log: &CommandLog,
     config_dir: Option<&Path>,
 ) -> Report {
+    let direct = direct::Direct::github();
+    check_with(git, gh, josh, claude, log, config_dir, &direct).await
+}
+
+async fn check_with(
+    git: &Path,
+    gh: &Path,
+    josh: Option<&Path>,
+    claude: Option<&Path>,
+    log: &CommandLog,
+    config_dir: Option<&Path>,
+    direct: &direct::Direct,
+) -> Report {
     let p = Platform::current();
     let gh_st = gh_state_in(gh, log, config_dir).await;
     let runner = gh_runner_in(gh, &std::env::temp_dir(), log, config_dir);
     // Every tool is asked at once: a slow program or release read holds up no other.
     let runner = &runner;
+    let app = &match gh_st {
+        GhState::Ready => direct::Source::Gh(runner.clone()),
+        _ => direct::Source::Direct(direct.clone(), log.clone()),
+    };
     let gh_ref = &gh_st;
     let tools = crate::offload::join_all(Tool::ALL.iter().map(|&tool| async move {
         let installed = match tool {
@@ -287,15 +313,13 @@ pub async fn check(
         };
         let (latest, latest_note) = match (source_repo(tool, p), gh_ref) {
             (None, _) => (None, None),
+            _ if tool == Tool::App => match app.latest_app_release().await {
+                Ok(Some((_, r))) => (Some(r), None),
+                Ok(None) => (None, Some(UpdateError::NoRelease.to_string())),
+                Err(e) => (None, Some(e.to_string())),
+            },
             (Some(_), GhState::Missing) => (None, Some(UpdateError::GhMissing.to_string())),
             (Some(_), GhState::SignedOut) => (None, Some(UpdateError::GhSignedOut.to_string())),
-            (Some(_), GhState::Ready) if tool == Tool::App => {
-                match latest_app_release(runner).await {
-                    Ok(Some((_, r))) => (Some(r), None),
-                    Ok(None) => (None, Some(UpdateError::NoRelease.to_string())),
-                    Err(e) => (None, Some(e.to_string())),
-                }
-            }
             (Some(repo), GhState::Ready) => match latest_release(runner, repo).await {
                 Ok(Some(r)) => (Some(r), None),
                 Ok(None) => (None, Some(UpdateError::NoRelease.to_string())),
@@ -331,10 +355,10 @@ pub fn sha256_file(path: &Path) -> std::io::Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Downloads `pick` of `release` into `dir` through gh and checks it against its published
+/// Downloads `pick` of `release` into `dir` and checks it against its published
 /// SHA-256 (the `.sha256` asset, else GitHub's digest). A mismatched file is deleted.
 pub async fn download_verified(
-    gh: &Runner,
+    from: &direct::Source,
     repo: &str,
     release: &Release,
     pick: &Pick,
@@ -343,16 +367,14 @@ pub async fn download_verified(
     std::fs::create_dir_all(dir).map_err(io_err)?;
     let tag = &release.tag_name;
     let expected = if let Some(sha) = &pick.sha_asset {
-        gh.run_async(release::download(repo, tag, sha, dir), Mode::User)
-            .await?;
+        from.download(repo, tag, sha, dir).await?;
         let text = std::fs::read_to_string(dir.join(sha)).map_err(io_err)?;
         release::parse_sha256_file(&text)
     } else {
         pick.digest.as_deref().and_then(release::parse_digest)
     }
     .ok_or_else(|| UpdateError::NoChecksum(pick.asset.clone()))?;
-    gh.run_async(release::download(repo, tag, &pick.asset, dir), Mode::User)
-        .await?;
+    from.download(repo, tag, &pick.asset, dir).await?;
     let file = dir.join(&pick.asset);
     // Hashing a large download is file and CPU work: the blocking pool, never the caller.
     let hashed = file.clone();
@@ -434,7 +456,8 @@ pub async fn install_josh(
     let pick = release::pick_josh(release, p).ok_or_else(|| UpdateError::NoAsset(p.target()))?;
     let work = tools.join(".download");
     let result = async {
-        let file = download_verified(gh, release::JOSH_REPO, release, &pick, &work).await?;
+        let from = direct::Source::Gh(gh.clone());
+        let file = download_verified(&from, release::JOSH_REPO, release, &pick, &work).await?;
         let exe = p.exe("josh");
         let program = match pick.packing {
             Packing::Archive => {
@@ -501,7 +524,7 @@ pub enum SelfUpdate {
 /// `work` and checks its SHA-256. An installer is left there for the caller; an archive is
 /// unpacked and swapped in for `current`.
 pub async fn self_update(
-    gh: &Runner,
+    from: &direct::Source,
     repo: &str,
     release: &Release,
     p: Platform,
@@ -511,7 +534,7 @@ pub async fn self_update(
 ) -> Result<SelfUpdate, UpdateError> {
     let pick = release::pick_app(release, p).ok_or_else(|| UpdateError::NoAsset(p.target()))?;
     let _ = std::fs::remove_dir_all(work);
-    let file = download_verified(gh, repo, release, &pick, work).await;
+    let file = download_verified(from, repo, release, &pick, work).await;
     if pick.packing == Packing::Installer {
         // Kept: msiexec reads it after this app has quit.
         return file.map(SelfUpdate::Installer);
@@ -520,7 +543,7 @@ pub async fn self_update(
         let file = file?;
         let out = work.join("out");
         let new_name = p.exe(release::APP_PROGRAM);
-        let program = unpack_program(tar, &file, &out, &new_name, &gh.log).await?;
+        let program = unpack_program(tar, &file, &out, &new_name, from.log()).await?;
         swap_binary(current, &program)?;
         // The command line beside the app is replaced too, when the archive has it.
         let cli = current.with_file_name(p.exe(crate::cli::BIN));
@@ -550,7 +573,7 @@ pub async fn self_update(
     result
 }
 
-/// Starts the checked installer (`msiexec /i <file> /passive`, through `cmd /c start` so it
+/// Starts the checked installer (`msiexec`, through `cmd /c start` so it
 /// keeps running once the app quits). Logged through [`Runner`]; a user action.
 pub async fn start_installer(msi: &Path, log: &CommandLog) -> Result<(), UpdateError> {
     let (program, args) = release::installer_launch(msi);
@@ -594,387 +617,8 @@ pub fn now_secs() -> u64 {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::release::Asset;
-    use super::*;
-    use crate::forge::github::fake::FakeGh;
-    use crate::git::Wait as _;
-
-    fn hex(bytes: &[u8]) -> String {
-        Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect()
-    }
-
-    fn rel(tag: &str, names: &[&str]) -> Release {
-        Release {
-            tag_name: tag.into(),
-            assets: names
-                .iter()
-                .map(|n| Asset {
-                    name: n.to_string(),
-                    digest: None,
-                })
-                .collect(),
-        }
-    }
-
-    #[test]
-    fn download_passes_with_the_published_checksum() {
-        let f = FakeGh::new();
-        let log = CommandLog::default();
-        let gh = gh_runner(&f.program, f.dir.path(), &log);
-        let body = b"the josh program";
-        f.asset("j.zip", body);
-        f.asset("j.zip.sha256", format!("{}  j.zip\n", hex(body)).as_bytes());
-        let r = rel("r1", &["j.zip", "j.zip.sha256"]);
-        let pick = Pick {
-            asset: "j.zip".into(),
-            packing: Packing::Archive,
-            sha_asset: Some("j.zip.sha256".into()),
-            digest: None,
-        };
-        let out = tempfile::tempdir().unwrap();
-        let file = download_verified(&gh, "o/r", &r, &pick, out.path())
-            .wait()
-            .unwrap();
-        assert_eq!(std::fs::read(file).unwrap(), body);
-        let calls = f.calls();
-        assert!(calls[0].starts_with("release download r1 -R o/r --pattern j.zip.sha256 --dir"));
-        assert!(calls[1].starts_with("release download r1 -R o/r --pattern j.zip --dir"));
-        assert_eq!(log.len(), 2);
-        assert!(log.snapshot().iter().all(|e| !e.background));
-    }
-
-    #[test]
-    fn download_fails_and_is_deleted_on_a_wrong_checksum() {
-        let f = FakeGh::new();
-        let log = CommandLog::default();
-        let gh = gh_runner(&f.program, f.dir.path(), &log);
-        f.asset("j.zip", b"tampered");
-        f.asset("j.zip.sha256", hex(b"original").as_bytes());
-        let r = rel("r1", &["j.zip", "j.zip.sha256"]);
-        let pick = release::pick_named_for_test(&r, "j.zip");
-        let out = tempfile::tempdir().unwrap();
-        assert_eq!(
-            download_verified(&gh, "o/r", &r, &pick, out.path()).wait(),
-            Err(UpdateError::ChecksumMismatch {
-                asset: "j.zip".into()
-            })
-        );
-        assert!(!out.path().join("j.zip").exists());
-        // GitHub's digest is used when there is no .sha256 file; neither means refuse.
-        let mut no_sum = pick.clone();
-        no_sum.sha_asset = None;
-        assert_eq!(
-            download_verified(&gh, "o/r", &r, &no_sum, out.path()).wait(),
-            Err(UpdateError::NoChecksum("j.zip".into()))
-        );
-        no_sum.digest = Some(format!("sha256:{}", hex(b"tampered")));
-        assert!(
-            download_verified(&gh, "o/r", &r, &no_sum, out.path())
-                .wait()
-                .is_ok()
-        );
-    }
-
-    #[test]
-    fn app_release_reads_the_one_repository() {
-        let f = FakeGh::new();
-        let log = CommandLog::default();
-        let gh = gh_runner(&f.program, f.dir.path(), &log);
-        f.fail(
-            "release-view",
-            "GraphQL: Could not resolve to a Repository with the name 'Rix-Group/Git-eze'.",
-        );
-        assert_eq!(latest_app_release(&gh).wait(), Ok(None));
-        let calls = f.calls();
-        assert_eq!(calls.len(), 1, "{calls:?}");
-        assert!(calls[0].contains(release::APP_REPO), "{calls:?}");
-        // Signed out is an answer, not a reason to try the old name.
-        f.fail(
-            "release-view",
-            "To get started with GitHub CLI, please run:  gh auth login",
-        );
-        assert_eq!(
-            latest_app_release(&gh).wait(),
-            Err(UpdateError::GhSignedOut)
-        );
-        std::fs::remove_file(f.dir.path().join("release-view.err")).unwrap();
-        f.answer("release-view", include_str!("fixtures/gh_release.json"));
-        let (repo, r) = latest_app_release(&gh).wait().unwrap().unwrap();
-        assert_eq!((repo, r.version().as_str()), (release::APP_REPO, "2.107.0"));
-    }
-
-    #[test]
-    fn no_release_missing_and_signed_out_gh() {
-        let f = FakeGh::new();
-        let log = CommandLog::default();
-        let gh = gh_runner(&f.program, f.dir.path(), &log);
-        f.fail("release-view", "release not found");
-        assert_eq!(latest_release(&gh, release::APP_REPO).wait(), Ok(None));
-        f.fail(
-            "release-view",
-            "To get started with GitHub CLI, please run:  gh auth login",
-        );
-        assert_eq!(
-            latest_release(&gh, release::APP_REPO).wait(),
-            Err(UpdateError::GhSignedOut)
-        );
-        std::fs::remove_file(f.dir.path().join("release-view.err")).unwrap();
-        f.answer("release-view", include_str!("fixtures/gh_release.json"));
-        assert_eq!(
-            latest_release(&gh, release::GH_REPO)
-                .wait()
-                .unwrap()
-                .unwrap()
-                .version(),
-            "2.107.0"
-        );
-        let missing = gh_runner(&f.dir.path().join("nope"), f.dir.path(), &log);
-        assert_eq!(
-            latest_release(&missing, release::GH_REPO).wait(),
-            Err(UpdateError::GhMissing)
-        );
-        assert_eq!(
-            gh_state(&f.dir.path().join("nope"), &log).wait(),
-            GhState::Missing
-        );
-        f.answer(
-            "auth-status",
-            include_str!("../forge/github/fixtures/auth_none.json"),
-        );
-        assert_eq!(gh_state(&f.program, &log).wait(), GhState::SignedOut);
-        f.answer(
-            "auth-status",
-            include_str!("../forge/github/fixtures/auth_ok.json"),
-        );
-        assert_eq!(gh_state(&f.program, &log).wait(), GhState::Ready);
-        // Signed in on the user's own gh: updates read through it, not an app account.
-        let data = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(data.path().join("gh-accounts/1")).unwrap();
-        assert_eq!(
-            account_dir(&f.program, &log, Some(data.path())).wait(),
-            None
-        );
-        // Signed out everywhere: no folder is picked.
-        f.answer(
-            "auth-status",
-            include_str!("../forge/github/fixtures/auth_none.json"),
-        );
-        assert_eq!(
-            account_dir(&f.program, &log, Some(data.path())).wait(),
-            None
-        );
-    }
-
-    /// Makes an archive holding `dir/name` with the system tar, as a release would publish it.
-    fn make_archive(tar: &Path, src: &Path, archive: &Path) {
-        let mut args: Vec<std::ffi::OsString> = vec![];
-        if cfg!(windows) {
-            args.push("-a".into());
-            args.push("-cf".into());
-        } else {
-            args.push("-czf".into());
-        }
-        args.push(archive.as_os_str().into());
-        args.push("-C".into());
-        args.push(src.as_os_str().into());
-        args.push(".".into());
-        Runner::new(tar, src, CommandLog::default())
-            .run(args, Mode::User)
-            .unwrap();
-    }
-
-    #[test]
-    fn installs_josh_into_the_tools_folder() {
-        let tar = tar_program();
-        if Runner::new(&tar, ".", CommandLog::default())
-            .run(["--version"], Mode::Background)
-            .is_err()
-        {
-            println!("SKIPPED: no system tar at {}", tar.display());
-            return;
-        }
-        let p = Platform::current();
-        let f = FakeGh::new();
-        let log = CommandLog::default();
-        let gh = gh_runner(&f.program, f.dir.path(), &log);
-        let src = tempfile::tempdir().unwrap();
-        std::fs::create_dir(src.path().join("bin")).unwrap();
-        std::fs::write(src.path().join("bin").join(p.exe("josh")), b"josh binary").unwrap();
-        let ext = if p.os == Os::Windows { "zip" } else { "tar.gz" };
-        let name = format!("josh-1.0-{}.{ext}", p.target());
-        let arch_dir = tempfile::tempdir().unwrap();
-        let archive = arch_dir.path().join(&name);
-        make_archive(&tar, src.path(), &archive);
-        let bytes = std::fs::read(&archive).unwrap();
-        f.asset(&name, &bytes);
-        f.asset(&format!("{name}.sha256"), hex(&bytes).as_bytes());
-        let r = rel("r1.0", &[&name, &format!("{name}.sha256")]);
-        let tools = tempfile::tempdir().unwrap();
-        let dest = install_josh(&gh, &r, p, tools.path(), &tar).wait().unwrap();
-        assert_eq!(dest, tools.path().join(p.exe("josh")));
-        assert_eq!(std::fs::read(&dest).unwrap(), b"josh binary");
-        assert!(!tools.path().join(".download").exists(), "cleaned up");
-        // A platform the release has no asset for: said so, nothing written. (Not "x86_64 Linux":
-        // on a Linux host the release above holds exactly that asset.)
-        let other = Platform {
-            os: Os::Linux,
-            arch: "riscv64",
-        };
-        assert!(matches!(
-            install_josh(&gh, &r, other, tools.path(), &tar).wait(),
-            Err(UpdateError::NoAsset(_))
-        ));
-    }
-
-    #[test]
-    fn swaps_a_copy_of_the_binary_and_cleans_up() {
-        let d = tempfile::tempdir().unwrap();
-        let current = d.path().join("git-eze.exe");
-        let new = d.path().join("new.exe");
-        std::fs::write(&current, b"old version").unwrap();
-        std::fs::write(&new, b"new version").unwrap();
-        let old = swap_binary(&current, &new).unwrap();
-        assert_eq!(old, d.path().join("git-eze.exe.old"));
-        assert_eq!(std::fs::read(&current).unwrap(), b"new version");
-        assert_eq!(std::fs::read(&old).unwrap(), b"old version");
-        let lib = d.path().join(Platform::current().pdfium_library());
-        let old_lib = old_binary(&lib);
-        std::fs::write(&old_lib, b"old library").unwrap();
-        clean_old_binary(&current);
-        assert!(!old.exists());
-        assert!(!old_lib.exists(), "the library left aside goes too");
-        // A missing replacement leaves the running program where it was.
-        assert!(swap_binary(&current, &d.path().join("absent")).is_err());
-        assert_eq!(std::fs::read(&current).unwrap(), b"new version");
-    }
-
-    #[test]
-    fn update_commands_per_platform() {
-        let w = update_command(Tool::Gh, Os::Windows).unwrap();
-        assert_eq!(
-            w.display(),
-            "winget upgrade --id GitHub.cli -e --accept-source-agreements --accept-package-agreements"
-        );
-        assert_eq!(
-            update_command(Tool::Git, Os::Windows).unwrap().display(),
-            "git update-git-for-windows -y"
-        );
-        assert_eq!(
-            update_command(Tool::Git, Os::Mac).unwrap().display(),
-            "brew upgrade git"
-        );
-        let l = update_command(Tool::Gh, Os::Linux).unwrap();
-        assert!(!l.runnable);
-        assert_eq!(
-            run_update_command(&l, Path::new("git"), &CommandLog::default()).wait(),
-            Err(UpdateError::Failed(l.display()))
-        );
-        assert_eq!(update_command(Tool::Josh, Os::Windows), None);
-        assert_eq!(update_command(Tool::App, Os::Mac), None);
-    }
-
-    #[test]
-    fn install_commands_per_platform() {
-        assert_eq!(
-            install_command(Tool::Git, Os::Windows).unwrap().display(),
-            "winget install --id Git.Git -e --source winget --accept-source-agreements --accept-package-agreements"
-        );
-        assert_eq!(
-            install_command(Tool::Gh, Os::Mac).unwrap().display(),
-            "brew install gh"
-        );
-        assert!(!install_command(Tool::Gh, Os::Linux).unwrap().runnable);
-        assert_eq!(install_command(Tool::Josh, Os::Linux), None);
-    }
-
-    #[test]
-    fn checks_at_most_daily() {
-        assert!(check_due(None, 100));
-        assert!(!check_due(Some(100), 100 + DAY_SECS - 1));
-        assert!(check_due(Some(100), 100 + DAY_SECS));
-        assert!(!check_due(Some(500), 100), "a clock set back waits");
-        let d = tempfile::tempdir().unwrap();
-        let f = d.path().join("sub").join("update-check.txt");
-        assert_eq!(read_stamp(&f), None);
-        write_stamp(&f, 1234);
-        assert_eq!(read_stamp(&f), Some(1234));
-    }
-
-    #[test]
-    fn waiting_updates() {
-        let st = |installed: Option<&str>, tag: Option<&str>| ToolStatus {
-            tool: Tool::Gh,
-            installed: installed.map(str::to_string),
-            latest: tag.map(|t| rel(t, &[])),
-            latest_note: None,
-        };
-        assert!(st(Some("2.103.3"), Some("v2.107.0")).update_waiting());
-        assert!(!st(Some("2.107.0"), Some("v2.107.0")).update_waiting());
-        assert!(!st(None, Some("v2.107.0")).update_waiting());
-        assert!(!st(Some("2.1"), None).update_waiting());
-        let r = Report {
-            gh: GhState::Ready,
-            tools: vec![st(Some("1"), Some("v1")), st(Some("1"), Some("v2"))],
-        };
-        assert!(r.any_waiting());
-        assert_eq!(
-            source_repo(
-                Tool::Git,
-                Platform {
-                    os: Os::Linux,
-                    arch: "x86_64"
-                }
-            ),
-            None
-        );
-        assert_eq!(
-            source_repo(
-                Tool::Git,
-                Platform {
-                    os: Os::Windows,
-                    arch: "x86_64"
-                }
-            ),
-            Some(release::GIT_FOR_WINDOWS_REPO)
-        );
-    }
-
-    #[test]
-    fn windows_self_update_leaves_a_checked_installer() {
-        let f = FakeGh::new();
-        let name = "git-eze-0.2.0-x86_64-pc-windows-msvc.msi";
-        let body = b"msi bytes";
-        f.asset(name, body);
-        f.asset(&format!("{name}.sha256"), hex(body).as_bytes());
-        let r = rel("v0.2.0", &[name, &format!("{name}.sha256")]);
-        let work = tempfile::tempdir().unwrap();
-        let work = work.path().join("update-download");
-        let gh = gh_runner(&f.program, &std::env::temp_dir(), &CommandLog::default());
-        let win = Platform {
-            os: Os::Windows,
-            arch: "x86_64",
-        };
-        let current = work.with_file_name("git-eze.exe");
-        let got = self_update(
-            &gh,
-            release::APP_REPO,
-            &r,
-            win,
-            &current,
-            &work,
-            Path::new("tar"),
-        )
-        .wait()
-        .unwrap();
-        assert_eq!(got, SelfUpdate::Installer(work.join(name)));
-        assert_eq!(std::fs::read(work.join(name)).unwrap(), body);
-        assert!(!current.exists(), "nothing swapped on Windows");
-    }
-}
+#[path = "tests.rs"]
+mod tests;
 
 #[cfg(test)]
 mod offer_tests {
@@ -1009,8 +653,11 @@ mod offer_tests {
             None
         );
         assert_eq!(
-            report(GhState::SignedOut, "0.1.4", "0.1.5").app_update_to_offer(None),
-            None
+            report(GhState::SignedOut, "0.1.4", "0.1.5")
+                .app_update_to_offer(None)
+                .as_deref(),
+            Some("0.1.5"),
+            "found directly, so it can be fetched directly"
         );
     }
 }

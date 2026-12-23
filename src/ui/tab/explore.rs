@@ -11,7 +11,6 @@ use gpui_kit::component::input::{Input, InputEvent, InputState};
 use super::*;
 use crate::app::links::{self, Link};
 use crate::git::blame::Blame;
-use crate::git::compare::Comparison;
 use crate::git::file_history::FileCommit;
 use crate::git::history::github_file_url;
 use crate::git::log::{self, Walk};
@@ -68,11 +67,6 @@ pub(super) enum Explore {
         blame: Option<Result<Blame, String>>,
         /// Syntax colours for each line, once worked out (decisions/syntax-colours.md).
         colours: Option<std::sync::Arc<Vec<crate::app::syntax::LineSpans>>>,
-    },
-    Compare {
-        a: String,
-        b: String,
-        result: Option<Result<Comparison, String>>,
     },
     /// Every file in a commit's tree; a click shows the file as it is there.
     Browse {
@@ -183,6 +177,9 @@ impl Tab {
     pub(super) fn continue_jump(&mut self, cx: &mut Context<Self>) {
         if let Some((id, say)) = self.pending_jump.take() {
             self.jump_to_commit(id, say, cx);
+            if self.pending_jump.is_none() {
+                self.finish_pair(cx);
+            }
         }
     }
 
@@ -562,7 +559,6 @@ impl Tab {
                         .text_color(theme.muted_foreground),
                 )
             })
-            .children(self.render_progress_inline(cx))
             .into_any_element()
     }
 
@@ -751,51 +747,65 @@ impl Tab {
         cx.notify();
     }
 
-    /// Compares two revisions after checking each names a commit.
-    pub(super) fn open_compare(&mut self, a: String, b: String, cx: &mut Context<Self>) {
+    /// Compares two revisions the way Ctrl+clicking the second one's row does (maintainer,
+    /// 2026-12-22): both rows are picked and the right panel lists what the run between them
+    /// changes. A commit further down than the graph has read is paged in first.
+    pub(super) fn pick_pair(&mut self, a: String, b: String, cx: &mut Context<Self>) {
         let Some(state) = self.repo.as_ref() else {
             return;
         };
         let repo = state.repo.clone();
-        self.close_diff(cx);
-        self.pr_view = None;
-        self.issue_view = None;
-        self.explore = Some(Explore::Compare {
-            a: a.clone(),
-            b: b.clone(),
-            result: None,
-        });
         cx.spawn(async move |this, cx| {
-            let result = {
-                let (a, b) = (a.clone(), b.clone());
-                async move {
-                    for rev in [&a, &b] {
-                        if repo.resolve_commit(rev).await.is_err() {
-                            return Err(format!("{rev} {}", s::NOT_A_REVISION));
-                        }
+            let pair = async {
+                let mut ids = Vec::new();
+                for rev in [&a, &b] {
+                    match repo.resolve_commit(rev).await {
+                        Ok(id) => ids.push(id),
+                        Err(_) => return Err(format!("{rev} {}", s::NOT_A_REVISION)),
                     }
-                    repo.compare(&a, &b)
-                        .await
-                        .map_err(|e| super::branches::error_text(&e))
                 }
-                .await
-            };
+                Ok(ids)
+            }
+            .await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(Explore::Compare {
-                    a: x,
-                    b: y,
-                    result: r,
-                }) = this.explore.as_mut()
-                    && *x == a
-                    && *y == b
-                {
-                    *r = Some(result);
+                match pair {
+                    Ok(ids) if ids[0] == ids[1] => {
+                        this.op_notice = Some(s::SAME_REVISIONS.to_string())
+                    }
+                    Ok(ids) => {
+                        this.pending_pair = Some((ids[0].clone(), ids[1].clone()));
+                        this.finish_pair(cx);
+                    }
+                    Err(e) => this.op_notice = Some(e),
                 }
                 cx.notify();
             });
         })
         .detach();
-        cx.notify();
+    }
+
+    /// Picks the waiting pair once both its commits are in the graph; until then, jumps to the
+    /// one still missing (which reads further pages).
+    fn finish_pair(&mut self, cx: &mut Context<Self>) {
+        let (Some((a, b)), Some(state)) = (self.pending_pair.clone(), self.repo.as_ref()) else {
+            return;
+        };
+        let missing = [&a, &b]
+            .into_iter()
+            .find(|id| !state.commits.iter().any(|c| c.id == **id));
+        if let Some(id) = missing {
+            self.jump_to_commit(id.clone(), true, cx);
+            if self.pending_jump.is_none() {
+                self.pending_pair = None; // Not in the graph at all: the jump said so.
+            }
+            return;
+        }
+        self.pending_pair = None;
+        self.issue_view = None;
+        self.jump_to_commit(b.clone(), true, cx);
+        self.pick_anchor = None;
+        self.marked = vec![a, b];
+        self.load_picked(cx);
     }
 
     /// "Compare with…": asks for the other side.
@@ -808,27 +818,20 @@ impl Tab {
             s::COMPARE,
             move |this, v, _, cx| {
                 if !v[0].is_empty() {
-                    this.open_compare(a.clone(), v[0].clone(), cx);
+                    this.pick_pair(a.clone(), v[0].clone(), cx);
                 }
             },
         );
     }
 
-    /// Compares a branch (or commit) with the checked-out one: the current branch on the left.
+    /// Compares a branch (or commit) with the checked-out one.
     pub(super) fn compare_with_current(
         &mut self,
-        b: String,
+        a: String,
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_compare("HEAD".into(), b, cx);
-    }
-
-    pub(super) fn compare_marked(&mut self, _: String, _: &mut Window, cx: &mut Context<Self>) {
-        if let [a, b] = self.marked.as_slice() {
-            let (a, b) = (a.clone(), b.clone());
-            self.open_compare(a, b, cx);
-        }
+        self.pick_pair(a, "HEAD".into(), cx);
     }
 
     /// "Checkout file from here": puts the file as it is in `rev` into the working tree and the
@@ -847,6 +850,7 @@ impl Tab {
         });
         let run = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let (rev, path) = (rev.clone(), path.clone());
+            this.doing(s::RESTORING_FILE, "");
             this.run_write(
                 window,
                 cx,
@@ -958,15 +962,9 @@ impl Tab {
     // Links in messages
 }
 
-/// The commit menu's explore items: compare and the two marked commits.
-pub(super) fn commit_explore_items(
-    menu: Menu,
-    weak: &WeakEntity<Tab>,
-    id: &str,
-    marked: usize,
-) -> Menu {
+/// The commit menu's explore items: compare with a typed revision, and browse.
+pub(super) fn commit_explore_items(menu: Menu, weak: &WeakEntity<Tab>, id: &str) -> Menu {
     menu.item(commit_action(weak, s::COMPARE_WITH, id, Tab::compare_with))
-        .item(commit_action(weak, s::COMPARE_MARKED, id, Tab::compare_marked).disabled(marked != 2))
         .item(commit_action(weak, s::BROWSE_FILES, id, |t, id, _, cx| {
             t.browse_at(id, cx)
         }))

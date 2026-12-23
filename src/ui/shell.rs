@@ -3,7 +3,9 @@
 //! same repository (`app_state`).
 
 use crate::ui::size::Radius as _;
+use std::cell::RefCell;
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use gpui_kit::component::ActiveTheme;
 use gpui_kit::component::menu::{ContextMenu, ContextMenuExt as _, PopupMenu};
@@ -14,37 +16,29 @@ use super::app_state;
 use super::keymap::{CloseTab, MoveTabToNewWindow, NewTab, NewWindow, NextTab, PrevTab};
 use super::labels::clip;
 use super::strings as s;
-use super::tab::{Tab, TabEvent};
+use super::tab::{Moved, Tab, TabEvent, TabMark};
+use super::tab_ghost::{Ghost, GhostWindow};
 use crate::app::session::WindowSession;
+use crate::app::tab_drag::{self, Place, Rect, Target};
 use crate::ui::zoom::px;
 
-/// A tab being dragged along the tab bar.
-#[derive(Clone)]
-struct DraggedTab {
-    ix: usize,
-    title: SharedString,
-}
-
-impl Render for DraggedTab {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
-        div()
-            .px_3()
-            .py_1()
-            .radius_box()
-            .bg(theme.secondary)
-            .border_1()
-            .border_color(theme.border)
-            .text_sm()
-            .child(self.title.clone())
-    }
-}
+mod drag;
+#[cfg(test)]
+mod ui_tests_drag;
+pub use drag::Landed;
+pub(crate) use drag::from_screen;
 
 pub struct Shell {
     tabs: Vec<Entity<Tab>>,
     active: usize,
     bounds: Option<crate::app::session::Bounds>,
     maximized: bool,
+    drag: Option<drag::Drag>,
+    drawn: Rc<RefCell<drag::Drawn>>,
+    /// A tab dragged from another window would land here, among this window's tabs.
+    landing: Option<usize>,
+    /// When this window last came to the front (a counter): higher is nearer the front.
+    pub front: u64,
     _subs: Vec<Subscription>,
 }
 
@@ -52,6 +46,7 @@ impl Shell {
     pub fn new(
         paths: Vec<PathBuf>,
         active: usize,
+        moved: Option<Moved>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -60,8 +55,18 @@ impl Shell {
             active: 0,
             bounds: None,
             maximized: false,
+            drag: None,
+            drawn: Default::default(),
+            landing: None,
+            front: app_state::next_front(cx),
             _subs: Vec::new(),
         };
+        this._subs
+            .push(cx.observe_window_activation(window, |this, window, cx| {
+                if window.is_window_active() {
+                    this.front = app_state::next_front(cx);
+                }
+            }));
         this.note_bounds(window);
         this._subs
             .push(cx.observe_window_bounds(window, |this, window, cx| {
@@ -76,29 +81,16 @@ impl Shell {
         let handle = window.window_handle();
         let shell = cx.entity().downgrade();
         window.on_window_should_close(cx, move |window, cx| {
-            // A tab with unsaved edits asks first; the window closes once it is answered.
-            let dirty = shell.upgrade().and_then(|sh| {
-                let ix = sh
-                    .read(cx)
-                    .tabs
-                    .iter()
-                    .position(|t| t.read(cx).editor_dirty())?;
-                Some((sh, ix))
-            });
-            if let Some((sh, ix)) = dirty {
-                sh.update(cx, |this, cx| {
-                    this.activate_now(ix, window, cx);
-                    this.guarded(ix, true, window, cx, move |_, w, cx| {
-                        app_state::window_closing(handle, cx);
-                        w.remove_window();
-                    });
-                });
-                return false;
+            let may = shell.update(cx, |this, cx| this.may_close(window, cx));
+            if may.unwrap_or(true) {
+                app_state::window_closing(handle, cx);
+                return true;
             }
-            app_state::window_closing(handle, cx);
-            true
+            false
         });
-        if paths.is_empty() {
+        if let Some(moved) = moved {
+            this.push_moved(moved, 0, window, cx);
+        } else if paths.is_empty() {
             this.push_tab(None, window, cx);
         }
         for p in paths {
@@ -139,6 +131,15 @@ impl Shell {
             }
         });
         self._subs.push(sub);
+        // A tab behind the front one is not drawn, so the bar follows its mark here.
+        let mut mark = ws.read(cx).tab_mark();
+        self._subs.push(cx.observe(&ws, move |_, ws, cx| {
+            let now = ws.read(cx).tab_mark();
+            if now != mark {
+                mark = now;
+                cx.notify();
+            }
+        }));
         self.tabs.push(ws);
         self.active = self.tabs.len() - 1;
     }
@@ -212,6 +213,57 @@ impl Shell {
         });
     }
 
+    /// Whether the window can close now. When a tab has unsaved edits, or something runs in a
+    /// terminal, it asks instead, and closes the window itself once everything is answered.
+    fn may_close(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if let Some(ix) = self.tabs.iter().position(|t| t.read(cx).editor_dirty()) {
+            self.activate_now(ix, window, cx);
+            self.guarded(ix, true, window, cx, |this, w, cx| {
+                if this.may_close(w, cx) {
+                    close_window(w, cx);
+                }
+            });
+            return false;
+        }
+        let ids = self.tabs.iter().map(|t| t.entity_id()).collect::<Vec<_>>();
+        self.terminals_free(&ids, window, cx, |_, w, cx| close_window(w, cx))
+    }
+
+    /// The programs running in the terminals of this window's tabs, `except` one (a tab that asks
+    /// from inside its own update cannot be read).
+    pub fn terminals_running(&self, except: EntityId, cx: &App) -> Vec<String> {
+        self.tabs
+            .iter()
+            .filter(|t| t.entity_id() != except)
+            .flat_map(|t| t.read(cx).terminal_running(cx))
+            .collect()
+    }
+
+    /// Whether nothing runs in the terminals of the tabs `ids`; else it asks, and does `then`
+    /// when they may end.
+    fn terminals_free(
+        &mut self,
+        ids: &[EntityId],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) + 'static,
+    ) -> bool {
+        let running: Vec<String> = self
+            .tabs
+            .iter()
+            .filter(|t| ids.contains(&t.entity_id()))
+            .flat_map(|t| t.read(cx).terminal_running(cx))
+            .collect();
+        if running.is_empty() {
+            return true;
+        }
+        let weak = cx.entity().downgrade();
+        super::tab::terminal::ask_to_end(&running, window, cx, move |window, cx| {
+            let _ = weak.update(cx, |this, cx| then(this, window, cx));
+        });
+        false
+    }
+
     /// Switches to the tab at `ix`, asking first when the tab being left has unsaved edits.
     pub fn activate(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix == self.active || ix >= self.tabs.len() {
@@ -259,15 +311,20 @@ impl Shell {
         }
     }
 
-    /// Closes a tab, asking first when its editor has unsaved edits.
+    /// Closes a tab, asking first when its editor has unsaved edits or its terminal is busy.
     pub fn close(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         // The tab is found again by identity: the list may change while the prompt is open.
         let Some(id) = self.tabs.get(ix).map(|t| t.entity_id()) else {
             return;
         };
         self.guarded(ix, true, window, cx, move |this, w, cx| {
-            if let Some(ix) = this.index_of(id) {
-                this.close_now(ix, w, cx)
+            let close = move |this: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+                if let Some(ix) = this.index_of(id) {
+                    this.close_now(ix, w, cx)
+                }
+            };
+            if this.terminals_free(&[id], w, cx, close) {
+                close(this, w, cx);
             }
         });
     }
@@ -309,56 +366,6 @@ impl Shell {
         cx.notify();
     }
 
-    /// Moves a tab into a new window: its repository, or a welcome tab for a tab with none. A
-    /// drag cannot cross windows (the OS keeps the mouse with the window the drag started in),
-    /// so this is a menu item, a command, and dropping a tab onto the window below the tab bar.
-    pub(crate) fn move_to_new_window(
-        &mut self,
-        ix: usize,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if ix >= self.tabs.len() {
-            return;
-        }
-        let path = self.tabs[ix].read(cx).root();
-        let id = self.tabs[ix].entity_id();
-        self.guarded(ix, true, window, cx, move |this, window, cx| {
-            if let Some(ix) = this.index_of(id) {
-                this.close_now(ix, window, cx);
-            }
-            cx.defer(move |cx| {
-                app_state::open_window(
-                    WindowSession {
-                        tabs: path.into_iter().collect(),
-                        ..Default::default()
-                    },
-                    cx,
-                )
-            });
-        });
-    }
-
-    pub(crate) fn move_to_window(
-        &mut self,
-        ix: usize,
-        target: AnyWindowHandle,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if ix >= self.tabs.len() {
-            return;
-        }
-        let path = self.tabs[ix].read(cx).root();
-        let id = self.tabs[ix].entity_id();
-        self.guarded(ix, true, window, cx, move |this, window, cx| {
-            if let Some(ix) = this.index_of(id) {
-                this.close_now(ix, window, cx);
-            }
-            cx.defer(move |cx| app_state::add_tab_to(target, path, cx));
-        });
-    }
-
     /// The window title: the active tab's repository name.
     pub fn title(&self, cx: &App) -> String {
         self.tabs
@@ -391,8 +398,27 @@ impl Shell {
         let this_window = window.window_handle();
         let others = app_state::other_windows(this_window, cx);
         let weak = cx.entity().downgrade();
+        let mut tabs: Vec<AnyElement> = (0..self.tabs.len())
+            .map(|ix| self.render_tab(ix, &weak, &others, cx).into_any_element())
+            .collect();
+        if let Some(at) = self.landing {
+            let mark = crate::ui::size::landing_mark(div())
+                .flex_none()
+                .w(px(3.))
+                .rounded_full()
+                .bg(cx.theme().drag_border);
+            tabs.insert(at.min(tabs.len()), mark.into_any_element());
+        }
+        let drawn = self.drawn.clone();
+        drawn.borrow_mut().tabs = vec![Bounds::default(); self.tabs.len()];
         div()
             .id("tabs")
+            .relative()
+            .child(
+                canvas(move |b, _, _| drawn.borrow_mut().bar = b, |_, _, _, _| {})
+                    .absolute()
+                    .size_full(),
+            )
             .flex()
             .flex_1()
             .min_w_0()
@@ -401,7 +427,7 @@ impl Shell {
             .px_1()
             .gap_1()
             .overflow_hidden()
-            .children((0..self.tabs.len()).map(|ix| self.render_tab(ix, &weak, &others, cx)))
+            .children(tabs)
             // Blocks the title bar's drag area too, or a real click moves the window instead
             // (0.1.3: "+" did nothing).
             .child(
@@ -435,14 +461,37 @@ impl Shell {
             .root()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| title.to_string());
+        let mark = t.read(cx).tab_mark();
+        let mut tip = tip;
+        for line in mark
+            .paused
+            .map(String::from)
+            .into_iter()
+            .chain((mark.changed > 0).then(|| s::uncommitted_files(mark.changed)))
+        {
+            tip = format!("{tip}\n{line}");
+        }
         let active = ix == self.active;
         let (w1, others) = (weak.clone(), others.to_vec());
-        let drag = DraggedTab {
-            ix,
-            title: title.clone(),
-        };
+        let id = t.entity_id();
+        let held = self.drag.as_ref().is_some_and(|d| d.tab == id);
+        let (drawn, holder) = (self.drawn.clone(), weak.clone());
         div()
             .id(("tab", ix))
+            .relative()
+            .child(
+                canvas(
+                    move |b, _, _| {
+                        if let Some(t) = drawn.borrow_mut().tabs.get_mut(ix) {
+                            *t = b;
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0(),
+            )
+            .when(held, |d| d.opacity(0.6))
             // The title bar is the window's drag area: a tab blocks it, so a press drags
             // the tab rather than the window (maintainer, 2026-12-18: tab moves glitched).
             .occlude()
@@ -464,6 +513,14 @@ impl Shell {
                         .mr_1()
                         .text_color(theme.muted_foreground),
                 )
+            })
+            // A tab you are looking at says what is running in its own header bar.
+            .map(|d| {
+                if !active && t.read(cx).is_working() {
+                    d.child(crate::ui::pattern::spinner(cx))
+                } else {
+                    d.children(tab_mark(ix, mark, &theme))
+                }
             })
             .child(
                 clip(("tab-title", ix), title.to_string())
@@ -492,9 +549,12 @@ impl Shell {
                     cx.stop_propagation();
                 }),
             )
-            .on_drag(drag, |d: &DraggedTab, _, _, cx| cx.new(|_| d.clone()))
-            .drag_over::<DraggedTab>(move |st, _, _, cx| st.bg(cx.theme().list_active))
-            .on_drop(cx.listener(move |this, d: &DraggedTab, _, cx| this.reorder(d.ix, ix, cx)))
+            // The rest of the drag is followed by `drag::follow`.
+            .on_drag(drag::DraggedTab(title), move |d, _, _, cx| {
+                let title = d.0.clone();
+                let _ = holder.update(cx, |this, cx| this.drag_started(id, title.clone(), cx));
+                cx.new(|_| Ghost(title))
+            })
             .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                 tab_menu(menu, ix, &w1, &others)
             }))
@@ -515,15 +575,35 @@ impl Shell {
             });
             return;
         }
-        if keep < self.tabs.len() {
-            let t = self.tabs[keep].clone();
-            self.tabs = vec![t];
-            self.active = 0;
-            self.focus_active(window, cx);
-            cx.defer(app_state::save_session);
-            cx.notify();
+        let only = move |this: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            if let Some(keep) = this.index_of(kept) {
+                let t = this.tabs[keep].clone();
+                this.tabs = vec![t];
+                this.active = 0;
+                this.focus_active(w, cx);
+                cx.defer(app_state::save_session);
+                cx.notify();
+            }
+        };
+        let others: Vec<EntityId> = self
+            .tabs
+            .iter()
+            .map(|t| t.entity_id())
+            .filter(|id| *id != kept)
+            .collect();
+        if self.terminals_free(&others, window, cx, only) {
+            only(self, window, cx);
         }
     }
+}
+
+/// Closes `window`, everything in it having been asked about. Once the shell's own change is done:
+/// saving the session reads every shell, and reading one while it changes ends the app.
+fn close_window(window: &mut Window, cx: &mut Context<Shell>) {
+    window.defer(cx, |window, cx| {
+        app_state::window_closing(window.window_handle(), cx);
+        window.remove_window();
+    });
 }
 
 impl Render for Shell {
@@ -536,6 +616,7 @@ impl Render for Shell {
         );
         window.set_window_title(&window_title);
         let body = self.tabs.get(self.active).cloned();
+        let shell = cx.entity().downgrade();
         div()
             .id("shell")
             .size_full()
@@ -552,14 +633,15 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &PrevTab, w, cx| this.step(-1, w, cx)))
             .on_action(cx.listener(|this, _: &MoveTabToNewWindow, w, cx| {
                 let ix = this.active;
-                this.move_to_new_window(ix, w, cx)
+                this.move_to_new_window(ix, None, w, cx)
             }))
             .on_action(|_: &NewWindow, _, cx| app_state::open_window(WindowSession::default(), cx))
             // Ctrl+wheel (Cmd on macOS) zooms, caught before any list scrolls.
             .child(
                 canvas(
                     |_, _, _| {},
-                    |_, _, window, _| {
+                    move |_, _, window, _| {
+                        drag::follow(shell, window);
                         // A drag lasts only while the left button is held. GPUI starts one on
                         // any move after a press whose release it missed (a click on a tab,
                         // then the tab followed the pointer: maintainer, 2026-12-18), so a move
@@ -606,24 +688,45 @@ impl Render for Shell {
                             .child(window_title),
                     ),
             )
-            .child(
-                div()
-                    .id("shell-body")
-                    .flex_1()
-                    .min_h_0()
-                    // A tab dragged out of the tab bar and dropped here tears off into a window.
-                    .drag_over::<DraggedTab>(|st, _, _, cx| {
-                        st.border_2().border_color(cx.theme().drag_border)
-                    })
-                    .on_drop(cx.listener(|this, d: &DraggedTab, w, cx| {
-                        this.move_to_new_window(d.ix, w, cx)
-                    }))
-                    .children(body),
-            )
+            .child(div().id("shell-body").flex_1().min_h_0().children(body))
     }
 }
 
 /// A tab's right-click menu: close, close others, and move to a new or another window.
+/// A tab's mark: a warning sign while an operation is paused there, else a dot for uncommitted
+/// changes. What it means is in the tab's tooltip and in the mark's accessible name.
+fn tab_mark(ix: usize, mark: TabMark, theme: &gpui_kit::component::Theme) -> Option<Stateful<Div>> {
+    let (words, shape) = match mark {
+        TabMark {
+            paused: Some(words),
+            ..
+        } => (
+            words.to_string(),
+            crate::ui::icons::inline(crate::ui::icons::WARNING)
+                .text_color(theme.warning)
+                .into_any_element(),
+        ),
+        TabMark { changed: 0, .. } => return None,
+        TabMark { changed, .. } => (
+            s::uncommitted_files(changed),
+            div()
+                .size(px(crate::ui::layout::TAB_DOT))
+                .rounded_full()
+                .bg(theme.foreground)
+                .into_any_element(),
+        ),
+    };
+    Some(
+        div()
+            .id(("tab-mark", ix))
+            .flex_none()
+            .mr_1()
+            .role(gpui_kit::accesskit::Role::Image)
+            .aria_label(words)
+            .child(shape),
+    )
+}
+
 fn tab_menu(
     menu: PopupMenu,
     ix: usize,
@@ -645,7 +748,7 @@ fn tab_menu(
         .separator()
         .item(
             crate::ui::menus::item(s::TAB_MOVE_NEW_WINDOW).on_click(move |_, w, cx| {
-                let _ = c.update(cx, |t, cx| t.move_to_new_window(ix, w, cx));
+                let _ = c.update(cx, |t, cx| t.move_to_new_window(ix, None, w, cx));
             }),
         );
     for (h, name) in others {
@@ -653,7 +756,7 @@ fn tab_menu(
         menu = menu.item(
             crate::ui::menus::item(format!("{} {name}", s::TAB_MOVE_TO)).on_click(
                 move |_, w, cx| {
-                    let _ = w2.update(cx, |t, cx| t.move_to_window(ix, h, w, cx));
+                    let _ = w2.update(cx, |t, cx| t.move_to_window(ix, h, None, w, cx));
                 },
             ),
         );

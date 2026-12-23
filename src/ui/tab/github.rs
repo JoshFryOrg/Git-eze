@@ -138,7 +138,15 @@ fn problem_text(p: Problem) -> String {
     }
 }
 
-fn gh_error(kind: forge_api::ForgeKind, e: GitError) -> String {
+pub(super) fn gh_error(kind: forge_api::ForgeKind, e: GitError) -> String {
+    if let GitError::Failed {
+        command, stderr, ..
+    } = &e
+        && kind == forge_api::ForgeKind::GitHub
+        && let Some(refused) = super::signin_dialog::refusal_text(command, stderr)
+    {
+        return refused;
+    }
     problem_text(forge_api::problem(kind, &e))
 }
 
@@ -185,6 +193,10 @@ impl Tab {
 
     /// What the open repo's forge can do (nothing for plain git or no repo).
     pub(super) fn forge_capabilities(&self) -> forge_api::Capabilities {
+        #[cfg(test)]
+        if let Some(f) = &self.test_forge {
+            return f.capabilities();
+        }
         self.repo
             .as_ref()
             .map_or(forge_api::Capabilities::NONE, |s| {
@@ -194,6 +206,10 @@ impl Tab {
 
     /// The forge backend for the open repo, when origin has a provider with change requests.
     pub(super) fn gh(&self, cx: &App) -> Option<Arc<dyn Forge>> {
+        #[cfg(test)]
+        if let Some(f) = &self.test_forge {
+            return Some(f.clone());
+        }
         if !self.forge_capabilities().change_requests {
             return None;
         }
@@ -619,6 +635,7 @@ impl Tab {
         let Some(gh) = self.gh(cx) else {
             return;
         };
+        self.doing(s::SENDING, "");
         self.run_write(
             window,
             cx,

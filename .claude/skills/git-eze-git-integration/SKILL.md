@@ -31,10 +31,15 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 | Pasteable command in the log | `git::runner::display_command` (POSIX quoting) |
 | No locks or prompts for background reads | `Runner::command`: `Mode::Background` sets `GIT_OPTIONAL_LOCKS=0`, `GIT_TERMINAL_PROMPT=0` |
 | Untranslated output | `Runner::command` sets `LC_ALL=C`, `LANG=C` |
+| The folder decides the repository | `Runner::command` clears `REPO_VARS` (`GIT_DIR`, `GIT_INDEX_FILE`...), which a hook or a shell may have set (2026-12-22). `cli::Context::repo` alone passes `GIT_INDEX_FILE` back on for the current folder, so a hook sees the index `git commit -a` made for it |
+| Passwords in addresses | `hide_passwords`, in `display_command`, `readable` (every stderr) and `Progress`: the log, errors and progress show `name:***@host`. A new place that keeps a program's words goes through it |
 | No console window flashing on Windows | `Runner::command`: `CREATE_NO_WINDOW` |
 | Exit codes that are not failures | `Runner::run_accepting` (e.g. `git diff --no-index` exits 1) |
 | Typed reads | `git::repo::Repo` (`status`, `refs`, `log_page`, `commit_files`, `patch`, `git_path`, `github_repo`) |
 | Typed writes, all `Mode::User` | `git::ops` (`stage`, `unstage`, `discard`, `apply`, `commit_streamed`, `add_to_gitignore`); `git::branch_ops` (checkout, branches, tags, upstream, `fetch_all`, `pull` with `PullMode`, `push_branch_with`, `clone`); `git::rebase` (`interactive_rebase`); `git::history` (`reset` with `ResetMode`, `revert`, `cherry_pick`, `reword_head`, `drop_commit`, `merge`, `rebase_onto`, `continue_op` / `skip_op` / `abort_op`, `create_patch`, `apply_patch_file`); `git::stash` (`stash_push`, `stash_apply`, `stash_pop`, `stash_drop`); `git::reflog::run_undo` |
+| Switching with changes about | `git::switch::{To, Changes, Switched}`, `Repo::switch_to`: a new way to switch goes through it, so it can answer `Blocked` |
+| Discard that can be put back | `git::discarded` (`Repo::{save_file, put_file_back}`), called by `Repo::discard` and before a hunk or line discard |
+| Several commits from the uncommitted work | `git::split_commits`: `Repo::read_work` (`Work`: files and numbered `changes`), `check` (pure), `Repo::commit_groups` (`Made`: commits, and why it stopped), `carry` (pure: the groups over the work as it is after a stop). A file staged in part, renamed, new, deleted, binary or over 100 hunks is one change. `Runner::dry_run` cannot preview it (each commit needs the one before), so the command line's dry run only checks the plan |
 | Interactive rebase | `git::rebase`: `build` / `render` / `parse_todo` (pure), `Repo::rebase_range` (merges counted apart, `RebaseRange::merges`; refuses a base off the branch or nothing to do), `Repo::rebase_keeping_merges` (`--rebase-merges`, no list), `Repo::interactive_rebase` with `GIT_SEQUENCE_EDITOR` = our binary's `--sequence-editor` helper (`helper_main`, called first in `main`); `rebase::shortcuts` for reword / move / squash |
 | Conflicts | `git::conflict`: `parse_unmerged` (`ls-files -u -z`), `classify`, `Doc::parse` / `render` / `resolve` (bytes, round trip exact), `apply_edit` (hand edits keep untouched lines' bytes), `Repo::{conflict, save_resolution, take_side, keep_file, delete_file, take_submodule, reopen_conflict, merge_tool, run_merge_tool}` |
 | In-progress operation | `Repo::in_progress` (`history::in_progress_from`, pure) over `git rev-parse --git-path` markers |
@@ -163,6 +168,10 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
   compare with `worktree::same_path`, never `==`.
 - **A branch is checked out in one worktree only**: look it up in `RepoState::worktrees` before checkout and
   offer to switch there; `worktree::is_held_error` covers a stale list.
+- **A worktree inside the work tree is never a change and never staged** (maintainer, 2026-12-22): git lists it
+  as an untracked folder and `git add` records it as a broken submodule. `Repo::without_worktrees` drops it from
+  every status, `worktree_excludes` keeps folder and whole-tree staging out of it. Another repository's folder
+  still shows.
 - **`git submodule status` puts a describe part after the path** only when checked out; cut it only then.
 - **Local-path submodules need `protocol.file.allow=always`** in tests (git 2.38.1+); tests pass it through
   `GIT_CONFIG_COUNT` on the runner.
@@ -215,7 +224,7 @@ refresh) and parsing only machine formats. A move to libgit2 or gitoxide for rea
 ## Bitbucket credential reads (maintainer exception, 2026-12-16)
 
 The Bitbucket Cloud backend alone consumes a saved git credential for one HTTP exchange (see the explicit
-exception in `rulebook/network-and-privacy.md`). Use `Runner::credential_fill`, whose stderr is discarded
+exception in `rulebook/network-and-privacy.md`). Use `Runner::credential`, whose stderr is discarded
 before logging/errors, with terminal/askpass/GCM interaction disabled. A normal `run_with_input` would retain
 helper stderr and can leak diagnostics containing a password. Keep the exact HTTPS origin path when applying
 `credential.useHttpPath`: `team/repo` and `team/repo.git` can select different helper records. Account choice
@@ -250,3 +259,22 @@ not an ancestor; other errors must be surfaced
 A refresh that imports legacy stack settings carries its repository root through completion. If the tab
 has opened a different repository in the meantime, discard that result before updating state or clearing
 settings. Migration may finish for the original repo; its next read safely retries the identical links.
+
+## Saving a login (`git::saved_login`, 2026-12-22)
+
+- `git credential approve` exits 0 whatever the helper does with it (gh's helper ignores `store`), so `save` reads the
+  login back and says `NotKept` when it is not there.
+- A name or password with a line break would add fields of its own to the credential text: refused (`BadText`).
+- Tests reset the machine's helpers with a local empty `credential.helper`, then add `store --file=` in the temp folder.
+
+## Saved flows (`app::flows`, 0.1.6 phase 19; `decisions/release-flows.md`)
+
+- `file` (strict read and write), `values` (`{version}`), `plan` (what will run), `run` (runs that and nothing else). The
+  app and `git-eze-cli flow` both go through `Place::plan` and `run::start`.
+- **A new kind of step** needs: `Step`, `Step::git_only` (may a stranger's file hold it?), `read_step` and `check_step`,
+  `values::names`, `plan::step`, whose `Facts` must be moved on to how the repository is after it, `command`,
+  `run::step` calling the function its button calls, and the words in `ui/strings/flows.rs`.
+- `run::start` compares whole plans, so a fact that should stop a changed run belongs in `Planned`.
+- A dialog with no field starts on Cancel: UI tests press `ask-ok`, never Enter.
+- Not checked before the run: whether a workflow a CI step names can be started, and its values. That would ask the server
+  while previewing; the step says so when it is reached.

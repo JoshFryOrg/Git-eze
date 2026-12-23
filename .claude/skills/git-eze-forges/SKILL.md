@@ -3,7 +3,7 @@ name: git-eze-forges
 description: Use in Git-eze before changing src/forge/ (the Forge trait, a backend such as forge/github, plain git's NoForge, provider detection, per-host overrides, accounts per provider), before adding a provider backend (GitLab, Azure DevOps, Gitea), or when a view, CLI command or AI task needs change requests, checks or issues.
 ---
 
-last-verified: 2026-12-16
+last-verified: 2026-12-22
 
 # Providers (forges): the reasoning and how to add a backend
 
@@ -59,6 +59,20 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 - Accounts: `gitlab::list_accounts` asks each folder x each host (`account_hosts`: gitlab.com plus overrides to
   `gitlab`); the switcher filters with `forge::accounts::for_host`.
 
+## Starting a CI run (`forge::dispatch`, `github/dispatch.rs`, `gitlab/dispatch.rs`)
+
+- GitHub: a workflow can be started when its file has `on: workflow_dispatch`, which no API says. `gh workflow list`
+  gives the names, one `gh api graphql` reads the whole `.github/workflows` folder at the ref (one call, not one per
+  workflow). Starting is `gh api .../dispatches --input <file>` with `return_run_details: true`, whose answer names
+  the run; `gh workflow run` has no machine output. An older server answers with nothing: then no "Open the run".
+  GitHub also needs the workflow on the default branch; when it is not, its own error is shown.
+- GitLab: one pipeline per ref, so one `Workflow` with no name. Its API does not list what a pipeline asks for, so the
+  CI file (`ci_config_path`, else `.gitlab-ci.yml`) is read at the ref: `spec: inputs` and the global `variables` that
+  have a description. A CI file in another project or on another server is not read: the pipeline starts with none.
+  Included files are not followed.
+- `FakeGh::fail("api-repos/o/r/actions/workflows/11/dispatches", ..)` refuses a start; `FakeGlab` answers it as
+  `api-pipeline` (the path comes before `-X`, or the fake cannot find it).
+
 ## Azure DevOps (`forge/azure`), through `az`
 
 - `forge::detect` keeps `org/project/repo` (`azure::args::repo_path` reads `org/project/_git/repo`,
@@ -113,7 +127,7 @@ repo. Words: `GLOSSARY.md` ("forge", "change request", "capabilities", "plain gi
 ## Bitbucket Cloud (`forge/bitbucket`)
 
 The maintainer authorized direct HTTPS using a saved git credential (phase 6, 2026-12-16). Read the exception
-in `rulebook/network-and-privacy.md` before changing this boundary. `Runner::credential_fill` discards stderr
+in `rulebook/network-and-privacy.md` before changing this boundary. `Runner::credential` discards stderr
 before logging; normal `run_with_input` is unsafe for credential-helper diagnostics. Fill once per HTTP
 exchange, never cache the token, never include HTTP response text in an error, and never follow redirects.
 The transport is injected in tests; no real provider calls are permitted.

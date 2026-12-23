@@ -44,8 +44,11 @@ impl Tab {
                 select("set-ai-profile", choices),
             ));
         }
+        col = col.children(self.render_ai_key(cx));
+        // A hosted service is sent text, never given a folder.
+        let program = crate::ai::hosted::service(st.ai.default_choice().provider).is_none();
         let repo_folder = st.ai.default_choice().workdir == crate::ai::WorkdirPolicy::Repository;
-        col = col.child(row(
+        let folder_row = row(
             s::SET_AI_REPO_FOLDER,
             Some(s::SETH_AI_REPO_FOLDER.into()),
             switch("set-ai-folder", repo_folder, |s| {
@@ -60,7 +63,8 @@ impl Tab {
                     };
                 }
             }),
-        ));
+        );
+        col = col.children(program.then_some(folder_row));
         col = col.child(row(
             s::SET_AI_ADD,
             Some(s::SETH_AI_ADD.into()),
@@ -359,13 +363,32 @@ impl Tab {
                     Item::RepoMore,
                     s::ACCT_GIT_SIGNIN,
                     Some(who.into()),
-                    pointer(
-                        small("set-git-login", s::SET_CHANGE, !busy).on_click(cx.listener(
-                            move |this, _, w, cx| this.prompt_git_login(url.clone(), w, cx),
-                        )),
-                        !busy,
-                    )
-                    .into_any_element(),
+                    div()
+                        .flex()
+                        .gap_2()
+                        .child(pointer(
+                            small("set-git-login-in", s::GL_SIGN_IN, !busy).on_click(
+                                cx.listener(|this, _, w, cx| this.open_git_sign_in(w, cx)),
+                            ),
+                            !busy,
+                        ))
+                        .children(si.username.clone().map(|user| {
+                            pointer(
+                                small("set-git-login-forget", s::GL_FORGET, !busy).on_click(
+                                    cx.listener(move |this, _, w, cx| {
+                                        this.forget_git_login(user.clone(), w, cx)
+                                    }),
+                                ),
+                                !busy,
+                            )
+                        }))
+                        .child(pointer(
+                            small("set-git-login", s::SET_CHANGE, !busy).on_click(cx.listener(
+                                move |this, _, w, cx| this.prompt_git_login(url.clone(), w, cx),
+                            )),
+                            !busy,
+                        ))
+                        .into_any_element(),
                 ));
             }
         }
@@ -443,6 +466,7 @@ impl Tab {
                                 s::RS_LFS_PRUNE_BODY.into(),
                                 s::RS_LFS_PRUNE,
                                 |this, w, cx| {
+                                    this.doing(s::CLEANING_LFS, "");
                                     this.run_write(
                                         w,
                                         cx,

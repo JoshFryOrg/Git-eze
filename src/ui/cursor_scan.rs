@@ -55,6 +55,7 @@ mod tests {
                     "fn ",
                     // Helpers that return a Button or set the pointer themselves.
                     "choice(",
+                    "ghost((",
                     "icon((",
                     "toggle(",
                     "commit_line(",

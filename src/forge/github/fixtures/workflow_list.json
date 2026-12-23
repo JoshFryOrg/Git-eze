@@ -1,0 +1,1 @@
+[{"id": 10, "name": "CI", "path": ".github/workflows/ci.yml"}, {"id": 11, "name": "Release", "path": ".github/workflows/deploy.yml"}, {"id": 12, "name": "Dependabot Updates", "path": "dynamic/dependabot/dependabot-updates"}]

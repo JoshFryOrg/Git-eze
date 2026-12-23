@@ -7,6 +7,7 @@ impl Tab {
     pub(in crate::ui::tab) fn render_detail(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
+        self.shown_files.borrow_mut().clear();
         let pane = div()
             .id("detail")
             .on_hover(Self::closes_label_stack(cx))
@@ -38,17 +39,10 @@ impl Tab {
                         .mx(rems(-0.75))
                         .mt(rems(-0.75))
                         .rounded_none()
-                        .child(div().flex_1().min_w_0().child(format!(
-                            "{in_flight} {}",
-                            if in_flight == 1 {
-                                s::WD_CHANGES_ONE
-                            } else {
-                                s::WD_CHANGES_MANY
-                            }
-                        )))
+                        .child(clip("wd-count", s::uncommitted_files(in_flight)).flex_1())
                         .child(crate::ui::toolbar::pointer(
                             crate::ui::button::secondary("wd-view", crate::ui::button::Size::Small)
-                                .label(s::WD_VIEW)
+                                .label(s::UNCOMMITTED_VIEW)
                                 .on_click(cx.listener(|this, _, _, cx| {
                                     this.select(Selection::WorkingTree, cx)
                                 })),
@@ -71,39 +65,23 @@ impl Tab {
         match state.selected_commit() {
             Some(c) => {
                 let id = c.id.clone();
-                let comparing = matches!(&state.compare, Some((cid, _)) if *cid == c.id);
-                let files: Vec<(String, String, PatchSource)> = match &state.compare {
+                let files: Vec<(String, String, PatchSource)> = match &state.commit_files {
                     Some((cid, files)) if *cid == c.id => files
                         .iter()
                         .map(|f: &ChangedFile| {
                             (
                                 f.status.to_string(),
                                 f.path.clone(),
-                                PatchSource::Compare {
+                                PatchSource::Commit {
                                     id: c.id.clone(),
                                     file: f.clone(),
                                 },
                             )
                         })
                         .collect(),
-                    _ => match &state.commit_files {
-                        Some((cid, files)) if *cid == c.id => files
-                            .iter()
-                            .map(|f: &ChangedFile| {
-                                (
-                                    f.status.to_string(),
-                                    f.path.clone(),
-                                    PatchSource::Commit {
-                                        id: c.id.clone(),
-                                        file: f.clone(),
-                                    },
-                                )
-                            })
-                            .collect(),
-                        _ => Vec::new(),
-                    },
+                    _ => Vec::new(),
                 };
-                let all = self.all_files && !comparing;
+                let all = self.all_files;
                 let mut all_error = None;
                 let files = if all {
                     let changed: HashMap<&str, char> = match &state.commit_files {
@@ -142,7 +120,7 @@ impl Tab {
                     all_error.is_none()
                         && !matches!(&self.all_files_list, Some((cid, _)) if *cid == c.id)
                 } else {
-                    !comparing && !matches!(&state.commit_files, Some((cid, _)) if *cid == c.id)
+                    !matches!(&state.commit_files, Some((cid, _)) if *cid == c.id)
                 };
                 let count = files.len();
                 let rows = self.file_rows(
@@ -212,8 +190,9 @@ impl Tab {
                         .text_xs()
                         .text_color(theme.muted_foreground)
                         .font_family(theme.mono_font_family.clone())
+                        .items_center()
                         .child({
-                            // Clicking the id copies it, as the Commit id button does.
+                            // Clicking the id copies it, as the icon beside it does.
                             let full = c.id.clone();
                             div()
                                 .id("detail-sha")
@@ -225,6 +204,17 @@ impl Tab {
                                     cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
                                 })
                         })
+                        .child(crate::ui::button::in_row(
+                            crate::ui::button::icon(
+                                "copy-sha",
+                                crate::ui::icons::COPY,
+                                s::COPY_SHA,
+                                false,
+                            )
+                            .on_click(move |_, _, cx| {
+                                cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
+                            }),
+                        ))
                         .child(format!(
                             "{} {}",
                             s::PARENTS,
@@ -235,16 +225,6 @@ impl Tab {
                                 .join(", ")
                         )),
                 )
-                .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::secondary("copy-sha", crate::ui::button::Size::Regular)
-                        .icon(crate::ui::icons::COPY)
-                        .label(s::COMMIT_ID_BUTTON)
-                        .tooltip(s::COPY_SHA)
-                        .on_click(move |_, _, cx| {
-                            cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
-                        }),
-                    true,
-                ))
                 .child(
                     div()
                         .flex()
@@ -252,56 +232,28 @@ impl Tab {
                         .justify_between()
                         .child(heading(format!(
                             "{} ({count})",
-                            if comparing {
-                                s::COMPARED_WITH_WORKTREE
-                            } else if all {
-                                s::ALL_FILES
-                            } else {
-                                s::CHANGED_FILES
-                            }
+                            if all { s::ALL_FILES } else { s::CHANGED_FILES }
                         )))
                         .when(!all, |d| d.child(self.view_toggle(cx))),
                 )
-                .when(!comparing, |p| {
+                .child({
                     let weak = cx.entity().downgrade();
-                    p.child(crate::ui::button::segmented(
+                    // In a row of its own, so the column does not stretch it.
+                    div().flex().child(crate::ui::button::segmented(
                         "files-scope",
                         vec![
                             crate::ui::button::Segment::new(s::FILES_CHANGED_ONLY, !all),
                             crate::ui::button::Segment::new(s::FILES_ALL, all)
                                 .tip(s::FILES_ALL_TIP),
                         ],
-                        crate::ui::button::Size::Small,
                         move |i, _, cx| {
                             let _ = weak.update(cx, |this, cx| this.set_all_files(i == 1, cx));
                         },
+                        theme.border,
                     ))
                 })
                 .when_some(all_error, |p, e| {
                     p.child(div().text_color(theme.danger).child(e))
-                })
-                .when(comparing, |p| {
-                    p.child(crate::ui::toolbar::pointer(
-                        crate::ui::button::secondary(
-                            "end-compare",
-                            crate::ui::button::Size::Regular,
-                        )
-                        .label(s::SHOW_COMMIT_CHANGES)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Some(st) = this.repo.as_mut() {
-                                st.compare = None;
-                            }
-                            this.close_diff(cx);
-                        })),
-                        true,
-                    ))
-                    .when(count == 0, |p| {
-                        p.child(
-                            div()
-                                .text_color(theme.muted_foreground)
-                                .child(s::NO_DIFFERENCES),
-                        )
-                    })
                 })
                 .when(loading, |p| {
                     p.child(crate::ui::pattern::loading(s::LOADING, cx))

@@ -81,6 +81,7 @@ mod tests {
             "size.rs",
             // UI tests: pointer positions and scroll geometry are gpui's own window pixels.
             "ui_tests.rs",
+            "ui_tests_drag.rs",
         ];
         let mut bad = Vec::new();
         for entry in walk(std::path::Path::new("src/ui")) {

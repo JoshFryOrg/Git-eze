@@ -35,6 +35,7 @@ impl Tab {
                             .label(s::LFS_SET_UP)
                             .disabled(self.busy)
                             .on_click(cx.listener(|this, _, w, cx| {
+                                this.doing(s::UPDATING_LFS, "");
                                 this.run_write(
                                     w,
                                     cx,
@@ -138,6 +139,7 @@ impl Tab {
                 s::LFS_FORCE_UNLOCK,
                 move |this, window, cx| {
                     let p = p.clone();
+                    this.doing(s::UPDATING_LFS, "");
                     this.run_write(
                         window,
                         cx,
@@ -149,24 +151,27 @@ impl Tab {
                     );
                 },
             ),
-            other => self.run_write(
-                window,
-                cx,
-                move |r| async move {
-                    let r = &r;
-                    {
-                        match &other {
-                            LfsItem::Track(_, p) => r.lfs_track(p).await,
-                            LfsItem::Untrack(p) => r.lfs_untrack(p).await,
-                            LfsItem::Lock(p) => r.lfs_lock(p).await,
-                            LfsItem::Unlock(p) => r.lfs_unlock(p, false).await,
-                            LfsItem::Break(..) => Ok(()),
+            other => {
+                self.doing(s::UPDATING_LFS, "");
+                self.run_write(
+                    window,
+                    cx,
+                    move |r| async move {
+                        let r = &r;
+                        {
+                            match &other {
+                                LfsItem::Track(_, p) => r.lfs_track(p).await,
+                                LfsItem::Untrack(p) => r.lfs_untrack(p).await,
+                                LfsItem::Lock(p) => r.lfs_lock(p).await,
+                                LfsItem::Unlock(p) => r.lfs_unlock(p, false).await,
+                                LfsItem::Break(..) => Ok(()),
+                            }
+                            .map_err(|e| error_text(&e))
                         }
-                        .map_err(|e| error_text(&e))
-                    }
-                },
-                reread,
-            ),
+                    },
+                    reread,
+                )
+            }
         }
     }
 

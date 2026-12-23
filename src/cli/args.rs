@@ -187,6 +187,9 @@ pub enum Cmd {
     /// Commit signing: set it up with an SSH or GPG key, and check a commit's signature.
     #[command(subcommand)]
     Signing(SigningCmd),
+    /// Saved flows: a list of steps, such as a release, run together.
+    #[command(subcommand)]
+    Flow(FlowCmd),
     /// Workspaces: named sets of repositories opened, fetched and checked together.
     #[command(subcommand)]
     Workspace(WorkspaceCmd),
@@ -245,6 +248,16 @@ pub enum SkillCmd {
 pub enum AiCmd {
     /// Whether AI is on, which profile the repository uses, and who is signed in to Claude.
     Status,
+    /// Sets up Claude through Anthropic's API, without Claude Code: the API key is read from
+    /// standard input, tried, and kept by the system's password store. Requests are charged to
+    /// the key's account.
+    KeySet {
+        /// The model to ask (default: Claude Opus 5.6).
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// Removes the API key and stops using Anthropic's API.
+    KeyRemove,
     /// Suggests a commit message for the staged changes; never commits. Without --yes it
     /// stops (exit 3) with what would be sent.
     CommitMessage {
@@ -294,6 +307,17 @@ pub enum AiCmd {
     RebasePlan { base: String },
     /// Reviews the staged changes for likely mistakes.
     Review,
+    /// Suggests how to split the uncommitted changes into several commits; never commits.
+    /// Without --yes it stops (exit 3) with what would be sent. Its --json is the plan
+    /// `ai commit-split-apply` takes, to edit first if you like.
+    CommitSplit,
+    /// Makes the commits of a plan from `ai commit-split`, one after another; asks no AI.
+    /// Refused when the files or the branch changed since the plan. Needs --yes.
+    CommitSplitApply {
+        /// The plan's JSON file, or - for standard input.
+        #[arg(long)]
+        plan: String,
+    },
 }
 
 #[derive(Subcommand, Debug)]
@@ -304,6 +328,13 @@ pub enum AccountCmd {
     Get,
     /// Makes the repository use LOGIN (one of `account list`).
     Use { login: String },
+    /// The name git signs in to the repository's HTTPS remote with, and who keeps the password.
+    GitStatus,
+    /// Hands a name and a token or password to git to keep; the secret is read from standard
+    /// input, never an argument.
+    GitSave { name: String },
+    /// Has git forget the login kept for NAME (default: the one this repository uses).
+    GitForget { name: Option<String> },
 }
 
 #[derive(Subcommand, Debug)]
@@ -625,6 +656,8 @@ pub enum WorkspaceCmd {
     Status { name: String },
     /// Fetches every remote of each repository.
     Fetch { name: String },
+    /// Fetches and catches up each repository's branch, only where nothing needs merging.
+    Pull { name: String },
     /// Opens the workspace's repositories in the running app, one tab each.
     Open { name: String },
 }
@@ -841,12 +874,19 @@ impl Cmd {
                 SparseCmd::Add { .. } => "sparse.add",
                 SparseCmd::Disable => "sparse.disable",
             },
+            Cmd::Flow(c) => match c {
+                FlowCmd::List => "flow.list",
+                FlowCmd::Show(_) => "flow.show",
+                FlowCmd::Plan { .. } => "flow.plan",
+                FlowCmd::Run { .. } => "flow.run",
+            },
             Cmd::Workspace(c) => match c {
                 WorkspaceCmd::List => "workspace.list",
                 WorkspaceCmd::Save { .. } => "workspace.save",
                 WorkspaceCmd::Remove { .. } => "workspace.remove",
                 WorkspaceCmd::Status { .. } => "workspace.status",
                 WorkspaceCmd::Fetch { .. } => "workspace.fetch",
+                WorkspaceCmd::Pull { .. } => "workspace.pull",
                 WorkspaceCmd::Open { .. } => "workspace.open",
             },
             Cmd::Signing(c) => match c {
@@ -868,6 +908,8 @@ impl Cmd {
                 RunCmd::Log { .. } => "run.log",
                 RunCmd::Rerun { .. } => "run.rerun",
                 RunCmd::Cancel { .. } => "run.cancel",
+                RunCmd::Workflows { .. } => "run.workflows",
+                RunCmd::Start { .. } => "run.start",
             },
             Cmd::Issue(c) => match c {
                 IssueCmd::List { .. } => "issue.list",
@@ -893,9 +935,14 @@ impl Cmd {
                 AccountCmd::List => "account.list",
                 AccountCmd::Get => "account.get",
                 AccountCmd::Use { .. } => "account.use",
+                AccountCmd::GitStatus => "account.git-status",
+                AccountCmd::GitSave { .. } => "account.git-save",
+                AccountCmd::GitForget { .. } => "account.git-forget",
             },
             Cmd::Ai(c) => match c {
                 AiCmd::Status => "ai.status",
+                AiCmd::KeySet { .. } => "ai.key-set",
+                AiCmd::KeyRemove => "ai.key-remove",
                 AiCmd::CommitMessage { .. } => "ai.commit-message",
                 AiCmd::Conflict { .. } => "ai.conflict",
                 AiCmd::ExplainError { .. } => "ai.explain-error",
@@ -906,6 +953,8 @@ impl Cmd {
                 AiCmd::StashMessage => "ai.stash-message",
                 AiCmd::RebasePlan { .. } => "ai.rebase-plan",
                 AiCmd::Review => "ai.review",
+                AiCmd::CommitSplit => "ai.commit-split",
+                AiCmd::CommitSplitApply { .. } => "ai.commit-split-apply",
             },
             Cmd::Window(c) => match c {
                 WindowCmd::List => "window.list",

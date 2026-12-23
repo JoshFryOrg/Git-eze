@@ -29,6 +29,11 @@ pub fn tab_bar<B: Styled>(b: B) -> B {
     b.h(rems(2.3))
 }
 
+/// The mark in the tab bar where a dragged tab will land: about 1.45em.
+pub fn landing_mark<B: Styled>(b: B) -> B {
+    b.h(rems(1.45))
+}
+
 /// One tab, and a header row in a list (a sidebar section, the graph's column header): about
 /// 1.85em.
 pub fn header_row<B: Styled>(b: B) -> B {
@@ -45,11 +50,19 @@ pub fn dense_row<B: Styled>(b: B) -> B {
     b.h(rems(1.45))
 }
 
+/// A diff line's height, in rems.
+pub const DIFF_ROW: f32 = 1.35;
+
 /// A diff row (a line, or a hunk divider holding small buttons): 1.35em, so every row of the
 /// virtualised list is the same and a screen holds as many lines as other diff tools (1.6em
 /// showed a third fewer, reported 2026-12-17).
 pub fn diff_row<B: Styled>(b: B) -> B {
-    b.h(rems(1.35))
+    b.h(rems(DIFF_ROW))
+}
+
+/// A diff row whose text wraps: as tall as [`diff_row`] per line of it.
+pub fn diff_row_wrapped<B: Styled>(b: B) -> B {
+    b.min_h(rems(DIFF_ROW)).line_height(rems(DIFF_ROW))
 }
 
 /// The gap between buttons in a row: 0.5em.

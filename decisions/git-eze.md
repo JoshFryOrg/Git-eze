@@ -135,8 +135,8 @@ status: applied
 
 **Answer:** "Windows installer (.msi)" (maintainer, 2026-12-15), not the zip first built. Landed in phase 13e:
 Windows downloads `git-eze-<version>-<target>.msi` (`x86_64` and `aarch64`) with `<asset>.sha256` through gh,
-checks the SHA-256, and after a confirm starts `msiexec /i <file> /passive` (through `cmd /c start`, via `Runner`)
-and quits; the user reopens Git-eze when it finishes. macOS and Linux keep `git-eze-<version>-<target>.tar.gz`
+checks the SHA-256, and after a confirm starts the installer (`msiexec`, via `Runner`) and quits; its last screen
+opens the new version (D17). macOS and Linux keep `git-eze-<version>-<target>.tar.gz`
 and the in-place swap. Phase 14 must build that MSI (see phase 14).
 
 ### D15. How should Git-eze use a different GitHub account for one repository without changing the account your terminals use?
@@ -162,22 +162,13 @@ to 11196); the exe from the MSI drew a repository (text, pictures, graph lines, 
 
 ### D17. Should the installer reopen Git-eze after an update?
 
-status: answered
+status: applied
 
-**Evidence:** An update on Windows runs the `.msi` through `msiexec` after the app quits (`updates::start_installer`,
-D14); `msiexec` has no relaunch of its own, so the confirm tells the user to reopen it. The installer is built
-from `packaging/windows/git-eze.wxs`, and the installer already shows progress, a finished screen and a failure
-screen (the UI skill's maintainer corrections).
-
-- **A. A "Launch Git-eze" box ticked on the finished screen (recommended).** Example: after an update the
-  installer's last screen has "Launch Git-eze" ticked; Finish opens the app. Drawback: a custom action in the
-  `.wxs` to keep working across WiX releases.
-- **B. Keep it as it is.** Example: the confirm says "Git-eze closes to install the update; open it again
-  when the installer finishes". Drawback: one more step for every update.
-
-**Recommendation:** A, because every update otherwise ends with the user hunting for the app.
-
-**Answer:** A (maintainer, 2026-12-21): a ticked "Launch Git-eze" box on the installer's finished screen.
+**Answer:** A (maintainer, 2026-12-21): a ticked "Launch Git-eze" box on the installer's finished screen. Landed in
+release 0.1.6 phase 11 (`packaging/windows/git-eze.wxs`): an update shows the installer's own screens
+(`GITEZE_UPDATE=1` leaves out the PATH question), and Finish starts the app from the box, as the user and without
+waiting. The app's update helper starts nothing after the installer, or the app would open twice. An unattended run
+(`/qn`, `/passive`) shows no last screen, so it opens nothing.
 
 ## Feature map (2026-12-14, where each feature was built)
 
@@ -200,4 +191,5 @@ checklist for local and GitHub features. Its source is AGPLv3: ideas only, no co
 | Git LFS full: detect and install, track/untrack, real content in diffs, locking, storage | 12 |
 | Tabs, palette, keyboard navigation, themes, scaling, diff search and word highlights, image diffs | 13 |
 | Multiple windows: new window, open in new window, tab drag-out, shared per-repo state, session restore | 13b |
-| Out of scope for now: built-in editor and terminal, git-annex, Markdown/Mermaid previews, permalinks to forges other than GitHub, cloud patches | - |
+| Built-in terminal (maintainer, 2026-12-22: "We should add a built-in terminal.", reversing "out of scope") | 0.1.6, phase 14 (done) |
+| Out of scope for now: git-annex, Markdown/Mermaid previews, permalinks to forges other than GitHub, cloud patches | - |

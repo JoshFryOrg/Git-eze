@@ -62,6 +62,15 @@ pub struct DiffRows {
 }
 
 impl DiffRows {
+    /// How many rows the unified or split view has.
+    pub fn count(&self, split: bool) -> usize {
+        if split {
+            self.split.len()
+        } else {
+            self.unified.len()
+        }
+    }
+
     /// The rows for `patch`, word changes found at `unit` (`None`: whole lines only).
     pub fn build(patch: &FilePatch, unit: Option<Unit>, colours: Option<&Colours>) -> Self {
         let mut out = Self {
@@ -177,6 +186,38 @@ impl DiffRows {
         }
     }
 
+    /// How many characters row `ix` shows on its longer side.
+    fn chars(&self, ix: usize, split: bool) -> usize {
+        let len = |c: &Cell| c.text.chars().count();
+        if split {
+            match &self.split[ix] {
+                SplitRow::Pair(l, r) => {
+                    let len = |c: &Option<Cell>| c.as_ref().map_or(0, len);
+                    len(l).max(len(r))
+                }
+                SplitRow::Hunk(_) => 0,
+            }
+        } else {
+            match &self.unified[ix] {
+                Row::Line(c) => len(c),
+                Row::Hunk(_) => 0,
+            }
+        }
+    }
+
+    /// Where each row lands when lines wrap after `columns` characters.
+    pub fn wrapped(&self, split: bool, columns: usize) -> WrappedLines {
+        let count = self.count(split);
+        let mut above = Vec::with_capacity(count + 1);
+        let mut total = 0;
+        above.push(0);
+        for ix in 0..count {
+            total += self.chars(ix, split).div_ceil(columns.max(1)).max(1);
+            above.push(total);
+        }
+        WrappedLines(above)
+    }
+
     /// Every shown line once, in order, for finding text in the diff.
     pub fn lines(&self) -> impl Iterator<Item = &Cell> {
         self.unified.iter().filter_map(|r| match r {
@@ -200,6 +241,33 @@ impl DiffRows {
                 .find(|&r| r < from)
                 .unwrap_or(*rows.last().expect("not empty"))
         })
+    }
+}
+
+/// For a wrapped diff, the lines drawn above each row, then the total: counted from characters
+/// (the font is monospaced), so off by a little where a line breaks early between words. Rows are
+/// measured as they are drawn; this places the ones that are not.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WrappedLines(Vec<usize>);
+
+impl WrappedLines {
+    pub fn above(&self, row: usize) -> usize {
+        self.0.get(row).copied().unwrap_or_else(|| self.total())
+    }
+
+    pub fn total(&self) -> usize {
+        self.0.last().copied().unwrap_or(0)
+    }
+
+    /// The row drawn at `line`.
+    pub fn row_of(&self, line: usize) -> usize {
+        let past = self.0.partition_point(|&above| above <= line);
+        past.saturating_sub(1).min(self.0.len().saturating_sub(2))
+    }
+
+    /// The row at the share `f` (0 to 1) of the whole height.
+    pub fn row_at(&self, f: f32) -> usize {
+        self.row_of((f * self.total() as f32) as usize)
     }
 }
 
@@ -598,5 +666,32 @@ mod overview_tests {
         assert_eq!(added.syntax.first(), Some(&(4..7, "keyword")));
         // No grammar, no colours.
         assert!(Colours::build("a.unknownext", &fp, None, None).is_none());
+    }
+
+    #[test]
+    fn wrapped_rows_are_placed_by_their_lines() {
+        let line = |n: usize| {
+            Row::Line(Cell {
+                kind: LineKind::Context,
+                no: 1,
+                old_no: None,
+                text: "x".repeat(n),
+                words: Box::default(),
+                syntax: Box::default(),
+                at: (0, 0),
+            })
+        };
+        let rows = DiffRows {
+            unified: vec![Row::Hunk(0), line(0), line(25), line(10)],
+            ..Default::default()
+        };
+        let w = rows.wrapped(false, 10);
+        assert_eq!(w, WrappedLines(vec![0, 1, 2, 5, 6]));
+        assert_eq!((w.above(2), w.above(9), w.total()), (2, 6, 6));
+        // Every line of a wrapped row is that row; past the end is the last one.
+        let at: Vec<usize> = [0, 2, 3, 4, 5, 99].map(|l| w.row_of(l)).into();
+        assert_eq!(at, [0, 2, 2, 2, 3, 3]);
+        assert_eq!((w.row_at(0.), w.row_at(0.5), w.row_at(1.)), (0, 2, 3));
+        assert_eq!(WrappedLines::default().row_of(4), 0);
     }
 }

@@ -21,7 +21,8 @@ pub enum PullMode {
     FfIfPossible,
     /// Only fast-forward; fails when the branches have diverged (`git pull --ff-only`).
     FfOnly,
-    /// Rebase local commits onto the upstream (`git pull --rebase`).
+    /// Rebase local commits onto the upstream, keeping merges made here (`git pull
+    /// --rebase=merges`; plain `--rebase` would flatten them).
     Rebase,
 }
 
@@ -30,7 +31,7 @@ impl PullMode {
         match self {
             PullMode::FfIfPossible => &["pull", "--progress", "--no-rebase", "--ff"],
             PullMode::FfOnly => &["pull", "--progress", "--ff-only"],
-            PullMode::Rebase => &["pull", "--progress", "--rebase"],
+            PullMode::Rebase => &["pull", "--progress", "--rebase=merges"],
         }
     }
 }
@@ -155,11 +156,6 @@ pub fn lost_args(plan: &DeletePlan, which: DeleteWhere) -> Option<Vec<String>> {
     a.push("--".into());
     Some(a)
 }
-/// The local branch name a remote branch checks out as: the part after the remote.
-pub fn local_name_for(remote_branch: &str, remotes: &[String]) -> Option<String> {
-    super::refs::split_remote(remote_branch, remotes).map(|(_, b)| b.to_string())
-}
-
 /// The folder a clone of `url` goes into by default: its last path part without `.git`.
 pub fn clone_folder_name(url: &str) -> Option<String> {
     let trimmed = url.trim().trim_end_matches(['/', '\\']);
@@ -263,6 +259,50 @@ impl Repo {
         self.rebase_onto(onto).await
     }
 
+    /// The local branch to use for `remote_branch` (`upstream/main`): its own name, unless a
+    /// branch of that name follows another remote branch. That one is somebody else's `main`,
+    /// so this gets a name of its own (`upstream-main`). `None` when no remote has it.
+    pub async fn local_branch_for(
+        &self,
+        remote_branch: &str,
+        remotes: &[String],
+    ) -> Result<Option<String>, GitError> {
+        let Some((remote, name)) = super::refs::split_remote(remote_branch, remotes) else {
+            return Ok(None);
+        };
+        let ours = format!("refs/remotes/{remote_branch}");
+        let mut local = name.to_string();
+        for n in 1.. {
+            let out = self
+                .git
+                .run_async(
+                    [
+                        "for-each-ref",
+                        "--format=%(refname)%00%(upstream)",
+                        &format!("refs/heads/{local}"),
+                    ],
+                    Mode::Background,
+                )
+                .await?;
+            // The pattern also matches branches under `<local>/`.
+            let out = String::from_utf8_lossy(&out);
+            let own = format!("refs/heads/{local}");
+            let follows = out
+                .lines()
+                .filter_map(|l| l.split_once('\0'))
+                .find(|(name, _)| *name == own)
+                .map(|(_, upstream)| upstream);
+            if follows.is_none_or(|up| up.is_empty() || up == ours) {
+                break;
+            }
+            local = match n {
+                1 => format!("{remote}-{name}"),
+                _ => format!("{remote}-{name}-{n}"),
+            };
+        }
+        Ok(Some(local))
+    }
+
     /// Checks out a remote branch: switches to the local branch of the same name if there is
     /// one, otherwise creates it tracking the remote branch.
     pub async fn checkout_remote(&self, remote_branch: &str, local: &str) -> Result<(), GitError> {
@@ -314,14 +354,8 @@ impl Repo {
         }))
     }
 
-    /// Checks out `local` and fast-forwards it to `remote_branch` (it is only behind).
-    pub async fn checkout_and_fast_forward(
-        &self,
-        remote_branch: &str,
-        local: &str,
-    ) -> Result<(), GitError> {
-        self.check_branch_name(local).await?;
-        self.user(vec!["switch".into(), local.into()]).await?;
+    /// Fast-forwards the checked-out branch to `remote_branch` (it is only behind).
+    pub(super) async fn fast_forward_to(&self, remote_branch: &str) -> Result<(), GitError> {
         self.user(vec![
             "merge".into(),
             "--ff-only".into(),
@@ -699,6 +733,27 @@ impl Repo {
             .map(|_| ())
     }
 
+    /// Fetches what the current branch syncs with, and nothing else.
+    pub async fn fetch_upstream(&self, progress: &Progress) -> Result<(), GitError> {
+        self.git
+            .run_streaming_async(["fetch", "--progress"], Mode::User, progress)
+            .await
+            .map(|_| ())
+    }
+
+    /// Whether the branch the current one syncs with still exists here.
+    pub async fn has_upstream_commit(&self) -> bool {
+        let args = ["rev-parse", "--verify", "--quiet", "@{upstream}^{commit}"];
+        self.git.run_async(args, Mode::Background).await.is_ok()
+    }
+
+    /// Moves the current branch straight ahead to the one it syncs with, or refuses: never a
+    /// merge commit, a rebase or a stash, whatever the user's settings say.
+    pub async fn catch_up(&self) -> Result<(), GitError> {
+        let args = ["merge", "--ff-only", "--no-autostash", "@{upstream}"];
+        self.git.run_async(args, Mode::User).await.map(|_| ())
+    }
+
     pub async fn pull(&self, how: PullMode, progress: &Progress) -> Result<(), GitError> {
         self.git
             .run_streaming_async(how.args().iter().copied(), Mode::User, progress)
@@ -734,22 +789,9 @@ impl Repo {
         }
         if force {
             // What the remote branch held at the last fetch: the commits a force-push replaces.
-            if let Ok(up) = self
-                .git
-                .run_async(
-                    [
-                        "rev-parse",
-                        "--abbrev-ref",
-                        "--symbolic-full-name",
-                        "@{upstream}",
-                    ],
-                    Mode::Background,
-                )
-                .await
-            {
-                let up = String::from_utf8_lossy(&up).trim().to_string();
-                self.backup("force-push", "@{upstream}", &format!("remotes/{up}"))
-                    .await?;
+            if let Some(to) = self.push_target().await {
+                let what = format!("remotes/{}", to.name);
+                self.backup("force-push", &to.seen, &what).await?;
             }
             args.push("--force-with-lease".into());
             args.push("--force-if-includes".into());

@@ -200,7 +200,7 @@ pub async fn redo(cx: &Context) -> Result<Outcome, CliError> {
 
 /// Runs a long command with its progress lines on stderr (not with `--json`, whose stderr
 /// stays quiet unless something fails).
-async fn with_progress<T, F: Future<Output = Result<T, crate::git::GitError>>>(
+pub(crate) async fn with_progress<T, F: Future<Output = Result<T, crate::git::GitError>>>(
     cx: &Context,
     f: impl FnOnce(Progress) -> F,
 ) -> Result<T, crate::git::GitError> {

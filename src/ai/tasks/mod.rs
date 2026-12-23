@@ -11,6 +11,7 @@ pub mod pr_text;
 pub mod range_summary;
 pub mod rebase_plan;
 pub mod review;
+pub mod split_commits;
 pub mod stash_message;
 
 /// Every task's schema (a test checks each is one line of valid JSON).
@@ -25,6 +26,7 @@ pub const SCHEMAS: &[&str] = &[
     stash_message::SCHEMA,
     rebase_plan::SCHEMA,
     review::SCHEMA,
+    split_commits::SCHEMA,
 ];
 
 use serde_json::Value;

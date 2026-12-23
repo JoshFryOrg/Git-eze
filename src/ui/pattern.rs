@@ -93,6 +93,20 @@ pub fn waiting(text: impl Into<SharedString>, cx: &App) -> Div {
         .child(text.into())
 }
 
+/// The one small spinner: something is running or loading here.
+pub fn spinner(cx: &App) -> gpui_kit::component::spinner::Spinner {
+    gpui_kit::component::spinner::Spinner::new()
+        .small()
+        .color(cx.theme().primary)
+}
+
+/// The same on a filled background, in its text colour, at a label's size.
+pub fn spinner_in(color: Hsla) -> gpui_kit::component::spinner::Spinner {
+    gpui_kit::component::spinner::Spinner::new()
+        .xsmall()
+        .color(color)
+}
+
 /// The loading state: an animated spinner in the empty state's place, never a bare "Loading…"
 /// (maintainer, 2026-12-18). A more precise word ("Loading more commits…") stays beside it; the
 /// generic one is left out, since the spinner already says it.
@@ -105,11 +119,7 @@ pub fn loading(text: impl Into<SharedString>, cx: &App) -> Div {
         .items_center()
         .gap_2()
         .text_color(cx.theme().muted_foreground)
-        .child(
-            gpui_kit::component::spinner::Spinner::new()
-                .small()
-                .color(cx.theme().primary),
-        )
+        .child(spinner(cx))
         .when(text.as_ref() != crate::ui::strings::LOADING, |d| {
             d.child(text)
         })

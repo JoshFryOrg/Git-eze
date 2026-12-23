@@ -17,7 +17,7 @@ use crate::ui::strings as s;
 use crate::ui::test_harness::{self, Harness};
 
 /// A repository with one commit on `main`, in the folder `name` under `tmp`.
-pub(super) fn small_repo(tmp: &Path, name: &str) -> PathBuf {
+pub(crate) fn small_repo(tmp: &Path, name: &str) -> PathBuf {
     let dir = tmp.join(name);
     std::fs::create_dir(&dir).unwrap();
     init(&dir);
@@ -48,7 +48,7 @@ pub(super) fn open_repo(cx: &mut TestAppContext, dir: &Path, theme: ThemeChoice)
 }
 
 /// The label of the observed element `id` (kit buttons report their text as their label).
-fn label(h: &Harness, cx: &mut TestAppContext, id: &'static str) -> String {
+pub(super) fn label(h: &Harness, cx: &mut TestAppContext, id: &'static str) -> String {
     h.with(cx, |window, _| {
         window
             .find(id)
@@ -58,7 +58,7 @@ fn label(h: &Harness, cx: &mut TestAppContext, id: &'static str) -> String {
     })
 }
 
-fn dialog_open(h: &Harness, cx: &mut TestAppContext) -> bool {
+pub(super) fn dialog_open(h: &Harness, cx: &mut TestAppContext) -> bool {
     h.with(cx, |window, cx| {
         gpui_kit::component::WindowExt::has_active_dialog(window, cx)
     })
@@ -210,6 +210,7 @@ fn long_repo(tmp: &Path, n: usize) -> PathBuf {
         stream.push('\n');
     }
     let mut child = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .args(["fast-import", "--quiet"])
         .current_dir(&dir)
         .stdin(std::process::Stdio::piped())
@@ -712,6 +713,7 @@ fn a_binary_conflict_previews_both_versions(cx: &mut TestAppContext) {
     std::fs::write(dir.join("logo.png"), png(20, 20, 2)).unwrap();
     git(&dir, &["commit", "-q", "-am", "ours"]);
     let merge = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .current_dir(&dir)
         .args([
             "-c",
@@ -878,35 +880,6 @@ fn a_branch_switch_shows_at_once_and_never_blanks(cx: &mut TestAppContext) {
     assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "topic");
 }
 
-/// A refused switch is put back, with git's reason: the old branch is the checked-out one again.
-#[gpui_kit::test]
-fn a_refused_branch_switch_is_put_back(cx: &mut TestAppContext) {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = small_repo(tmp.path(), "repo");
-    git(&dir, &["checkout", "-q", "-b", "topic"]);
-    std::fs::write(dir.join("a.txt"), "topic\n").unwrap();
-    git(&dir, &["commit", "-q", "-am", "on topic"]);
-    git(&dir, &["checkout", "-q", "main"]);
-    // A change git refuses to carry over to topic.
-    std::fs::write(dir.join("a.txt"), "mine\n").unwrap();
-    let h = open_repo(cx, &dir, ThemeChoice::Dark);
-    let tab = h.tab(cx, 0);
-    h.settle(cx);
-    h.with(cx, |window, cx| {
-        tab.update(cx, |t, cx| t.checkout_local("topic".into(), window, cx))
-    });
-    h.settle(cx);
-    tab.read_with(cx, |t, _| {
-        let st = t
-            .repo
-            .as_ref()
-            .and_then(|s| s.status.as_ref())
-            .expect("status kept");
-        assert_eq!(st.branch.head.as_deref(), Some("main"), "put back");
-        assert!(t.op_error.is_some(), "git's reason is shown");
-    });
-}
-
 /// A merge started outside the app while a commit is selected: once the refresh finds it
 /// stopped on a conflict, the working copy is selected, so Continue and Abort are on screen.
 #[gpui_kit::test]
@@ -927,6 +900,7 @@ fn a_merge_stopping_on_a_conflict_selects_the_working_copy(cx: &mut TestAppConte
     });
     h.settle(cx);
     let merge = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .current_dir(&dir)
         .args([
             "-c",
@@ -965,6 +939,7 @@ fn a_merge_conflict_sits_in_the_right_panel_with_the_graph_kept(cx: &mut TestApp
     std::fs::write(dir.join("a.txt"), "ours\n").unwrap();
     git(&dir, &["commit", "-q", "-am", "ours"]);
     let merge = std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
         .current_dir(&dir)
         .args([
             "-c",

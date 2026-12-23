@@ -124,6 +124,12 @@ pub fn split_remote<'a>(name: &'a str, remotes: &[String]) -> Option<(&'a str, &
         .map(|r| (&name[..r.len()], &name[r.len() + 1..]))
 }
 
+/// What the server calls the branch `head`: its upstream's name there, else its own.
+pub fn on_server(head: &str, upstream: Option<&str>, remotes: &[String]) -> String {
+    let up = upstream.and_then(|u| split_remote(u, remotes));
+    up.map_or(head, |(_, b)| b).to_string()
+}
+
 /// Reads `git ls-remote --tags <remote>` (`<id>\trefs/tags/<name>`, plus `^{}` peeled lines) into
 /// the set of tag names the remote has.
 pub fn parse_ls_remote_tags(bytes: &[u8]) -> std::collections::HashSet<String> {

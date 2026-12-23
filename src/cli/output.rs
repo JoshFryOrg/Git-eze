@@ -14,6 +14,7 @@ use super::exit;
 pub const SCHEMA: &str = "git-eze.cli/1";
 
 /// A command's answer: the data for `--json` and the text for a person.
+#[derive(Debug)]
 pub struct Outcome {
     pub data: Value,
     pub human: String,

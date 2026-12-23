@@ -59,7 +59,7 @@ jobs:
         if: steps.changed.outputs.code == 'true'
         with:
           shared-key: linux
-      - uses: taiki-e/install-action@cb21635faa06ceaf680d847699fdb2eecaf38b39 # v2.91.6
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         if: steps.changed.outputs.code == 'true'
         with:
           tool: cargo-nextest
@@ -96,4 +96,4 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npx -y aislop@0.24.3 ci
+      - run: npx -y aislop@0.25.1 ci

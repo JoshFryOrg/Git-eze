@@ -76,19 +76,28 @@ impl Tab {
                         this.open_palette(tools::PaletteKind::Repos, w, cx)
                     })),
             )
-            .children(branch.map(|b| {
-                clip("branch-title", b)
-                    .flex_shrink(1.)
-                    .max_w(px(260.))
-                    .text_color(theme.muted_foreground)
-            }))
+            .children(
+                self.switching_to()
+                    .map(String::from)
+                    .or(branch)
+                    .map(|b| self.render_branch_switch(b, cx)),
+            )
             .when(self.repo.is_some(), |d| {
                 d.child(self.render_history_buttons(cx))
                     .child(crate::ui::toolbar::separator(cx))
                     .child(self.render_remote_buttons(cx))
                     .children(self.render_checks_button(cx))
             })
-            .child(div().flex_1())
+            // What is running: always here, in the bar's free room (maintainer, 2026-12-22).
+            .child(
+                div()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .flex()
+                    .justify_center()
+                    .px_3()
+                    .children(self.activity_status(cx)),
+            )
             .when(self.narrow, |d| d.child(self.render_more_menu(cx)))
             .when(!self.narrow, |d| d.child(self.render_open_button(cx)))
             .when(
@@ -121,6 +130,14 @@ impl Tab {
                         })),
                 )
             })
+            .when(!self.narrow && self.repo.is_some(), |d| {
+                d.child(
+                    self.tool("terminal", crate::ui::icons::TERMINAL, s::TERM_TITLE)
+                        .tooltip(crate::ui::keymap::tip_with_keys("toggle-terminal"))
+                        .selected(self.terminal_shown())
+                        .on_click(cx.listener(|this, _, w, cx| this.click_terminal(w, cx))),
+                )
+            })
             .when(!self.narrow, |d| {
                 d.child(
                     self.tool("log", crate::ui::icons::COMMAND_LOG, s::TB_LOG)
@@ -135,7 +152,45 @@ impl Tab {
                         ),
                 )
             });
-        div().flex_none().relative().child(bar).children(shades)
+        div()
+            .flex_none()
+            .relative()
+            .child(bar)
+            .children(shades)
+            .children(self.activity_line())
+    }
+
+    /// The branch you are on: a click opens the palette ready to pick another.
+    fn render_branch_switch(&self, branch: String, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = cx.theme();
+        let tip = format!(
+            "{branch}\n{}",
+            crate::ui::keymap::tip_with_keys("switch-branch")
+        );
+        div()
+            .id("branch-switch")
+            .flex_shrink(1.)
+            .min_w(px(48.))
+            .max_w(px(260.))
+            .px_1()
+            .radius_box()
+            .cursor_pointer()
+            .text_color(theme.muted_foreground)
+            .hover(|d| d.bg(theme.list_hover))
+            .flex()
+            .items_center()
+            .gap_1()
+            .child(crate::ui::labels::clip_with_tip(
+                "branch-title",
+                branch,
+                tip,
+            ))
+            .child(icons::inline(icons::MENU_CARET).flex_none())
+            .on_click(
+                cx.listener(|this, _, w, cx| {
+                    this.open_palette(tools::PaletteKind::Branches, w, cx)
+                }),
+            )
     }
 
     /// On a narrow window: Open, Clone (the wide Open button's menu order) and the command log
@@ -149,6 +204,7 @@ impl Tab {
             s::SHOW_LOG
         };
         let height = px(crate::ui::toolbar::HEIGHT_NARROW);
+        let has_repo = self.repo.is_some();
         // Icon-only, so the square ghost (a bordered button's label padding pushed the icon out
         // of sight), on the same soft pill as the toolbar items beside it.
         let button = crate::ui::button::ghost("toolbar-more", crate::ui::button::Size::Regular)
@@ -170,6 +226,15 @@ impl Tab {
                                     let _ = weak.update(cx, |t, cx| f(t, w, cx));
                                 })
                         };
+                    let menu = if has_repo {
+                        menu.item(item(
+                            s::CMD_TOGGLE_TERMINAL,
+                            crate::ui::icons::TERMINAL,
+                            |t, w, cx| t.click_terminal(w, cx),
+                        ))
+                    } else {
+                        menu
+                    };
                     menu.item(item(
                         s::OPEN_REPO,
                         crate::ui::icons::OPEN_REPO,

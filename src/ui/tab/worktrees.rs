@@ -425,6 +425,7 @@ impl Tab {
     pub(super) fn switch_to_worktree(&mut self, path: PathBuf, cx: &mut Context<Self>) {
         self.close_diff(cx);
         self.rebase = None;
+        self.split = None;
         self.conflict = None;
         self.repo_page = None;
         self.open(path, cx);
@@ -441,6 +442,7 @@ impl Tab {
         if target == super::tools::Target::Here {
             self.close_diff(cx);
             self.rebase = None;
+            self.split = None;
             self.conflict = None;
             self.repo_page = None;
         }
@@ -536,6 +538,7 @@ impl Tab {
             s::WT_LOCK_OK,
             move |this, v, window, cx| {
                 let (path, reason) = (path.clone(), v[0].clone());
+                this.doing(s::UPDATING_FOLDER, "");
                 this.run_write(
                     window,
                     cx,
@@ -552,6 +555,7 @@ impl Tab {
     }
 
     fn unlock_worktree(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::UPDATING_FOLDER, "");
         self.run_write(
             window,
             cx,
@@ -564,6 +568,7 @@ impl Tab {
     }
 
     fn prune_worktrees(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::UPDATING_FOLDER, "");
         self.run_write(
             window,
             cx,
@@ -587,6 +592,7 @@ impl Tab {
             s::WT_REMOVE_OK,
             move |this, window, cx| {
                 let path = w.path.clone();
+                this.doing(s::REMOVING_FOLDER, "");
                 this.run_write_with(
                     window,
                     cx,
@@ -627,6 +633,7 @@ impl Tab {
                                 s::WT_FORCE_OK,
                                 move |this, window, cx| {
                                     let (path, branch) = (path.clone(), branch.clone());
+                                    this.doing(s::REMOVING_FOLDER, "");
                                     this.run_write(
                                         window,
                                         cx,
@@ -740,6 +747,7 @@ impl Tab {
                             },
                         };
                         let open = path.clone();
+                        this.doing(s::ADDING_FOLDER, "");
                         this.run_write(
                             window,
                             cx,

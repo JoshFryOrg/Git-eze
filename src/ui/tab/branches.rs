@@ -23,26 +23,15 @@ use crate::ui::zoom::px;
 /// icon, gaps and one small button.
 const SECTION_HEADER_CHROME: f32 = 120.;
 /// How long "Pushed" and the like stay after the refresh that shows the result.
-const DONE_SHOWN_MS: u64 = 2500;
-
-/// What a long command's notice says once it has finished.
-pub(super) fn done_label(running: &'static str) -> &'static str {
-    match running {
-        s::FETCHING => s::FETCHED,
-        s::PULLING => s::PULLED,
-        s::PUSHING => s::PUSHED,
-        s::COMMITTING_AND_PUSHING => s::COMMITTED_AND_PUSHED,
-        _ => s::DONE,
-    }
-}
+pub(super) const DONE_SHOWN_MS: u64 = 2500;
 
 pub(super) fn error_text(e: &GitError) -> String {
     match e {
-        GitError::Failed { stderr, .. } if !stderr.is_empty() => {
-            super::signin_dialog::refusal_text(stderr)
-                .or_else(|| plain_error(stderr).map(str::to_string))
-                .unwrap_or_else(|| stderr.clone())
-        }
+        GitError::Failed {
+            command, stderr, ..
+        } if !stderr.is_empty() => super::signin_dialog::refusal_text(command, stderr)
+            .or_else(|| plain_error(stderr).map(str::to_string))
+            .unwrap_or_else(|| stderr.clone()),
         GitError::Cancelled => s::CANCELLED.to_string(),
         GitError::Other(m) => plain_error(m).map_or_else(|| m.clone(), str::to_string),
         other => other.to_string(),
@@ -175,7 +164,8 @@ impl Tab {
         cx: &mut Context<Self>,
     ) -> Progress {
         let p = Progress::default();
-        self.progress = Some((label, p.clone()));
+        self.progress = Some(p.clone());
+        self.activity_begin(Some(s::Doing::long(label)), cx);
         self._progress_task = Some(cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -295,6 +285,7 @@ impl Tab {
             s::CREATE_BRANCH,
             move |this, v, window, cx| {
                 let (name, at) = (v[0].clone(), at.clone());
+                this.doing(s::CREATING_BRANCH, &name);
                 this.run_write(
                     window,
                     cx,
@@ -372,6 +363,7 @@ impl Tab {
             },
             move |this, name, window, cx| {
                 let at = at.clone();
+                this.doing(s::CREATING_BRANCH, &name);
                 this.run_write(
                     window,
                     cx,
@@ -396,7 +388,12 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut fields = vec![(s::TAG_NAME, String::new())];
+        // The version after the newest one, in the repository's own style, to keep or change.
+        let next = self.repo.as_ref().and_then(|st| {
+            let tags = st.refs.iter().filter(|r| r.kind == RefKind::Tag);
+            crate::app::version_order::next(&tags.map(|r| r.name.as_str()).collect::<Vec<_>>())
+        });
+        let mut fields = vec![(s::TAG_NAME, next.unwrap_or_default())];
         if annotated {
             fields.push((s::TAG_MESSAGE, String::new()));
         }
@@ -419,6 +416,7 @@ impl Tab {
                     cx.notify();
                     return;
                 }
+                this.doing(s::CREATING_TAG, "");
                 this.run_write(
                     window,
                     cx,
@@ -514,18 +512,22 @@ impl Tab {
                     .on_click(cx.listener(|this, _, w, cx| this.push(false, w, cx)))
                     .disabled(busy)
                     .menu(crate::ui::menus::full(move |menu: Menu, _, _| {
-                        let (a, b) = (weak2.clone(), weak2.clone());
+                        let (a, b, c) = (weak2.clone(), weak2.clone(), weak2.clone());
                         menu.item(
                             crate::ui::menus::item(s::PUSH).on_click(move |_, window, cx| {
                                 let _ = a.update(cx, |this, cx| this.push(false, window, cx));
                             }),
                         )
+                        .item(crate::ui::menus::item(s::FORCE_PUSH_MENU).on_click(
+                            move |_, window, cx| {
+                                let _ = b.update(cx, |this, cx| this.push(true, window, cx));
+                            },
+                        ))
+                        .separator()
                         .item(
-                            crate::ui::menus::item(s::FORCE_PUSH_MENU).on_click(
-                                move |_, window, cx| {
-                                    let _ = b.update(cx, |this, cx| this.push(true, window, cx));
-                                },
-                            ),
+                            crate::ui::menus::item(s::CMD_FLOWS).on_click(move |_, window, cx| {
+                                let _ = c.update(cx, |this, cx| this.open_flows(window, cx));
+                            }),
                         )
                     })),
             )
@@ -537,113 +539,6 @@ impl Tab {
                         cx.listener(|this, _, w, cx| this.create_branch_at("HEAD".into(), w, cx)),
                     ),
             )
-    }
-
-    /// Clears the finished notice a moment after the refresh that shows its result.
-    pub(super) fn clear_done_later(&mut self, cx: &mut Context<Self>) {
-        cx.spawn(async move |this, cx| {
-            cx.background_executor()
-                .timer(Duration::from_millis(DONE_SHOWN_MS))
-                .await;
-            let _ = this.update(cx, |this, cx| {
-                this.progress_done = None;
-                cx.notify();
-            });
-        })
-        .detach();
-    }
-
-    /// Whether the graph, and so its bar, is what the centre shows.
-    pub(super) fn graph_on_screen(&self) -> bool {
-        self.editor.is_none()
-            && self.rebase.is_none()
-            && self.conflict.is_none()
-            && self.explore.is_none()
-            && self.diff_open.is_none()
-            && self.pr_view.is_none()
-            && self.issue_view.is_none()
-    }
-
-    /// The running command's name, git's last progress line and Cancel, then what it finished.
-    fn progress_row(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let theme = cx.theme().clone();
-        let row = div().flex().items_center().gap_2().min_w_0();
-        Some(if let Some((label, p)) = self.progress.as_ref() {
-            let p = p.clone();
-            row.child(
-                div()
-                    .flex_none()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .child(*label),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .max_w(px(crate::ui::layout::TOAST_LINE_W))
-                    .truncate()
-                    .text_color(theme.muted_foreground)
-                    .child(p.line()),
-            )
-            .child(crate::ui::toolbar::pointer(
-                crate::ui::button::secondary("cancel-op", crate::ui::button::Size::Small)
-                    .label(s::CANCEL)
-                    .on_click(move |_, _, _| p.cancel()),
-                true,
-            ))
-        } else {
-            row.child(crate::ui::icons::inline(crate::ui::icons::DONE).text_color(theme.success))
-                .child(
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(self.progress_done?),
-                )
-        })
-    }
-
-    /// The progress at the right of the graph's bar (maintainer, 2026-12-18: in the bar above
-    /// the graph, not floating over the column headers).
-    pub(super) fn render_progress_inline(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        Some(
-            self.progress_row(cx)?
-                .id("progress-inline")
-                .ml_auto()
-                .flex_shrink(1.)
-                .text_xs()
-                .into_any_element(),
-        )
-    }
-
-    /// The same, floating over the top of the panes while something other than the graph fills
-    /// the centre (a diff, the editor), so nothing under it moves when it comes and goes.
-    pub(super) fn render_progress_toast(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.graph_on_screen() {
-            return None;
-        }
-        let theme = cx.theme().clone();
-        let content = self.progress_row(cx)?;
-        Some(
-            div()
-                .absolute()
-                .top(px(crate::ui::layout::TOAST_INSET))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .id("progress-toast")
-                        .occlude()
-                        .max_w(px(crate::ui::layout::TOAST_MAX_W))
-                        .bg(theme.popover)
-                        .border_1()
-                        .border_color(theme.border)
-                        .rounded(theme.radius)
-                        .shadow_md()
-                        .overflow_hidden()
-                        .child(content.px_3().py_2()),
-                )
-                .into_any_element(),
-        )
     }
 
     /// The last error, in the flow above the panes (it stays until dismissed).
@@ -800,6 +695,24 @@ pub(super) fn ref_menu(
                     ))
             }
         };
+        // Only while the current branch can move straight forward: no greyed item otherwise.
+        let catch_up = |m: Menu| {
+            let Some((label, full)) = weak.upgrade().and_then(|w| {
+                let st = w.read(cx).repo.as_ref()?;
+                let to = st.catch_up_target(&r)?;
+                let current = st.refs.iter().find(|x| x.is_head)?;
+                let full = crate::app::repo_view::full_branch_ref(to)?;
+                Some((s::catch_up(&current.name, &to.name), full))
+            }) else {
+                return m;
+            };
+            let weak = weak.clone();
+            m.item(
+                crate::ui::menus::item(label).on_click(move |_, window, cx| {
+                    let _ = weak.update(cx, |t, cx| t.fast_forward(full.clone(), window, cx));
+                }),
+            )
+        };
         let built = match r.kind {
             RefKind::Branch => {
                 let m = menu
@@ -809,6 +722,7 @@ pub(super) fn ref_menu(
                         n.clone(),
                         Tab::create_branch_at,
                     ))
+                    .map(catch_up)
                     .item(
                         item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch)
                             .disabled(r.is_head),
@@ -869,6 +783,7 @@ pub(super) fn ref_menu(
                         n.clone(),
                         Tab::create_branch_at,
                     ))
+                    .map(catch_up)
                     .item(item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch));
                 crate::ui::menus::sub(m, s::REBASE_SUBMENU, window, cx, rebase_sub(n.clone()))
                     .item(super::github::start_pr_item(&weak, &n, can_cr))
@@ -906,6 +821,7 @@ pub(super) fn ref_menu(
                 .separator()
                 .item(copy(s::COPY_STASH_NAME, n)),
         };
+        let built = super::start_run::with_start_run(built, &weak, &r, cx);
         super::explore::ref_explore_items(built, &weak, &r, soloing, window, cx)
     }
 }

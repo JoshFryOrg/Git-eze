@@ -10,11 +10,12 @@ use std::time::Duration;
 use gpui_kit::component::{Theme, ThemeMode};
 use gpui_kit::*;
 
-use super::shell::Shell;
-use super::tab::Tab;
+use super::shell::{Landed, Shell, from_screen};
+use super::tab::{Moved, Tab};
 use crate::app::hub::{self, Hub};
 use crate::app::session::{self, Session, WindowSession};
 use crate::app::settings::{Settings, ThemeChoice};
+use crate::app::tab_drag::{Place, Target};
 
 pub struct AppState {
     pub settings: Settings,
@@ -47,6 +48,8 @@ pub struct AppState {
     pub first_launch: bool,
     /// Repositories whose backups older than 30 days were removed this run (`git::backup`).
     pub backups_pruned: std::collections::HashSet<PathBuf>,
+    /// Counts windows coming to the front ([`next_front`]).
+    fronts: u64,
 }
 
 impl Global for AppState {}
@@ -79,6 +82,7 @@ pub fn init(cx: &mut App) {
         forge_accounts_asked: Vec::new(),
         first_launch: false,
         backups_pruned: Default::default(),
+        fronts: 0,
     });
     read_gh_accounts(cx);
     apply_appearance(cx);
@@ -452,8 +456,38 @@ fn start_watch(root: PathBuf, cx: &mut App) -> Option<(notify::RecommendedWatche
 
 /// Opens a window with one tab per folder (a welcome tab when none).
 pub fn open_window(win: WindowSession, cx: &mut App) {
+    open(win, None, Box::new(|_| {}), cx)
+}
+
+/// Opens a window for a tab moved out of another one; `landed` runs once it is open.
+pub fn open_window_with(
+    moved: Moved,
+    bounds: Option<session::Bounds>,
+    landed: Landed,
+    cx: &mut App,
+) {
+    let win = WindowSession {
+        bounds,
+        ..Default::default()
+    };
+    open(win, Some(moved), landed, cx)
+}
+
+fn open(win: WindowSession, moved: Option<Moved>, landed: Landed, cx: &mut App) {
+    let displays = cx.displays();
+    let screens: Vec<_> = displays
+        .iter()
+        .map(|d| session_bounds(d.bounds()))
+        .collect();
+    let mut display_id = None;
     let window_bounds = match win.bounds {
         Some(b) => {
+            // Without its screen named, a window saved or dropped on a second one opens on the
+            // first instead.
+            let b = b.on_a_screen(&screens).map_or(b, |(ix, b)| {
+                display_id = Some(displays[ix].id());
+                b
+            });
             let bounds = Bounds::new(point(px(b.x), px(b.y)), size(px(b.width), px(b.height)));
             if win.maximized {
                 WindowBounds::Maximized(bounds)
@@ -465,6 +499,7 @@ pub fn open_window(win: WindowSession, cx: &mut App) {
     };
     let options = WindowOptions {
         window_bounds: Some(window_bounds),
+        display_id,
         // The window bar is ours (`gpui_kit::component::TitleBar` in the shell).
         titlebar: Some(TitlebarOptions {
             title: Some(super::strings::APP_NAME.into()),
@@ -477,7 +512,7 @@ pub fn open_window(win: WindowSession, cx: &mut App) {
         ..Default::default()
     };
     let task = gpui_kit::open_window(options, cx, move |window, cx| {
-        cx.new(|cx| Shell::new(win.tabs, win.active, window, cx))
+        cx.new(|cx| Shell::new(win.tabs, win.active, moved, window, cx))
     });
     cx.spawn(async move |cx| {
         if let Ok((handle, shell)) = task.await {
@@ -485,6 +520,7 @@ pub fn open_window(win: WindowSession, cx: &mut App) {
                 cx.global_mut::<AppState>()
                     .shells
                     .push((handle, shell.downgrade()));
+                landed(cx);
                 save_session(cx);
             });
         }
@@ -552,6 +588,75 @@ pub fn add_tab_to(handle: AnyWindowHandle, path: Option<PathBuf>, cx: &mut App) 
             let _ = shell.update(cx, |s, cx| s.add_tab(path, window, cx));
         });
     }
+}
+
+/// Gives the window `handle` a tab moved from another one, at place `slot`, and brings it forward.
+pub fn move_tab_to(handle: AnyWindowHandle, moved: Moved, slot: usize, cx: &mut App) {
+    let shell = shells(cx).into_iter().find(|(h, _)| *h == handle);
+    if let Some(shell) = shell.and_then(|(_, s)| s.upgrade()) {
+        let _ = handle.update(cx, |_, window, cx| {
+            window.activate_window();
+            shell.update(cx, |s, cx| s.take_in(moved, slot, window, cx));
+        });
+    }
+}
+
+/// The next place in the order windows came to the front.
+pub fn next_front(cx: &mut App) -> u64 {
+    let state = cx.global_mut::<AppState>();
+    state.fronts += 1;
+    state.fronts
+}
+
+/// Wayland tells no window where it is on the screen, so a tab cannot be aimed at another one.
+fn windows_know_their_place() -> bool {
+    !cfg!(target_os = "linux") || std::env::var_os("WAYLAND_DISPLAY").is_none()
+}
+
+/// Every window's place on the screen, front to back. The asking window gives its `own` (its
+/// view is in use).
+pub fn places(
+    own: Place<AnyWindowHandle>,
+    front: u64,
+    cx: &mut App,
+) -> Vec<Place<AnyWindowHandle>> {
+    let mut all = vec![(front, own)];
+    if windows_know_their_place() {
+        for (handle, shell) in shells(cx) {
+            if handle != own.id
+                && let Some(shell) = shell.upgrade()
+                && let Ok(p) = handle.update(cx, |_, window, cx| {
+                    let s = shell.read(cx);
+                    (s.front, s.place(handle, window))
+                })
+            {
+                all.push(p);
+            }
+        }
+    }
+    all.sort_by_key(|(front, _)| std::cmp::Reverse(*front));
+    all.into_iter().map(|(_, p)| p).collect()
+}
+
+/// Marks where a tab dragged from `source` would land at the screen point `at`, in the window
+/// it is over, and clears the mark everywhere else. Returns the place among that window's tabs.
+pub fn show_landing(
+    source: AnyWindowHandle,
+    target: Target<AnyWindowHandle>,
+    at: (f32, f32),
+    cx: &mut App,
+) -> Option<usize> {
+    let mut slot = None;
+    for (handle, shell) in shells(cx) {
+        let Some(shell) = shell.upgrade().filter(|_| handle != source) else {
+            continue;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            let x = (target == Target::Bar(handle)).then(|| from_screen(window, at).x);
+            slot = shell.update(cx, |s, cx| s.show_landing(x, cx)).or(slot);
+        });
+    }
+    slot
 }
 
 /// Closes every tab, in every window, that shows the repository at `root`: its folder is gone

@@ -46,6 +46,7 @@ impl Tab {
             PutBack::Branch { name, id } => {
                 format!("{what}\n\n{} {name} ({})", s::TL_DESC_BRANCH, short(id))
             }
+            PutBack::File { .. } => format!("{what}\n\n{}", s::TL_DESC_FILE),
             PutBack::Stash { .. } => format!("{what}\n\n{}", s::TL_DESC_STASH),
         };
         self.confirm_as(
@@ -56,6 +57,7 @@ impl Tab {
             desc,
             move |this, w, cx| {
                 let p = p.clone();
+                this.doing(s::PUTTING_BACK, "");
                 this.run_write(
                     w,
                     cx,
@@ -78,6 +80,7 @@ impl Tab {
             s::BACKUPS_CLEAR_BODY.into(),
             s::BACKUPS_CLEAR,
             |this, w, cx| {
+                this.doing(s::CLEARING_BACKUPS, "");
                 this.run_write_with(
                     w,
                     cx,

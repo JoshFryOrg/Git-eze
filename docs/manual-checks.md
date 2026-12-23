@@ -13,7 +13,7 @@ and record here what they saw; the rest is for the maintainer. When a check is d
 - The commit menu (grouped submenus with icons: Reset, Rebase, Compare, Tag, Patch, Bisect, Copy).
 - Search: matches dimmed and counted ("2 of 4"), Enter steps, the field picker and icon toggles.
 - The left panel's Local, Tags, Stashes and Worktrees sections; a worktree tab; the stash node and tag labels.
-- File previews (images side by side / Swipe / Onion skin, zip list, PDF pages, rendered Markdown) in both themes.
+- File previews (images side by side / Swipe / Onion skin, zip list, PDF page strip, a font, rendered Markdown) in both themes.
 - The empty window and a repository at 900 px; the shortcut sheet; the Clone dialog.
 - AI: the commit box's Write with AI against a fake `claude` (preview, progress, draft, Use this message).
 
@@ -151,7 +151,8 @@ on a throwaway repo and the result confirmed with `git log`:
   reading the GitHub panel again as that account; two tabs on different accounts showing their own; hidden
   with one account; "Switch GitHub account" in the palette; the settings toggle "Terminals follow the app's
   GitHub account" and `gh auth status` in a terminal changing on tab switch, and the "not signed in" notice;
-  the Windows update confirm text, msiexec starting and the app quitting (needs a real release with an MSI);
+  the Windows update confirm text, the installer's screens opening as the app quits, without the PATH question, and
+  its ticked "Launch Git-eze" box opening the new version once (needs a real release with an MSI);
   both themes; Tab reaching the button.
 
 ## Owed from the closed `next-features` and `cli-and-plugin` plans
@@ -160,6 +161,24 @@ Screenshots of the Timeline panel, the bell, the review diff with its comment ma
 banner and range shading, and the workspace overview. The command line's unverified items: installing from a
 pushed branch, `update install`, and `pr create` against GitHub. Review comments against real GitLab, Azure
 DevOps and Gitea servers (tested on fake programs only).
+
+## Owed from 0.1.6
+
+On a throwaway repo, in both themes where colour is touched:
+- **A large file's diff** shows before its colours, and how long that takes against 0.1.5.
+- **A blocked switch**: finish it both ways, bringing the changes along and leaving them in a stash.
+- **Start a CI run**: on real GitHub and GitLab repositories, from the ACTIONS section and a branch's menu; the
+  notice's "Open the run"; a refusal when the token may not start runs.
+- **Saved flows**: the preview, a full run, sharing, and a flow that stops.
+- **Updating with a terminal busy**: the confirmation names the programs still running.
+- **Installer**: a real install and an update through its new screens, with "Launch Git-eze" ticked.
+- **macOS and Linux**: a window opened from a release build, and a terminal in it.
+
+## Built-in terminal (0.1.6)
+
+Seen running on Windows in both themes; still to try by hand: typing with an input method (Japanese, dead keys),
+Ctrl+C / Ctrl+V / Ctrl+D and Alt keys on a real keyboard, Ctrl+click on a link, the clipboard both ways, moving
+the tab to another window while something runs, WSL as the shell, and all of it on macOS and Linux.
 
 ## Quick test steps
 

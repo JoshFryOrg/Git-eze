@@ -19,7 +19,9 @@ const WHOLE_FILE_CONTEXT: u32 = 1_000_000;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PaletteKind {
+    /// Commands, and the branches and commits the text names.
     Commands,
+    Branches,
     Repos,
     /// The GitHub account switcher (phase 13e).
     Accounts,
@@ -30,9 +32,10 @@ pub(super) enum PaletteKind {
 }
 
 pub(super) struct Palette {
-    kind: PaletteKind,
+    pub(super) kind: PaletteKind,
     state: Entity<CommandState>,
-    query: String,
+    pub(super) query: String,
+    pub(super) found: super::finder::Found,
 }
 
 /// Where a repository opens.
@@ -113,6 +116,7 @@ impl Tab {
             kind,
             state,
             query: String::new(),
+            found: self.find_for_palette(kind, ""),
         });
         self.sheet = false;
         cx.notify();
@@ -143,7 +147,6 @@ impl Tab {
     }
 
     fn render_palette(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let ai = self.ai_available(cx);
         let p = self.palette.as_ref()?;
         let theme = cx.theme().clone();
         let weak = cx.entity().downgrade();
@@ -153,48 +156,17 @@ impl Tab {
             .max_h(px(420.))
             .on_query(move |q, _, cx| {
                 let q = q.to_string();
-                let _ = w1.update(cx, |t, cx| {
-                    if let Some(p) = t.palette.as_mut() {
-                        p.query = q;
-                    }
-                    cx.notify();
-                });
+                let _ = w1.update(cx, |t, cx| t.palette_typed(q, cx));
             })
             .on_cancel(move |w, cx| {
                 let _ = w2.update(cx, |t, cx| t.close_palette(w, cx));
             });
         match p.kind {
             PaletteKind::Commands => {
-                let commands: Vec<_> = keymap::commands()
-                    .into_iter()
-                    .filter(|c| in_palette(c.id, ai))
-                    .collect();
-                // N2e: with nothing typed yet, the next steps for this repository come first.
-                if p.query.is_empty() {
-                    for sug in self.suggestions() {
-                        if let Some(c) = commands.iter().find(|c| c.id == sug.command_id()) {
-                            command = command.item(
-                                CommandItem::new()
-                                    .label(format!("{} {}", s::SUGGESTED, c.label))
-                                    .action((c.action)()),
-                            );
-                        }
-                    }
-                }
-                for i in palette::rank(&p.query, commands.iter().map(|c| c.label)) {
-                    command = command.item(
-                        CommandItem::new()
-                            .label(commands[i].label)
-                            .action((commands[i].action)()),
-                    );
-                }
-                // The item's action is dispatched by the component; then the palette closes.
-                command =
-                    command
-                        .placeholder(s::PALETTE_PLACEHOLDER)
-                        .on_confirm(move |_, w, cx| {
-                            let _ = w3.update(cx, |t, cx| t.close_palette(w, cx));
-                        });
+                command = self.palette_commands(command, cx);
+            }
+            PaletteKind::Branches => {
+                command = self.palette_branches(command, cx);
             }
             PaletteKind::Repos => {
                 command = self.palette_repos(command, &p.query, w3, cx);
@@ -564,73 +536,31 @@ impl Tab {
         window.focus(&handle, cx);
         // Moving to the files with no diff open opens the first one.
         if pane == 1 && self.diff_open.is_none() {
-            self.step_file(0, cx);
+            self.step_file(0, window, cx);
         }
         cx.notify();
     }
 
-    /// The files the right pane lists now, in order.
-    fn visible_sources(&self) -> Vec<PatchSource> {
-        let Some(state) = self.repo.as_ref() else {
-            return Vec::new();
-        };
-        match state.selected_commit() {
-            Some(c) => match (&state.compare, &state.commit_files) {
-                (Some((cid, files)), _) if *cid == c.id => files
-                    .iter()
-                    .map(|f| PatchSource::Compare {
-                        id: c.id.clone(),
-                        file: f.clone(),
-                    })
-                    .collect(),
-                (_, Some((cid, files))) if *cid == c.id => files
-                    .iter()
-                    .map(|f| PatchSource::Commit {
-                        id: c.id.clone(),
-                        file: f.clone(),
-                    })
-                    .collect(),
-                _ => Vec::new(),
-            },
-            None => {
-                let Some(st) = state.status.as_ref() else {
-                    return Vec::new();
-                };
-                let unstaged = st.unstaged().map(|f| {
-                    if matches!(f.state, FileState::Untracked) {
-                        PatchSource::Untracked {
-                            path: f.path.clone(),
-                        }
-                    } else {
-                        PatchSource::Unstaged {
-                            path: f.path.clone(),
-                        }
-                    }
-                });
-                let staged = st.staged().map(|f| PatchSource::Staged {
-                    path: f.path.clone(),
-                });
-                unstaged.chain(staged).collect()
-            }
-        }
-    }
-
     /// Opens the next (`1`), previous (`-1`) or current (`0`) file of the right pane.
-    pub(super) fn step_file(&mut self, delta: isize, cx: &mut Context<Self>) {
-        let list = self.visible_sources();
+    pub(super) fn step_file(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
+        let list = self.shown_files.borrow().clone();
         if list.is_empty() {
             return;
         }
-        let at = self
-            .diff_open
-            .as_ref()
-            .and_then(|o| list.iter().position(|s| s == o));
+        let at = match (&self.conflict, &self.diff_open) {
+            (Some(c), _) => list
+                .iter()
+                .position(|(k, s)| *k == staging::ListKind::Conflicted && s.path() == c.path),
+            (None, Some(o)) => list.iter().position(|(_, s)| s == o),
+            (None, None) => None,
+        };
         let next = match at {
             None => 0,
             Some(i) => (i as isize + delta).clamp(0, list.len() as isize - 1) as usize,
         };
         if at != Some(next) {
-            self.open_diff(list[next].clone(), cx);
+            let (kind, source) = list[next].clone();
+            self.open_file_row(kind, source, window, cx);
         }
     }
 
@@ -924,7 +854,7 @@ pub(super) fn cycle_theme(cx: &mut App) {
 
 /// Whether the palette lists the command `id`: never itself (it is already open), and the AI
 /// commands only when AI is available here (D8).
-fn in_palette(id: &str, ai: bool) -> bool {
+pub(super) fn in_palette(id: &str, ai: bool) -> bool {
     id != "command-palette" && (ai || !id.starts_with("ai-"))
 }
 

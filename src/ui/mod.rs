@@ -3,6 +3,7 @@
 
 #[macro_use]
 pub mod keymap;
+pub mod app_icons;
 pub mod app_state;
 pub mod autoscroll;
 #[cfg(test)]
@@ -27,6 +28,8 @@ pub mod size;
 pub mod status;
 pub mod strings;
 pub mod tab;
+mod tab_ghost;
+mod terminal;
 #[cfg(test)]
 pub(crate) mod test_harness;
 pub mod toolbar;
