@@ -154,6 +154,27 @@ fn every_kind_of_change_lands_once_and_no_file_is_touched() {
     assert_eq!(tree.trim(), work.tree);
 }
 
+/// Same size, same second as the index: only git's own check of such files can see the edit.
+#[test]
+fn an_edit_in_the_second_it_was_staged_is_seen() {
+    let p = place(&[]);
+    git(&p.dir, &["config", "core.trustctime", "false"]);
+    let then = std::time::SystemTime::now() - std::time::Duration::from_secs(60);
+    let back_then = |path: &str| {
+        let file = std::fs::File::options().write(true).open(p.dir.join(path));
+        file.unwrap().set_modified(then).unwrap();
+    };
+    write(&p.dir, "a.txt", "one\n");
+    back_then("a.txt");
+    git(&p.dir, &["add", "a.txt"]);
+    git(&p.dir, &["commit", "-q", "-m", "One"]);
+    write(&p.dir, "a.txt", "two\n");
+    back_then("a.txt");
+    back_then(".git/index");
+    let work = p.repo.read_work().wait().unwrap();
+    assert_eq!(of(&work, "a.txt").len(), 1);
+}
+
 #[test]
 fn a_hunk_is_committed_alone_and_the_rest_stays() {
     let p = place(&[("a.txt", twelve("one", "twelve").as_bytes())]);
@@ -280,6 +301,20 @@ fn a_plan_that_no_longer_fits_is_refused() {
     let r = commit(&p, &work, &[group("A", &[0])]);
     assert!(matches!(r, Err(SplitError::Changed)), "{r:?}");
 
+    // Staged differently, with the file itself as it was.
+    let stage = |text: &str| {
+        write(&p.dir, "a.txt", text);
+        git(&p.dir, &["add", "a.txt"]);
+        write(&p.dir, "a.txt", "b\n");
+    };
+    stage("in part\n");
+    let work = p.repo.read_work().wait().unwrap();
+    stage("another part\n");
+    let r = commit(&p, &work, &[group("A", &[0])]);
+    assert!(matches!(r, Err(SplitError::Changed)), "{r:?}");
+    assert_eq!(git(&p.dir, &["show", ":a.txt"]), "another part\n");
+    git(&p.dir, &["reset", "-q"]);
+
     // Another branch at the same commit, and no branch at all.
     let work = p.repo.read_work().wait().unwrap();
     let head = || git(&p.dir, &["rev-parse", "HEAD"]);
@@ -304,6 +339,38 @@ fn a_plan_that_no_longer_fits_is_refused() {
     assert_eq!(status(&p.dir), " M a.txt\n");
 }
 
+/// What is staged while the commits are being made (here by a hook) is not written over.
+#[test]
+fn what_is_staged_meanwhile_stays_staged() {
+    let p = place(&[("a.txt", b"a\n")]);
+    write(&p.dir, "a.txt", "aa\n");
+    write(&p.dir, "other", "staged later\n");
+    let id = git(&p.dir, &["hash-object", "-w", "other"]);
+    std::fs::remove_file(p.dir.join("other")).unwrap();
+    let id = id.trim();
+    let hook = format!(
+        "#!/bin/sh\nunset GIT_INDEX_FILE\ngit update-index --cacheinfo 100644,{id},a.txt\n"
+    );
+    after_each_commit(&p.dir, &hook);
+    let work = p.repo.read_work().wait().unwrap();
+    let made = commit(&p, &work, &[group("A", &[0])]).unwrap();
+    assert_eq!(made.commits.len(), 1);
+    assert_eq!(git(&p.dir, &["show", "HEAD:a.txt"]), "aa\n");
+    assert_eq!(git(&p.dir, &["show", ":a.txt"]), "staged later\n");
+}
+
+/// Sets the hook git runs after each commit.
+fn after_each_commit(dir: &Path, hook: &str) {
+    let file = dir.join(".git/hooks/post-commit");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, hook).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+}
+
 /// A hook that moves to another branch at the new commit stops the rest of the plan there.
 #[test]
 fn a_branch_switched_between_two_commits_stops_the_rest() {
@@ -312,14 +379,7 @@ fn a_branch_switched_between_two_commits_stops_the_rest() {
     write(&p.dir, "b.txt", "bb\n");
     let hook = "#!/bin/sh\nunset GIT_INDEX_FILE\ngit branch other\n\
         git symbolic-ref HEAD refs/heads/other\n";
-    let file = p.dir.join(".git/hooks/post-commit");
-    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
-    std::fs::write(&file, hook).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    after_each_commit(&p.dir, hook);
     let work = p.repo.read_work().wait().unwrap();
     let made = commit(&p, &work, &[group("A", &[0]), group("B", &[1])]).unwrap();
     assert_eq!(made.commits.len(), 1);

@@ -130,7 +130,9 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   and signing included. Every change is in one commit or stays uncommitted, checked in code (`check`) whoever made
   the groups. It is refused when the files, the staging area, the commit or the branch checked out changed since they
   were read (two branches can be at one commit), and HEAD is checked again before each commit. A commit
-  that fails stops it: those made stay, and the user's staging area has followed only the files they changed.
+  that fails stops it: those made stay, and the user's staging area has followed only the files they changed, never
+  over something staged since the start. The copy of the index keeps the original's time: with a newer one git no
+  longer looks again at files edited in the second they were staged.
   Reason: uncommitted work has no other copy, so the only safe way to rearrange it is not to touch it.
 - **A switch asks about uncommitted changes only when git refuses it** (2026-12-22): `Repo::switch_to` tries the
   plain `git switch` and answers `Blocked` with nothing changed; the app then offers to bring the changes (stash,
