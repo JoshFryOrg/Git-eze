@@ -258,18 +258,16 @@ mod tests {
     use crate::git::repo::testutil::{git, init, user_repo};
     use crate::git::timeline::PutBack;
 
-    fn discard(repo: &Repo, path: &str, staged: bool) {
+    /// Discards `path` and gives its own entry in the timeline. Not the newest one: backups
+    /// made in the same second have no order among them.
+    fn discard(repo: &Repo, path: &str, staged: bool) -> Option<PutBack> {
         let st = repo.status().wait().unwrap();
         let f = st.files.iter().find(|f| f.path == path).unwrap().clone();
-        repo.discard(&f, staged).wait().unwrap();
-    }
-
-    fn newest(repo: &Repo) -> PutBack {
+        let saved = repo.discard(&f, staged).wait().unwrap()?;
         let all = repo.timeline(&[]).wait().unwrap();
-        all.into_iter()
-            .filter_map(|m| m.put_back)
-            .find(|p| matches!(p, PutBack::File { .. }))
-            .expect("a discarded file in the timeline")
+        let mine = |p: &PutBack| matches!(p, PutBack::File { id, .. } if *id == saved);
+        let found = all.into_iter().filter_map(|m| m.put_back).find(mine);
+        Some(found.expect("the discarded file in the timeline"))
     }
 
     #[test]
@@ -287,11 +285,10 @@ mod tests {
 
         // A tracked file's edits, in a folder whose name is a pattern.
         write("a [1]/t.txt", "edited\n");
-        discard(&repo, "a [1]/t.txt", false);
+        let saved = discard(&repo, "a [1]/t.txt", false).unwrap();
         assert_eq!(read("a [1]/t.txt"), "one\n");
-        let p = newest(&repo);
-        assert!(matches!(&p, PutBack::File { path, .. } if path == "a [1]/t.txt"));
-        repo.put_back(&p).wait().unwrap();
+        assert!(matches!(&saved, PutBack::File { path, .. } if path == "a [1]/t.txt"));
+        repo.put_back(&saved).wait().unwrap();
         assert_eq!(read("a [1]/t.txt"), "edited\n");
         assert_eq!(git(dir, &["diff", "--cached", "--name-only"]), "");
         git(dir, &["restore", "."]);
@@ -299,9 +296,9 @@ mod tests {
         // A file git never had.
         git(dir, &["config", "core.autocrlf", "true"]);
         write("new file.txt", "mine\n");
-        discard(&repo, "new file.txt", false);
+        let saved = discard(&repo, "new file.txt", false).unwrap();
         assert!(!dir.join("new file.txt").exists());
-        repo.put_back(&newest(&repo)).wait().unwrap();
+        repo.put_back(&saved).wait().unwrap();
         assert_eq!(read("new file.txt"), "mine\n", "its line endings kept");
         git(dir, &["config", "core.autocrlf", "false"]);
         assert_eq!(git(dir, &["diff", "--cached", "--name-only"]), "");
@@ -311,9 +308,9 @@ mod tests {
         write("a [1]/t.txt", "staged\n");
         git(dir, &["add", "."]);
         write("a [1]/t.txt", "and more\n");
-        discard(&repo, "a [1]/t.txt", true);
+        let saved = discard(&repo, "a [1]/t.txt", true).unwrap();
         assert_eq!(read("a [1]/t.txt"), "one\n");
-        repo.put_back(&newest(&repo)).wait().unwrap();
+        repo.put_back(&saved).wait().unwrap();
         assert_eq!(read("a [1]/t.txt"), "and more\n");
         assert_eq!(git(dir, &["show", ":a [1]/t.txt"]), "staged\n");
         // Never a branch or a commit of the user's.
@@ -341,9 +338,9 @@ mod tests {
         for name in names.into_iter().chain(new.iter().map(String::as_str)) {
             let file = dir.join(name);
             std::fs::write(&file, mixed).unwrap();
-            discard(&repo, name, false);
+            let saved = discard(&repo, name, false).unwrap();
             assert_ne!(std::fs::read(&file).ok().as_deref(), Some(&mixed[..]));
-            repo.put_back(&newest(&repo)).wait().unwrap();
+            repo.put_back(&saved).wait().unwrap();
             assert_eq!(std::fs::read(&file).unwrap(), mixed, "{name}");
         }
         assert_eq!(git(dir, &["diff", "--cached", "--name-only"]), "");
@@ -353,8 +350,8 @@ mod tests {
         std::fs::write(dir.join("t.crlf"), "staged\n").unwrap();
         git(dir, &["add", "t.crlf"]);
         std::fs::remove_file(dir.join("t.crlf")).unwrap();
-        discard(&repo, "t.crlf", true);
-        repo.put_back(&newest(&repo)).wait().unwrap();
+        let saved = discard(&repo, "t.crlf", true).unwrap();
+        repo.put_back(&saved).wait().unwrap();
         assert_eq!(std::fs::read(dir.join("t.crlf")).unwrap(), b"staged\r\n");
     }
 
@@ -368,18 +365,18 @@ mod tests {
         git(dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
         let repo = user_repo(dir);
         symlink("nowhere", dir.join("link")).unwrap();
-        discard(&repo, "link", false);
+        let saved = discard(&repo, "link", false).unwrap();
         assert!(dir.join("link").symlink_metadata().is_err());
-        repo.put_back(&newest(&repo)).wait().unwrap();
+        repo.put_back(&saved).wait().unwrap();
         let to = std::fs::read_link(dir.join("link")).unwrap();
         assert_eq!(to, Path::new("nowhere"));
 
         let run = dir.join("run");
         std::fs::write(&run, "#!/bin/sh\n").unwrap();
         std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
-        discard(&repo, "run", false);
+        let saved = discard(&repo, "run", false).unwrap();
         assert!(!run.exists());
-        repo.put_back(&newest(&repo)).wait().unwrap();
+        repo.put_back(&saved).wait().unwrap();
         let mode = std::fs::metadata(&run).unwrap().permissions().mode();
         assert_eq!(mode & 0o100, 0o100);
     }
@@ -398,12 +395,11 @@ mod tests {
             all.iter().filter(|b| b.what.starts_with(FILES)).count()
         };
         std::fs::remove_file(dir.join("t")).unwrap();
-        discard(&repo, "t", false);
+        assert!(discard(&repo, "t", false).is_none());
         assert_eq!(files(), 0, "a deleted file loses nothing");
 
         std::fs::write(dir.join("t"), "first\n").unwrap();
-        discard(&repo, "t", false);
-        let first = newest(&repo);
+        let first = discard(&repo, "t", false).unwrap();
         std::fs::write(dir.join("t"), "second\n").unwrap();
         repo.put_back(&first).wait().unwrap();
         assert_eq!(std::fs::read_to_string(dir.join("t")).unwrap(), "first\n");
