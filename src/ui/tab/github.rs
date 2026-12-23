@@ -797,6 +797,7 @@ impl Tab {
         let tip = format!("#{} {} ({words})", pr.number, pr.title);
         Some(
             crate::ui::pattern::badge(("pr-badge", ix), cx)
+                .debug_selector(|| format!("pr-badge-{number}"))
                 .cursor_pointer()
                 .child(format!("#{number}"))
                 .when(!glyph.is_empty(), |d| {

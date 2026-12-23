@@ -146,7 +146,7 @@ pub fn clip_plain(id: impl Into<ElementId>, text: impl Into<SharedString>) -> St
 /// width (0.65 em); used where the real width cannot be measured at build time. Errs towards
 /// "may not fit", so a clipped text never loses its tooltip.
 pub fn surely_fits(text: &str, font_px: f32, avail_px: f32) -> bool {
-    text.chars().count() as f32 * font_px * 0.65 <= avail_px
+    text_width(text.chars().count(), font_px) <= avail_px
 }
 
 fn color(label: &Label, theme: &Theme) -> Hsla {
@@ -216,16 +216,61 @@ fn place_icons_in(label: &Label, theme: &Theme, pics: &RemotePics, c: Hsla) -> V
     out
 }
 
+/// How much of a name a cut label always keeps, in ems of its text: about four letters and the
+/// "…". Less is only dots (maintainer, 2026-12-23).
+const NAME_MIN_EMS: f32 = 3.5;
+/// A name this short is never cut: it takes about the room a cut one would.
+const NAME_WHOLE: usize = 7;
+
+/// The room a chip has: its widest, and whether its place icons are drawn.
+#[derive(Clone, Copy)]
+pub struct ChipRoom {
+    pub max: Pixels,
+    pub icons: bool,
+}
+
+/// Whether a label's icons fit beside a readable piece of its name in `avail` (unzoomed pixels,
+/// `em` its text size). When they do not, the icons give way: the hover panel shows them, and a
+/// name cut to dots says nothing.
+pub fn icons_fit(label: &Label, avail: f32, em: f32) -> bool {
+    // Padding and border, then each part with the gap before it.
+    const FRAME: f32 = 18.;
+    const ICON: f32 = 18.;
+    let own = matches!(label.kind, LabelKind::Tag | LabelKind::Worktree);
+    let icons = label.places.len()
+        + usize::from(own)
+        + usize::from(label.local_only)
+        + usize::from(label.is_head)
+        + usize::from(label.elsewhere.is_some() && !label.in_worktree);
+    let counts = [
+        label.ahead as usize,
+        label.behind as usize,
+        label.elsewhere_changes,
+    ];
+    let counts: f32 = counts
+        .iter()
+        .filter(|n| **n > 0)
+        .map(|n| text_width(n.to_string().len() + 1, em) + 4.)
+        .sum();
+    let name = text_width(label.text.chars().count(), em).min(NAME_MIN_EMS * em);
+    FRAME + icons as f32 * ICON + counts + name <= avail
+}
+
+/// A generous guess at the width of `chars` letters at text size `em`.
+pub fn text_width(chars: usize, em: f32) -> f32 {
+    chars as f32 * em * 0.65
+}
+
 /// One ref label: icons, the name (clipped), and ↑/↓ counts for a local branch off its upstream.
-/// `max` bounds its width so a long name ends in an ellipsis; `switching` puts a spinner in the
-/// tick's place. It has no tooltip of its own: it is for the graph's refs cell, whose hover opens a panel that
+/// `room` bounds its width so a long name ends in an ellipsis after its first letters;
+/// `switching` puts a spinner in the tick's place. It has no tooltip of its own: it is for the graph's refs cell, whose hover opens a panel that
 /// already shows every full name (a tooltip there opened on top of that panel).
 pub fn label_chip_plain(
     id: impl Into<ElementId>,
     label: &Label,
     theme: &Theme,
     pics: &RemotePics,
-    max: Pixels,
+    room: ChipRoom,
     tint: Option<Hsla>,
     switching: bool,
 ) -> Div {
@@ -243,7 +288,7 @@ pub fn label_chip_plain(
         .flex()
         .flex_none()
         .min_w_0()
-        .max_w(max)
+        .max_w(room.max)
         .items_center()
         .gap_1()
         .px_2()
@@ -277,26 +322,30 @@ pub fn label_chip_plain(
         .child(
             div()
                 .id(id)
-                .flex_1()
-                .min_w_0()
+                .debug_selector(|| format!("label-{}", label.text))
                 .overflow_hidden()
                 .text_ellipsis()
                 .whitespace_nowrap()
+                .map(|d| {
+                    if label.text.chars().count() <= NAME_WHOLE {
+                        d.flex_none()
+                    } else {
+                        d.flex_1().min_w(theme.font_size * 0.75 * NAME_MIN_EMS)
+                    }
+                })
                 .child(label.text.clone()),
         )
         .when(!counts.is_empty(), |d| {
             d.child(div().flex_none().child(counts))
         })
-        .children(place_icons_in(
-            label,
-            theme,
-            pics,
-            if label.is_head {
+        .when(room.icons, |d| {
+            let c = if label.is_head {
                 on_color(c)
             } else {
                 theme.foreground
-            },
-        ))
+            };
+            d.children(place_icons_in(label, theme, pics, c))
+        })
         // One tree per label: "held by another worktree" only when it is not already marked as
         // the worktree open here.
         .when(label.elsewhere.is_some() && !label.in_worktree, |d| {
@@ -372,7 +421,7 @@ pub fn contrast(a: Hsla, b: Hsla) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{contrast, on_color, provider_label_look, surely_fits};
+    use super::{contrast, icons_fit, on_color, provider_label_look, surely_fits};
 
     #[test]
     fn every_provider_label_colour_reads_at_aa_in_both_themes() {
@@ -407,6 +456,20 @@ mod tests {
             on_color(gpui_kit::hsla(0.66, 0.8, 0.3, 1.)),
             gpui_kit::white()
         );
+    }
+
+    #[test]
+    fn icons_give_way_before_the_name_is_cut_to_dots() {
+        use crate::app::ref_labels::{LabelKind, Place, head_label};
+        let mut l = head_label("c");
+        l.kind = LabelKind::Branch;
+        l.is_head = false;
+        l.text = "dependabot/cargo/thiserror".into();
+        l.places = vec![Place::Remote("origin".into())];
+        assert!(icons_fit(&l, 114., 12.), "the default column with a badge");
+        assert!(!icons_fit(&l, 40., 12.), "only the icon would fit");
+        l.text = "v1".into();
+        assert!(icons_fit(&l, 60., 12.), "a short name needs less");
     }
 
     #[test]

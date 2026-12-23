@@ -75,3 +75,51 @@ fn a_tab_marks_uncommitted_changes_and_a_paused_merge(cx: &mut TestAppContext) {
     h.settle(cx);
     assert_eq!(mark(cx).paused, Some(s::IN_PROGRESS_MERGE));
 }
+
+/// A long branch name beside a pull request badge keeps its first letters at every column width
+/// (maintainer, 2026-12-23: it was cut to ".."), and the badge stays whole at the default one.
+#[gpui_kit::test]
+fn a_long_branch_name_beside_a_badge_keeps_its_first_letters(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let name = "dependabot/cargo/develop/cargo-fa1b2deda9";
+    git(&dir, &["checkout", "-q", "-b", name]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "bump"]);
+    git(&dir, &["checkout", "-q", "-"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| {
+        let st = t.repo.as_mut().unwrap();
+        st.github.prs = vec![crate::forge::ChangeRequest {
+            number: 31,
+            head_branch: name.into(),
+            checks_state: crate::forge::CheckState::Pass,
+            ..Default::default()
+        }];
+        cx.notify();
+    });
+    for width in [170., 130., 100., 60.] {
+        cx.update(|cx| {
+            crate::ui::app_state::update_settings(cx, |s| {
+                s.layout.refs_width = width;
+                let l = s.layout.clone();
+                s.update_repo(&dir, |p| p.columns = Some(l.columns()));
+            })
+        });
+        h.settle(cx);
+        h.frame(cx);
+        let mut window = gpui_kit::VisualTestContext::from_window(h.handle, cx);
+        let text = window
+            .debug_bounds("label-dependabot/cargo/develop/cargo-fa1b2deda9")
+            .expect("the label is drawn");
+        let wide = f32::from(text.size.width);
+        assert!(wide >= 40., "at {width} the name has {wide}");
+        if width == 170. {
+            assert!(wide >= 55., "the spare room is used: {wide}");
+            let badge = window.debug_bounds("pr-badge-31").expect("the badge");
+            // The name starts after the cell's and the chip's padding and the chip's border.
+            let cell_end = f32::from(text.left()) - 13. + width;
+            assert!(f32::from(badge.right()) <= cell_end, "the badge is whole");
+        }
+    }
+}

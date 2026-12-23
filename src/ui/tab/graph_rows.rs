@@ -783,9 +783,18 @@ impl Tab {
             .pl_1()
             .overflow_hidden();
         let badge = self.pr_badge(ix, labels, cx);
-        // A pull request badge takes room from the first label, which clips.
-        let room = if badge.is_some() { 96. } else { 36. };
         if let Some(first) = labels.first() {
+            // What "+N" and a pull request badge leave to the first label. Only its icons are
+            // decided from this guess; the flex row gives the chip the room there really is.
+            let em = crate::ui::zoom::unzoom(theme.font_size) * 0.75;
+            let mut room = width - 4.;
+            if labels.len() > 1 {
+                room -= text_width((labels.len() - 1).to_string().len() + 1, em) + 4.;
+            }
+            if let Some(pr) = self.pr_of_labels(labels) {
+                // "#12 ✓" in its padding and border, and the gap before it.
+                room -= text_width(pr.number.to_string().len() + 2, em) + 18.;
+            }
             cell = cell
                 .child(
                     label_chip_plain(
@@ -793,10 +802,14 @@ impl Tab {
                         first,
                         &theme,
                         &pics,
-                        px((width - room).max(40.)),
+                        ChipRoom {
+                            max: px(width),
+                            icons: icons_fit(first, room, em),
+                        },
                         Some(lane),
                         self.is_switching(first),
                     )
+                    .flex_shrink(1.)
                     .h(px(chip_height(&theme))),
                 )
                 .when(labels.len() > 1, |d| {
@@ -832,7 +845,10 @@ impl Tab {
         // Every label, the first included: the cell clips its name, the panel shows it whole.
         let listed: Vec<&Label> = labels.iter().collect();
         // Full names in the panel: it floats over the next columns, so it is not held to the cell.
-        let chip_max = px(480.);
+        let chip_max = ChipRoom {
+            max: px(480.),
+            icons: true,
+        };
         let items = listed.into_iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
             let acts = l.acts();

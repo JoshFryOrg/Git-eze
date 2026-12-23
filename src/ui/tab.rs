@@ -88,7 +88,7 @@ use super::app_state;
 use super::autoscroll::{self, AutoScroll};
 use super::graph_view::{self, graph_cell};
 use super::keymap::*;
-use super::labels::{RemotePics, clip, label_chip_plain};
+use super::labels::{ChipRoom, RemotePics, clip, icons_fit, label_chip_plain, text_width};
 use super::layout;
 use super::status;
 use super::strings as s;
