@@ -289,6 +289,9 @@ phase 10 pushed the same way. How to apply them when building a view:
   (2026-12-22). `main` and `origin/main` on one commit are ONE label, tracked or not
   (`ref_labels::remote_copy`), and Push then sets the tracking (2026-12-22).
   Dark lane colours are vivid (`assets/themes/generate.py`).
+  A cut name always keeps its first letters, never only ".." (2026-12-23): the chip shrinks in its flex row
+  beside "+N" and the pull request badge (no guessed reserve for them), the name has a minimum width
+  (`labels::NAME_MIN_EMS`), and in a narrow column the place icons give way first (`labels::icons_fit`).
 
 Each of these was reported by the maintainer after an agent shipped it wrong. Check a change against them
 before calling it done, and add the next one here in the same change that fixes it.

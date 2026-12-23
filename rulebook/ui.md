@@ -47,6 +47,8 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **Ref labels** follow the familiar pattern: one label per commit (HEAD's branch, then local, remote, tags) with
   "+N", expanded in place on hover; where a ref exists is shown by icons (laptop for local, the remote's picture or
   initial, tag icon, a crossed cloud for a tag the remote lacks). Logic in `app::ref_labels`.
+  A name too long for its column keeps its first letters and then "…", and the icons give way before it does
+  (maintainer, 2026-12-23). Reason: a label cut to ".." says nothing.
 - **Consistency**: the same job uses the same component, word and behaviour everywhere; a pattern used twice
   becomes one shared function.
 - **Tabs drag as in a browser** (maintainer, 2026-12-22: "like Chrome tabs"): the others make room at once along the
