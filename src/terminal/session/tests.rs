@@ -121,6 +121,30 @@ fn closing_leaves_nothing_running() {
     }
 }
 
+/// Behind a prompt, these count as running: closing asks about them, and ends them.
+#[cfg(unix)]
+#[test]
+fn jobs_in_the_background_or_paused_are_named_and_ended() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    // `tail` waits in the background, `sleep` is stopped as Ctrl+Z does.
+    say(&s, "tail -f /dev/null &");
+    say(&s, "sleep 120 &");
+    let both = || s.running() == ["sleep", "tail"];
+    wait("both jobs", &s, both);
+    say(&s, "kill -STOP $!; echo at-the-$((1 + 1))nd-prompt");
+    wait("the prompt", &s, || text(&s).contains("at-the-2nd-prompt"));
+    assert!(both());
+    let processes = s.processes.clone().unwrap();
+    assert_eq!(processes.left(), 3);
+    drop(s);
+    let until = Instant::now() + Duration::from_secs(20);
+    while processes.left() > 0 {
+        assert!(Instant::now() < until, "{} left", processes.left());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// A program printing without end: the view is never kept waiting, and only so much is kept.
 #[test]
 fn a_flood_neither_blocks_the_view_nor_grows_without_end() {

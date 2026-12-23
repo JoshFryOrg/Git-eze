@@ -46,6 +46,8 @@ Read its changes for each of these when the version moves.
 - Windows gathers the shell's programs in a job, with **no** "kill when closed" limit: it would also end an editor
   the user opened from the shell. `process::tree::belonging` tells programs with windows from console ones. Git
   Bash's programs lose their parent, so for `bash` those count too (`loose`).
+- Linux and macOS: the jobs are the processes of the shell's session outside its own group. The hang-up goes to each
+  of them, as `dash` does not pass it on, but only the shell and the program in front are stopped by force.
 - Closing asks politely first (closing the console, `SIGHUP`), then stops what is left after `GRACE`.
 - Programs inside WSL cannot be seen: only `wsl` itself is.
 

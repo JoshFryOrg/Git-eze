@@ -251,6 +251,7 @@ a built-in terminal.") starts the user's own shell. Reasoning and traps: `git-ez
 - **Everything has a limit**: lines kept (`SCROLLBACK`), links, marks on a character, answers waiting for the
   program. Reason: a program that prints without end must not freeze the window or fill memory.
 - **Nothing is left running.** Closing a terminal, tab or window ends its console programs, after asking when
-  something other than a shell runs; a program with a window of its own, opened from the shell, stays.
+  something other than a shell runs, in front, in the background or paused; a program with a window of its own,
+  opened from the shell, stays (on Windows, where that can be told), and so does one started with `nohup`.
   Updating the app names those programs, in every window, in its own confirmation.
 - **Text that would run on pasting asks first**, unless the program says it takes pasted text whole.
