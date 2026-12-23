@@ -175,12 +175,18 @@ async fn dispatch(cmd: &Cmd, cx: &Context) -> Result<Outcome, CliError> {
         Cmd::Sparse(c) => Box::pin(groups::large::sparse(c, cx)).await,
         Cmd::Tune(c) => Box::pin(groups::large::tune(c, cx)).await,
         Cmd::Signing(c) => Box::pin(groups::signing::run(c, cx)).await,
+        Cmd::Flow(c) => Box::pin(groups::flow::run(c, cx)).await,
         Cmd::Workspace(c) => Box::pin(groups::repo_sets::run(c, cx)).await,
         Cmd::Search(a) => Box::pin(groups::inspect::search(a, cx)).await,
         Cmd::Blame(a) => Box::pin(groups::inspect::blame(a, cx)).await,
         Cmd::Show(a) => Box::pin(groups::inspect::show(a, cx)).await,
         Cmd::Compare { a, b } => Box::pin(groups::inspect::compare(a, b, cx)).await,
         Cmd::Update(c) => groups::folders::update(c, cx).await,
+        Cmd::Account(
+            c @ (args::AccountCmd::GitStatus
+            | args::AccountCmd::GitSave { .. }
+            | args::AccountCmd::GitForget { .. }),
+        ) => Box::pin(groups::git_login::run(c, cx)).await,
         Cmd::Account(c) => Box::pin(groups::github::account(c, cx)).await,
         Cmd::Ai(c) => Box::pin(groups::ai::run(c, cx)).await,
         Cmd::Window(c) => Box::pin(control::window(c, cx)).await,

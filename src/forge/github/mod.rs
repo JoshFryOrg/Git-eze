@@ -5,6 +5,7 @@
 
 pub mod accounts;
 pub mod args;
+pub(crate) mod dispatch;
 pub mod model;
 pub mod permissions;
 pub mod publish;
@@ -384,6 +385,20 @@ impl crate::forge::Forge for Gh {
         Box::pin(async move { self.act(args::run_rerun_all(&self.repo, run_id)).await })
     }
 
+    fn workflows<'a>(
+        &'a self,
+        on: &'a str,
+    ) -> crate::forge::ForgeFuture<'a, Vec<crate::forge::Workflow>> {
+        Box::pin(dispatch::workflows(self, on))
+    }
+
+    fn start_run<'a>(
+        &'a self,
+        new: &'a crate::forge::NewRun,
+    ) -> crate::forge::ForgeFuture<'a, crate::forge::StartedRun> {
+        Box::pin(dispatch::start(self, new))
+    }
+
     fn labels(&self) -> crate::forge::ForgeFuture<'_, Vec<crate::forge::LabelInfo>> {
         Box::pin(
             async move { model::parse_labels(&self.read(args::label_list(&self.repo)).await?) },
@@ -609,7 +624,10 @@ pub(crate) mod fake {
         }
 
         pub fn fail(&self, cmd: &str, stderr: &str) {
-            std::fs::write(self.dir.path().join(format!("{cmd}.err")), stderr).unwrap();
+            let file = self.dir.path().join(format!("{cmd}.err"));
+            // `gh api repos/o/r/...` answers from a file of that path.
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, stderr).unwrap();
         }
 
         /// Every call's arguments, one line each.

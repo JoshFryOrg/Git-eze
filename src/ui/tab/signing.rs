@@ -287,6 +287,7 @@ impl Tab {
             format!("{} {}\n{where_}\n\n{cmds}", s::SIGNING_CONFIRM, key.label()),
             move |this, w, cx| {
                 let key = key.clone();
+                this.doing(s::SAVING_SETTING, "");
                 this.run_write(
                     w,
                     cx,

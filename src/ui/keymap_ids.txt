@@ -12,6 +12,8 @@ move-tab-to-new-window
 refresh
 toggle-log
 toggle-timeline
+toggle-terminal
+leave-terminal
 open-settings
 settings-search
 settings-next-group
@@ -45,6 +47,7 @@ copy-diff-lines
 toggle-ignore-whitespace
 toggle-whole-file
 toggle-rendered
+toggle-wrap
 cycle-word-highlight
 edit-file
 save-file
@@ -61,6 +64,7 @@ commit-staged
 stage-all-and-commit
 ai-commit-message
 ai-review
+ai-split-commits
 ai-explain-commit
 ai-release-notes
 ai-accept-message
@@ -73,6 +77,7 @@ fetch
 pull
 push
 new-branch
+switch-branch
 stash
 pop-stash
 toggle-first-parent
@@ -116,5 +121,7 @@ show-notices
 choose-folders
 make-faster
 set-up-signing
+start-run
+saved-flows
 workspaces
 save-workspace

@@ -82,7 +82,7 @@ impl Tab {
             cx.notify();
             return;
         }
-        self.op_notice = Some(s::JOSH_OPENING.to_string());
+        self.doing(s::OPENING_VIEW, "");
         self.run_write_with(
             window,
             cx,
@@ -169,8 +169,8 @@ impl Tab {
                     cx.notify();
                     return;
                 }
-                this.op_notice = Some(s::JOSH_OPENING.to_string());
                 let d2 = dest.clone();
+                this.doing(s::SPLITTING, "");
                 this.run_write_with(
                     w,
                     cx,
@@ -203,6 +203,7 @@ impl Tab {
             s::JOSH_CLEAR_BODY.into(),
             s::JOSH_CLEAR,
             |this, w, cx| {
+                this.doing(s::CLEARING_VIEWS, "");
                 this.run_write_with(
                     w,
                     cx,
@@ -232,6 +233,7 @@ impl Tab {
             cx.notify();
             return;
         };
+        self.doing(s::WRITING_BACK, "");
         self.run_write_with(
             window,
             cx,
@@ -277,12 +279,12 @@ impl Tab {
         );
     }
 
-    /// The folder menu of a file tree: "Open folder as its own repo" and "Split folder" once josh
+    /// The folder menu of a file tree: Stage or Unstage in a working-tree list, then "Open folder as its own repo" and "Split folder" once josh
     /// is installed (S4c: hidden until then; Settings' Repository group installs it). Nothing
     /// inside a view's own tab (no view of a view).
     pub(super) fn folder_menu(
         &self,
-        folder: String,
+        at: super::staging::folder::FolderOf,
         cx: &mut Context<Self>,
     ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
         let weak = cx.entity().downgrade();
@@ -292,10 +294,9 @@ impl Tab {
         let sha1 = state.is_none_or(|s| s.repo.format.is_sha1());
         let found = sha1 && state.is_some_and(|s| s.josh.program.is_some());
         let busy = self.busy;
-        move |menu, _, _| {
-            if in_view || !found {
-                return menu;
-            }
+        let staging = at.menu_item();
+        let folder = at.path;
+        move |mut menu, _, _| {
             let item = |label: &'static str, f: super::staging::Then| {
                 let weak = weak.clone();
                 crate::ui::menus::item(label)
@@ -305,6 +306,12 @@ impl Tab {
                         let _ = weak.update(cx, |this, cx| f(this, w, cx));
                     })
             };
+            if let Some((label, then)) = staging.clone() {
+                menu = menu.item(item(label, then));
+            }
+            if in_view || !found {
+                return menu;
+            }
             let (a, c) = (folder.clone(), folder.clone());
             menu.item(item(
                 s::JOSH_OPEN_FOLDER,

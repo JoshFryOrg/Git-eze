@@ -105,11 +105,14 @@ impl Tab {
             .on_action(cx.listener(Self::on_refresh))
             .on_action(cx.listener(Self::on_toggle_log))
             .on_action(cx.listener(Self::on_toggle_timeline))
+            .on_action(cx.listener(Self::on_toggle_terminal))
+            .on_action(cx.listener(Self::on_leave_terminal))
             .on_action(cx.listener(Self::on_stop_autoscroll))
             .on_action(cx.listener(Self::on_commit))
             .on_action(cx.listener(Self::on_stage_and_commit))
             .on_action(cx.listener(Self::on_ai_commit_message))
             .on_action(cx.listener(Self::on_ai_review))
+            .on_action(cx.listener(Self::on_ai_split_commits))
             .on_action(cx.listener(Self::on_ai_explain_commit))
             .on_action(cx.listener(Self::on_ai_release_notes))
             .on_action(cx.listener(Self::on_ai_accept_message))
@@ -134,9 +137,9 @@ impl Tab {
             .on_action(cx.listener(|this, _: &FocusGraph, w, cx| this.focus_pane(0, w, cx)))
             .on_action(cx.listener(|this, _: &FocusFiles, w, cx| this.focus_pane(1, w, cx)))
             .on_action(cx.listener(|this, _: &FocusDiff, w, cx| this.focus_pane(2, w, cx)))
-            .on_action(cx.listener(|this, _: &FileNext, _, cx| this.step_file(1, cx)))
-            .on_action(cx.listener(|this, _: &FilePrev, _, cx| this.step_file(-1, cx)))
-            .on_action(cx.listener(|this, _: &OpenFile, _, cx| this.step_file(0, cx)))
+            .on_action(cx.listener(|this, _: &FileNext, w, cx| this.step_file(1, w, cx)))
+            .on_action(cx.listener(|this, _: &FilePrev, w, cx| this.step_file(-1, w, cx)))
+            .on_action(cx.listener(|this, _: &OpenFile, w, cx| this.step_file(0, w, cx)))
             .on_action(cx.listener(|this, _: &CloseDiff, w, cx| {
                 this.close_diff(cx);
                 window_focus(w, &this.graph_focus, cx);
@@ -155,6 +158,7 @@ impl Tab {
             .on_action(
                 cx.listener(|this, _: &CycleWordHighlight, _, cx| this.cycle_word_highlight(cx)),
             )
+            .on_action(cx.listener(|this, _: &ToggleWrap, _, cx| this.toggle_wrap(cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, w, cx| this.open_settings_page(w, cx)))
             .on_action(cx.listener(|this, _: &OpenUpdates, _, cx| this.open_updates_page(cx)))
             .on_action(cx.listener(|this, _: &ShowWelcome, w, cx| this.open_welcome(w, cx)))
@@ -196,6 +200,11 @@ impl Tab {
         .on_action(cx.listener(|this, _: &NewBranch, w, cx| {
             if this.can_act() {
                 this.create_branch_at("HEAD".into(), w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &SwitchBranch, w, cx| {
+            if this.repo.is_some() {
+                this.open_palette(tools::PaletteKind::Branches, w, cx)
             }
         }))
         .on_action(cx.listener(|this, _: &Stash, w, cx| {
@@ -284,6 +293,8 @@ impl Tab {
         .on_action(cx.listener(|this, _: &ChooseFolders, w, cx| this.open_sparse(w, cx)))
         .on_action(cx.listener(|this, _: &MakeFaster, w, cx| this.open_tunes(w, cx)))
         .on_action(cx.listener(|this, _: &SetUpSigning, w, cx| this.open_signing(w, cx)))
+        .on_action(cx.listener(|this, _: &StartRun, w, cx| this.open_start_run(None, w, cx)))
+        .on_action(cx.listener(|this, _: &OpenFlows, w, cx| this.open_flows(w, cx)))
         .on_action(cx.listener(|this, _: &OpenWorkspaces, w, cx| this.open_repo_sets(w, cx)))
         .on_action(cx.listener(|this, _: &SaveWorkspace, w, cx| this.save_repo_set(w, cx)))
         .on_action(cx.listener(|this, _: &BisectGood, w, cx| {

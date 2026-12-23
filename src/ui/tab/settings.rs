@@ -22,7 +22,9 @@ use crate::ui::icons;
 use crate::ui::settings_index::{self as index, Group, Item};
 use crate::ui::toolbar::pointer;
 use crate::ui::zoom::px;
+mod ai_key;
 mod more;
+mod terminal;
 
 /// The choices for background fetching, in minutes (0 is never).
 const FETCH_CHOICES: [u32; 5] = [0, 5, 15, 30, 60];
@@ -49,6 +51,8 @@ pub(super) struct SettingsPage {
     repo_details_open: bool,
     ai_more_open: bool,
     ai_diy_open: bool,
+    /// The shells on this computer when the page opened, for the terminal.
+    shells: Vec<PathBuf>,
     /// The content's scroll position, kept on the page rather than in the frame's element state
     /// so a click that re-renders it never sends it back to the top.
     scroll: ScrollHandle,
@@ -307,6 +311,7 @@ impl Tab {
             repo_details_open: false,
             ai_more_open: false,
             ai_diy_open: false,
+            shells: terminal::shells(),
             scroll: ScrollHandle::new(),
             _subs: subs,
         });
@@ -436,7 +441,10 @@ impl Tab {
                 content = content.child(muted(s::SET_NO_MATCH));
             }
         }
+        // Scrolls when a short window or an open terminal leaves too little room for all of them.
         let side = div()
+            .id("settings-groups")
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .flex_none()
@@ -619,6 +627,11 @@ impl Tab {
                     select("set-fetch", choices),
                 )
             }
+            Item::TerminalShell => row(
+                s::SET_TERM_SHELL,
+                hint(s::SETH_TERM_SHELL),
+                terminal::shell_select(&page.shells, st.terminal_shell.as_deref()),
+            ),
             Item::PrBase => row(s::SET_PR_BASE, None, input(&page.pr_base)),
             Item::ForgeHosts => row(
                 s::SET_FORGE_HOSTS,

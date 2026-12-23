@@ -160,9 +160,33 @@ pub fn place_worktrees(labels: &mut Vec<Label>, worktrees: &[PlacedWorktree], co
     }
 }
 
-/// Whether a local branch has work its remote does not.
-pub fn is_unpushed(r: &Ref) -> bool {
-    r.kind == RefKind::Branch && (r.upstream.is_none() || r.gone || r.ahead > 0)
+/// The remote branch a local one stands beside in `refs`: its upstream, or, when it tracks
+/// nothing, the default remote's branch of the same name on the same commit (maintainer,
+/// 2026-12-22: "main" and "origin/main" on one commit are one branch, tracked or not; Push then
+/// sets the tracking).
+fn remote_copy<'a>(
+    r: &Ref,
+    refs: impl IntoIterator<Item = &'a Ref>,
+    default_remote: Option<&str>,
+) -> Option<&'a Ref> {
+    let same_name = match &r.upstream {
+        Some(up) => up.clone(),
+        None => format!("{}/{}", default_remote?, r.name),
+    };
+    refs.into_iter().find(|o| {
+        o.kind == RefKind::Remote
+            && o.name == same_name
+            && (r.upstream.is_some() || o.target == r.target)
+    })
+}
+
+/// Whether a local branch has work its remote does not. `refs` are the repository's.
+pub fn is_unpushed(r: &Ref, refs: &[Ref], default_remote: Option<&str>) -> bool {
+    r.kind == RefKind::Branch
+        && match r.upstream {
+            Some(_) => r.gone || r.ahead > 0,
+            None => remote_copy(r, refs, default_remote).is_none(),
+        }
 }
 
 /// The labels for the refs on one commit, most relevant first. `remote_tags` is the default
@@ -181,11 +205,7 @@ pub fn labels_for(
     for r in locals {
         let mut places = vec![Place::Local];
         // The upstream on this same commit means pushed and in sync: one label, both places.
-        let in_sync = r.upstream.as_deref().and_then(|up| {
-            refs.iter()
-                .find(|o| o.kind == RefKind::Remote && o.name == up)
-                .map(|o| o.name.as_str())
-        });
+        let in_sync = remote_copy(r, refs, default_remote).map(|o| o.name.as_str());
         if let Some(up) = in_sync {
             merged_remote.insert(up);
             if let Some((remote, _)) = split_remote(up, remotes) {
@@ -203,7 +223,7 @@ pub fn labels_for(
             is_head: r.is_head,
             ahead: if show_counts { r.ahead } else { 0 },
             behind: if show_counts { r.behind } else { 0 },
-            unpushed: is_unpushed(r),
+            unpushed: is_unpushed(r, refs, default_remote),
             local_only: false,
             r#ref: r.clone(),
         });
@@ -382,6 +402,24 @@ mod tests {
         assert_eq!(l[3].r#ref.name, "fork/main");
         // A tag the remote does not have is local only.
         assert!(l[4].local_only);
+    }
+
+    #[test]
+    fn a_branch_that_tracks_nothing_joins_its_namesake_on_the_default_remote() {
+        let remotes = vec!["origin".to_string(), "fork".to_string()];
+        let mut refs = vec![
+            r(RefKind::Branch, "main", None, 0, true),
+            r(RefKind::Remote, "origin/main", None, 0, false),
+        ];
+        let l = labels_for(&refs, &remotes, Some("origin"), None);
+        assert_eq!(l.len(), 1);
+        assert_eq!(l[0].places, [Place::Local, Place::Remote("origin".into())]);
+        assert!(!l[0].unpushed && !is_unpushed(&refs[0], &refs, Some("origin")));
+        // Another remote's namesake is a different branch.
+        assert_eq!(labels_for(&refs, &remotes, Some("fork"), None).len(), 2);
+        // On another commit it has work of its own.
+        refs[1].target = "b".repeat(40);
+        assert!(is_unpushed(&refs[0], &refs, Some("origin")));
     }
 
     #[test]

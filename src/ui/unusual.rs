@@ -14,16 +14,35 @@ use crate::app::unusual;
 use crate::ui::size::Radius as _;
 use crate::ui::strings as s;
 
+/// The longest wrapped line drawn a word at a time, in bytes.
+const WORDS_UP_TO: usize = 2000;
+
+/// How a line is drawn.
+#[derive(Clone, Copy)]
+pub struct Show {
+    /// Unusual characters as boxes.
+    pub boxes: bool,
+    /// The line wraps: its pieces go onto more lines too.
+    pub wrap: bool,
+}
+
+impl From<bool> for Show {
+    fn from(boxes: bool) -> Self {
+        Self { boxes, wrap: false }
+    }
+}
+
 /// `text` with `highlights` (byte ranges into `text`), its unusual characters boxed when `show`
 /// is on. With nothing to box it is a plain `StyledText`, as before.
 pub fn line(
     id: impl Into<SharedString>,
     text: SharedString,
     highlights: Vec<(Range<usize>, HighlightStyle)>,
-    show: bool,
+    show: impl Into<Show>,
     cx: &App,
 ) -> AnyElement {
-    let found = if show {
+    let show = show.into();
+    let found = if show.boxes {
         unusual::find(&text)
     } else {
         Vec::new()
@@ -35,8 +54,20 @@ pub fn line(
     }
     let id: SharedString = id.into();
     let theme = cx.theme();
-    let mut row = div().flex().flex_none().items_center();
-    for (range, which) in unusual::pieces(text.len(), &found) {
+    let mut row = div().flex().items_center().map(|d| {
+        if show.wrap {
+            d.flex_wrap()
+        } else {
+            d.flex_none()
+        }
+    });
+    let mut pieces = unusual::pieces(text.len(), &found);
+    // Wrapped, each word is a piece of its own, so the line breaks between words around a box
+    // too. A very long line keeps whole pieces, which break inside themselves.
+    if show.wrap && text.len() <= WORDS_UP_TO {
+        pieces = unusual::words(&text, pieces);
+    }
+    for (range, which) in pieces {
         let inside: Vec<(Range<usize>, HighlightStyle)> = highlights
             .iter()
             .filter(|(r, _)| r.start < range.end && r.end > range.start)
@@ -49,10 +80,14 @@ pub fn line(
             .collect();
         match which {
             None => {
-                row = row.child(
-                    StyledText::new(SharedString::from(text[range.clone()].to_string()))
-                        .with_highlights(inside),
-                );
+                let text = StyledText::new(SharedString::from(text[range.clone()].to_string()))
+                    .with_highlights(inside);
+                row = if show.wrap {
+                    // Never wider than the line: a word longer than it breaks.
+                    row.child(div().min_w_0().max_w_full().child(text))
+                } else {
+                    row.child(text)
+                };
             }
             Some(i) => {
                 let f = &found[i];

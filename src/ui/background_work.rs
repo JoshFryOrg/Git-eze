@@ -25,7 +25,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     (
         "ui/tab/file_preview.rs",
         2,
-        "rendering PDF pages and highlighted text after the awaited read",
+        "drawing PDF pages, font samples and pictures, and highlighted text, after the awaited read",
     ),
     (
         "ui/tab/signing.rs",
@@ -38,15 +38,21 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "scanning working-tree files for conflict markers",
     ),
     (
+        "ui/terminal.rs",
+        1,
+        "finding the shell on disk and making its pseudoterminal; its output is read on a thread \
+         of its own, never here",
+    ),
+    (
         "ui/tab/worktrees.rs",
         1,
         "adding up the LFS store's size on disk",
     ),
     (
         "ui/tab/lifecycle.rs",
-        3,
-        "parsing a patch, reading its working-tree side for syntax colours and laying out its \
-         rows after the awaited read; reading .gitattributes on refresh; merging a refresh's page into the loaded graph",
+        4,
+        "parsing a patch and laying out its rows after the awaited read; reading its \
+         working-tree side and colouring its rows; reading .gitattributes on refresh; merging a refresh's page into the loaded graph",
     ),
     ("ui/tab.rs", 1, "checking the folder being opened exists"),
     (

@@ -14,7 +14,7 @@ pub fn needs(f: Feature) -> &'static [&'static str] {
         Feature::Browse => &["read_repository"],
         Feature::Push => &["write_repository"],
         Feature::ViewPulls | Feature::ReadIssues | Feature::Checks => &["read_api"],
-        Feature::WritePulls | Feature::WriteIssues => &["api"],
+        Feature::WritePulls | Feature::WriteIssues | Feature::Runs => &["api"],
         // App updates come from GitHub, whatever the repository uses.
         Feature::Updates => &[],
     }

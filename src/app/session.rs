@@ -35,6 +35,30 @@ pub struct Bounds {
 const MIN_W: f32 = 480.;
 const MIN_H: f32 = 320.;
 
+impl Bounds {
+    /// Which of `screens` this window belongs on, and its place there. A window's centre has to
+    /// be on its screen, or the system puts the window at a default place and size instead: one
+    /// dragged out near an edge moves in by just enough. The top never goes above the screen.
+    pub fn on_a_screen(self, screens: &[Bounds]) -> Option<(usize, Bounds)> {
+        let from_centre = |s: &Bounds| {
+            let (x, y) = (self.x + self.width / 2., self.y + self.height / 2.);
+            let dx = (s.x - x).max(x - (s.x + s.width)).max(0.);
+            let dy = (s.y - y).max(y - (s.y + s.height)).max(0.);
+            dx.hypot(dy)
+        };
+        let (ix, s) = screens
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| from_centre(a).total_cmp(&from_centre(b)))?;
+        let within = |at: f32, half: f32, low: f32, len: f32| {
+            (at + half).clamp(low + 1., low + len.max(3.) - 2.) - half
+        };
+        let x = within(self.x, self.width / 2., s.x, s.width);
+        let y = within(self.y, self.height / 2., s.y, s.height).max(s.y);
+        Some((ix, Bounds { x, y, ..self }))
+    }
+}
+
 impl Session {
     pub fn file() -> Option<PathBuf> {
         super::settings::config_dir().map(|d| d.join("session.toml"))
@@ -104,6 +128,31 @@ impl Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_window_opens_on_the_screen_its_centre_is_nearest() {
+        let b = |x, y, width, height| Bounds {
+            x,
+            y,
+            width,
+            height,
+        };
+        let screens = [b(0., 0., 1920., 1080.), b(1920., 0., 1280., 1024.)];
+        // On a screen already: left alone, the second screen named.
+        let left = b(100., 50., 1000., 700.);
+        assert_eq!(left.on_a_screen(&screens), Some((0, left)));
+        let right = b(2000., 50., 1000., 700.);
+        assert_eq!(right.on_a_screen(&screens), Some((1, right)));
+        // Let go near the far edge: in by just enough, its top as it was.
+        let (ix, edge) = b(3000., 300., 1000., 700.).on_a_screen(&screens).unwrap();
+        assert_eq!((ix, edge.x, edge.y), (1, 2698., 300.));
+        // A screen unplugged since, and one let go above the top.
+        let (ix, back) = b(2500., -200., 1000., 700.)
+            .on_a_screen(&screens[..1])
+            .unwrap();
+        assert_eq!((ix, back.x, back.y), (0, 1418., 0.));
+        assert_eq!(left.on_a_screen(&[]), None);
+    }
 
     #[test]
     fn round_trips_every_window() {

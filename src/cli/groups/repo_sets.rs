@@ -1,10 +1,11 @@
-//! Workspaces (N3e): `workspace list|save|remove|status|fetch`, the same settings entries and
+//! Workspaces (N3e): `workspace list|save|remove|status|fetch|pull`, the same settings entries and
 //! `app::repo_sets` reads the app uses.
 
 use std::path::PathBuf;
 
 use serde_json::json;
 
+use crate::app::catch_up::{self, CaughtUp, Line};
 use crate::app::repo_sets;
 use crate::cli::args::WorkspaceCmd;
 use crate::cli::context::Context;
@@ -144,5 +145,40 @@ pub async fn run(cmd: &WorkspaceCmd, cx: &Context) -> Result<Outcome, CliError> 
             }
             Ok(out)
         }
+        WorkspaceCmd::Pull { name } => {
+            let paths = s.repo_sets.get(name).ok_or_else(|| not_found(name))?;
+            let lines = catch_up::all(&s.git(), paths, &cx.log, cx.dry_run).await;
+            pulled(name, &lines, cx.dry_run)
+        }
     }
+}
+
+/// The answer of `workspace pull`: refused, with every line, when any repository was left.
+fn pulled(name: &str, lines: &[Line], dry_run: bool) -> Result<Outcome, CliError> {
+    let left = |l: &Line| match &l.result {
+        CaughtUp::Left(why) => Some(why.clone()),
+        _ => None,
+    };
+    let rows: Vec<_> = lines
+        .iter()
+        .map(|l| {
+            let commits = match l.result {
+                CaughtUp::Moved(n) => n,
+                _ => 0,
+            };
+            let left = left(l).map(|w| json!({"reason": w.code(), "detail": w.detail()}));
+            json!({"path": l.path, "branch": l.branch, "commits": commits, "left": left})
+        })
+        .collect();
+    let data = json!({"name": name, "dry_run": dry_run, "repos": rows});
+    let reasons: Vec<String> = lines
+        .iter()
+        .filter_map(|l| Some(format!("{} ({})", l.path.display(), left(l)?.code())))
+        .collect();
+    if reasons.is_empty() {
+        let human = format!("{} repositories are up to date", lines.len());
+        return Ok(Outcome::new(data, human));
+    }
+    let message = format!("left untouched: {}", reasons.join(", "));
+    Err(CliError::new(exit::REFUSED, "some_left", message).with_data(data))
 }

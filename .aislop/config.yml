@@ -1,5 +1,5 @@
 # aislop, the code-quality scanner (maintainer's request, 2026-12-17). Run locally with
-# `DO_NOT_TRACK=1 npx aislop@0.24.3 scan`; pull requests run `aislop ci` (pr-checks.yml).
+# `DO_NOT_TRACK=1 npx aislop@0.25.1 scan`; pull requests run `aislop ci` (pr-checks.yml).
 version: 1
 
 # Always off (maintainer, 2026-12-17).
@@ -19,10 +19,18 @@ overrides:
     rules:
       security/hardcoded-secret: off
   # Stand-in programs for tests (`FakeClaude`, `FakeGh` and the rest): failing loudly is their job.
-  - files: ["src/ai/fake.rs", "src/forge/fake.rs"]
+  - files: ["src/ai/fake.rs", "src/forge/fake.rs", "src/forge/gitlab/fake.rs"]
     rules:
       ai-slop/rust-non-test-unwrap: off
-  # Provider backends name their providers' fixed API and sign-in addresses.
-  - files: ["src/forge/**", "src/git/credentials.rs", "src/git/problem.rs"]
+  # Tests of the login git keeps, and the tests' own local server, are about addresses.
+  - files: ["src/git/saved_login/tests.rs", "src/test_server.rs"]
     rules:
       ai-slop/hardcoded-url: off
+  # Provider backends name their providers' fixed API and sign-in addresses.
+  - files: ["src/forge/**", "src/git/credentials.rs", "src/git/problem.rs", "src/ai/hosted/anthropic.rs"]
+    rules:
+      ai-slop/hardcoded-url: off
+  # `ttf_parser::OutlineBuilder::curve_to` takes a curve's three points as six numbers: its trait, not ours.
+  - files: ["src/app/file_preview/font.rs"]
+    rules:
+      complexity/too-many-params: off

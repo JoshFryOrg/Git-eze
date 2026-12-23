@@ -148,7 +148,7 @@ impl Tab {
             .cloned()
     }
 
-    fn head_id(&self) -> Option<String> {
+    pub(super) fn head_id(&self) -> Option<String> {
         self.repo.as_ref()?.status.as_ref()?.branch.oid.clone()
     }
 
@@ -214,6 +214,7 @@ impl Tab {
             base,
             move |this, w, cx| {
                 let id = reset_id.clone();
+                this.doing(s::RESETTING, "");
                 this.run_write(
                     w,
                     cx,
@@ -234,6 +235,7 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         let is_merge = self.commit_by_id(&id).is_some_and(|c| c.parents.len() > 1);
+        self.doing(s::REVERTING, "");
         self.run_write(
             window,
             cx,
@@ -247,6 +249,7 @@ impl Tab {
 
     pub(super) fn cherry_pick(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let is_merge = self.commit_by_id(&id).is_some_and(|c| c.parents.len() > 1);
+        self.doing(s::COPYING_COMMITS, "");
         self.run_write(
             window,
             cx,
@@ -322,6 +325,7 @@ impl Tab {
                             } else {
                                 format!("{}\n\n{}", v[0], v[1])
                             };
+                            this.doing(s::REWORDING, "");
                             this.run_write(
                                 w,
                                 cx,
@@ -402,6 +406,7 @@ impl Tab {
                     s::DROP_OK,
                     move |t, w, cx| {
                         let id = id.clone();
+                        t.doing(s::DROPPING, "");
                         t.run_write(
                             w,
                             cx,
@@ -435,6 +440,7 @@ impl Tab {
             if let Ok(Ok(Some(file))) = path.await {
                 let _ = this.update_in(cx, |this, window, cx| {
                     let shown = file.display().to_string();
+                    this.doing(s::SAVING_PATCH, "");
                     this.run_write(
                         window,
                         cx,
@@ -512,6 +518,7 @@ impl Tab {
                     desc,
                     move |this, w, cx| {
                         let file = file.clone();
+                        this.doing(s::APPLYING_PATCH, "");
                         this.run_write(
                             w,
                             cx,
@@ -549,11 +556,13 @@ impl Tab {
         else {
             return;
         };
+        self.explore = None;
+        self.marked = vec![id.clone()];
+        self.picked = None;
         self.select(Selection::Commit(ix), cx);
-        let Some(state) = self.repo.as_mut() else {
+        let Some(state) = self.repo.as_ref() else {
             return;
         };
-        state.compare = None;
         let repo = state.repo.clone();
         cx.spawn(async move |this, cx| {
             let files = {
@@ -605,6 +614,23 @@ impl Tab {
                 });
             },
         );
+    }
+
+    /// Moves the current branch forward to `full_ref`. Nothing is rewritten or lost and Undo
+    /// takes it back, so it does not ask first.
+    pub(super) fn fast_forward(
+        &mut self,
+        full_ref: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.run_long(s::CATCHING_UP, window, cx, move |r, _| async move {
+            r.fast_forward(&full_ref)
+                .await
+                .explained(&r)
+                .await
+                .map_err(GitError::Other)
+        });
     }
 
     pub(super) fn rebase_onto(
@@ -666,6 +692,7 @@ impl Tab {
     }
 
     fn continue_op(&mut self, op: InProgress, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::CONTINUING, "");
         self.run_write(
             window,
             cx,
@@ -678,6 +705,7 @@ impl Tab {
     }
 
     fn skip_op(&mut self, op: InProgress, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::SKIPPING, "");
         self.run_write(
             window,
             cx,
@@ -698,6 +726,7 @@ impl Tab {
             s::ABORT_BODY.into(),
             s::ABORT,
             move |this, window, cx| {
+                this.doing(s::ABORTING, "");
                 this.run_write(
                     window,
                     cx,
@@ -717,9 +746,19 @@ impl Tab {
         if self.busy {
             return;
         }
-        let Some(state) = self.repo.as_ref() else {
+        let Some(state) = self.repo.as_mut() else {
             return;
         };
+        if let Some(d) = state.take_discarded() {
+            self.doing(s::UNDOING, "");
+            self.run_write(
+                window,
+                cx,
+                move |r| async move { r.put_file_back(&d.id).await.map_err(|e| error_text(&e)) },
+                |_, _, _| {},
+            );
+            return;
+        }
         let plan = match &state.undo {
             Ok(p) => p.clone(),
             Err(_) => return,
@@ -742,6 +781,7 @@ impl Tab {
         };
         let what = plan.undoes.clone();
         let action = plan.action.clone();
+        self.doing(s::UNDOING, "");
         self.run_write_with(
             window,
             cx,
@@ -781,6 +821,7 @@ impl Tab {
         if let Some(state) = self.repo.as_mut() {
             state.redo.pop();
         }
+        self.doing(s::REDOING, "");
         self.run_write(
             window,
             cx,
@@ -800,6 +841,9 @@ impl Tab {
         let Some(state) = self.repo.as_ref() else {
             return s::NOTHING_TO_UNDO.into();
         };
+        if let Some(d) = state.last_discarded() {
+            return format!("{} {} {}", s::UNDO_TIP, s::UNDO_DISCARD, d.path);
+        }
         match &state.undo {
             Ok(_) if state.undo_pushed => s::UNDO_PUSHED.into(),
             Ok(p) => format!("{} {}", s::UNDO_TIP, p.undoes),
@@ -988,6 +1032,6 @@ pub(super) fn commit_link(github: Option<String>, id: &str) -> Option<String> {
     github.map(|repo| history::github_commit_url(&repo, id))
 }
 
-mod panels;
+pub(in crate::ui::tab) mod panels;
 #[cfg(test)]
 mod tests;

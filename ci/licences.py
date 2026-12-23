@@ -91,6 +91,9 @@ def licence_files(folder):
         path = os.path.join(folder, name)
         if os.path.isfile(path) and name.lower().startswith(PREFIXES):
             found.append(path)
+        # Some crates' LICENSE only points at the texts, kept in a folder beside it.
+        elif os.path.isdir(path) and name.lower() in (".licenses", "licenses"):
+            found += (os.path.join(path, f) for f in sorted(os.listdir(path)))
     return found
 
 

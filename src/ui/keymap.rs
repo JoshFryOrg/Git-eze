@@ -26,6 +26,8 @@ actions!(
         Refresh,
         ToggleLog,
         ToggleTimeline,
+        ToggleTerminal,
+        LeaveTerminal,
         SelectNext,
         SelectPrev,
         GrowPickNext,
@@ -38,6 +40,7 @@ actions!(
         StageAllAndCommit,
         AiCommitMessage,
         AiReview,
+        AiSplitCommits,
         AiExplainCommit,
         AiReleaseNotes,
         AiAcceptMessage,
@@ -77,6 +80,7 @@ actions!(
         ToggleWholeFile,
         ToggleRendered,
         CycleWordHighlight,
+        ToggleWrap,
         EditFile,
         SaveFile,
         BackToDiff,
@@ -97,6 +101,7 @@ actions!(
         Pull,
         Push,
         NewBranch,
+        SwitchBranch,
         Stash,
         PopStash,
         ToggleFirstParent,
@@ -136,6 +141,8 @@ actions!(
         MakeFaster,
         SetUpSigning,
         OpenWorkspaces,
+        StartRun,
+        OpenFlows,
         SaveWorkspace,
         BisectGood,
         BisectBad,
@@ -270,6 +277,22 @@ pub fn commands() -> Vec<Command> {
             ToggleTimeline,
             [],
             None
+        ),
+        // The key left of 1, under Escape: Ctrl+Shift with it, beside the command log's Ctrl.
+        // Keyboards without that key have Alt+F12.
+        cmd!(
+            "toggle-terminal",
+            s::CMD_TOGGLE_TERMINAL,
+            ToggleTerminal,
+            ["ctrl-shift-`", "alt-f12"],
+            None
+        ),
+        cmd!(
+            "leave-terminal",
+            s::CMD_LEAVE_TERMINAL,
+            LeaveTerminal,
+            ["shift-escape"],
+            Some("Terminal")
         ),
         cmd!(
             "open-settings",
@@ -420,6 +443,13 @@ pub fn commands() -> Vec<Command> {
         ),
         cmd!("toggle-rendered", s::CMD_RENDERED, ToggleRendered, [], None),
         cmd!(
+            "toggle-wrap",
+            s::CMD_WRAP_LINES,
+            ToggleWrap,
+            ["alt-z"],
+            None
+        ),
+        cmd!(
             "cycle-word-highlight",
             s::CMD_WORD_HIGHLIGHT,
             CycleWordHighlight,
@@ -522,6 +552,7 @@ pub fn commands() -> Vec<Command> {
             None
         ),
         cmd!("ai-review", s::AI_REVIEW, AiReview, [], None),
+        cmd!("ai-split-commits", s::SC_OPEN, AiSplitCommits, [], None),
         cmd!(
             "ai-explain-commit",
             s::AI_EXPLAIN_COMMIT,
@@ -576,6 +607,13 @@ pub fn commands() -> Vec<Command> {
         cmd!("pull", s::CMD_PULL, Pull, [], None),
         cmd!("push", s::CMD_PUSH, Push, [], None),
         cmd!("new-branch", s::CMD_NEW_BRANCH, NewBranch, [], None),
+        cmd!(
+            "switch-branch",
+            s::CMD_SWITCH_BRANCH,
+            SwitchBranch,
+            [concat!(MOD!(), "-shift-b")],
+            None
+        ),
         cmd!("stash", s::STASH, Stash, [], None),
         cmd!("pop-stash", s::POP, PopStash, [], None),
         cmd!(
@@ -787,6 +825,8 @@ pub fn commands() -> Vec<Command> {
         cmd!("choose-folders", s::CMD_SPARSE, ChooseFolders, [], None),
         cmd!("make-faster", s::CMD_TUNES, MakeFaster, [], None),
         cmd!("set-up-signing", s::CMD_SIGNING, SetUpSigning, [], None),
+        cmd!("start-run", s::CMD_START_RUN, StartRun, [], None),
+        cmd!("saved-flows", s::CMD_FLOWS, OpenFlows, [], None),
         cmd!("workspaces", s::CMD_WORKSPACES, OpenWorkspaces, [], None),
         cmd!(
             "save-workspace",

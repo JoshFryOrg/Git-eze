@@ -57,6 +57,9 @@ pub struct Settings {
     /// terminals use (`gh auth switch` in their own gh config) to that repository's account, when
     /// it is signed in there (phase 13e). Off by default.
     pub terminals_follow_account: bool,
+    /// The shell the built-in terminal starts; `None` picks one of those on this computer
+    /// (`terminal::shell::found`).
+    pub terminal_shell: Option<PathBuf>,
     /// Choices remembered for each repository, by its folder ([`Settings::repo`]).
     pub repos: std::collections::BTreeMap<String, RepoPrefs>,
     /// Panel widths and graph columns, as the user last dragged and chose them.
@@ -70,6 +73,8 @@ pub struct Settings {
     pub welcome_done: bool,
     /// Diffs show the old and new side by side ("Split") instead of one column ("Unified").
     pub diff_split: bool,
+    /// Long lines in a diff wrap instead of scrolling sideways.
+    pub diff_wrap: bool,
     /// Draw invisible and unusual characters (zero-width, odd spaces, direction controls,
     /// look-alike letters) as small outlined boxes in diffs, blame and file views (N2k). On by
     /// default.
@@ -143,6 +148,8 @@ pub struct LayoutPrefs {
     pub sha_width: f32,
     /// The left panel is folded to a rail of icons (also forced on a narrow window).
     pub sidebar_folded: bool,
+    /// The built-in terminal's height.
+    pub terminal_height: f32,
 }
 
 impl Default for LayoutPrefs {
@@ -158,6 +165,7 @@ impl Default for LayoutPrefs {
             graph_width: 0.,
             sha_width: 72.,
             sidebar_folded: false,
+            terminal_height: 260.,
         }
     }
 }
@@ -256,11 +264,13 @@ impl Default for Settings {
             restore_session: true,
             no_update_check: false,
             terminals_follow_account: false,
+            terminal_shell: None,
             repos: Default::default(),
             layout: LayoutPrefs::default(),
             auto_commit_graph: true,
             welcome_done: false,
             diff_split: false,
+            diff_wrap: false,
             show_unusual_chars: true,
             os_notifications: false,
             repo_sets: Default::default(),

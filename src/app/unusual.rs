@@ -158,6 +158,22 @@ pub fn code_point(c: char) -> String {
     format!("U+{:04X}", c as u32)
 }
 
+/// `text` on one line with every character a reader cannot see written out (`[U+202E]`), for
+/// words someone else wrote: a CI file, a flow in a repository. Ordinary and no-break spaces
+/// stay; a tab or line end becomes a space.
+pub fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.trim().chars() {
+        match c {
+            '\t' | '\n' | '\r' => out.push(' '),
+            '\u{a0}' => out.push(c),
+            _ if classify(c).is_some() => out.push_str(&format!("[{}]", code_point(c))),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 /// Splits `0..len` at each found character: `(range, Some(found index))` for a character to box,
 /// `(range, None)` for the plain text between. Empty pieces are left out.
 pub fn pieces(len: usize, found: &[Found]) -> Vec<(Range<usize>, Option<usize>)> {
@@ -172,6 +188,33 @@ pub fn pieces(len: usize, found: &[Found]) -> Vec<(Range<usize>, Option<usize>)>
     }
     if at < len {
         out.push((at..len, None));
+    }
+    out
+}
+
+/// `pieces` of `text` with its plain ones cut into words, each keeping the spaces after it.
+pub fn words(
+    text: &str,
+    pieces: Vec<(Range<usize>, Option<usize>)>,
+) -> Vec<(Range<usize>, Option<usize>)> {
+    let mut out = Vec::new();
+    for (range, which) in pieces {
+        if which.is_some() {
+            out.push((range, which));
+            continue;
+        }
+        let mut at = range.start;
+        let mut spaced = false;
+        for (i, c) in text[range.clone()].char_indices() {
+            if spaced && c != ' ' {
+                out.push((at..range.start + i, None));
+                at = range.start + i;
+            }
+            spaced = c == ' ';
+        }
+        if at < range.end {
+            out.push((at..range.end, None));
+        }
     }
     out
 }
@@ -367,6 +410,27 @@ mod tests {
         );
         assert_eq!(pieces(3, &[]), vec![(0..3, None)]);
         assert!(pieces(0, &[]).is_empty());
+    }
+
+    #[test]
+    fn words_keep_the_spaces_after_them_and_leave_boxes_whole() {
+        let s = "  one two\u{200B} three";
+        let p = words(s, pieces(s.len(), &find(s)));
+        let got: Vec<(&str, bool)> = p
+            .iter()
+            .map(|(r, w)| (&s[r.clone()], w.is_some()))
+            .collect();
+        assert_eq!(
+            got,
+            [
+                ("  ", false),
+                ("one ", false),
+                ("two", false),
+                ("\u{200B}", true),
+                (" ", false),
+                ("three", false)
+            ]
+        );
     }
 
     #[test]

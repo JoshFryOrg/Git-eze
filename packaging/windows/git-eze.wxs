@@ -1,9 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Git-eze's Windows installer, built by wixl 0.106 (msitools, LGPL; a build tool, nothing of it ships) in
      packaging/windows/msi.sh with its UI extension and the variables Version, Exe, CliExe, License, ThirdParty,
-     Pdfium and PdfiumLicense. WiX v3
-     schema, which wixl reads. Per-user (no admin prompt, so the in-app update runs msiexec /passive without
-     elevation): installs to %LocalAppData%\Programs\Git-eze with a Start menu shortcut. The UpgradeCode never
+     Pdfium, PdfiumLicense and Art (this folder, for the header pictures make_header.py draws). WiX v3 schema, which
+     wixl reads; a Publish condition must be its Condition attribute (wixl drops the element's inner text). Per-user
+     (no admin prompt, so the in-app update runs without elevation): installs to %LocalAppData%\Programs\Git-eze with a Start menu shortcut. The UpgradeCode never
      changes, so each new version replaces the old one (MajorUpgrade). The components' key paths are under
      Software\Git-eze. The screens are our own (the GitEzeUI fragment): options, progress, finished, cancelled and
      failed, checked by tests/installer.rs, and in the built MSI by msi.sh. -->
@@ -19,6 +19,14 @@
     <!-- Every run writes a log to %TEMP% (MSI*.LOG); the failure dialog shows its path. -->
     <Property Id="MsiLogging" Value="voicewarmupx" />
     <Property Id="DefaultUIFont" Value="InstallerFont" />
+    <!-- The finished screen's "Launch Git-eze" box: ticked. The program is started by the installer's own window,
+         which runs as the user (never elevated: this is a per-user install), and is not waited for. A silent
+         install shows no screen, so it starts nothing. -->
+    <Property Id="LAUNCH_APP" Value="1" />
+    <CustomAction Id="LaunchApp" FileKey="AppExe" ExeCommand="" Return="asyncNoWait" />
+    <Binary Id="HeaderIconBmp" SourceFile="$(var.Art)/header-icon.bmp" />
+    <Binary Id="HeaderBmp" SourceFile="$(var.Art)/header.bmp" />
+    <Binary Id="AccentBmp" SourceFile="$(var.Art)/accent.bmp" />
 
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="LocalAppDataFolder">
@@ -75,75 +83,116 @@
   <Fragment>
     <UI Id="GitEzeUI">
       <TextStyle Id="InstallerFont" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="HeaderTitle" FaceName="Segoe UI" Size="15" Red="255" Green="255" Blue="255" />
+      <TextStyle Id="HeaderNote" FaceName="Segoe UI" Size="9" Red="184" Green="190" Blue="202" />
 
-      <Dialog Id="PathOptions" Width="310" Height="140" Title="Git-eze Setup">
-        <Control Id="AddPath" Type="CheckBox" X="18" Y="49" Width="274" Height="20" Property="ADD_CLI_TO_PATH"
-                 CheckBoxValue="1" Text="Add git-eze-cli to PATH" />
-        <Control Id="Install" Type="PushButton" X="174" Y="113" Width="56" Height="17" Text="Install" Default="yes">
+      <Dialog Id="PathOptions" Width="370" Height="184" Title="Git-eze Setup">
+        <Control Id="Install" Type="PushButton" X="212" Y="156" Width="66" Height="18" Text="Install" Default="yes">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
-        <Control Id="Cancel" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Cancel" Cancel="yes">
+        <Control Id="Cancel" Type="PushButton" X="286" Y="156" Width="66" Height="18" Text="Cancel" Cancel="yes">
           <Publish Event="EndDialog" Value="Exit" />
         </Control>
-        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Install Git-eze" TabSkip="yes" />
-        <Control Id="Hint" Type="Text" X="18" Y="73" Width="274" Height="25"
-                 Text="Available in new terminals after installation." TabSkip="yes" />
+        <Control Id="HeaderIcon" Type="Bitmap" X="0" Y="0" Width="54" Height="54" Text="HeaderIconBmp" TabSkip="yes" />
+        <Control Id="Header" Type="Bitmap" X="54" Y="0" Width="316" Height="54" Text="HeaderBmp" TabSkip="yes" />
+        <Control Id="Accent" Type="Bitmap" X="0" Y="54" Width="370" Height="2" Text="AccentBmp" TabSkip="yes" />
+        <Control Id="Heading" Type="Text" X="58" Y="10" Width="296" Height="22" Transparent="yes" NoPrefix="yes"
+                 Text="{\HeaderTitle}Install Git-eze" TabSkip="yes" />
+        <Control Id="Version" Type="Text" X="58" Y="32" Width="296" Height="14" Transparent="yes" NoPrefix="yes"
+                 Text="{\HeaderNote}Version [ProductVersion]" TabSkip="yes" />
+        <Control Id="Body" Type="Text" X="20" Y="72" Width="330" Height="14"
+                 Text="Installs for your Windows account only." TabSkip="yes" />
+        <Control Id="AddPath" Type="CheckBox" X="20" Y="98" Width="330" Height="14" Property="ADD_CLI_TO_PATH"
+                 CheckBoxValue="1" Text="Use Git-eze from a terminal too (adds git-eze-cli to PATH)" />
+        <Control Id="Hint" Type="Text" X="32" Y="114" Width="318" Height="14"
+                 Text="Works in terminals you open after installing." TabSkip="yes" />
+        <Control Id="FooterLine" Type="Line" X="0" Y="146" Width="374" Height="0" />
       </Dialog>
 
-      <Dialog Id="ProgressDlg" Width="310" Height="140" Title="Git-eze Setup" Modeless="yes">
-        <Control Id="Cancel" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Cancel" Default="yes"
-                 Cancel="yes">
+      <Dialog Id="ProgressDlg" Width="370" Height="184" Title="Git-eze Setup" Modeless="yes">
+        <Control Id="Cancel" Type="PushButton" X="286" Y="156" Width="66" Height="18" Text="Cancel" Default="yes" Cancel="yes">
           <Publish Event="EndDialog" Value="Exit" />
         </Control>
-        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Installing Git-eze..."
-                 TabSkip="yes" />
-        <Control Id="ActionText" Type="Text" X="18" Y="49" Width="274" Height="17" TabSkip="yes">
+        <Control Id="HeaderIcon" Type="Bitmap" X="0" Y="0" Width="54" Height="54" Text="HeaderIconBmp" TabSkip="yes" />
+        <Control Id="Header" Type="Bitmap" X="54" Y="0" Width="316" Height="54" Text="HeaderBmp" TabSkip="yes" />
+        <Control Id="Accent" Type="Bitmap" X="0" Y="54" Width="370" Height="2" Text="AccentBmp" TabSkip="yes" />
+        <Control Id="Heading" Type="Text" X="58" Y="10" Width="296" Height="22" Transparent="yes" NoPrefix="yes" HideCondition="GITEZE_UPDATE"
+                 Text="{\HeaderTitle}Installing Git-eze" TabSkip="yes" />
+        <Control Id="HeadingUpdate" Type="Text" X="58" Y="10" Width="296" Height="22" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="GITEZE_UPDATE"
+                 Text="{\HeaderTitle}Updating Git-eze" TabSkip="yes" />
+        <Control Id="Version" Type="Text" X="58" Y="32" Width="296" Height="14" Transparent="yes" NoPrefix="yes"
+                 Text="{\HeaderNote}Version [ProductVersion]" TabSkip="yes" />
+        <Control Id="ActionText" Type="Text" X="20" Y="80" Width="330" Height="14" NoPrefix="yes" TabSkip="yes">
           <Subscribe Event="ActionText" Attribute="Text" />
         </Control>
-        <Control Id="Bar" Type="ProgressBar" X="18" Y="70" Width="274" Height="12" ProgressBlocks="yes"
+        <Control Id="Bar" Type="ProgressBar" X="20" Y="98" Width="330" Height="12" ProgressBlocks="yes"
                  Text="Progress" TabSkip="yes">
           <Subscribe Event="SetProgress" Attribute="Progress" />
         </Control>
+        <Control Id="FooterLine" Type="Line" X="0" Y="146" Width="374" Height="0" />
       </Dialog>
 
-      <Dialog Id="DoneDlg" Width="310" Height="140" Title="Git-eze Setup">
-        <Control Id="Finish" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Finish" Default="yes"
-                 Cancel="yes">
+      <Dialog Id="DoneDlg" Width="370" Height="184" Title="Git-eze Setup">
+        <Control Id="Finish" Type="PushButton" X="286" Y="156" Width="66" Height="18" Text="Finish" Default="yes" Cancel="yes">
+          <Publish Event="DoAction" Value="LaunchApp" Condition="LAUNCH_APP = 1 AND NOT (REMOVE = &quot;ALL&quot;)" />
           <Publish Event="EndDialog" Value="Return" />
         </Control>
-        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Git-eze is installed"
-                 TabSkip="yes" />
-        <Control Id="Body" Type="Text" X="18" Y="49" Width="274" Height="50"
-                 Text="Open it from the Start menu. git-eze-cli works in new terminals." TabSkip="yes" />
+        <Control Id="HeaderIcon" Type="Bitmap" X="0" Y="0" Width="54" Height="54" Text="HeaderIconBmp" TabSkip="yes" />
+        <Control Id="Header" Type="Bitmap" X="54" Y="0" Width="316" Height="54" Text="HeaderBmp" TabSkip="yes" />
+        <Control Id="Accent" Type="Bitmap" X="0" Y="54" Width="370" Height="2" Text="AccentBmp" TabSkip="yes" />
+        <Control Id="Heading" Type="Text" X="58" Y="10" Width="296" Height="22" Transparent="yes" NoPrefix="yes" HideCondition="REMOVE = &quot;ALL&quot;"
+                 Text="{\HeaderTitle}Git-eze is ready" TabSkip="yes" />
+        <Control Id="HeadingGone" Type="Text" X="58" Y="10" Width="296" Height="22" Transparent="yes" NoPrefix="yes" Hidden="yes" ShowCondition="REMOVE = &quot;ALL&quot;"
+                 Text="{\HeaderTitle}Git-eze was removed" TabSkip="yes" />
+        <Control Id="Version" Type="Text" X="58" Y="32" Width="296" Height="14" Transparent="yes" NoPrefix="yes"
+                 Text="{\HeaderNote}Version [ProductVersion]" TabSkip="yes" />
+        <Control Id="Launch" Type="CheckBox" X="20" Y="76" Width="330" Height="14" Property="LAUNCH_APP"
+                 CheckBoxValue="1" HideCondition="REMOVE = &quot;ALL&quot;" Text="Launch Git-eze" />
+        <Control Id="Body" Type="Text" X="20" Y="98" Width="330" Height="28" HideCondition="REMOVE = &quot;ALL&quot;"
+                 Text="You can also open it from the Start menu." TabSkip="yes" />
+        <Control Id="FooterLine" Type="Line" X="0" Y="146" Width="374" Height="0" />
       </Dialog>
 
-      <Dialog Id="CancelledDlg" Width="310" Height="140" Title="Git-eze Setup">
-        <Control Id="Finish" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Close" Default="yes"
-                 Cancel="yes">
+      <Dialog Id="CancelledDlg" Width="370" Height="184" Title="Git-eze Setup">
+        <Control Id="Finish" Type="PushButton" X="286" Y="156" Width="66" Height="18" Text="Close" Default="yes" Cancel="yes">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
-        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Setup was cancelled"
-                 TabSkip="yes" />
-        <Control Id="Body" Type="Text" X="18" Y="49" Width="274" Height="50" Text="Nothing was changed."
-                 TabSkip="yes" />
+        <Control Id="HeaderIcon" Type="Bitmap" X="0" Y="0" Width="54" Height="54" Text="HeaderIconBmp" TabSkip="yes" />
+        <Control Id="Header" Type="Bitmap" X="54" Y="0" Width="316" Height="54" Text="HeaderBmp" TabSkip="yes" />
+        <Control Id="Accent" Type="Bitmap" X="0" Y="54" Width="370" Height="2" Text="AccentBmp" TabSkip="yes" />
+        <Control Id="Heading" Type="Text" X="58" Y="10" Width="296" Height="22" Transparent="yes" NoPrefix="yes"
+                 Text="{\HeaderTitle}Setup was cancelled" TabSkip="yes" />
+        <Control Id="Version" Type="Text" X="58" Y="32" Width="296" Height="14" Transparent="yes" NoPrefix="yes"
+                 Text="{\HeaderNote}Version [ProductVersion]" TabSkip="yes" />
+        <Control Id="Body" Type="Text" X="20" Y="76" Width="330" Height="28"
+                 Text="Nothing was changed." TabSkip="yes" />
+        <Control Id="FooterLine" Type="Line" X="0" Y="146" Width="374" Height="0" />
       </Dialog>
 
-      <Dialog Id="FailedDlg" Width="310" Height="140" Title="Git-eze Setup">
-        <Control Id="Finish" Type="PushButton" X="238" Y="113" Width="56" Height="17" Text="Close" Default="yes"
-                 Cancel="yes">
+      <Dialog Id="FailedDlg" Width="370" Height="184" Title="Git-eze Setup">
+        <Control Id="Finish" Type="PushButton" X="286" Y="156" Width="66" Height="18" Text="Close" Default="yes" Cancel="yes">
           <Publish Event="EndDialog" Value="Return" />
         </Control>
-        <Control Id="Heading" Type="Text" X="18" Y="16" Width="274" Height="24" Text="Git-eze could not be installed"
-                 TabSkip="yes" />
-        <Control Id="Body" Type="Text" X="18" Y="49" Width="274" Height="55"
-                 Text="Nothing was changed. The log is at: [MsiLogFileLocation]" TabSkip="yes" />
+        <Control Id="HeaderIcon" Type="Bitmap" X="0" Y="0" Width="54" Height="54" Text="HeaderIconBmp" TabSkip="yes" />
+        <Control Id="Header" Type="Bitmap" X="54" Y="0" Width="316" Height="54" Text="HeaderBmp" TabSkip="yes" />
+        <Control Id="Accent" Type="Bitmap" X="0" Y="54" Width="370" Height="2" Text="AccentBmp" TabSkip="yes" />
+        <Control Id="Heading" Type="Text" X="58" Y="10" Width="296" Height="22" Transparent="yes" NoPrefix="yes"
+                 Text="{\HeaderTitle}Git-eze could not be installed" TabSkip="yes" />
+        <Control Id="Version" Type="Text" X="58" Y="32" Width="296" Height="14" Transparent="yes" NoPrefix="yes"
+                 Text="{\HeaderNote}Version [ProductVersion]" TabSkip="yes" />
+        <Control Id="Body" Type="Text" X="20" Y="76" Width="330" Height="14"
+                 Text="Nothing was changed. What went wrong is in this file:" TabSkip="yes" />
+        <Control Id="Log" Type="Text" X="20" Y="94" Width="330" Height="42"
+                 Text="[MsiLogFileLocation]" TabSkip="yes" />
+        <Control Id="FooterLine" Type="Line" X="0" Y="146" Width="374" Height="0" />
       </Dialog>
 
       <InstallUISequence>
         <Show Dialog="DoneDlg" OnExit="success" />
         <Show Dialog="CancelledDlg" OnExit="cancel" />
         <Show Dialog="FailedDlg" OnExit="error" />
-        <Show Dialog="PathOptions" After="FileCost">NOT Installed</Show>
+        <!-- An update (GITEZE_UPDATE=1, from updates::release::msiexec_args) asks nothing. -->
+        <Show Dialog="PathOptions" After="FileCost">NOT Installed AND NOT GITEZE_UPDATE</Show>
         <Show Dialog="ProgressDlg" Before="ExecuteAction" />
       </InstallUISequence>
     </UI>

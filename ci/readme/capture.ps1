@@ -27,7 +27,21 @@ public static class ReadmeWin {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+  delegate bool Each(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
+  [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
   [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  // The window a person sees. Process.MainWindowHandle can name a blank helper window instead.
+  public static IntPtr Shown(uint pid) {
+    IntPtr found = IntPtr.Zero;
+    EnumWindows((h, l) => {
+      uint p; RECT r; GetWindowThreadProcessId(h, out p);
+      if (p != pid || !IsWindowVisible(h) || !GetWindowRect(h, out r) || r.R - r.L < 100) return true;
+      found = h; return false;
+    }, IntPtr.Zero);
+    return found;
+  }
 }
 "@
 
@@ -40,8 +54,10 @@ function Stop-OurApp {
 }
 function Get-AppWindow {
   for ($i = 0; $i -lt 100; $i++) {
-    $p = Get-OurApp | Where-Object MainWindowHandle -ne 0 | Select-Object -First 1
-    if ($p) { return $p.MainWindowHandle }
+    foreach ($p in Get-OurApp) {
+      $h = [ReadmeWin]::Shown($p.Id)
+      if ($h -ne [IntPtr]::Zero) { return $h }
+    }
     Start-Sleep -Milliseconds 200
   }
   throw "the app's window did not open"
@@ -79,11 +95,14 @@ function Start-App([string]$theme) {
   $cfg = Join-Path $work "config"
   Remove-Item $cfg, (Join-Path $work "cache"), (Join-Path $work "data") -Recurse -Force -ErrorAction SilentlyContinue
   New-Item -ItemType Directory -Force $cfg | Out-Null
-  "theme = `"$theme`"`nno_avatars = true`nwelcome_done = true`n" | Set-Content -NoNewline (Join-Path $cfg "settings.toml")
+  "theme = `"$theme`"`nno_avatars = true`nwelcome_done = true`nno_update_check = true`n" | Set-Content -NoNewline (Join-Path $cfg "settings.toml")
   $env:GIT_EZE_CONFIG_DIR = $cfg
   $env:GIT_EZE_CACHE_DIR = Join-Path $work "cache"
   $env:GIT_EZE_DATA_DIR = Join-Path $work "data"
-  Start-Process $exe -ArgumentList "`"$(Join-Path $work 'demo\weather-station')`""
+  # No console: a debug build would open one, on top of whatever the user is doing.
+  $i = [Diagnostics.ProcessStartInfo]::new($exe, "`"$(Join-Path $work 'demo\weather-station')`"")
+  $i.UseShellExecute = $false; $i.CreateNoWindow = $true
+  [Diagnostics.Process]::Start($i) | Out-Null
   $h = Get-AppWindow
   [ReadmeWin]::SetWindowPos($h, [IntPtr]::Zero, 40, 40, $Width, $Height, 0x0044) | Out-Null # SHOWWINDOW | NOZORDER
   Start-Sleep -Seconds 6
@@ -103,9 +122,9 @@ if ($Theme -eq "dark") {
   Send-Click 600 377
   Start-Sleep -Seconds 2
   # The first click on the freshly loaded list only takes the pointer; the second opens the diff.
-  Send-Click 1150 389
+  Send-Click 1150 336
   Start-Sleep -Seconds 1
-  Send-Click 1150 389
+  Send-Click 1150 336
   Start-Sleep -Seconds 3
   Save-Picture "diff"
   Stop-OurApp

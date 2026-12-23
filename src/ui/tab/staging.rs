@@ -12,6 +12,7 @@ use gpui_kit::component::input::{Input, InputEvent, InputState, Textarea, Textar
 use gpui_kit::component::menu::PopupMenu;
 
 use super::*;
+use crate::app::repo_view::Discarded;
 use crate::git::hooks::HookedOp;
 use crate::git::ops::{self, ApplyTo, CommitOptions, IgnoreKind};
 use crate::git::patch::{Direction, FilePatch, PatchError};
@@ -121,6 +122,9 @@ impl Tab {
             return;
         };
         let repo = state.repo.clone();
+        if self.progress.is_none() {
+            self.activity_begin(None, cx);
+        }
         self.busy = true;
         self.op_error = None;
         self.op_notice = None;
@@ -131,10 +135,10 @@ impl Tab {
             let result = f(repo).await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.busy = false;
-                if let Some((label, _)) = this.progress.take()
-                    && result.is_ok()
-                {
-                    this.progress_done = Some(super::branches::done_label(label));
+                this.progress = None;
+                match &result {
+                    Ok(_) => this.activity_written(),
+                    Err(_) => this.activity_dropped(),
                 }
                 // Rows move after a write; the pointer's row is found again on its next move.
                 this.hovered_row = None;
@@ -281,6 +285,7 @@ impl Tab {
         let p = paths.clone();
         self.with_marker_check(paths, window, cx, move |this, window, cx| {
             let p = p.clone();
+            this.doing(s::STAGING, "");
             this.run_write(
                 window,
                 cx,
@@ -294,6 +299,7 @@ impl Tab {
     }
 
     fn unstage_paths(&mut self, paths: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::UNSTAGING, "");
         self.run_write(
             window,
             cx,
@@ -319,6 +325,7 @@ impl Tab {
             return;
         }
         self.with_marker_check(paths, window, cx, |this, window, cx| {
+            this.doing(s::STAGING, "");
             this.run_write(
                 window,
                 cx,
@@ -332,6 +339,7 @@ impl Tab {
     }
 
     pub(super) fn unstage_all(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::UNSTAGING, "");
         self.run_write(
             window,
             cx,
@@ -343,7 +351,7 @@ impl Tab {
         );
     }
 
-    fn discard_file(
+    pub(super) fn discard_file(
         &mut self,
         entry: FileEntry,
         staged: bool,
@@ -359,20 +367,31 @@ impl Tab {
             s::DISCARD,
             move |this, window, cx| {
                 let e = entry.clone();
-                this.run_write(
+                let path = e.path.clone();
+                this.doing(s::DISCARDING, &path);
+                this.run_write_with(
                     window,
                     cx,
                     move |r| async move {
                         let r = &r;
                         r.discard(&e, staged).await.map_err(|e| e.to_string())
                     },
-                    |_, _, _| {},
+                    move |this, saved, _, _| this.discarded(saved, path),
                 );
             },
         );
     }
 
+    /// Undo offers to put back what was just discarded.
+    fn discarded(&mut self, saved: Option<String>, path: String) {
+        let head = self.head_id();
+        if let (Some(id), Some(state)) = (saved, self.repo.as_mut()) {
+            state.discarded.push(Discarded { id, path, head });
+        }
+    }
+
     fn ignore(&mut self, pattern: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.doing(s::IGNORING, "");
         self.run_write(
             window,
             cx,
@@ -516,16 +535,31 @@ impl Tab {
     ) {
         let run = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             let patch = patch.clone();
-            this.run_write(
+            // Discarding lines rewrites the file: it is saved whole first.
+            let path = this
+                .diff_open
+                .as_ref()
+                .filter(|_| action == HunkAction::Discard)
+                .map(|s| s.path().to_string());
+            let lost = path.clone().unwrap_or_default();
+            this.doing(s::APPLYING_LINES, "");
+            this.run_write_with(
                 window,
                 cx,
                 move |r| async move {
                     let r = &r;
+                    let saved = match &path {
+                        Some(p) => r.save_file(p, false).await,
+                        None => Ok(None),
+                    }
+                    .map_err(|e| e.to_string())?;
                     r.apply(&patch, action.target())
                         .await
-                        .map_err(|e| e.to_string())
+                        .map_err(|e| e.to_string())?;
+                    Ok(saved)
                 },
-                |this, _, cx| {
+                move |this, saved, _, cx| {
+                    this.discarded(saved, lost);
                     this.line_selection = None;
                     cx.notify();
                 },
@@ -720,10 +754,18 @@ impl Tab {
         let (nc, ns, nu) = (conflicted.len(), staged.len(), unstaged.len());
         let resolved = self.resolved_rows(cx);
         let conflicted = self.file_rows("conflicted", ListKind::Conflicted, conflicted, cx);
-        let staged = self.file_rows("staged", ListKind::Staged, staged, cx);
+        // Built in the order they are drawn: Up and Down step through the rows as built.
         let unstaged = self.file_rows("unstaged", ListKind::Unstaged, unstaged, cx);
+        let staged = self.file_rows("staged", ListKind::Staged, staged, cx);
         let lists = div()
             .id("wt-lists")
+            // Only the lists, never the commit box below: "j" and "k" are letters there.
+            .key_context("Files")
+            .track_focus(&self.files_focus)
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _, w, cx| window_focus(w, &this.files_focus, cx)),
+            )
             .flex_1()
             .min_h(rems(FILES_MIN))
             .overflow_y_scrollbar()
@@ -865,21 +907,26 @@ impl Tab {
         // The ring that marks this row is drawn in the graph column (`graph_view::wip_cell`).
         let mut out = vec![if typed.is_empty() {
             div()
-                .flex_1()
                 .min_w_0()
                 .truncate()
                 .italic()
                 .text_color(theme.muted_foreground)
-                .child(s::WIP)
+                .child(s::UNCOMMITTED)
                 .into_any_element()
         } else {
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .child(typed)
-                .into_any_element()
+            div().min_w_0().truncate().child(typed).into_any_element()
         }];
+        let staged = state.status.as_ref().map_or(0, |s| s.staged().count());
+        if staged > 0 {
+            out.push(
+                div()
+                    .flex_none()
+                    .text_xs()
+                    .text_color(theme.muted_foreground)
+                    .child(s::staged_count(staged))
+                    .into_any_element(),
+            );
+        }
         if m > 0 {
             out.push(count("✎ ", m, theme.yellow));
         }
@@ -944,6 +991,7 @@ pub(super) fn staging_allowed(ws: crate::git::diff::Whitespace) -> bool {
 }
 
 mod commit;
+pub(in crate::ui::tab) mod folder;
 mod menu;
 #[cfg(test)]
 mod tests;

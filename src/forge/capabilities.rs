@@ -47,6 +47,8 @@ pub struct Capabilities {
     pub cancel_runs: bool,
     /// A whole CI run can be started again (not just its failed jobs).
     pub rerun_all: bool,
+    /// A CI run can be started by hand on a branch or tag, with the values it asks for.
+    pub start_runs: bool,
     /// A change request's conversation (comments and reviews) can be read into the app.
     pub timeline: bool,
     /// An issue opens in the app: read with its comments, commented on, closed, reopened and
@@ -90,6 +92,7 @@ impl Capabilities {
         run_logs: false,
         cancel_runs: false,
         rerun_all: false,
+        start_runs: false,
         timeline: false,
         issue_view: false,
         accounts: false,
@@ -122,6 +125,7 @@ impl Capabilities {
         run_logs: true,
         cancel_runs: true,
         rerun_all: true,
+        start_runs: true,
         timeline: true,
         issue_view: true,
         accounts: true,
@@ -196,6 +200,7 @@ mod tests {
                 c.check_reruns,
                 c.cancel_runs,
                 c.issue_view,
+                c.start_runs,
             ]
             .map(|b| if b { 'Y' } else { '.' })
             .iter()
@@ -203,12 +208,12 @@ mod tests {
         };
         // Columns: change requests, timeline, line comments, replies, reviews, request changes,
         // pending review, merge, drafts, close/reopen, labels, assignees, reviewers, run logs,
-        // re-runs, cancel runs, issue view.
-        assert_eq!(row(ForgeKind::GitHub), "YYYYYYYYYYYYYYYYY");
-        assert_eq!(row(ForgeKind::GitLab), "YYYYY.YYYYYYYYYYY");
-        assert_eq!(row(ForgeKind::AzureDevOps), "Y.YYYY.YY........");
-        assert_eq!(row(ForgeKind::Gitea), "YYY.YYYYY.......Y");
-        assert_eq!(row(ForgeKind::Bitbucket), "Y...YY.YY........");
-        assert_eq!(row(ForgeKind::Plain), ".................");
+        // re-runs, cancel runs, issue view, start runs.
+        assert_eq!(row(ForgeKind::GitHub), "YYYYYYYYYYYYYYYYYY");
+        assert_eq!(row(ForgeKind::GitLab), "YYYYY.YYYYYYYYYYYY");
+        assert_eq!(row(ForgeKind::AzureDevOps), "Y.YYYY.YY.........");
+        assert_eq!(row(ForgeKind::Gitea), "YYY.YYYYY.......Y.");
+        assert_eq!(row(ForgeKind::Bitbucket), "Y...YY.YY.........");
+        assert_eq!(row(ForgeKind::Plain), "..................");
     }
 }

@@ -138,10 +138,9 @@ pub async fn load_pair_at(repo: &Repo, old: Option<At>, new: Option<At>, anyway:
             Err(e) => Some(Err(e)),
         }
     };
-    Pair {
-        old: one(old).await,
-        new: one(new).await,
-    }
+    // Both at once: each is a git process of its own.
+    let (old, new) = smol::future::zip(one(old), one(new)).await;
+    Pair { old, new }
 }
 
 #[cfg(test)]

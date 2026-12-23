@@ -57,11 +57,13 @@ pub enum Feature {
     ReadIssues,
     WriteIssues,
     Checks,
+    /// Start CI runs, run them again, stop them.
+    Runs,
     Updates,
 }
 
 /// Every feature, in the checklist's order.
-pub const FEATURES: [Feature; 8] = [
+pub const FEATURES: [Feature; 9] = [
     Feature::Browse,
     Feature::Push,
     Feature::ViewPulls,
@@ -69,13 +71,14 @@ pub const FEATURES: [Feature; 8] = [
     Feature::ReadIssues,
     Feature::WriteIssues,
     Feature::Checks,
+    Feature::Runs,
     Feature::Updates,
 ];
 
 /// The "Read only" preset: browse, fetch and pull, and view pull requests.
 pub const READ_ONLY: [Feature; 2] = [Feature::Browse, Feature::ViewPulls];
 
-/// The usual set: everything but issues and updates.
+/// The usual set: everything but issues, starting CI runs and updates.
 pub const READ_WRITE: [Feature; 5] = [
     Feature::Browse,
     Feature::Push,
@@ -96,6 +99,7 @@ pub fn needs(f: Feature) -> &'static [(Permission, Access)] {
         Feature::ReadIssues => &[(Issues, Read)],
         Feature::WriteIssues => &[(Issues, ReadWrite)],
         Feature::Checks => &[(Actions, Read), (CommitStatuses, Read)],
+        Feature::Runs => &[(Actions, ReadWrite)],
         // Release downloads of the repository the app updates from.
         Feature::Updates => &[(Contents, Read)],
     }
@@ -134,6 +138,8 @@ pub enum Refusal {
     PullRequest,
     /// An issue action: needs Issues read and write.
     Issue,
+    /// Starting a CI run: needs Actions read and write.
+    Run,
     /// Some other write the token may not make.
     Other,
 }
@@ -145,6 +151,7 @@ impl Refusal {
             Refusal::Push => Some((Permission::Contents, Access::ReadWrite)),
             Refusal::PullRequest => Some((Permission::PullRequests, Access::ReadWrite)),
             Refusal::Issue => Some((Permission::Issues, Access::ReadWrite)),
+            Refusal::Run => Some((Permission::Actions, Access::ReadWrite)),
             Refusal::Other => None,
         }
     }
@@ -175,6 +182,14 @@ pub fn refusal(stderr: &str) -> Option<Refusal> {
     )
 }
 
+/// [`refusal`] of a failed command: `gh api` does not say what was refused, so the command does.
+pub fn refusal_of(command: &str, stderr: &str) -> Option<Refusal> {
+    match refusal(stderr)? {
+        Refusal::Other if command.contains("/dispatches") => Some(Refusal::Run),
+        other => Some(other),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -201,6 +216,7 @@ mod tests {
         let all = minimum(&FEATURES);
         assert_eq!(all.len(), 6);
         assert!(all.contains(&(Permission::Issues, Access::ReadWrite)));
+        assert!(all.contains(&(Permission::Actions, Access::ReadWrite)));
         assert!(all.contains(&(Permission::CommitStatuses, Access::Read)));
         let rw = as_text(&minimum(&READ_WRITE));
         assert!(rw.contains("Contents: Read and write"));
@@ -233,6 +249,15 @@ mod tests {
             ),
             Some(Refusal::Other)
         );
+        let api = include_str!("fixtures/refusals/gh-api-dispatch.txt");
+        assert_eq!(refusal(api), Some(Refusal::Other));
+        let start = "gh api repos/o/r/actions/workflows/1/dispatches -X POST";
+        assert_eq!(refusal_of(start, api), Some(Refusal::Run));
+        assert_eq!(
+            Refusal::Run.needs(),
+            Some((Permission::Actions, Access::ReadWrite))
+        );
+        assert_eq!(refusal_of(start, "HTTP 422"), None);
         assert_eq!(
             Refusal::Push.needs(),
             Some((Permission::Contents, Access::ReadWrite))

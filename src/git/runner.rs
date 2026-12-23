@@ -8,12 +8,15 @@ use std::time::{Duration, Instant};
 
 use super::GitError;
 
+mod credential;
 mod log;
 mod progress;
 
-use log::unix_now;
+pub use credential::Credential;
+pub(crate) use log::unix_now;
 pub use log::{CommandLog, LogEntry};
-pub use progress::{Progress, display_command, last_progress_line};
+use progress::readable;
+pub use progress::{Progress, display_command, hide_passwords, last_progress_line};
 
 /// Tests only: runs `cmd` to its end with std's blocking calls, stdin written on a thread.
 #[cfg(test)]
@@ -68,6 +71,29 @@ async fn async_output(cmd: Command, input: Option<&[u8]>) -> std::io::Result<std
     out
 }
 
+/// What git sets for its hooks, naming the repository, its files and its index.
+pub const REPO_VARS: [&str; 8] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_INDEX_FILE",
+    "GIT_COMMON_DIR",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    "GIT_NAMESPACE",
+    "GIT_PREFIX",
+];
+
+/// Keeps a test's git inside the temporary folder: when its repository is deleted under it (Windows
+/// clears temporary files on a full disk), git would search upwards and work on a real one, such
+/// as a home folder under git (2026-12-22). For every git a test starts, here or by itself.
+#[cfg(test)]
+pub(crate) const CEILING: &str = "GIT_CEILING_DIRECTORIES";
+#[cfg(test)]
+pub(crate) fn ceiling() -> PathBuf {
+    // Without the separator `temp_dir` can end in.
+    std::env::temp_dir().components().collect()
+}
+
 /// How a command is run.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Mode {
@@ -90,6 +116,9 @@ pub struct Runner {
     /// `dry_run` set and not started, and answers with empty output. Reads still run, so the
     /// exact argument vectors a write would use are what the log shows.
     pub dry_run: bool,
+    /// A failure also carries the end of what the program wrote to its output: a person's own
+    /// program (a saved flow's) reports there as often as not. Off for git and the rest.
+    pub say_output: bool,
 }
 
 impl Runner {
@@ -100,6 +129,19 @@ impl Runner {
             log,
             env: Vec::new(),
             dry_run: false,
+            say_output: false,
+        }
+    }
+
+    /// The end of `stdout`, then `stderr`, for a program asked to [`Runner::say_output`].
+    fn both(&self, stdout: &[u8], stderr: String) -> String {
+        const LAST: usize = 4000;
+        let from = stdout.len().saturating_sub(LAST);
+        match self.say_output {
+            true => format!("{}\n{stderr}", readable(&stdout[from..]).trim())
+                .trim()
+                .to_string(),
+            false => stderr,
         }
     }
 
@@ -139,41 +181,8 @@ impl Runner {
         I: IntoIterator<Item = S>,
         S: Into<OsString>,
     {
-        self.run_accepting_inner(args, mode, input, ok, false)
-    }
-
-    /// Credential-helper output is secret: discard stderr before logging or returning errors.
-    pub fn credential_fill(&self, input: &[u8]) -> Result<Vec<u8>, GitError> {
-        self.run_accepting_inner(
-            [
-                "-c",
-                "core.askPass=",
-                "-c",
-                "credential.interactive=false",
-                "credential",
-                "fill",
-            ],
-            Mode::Background,
-            Some(input),
-            &[0],
-            true,
-        )
-    }
-
-    fn run_accepting_inner<I, S>(
-        &self,
-        args: I,
-        mode: Mode,
-        input: Option<&[u8]>,
-        ok: &[i32],
-        sensitive: bool,
-    ) -> Result<Vec<u8>, GitError>
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<OsString>,
-    {
         // One code path: the blocking form waits on the async one (the command line, tests).
-        smol::block_on(self.run_inner_async(args, mode, input, ok, sensitive))
+        smol::block_on(self.run_inner_async(args, mode, input, ok, false))
     }
 
     /// Runs and returns stdout, awaited: the calling thread is free while the program runs.
@@ -285,9 +294,7 @@ impl Runner {
         let stderr = if sensitive {
             String::new()
         } else {
-            String::from_utf8_lossy(&output.stderr)
-                .trim_end()
-                .to_string()
+            readable(&output.stderr)
         };
         self.log.push(LogEntry {
             display: display.clone(),
@@ -380,9 +387,7 @@ impl Runner {
         let status = child.wait();
         let _ = writer.join();
         let stderr_bytes = err_thread.join().unwrap_or_default();
-        let stderr = String::from_utf8_lossy(&stderr_bytes)
-            .trim_end()
-            .to_string();
+        let stderr = readable(&stderr_bytes);
         let code = status.as_ref().ok().and_then(|s| s.code());
         self.log.push(LogEntry {
             display: display.clone(),
@@ -481,9 +486,7 @@ impl Runner {
         let stdout = out_thread.join().unwrap_or_default();
         let stderr_bytes = err_thread.join().unwrap_or_default();
         let status = status.map_err(spawn_err)?;
-        let mut stderr = String::from_utf8_lossy(&stderr_bytes)
-            .trim_end()
-            .to_string();
+        let mut stderr = readable(&stderr_bytes);
         if cancelled {
             stderr = format!("{stderr}\n(cancelled)").trim_start().to_string();
         }
@@ -505,7 +508,7 @@ impl Runner {
             Err(GitError::Failed {
                 command: display,
                 code: status.code(),
-                stderr,
+                stderr: self.both(&stdout, stderr),
             })
         }
     }
@@ -607,9 +610,7 @@ impl Runner {
             err_thread.join().unwrap_or_default()
         };
         let status = status.map_err(log_spawn)?;
-        let mut stderr = String::from_utf8_lossy(&stderr_bytes)
-            .trim_end()
-            .to_string();
+        let mut stderr = readable(&stderr_bytes);
         if cancelled {
             stderr = "(cancelled)".to_string();
         }
@@ -649,25 +650,6 @@ impl Runner {
         S: Into<OsString>,
     {
         self.run_inner_async(args, mode, input, ok, false).await
-    }
-
-    /// As [`Runner::credential_fill`], awaited.
-    pub async fn credential_fill_async(&self, input: &[u8]) -> Result<Vec<u8>, GitError> {
-        self.run_inner_async(
-            [
-                "-c",
-                "core.askPass=",
-                "-c",
-                "credential.interactive=false",
-                "credential",
-                "fill",
-            ],
-            Mode::Background,
-            Some(input),
-            &[0],
-            true,
-        )
-        .await
     }
 
     /// Logs a program that could not start and turns it into the error.
@@ -779,9 +761,7 @@ impl Runner {
         let (((stdout, stopped), stderr_bytes), _) =
             smol::future::zip(smol::future::zip(read_out, read_err), write).await;
         let status = child.status().await;
-        let stderr = String::from_utf8_lossy(&stderr_bytes)
-            .trim_end()
-            .to_string();
+        let stderr = readable(&stderr_bytes);
         let code = status.as_ref().ok().and_then(|s| s.code());
         self.log.push(LogEntry {
             display: display.clone(),
@@ -893,9 +873,7 @@ impl Runner {
             return Err(GitError::Cancelled);
         };
         let status = status.map_err(|e| self.spawn_failed(&display, mode, started, e))?;
-        let stderr = String::from_utf8_lossy(&stderr_bytes)
-            .trim_end()
-            .to_string();
+        let stderr = readable(&stderr_bytes);
         self.log.push(LogEntry {
             display: display.clone(),
             exit_code: status.code(),
@@ -911,7 +889,7 @@ impl Runner {
             Err(GitError::Failed {
                 command: display,
                 code: status.code(),
-                stderr,
+                stderr: self.both(&stdout, stderr),
             })
         }
     }
@@ -1007,9 +985,7 @@ impl Runner {
             return Err(GitError::Cancelled);
         };
         let status = status.map_err(|e| self.spawn_failed(&display, Mode::User, started, e))?;
-        let stderr = String::from_utf8_lossy(&stderr_bytes)
-            .trim_end()
-            .to_string();
+        let stderr = readable(&stderr_bytes);
         self.log.push(LogEntry {
             display: display.clone(),
             exit_code: status.code(),
@@ -1055,8 +1031,15 @@ impl Runner {
             .stderr(Stdio::piped())
             // Parsed output must not be translated.
             .env("LC_ALL", "C")
-            .env("LANG", "C")
-            .envs(self.env.iter().map(|(k, v)| (k, v)));
+            .env("LANG", "C");
+        // The folder says which repository is meant. The app may be started from a git hook or a
+        // shell that has these set, and git would follow them to another repository instead.
+        for name in REPO_VARS {
+            cmd.env_remove(name);
+        }
+        #[cfg(test)]
+        cmd.env(CEILING, ceiling());
+        cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
         if mode == Mode::Background {
             // Never take index.lock behind the user's own git, and never block on a prompt (git's
             // or gh's).

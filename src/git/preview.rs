@@ -28,7 +28,7 @@ pub enum Risky {
     RebaseBranch { branch: String, onto: String },
     /// Copy this commit onto the current branch.
     CherryPick(String),
-    /// Push the current branch over its upstream.
+    /// Push the current branch over the remote's.
     ForcePush,
 }
 
@@ -55,6 +55,18 @@ impl Preview {
     pub fn is_safe(&self) -> bool {
         self.lost.is_empty() && self.conflicts.is_empty() && !self.remote_moved
     }
+}
+
+/// The remote branch a push goes to, as the last fetch saw it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PushTarget {
+    pub remote: String,
+    /// Its name on the remote, `refs/heads/...`.
+    pub branch: String,
+    /// `<remote>/<branch>`.
+    pub name: String,
+    /// The commit it held.
+    pub seen: String,
 }
 
 /// The tree id `git merge-tree --write-tree -z` writes first, before any conflicted file. Pure.
@@ -274,79 +286,75 @@ impl Repo {
                     .await?,
                 ..Default::default()
             }),
-            Risky::ForcePush => Ok(Preview {
-                lost: self.commits(&["HEAD..@{upstream}".to_string()]).await?,
-                remote_moved: self.remote_moved().await?,
-                ..Default::default()
-            }),
+            Risky::ForcePush => {
+                let Some(to) = self.push_target().await else {
+                    return Ok(Preview::default());
+                };
+                Ok(Preview {
+                    lost: self.commits(&[format!("HEAD..{}", to.seen)]).await?,
+                    remote_moved: self.moved_on(&to).await?,
+                    ..Default::default()
+                })
+            }
         }
     }
 
-    /// Whether the current branch's upstream on its remote is not where the last fetch saw it
-    /// (`git ls-remote`, a read through the user's git and its credentials, never prompting).
-    /// False when there is no upstream or the remote cannot be reached.
-    pub async fn remote_moved(&self) -> Result<bool, GitError> {
-        let Ok(up) = self
-            .git
-            .run_async(
-                [
-                    "rev-parse",
-                    "--abbrev-ref",
-                    "--symbolic-full-name",
-                    "@{upstream}",
-                ],
-                Mode::Background,
-            )
-            .await
-        else {
-            return Ok(false);
+    /// The remote branch a push of the current branch goes to, when it was seen before: its
+    /// upstream, or, with none set, the branch of the same name on the default remote (where
+    /// [`Repo::push_branch_with`] sends it). None when nothing there could be replaced.
+    pub(crate) async fn push_target(&self) -> Option<PushTarget> {
+        let read = async |args: &[&str]| {
+            let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+            let out = self.git.run_async(args, Mode::Background).await.ok()?;
+            let out = String::from_utf8_lossy(&out).trim().to_string();
+            (!out.is_empty()).then_some(out)
         };
-        let up = String::from_utf8_lossy(&up).trim().to_string();
-        let seen = self
-            .git
-            .run_async(["rev-parse", "@{upstream}"], Mode::Background)
-            .await?;
-        let seen = String::from_utf8_lossy(&seen).trim().to_string();
-        let Some(b) = self.head_branch().await else {
-            return Ok(false);
-        };
-        let remote = self
-            .git
-            .run_async(
-                ["config", "--get", &format!("branch.{b}.remote")],
-                Mode::Background,
-            )
-            .await
-            .map(|o| String::from_utf8_lossy(&o).trim().to_string())
-            .unwrap_or_default();
-        let merge = self
-            .git
-            .run_async(
-                ["config", "--get", &format!("branch.{b}.merge")],
-                Mode::Background,
-            )
-            .await
-            .map(|o| String::from_utf8_lossy(&o).trim().to_string())
-            .unwrap_or_default();
-        if remote.is_empty() || merge.is_empty() || up.is_empty() {
-            return Ok(false);
+        let branch = self.head_branch().await?;
+        let merge = read(&["config", "--get", &format!("branch.{branch}.merge")]).await;
+        if let Some(merge) = merge {
+            let up = ["rev-parse", "--abbrev-ref", "--symbolic-full-name"];
+            return Some(PushTarget {
+                name: read(&[up[0], up[1], up[2], "@{upstream}"]).await?,
+                seen: read(&["rev-parse", "@{upstream}"]).await?,
+                remote: read(&["config", "--get", &format!("branch.{branch}.remote")]).await?,
+                branch: merge,
+            });
         }
-        let Ok(out) = self
-            .git
-            .run_async(["ls-remote", "--", &remote, &merge], Mode::Background)
-            .await
-        else {
+        let remote = self.default_remote().await.ok()?;
+        let tracking = format!("refs/remotes/{remote}/{branch}");
+        Some(PushTarget {
+            seen: read(&["rev-parse", "--verify", "--quiet", &tracking]).await?,
+            name: format!("{remote}/{branch}"),
+            branch: format!("refs/heads/{branch}"),
+            remote,
+        })
+    }
+
+    /// Whether the remote branch a push goes to is not where the last fetch saw it. False when
+    /// there is none or the remote cannot be reached.
+    pub async fn remote_moved(&self) -> Result<bool, GitError> {
+        match self.push_target().await {
+            Some(to) => self.moved_on(&to).await,
+            None => Ok(false),
+        }
+    }
+
+    /// As [`Repo::remote_moved`] (`git ls-remote`, a read through the user's git and its
+    /// credentials, never prompting).
+    async fn moved_on(&self, to: &PushTarget) -> Result<bool, GitError> {
+        let args = ["ls-remote", "--", &to.remote, &to.branch];
+        let Ok(out) = self.git.run_async(args, Mode::Background).await else {
             return Ok(false);
         };
         let now = String::from_utf8_lossy(&out)
             .lines()
             .find_map(|l| {
                 l.split_once('\t')
-                    .filter(|(_, r)| *r == merge)
+                    .filter(|(_, r)| *r == to.branch)
                     .map(|(id, _)| id.to_string())
             })
             .unwrap_or_default();
-        Ok(now != seen)
+        Ok(now != to.seen)
     }
 }
 
@@ -375,6 +383,7 @@ mod tests {
     /// `merge-tree --merge-base` needs git 2.40 (Debian bookworm's 2.39 in CI has none).
     fn merge_base_supported(dir: &std::path::Path) -> bool {
         std::process::Command::new("git")
+            .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
             .current_dir(dir)
             .args([
                 "merge-tree",

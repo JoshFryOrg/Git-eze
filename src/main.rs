@@ -4,7 +4,9 @@
 
 use std::path::PathBuf;
 
-use git_eze::{app, cli, git, ui, updates};
+use git_eze::{app, cli, git, logging, ui, updates};
+use tracing_subscriber::filter::filter_fn;
+use tracing_subscriber::prelude::*;
 
 fn main() {
     // Helper mode: git runs this binary as the interactive rebase's sequence editor.
@@ -30,13 +32,26 @@ fn main() {
             .with_env_filter(filter)
             .with_ansi(false)
             .with_writer(f)
+            .finish()
+            .with(filter_fn(logging::allowed))
             .init(),
-        None => tracing_subscriber::fmt().with_env_filter(filter).init(),
+        None => tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .finish()
+            .with(filter_fn(logging::allowed))
+            .init(),
     }
 
     // The program left aside by the last self-update can go now that it is not running.
     if let Ok(exe) = std::env::current_exe() {
         updates::clean_old_binary(&exe);
+    }
+
+    // A shell in the built-in terminal takes these over from the app, and git there would work on
+    // another repository than its folder's.
+    for name in git::runner::REPO_VARS {
+        // SAFETY: nothing else runs yet that could read or change the environment.
+        unsafe { std::env::remove_var(name) };
     }
 
     let initial = std::env::args_os().nth(1).map(PathBuf::from);
@@ -49,8 +64,7 @@ fn main() {
     }
 
     gpui_kit::application()
-        // The full icon catalog: the ref labels use laptop, cloud and tag icons the default bundle lacks.
-        .with_assets(gpui_kit::assets::AllAssets)
+        .with_assets(ui::app_icons::AppIcons)
         .run(move |cx| {
             gpui_kit::init(cx);
             ui::tab::bind_keys(cx);

@@ -8,6 +8,10 @@ Written by agents and can be wrong: the maintainer is the authority.
 - **Dependabot covers every manifest** (`.github/dependabot.yml`): `cargo` at `/` and `github-actions` at `/`,
   daily, grouped, nothing auto-merges. A new manifest owes an entry in the same change. Reason: nothing fails when
   one is missed; it just goes stale.
+- **Every workflow action is pinned by full commit hash, with its exact version in a comment**
+  (`uses: actions/checkout@<40-hex> # v7.0.1`); Dependabot's `github-actions` entry moves both (maintainer,
+  2026-12-22). Reason: a tag can be moved to other code after it is vetted, and the release job runs with
+  `contents: write`.
 - **A dependency is vetted before it lands**: maintained, licence compatible with MIT (no copyleft), small
   footprint, latest version. Prefer the standard library or an existing dependency. Reason: every crate is code
   we ship.
@@ -25,10 +29,30 @@ Written by agents and can be wrong: the maintainer is the authority.
   render the real screens. It never reaches a release build (`[dev-dependencies]` only). It added 46 test-only
   crates to `Cargo.lock` (proptest, criterion, postage, env_logger and their trees), all MIT and/or Apache-2.0,
   none yanked.
-- **No network crate but `ureq`**, used only for author pictures (see `rulebook/network-and-privacy.md`).
+- **No network crate but `ureq`**, used only for the app's own few HTTPS calls (each named in `rulebook/network-and-privacy.md`).
+- **`keyring`** 4.2.0 (vetted 2026-12-22, `ai::hosted::key`) keeps a hosted AI service's key in the system's own store:
+  Credential Manager, the macOS Keychain, or the Secret Service over D-Bus. It adds `keyring-core` 1.1.0 and one store
+  per system (`windows-native-keyring-store` 1.1.0, `apple-native-keyring-store` 1.0.3,
+  `zbus-secret-service-keyring-store` 1.0.1 with `secret-service` 5.2.0), all MIT OR Apache-2.0, none yanked
+  (crates.io API). Calling each system's store ourselves would be three sets of code around a secret. The service's own
+  Rust kit was not taken: it is a beta, needs a second async runtime and HTTP client, and `ureq` is already here.
+- **`saphyr-parser`** (MIT OR Apache-2.0, vetted 2026-12-22 at 0.4.1, the latest, not yanked) reads the YAML of a CI file,
+  to know which values a run asks for (`forge::dispatch::yaml`). It adds one crate: `arraydeque` 0.5.1 and `thiserror` 2
+  were already here. Only its event parser: the file is someone else's, so the size, depth and alias limits are ours.
+  Not taken: `saphyr` and `yaml-rust2` (more crates, and they copy aliases without a limit), `serde_yaml` and its
+  forks (unmaintained, and they turn words into types). gh and glab have no command that lists a workflow's inputs.
 - Version changes that need code changes go in their own commit with the reason in the body.
 - **Latest packages where we can** (maintainer, 2026-12-21), even when the UI kit asks for an older release
   of something we use too.
+- **`alacritty_terminal`** (Apache-2.0, vetted 2026-12-22 at 0.26.0, the latest, not yanked; maintained by the
+  Alacritty project) is the built-in terminal's emulator and pseudoterminal, ConPTY on Windows. Default features off.
+  Its tree added `vte` 0.15.0 (Apache-2.0 OR MIT), `cursor-icon` 1.2.0 (MIT OR Apache-2.0 OR Zlib), `home` 0.5.12,
+  `signal-hook` and `miow` 0.6.1 (MIT OR Apache-2.0), `rustix-openpty` 0.2.0 (Apache-2.0 WITH LLVM-exception OR
+  Apache-2.0 OR MIT) and a second `windows-sys`, 0.59 (MIT OR Apache-2.0), all checked on crates.io, none yanked.
+  `unicode-width` and `polling` are named in `Cargo.toml` for the types it shares with us and were in the tree.
+  The release program grew by 0.8 MB (58.05 to 58.85 MB on Windows, before 0.1.6's cuts).
+  Terminal crates under GPL or AGPL (some editors publish theirs) are never used, copied or read. A
+  bump is run and looked at like a `gpui-kit` one: `git-eze-terminal` lists what to re-check.
 - **Hand pins Dependabot cannot move.** Reason: nothing tells us when they fall behind; `cleanup` reviews them.
   - **two-face 0.5.3** (`vendor/two-face`, `[patch.crates-io]` in `Cargo.toml`; maintainer, 2026-12-21): the
     crates.io release copied unchanged except its version, renumbered `0.4.99+upstream.0.5.3` so gpui-kit, which
@@ -37,14 +61,15 @@ Written by agents and can be wrong: the maintainer is the authority.
     release from `~/.cargo/registry/src/*/two-face-<v>` over `vendor/two-face`, keep the version line's form,
     `cargo update -p two-face`, run the gate and the app. Drop the patch, the folder and the Dependabot ignore
     when gpui-kit asks for 0.5 or later.
-  - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/package.sh`; `decisions/file-preview.md` D2, vetted
-    2026-12-16): bblanchon/pdfium-binaries `chromium/8206` (2026-12-09), its non-V8 builds (no JavaScript engine).
-    Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts; its `LICENSE` ships beside the library. The
+  - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/pdfium.sh`; `decisions/file-preview.md` D2, vetted
+    2026-12-16): bblanchon/pdfium-binaries `chromium/8218` (2026-12-20), its non-V8 builds (no JavaScript engine).
+    Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts. The archive's `LICENSE` is only the build
+    scripts': `pdfium.sh` joins it with every file in `licenses/` into the one that ships beside the library. The
     project publishes no checksum files, so the pin holds our own, which matched GitHub's recorded asset digests:
-    `pdfium-linux-x64.tgz` d9a0530e58ba813240eb699ad47c1c699e4dd6f967941b4a76ca1e9e61f38d89,
-    `pdfium-linux-arm64.tgz` f45c3e58b3d1a478533ac19fd8a508e19c6bb847a98de6b320c0e51b14628971,
-    `pdfium-win-x64.tgz` 6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489,
-    `pdfium-mac-arm64.tgz` ff8b91a67548f723170700a4b6ca68d4facf40c12996b503f33b7a8b440fbc45.
+    `pdfium-linux-x64.tgz` 56a043d7a70a28d990a6dad6a72c84f7587d41c5ed763c830da58e06e3fcbc3b,
+    `pdfium-linux-arm64.tgz` 5acb4dcb2110d5e9fbaea2c8ce2b604418e3ad3a2ca56802a880ae47856d3f4a,
+    `pdfium-win-x64.tgz` b2618ee0062c49b784d42457f8ec9a7fa600f2068f3a3da29abed81966eae6ec,
+    `pdfium-mac-arm64.tgz` 2252fbdd084c6691da6b53629c2c512fcbe04cd20baae1eae3c4fb573e59f18f.
     Move the tag and all four together (`gh release view -R bblanchon/pdfium-binaries --json assets` shows the
     digests; download and `sha256sum` to confirm), and keep `pdfium-render`'s `pdfium_*` API feature at or below it.
   - **wixl and msitools 0.106** (GNOME msitools, LGPL-2.1, free; `deploy.yml`'s `windows-msi` job installs
@@ -58,6 +83,11 @@ Written by agents and can be wrong: the maintainer is the authority.
   0.61 (Windows only: named pipe, security descriptor, token SID), `libc` 0.2 (Unix only: the peer's uid),
   `getrandom` 0.3 (the token), all MIT OR Apache-2.0 and not yanked. No IPC crate was added: `interprocess` would
   have been a new tree for a few hundred lines we test ourselves (the pipe's DACL test included).
+- **`raw-window-handle` 0.6** (Windows only; MIT OR Apache-2.0 OR Zlib, vetted 2026-12-22 at 0.6.2, not yanked) names the
+  type gpui returns for a window's handle, to move the dragged tab's picture; already in the tree through gpui.
+- **`ttf-parser`** (MIT OR Apache-2.0, vetted 2026-12-22 at 0.25.1, the latest, not yanked; already in the tree
+  through gpui) reads a changed font's names and outlines for file previews. Safe code only, no table copied; what it
+  does not bound (glyphs made of glyphs) `app::file_preview::font` does, with a deadline.
 - **`pdfium-render`** (MIT OR Apache-2.0, vetted 2026-12-16 at 0.9.7, the latest, not yanked) draws PDF pages in
   file previews from the PDFium library beside the executable, bound at run time (`bind_to_library`), so a build
   without the library still runs. Default features off; `pdfium_latest` (the 8179 API) and `thread_safe` only, no

@@ -50,6 +50,8 @@ pub const FOLDER: IconName = IconName::Folder;
 pub const APP_SETTINGS: IconName = IconName::Settings;
 /// The command log.
 pub const COMMAND_LOG: IconName = IconName::SquareTerminal;
+/// The built-in terminal.
+pub const TERMINAL: IconName = IconName::Terminal;
 /// More actions (the toolbar's overflow menu).
 pub const MORE: IconName = IconName::Ellipsis;
 /// Fold or unfold the left panel.
@@ -113,6 +115,11 @@ pub const PULL_REQUEST: IconName = IconName::GitPullRequest;
 pub const ISSUE: IconName = IconName::CircleDot;
 /// The ACTIONS section: CI runs.
 pub const ACTIONS: IconName = IconName::Server;
+/// Move a flow's step up or down.
+pub const STEP_UP: IconName = IconName::MoveUp;
+pub const STEP_DOWN: IconName = IconName::MoveDown;
+/// Start a CI run by hand.
+pub const START_RUN: IconName = IconName::CirclePlay;
 /// Sign in to GitHub, add an account.
 pub const ADD_ACCOUNT: IconName = IconName::UserPlus;
 /// Done, signed in.
@@ -179,6 +186,8 @@ pub const HIGHLIGHT_LETTERS: IconName = IconName::CaseLower;
 pub const HIGHLIGHT_LINES: IconName = IconName::TextAlignStart;
 /// Ignore whitespace.
 pub const IGNORE_WHITESPACE: IconName = IconName::Space;
+/// Long lines wrap in the diff.
+pub const WRAP_LINES: IconName = IconName::TextWrap;
 /// More whitespace options.
 pub const WHITESPACE_MORE: IconName = IconName::SlidersHorizontal;
 /// Show the whole file rather than only the changes.
@@ -310,6 +319,7 @@ pub fn for_menu(label: &str) -> IconName {
     let has = |w: &str| l.contains(w);
     const RULES: &[(&[&str], IconName)] = &[
         (&["copy"], COPY),
+        (&["ci run", "run a program"], START_RUN),
         (&["unpin"], UNPIN),
         (&["pin "], PIN),
         (&["force push", "force-push"], FORCE_PUSH),
@@ -332,6 +342,9 @@ pub fn for_menu(label: &str) -> IconName {
         (&["compare", "differences"], COMPARE),
         (&["what happened", "why"], WHY),
         (&["worktree"], WORKTREE),
+        // Before "tag", which "stage" holds.
+        (&["unstage"], UNSTAGE),
+        (&["stage"], STAGE),
         (&["tag"], TAG),
         (
             &["pull request", "change request", "merge request"],
@@ -339,9 +352,8 @@ pub fn for_menu(label: &str) -> IconName {
         ),
         (&["comment"], COMMENT),
         (&["suggest"], SUGGEST),
+        (&["fast-forward"], FAST_FORWARD),
         (&["stack"], STACK),
-        (&["unstage"], UNSTAGE),
-        (&["stage"], STAGE),
         (&["pop"], STASH_POP),
         (&["apply"], STASH_APPLY),
         (&["stash"], STASH),
@@ -384,4 +396,31 @@ pub fn for_menu(label: &str) -> IconName {
 /// [`for_menu`] as a drawable icon (a submenu's).
 pub fn menu_icon(label: &str) -> Icon {
     Icon::new(for_menu(label))
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui_kit::AssetSource;
+    use gpui_kit::assets::IconName;
+
+    /// Every picture this map names is built in: a missing one would draw as an empty space.
+    #[test]
+    fn every_icon_the_app_names_is_built_in() {
+        let mut checked = 0;
+        for part in include_str!("icons.rs").split(": IconName = IconName::") {
+            let name = part.split(';').next().unwrap_or_default();
+            let Some(icon) = IconName::ALL.iter().find(|i| format!("{i:?}") == name) else {
+                continue;
+            };
+            let picture = super::super::app_icons::AppIcons.load(&icon.path());
+            assert!(
+                matches!(&picture, Ok(Some(p)) if p.starts_with(b"<svg")),
+                "add {name} to the list in ui/app_icons.rs"
+            );
+            checked += 1;
+        }
+        let named = include_str!("icons.rs").matches(": IconName = IconName::");
+        // One of the matches is this test's own words, twice.
+        assert_eq!(checked, named.count() - 2);
+    }
 }

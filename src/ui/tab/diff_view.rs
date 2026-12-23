@@ -2,7 +2,8 @@
 //! rows, unified or split, built from `app::diff_rows`. Line-number gutters, added and removed
 //! tints that fill the pane's width (past the end of a line and under sideways scrolling), a
 //! divider before each hunk naming its lines with that hunk's buttons, changed words in a stronger
-//! tint, line selection for staging and copying, and next / previous hunk keys.
+//! tint, line selection for staging and copying, and next / previous hunk keys. With "Wrap lines" on,
+//! `diff_wrap` draws the same rows in a list that takes any height.
 //!
 //! Syntax colours come from `app::syntax` (syntect, as the editor) through each cell's `syntax`
 //! stretches, drawn in the theme's `highlight.syntax` colours under the word and Find marks.
@@ -32,24 +33,45 @@ struct LineMarks {
     comments: Option<String>,
 }
 
+/// Everything drawn over the rows of one frame, read once for all of them.
+pub(super) struct OverRows {
+    found: Found,
+    comments: HashMap<u32, String>,
+    /// In patch order.
+    selected: Vec<LineAt>,
+}
+
 /// The least room a split half keeps for its text, before the pane scrolls sideways.
 const SPLIT_TEXT_MIN: f32 = 160.;
 
+/// The fewest characters a wrapped split half keeps on a line.
+const WRAPPED_MIN: f32 = 8.;
+
+/// The room a wrapped line leaves at the pane's right for the overview strip and scrollbar:
+/// nothing can be scrolled out from under them.
+pub(super) fn wrapped_end() -> Pixels {
+    px(crate::ui::layout::OVERVIEW_END + crate::ui::layout::OVERVIEW_W + 4.)
+}
+
 /// Sizes measured once per frame for laying rows out.
 #[derive(Clone, Copy)]
-struct Metrics {
+pub(super) struct Metrics {
+    /// One character's width.
+    pub ch: Pixels,
     /// A line-number column.
-    gutter: Pixels,
+    pub gutter: Pixels,
     /// The `+` / `-` column.
-    sign: Pixels,
+    pub sign: Pixels,
     /// The longest line's text.
     text: Pixels,
     /// The sideways scroll, to keep a divider's words in view.
     scroll_x: Pixels,
     /// The pane's visible width.
-    view: Pixels,
+    pub view: Pixels,
     /// Split rows (two halves) rather than unified ones.
-    split: bool,
+    pub split: bool,
+    /// Long lines wrap onto more lines instead of scrolling sideways.
+    pub wrap: bool,
 }
 
 impl Metrics {
@@ -62,7 +84,9 @@ impl Metrics {
     /// takes its sideways extent from its first row, which is a divider, so a divider only the
     /// pane's width left long lines with no sideways scroll at all.
     fn row(&self) -> Pixels {
-        if self.split {
+        if self.wrap {
+            Pixels::ZERO
+        } else if self.split {
             self.half() * 2. + self.split_overflow()
         } else {
             self.gutter * 2. + self.sign + self.text
@@ -154,16 +178,9 @@ impl Tab {
         let Some(rows) = &self.diff_rows else {
             return;
         };
-        let from = self
-            .diff_scroll
-            .0
-            .borrow()
-            .base_handle
-            .logical_scroll_top()
-            .0;
+        let from = self.diff_top();
         if let Some(ix) = rows.step_hunk(from, forward, self.diff_split) {
-            self.diff_scroll
-                .scroll_to_item_strict(ix, ScrollStrategy::Top);
+            self.show_diff_row(ix, ScrollStrategy::Top);
             cx.notify();
         }
     }
@@ -175,7 +192,7 @@ impl Tab {
             .as_ref()
             .and_then(|r| r.row_of(at, self.diff_split))
         {
-            self.diff_scroll.scroll_to_item(ix, ScrollStrategy::Center);
+            self.show_diff_row(ix, ScrollStrategy::Center);
         }
     }
 
@@ -239,8 +256,130 @@ impl Tab {
         out
     }
 
+    /// The sizes this frame's rows are laid out with; `digits` is the longest line number's
+    /// length and `longest` the longest line's.
+    pub(super) fn metrics(
+        &self,
+        digits: usize,
+        longest: usize,
+        window: &Window,
+        cx: &App,
+    ) -> Metrics {
+        let font_size = window.rem_size() * 0.875;
+        let font_id = window
+            .text_system()
+            .resolve_font(&font(cx.theme().mono_font_family.clone()));
+        let ch = window
+            .text_system()
+            .advance(font_id, font_size, 'm')
+            .map(|s| s.width)
+            .unwrap_or(font_size * 0.6);
+        let pad = window.rem_size();
+        let wrap = self.diff_wrap.on;
+        let scroll = self.diff_scroll.0.borrow();
+        Metrics {
+            ch,
+            gutter: ch * digits as f32 + pad,
+            sign: ch * 2.,
+            text: ch * longest as f32 + pad,
+            scroll_x: if wrap {
+                Pixels::ZERO
+            } else {
+                -scroll.base_handle.offset().x
+            },
+            view: if wrap {
+                self.diff_wrap.width
+            } else {
+                scroll.base_handle.bounds().size.width
+            },
+            split: self.diff_split,
+            wrap,
+        }
+    }
+
+    /// What is drawn over the rows this frame.
+    pub(super) fn over_rows(&self) -> OverRows {
+        OverRows {
+            found: self.found(),
+            comments: self.review_marks(),
+            selected: self.selected_lines(),
+        }
+    }
+
+    /// Row `ix` of the open diff, unified or split.
+    pub(super) fn render_diff_row(
+        &self,
+        ix: usize,
+        rows: &DiffRows,
+        m: Metrics,
+        over: &OverRows,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // N3a: a pull request file's comments, beside their new-version lines.
+        let mark = |c: &Cell| {
+            (c.kind != LineKind::Removed)
+                .then(|| over.comments.get(&(c.no as u32)).cloned())
+                .flatten()
+        };
+        let sel = |c: &Cell| over.selected.binary_search(&c.at).is_ok();
+        if !m.split {
+            return match &rows.unified[ix] {
+                Row::Hunk(h) => self.render_divider(ix, *h, m, cx),
+                Row::Line(c) => {
+                    let marks = LineMarks {
+                        selected: sel(c),
+                        comments: mark(c),
+                    };
+                    self.render_line(ix, c, m, &over.found, marks, cx)
+                }
+            };
+        }
+        let (l, r) = match &rows.split[ix] {
+            SplitRow::Hunk(h) => return self.render_divider(ix, *h, m, cx),
+            SplitRow::Pair(l, r) => (l.as_ref(), r.as_ref()),
+        };
+        let half = |c: Option<&Cell>, side: usize, cx: &mut Context<Self>| {
+            let marks = LineMarks {
+                selected: c.is_some_and(sel),
+                comments: c.filter(|_| side == 1).and_then(mark),
+            };
+            self.render_half(c, side, m, &over.found, marks, cx)
+        };
+        let left = half(l, 0, cx);
+        let right = half(r, 1, cx);
+        let row = div().id(("diff-row", ix));
+        if m.wrap {
+            return row
+                .map(crate::ui::size::diff_row_wrapped)
+                .w_full()
+                .flex()
+                .child(left)
+                .child(right)
+                .into_any_element();
+        }
+        // The halves stay pinned to the pane (`ml(scroll_x)`) and their text slides by the
+        // shared sideways scroll, so scrolling one half scrolls the other. The row is as wide
+        // as the pane plus that scroll's range.
+        row.map(crate::ui::size::diff_row)
+            .w(m.row())
+            .child(
+                div()
+                    .ml(m.scroll_x)
+                    .w(m.half() * 2.)
+                    .h_full()
+                    .flex()
+                    .child(left)
+                    .child(right),
+            )
+            .into_any_element()
+    }
+
     /// The rows of the open diff, or `None` when there is nothing to draw.
-    pub(super) fn render_diff_rows(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn render_diff_rows(
+        &mut self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let rows = self.diff_rows.clone()?;
         if rows.unified.is_empty() {
             return None;
@@ -280,107 +419,25 @@ impl Tab {
                 vec![(diff_rows::overview(&rows, false, None, hit), false)]
             }
         };
-        let list = uniform_list(
-            "diff-rows",
-            count,
-            cx.processor(move |this, range: Range<usize>, window, cx| {
-                let theme = cx.theme().clone();
-                let font_size = window.rem_size() * 0.875;
-                let font_id = window
-                    .text_system()
-                    .resolve_font(&font(theme.mono_font_family.clone()));
-                let ch = window
-                    .text_system()
-                    .advance(font_id, font_size, 'm')
-                    .map(|s| s.width)
-                    .unwrap_or(font_size * 0.6);
-                let pad = window.rem_size();
-                let m = Metrics {
-                    gutter: ch * digits as f32 + pad,
-                    sign: ch * 2.,
-                    text: ch * longest as f32 + pad,
-                    scroll_x: -this.diff_scroll.0.borrow().base_handle.offset().x,
-                    view: this.diff_scroll.0.borrow().base_handle.bounds().size.width,
-                    split,
-                };
-                let found = this.found();
-                // N3a: a pull request file's comments, beside their new-version lines.
-                let marks = this.review_marks();
-                let mark = |c: &Cell| {
-                    (c.kind != LineKind::Removed)
-                        .then(|| marks.get(&(c.no as u32)).cloned())
-                        .flatten()
-                };
-                let selected = this.selected_lines();
-                let sel = |c: &Cell| selected.binary_search(&c.at).is_ok();
-                range
-                    .map(|ix| {
-                        if split {
-                            match &rows.split[ix] {
-                                SplitRow::Hunk(h) => this.render_divider(ix, *h, m, cx),
-                                SplitRow::Pair(l, r) => {
-                                    let half =
-                                        |c: &Option<Cell>, side: usize, cx: &mut Context<Self>| {
-                                            this.render_half(
-                                                c.as_ref(),
-                                                side,
-                                                m,
-                                                &found,
-                                                LineMarks {
-                                                    selected: c.as_ref().is_some_and(sel),
-                                                    comments: c
-                                                        .as_ref()
-                                                        .filter(|_| side == 1)
-                                                        .and_then(mark),
-                                                },
-                                                cx,
-                                            )
-                                        };
-                                    let left = half(l, 0, cx);
-                                    let right = half(r, 1, cx);
-                                    // The halves stay pinned to the pane (`ml(scroll_x)`)
-                                    // and their text slides by the shared sideways scroll,
-                                    // so scrolling one half scrolls the other. The row is
-                                    // as wide as the pane plus that scroll's range.
-                                    div()
-                                        .id(("diff-row", ix))
-                                        .map(crate::ui::size::diff_row)
-                                        .w(m.row())
-                                        .child(
-                                            div()
-                                                .ml(m.scroll_x)
-                                                .w(m.half() * 2.)
-                                                .h_full()
-                                                .flex()
-                                                .child(left)
-                                                .child(right),
-                                        )
-                                        .into_any_element()
-                                }
-                            }
-                        } else {
-                            match &rows.unified[ix] {
-                                Row::Hunk(h) => this.render_divider(ix, *h, m, cx),
-                                Row::Line(c) => this.render_line(
-                                    ix,
-                                    c,
-                                    m,
-                                    &found,
-                                    LineMarks {
-                                        selected: sel(c),
-                                        comments: mark(c),
-                                    },
-                                    cx,
-                                ),
-                            }
-                        }
-                    })
-                    .collect::<Vec<_>>()
-            }),
-        )
-        .track_scroll(&self.diff_scroll)
-        .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
-        .size_full();
+        let list = if self.diff_wrap.on {
+            self.wrapped_rows(rows, digits, window, cx)
+        } else {
+            uniform_list(
+                "diff-rows",
+                count,
+                cx.processor(move |this, range: Range<usize>, window, cx| {
+                    let m = this.metrics(digits, longest, window, cx);
+                    let over = this.over_rows();
+                    range
+                        .map(|ix| this.render_diff_row(ix, &rows, m, &over, cx))
+                        .collect::<Vec<_>>()
+                }),
+            )
+            .track_scroll(&self.diff_scroll)
+            .with_horizontal_sizing_behavior(ListHorizontalSizingBehavior::Unconstrained)
+            .size_full()
+            .into_any_element()
+        };
         let weak = cx.entity().downgrade();
         let reviewing = self.forge_capabilities().inline_comments && self.reviewing_diff();
         Some(
@@ -396,7 +453,13 @@ impl Tab {
                         .into_iter()
                         .map(|(marks, middle)| self.render_overview(marks, count, middle, cx)),
                 )
-                .scrollbar(&self.diff_scroll, ScrollbarAxis::Both)
+                .map(|d| {
+                    if self.diff_wrap.on {
+                        d.vertical_scrollbar(&self.diff_wrap.list)
+                    } else {
+                        d.scrollbar(&self.diff_scroll, ScrollbarAxis::Both)
+                    }
+                })
                 .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let (weak, w2, w3) = (weak.clone(), weak.clone(), weak.clone());
                     let (w4, w5) = (w3.clone(), w3.clone());
@@ -439,6 +502,13 @@ impl Tab {
         )
     }
 
+    fn shows(&self, m: Metrics) -> crate::ui::unusual::Show {
+        crate::ui::unusual::Show {
+            boxes: self.settings.show_unusual_chars,
+            wrap: m.wrap,
+        }
+    }
+
     /// The tints for a line of `kind`: the row's, and its changed words'.
     fn tints(kind: LineKind, theme: &gpui_kit::component::Theme) -> Option<(Hsla, Hsla)> {
         match kind {
@@ -453,7 +523,7 @@ impl Tab {
         c: &Cell,
         found: &Found,
         theme: &gpui_kit::component::Theme,
-        show_unusual: bool,
+        show: crate::ui::unusual::Show,
         cx: &App,
     ) -> AnyElement {
         let word = Self::tints(c.kind, theme).map(|t| t.1);
@@ -490,7 +560,7 @@ impl Tab {
             format!("diff-u-{}-{}", c.at.0, c.at.1),
             c.text.clone().into(),
             highlights,
-            show_unusual,
+            show,
             cx,
         )
     }
@@ -499,9 +569,8 @@ impl Tab {
         div()
             .flex_none()
             .w(m.gutter)
-            .h_full()
+            .when(!m.wrap, |d| d.h_full().items_center())
             .flex()
-            .items_center()
             .justify_end()
             .px_2()
             .text_color(theme.muted_foreground)
@@ -589,11 +658,16 @@ impl Tab {
         let row = div()
             .id(("diff-row", ix))
             .relative()
-            .map(crate::ui::size::diff_row)
+            .map(|d| {
+                if m.wrap {
+                    crate::ui::size::diff_row_wrapped(d)
+                } else {
+                    crate::ui::size::diff_row(d).items_center()
+                }
+            })
             .w_full()
             .min_w(m.row())
             .flex()
-            .items_center()
             .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
             .when(selected, |d| d.child(Self::selection_mark(&theme)))
             .child(Self::gutter(old, m, &theme))
@@ -606,21 +680,18 @@ impl Tab {
             .child(Self::sign(c.kind, m, &theme))
             .child(
                 div()
-                    .flex_none()
-                    .whitespace_nowrap()
-                    .pr_2()
-                    .child(Self::line_text(
-                        c,
-                        found,
-                        &theme,
-                        self.settings.show_unusual_chars,
-                        cx,
-                    )),
+                    .map(|d| {
+                        if m.wrap {
+                            d.flex_1().min_w_0().pr(wrapped_end())
+                        } else {
+                            d.flex_none().whitespace_nowrap().pr_2()
+                        }
+                    })
+                    .child(Self::line_text(c, found, &theme, self.shows(m), cx)),
             );
         Self::line_events(row, c.at, cx).into_any_element()
     }
 
-    /// One side of a split row; an empty side is shaded so the gap reads as "nothing here".
     /// An overview strip: every changed line and Find match as a tick at its place in the
     /// file, so a long diff shows where its changes are; a press jumps there. `middle` puts it
     /// down the split view's centre line (the old side's), else beside the scrollbar.
@@ -635,6 +706,9 @@ impl Tab {
         let bounds: Rc<std::cell::Cell<Bounds<Pixels>>> = Rc::default();
         let at = bounds.clone();
         let width = px(crate::ui::layout::OVERVIEW_W);
+        // Wrapped, a row's place is the lines drawn above it, not its number.
+        let wrapped = self.diff_wrap.on.then(|| self.diff_wrap.lines.clone());
+        let placed = wrapped.clone();
         div()
             .id(if middle {
                 "diff-overview-old"
@@ -662,7 +736,8 @@ impl Tab {
                     }
                     let f = ((e.position.y - b.origin.y) / b.size.height).clamp(0., 1.);
                     let ix = ((f * count as f32) as usize).min(count - 1);
-                    this.diff_scroll.scroll_to_item(ix, ScrollStrategy::Center);
+                    let ix = wrapped.as_ref().map_or(ix, |w| w.row_at(f));
+                    this.show_diff_row(ix, ScrollStrategy::Center);
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -674,7 +749,8 @@ impl Tab {
                         if count == 0 {
                             return;
                         }
-                        let step = b.size.height / count as f32;
+                        let lines = placed.as_ref().map_or(count, |w| w.total());
+                        let step = b.size.height / lines.max(1) as f32;
                         // A diff that fits on screen needs no map: every change is in view.
                         if step >= gpui::px(crate::ui::layout::OVERVIEW_FITS) {
                             return;
@@ -687,7 +763,8 @@ impl Tab {
                                 diff_rows::Mark::Found(true) => theme.warning,
                                 diff_rows::Mark::Found(false) => theme.warning.opacity(0.7),
                             };
-                            let origin = point(b.origin.x, b.origin.y + step * *row as f32);
+                            let line = placed.as_ref().map_or(*row, |w| w.above(*row));
+                            let origin = point(b.origin.x, b.origin.y + step * line as f32);
                             let size = size(b.size.width, tall);
                             window.paint_quad(fill(Bounds { origin, size }, color));
                         }
@@ -698,6 +775,7 @@ impl Tab {
             .into_any_element()
     }
 
+    /// One side of a split row; an empty side is shaded so the gap reads as "nothing here".
     fn render_half(
         &self,
         c: Option<&Cell>,
@@ -714,16 +792,20 @@ impl Tab {
         let theme = cx.theme().clone();
         let base = div()
             .relative()
-            .flex_none()
-            .w(m.half())
+            .map(|d| {
+                if m.wrap {
+                    d.flex_1().min_w(m.gutter + m.sign + m.ch * WRAPPED_MIN)
+                } else {
+                    d.flex_none().w(m.half()).h_full().items_center()
+                }
+            })
             .overflow_hidden()
-            .h_full()
             .flex()
-            .items_center()
             .when(side == 1, |d| d.border_l_2().border_color(theme.border));
         let Some(c) = c else {
             return base.bg(theme.muted.opacity(0.5)).into_any_element();
         };
+        let text = Self::line_text(c, found, &theme, self.shows(m), cx);
         let half = base
             .id(("diff-half", side * 1_000_000 + c.at.0 * 100_000 + c.at.1))
             .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
@@ -742,26 +824,29 @@ impl Tab {
             .child(
                 // The text alone slides with the shared sideways scroll; the line number and
                 // sign stay put. Its own clip keeps the slid text off the gutter.
-                div()
-                    .flex_1()
-                    .h_full()
-                    .overflow_hidden()
-                    .flex()
-                    .items_center()
-                    .child(
-                        div()
-                            .flex_none()
-                            .ml(-m.scroll_x)
-                            .whitespace_nowrap()
-                            .pr_2()
-                            .child(Self::line_text(
-                                c,
-                                found,
-                                &theme,
-                                self.settings.show_unusual_chars,
-                                cx,
-                            )),
-                    ),
+                if m.wrap {
+                    let text = div().flex_1().min_w_0().child(text);
+                    if side == 1 {
+                        text.pr(wrapped_end())
+                    } else {
+                        text.pr_2()
+                    }
+                } else {
+                    div()
+                        .flex_1()
+                        .h_full()
+                        .overflow_hidden()
+                        .flex()
+                        .items_center()
+                        .child(
+                            div()
+                                .flex_none()
+                                .ml(-m.scroll_x)
+                                .whitespace_nowrap()
+                                .pr_2()
+                                .child(text),
+                        )
+                },
             );
         Self::line_events(half, c.at, cx).into_any_element()
     }

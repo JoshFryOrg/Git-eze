@@ -27,7 +27,7 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       # A change to words only (Markdown, docs/, plans/, decisions/, issues/, rulebook/, .claude/) runs no Rust
@@ -55,11 +55,11 @@ jobs:
         if: steps.changed.outputs.code == 'true'
         run: rustup toolchain install stable --profile minimal -c rustfmt,clippy && rustup default stable
       # The registry and target/ from the last run of this branch, else develop's: only what changed rebuilds.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: steps.changed.outputs.code == 'true'
         with:
           shared-key: linux
-      - uses: taiki-e/install-action@v2
+      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         if: steps.changed.outputs.code == 'true'
         with:
           tool: cargo-nextest
@@ -92,8 +92,8 @@ jobs:
       DO_NOT_TRACK: "1"
       AISLOP_NO_TELEMETRY: "1"
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - run: npx -y aislop@0.24.3 ci
+      - run: npx -y aislop@0.25.1 ci

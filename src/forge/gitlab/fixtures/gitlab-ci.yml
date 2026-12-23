@@ -1,0 +1,25 @@
+spec:
+  inputs:
+    version:
+      description: The version to build
+    size:
+      options: [small, big]
+      default: small
+    tries:
+      type: number
+      default: 2
+---
+variables:
+  PLAIN: not asked for
+  NOTE:
+    description: "A note for the log"
+  DEPLOY_ENVIRONMENT:
+    value: "staging"
+    options:
+      - "production"
+      - "staging"
+    description: "Where to deploy"
+build:
+  script:
+    - !reference [.setup, script]
+    - echo $[[ inputs.version ]]

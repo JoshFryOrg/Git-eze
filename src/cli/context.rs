@@ -63,6 +63,15 @@ impl Context {
                 .push(("GIT_TERMINAL_PROMPT".into(), "0".into()));
             repo.git.env.push(("GH_PROMPT_DISABLED".into(), "1".into()));
         }
+        // In a hook, `git commit -a` or `git commit <file>` prepares the commit in an index of its
+        // own. Asked about the current folder, that is the one meant; a repository named outright
+        // is read as it is.
+        if self.repo_arg.is_none()
+            && std::env::var_os(REPO_ENV).is_none()
+            && let Some(index) = std::env::var_os("GIT_INDEX_FILE")
+        {
+            repo.git.env.push(("GIT_INDEX_FILE".into(), index));
+        }
         repo.git.dry_run = self.dry_run;
         Ok(repo)
     }

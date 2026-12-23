@@ -194,7 +194,7 @@ impl Bitbucket {
         let input = format!("protocol=https\nhost=bitbucket.org\npath={path}\n\n");
         let mut output = self
             .runner
-            .credential_fill_async(input.as_bytes())
+            .credential(crate::git::runner::Credential::Fill, input.as_bytes())
             .await
             .map_err(|_| err(SIGNED_OUT))?;
         let started = std::time::Instant::now();

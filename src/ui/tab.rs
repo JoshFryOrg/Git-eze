@@ -16,6 +16,7 @@ use crate::ui::{button::IconSegment, icons};
 use gpui_kit::component::menu::{ContextMenuExt as _, DropdownMenu as _, PopupMenu, PopupMenuItem};
 
 mod accounts;
+mod activity;
 mod ai;
 mod ai_assist;
 mod bisect;
@@ -23,10 +24,14 @@ mod branches;
 mod clone;
 mod conflicts;
 mod diff_view;
+mod diff_wrap;
 mod drop;
 mod editor;
 mod explore;
 mod file_preview;
+mod finder;
+mod flow_editor;
+mod flows;
 mod folders;
 mod github;
 mod history;
@@ -37,15 +42,41 @@ mod publish;
 mod review;
 mod signin;
 mod signin_dialog;
+mod signin_git;
 mod signing;
 mod stacks;
 mod staging;
+pub(super) mod terminal;
 mod timeline;
 mod tools;
 #[cfg(test)]
-mod ui_tests;
+pub(super) mod ui_tests;
+#[cfg(test)]
+mod ui_tests_files;
+#[cfg(test)]
+mod ui_tests_finding;
+#[cfg(test)]
+mod ui_tests_flows;
 #[cfg(test)]
 mod ui_tests_forge;
+#[cfg(test)]
+mod ui_tests_lists;
+#[cfg(test)]
+mod ui_tests_looks;
+#[cfg(test)]
+mod ui_tests_net;
+#[cfg(test)]
+mod ui_tests_previews;
+#[cfg(test)]
+mod ui_tests_runs;
+#[cfg(test)]
+mod ui_tests_safety;
+#[cfg(test)]
+mod ui_tests_split;
+#[cfg(test)]
+mod ui_tests_terminal;
+#[cfg(test)]
+mod ui_tests_wrap;
 mod updates;
 mod welcome;
 mod why;
@@ -86,6 +117,11 @@ pub const ROW_HEIGHT: f32 = 26.;
 pub fn row_height(theme: &gpui_kit::component::Theme) -> f32 {
     // The theme font size is already zoomed; rows are sized in unzoomed pixels.
     ROW_HEIGHT.max(crate::ui::zoom::unzoom(theme.font_size) * 1.625)
+}
+
+/// A ref label's height on a graph row: 2px of the row above and below it.
+pub fn chip_height(theme: &gpui_kit::component::Theme) -> f32 {
+    row_height(theme) - 4.
 }
 
 /// Above this, the first graph page is slow enough to suggest a commit-graph file (measured
@@ -132,15 +168,19 @@ mod graph_rows;
 mod layout_view;
 mod lifecycle;
 mod loading;
+mod moving;
 mod picked;
 mod rebase;
 mod repo_sets;
 mod settings;
+mod split_commits;
+mod start_run;
 mod toolbar_view;
 use commit_menus::commit_menu;
 
 pub fn bind_keys(cx: &mut App) {
     rebase::bind_rebase_keys(cx);
+    split_commits::bind_split_keys(cx);
     tools::bind_tool_keys(cx);
     super::keymap::bind(cx);
     // After the window-wide keys, so the editor's own undo, redo and find outrank them.
@@ -156,6 +196,15 @@ pub enum TabEvent {
 }
 
 impl EventEmitter<TabEvent> for Tab {}
+
+/// What a tab shows beside its title about its repository.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct TabMark {
+    /// The operation git has paused there, in words.
+    pub paused: Option<&'static str>,
+    /// Files with uncommitted changes.
+    pub changed: usize,
+}
 
 pub struct Tab {
     /// This view's id, for the shared repository list.
@@ -191,6 +240,8 @@ pub struct Tab {
     /// How finely changed lines are compared (`None`: whole lines only).
     diff_words: Option<crate::app::word_diff::Unit>,
     diff_scroll: UniformListScrollHandle,
+    /// "Wrap lines" and the list drawn while it is on.
+    diff_wrap: diff_wrap::Wrap,
     /// A line selection is being dragged.
     diff_drag: bool,
     diff_open: Option<PatchSource>,
@@ -206,6 +257,8 @@ pub struct Tab {
     /// A panel or column edge being dragged, and the layout as dragged so far (saved on drop).
     splitter: Option<layout::Splitter>,
     live_layout: Option<crate::app::settings::LayoutPrefs>,
+    /// The built-in terminal, under the panes.
+    dock: terminal::Dock,
     /// Panel widths fitted to the window at the last render.
     panels: layout::Panels,
     /// The left panel shown in full although the window is narrow enough to fold it.
@@ -249,9 +302,11 @@ pub struct Tab {
     /// The last write's error, shown above the commit box.
     op_error: Option<String>,
     /// `claude` was found for "Write with AI" (looked up once per tab).
-    ai_found: std::cell::Cell<Option<bool>>,
+    ai_found: std::cell::RefCell<Option<(Option<std::path::PathBuf>, bool)>>,
     /// Settings' AI status line (`claude auth status`), read when Settings opens.
     ai_status: Option<String>,
+    /// The open API key dialog's field.
+    ai_key_input: Option<Entity<gpui_kit::component::input::InputState>>,
     /// Claude's commit message while it streams and until it is used or discarded.
     ai_draft: Option<ai::AiDraft>,
     /// A refresh was asked for while one was running.
@@ -267,10 +322,14 @@ pub struct Tab {
     /// they stay until the menu closes, or the menu (its trigger) would vanish with them.
     refs_held: bool,
     /// The long command running now (fetch, pull, push, clone) and its progress.
-    progress: Option<(&'static str, crate::git::runner::Progress)>,
-    /// What the last long command finished ("Pushed"), shown until the refresh after it has
-    /// redrawn the graph and a moment more, so the moved branch is seen with the notice.
-    progress_done: Option<&'static str>,
+    progress: Option<crate::git::runner::Progress>,
+    /// What the user's action is doing, shown until its result is on screen (`activity`).
+    activity: Option<activity::Activity>,
+    activity_ids: u64,
+    /// What it finished ("Pushed"), shown for a moment more.
+    activity_done: Option<SharedString>,
+    /// The words for the write about to start.
+    next_doing: Option<(s::Doing, SharedString)>,
     /// A saved view's search, applied on the next frame (`Some(None)` closes the search).
     view_search: Option<Option<crate::git::search::Query>>,
     _progress_task: Option<Task<()>>,
@@ -278,12 +337,27 @@ pub struct Tab {
     _fetch_task: Option<Task<()>>,
     /// A short success message (a patch saved), shown until dismissed or the next write.
     op_notice: Option<String>,
+    /// The CI run just started, with the notice that says so.
+    started_run: Option<(String, crate::forge::CheckRun)>,
+    #[cfg(test)]
+    run_form: Option<Entity<start_run::RunForm>>,
+    /// A test's own flow file, and what the flow dialogs last showed.
+    #[cfg(test)]
+    test_flows: Option<PathBuf>,
+    #[cfg(test)]
+    flow_preview: Option<Entity<flows::Preview>>,
+    #[cfg(test)]
+    flow_editor: Option<Entity<flow_editor::FlowEditor>>,
+    #[cfg(test)]
+    flow_stopped: Option<(usize, Option<String>)>,
     /// The first commit picked to start a bisect, and what it was marked (N2h).
     bisect_first: Option<(String, crate::git::bisect::Mark)>,
     /// A commit or push stopped by a hook, with Retry.
     hook_failure: Option<history::HookFailure>,
     /// The interactive rebase editor, shown in place of the graph while open.
     rebase: Option<rebase::RebaseEditor>,
+    /// The uncommitted changes being split into commits, in place of the graph.
+    split: Option<split_commits::SplitEditor>,
     /// Commits marked with Ctrl+click or Shift+click in the graph (for cherry-pick and squash of
     /// several).
     marked: Vec<String>,
@@ -335,6 +409,11 @@ pub struct Tab {
     /// A commit to select once the graph has loaded far enough, and whether to say so when it
     /// is not there.
     pending_jump: Option<(String, bool)>,
+    /// Two commits to pick together (a menu's compare) once the graph has read both.
+    pending_pair: Option<(String, String)>,
+    /// The file rows the right panel drew, top to bottom, each with its list: what Up and Down
+    /// step through, so they always follow the screen (lists, folder tree, closed folders).
+    shown_files: std::cell::RefCell<Vec<(staging::ListKind, PatchSource)>>,
     /// The repository settings page (LFS storage, locks), shown in place of the graph.
     repo_page: Option<worktrees::RepoPage>,
     /// The submodule summary or LFS view for the open diff.
@@ -437,6 +516,17 @@ impl Tab {
         self.repo.is_some() && self.linked_worktree
     }
 
+    /// What the tab's mark says: a paused operation, uncommitted changes, or neither.
+    pub fn tab_mark(&self) -> TabMark {
+        let Some(st) = self.repo.as_ref() else {
+            return TabMark::default();
+        };
+        TabMark {
+            paused: st.in_progress.map(history::panels::paused_words),
+            changed: st.status.as_ref().map_or(0, |s| s.files.len()),
+        }
+    }
+
     pub fn tab_title(&self) -> String {
         self.repo
             .as_ref()
@@ -533,6 +623,8 @@ impl Tab {
     }
 }
 
+pub use moving::Moved;
+
 impl Render for Tab {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if let Some(q) = self.view_search.take() {
@@ -576,11 +668,16 @@ impl Render for Tab {
             // While autoscrolling, the pointer is followed anywhere in the window, and any button
             // press stops it (the middle button's own toggle is handled on the graph).
             .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| {
+                this.drag_terminal(e, cx);
                 if let Some(auto) = this.autoscroll.as_mut() {
                     auto.pointer = e.position;
                     cx.notify();
                 }
             }))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| this.drop_terminal_edge(cx)),
+            )
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, _, cx| {
                 if this.autoscroll.is_some() && e.button != MouseButton::Middle {
                     this.stop_autoscroll(cx);
@@ -599,7 +696,8 @@ impl Render for Tab {
             .text_sm()
             .children(self.render_update_banner(cx))
             .child(self.render_toolbar(cx))
-            .child(div().flex_1().min_h_0().child(body))
+            .child(div().flex_1().min_h_0().overflow_hidden().child(body))
+            .children(self.render_terminal(window, cx))
             .when(self.show_timeline && self.repo.is_some(), |d| {
                 d.child(self.render_timeline(cx))
             })
@@ -635,7 +733,7 @@ impl Tab {
         icon: IconName,
         label: impl Into<SharedString>,
     ) -> crate::ui::toolbar::ToolbarButton {
-        crate::ui::button::toolbar(id, icon, label, self.narrow)
+        crate::ui::button::toolbar(id, icon, label, self.narrow).running(self.spins(id))
     }
 
     /// The panel widths and graph columns: as being dragged, else as saved.

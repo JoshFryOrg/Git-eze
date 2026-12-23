@@ -6,6 +6,7 @@
 //! or count written inside the file.
 
 pub mod archive;
+pub mod font;
 pub mod image;
 pub mod kind;
 pub mod load;
@@ -46,6 +47,8 @@ pub enum Detail {
     Video(video::VideoInfo),
     /// A PDF's page count, title and version (read only when the whole file was).
     Pdf(pdf::PdfInfo),
+    /// A font's name, style and glyph count (read only when the whole file was).
+    Font(font::FontInfo),
 }
 
 /// The summary of one side from its bytes. Pure.
@@ -69,6 +72,7 @@ pub fn summarize(path: &str, blob: &Blob) -> Side {
             _ => archive::list_tar_gz(&blob.bytes),
         }),
         Kind::Pdf if blob.complete => Detail::Pdf(pdf::summarize(&blob.bytes)),
+        Kind::Font(format) if blob.complete => Detail::Font(font::summarize(format, &blob.bytes)),
         Kind::Mp4 => Detail::Video(video::mp4(&blob.bytes)),
         Kind::Matroska => Detail::Video(video::matroska(&blob.bytes)),
         _ => Detail::None,
@@ -123,7 +127,7 @@ mod tests {
             seed ^= seed << 17;
             seed
         };
-        let magics: [(&str, &[u8]); 11] = [
+        let magics: [(&str, &[u8]); 13] = [
             ("a.pdf", b"%PDF-1.5\n<< /Type /ObjStm >>stream\n"),
             ("a.png", b"\x89PNG\r\n\x1a\n"),
             ("a.jpg", b"\xFF\xD8\xFF"),
@@ -135,6 +139,8 @@ mod tests {
             ("a.mkv", b"\x1a\x45\xdf\xa3"),
             ("a.svg", b"<svg width=\""),
             ("a.gif", b"GIF89a"),
+            ("a.ttf", b"\0\x01\0\0\0\x08\0\x80\0\x03\0\0"),
+            ("a.ttc", b"ttcf\0\x01\0\0\0\0\0\x01\0\0\0\x10"),
         ];
         for _ in 0..300 {
             for (path, magic) in magics {

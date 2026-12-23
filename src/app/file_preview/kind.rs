@@ -1,6 +1,8 @@
 //! What kind of file a preview is looking at: by its first bytes (its "magic number") first,
 //! then by its extension. Pure.
 
+use super::font::{self, FontFormat};
+
 /// The image formats gpui draws (`gpui::ImageFormat`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFormat {
@@ -26,6 +28,7 @@ pub enum Kind {
     /// Gzip of something that is not a tar.
     Gzip,
     Pdf,
+    Font(FontFormat),
     /// MP4, MOV and the other ISO base media files.
     Mp4,
     /// Matroska and WebM.
@@ -57,6 +60,13 @@ impl Kind {
             Kind::TarGz => "tar.gz",
             Kind::Gzip => "gzip",
             Kind::Pdf => "pdf",
+            Kind::Font(f) => match f {
+                FontFormat::TrueType => "ttf",
+                FontFormat::OpenType => "otf",
+                FontFormat::Collection => "ttc",
+                FontFormat::Woff => "woff",
+                FontFormat::Woff2 => "woff2",
+            },
             Kind::Mp4 => "mp4",
             Kind::Matroska => "matroska",
             Kind::LfsPointer => "lfs-pointer",
@@ -72,6 +82,10 @@ impl Kind {
 
     pub fn is_archive(self) -> bool {
         matches!(self, Kind::Zip | Kind::Tar | Kind::TarGz)
+    }
+
+    pub fn is_font(self) -> bool {
+        matches!(self, Kind::Font(_))
     }
 
     pub fn is_video(self) -> bool {
@@ -108,6 +122,11 @@ pub fn by_extension(path: &str) -> Option<Kind> {
         "tar.gz" | "tgz" => Kind::TarGz,
         "gz" => Kind::Gzip,
         "pdf" => Kind::Pdf,
+        "ttf" => Kind::Font(FontFormat::TrueType),
+        "otf" => Kind::Font(FontFormat::OpenType),
+        "ttc" | "otc" => Kind::Font(FontFormat::Collection),
+        "woff" => Kind::Font(FontFormat::Woff),
+        "woff2" => Kind::Font(FontFormat::Woff2),
         "mp4" | "m4v" | "mov" | "m4a" | "3gp" => Kind::Mp4,
         "mkv" | "webm" | "mka" => Kind::Matroska,
         "exe" | "dll" | "so" | "dylib" => Kind::Executable,
@@ -146,6 +165,9 @@ pub fn detect(path: &str, head: &[u8]) -> Kind {
     }
     if at(0, b"%PDF-") {
         return Kind::Pdf;
+    }
+    if let Some(format) = font::sniff(head) {
+        return Kind::Font(format);
     }
     if at(0, b"PK\x03\x04") || at(0, b"PK\x05\x06") {
         return Kind::Zip;
@@ -209,6 +231,9 @@ mod tests {
         assert_eq!(detect("report.docx", b"PK\x03\x04rest"), Kind::Zip);
         assert_eq!(detect("x", b"%PDF-1.7\n"), Kind::Pdf);
         assert_eq!(detect("clip.mov", b"\0\0\0\x20ftypqt  "), Kind::Mp4);
+        assert_eq!(detect("x", b"OTTO\0\x0c"), Kind::Font(FontFormat::OpenType));
+        assert_eq!(detect("Inter.ttf", b"wOF2").name(), "woff2");
+        assert_eq!(detect("a.ttf", b"\0\x01\x02").name(), "ttf");
         assert_eq!(detect("x.webm", b"\x1a\x45\xdf\xa3\x01"), Kind::Matroska);
         assert_eq!(detect("pkg.tgz", b"\x1f\x8b\x08\0"), Kind::TarGz);
         assert_eq!(detect("notes.gz", b"\x1f\x8b\x08\0"), Kind::Gzip);

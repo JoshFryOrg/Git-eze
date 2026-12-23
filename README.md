@@ -16,7 +16,7 @@ Git made easy.
 A fast desktop Git client written in Rust with [GPUI](https://www.gpui.rs/). It has no accounts and no sign-in:
 every Git operation runs **your own `git`**, and every GitHub operation runs **your own `gh`**, so your
 credential helpers, SSH keys, signing, hooks and `gh auth` work exactly as they do in a terminal. Every command
-it runs is shown in the command log, ready to paste.
+it runs is shown in the command log, ready to paste, and your own shell is one click away in a built-in terminal.
 
 ![Git-eze showing a repository's history, branches and uncommitted changes](docs/images/main-window.png)
 
@@ -78,7 +78,10 @@ Or in one step: `/plugin install git-eze --marketplace Rix-Group/Git-eze`. Offli
 With Claude Code (`claude`) installed and signed in, Git-eze can suggest a commit message (more features follow,
 `decisions/ai-assist.md`). It runs your own `claude` with no tools, only when you ask, and shows what will be sent first;
 ignored, binary, very large and secret-looking files are never sent. Turn it off in Settings, or for one
-repository. From the command line: `git-eze-cli ai status` and `git-eze-cli ai commit-message` (sends only with
+repository. It can also split your uncommitted changes into several commits: you edit the messages and move changes
+between them before anything is committed. Without Claude Code, you can set up an Anthropic API key in Settings
+instead: the key is kept in your
+system's credential store, and each request is charged to your Anthropic account. From the command line: `git-eze-cli ai status` and `git-eze-cli ai commit-message` (sends only with
 `--yes`).
 
 ## Built entirely by AI agents

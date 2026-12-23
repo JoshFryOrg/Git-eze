@@ -1,6 +1,8 @@
 //! Opening a repository, refreshing it, and choosing what is shown.
 
 use super::*;
+use crate::app::diff_rows::{Colours, DiffRows};
+use crate::git::diff::Side;
 use crate::ui::zoom::px;
 
 impl Tab {
@@ -23,6 +25,7 @@ impl Tab {
         window.focus(&focus, cx);
         let commit_box = Self::new_commit_box(window, cx);
         let diff_split = settings.diff_split;
+        let diff_wrap = diff_wrap::Wrap::new(settings.diff_wrap);
         let mut this = Self {
             id: cx.entity_id(),
             focus,
@@ -46,6 +49,7 @@ impl Tab {
             diff_split,
             diff_words: Some(crate::app::word_diff::Unit::Words),
             diff_scroll: UniformListScrollHandle::new(),
+            diff_wrap,
             diff_drag: false,
             diff_open: None,
             diff_error: None,
@@ -54,6 +58,7 @@ impl Tab {
             _commit_task: None,
             tree_view: false,
             splitter: None,
+            dock: Default::default(),
             live_layout: None,
             panels: layout::panels(1280., &Default::default()),
             sidebar_peek: false,
@@ -78,9 +83,13 @@ impl Tab {
             op_error: None,
             ai_found: Default::default(),
             ai_status: None,
+            ai_key_input: None,
             ai_draft: None,
             refresh_pending: false,
-            progress_done: None,
+            activity: None,
+            activity_ids: 0,
+            activity_done: None,
+            next_doing: None,
             view_search: None,
             hovered_row: None,
             line_selection: None,
@@ -90,9 +99,21 @@ impl Tab {
             _progress_task: None,
             _fetch_task: None,
             op_notice: None,
+            started_run: None,
+            #[cfg(test)]
+            run_form: None,
+            #[cfg(test)]
+            test_flows: None,
+            #[cfg(test)]
+            flow_preview: None,
+            #[cfg(test)]
+            flow_editor: None,
+            #[cfg(test)]
+            flow_stopped: None,
             bisect_first: None,
             hook_failure: None,
             rebase: None,
+            split: None,
             marked: Vec::new(),
             pick_anchor: None,
             conflict: None,
@@ -116,6 +137,8 @@ impl Tab {
             search: None,
             explore: None,
             pending_jump: None,
+            pending_pair: None,
+            shown_files: Default::default(),
             repo_page: None,
             diff_extra: None,
             nav: Default::default(),
@@ -215,7 +238,7 @@ impl Tab {
                 let root = repo.root.clone();
                 self.linked_worktree = crate::git::worktree::is_linked(&root);
                 app_state::update_settings(cx, |s| s.touch_recent(&root));
-                if let Some(old) = self.root() {
+                if let Some(old) = self.root().filter(|old| *old != root) {
                     app_state::release_repo(&old, self.id, cx);
                 }
                 app_state::acquire_repo(&root, cx.entity().downgrade(), cx);
@@ -244,6 +267,7 @@ impl Tab {
                 self.explore = None;
                 self.search = None;
                 self.pending_jump = None;
+                self.pending_pair = None;
                 self.repo_page = None;
                 self.settings_page = None;
                 self.nav.clear();
@@ -252,12 +276,16 @@ impl Tab {
                 // branches and remotes: keep them on screen and swap only what belongs to the
                 // folder, so the switch feels like a checkout rather than a reopen (maintainer,
                 // 2026-12-18). The refresh below brings the new folder's status and HEAD.
+                // A tab moved from another window arrives with its repository as it was.
+                let same = |s: &RepoState| s.repo.root == root;
                 let sibling = self.repo.take().filter(|s| {
-                    s.worktrees
-                        .iter()
-                        .any(|w| crate::git::worktree::same_path(&w.path, &root))
+                    same(s)
+                        || s.worktrees
+                            .iter()
+                            .any(|w| crate::git::worktree::same_path(&w.path, &root))
                 });
                 let state = match sibling {
+                    Some(state) if same(&state) => state,
                     Some(mut state) => {
                         state.repo = repo;
                         // The old folder's status stays on screen, dimmed and not acted on,
@@ -615,8 +643,8 @@ impl Tab {
     /// What follows every refresh once its graph is in place.
     fn refresh_ended(&mut self, cx: &mut Context<Self>) {
         self.read_signatures(cx);
-        if self.progress_done.is_some() && !self.refresh_pending {
-            self.clear_done_later(cx);
+        if !self.refresh_pending {
+            self.activity_on_screen(cx);
         }
         if std::mem::take(&mut self.refresh_pending) {
             self.refresh(cx);
@@ -632,6 +660,7 @@ impl Tab {
             return;
         };
         state.selection = selection;
+        state.compare = None;
         let Some(commit) = state.selected_commit() else {
             cx.notify();
             return;
@@ -784,93 +813,165 @@ impl Tab {
             self.diff_rows = None;
             self.diff_shown = None;
             self.diff_scroll = UniformListScrollHandle::new();
+            self.diff_wrap.new_file();
         }
         let ws = self.diff_ws();
         let unit = self.diff_words;
         let started = std::time::Instant::now();
         self._diff_task = Some(cx.spawn(async move |this, cx| {
-            let wanted = source.clone();
-            // The read is awaited (no thread waits on git); parsing a large patch and laying out
-            // its rows is real work, so that alone runs on the background pool.
+            // Both sides of the whole file, for syntax colours (decisions/syntax-colours.md, D2),
+            // are read while the patch is: three git processes at once, not one after another.
+            let sides = Self::read_colour_sides(&repo, &source, cx);
             let read = repo.patch_with_context(&source, context, ws).await;
-            // Both sides of the whole file, for syntax colours (decisions/syntax-colours.md, D2).
-            let path = source.path().to_string();
-            // git's sides are awaited here; a working-tree side is read with the layout below,
-            // off the UI thread.
-            let cap = crate::app::syntax::MAX_BYTES as u64;
-            let (old, new, disk) = if crate::app::syntax::known(&path) {
-                let (o, n) = source.sides();
-                let on_disk = |s: &crate::git::diff::Side| match s {
-                    crate::git::diff::Side::WorkTree(p) => Some(repo.root.join(p)),
-                    _ => None,
-                };
-                let disk = (on_disk(&o), on_disk(&n));
-                (
-                    repo.side_text(&o, cap).await,
-                    repo.side_text(&n, cap).await,
-                    disk,
-                )
-            } else {
-                (None, None, (None, None))
-            };
+            // The reads are awaited (no thread waits on git); parsing a large patch and laying
+            // out its rows is real work, so that alone runs on the background pool.
             let patch = match read {
                 Err(e) => Err(e),
                 Ok(text) => Ok(cx
                     .background_spawn(async move {
-                        use crate::app::diff_rows::{Colours, DiffRows};
                         let fp = crate::git::patch::FilePatch::parse(&text);
-                        let side = |known: Option<String>, file: Option<std::path::PathBuf>| {
-                            known.or_else(|| {
-                                file.and_then(|f| crate::git::blob::worktree_text(&f, cap))
-                            })
-                        };
-                        let (old, new) = (side(old, disk.0), side(new, disk.1));
-                        let colours = fp.as_ref().ok().and_then(|p| {
-                            Colours::build(&path, p, old.as_deref(), new.as_deref())
-                                .map(std::sync::Arc::new)
-                        });
-                        let rows = fp
-                            .as_ref()
-                            .ok()
-                            .map(|p| DiffRows::build(p, unit, colours.as_deref()));
-                        (text, fp, rows, colours)
+                        let rows = (!reload)
+                            .then(|| fp.as_ref().ok().map(|p| DiffRows::build(p, unit, None)))
+                            .flatten();
+                        (text, fp, rows)
                     })
                     .await),
             };
+            let shown = patch.as_ref().ok().and_then(|(_, fp, _)| fp.as_ref().ok().cloned());
+            // The words show as soon as the patch is read; their colours follow. A reload keeps
+            // the coloured rows it already shows until the new ones are ready.
+            let patch = match (reload, patch) {
+                (false, patch) => {
+                    let _ = this.update(cx, |this, cx| this.show_patch(&source, patch, cx));
+                    tracing::debug!(target: "git_eze::timing", "diff ready in {:?}", started.elapsed());
+                    None
+                }
+                (true, patch) => Some(patch),
+            };
+            let coloured = match shown {
+                None => None,
+                Some(fp) => {
+                    let (old, new) = sides.await;
+                    let path = source.path().to_string();
+                    let plain = reload;
+                    cx.background_spawn(async move {
+                        let colours = Colours::build(&path, &fp, old.text().as_deref(), new.text().as_deref())
+                            .map(std::sync::Arc::new);
+                        (plain || colours.is_some())
+                            .then(|| (DiffRows::build(&fp, unit, colours.as_deref()), colours))
+                    })
+                    .await
+                }
+            };
             let _ = this.update(cx, |this, cx| {
-                if this.diff_open.as_ref() != Some(&wanted) {
+                if this.diff_open.as_ref() != Some(&source) {
                     return; // Another file was opened meanwhile.
                 }
-                this.diff_loading = false;
-                match patch {
-                    Ok((text, fp, rows, colours)) => {
-                        this.diff_colours = colours;
-                        use crate::git::patch::PatchError;
-                        let binary = matches!(fp, Err(PatchError::Binary));
-                        this.load_diff_extra(&wanted, &text, binary, cx);
-                        match fp {
-                            Ok(fp) => {
-                                // Hunk and line staging need git's own hunks, not the whole file.
-                                this.diff_patch = (!this.whole_file).then(|| fp.clone());
-                                this.diff_shown = Some(std::rc::Rc::new(fp));
-                                this.diff_rows = rows.map(std::rc::Rc::new);
-                            }
-                            // Nothing to draw: a binary file, a mode change, an empty file.
-                            Err(PatchError::Empty | PatchError::Binary) => {
-                                this.diff_patch = None;
-                                this.diff_shown = None;
-                                this.diff_rows = None;
-                            }
-                            Err(e) => this.diff_error = Some(e.to_string()),
-                        }
-                        this.update_diff_find(cx);
-                    }
-                    Err(e) => this.diff_error = Some(e.to_string()),
+                if let Some(patch) = patch {
+                    this.show_patch(&source, patch, cx);
                 }
-                tracing::debug!(target: "git_eze::timing", "diff ready in {:?}", started.elapsed());
+                if let Some((rows, colours)) = coloured {
+                    this.diff_colours = colours;
+                    this.diff_rows = Some(std::rc::Rc::new(rows));
+                    if this.diff_words != unit {
+                        this.set_word_highlight(this.diff_words, cx);
+                    }
+                    this.update_diff_find(cx);
+                }
+                tracing::debug!(target: "git_eze::timing", "diff coloured in {:?}", started.elapsed());
                 cx.notify();
             });
         }));
         cx.notify();
+    }
+
+    /// Starts reading both whole versions of `source`'s file at once, for its syntax colours.
+    /// Git's sides are awaited; a working-tree side is only named here and read off the UI
+    /// thread, with the colouring.
+    fn read_colour_sides(
+        repo: &Repo,
+        source: &PatchSource,
+        cx: &mut AsyncApp,
+    ) -> Task<(ColourSide, ColourSide)> {
+        if !crate::app::syntax::known(source.path()) {
+            return Task::ready((ColourSide::None, ColourSide::None));
+        }
+        let (old, new) = source.sides();
+        let repo = repo.clone();
+        cx.spawn(async move |_| {
+            let one = async |side: Side| match side {
+                Side::WorkTree(p) => ColourSide::Disk(repo.root.join(p)),
+                side => repo
+                    .side_text(&side, crate::app::syntax::MAX_BYTES as u64)
+                    .await
+                    .map_or(ColourSide::None, ColourSide::Text),
+            };
+            smol::future::zip(one(old), one(new)).await
+        })
+    }
+
+    /// Puts a patch just read on screen, uncoloured (`rows` is `None` on a reload, whose rows
+    /// come coloured).
+    fn show_patch(&mut self, source: &PatchSource, patch: ReadPatch, cx: &mut Context<Self>) {
+        use crate::git::patch::PatchError;
+        if self.diff_open.as_ref() != Some(source) {
+            return; // Another file was opened meanwhile.
+        }
+        self.diff_loading = false;
+        self.diff_colours = None;
+        match patch {
+            Ok((text, fp, rows)) => {
+                let binary = matches!(fp, Err(PatchError::Binary));
+                self.load_diff_extra(source, &text, binary, cx);
+                match fp {
+                    Ok(fp) => {
+                        // Hunk and line staging need git's own hunks, not the whole file.
+                        self.diff_patch = (!self.whole_file).then(|| fp.clone());
+                        self.diff_shown = Some(std::rc::Rc::new(fp));
+                        self.diff_rows = rows.map(std::rc::Rc::new);
+                    }
+                    // Nothing to draw: a binary file, a mode change, an empty file.
+                    Err(PatchError::Empty | PatchError::Binary) => {
+                        self.diff_patch = None;
+                        self.diff_shown = None;
+                        self.diff_rows = None;
+                    }
+                    Err(e) => self.diff_error = Some(e.to_string()),
+                }
+                self.update_diff_find(cx);
+            }
+            Err(e) => self.diff_error = Some(e.to_string()),
+        }
+        cx.notify();
+    }
+}
+
+/// A patch as read: git's text, the parsed file, and its uncoloured rows.
+type ReadPatch = Result<
+    (
+        String,
+        Result<crate::git::patch::FilePatch, crate::git::patch::PatchError>,
+        Option<DiffRows>,
+    ),
+    crate::git::GitError,
+>;
+
+/// One whole version of a file, for its colours.
+enum ColourSide {
+    None,
+    Text(String),
+    /// In the working tree: read off the UI thread.
+    Disk(PathBuf),
+}
+
+impl ColourSide {
+    fn text(self) -> Option<String> {
+        match self {
+            ColourSide::None => None,
+            ColourSide::Text(t) => Some(t),
+            ColourSide::Disk(p) => {
+                crate::git::blob::worktree_text(&p, crate::app::syntax::MAX_BYTES as u64)
+            }
+        }
     }
 }

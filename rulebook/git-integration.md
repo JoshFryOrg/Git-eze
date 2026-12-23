@@ -3,7 +3,8 @@
 Written by agents and can be wrong: the maintainer is the authority. Reasoning and traps: the
 `git-eze-git-integration` skill.
 
-- **Every command goes through `Runner`** (`src/git/runner.rs`) and is recorded in the `CommandLog`. Never spawn
+- **Every command goes through `Runner`** (`src/git/runner.rs`) and is recorded in the `CommandLog`, with any
+  password in an address shown as `***`. Never spawn
   `git` or `gh` any other way. Reason: the command log is the product's promise that anything the app did can be
   pasted into a terminal, and one spawn point is where `Mode` is applied.
 - **An AI suggestion is written only by the app's typed writes after the user accepts it** (`decisions/ai-assist.md`):
@@ -99,6 +100,8 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   beside the target that is renamed over it, keeping the line endings (the more common one in a mixed file), the
   BOM and UTF-8. Reason: these are the user's files, not git's; a half-written file or a changed line ending would
   show as noise in the next diff, and git's own files change only through git.
+- **`git add` resolves a conflict even in a path an exclude pathspec names** (git 2.56, 2026-12-22): staging a
+  folder lists its changed files on stdin instead (`Repo::stage_folder`).
 - **Conflicts are resolved on the file's bytes** (phase 9): markers are parsed from the raw file (`git::conflict::Doc`), only the hunks the user resolves change, and a hand edit keeps every untouched line's bytes (`conflict::apply_edit`), so line endings and encodings survive. Resolutions are recorded only through git (`add`, `rm`, `checkout --ours|--theirs`, `update-index --cacheinfo` for a submodule) and undone with `checkout -m`, confirmed. Reason: rewriting a whole file would change line endings the user never touched and show as noise in the merge commit.
 - **Undo never takes back a push** (maintainer's direction, phase 7): Undo is driven by HEAD's reflog
   (`git::reflog::plan`) and refuses when HEAD is on a remote and the undo would take it off the branch. Undo and
@@ -110,7 +113,32 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   tab's `CommandLog` (the user's own successful commands, for the record only). "Put it back" is `reset --keep`
   (git refuses rather than overwrite uncommitted work), `git branch <name> <id>` for a branch deleted since it was
   last checked out, or `git stash store`; each is confirmed, and runs with `GIT_REFLOG_ACTION=git-eze put back`.
+  A discarded file comes back byte for byte after what is there now is saved the same way.
   Reason: putting one thing back must never lose another.
+- **Discard saves the file first** (maintainer, 2026-12-22: "let's build all of the features"): `git::discarded`
+  writes the file as it was (and its staged version, as that commit's parent) into a commit built with an index of
+  the app's own (`GIT_INDEX_FILE` in the temp folder, never the user's staging area), kept by a backup ref
+  `<time>-discard/files/<id>`. The bytes on disk are what is kept (`hash-object --no-filters`) and written back
+  (`app::file_edit::put_bytes`, never through a link): `git add` and `git restore` run line endings and filters,
+  which do not always return the same bytes. Only a symbolic link, and a file staged and then
+  deleted (its staged version is all there is), go through git. Discarding a hunk or lines saves the whole file. If saving fails, nothing is
+  discarded. The toolbar's Undo puts the newest back while HEAD has not moved, the timeline any for 30 days.
+  Reason: uncommitted work is the one thing git's own reflog cannot bring back.
+- **Splitting the work into commits never writes a file** (2026-12-22): `git::split_commits` reads all uncommitted
+  work into a tree through an index of the app's own (`GIT_INDEX_FILE` in the temp folder), builds each commit there
+  from the bytes that were read (never a patch that could land elsewhere) and runs the user's `git commit`, hooks
+  and signing included. Every change is in one commit or stays uncommitted, checked in code (`check`) whoever made
+  the groups. It is refused when the files, the staging area, the commit or the branch checked out changed since they
+  were read (two branches can be at one commit), and HEAD is checked again before each commit. A commit
+  that fails stops it: those made stay, and the user's staging area has followed only the files they changed, never
+  over something staged since the start. The copy of the index keeps the original's time: with a newer one git no
+  longer looks again at files edited in the second they were staged.
+  Reason: uncommitted work has no other copy, so the only safe way to rearrange it is not to touch it.
+- **A switch asks about uncommitted changes only when git refuses it** (2026-12-22): `Repo::switch_to` tries the
+  plain `git switch` and answers `Blocked` with nothing changed; the app then offers to bring the changes (stash,
+  switch, pop, staged files staged again) or set them aside. Our stash is found by its id, never as `stash@{0}`,
+  because worktrees share the list. A switch that then fails puts the changes back; changes that clash stay in the
+  stash too. Reason: git carries most changes along by itself, so asking first is a needless question.
 - **A risky action shows its preview in its confirmation** (N1b, 2026-12-16): reset, merge, rebase and force-push
   go through `Tab::confirm_with_preview`, which runs `Repo::preview` off the UI thread: commits left on no
   branch, remote branch or tag (`log HEAD ^target --not --branches --remotes --tags`, the moving branch excluded),
@@ -123,7 +151,7 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
 - **Backup refs before every destructive action** (N1c; maintainer's D1 and D2, 2026-12-15): `git::backup` writes
   `refs/git-eze/backup/<unix time>-<action>/<what>` with `git update-ref` (a user action) inside the typed write
   itself, so the app and the command line both get it: `reset`, `merge`, `rebase` (plain and interactive), `drop`,
-  `delete-branch`, `drop-stash` (`<what>` is `stash`), `force-push` (`remotes/<upstream>`, the last fetched tip)
+  `delete-branch`, `drop-stash` (`<what>` is `stash`), `force-push` (`remotes/<remote>/<branch>`, the last fetched tip of where the push goes, upstream set or not)
   and a timeline `put-back`. They sit outside `refs/heads` and `refs/tags`, so they are never pushed and never
   listed as branches (`refs.rs` reads only those); the private-refs graph walk excludes them. Each is a timeline
   moment; the first open of a repository in a run removes those older than 30 days (`prune_backups`,
@@ -190,3 +218,42 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   --with-colons` through `Runner`. Signatures are git's own verdict (`%G?` through `git log --no-walk --stdin`,
   `Mode::Background`), read for the newest 300 commits of the graph and for the selected commit; the app never
   verifies anything itself.
+- **Saved flows** (`app::flows`; the maintainer's answer C, 2026-12-22, `decisions/release-flows.md`):
+  - **Only a person's own flows** (`flows.toml` in the config folder) may run a program or start a CI run. A
+    repository's `.git-eze/flows.toml` holds git steps only.
+  - **The repository's file is hostile input.** It is read whole or refused whole (`flows::file`): an unknown field or
+    step, a command step, a name that begins with `-` or that git would refuse, a hidden character, or more than the size
+    limits. Never skip the part that is wrong: a flow missing a step is a different flow.
+  - **What was confirmed is what runs.** `flows::run::start` reads the file and the repository again and compares the
+    whole plan; any difference runs nothing and shows the new plan. Before each pull, merge, push and tag it checks the
+    branch checked out is still the planned one, as a program step can switch it.
+  - **No second implementation**: a step calls the function its button calls. It never forces a push, never skips a hook
+    and never stashes. A step that can't work in this repository is said before anything runs.
+  - **A push goes where the preview says.** When git's settings send a plain push elsewhere, or a remote's own `push` or
+    `mirror` lines change or force what is pushed (`git::push_config`), the step is refused, not guessed at.
+  - **A command step is one program and its arguments**, found once on `PATH` (never the current folder), shown by its
+    full path and run through `Runner` with `say_output`, so a failure says what the program printed.
+
+## The terminal
+
+The built-in terminal (`src/terminal/`, `ui::terminal`, `ui::tab::terminal`; maintainer, 2026-12-22: "We should add
+a built-in terminal.") starts the user's own shell. Reasoning and traps: `git-eze-terminal`.
+
+- **"Every command is logged" is about what the app runs.** The user runs the terminal's commands, so the shell is
+  not started through `Runner`, nothing typed or shown is in the command log, and nothing of it is written to any
+  file or sent anywhere. Reason: people type passwords into a terminal; a log of it would be a stored secret
+  (`logging::allowed` also stops the emulator's own debug messages, which hold output). The app itself never types a command into it, and never reads it to learn something: it notices a commit made there as
+  it notices one made in any terminal, through the repository's file watcher.
+- **It starts only when the user opens it**, in the repository's folder, with a full program path (never one
+  looked up in that folder, where a cloned project could plant one).
+- **What is printed is hostile.** Everything passes `terminal::filter` before the emulator. No escape sequence may
+  reach the clipboard, the window's title, a file, a program or any setting; only `http` and `https` links are kept,
+  opened by Ctrl or Cmd with a click, and one whose text shows another address asks first. New sequences are let
+  through one at a time, each with a test. Reason: showing a file or a commit message must never do anything.
+- **Everything has a limit**: lines kept (`SCROLLBACK`), links, marks on a character, answers waiting for the
+  program. Reason: a program that prints without end must not freeze the window or fill memory.
+- **Nothing is left running.** Closing a terminal, tab or window ends its console programs, after asking when
+  something other than a shell runs, in front, in the background or paused; a program with a window of its own,
+  opened from the shell, stays (on Windows, where that can be told), and so does one started with `nohup`.
+  Updating the app names those programs, in every window, in its own confirmation.
+- **Text that would run on pasting asks first**, unless the program says it takes pasted text whole.

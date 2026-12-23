@@ -1,9 +1,25 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
+mod activity;
 mod features;
+mod flows;
+mod net;
+mod polish;
+mod previews;
 mod reviews;
+mod runs;
+mod split;
+mod terminal;
+pub use activity::*;
 pub use features::*;
+pub use flows::*;
+pub use net::*;
+pub use polish::*;
+pub use previews::*;
 pub use reviews::*;
+pub use runs::*;
+pub use split::*;
+pub use terminal::*;
 
 pub const APP_NAME: &str = "Git-eze";
 pub const OPEN_REPO: &str = "Open repository…";
@@ -31,7 +47,6 @@ pub const EOL_ONLY_MIXED: &str =
     "Only the line endings changed, between Windows (CRLF) and Unix (LF). The text is the same.";
 pub const COPY_SHA: &str = "Copy commit id";
 /// The detail pane's copy button: its copy icon says what a click does.
-pub const COMMIT_ID_BUTTON: &str = "Commit id";
 pub const CONFLICTED: &str = "Conflicted";
 pub const SPEEDING_UP: &str = "Speeding up history for this repository…";
 pub const SPED_UP: &str = "History will now load faster";
@@ -89,10 +104,10 @@ pub const STAGE: &str = "Stage";
 pub const UNSTAGE: &str = "Unstage";
 pub const DISCARD: &str = "Discard changes";
 pub const DISCARD_TITLE: &str = "Discard changes?";
-pub const DISCARD_FILE: &str = "The changes to this file will be lost. This cannot be undone.";
+pub const DISCARD_FILE: &str =
+    "The file goes back to how it was. You can undo this for 30 days, in the Timeline.";
 pub const DISCARD_HUNK_TITLE: &str = "Discard these lines?";
-pub const DISCARD_HUNK: &str =
-    "The selected changes will be removed from the file. This cannot be undone.";
+pub const DISCARD_HUNK: &str = "The selected changes will be removed from the file. You can undo this for 30 days, in the Timeline.";
 pub const CANCEL: &str = "Cancel";
 pub const IGNORE_FILE: &str = "Add file to .gitignore";
 pub const IGNORE_FOLDER: &str = "Add folder to .gitignore";
@@ -123,7 +138,6 @@ pub const SKIP_HOOKS: &str = "Skip checks before commit";
 pub const SKIP_HOOKS_TIP: &str =
     "Commits without running this repository's commit checks (git commit --no-verify).";
 pub const COMMIT_OPTIONS: &str = "Options";
-pub const COMMIT_BTN: &str = "Commit";
 pub const AMEND_BTN: &str = "Amend commit";
 pub const STASH_FILE: &str = "Set this file aside (stash)";
 pub const OPEN_DIFF_TOOL: &str = "Open in external diff tool";
@@ -139,11 +153,7 @@ pub const STASH_CHANGES: &str = "Set changes aside (stash)";
 pub const NEED_SUMMARY: &str = "Write a summary first.";
 pub const NOTHING_STAGED: &str =
     "Nothing is staged. Stage some changes, or use Stage all and commit.";
-pub const WIP: &str = "// WIP";
 /// Above a commit's details while the working tree has changes: "1 file change in working directory".
-pub const WD_CHANGES_ONE: &str = "file change in working directory";
-pub const WD_CHANGES_MANY: &str = "file changes in working directory";
-pub const WD_VIEW: &str = "View change";
 pub const CONFLICT_TITLE: &str = "Stage a file with conflict markers?";
 pub const CONFLICT_DESC: &str =
     "These files still contain conflict markers (<<<<<<<, =======, >>>>>>>):";
@@ -171,7 +181,19 @@ pub const REMOTE_CHECKOUT_KEEP_A: &str = "Switch to";
 pub const REMOTE_CHECKOUT_KEEP_B: &str = "as it is";
 pub const REMOTE_CHECKOUT_RESET_A: &str = "Replace with";
 pub const REMOTE_CHECKOUT_RESET_B: &str = "to";
-pub const REMOTE_CHECKOUT_DIRTY: &str = "You have changes that aren't committed. Commit them, or set them aside with Stash, before switching branches.";
+pub const SWITCH_BLOCKED_TITLE: &str = "What about your uncommitted changes?";
+pub const SWITCH_BLOCKED_DESC: &str = "Some of the files you changed are different there.";
+pub const SWITCH_BRING: &str = "Bring my changes";
+pub const SWITCH_LEAVE: &str = "Set them aside (stash)";
+pub const SWITCH_LEFT: &str = "Your changes are set aside (stash). Find them in the sidebar.";
+pub const SWITCH_CLASHED: &str = "Switched, but some of your changes didn't fit there. Sort out the files marked as conflicts. All your changes are also still set aside (stash).";
+/// Where the user was, when not on a branch.
+pub const SWITCH_HERE: &str = "a commit";
+/// The stash's message: "Moved from main to topic".
+pub const STASH_MOVED: &str = "Moved from";
+pub const STASH_MOVED_TO: &str = "to";
+/// The stash's message: "Left on main".
+pub const STASH_LEFT: &str = "Left on";
 pub const NEW_REPO_MENU: &str = "New repository…";
 /// The suggested folder name for a new repository.
 pub const NEW_REPO_SUGGESTED: &str = "new-repository";
@@ -265,8 +287,8 @@ pub const CLONE_URL_HINT: &str = "https://github.com/owner/name";
 pub const CLONE_SAVE_IN: &str = "Save in";
 pub const CLONE_CHOOSE: &str = "Choose…";
 pub const CLONE_INTO: &str = "Clones into";
-pub const LOCAL_ONLY: &str = "local only: not on the remote";
 pub const NOT_PUSHED: &str = "not pushed";
+pub const LOCAL_ONLY: &str = "local only: not on the remote";
 
 // History operations, undo and redo, stashes, patches, hooks
 pub const RESET_MENU: &str = "Reset current branch to here";
@@ -308,13 +330,17 @@ pub const APPLY_PATCH_PROBLEM: &str =
 pub const APPLY: &str = "Apply";
 pub const COMPARE_MENU: &str = "Compare with working directory";
 pub const COMPARED_WITH_WORKTREE: &str = "Compared with working directory";
-pub const SHOW_COMMIT_CHANGES: &str = "Show this commit's changes";
 pub const NO_DIFFERENCES: &str = "No differences: the working directory matches this commit.";
 pub const VS_WORKTREE: &str = "vs working directory";
 pub const COPY_COMMIT_LINK: &str = "Copy link to commit on GitHub";
 pub const COPY_BRANCH_LINK: &str = "Copy link to branch on GitHub";
 pub const MERGE_INTO_CURRENT: &str = "Merge into current branch";
 pub const REBASE_CURRENT_ONTO: &str = "Put the current branch's commits on top of this (rebase)";
+/// The menu item that moves the current branch forward to `to`.
+pub fn catch_up(current: &str, to: &str) -> String {
+    format!("Catch {current} up to {to} (fast-forward)")
+}
+pub const CATCHING_UP: &str = "Catching up…";
 pub const MERGING: &str = "Merging…";
 pub const REBASING: &str = "Rewriting commits (rebase)…";
 pub const STOPPED_FOR_CONFLICTS: &str = "Stopped for conflicts. Press Resolve to go through each file in conflict, then press Continue; or press Abort to go back to where you were.";
@@ -339,6 +365,8 @@ pub const UNDO_TIP: &str = "Undo";
 pub const REDO_TIP: &str = "Redo";
 pub const NOTHING_TO_UNDO: &str = "Nothing to undo";
 pub const NOTHING_TO_REDO: &str = "Nothing to redo";
+/// After "Undo:", before the file's path.
+pub const UNDO_DISCARD: &str = "discard changes to";
 pub const UNDO_INITIAL: &str = "Nothing to undo: this is the first commit";
 pub const UNDO_UNKNOWN: &str = "Cannot undo this kind of action here:";
 pub const UNDO_PUSHED: &str =
@@ -703,16 +731,11 @@ pub const BOUNDARY_TIP: &str = "The oldest commit looked at: the line may be old
 pub const NO_HISTORY: &str = "No commits on this branch touched this file.";
 pub const COMPARE_WITH: &str = "Compare with…";
 pub const COMPARE_WITH_CURRENT: &str = "Compare with current branch";
-pub const COMPARE_MARKED: &str = "Compare the two selected commits";
 pub const COMPARE_TITLE: &str = "Compare with";
 pub const COMPARE_FIELD: &str = "Branch, tag or commit id";
 pub const COMPARE: &str = "Compare";
-pub const SWAP: &str = "Swap";
-pub const FILES_DIFFER: &str = "Files that differ";
-pub const ONLY_IN: &str = "Only in";
 pub const NOT_A_REVISION: &str = "names no commit here.";
 pub const SAME_REVISIONS: &str = "Both sides are the same commit: nothing differs.";
-pub const LIMITED_TO: &str = "showing the newest";
 
 // Worktrees, submodules, LFS, bare repositories
 pub const WORKTREES: &str = "Worktrees";
@@ -873,7 +896,6 @@ pub const CMD_FETCH: &str = "Fetch";
 pub const CMD_PULL: &str = "Pull";
 pub const CMD_PUSH: &str = "Push";
 pub const CMD_NEW_BRANCH: &str = "New branch…";
-pub const PALETTE_PLACEHOLDER: &str = "Type a command…";
 pub const CMD_OPEN_RESOLVER: &str = "Resolve the next conflict";
 pub const CMD_CONTINUE_OP: &str = "Continue the paused operation";
 pub const CMD_ABORT_OP: &str = "Abort the paused operation";

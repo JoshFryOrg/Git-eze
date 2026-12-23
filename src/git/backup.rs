@@ -27,6 +27,8 @@ pub struct Backup {
     /// What it saves: a branch, `HEAD`, `stash` or `remotes/<remote>/<branch>`.
     pub what: String,
     pub id: String,
+    /// The commit's subject: a discarded file's path.
+    pub subject: String,
 }
 
 /// The ref name for a backup. Pure.
@@ -35,7 +37,7 @@ pub fn refname(time: i64, action: &str, what: &str) -> String {
 }
 
 /// Reads a backup ref name back. Pure.
-pub fn parse(refname: &str, id: &str) -> Option<Backup> {
+pub fn parse(refname: &str, id: &str, subject: &str) -> Option<Backup> {
     let rest = refname.strip_prefix(PREFIX)?;
     let (head, what) = rest.split_once('/')?;
     let (time, action) = head.split_once('-')?;
@@ -45,6 +47,7 @@ pub fn parse(refname: &str, id: &str) -> Option<Backup> {
         action: action.to_string(),
         what: what.to_string(),
         id: id.to_string(),
+        subject: subject.to_string(),
     })
 }
 
@@ -57,6 +60,17 @@ pub fn expired(time: i64, now: i64) -> bool {
 /// moves back when it is the current one), else beside it as `<branch>-backup-<time>`; a stash
 /// goes back on the list; a remote branch is kept as a new local branch. Pure.
 pub fn moment(b: &Backup, current: Option<&str>, branches: &HashSet<String>) -> Moment {
+    if b.what.starts_with(super::discarded::FILES) {
+        return Moment {
+            time: b.time,
+            source: Source::Backup,
+            what: format!("discarded {}", b.subject),
+            put_back: Some(PutBack::File {
+                id: b.id.clone(),
+                path: b.subject.clone(),
+            }),
+        };
+    }
     let beside = |name: &str| PutBack::Branch {
         name: format!("{name}-backup-{}", b.time),
         id: b.id.clone(),
@@ -152,7 +166,7 @@ impl Repo {
             .run_async(
                 [
                     "for-each-ref",
-                    "--format=%(refname)%00%(objectname)",
+                    "--format=%(refname)%00%(objectname)%00%(contents:subject)",
                     PREFIX,
                 ],
                 Mode::Background,
@@ -160,8 +174,10 @@ impl Repo {
             .await?;
         let mut list: Vec<Backup> = String::from_utf8_lossy(&out)
             .lines()
-            .filter_map(|l| l.split_once('\0'))
-            .filter_map(|(r, id)| parse(r, id))
+            .filter_map(|l| {
+                let mut f = l.splitn(3, '\0');
+                parse(f.next()?, f.next()?, f.next()?)
+            })
             .collect();
         list.sort_by_key(|b| std::cmp::Reverse(b.time));
         Ok(list)
@@ -216,13 +232,13 @@ mod tests {
     fn names_read_back() {
         let r = refname(1_700_000_000, "delete-branch", "feature/x");
         assert_eq!(r, "refs/git-eze/backup/1700000000-delete-branch/feature/x");
-        let b = parse(&r, "abc").unwrap();
+        let b = parse(&r, "abc", "s").unwrap();
         assert_eq!(
             (b.time, b.action.as_str(), b.what.as_str()),
             (1_700_000_000, "delete-branch", "feature/x")
         );
-        assert_eq!(parse("refs/heads/main", "abc"), None);
-        assert_eq!(parse("refs/git-eze/backup/x-reset/main", "abc"), None);
+        assert_eq!(parse("refs/heads/main", "abc", ""), None);
+        assert_eq!(parse("refs/git-eze/backup/x-reset/main", "abc", ""), None);
         assert!(expired(0, KEEP_SECS + 1));
         assert!(!expired(0, KEEP_SECS));
     }
@@ -235,6 +251,7 @@ mod tests {
             action: "reset".into(),
             what: what.into(),
             id: "c".into(),
+            subject: String::new(),
         };
         let branches: HashSet<String> = ["main", "other"].map(String::from).into();
         let p = |what| moment(&b(what), Some("main"), &branches).put_back.unwrap();

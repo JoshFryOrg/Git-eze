@@ -141,12 +141,10 @@ pub enum Refusal {
     Io(String),
 }
 
-/// The file `rel` (a repository path, `/`-separated) under the work tree `root`, checked: it
-/// stays inside the work tree once links are followed and is not under `.git`.
-pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, Refusal> {
-    let rel_path = Path::new(rel);
+/// Refuses a path that is absolute, climbs out with `..` or goes through a `.git` folder.
+fn stays_inside(rel: &str) -> Result<(), Refusal> {
     let mut parts = 0;
-    for c in rel_path.components() {
+    for c in Path::new(rel).components() {
         match c {
             Component::Normal(name) => {
                 if name.to_string_lossy().eq_ignore_ascii_case(".git") {
@@ -158,13 +156,20 @@ pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, Refusal> {
             _ => return Err(Refusal::Outside),
         }
     }
-    if parts == 0 {
-        return Err(Refusal::Outside);
+    match parts {
+        0 => Err(Refusal::Outside),
+        _ => Ok(()),
     }
+}
+
+/// The file `rel` (a repository path, `/`-separated) under the work tree `root`, checked: it
+/// stays inside the work tree once links are followed and is not under `.git`.
+pub fn resolve(root: &Path, rel: &str) -> Result<PathBuf, Refusal> {
+    stays_inside(rel)?;
     let root = root
         .canonicalize()
         .map_err(|e| Refusal::Io(e.to_string()))?;
-    let full = root.join(rel_path);
+    let full = root.join(rel);
     let real = full.canonicalize().map_err(|_| Refusal::Missing)?;
     if !real.starts_with(&root) {
         return Err(Refusal::Outside);
@@ -271,6 +276,21 @@ pub fn delete(root: &Path, rel: &str) -> Result<(), Refusal> {
 /// disk, given the old file's permissions, then renamed over the file. On any error the old
 /// file is left as it was and the temporary file is removed.
 pub fn save(path: &Path, text: &str, format: Format) -> std::io::Result<()> {
+    replace(path, &encode(text, format), |tmp| {
+        match std::fs::metadata(path) {
+            Ok(meta) => std::fs::set_permissions(tmp, meta.permissions()),
+            Err(_) => Ok(()),
+        }
+    })
+}
+
+/// Puts `bytes` at `path` through a temporary file beside it, which `finish` may set up before
+/// it is renamed into place. A link at `path` is replaced, never followed.
+fn replace(
+    path: &Path,
+    bytes: &[u8],
+    finish: impl FnOnce(&Path) -> std::io::Result<()>,
+) -> std::io::Result<()> {
     let dir = path
         .parent()
         .ok_or_else(|| std::io::Error::other("no parent folder"))?;
@@ -281,18 +301,101 @@ pub fn save(path: &Path, text: &str, format: Format) -> std::io::Result<()> {
     let tmp = dir.join(format!(".{name}.git-eze-{}.tmp", std::process::id()));
     let result = (|| {
         let mut f = std::fs::File::create(&tmp)?;
-        f.write_all(&encode(text, format))?;
+        f.write_all(bytes)?;
         f.sync_all()?;
         drop(f);
-        if let Ok(meta) = std::fs::metadata(path) {
-            std::fs::set_permissions(&tmp, meta.permissions())?;
-        }
+        finish(&tmp)?;
         std::fs::rename(&tmp, path)
     })();
     if result.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
     result
+}
+
+/// Puts a discarded file back at `rel` under `root`, byte for byte, making its folders when they
+/// are missing. Refuses, as git does, to go through a link or a file where a folder should be.
+pub fn put_bytes(root: &Path, rel: &str, bytes: &[u8], executable: bool) -> Result<(), Refusal> {
+    stays_inside(rel)?;
+    let io = |e: std::io::Error| Refusal::Io(e.to_string());
+    let path = root.join(rel);
+    let folders = Path::new(rel).ancestors().skip(1);
+    for folder in folders.filter(|f| !f.as_os_str().is_empty()) {
+        // A link is not a folder here, wherever it points.
+        if let Ok(meta) = root.join(folder).symlink_metadata()
+            && !meta.is_dir()
+        {
+            return Err(Refusal::Outside);
+        }
+    }
+    if let Some(folder) = path.parent() {
+        std::fs::create_dir_all(folder).map_err(io)?;
+    }
+    replace(&path, bytes, |tmp| set_executable(tmp, executable)).map_err(io)
+}
+
+/// Lets whoever may read a new file run it too, as git does for mode 100755.
+#[cfg(unix)]
+fn set_executable(path: &Path, executable: bool) -> std::io::Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    if !executable {
+        return Ok(());
+    }
+    let mode = std::fs::metadata(path)?.permissions().mode();
+    let run = std::fs::Permissions::from_mode(mode | ((mode & 0o444) >> 2));
+    std::fs::set_permissions(path, run)
+}
+
+#[cfg(not(unix))]
+fn set_executable(_: &Path, _: bool) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// Writes `text` to the work-tree file `rel` under `root`, making it and its folders when they are
+/// missing (a shared flow file). `expected` is what the file held when it was read, `None` when
+/// it was not there: anything else on disk now is [`SaveError::Changed`]. Checked like every
+/// write here, before and after the folders are made, so a link never leads the write outside.
+pub fn write_in_tree(
+    root: &Path,
+    rel: &str,
+    text: &str,
+    format: Format,
+    expected: Option<Stamp>,
+) -> Result<Result<Stamp, SaveError>, Refusal> {
+    let path = match resolve(root, rel) {
+        Ok(path) => path,
+        Err(Refusal::Missing) => {
+            let io = |e: std::io::Error| Refusal::Io(e.to_string());
+            let root = root.canonicalize().map_err(io)?;
+            let mut dir = root.clone();
+            let (folders, name) = rel.rsplit_once('/').unwrap_or(("", rel));
+            for part in folders.split('/').filter(|p| !p.is_empty()) {
+                dir.push(part);
+                match std::fs::create_dir(&dir) {
+                    Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(io(e)),
+                    _ => {}
+                }
+                // An existing folder may be a link.
+                dir = dir.canonicalize().map_err(io)?;
+                let inside = dir.strip_prefix(&root).map_err(|_| Refusal::Outside)?;
+                let git = |c: Component| c.as_os_str().eq_ignore_ascii_case(".git");
+                if !dir.is_dir() || inside.components().any(git) {
+                    return Err(Refusal::Outside);
+                }
+            }
+            let path = dir.join(name);
+            // Something there that is no readable file: a folder, or a link to nowhere.
+            if path.symlink_metadata().is_ok() {
+                return Err(Refusal::Missing);
+            }
+            path
+        }
+        Err(e) => return Err(e),
+    };
+    if expected.is_none() && path.exists() {
+        return Ok(Err(SaveError::Changed));
+    }
+    Ok(save_checked(&path, text, format, expected))
 }
 
 #[cfg(test)]
@@ -451,6 +554,42 @@ mod tests {
         assert_eq!(disk_state(&real, loaded.stamp), Disk::Gone);
         save_checked(&real, "back\n", loaded.format, Some(loaded.stamp)).unwrap();
         assert_eq!(std::fs::read_to_string(&real).unwrap(), "back\n");
+    }
+
+    #[test]
+    fn bytes_are_put_back_only_inside_the_tree() {
+        let dir = tree();
+        let root = dir.path();
+        let put = |rel: &str| put_bytes(root, rel, b"a\r\nb\n\0", true);
+        put("new/deep/f").unwrap();
+        assert_eq!(
+            std::fs::read(root.join("new/deep/f")).unwrap(),
+            b"a\r\nb\n\0"
+        );
+        assert_eq!(put("../f"), Err(Refusal::Outside));
+        assert_eq!(put(".git/config"), Err(Refusal::GitDir));
+        assert_eq!(put("src/a.txt/f"), Err(Refusal::Outside));
+        assert!(matches!(put("src"), Err(Refusal::Io(_))));
+        assert_eq!(std::fs::read(root.join("src/a.txt")).unwrap(), b"hello\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn bytes_are_never_put_back_through_a_link() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let (dir, out) = (tree(), tempfile::tempdir().unwrap());
+        let root = dir.path();
+        std::fs::write(out.path().join("f"), "theirs").unwrap();
+        symlink(out.path(), root.join("linked")).unwrap();
+        assert_eq!(
+            put_bytes(root, "linked/f", b"x", false),
+            Err(Refusal::Outside)
+        );
+        symlink(out.path().join("f"), root.join("link")).unwrap();
+        put_bytes(root, "link", b"mine", true).unwrap();
+        let meta = root.join("link").symlink_metadata().unwrap();
+        assert!(meta.is_file() && meta.permissions().mode() & 0o100 != 0);
+        assert_eq!(std::fs::read(out.path().join("f")).unwrap(), b"theirs");
     }
 
     #[test]

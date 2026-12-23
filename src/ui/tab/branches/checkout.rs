@@ -1,6 +1,8 @@
 //! Checking out, renaming and deleting branches and tags.
 
 use super::*;
+use crate::git::branch_ops::RemoteCheckout;
+use crate::git::switch::{Changes, Switched, To};
 
 impl Tab {
     pub(in crate::ui::tab) fn checkout_local(
@@ -12,26 +14,110 @@ impl Tab {
         if self.follow_held_branch(&name, window, cx) {
             return;
         }
-        let backup = self.show_switch(&name, cx);
+        self.switch(To::Branch(name), Changes::AsGitDoes, window, cx);
+    }
+
+    /// Switches, asking what to do with uncommitted changes only when git finds them in the way.
+    fn switch(&mut self, to: To, changes: Changes, window: &mut Window, cx: &mut Context<Self>) {
+        // A local branch shows at once; a new one has no label yet and appears with the refresh.
+        let backup = match &to {
+            To::Branch(name) | To::Remote { local: name, .. } => self.show_switch(name, cx),
+            To::CatchUp { .. } | To::Commit(_) => None,
+        };
+        let shown = backup.clone();
+        let again = to.clone();
+        let left = matches!(changes, Changes::Leave(_));
+        let name = match &to {
+            To::Branch(n) | To::Remote { local: n, .. } | To::CatchUp { local: n, .. } => n.clone(),
+            To::Commit(id) => crate::git::oid::short(id, 7).to_string(),
+        };
+        self.doing(s::SWITCHING, &name);
         self.run_write_full(
             window,
             cx,
             move |r| async move {
-                let r = &r;
-                {
-                    r.checkout_branch(&name).await.map_err(|e| {
-                        // The worktree list was older than git's answer: still say it in plain words.
-                        if crate::git::worktree::is_held_error(&e) {
-                            format!("{} {}", s::WT_HELD_TITLE, error_text(&e))
-                        } else {
-                            error_text(&e)
-                        }
-                    })
+                r.switch_to(&to, &changes).await.map_err(|e| {
+                    // The worktree list was older than git's answer: still say it in plain words.
+                    if crate::git::worktree::is_held_error(&e) {
+                        format!("{} {}", s::WT_HELD_TITLE, error_text(&e))
+                    } else {
+                        error_text(&e)
+                    }
+                })
+            },
+            move |this, done, window, cx| match done {
+                Switched::Done if left => this.op_notice = Some(s::SWITCH_LEFT.to_string()),
+                Switched::Done => {}
+                Switched::Clashed => this.op_error = Some(s::SWITCH_CLASHED.to_string()),
+                Switched::Blocked => {
+                    this.activity_dropped();
+                    this.show_switch_undone(shown);
+                    this.ask_changes(again, window, cx);
                 }
             },
-            |_, _, _, _| {},
             move |this, e, _, cx| this.switch_refused(backup, e, cx),
         );
+    }
+
+    /// The uncommitted changes would be overwritten: bring them along (the default), leave them
+    /// in a stash here, or stay.
+    fn ask_changes(&mut self, to: To, window: &mut Window, cx: &mut Context<Self>) {
+        let weak = cx.entity().downgrade();
+        let from = self
+            .current_branch()
+            .unwrap_or_else(|| s::SWITCH_HERE.into());
+        let name = match &to {
+            To::Branch(n) | To::Remote { local: n, .. } | To::CatchUp { local: n, .. } => n.clone(),
+            To::Commit(id) => crate::git::oid::short(id, 7).to_string(),
+        };
+        let bring = Changes::Bring(format!(
+            "{} {from} {} {name}",
+            s::STASH_MOVED,
+            s::STASH_MOVED_TO
+        ));
+        let leave = Changes::Leave(format!("{} {from}", s::STASH_LEFT));
+        let go = move |changes: &Changes| {
+            let (weak, to, changes) = (weak.clone(), to.clone(), changes.clone());
+            move |w: &mut Window, cx: &mut App| {
+                let _ = weak.update(cx, |this, cx| {
+                    this.switch(to.clone(), changes.clone(), w, cx)
+                });
+            }
+        };
+        window.open_dialog(cx, move |dialog, _, _| {
+            let (on_leave, on_bring, on_enter) = (go(&leave), go(&bring), go(&bring));
+            let footer = crate::ui::pattern::dialog_footer()
+                .child(
+                    crate::ui::button::secondary("switch-cancel", Size::Regular)
+                        .label(s::CANCEL)
+                        .on_click(|_, w, cx| w.close_dialog(cx)),
+                )
+                .child(
+                    crate::ui::button::secondary("switch-leave", Size::Regular)
+                        .label(s::SWITCH_LEAVE)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            on_leave(w, cx);
+                        }),
+                )
+                .child(
+                    crate::ui::button::primary("switch-bring", Size::Regular)
+                        .label(s::SWITCH_BRING)
+                        .on_click(move |_, w, cx| {
+                            w.close_dialog(cx);
+                            on_bring(w, cx);
+                        }),
+                );
+            dialog
+                .title(s::SWITCH_BLOCKED_TITLE)
+                .child(div().text_sm().child(s::SWITCH_BLOCKED_DESC))
+                .on_ok(move |_, w, cx| {
+                    let go = on_enter.clone();
+                    w.defer(cx, move |w, cx| go(w, cx));
+                    true
+                })
+                .footer(footer)
+        });
     }
 
     /// Shows a switch to `name` before git answers (the label bold, the WIP row on its tip);
@@ -53,17 +139,21 @@ impl Tab {
         e: String,
         cx: &mut Context<Self>,
     ) {
-        if let (Some(b), Some(state)) = (backup, self.repo.as_mut()) {
-            state.undo_switch(b);
-        }
+        self.show_switch_undone(backup);
         self.op_error = Some(e);
         cx.notify();
     }
 
-    /// Double-click on a remote branch: no local branch creates one tracking it; the same
+    fn show_switch_undone(&mut self, backup: Option<crate::app::repo_view::SwitchBackup>) {
+        if let (Some(b), Some(state)) = (backup, self.repo.as_mut()) {
+            state.undo_switch(b);
+        }
+    }
+
+    /// Double-click on a remote branch: no local branch creates one tracking it (under a name of
+    /// its own when that name already follows another remote); the same
     /// commit checks it out; only behind checks out and fast-forwards; ahead or diverged asks
-    /// (check out as it is, the default, or reset to the remote after a backup). Changes to
-    /// tracked files refuse with a plain reason.
+    /// (check out as it is, the default, or reset to the remote after a backup).
     pub(in crate::ui::tab) fn checkout_remote(
         &mut self,
         remote_branch: String,
@@ -71,64 +161,43 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         let remotes = self.remotes();
-        let Some(local) = branch_ops::local_name_for(&remote_branch, &remotes) else {
-            return;
-        };
         let Some(repo) = self.repo.as_ref().map(|st| st.repo.clone()) else {
             return;
         };
-        let (rb, lb) = (remote_branch.clone(), local.clone());
+        let rb = remote_branch.clone();
         cx.spawn_in(window, async move |this, cx| {
             let read = async move {
-                let plan = repo.remote_checkout_plan(&rb, &lb).await?;
-                let dirty = repo.has_tracked_changes().await?;
-                Ok::<_, GitError>((plan, dirty))
+                let Some(local) = repo.local_branch_for(&rb, &remotes).await? else {
+                    return Ok(None);
+                };
+                let plan = repo.remote_checkout_plan(&rb, &local).await?;
+                Ok::<_, GitError>(Some((local, plan)))
             }
             .await;
+            let (local, read) = match read {
+                Ok(None) => return,
+                Ok(Some((local, plan))) => (local, Ok(plan)),
+                Err(e) => (String::new(), Err(e)),
+            };
             let _ = this.update_in(cx, |this, window, cx| match read {
                 Err(e) => {
                     this.op_error = Some(error_text(&e));
                     cx.notify();
                 }
-                Ok((_, true)) => {
-                    this.op_error = Some(s::REMOTE_CHECKOUT_DIRTY.to_string());
-                    cx.notify();
+                Ok(
+                    plan @ (RemoteCheckout::Create
+                    | RemoteCheckout::Same
+                    | RemoteCheckout::FastForward),
+                ) => {
+                    let (remote, local) = (remote_branch.clone(), local.clone());
+                    let to = if plan == RemoteCheckout::FastForward {
+                        To::CatchUp { remote, local }
+                    } else {
+                        To::Remote { remote, local }
+                    };
+                    this.switch(to, Changes::AsGitDoes, window, cx);
                 }
-                Ok((branch_ops::RemoteCheckout::Create | branch_ops::RemoteCheckout::Same, _)) => {
-                    let (rb, lb) = (remote_branch.clone(), local.clone());
-                    // A local branch already on the remote's commit shows at once; a new one
-                    // has no label yet and appears with the refresh.
-                    let backup = this.show_switch(&lb, cx);
-                    this.run_write_full(
-                        window,
-                        cx,
-                        move |r| async move {
-                            let r = &r;
-                            r.checkout_remote(&rb, &lb)
-                                .await
-                                .map_err(|e| error_text(&e))
-                        },
-                        |_, _, _, _| {},
-                        move |this, e, _, cx| this.switch_refused(backup, e, cx),
-                    );
-                }
-                Ok((branch_ops::RemoteCheckout::FastForward, _)) => {
-                    let (rb, lb) = (remote_branch.clone(), local.clone());
-                    this.run_write(
-                        window,
-                        cx,
-                        move |r| async move {
-                            let r = &r;
-                            {
-                                r.checkout_and_fast_forward(&rb, &lb)
-                                    .await
-                                    .map_err(|e| error_text(&e))
-                            }
-                        },
-                        |_, _, _| {},
-                    );
-                }
-                Ok((branch_ops::RemoteCheckout::Diverged { ahead, behind }, _)) => {
+                Ok(RemoteCheckout::Diverged { ahead, behind }) => {
                     this.ask_diverged_checkout(
                         remote_branch.clone(),
                         local.clone(),
@@ -182,6 +251,7 @@ impl Tab {
                             w.close_dialog(cx);
                             let (rb, lb) = (rr.clone(), lr.clone());
                             let _ = wr.update(cx, |this, cx| {
+                                this.doing(s::RESETTING_BRANCH, &lb);
                                 this.run_write(
                                     w,
                                     cx,
@@ -227,16 +297,7 @@ impl Tab {
             format!("{} {} {}", s::DETACH_DESC, s::DETACH_AT, self.describe(&id)),
             s::DETACH_OK,
             move |this, window, cx| {
-                let id = id.clone();
-                this.run_write(
-                    window,
-                    cx,
-                    move |r| async move {
-                        let r = &r;
-                        r.checkout_detached(&id).await.map_err(|e| error_text(&e))
-                    },
-                    |_, _, _| {},
-                );
+                this.switch(To::Commit(id.clone()), Changes::AsGitDoes, window, cx);
             },
         );
     }
@@ -255,6 +316,7 @@ impl Tab {
             s::RENAME,
             move |this, v, window, cx| {
                 let (old, new) = (old.clone(), v[0].clone());
+                this.doing(s::RENAMING_BRANCH, &new);
                 this.run_write(
                     window,
                     cx,
@@ -512,6 +574,7 @@ impl Tab {
             s::SET_UPSTREAM,
             move |this, v, window, cx| {
                 let (branch, up) = (branch.clone(), v[0].clone());
+                this.doing(s::LINKING_BRANCH, "");
                 this.run_write(
                     window,
                     cx,
@@ -541,6 +604,7 @@ impl Tab {
             s::DELETE,
             move |this, window, cx| {
                 let name = name.clone();
+                this.doing(s::DELETING_TAG, &name);
                 this.run_write(
                     window,
                     cx,

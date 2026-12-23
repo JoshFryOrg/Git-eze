@@ -215,6 +215,7 @@ impl Tab {
                     .get(1)
                     .is_some_and(|v| v.trim().eq_ignore_ascii_case(s::YES));
                 let url = url.clone();
+                this.doing(s::SAVING_SETTING, "");
                 this.run_write(
                     w,
                     cx,
@@ -259,6 +260,7 @@ impl Tab {
             |this, vals, w, cx| {
                 let name = vals.first().cloned().unwrap_or_default();
                 let email = vals.get(1).cloned().unwrap_or_default();
+                this.doing(s::SAVING_SETTING, "");
                 this.run_write(
                     w,
                     cx,
@@ -296,6 +298,7 @@ impl Tab {
                     this.settings = crate::ui::app_state::settings(cx).clone();
                 }
                 let url = url.clone();
+                this.doing(s::SAVING_SETTING, "");
                 this.run_write(
                     w,
                     cx,

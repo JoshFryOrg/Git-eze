@@ -270,7 +270,10 @@ pub async fn checkout(a: &CheckoutArgs, cx: &Context) -> Result<Outcome, CliErro
         (Some(a.target.clone()), false)
     } else if remote.is_some() {
         let remotes = repo.remotes().await.map_err(CliError::git)?;
-        let name = crate::git::branch_ops::local_name_for(&a.target, &remotes)
+        let name = repo
+            .local_branch_for(&a.target, &remotes)
+            .await
+            .map_err(CliError::git)?
             .ok_or_else(|| not_found("remote branch", &a.target))?;
         repo.checkout_remote(&a.target, &name)
             .await
@@ -290,11 +293,13 @@ pub async fn checkout(a: &CheckoutArgs, cx: &Context) -> Result<Outcome, CliErro
 
 pub async fn tag(cmd: &TagCmd, cx: &Context) -> Result<Outcome, CliError> {
     let (_, repo) = cx.open().await?;
-    let tags: Vec<Ref> = refs(&repo)
+    let mut tags: Vec<Ref> = refs(&repo)
         .await?
         .into_iter()
         .filter(|r| matches!(r.kind, RefKind::Tag))
         .collect();
+    // Newest version first, as the app's left panel lists them.
+    tags.sort_by(|a, b| crate::app::version_order::newest_first(&a.name, &b.name));
     match cmd {
         TagCmd::List => {
             let human = tags

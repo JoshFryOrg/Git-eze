@@ -38,6 +38,34 @@ pub enum Speedup {
     Skipped,
 }
 
+/// Whether `from` descends from `to` and is not it, going by the loaded `commits` alone.
+fn is_ahead(commits: &[Commit], from: &str, to: &str) -> bool {
+    if from == to {
+        return false;
+    }
+    let mut wanted = std::collections::HashSet::from([from]);
+    // The graph lists every commit above its parents, so one pass down reaches them all.
+    for c in commits {
+        if wanted.remove(c.id.as_str()) {
+            if c.id == to {
+                return true;
+            }
+            wanted.extend(c.parents.iter().map(String::as_str));
+        }
+    }
+    false
+}
+
+/// A file whose changes were just discarded, saved by `git::discarded`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Discarded {
+    /// The commit holding the file as it was.
+    pub id: String,
+    pub path: String,
+    /// HEAD at the time: once it moves, Undo is about that move first.
+    pub head: Option<String>,
+}
+
 pub struct RepoState {
     pub repo: Repo,
     pub status: Option<Status>,
@@ -100,6 +128,8 @@ pub struct RepoState {
     pub undo: Result<Plan, NoUndo>,
     /// Undo would take away a commit that is already pushed: the app never does that.
     pub undo_pushed: bool,
+    /// Files discarded since the repository was opened, newest last, for Undo.
+    pub discarded: Vec<Discarded>,
     /// Undos that can be redone, newest last.
     pub redo: Vec<Redo>,
     /// The hooks git runs here (read-only list).
@@ -235,6 +265,7 @@ impl RepoState {
             bisect: None,
             undo: Err(NoUndo::Nothing),
             undo_pushed: false,
+            discarded: Vec::new(),
             redo: Vec::new(),
             hooks: Hooks::default(),
             compare: None,
@@ -472,6 +503,17 @@ impl RepoState {
         self.redo.last().filter(|r| r.after == head)
     }
 
+    /// The discard Undo would put back now: the newest, while HEAD is where it was then.
+    pub fn last_discarded(&self) -> Option<&Discarded> {
+        let head = &self.status.as_ref()?.branch.oid;
+        self.discarded.last().filter(|d| d.head == *head)
+    }
+
+    pub fn take_discarded(&mut self) -> Option<Discarded> {
+        self.last_discarded()?;
+        self.discarded.pop()
+    }
+
     pub fn refs_of(&self, kind: RefKind) -> impl Iterator<Item = &Ref> {
         self.refs.iter().filter(move |r| r.kind == kind)
     }
@@ -483,6 +525,33 @@ impl RepoState {
             .find(|r| *r == "origin")
             .or(self.remotes.first())
             .cloned()
+    }
+
+    /// The ref the checked-out branch can catch up to when `r` is right-clicked: `r` itself when
+    /// it is ahead of the current branch, or, on the current branch, its copy on the remote
+    /// (maintainer, 2026-12-22). `None` when there is nothing to gain, the two have parted, or
+    /// the loaded history does not say.
+    pub fn catch_up_target(&self, r: &Ref) -> Option<&Ref> {
+        let head = self
+            .refs
+            .iter()
+            .find(|x| x.kind == RefKind::Branch && x.is_head)?;
+        let to = if r.kind == RefKind::Branch && r.name == head.name {
+            let copy = match &head.upstream {
+                Some(up) => up.clone(),
+                None => format!("{}/{}", self.default_remote()?, head.name),
+            };
+            self.refs
+                .iter()
+                .find(|x| x.kind == RefKind::Remote && x.name == copy)?
+        } else {
+            self.refs
+                .iter()
+                .find(|x| x.kind == r.kind && x.name == r.name)?
+        };
+        (matches!(to.kind, RefKind::Branch | RefKind::Remote)
+            && is_ahead(&self.commits, &to.target, &head.target))
+        .then_some(to)
     }
 
     pub fn selected_commit(&self) -> Option<&Commit> {
@@ -661,6 +730,51 @@ mod tests {
         assert_eq!(s.row_count(), 3, "the last page: exactly what was listed");
     }
 
+    #[test]
+    fn a_branch_catches_up_only_straight_ahead() {
+        let mut s = state();
+        // d (develop) merges b, which sits on a (main); x (side) parted at the root.
+        s.reset_graph(
+            vec![
+                commit("d", &["a", "b"]),
+                commit("b", &["a"]),
+                commit("x", &["r"]),
+                commit("a", &["r"]),
+                commit("r", &[]),
+            ],
+            PAGE,
+        );
+        s.remotes = vec!["origin".into()];
+        let r = |kind, name: &str, at: &str| Ref {
+            kind,
+            name: name.into(),
+            target: at.repeat(40),
+            is_head: name == "main",
+            upstream: None,
+            ahead: 0,
+            behind: 0,
+            gone: false,
+        };
+        let remote = RefKind::Remote;
+        s.refs = vec![
+            r(RefKind::Branch, "main", "a"),
+            r(RefKind::Branch, "develop", "d"),
+            r(RefKind::Branch, "side", "x"),
+            r(RefKind::Branch, "old", "r"),
+            r(remote, "origin/main", "b"),
+            r(RefKind::Tag, "v1", "d"),
+        ];
+        let to = |i: usize| s.catch_up_target(&s.refs[i]).map(|t| t.name.as_str());
+        assert_eq!(to(1), Some("develop"), "through a merge's parents");
+        assert_eq!(to(2), None, "parted");
+        assert_eq!(to(3), None, "behind the current branch");
+        assert_eq!(to(4), Some("origin/main"));
+        assert_eq!(to(0), Some("origin/main"), "itself, tracked or not");
+        assert_eq!(to(5), None, "a tag is not a branch");
+        s.refs[4].target = "a".repeat(40);
+        assert_eq!(s.catch_up_target(&s.refs[0]), None, "up to date");
+    }
+
     /// A line of `n` commits, newest first, each the parent of the one before.
     fn line(from: usize, n: usize) -> Vec<Commit> {
         (from..from + n)
@@ -759,6 +873,7 @@ mod tests {
             stream.push('\n');
         }
         let mut child = std::process::Command::new("git")
+            .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
             .args(["fast-import", "--quiet"])
             .current_dir(&dir)
             .stdin(std::process::Stdio::piped())

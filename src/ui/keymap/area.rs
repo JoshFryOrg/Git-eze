@@ -53,10 +53,10 @@ pub fn area_of(id: &str) -> Area {
         | "move-tab-to-new-window"
         | "workspaces"
         | "save-workspace" => Area::Tabs,
-        "toggle-log" | "toggle-timeline" | "toggle-theme" | "zoom-in" | "zoom-out"
-        | "zoom-reset" | "focus-graph" | "focus-files" | "focus-diff" | "go-back"
-        | "go-forward" | "toggle-sidebar" | "collapse-sections" | "expand-sections"
-        | "show-notices" => Area::View,
+        "toggle-log" | "toggle-timeline" | "toggle-terminal" | "leave-terminal"
+        | "toggle-theme" | "zoom-in" | "zoom-out" | "zoom-reset" | "focus-graph"
+        | "focus-files" | "focus-diff" | "go-back" | "go-forward" | "toggle-sidebar"
+        | "collapse-sections" | "expand-sections" | "show-notices" => Area::View,
         "select-next"
         | "select-prev"
         | "grow-pick-next"
@@ -80,6 +80,7 @@ pub fn area_of(id: &str) -> Area {
         | "prev-hunk"
         | "copy-diff-lines"
         | "toggle-ignore-whitespace"
+        | "toggle-wrap"
         | "toggle-whole-file"
         | "toggle-rendered"
         | "cycle-word-highlight"
@@ -97,11 +98,16 @@ pub fn area_of(id: &str) -> Area {
         | "set-up-signing"
         | "undo"
         | "redo" => Area::Commit,
-        "fetch" | "pull" | "push" | "new-branch" | "stash" | "pop-stash" => Area::Branches,
+        "fetch" | "pull" | "push" | "new-branch" | "switch-branch" | "stash" | "pop-stash" => {
+            Area::Branches
+        }
         "open-resolver" | "continue-operation" | "abort-operation" | "bisect-good"
-        | "bisect-bad" | "bisect-skip" | "bisect-run" | "bisect-stop" => Area::Operations,
+        | "bisect-bad" | "bisect-skip" | "bisect-run" | "bisect-stop" | "saved-flows" => {
+            Area::Operations
+        }
         "switch-account"
         | "sign-in"
+        | "start-run"
         | "pr-filter-assigned"
         | "pr-filter-review-requested"
         | "pr-filter-all"
