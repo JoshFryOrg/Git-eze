@@ -1,5 +1,5 @@
 # aislop, the code-quality scanner (maintainer's request, 2026-12-17). Run locally with
-# `DO_NOT_TRACK=1 npx aislop@0.24.3 scan`; pull requests run `aislop ci` (pr-checks.yml).
+# `DO_NOT_TRACK=1 npx aislop@0.25.1 scan`; pull requests run `aislop ci` (pr-checks.yml).
 version: 1
 
 # Always off (maintainer, 2026-12-17).
