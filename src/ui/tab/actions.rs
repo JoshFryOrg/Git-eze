@@ -202,6 +202,16 @@ impl Tab {
                 this.create_branch_at("HEAD".into(), w, cx)
             }
         }))
+        .on_action(cx.listener(|this, _: &AddRemote, w, cx| {
+            if this.can_act() {
+                this.ask_add_remote(w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &RemoveRemote, w, cx| {
+            if this.can_act() {
+                this.ask_remove_remote(w, cx)
+            }
+        }))
         .on_action(cx.listener(|this, _: &SwitchBranch, w, cx| {
             if this.repo.is_some() {
                 this.open_palette(tools::PaletteKind::Branches, w, cx)

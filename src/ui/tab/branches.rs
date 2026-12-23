@@ -959,6 +959,7 @@ mod side_list_tests {
 
 mod checkout;
 mod remote_ops;
+mod remotes;
 mod sidebar;
 #[cfg(test)]
 mod tests;

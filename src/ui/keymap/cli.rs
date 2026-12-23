@@ -100,6 +100,8 @@ pub fn cli(id: &str) -> Option<Cli> {
         "pull" => Cli::Command("pull"),
         "push" => Cli::Command("push"),
         "new-branch" => Cli::Command("branch create"),
+        "add-remote" => Cli::Command("remote add"),
+        "remove-remote" => Cli::Command("remote remove"),
         "switch-branch" => Cli::Command("checkout"),
         "stash" => Cli::Command("stash save"),
         "pop-stash" => Cli::Command("stash pop"),
