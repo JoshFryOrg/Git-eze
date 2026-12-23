@@ -77,6 +77,8 @@ pub struct Shared {
     size: Mutex<Size>,
     palette: Mutex<Palette>,
     code: Mutex<Option<i32>>,
+    /// Something was typed or pasted while the shell was there.
+    typed: AtomicBool,
     /// The thread is over: the shell exited, or the terminal was closed.
     pub(super) ended: AtomicBool,
     sender: OnceLock<EventLoopSender>,
@@ -92,6 +94,7 @@ impl Shared {
             size: Mutex::new(size),
             palette: Mutex::new(palette),
             code: Mutex::new(None),
+            typed: AtomicBool::new(false),
             ended: AtomicBool::new(false),
             sender: OnceLock::new(),
             wake,
@@ -299,6 +302,17 @@ impl Session {
             .unwrap_or_else(PoisonError::into_inner)
     }
 
+    /// The shell ended without being left: it was killed, or gave an error before anything was
+    /// typed. A shell left with `exit` passes on the code of the last command, which says nothing
+    /// about the shell: macOS' own start-up files already leave a 1 behind.
+    pub fn failed(&self) -> bool {
+        self.ended()
+            && match self.exit_code() {
+                None => true,
+                Some(code) => code != 0 && !self.shared.typed.load(Ordering::Relaxed),
+            }
+    }
+
     /// The programs running in it now, the shell itself left out.
     pub fn running(&self) -> Vec<String> {
         if self.ended() {
@@ -316,6 +330,9 @@ impl Session {
             let mut term = self.term.lock();
             term.selection = None;
             term.scroll_display(Scroll::Bottom);
+        }
+        if !self.ended() {
+            self.shared.typed.store(true, Ordering::Relaxed);
         }
         self.shared.send(bytes);
     }

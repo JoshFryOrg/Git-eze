@@ -211,9 +211,11 @@ fn a_program_is_found_once_and_shown_in_full() {
     };
     let run = ["tool", "a b", "&&", "{x}", ""].map(String::from).to_vec();
     let p = go(vec![Step::Command { run }], &[("x", "$(id) | \"y\"")], f).unwrap();
-    assert!(
-        p[0].command
-            .ends_with(&format!("{file} \"a b\" \"&&\" \"$(id) | \\\"y\\\"\" \"\"")),
+    // The folder can hold something that needs quotes: Windows' short names have a `~`.
+    let program = shown(&dir.path().join(file).to_string_lossy(), &[]);
+    assert_eq!(
+        p[0].command,
+        format!("{program} \"a b\" \"&&\" \"$(id) | \\\"y\\\"\" \"\""),
         "{}",
         p[0].command
     );

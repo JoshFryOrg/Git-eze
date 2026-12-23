@@ -113,3 +113,8 @@ On the maintainer's Windows machine: `actionlint .github/workflows/*.yml`; the W
 /qn TARGETDIR=<scratch>` unpacks it without installing; the Linux gate with
 `docker build -f ci/Dockerfile .`. aarch64 Linux and macOS are proved only by a real deploy run: say so in the
 commit.
+
+Tests meet Windows' and macOS' runners first at a tag, too late to fix it (0.1.6 was never published, 2026-12-23).
+What differed there: the Windows runners' temp folder is a short name with a `~` (`RUNNER~1`; run the tests with
+`TMP` and `TEMP` in a folder like `t~1`); on macOS select all is Cmd+A, `/bin/sh` is bash 3.2 (interactive, it takes
+`$!;` for its history), and a login shell starts with the code 1 left by `/etc/bashrc`.
