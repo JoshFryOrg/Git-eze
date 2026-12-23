@@ -149,11 +149,14 @@ fn jobs_in_the_background_or_paused_are_named_and_ended() {
 #[test]
 fn a_flood_neither_blocks_the_view_nor_grows_without_end() {
     let dir = tempfile::tempdir().unwrap();
+    let lines = "a line of output that goes on and on\r\n".repeat(1000);
+    std::fs::write(dir.path().join("lines.txt"), lines).unwrap();
     let s = open(dir.path());
     say(
         &s,
         if cfg!(windows) {
-            "for /L %i in (1,1,1000000) do @echo a line of output that goes on and on %i"
+            // Printing a file: `cmd` takes milliseconds over each `echo`.
+            "for /L %i in (1,1,1000000) do @type lines.txt"
         } else {
             "while :; do echo a line of output that goes on and on; done"
         },
