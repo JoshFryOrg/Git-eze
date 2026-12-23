@@ -216,7 +216,7 @@ impl Tab {
     }
 
     /// Whether "Write with AI" shows: AI on globally and here, and a hosted service set up
-    /// or `claude` found (looked up once per tab; sign-in is checked on the click).
+    /// or `claude` found (looked up once per tab and path in Settings; sign-in is checked on the click).
     pub(super) fn ai_available(&self, cx: &App) -> bool {
         let Some(state) = self.repo.as_ref() else {
             return false;
@@ -233,11 +233,14 @@ impl Tab {
             }
             ai::Resolved::Use { .. } => {}
         }
-        if let Some(found) = self.ai_found.get() {
-            return found;
+        let path = &settings.ai.claude_path;
+        if let Some((looked, found)) = &*self.ai_found.borrow()
+            && looked == path
+        {
+            return *found;
         }
-        let found = ai::locate::claude(settings.ai.claude_path.as_deref()).is_some();
-        self.ai_found.set(Some(found));
+        let found = ai::locate::claude(path.as_deref()).is_some();
+        self.ai_found.replace(Some((path.clone(), found)));
         found
     }
 

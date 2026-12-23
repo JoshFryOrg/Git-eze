@@ -302,7 +302,7 @@ pub struct Tab {
     /// The last write's error, shown above the commit box.
     op_error: Option<String>,
     /// `claude` was found for "Write with AI" (looked up once per tab).
-    ai_found: std::cell::Cell<Option<bool>>,
+    ai_found: std::cell::RefCell<Option<(Option<std::path::PathBuf>, bool)>>,
     /// Settings' AI status line (`claude auth status`), read when Settings opens.
     ai_status: Option<String>,
     /// The open API key dialog's field.

@@ -56,6 +56,11 @@ fn asked(cx: &mut TestAppContext, tmp: &Path, fake: &FakeClaude) -> (Harness, st
         std::fs::write(dir.join(f), format!("{f}\n")).unwrap();
     }
     let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    // Looked for and not found first: setting the path is enough, without a new tab.
+    let gone = Some(tmp.join("not-here"));
+    cx.update(|cx| crate::ui::app_state::update_settings(cx, |s| s.ai.claude_path = gone));
+    let tab = h.tab(cx, 0);
+    assert!(!tab.read_with(cx, |t, cx| t.ai_available(cx)));
     let program = fake.program.clone();
     cx.update(|cx| crate::ui::app_state::update_settings(cx, |s| s.ai.claude_path = Some(program)));
     fake.status(
