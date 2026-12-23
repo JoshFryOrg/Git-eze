@@ -130,7 +130,9 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   and signing included. Every change is in one commit or stays uncommitted, checked in code (`check`) whoever made
   the groups. It is refused when the files, the staging area, the commit or the branch checked out changed since they
   were read (two branches can be at one commit), and HEAD is checked again before each commit. A commit
-  that fails stops it: those made stay, and the user's staging area has followed only the files they changed.
+  that fails stops it: those made stay, and the user's staging area has followed only the files they changed, never
+  over something staged since the start. The copy of the index keeps the original's time: with a newer one git no
+  longer looks again at files edited in the second they were staged.
   Reason: uncommitted work has no other copy, so the only safe way to rearrange it is not to touch it.
 - **A switch asks about uncommitted changes only when git refuses it** (2026-12-22): `Repo::switch_to` tries the
   plain `git switch` and answers `Blocked` with nothing changed; the app then offers to bring the changes (stash,
@@ -251,6 +253,7 @@ a built-in terminal.") starts the user's own shell. Reasoning and traps: `git-ez
 - **Everything has a limit**: lines kept (`SCROLLBACK`), links, marks on a character, answers waiting for the
   program. Reason: a program that prints without end must not freeze the window or fill memory.
 - **Nothing is left running.** Closing a terminal, tab or window ends its console programs, after asking when
-  something other than a shell runs; a program with a window of its own, opened from the shell, stays.
+  something other than a shell runs, in front, in the background or paused; a program with a window of its own,
+  opened from the shell, stays (on Windows, where that can be told), and so does one started with `nohup`.
   Updating the app names those programs, in every window, in its own confirmation.
 - **Text that would run on pasting asks first**, unless the program says it takes pasted text whole.

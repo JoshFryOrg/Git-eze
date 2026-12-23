@@ -103,6 +103,8 @@ pub struct Work {
     pub branch: Option<String>,
     /// The commit it sits on; `None` before the first one.
     pub base: Option<String>,
+    /// The tree holding what was staged.
+    pub staged: String,
     /// The tree holding every file as it was read.
     pub tree: String,
     pub files: Vec<ChangedFile>,
@@ -508,12 +510,20 @@ impl Repo {
         Ok(text_of(&out))
     }
 
-    /// A copy of the user's index, so git need not read every file again.
+    /// A copy of the user's index, so git need not read every file again. With the time of the
+    /// original: git reads a file again when it is as new as the index, as an edit in the same
+    /// second may not show otherwise, and a newer copy would switch that off.
     async fn copy_index(&self) -> Result<OwnIndex, GitError> {
         let from = self.git_path("index").await?;
         let own = OwnIndex::new();
         let to = own.path().to_path_buf();
-        let copied = crate::offload::unblock(move || match std::fs::copy(&from, &to) {
+        let copy = move || {
+            let time = std::fs::metadata(&from)?.modified()?;
+            std::fs::copy(&from, &to)?;
+            let copy = std::fs::File::options().write(true).open(&to)?;
+            copy.set_modified(time)
+        };
+        let copied = crate::offload::unblock(move || match copy() {
             // A new repository has none yet.
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
             _ => Ok(()),
@@ -572,6 +582,7 @@ impl Repo {
         let before = self.tree_of(base.as_deref()).await?;
         let index = self.copy_index().await?;
         let own = on_index(&self.git, &index);
+        let as_staged = text_of(&own.run_async(["write-tree"], Mode::Background).await?);
         let mut add: Vec<String> = ["add", "-A", "--", ":/"].map(String::from).to_vec();
         add.extend(self.worktree_excludes().await?);
         own.run_async(add, Mode::Background).await?;
@@ -610,6 +621,7 @@ impl Repo {
         Ok(Work {
             branch,
             base,
+            staged: as_staged,
             tree,
             changes: changes(&files),
             files,
@@ -689,6 +701,7 @@ impl Repo {
         if self.read_work().await? != *work {
             return Err(SplitError::Changed);
         }
+        let staged = self.index_entries().await?;
         let index = self.copy_index().await?;
         let own = on_index(&self.git, &index);
         let start = match &work.base {
@@ -714,7 +727,9 @@ impl Repo {
                     break;
                 }
             }
-            let synced = self.follow_commit(work, &done, &made.commits).await;
+            let synced = self
+                .follow_commit(work, &staged, &done, &made.commits)
+                .await;
             if let Err(e) = synced {
                 made.stopped = Some(e);
                 break;
@@ -801,10 +816,12 @@ impl Repo {
 
     /// Brings the user's index along after a commit, for the files that commit changed: one that
     /// had nothing staged, or is now committed in full, matches the commit. What was staged of a
-    /// file and is not committed yet stays staged.
+    /// file and is not committed yet stays staged, and so does anything staged since the start
+    /// (`before`): a hook can take minutes.
     async fn follow_commit(
         &self,
         work: &Work,
+        before: &HashMap<String, (String, String)>,
         done: &HashSet<usize>,
         commits: &[String],
     ) -> Result<(), GitError> {
@@ -838,8 +855,9 @@ impl Repo {
             .into_iter()
             .filter_map(|(old, new)| {
                 let path = new.as_ref().or(old.as_ref())?.path.clone();
-                let untouched = staged.get(&path).cloned() == entry(old);
-                (untouched || in_full.contains(path.as_str())).then(|| (path, entry(new)))
+                let now = staged.get(&path);
+                let committed = in_full.contains(path.as_str()) && now == before.get(&path);
+                (now.cloned() == entry(old) || committed).then(|| (path, entry(new)))
             })
             .collect();
         let info = index_info(&entries, self.format.hex_len());

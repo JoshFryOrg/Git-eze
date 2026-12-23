@@ -60,6 +60,7 @@ fn as_json(work: &Work, groups: &[Group]) -> Value {
     json!({
         "branch": work.branch,
         "base": work.base,
+        "staged": work.staged,
         "tree": work.tree,
         "changes": listed(work),
         "commits": commits,
@@ -125,6 +126,7 @@ async fn plan_with(
 struct Plan {
     branch: Option<String>,
     base: Option<String>,
+    staged: String,
     tree: String,
     changes: Value,
     commits: Vec<PlannedCommit>,
@@ -154,7 +156,8 @@ fn parse_plan(text: &str) -> Result<Plan, CliError> {
 /// The groups of a plan, if it is about the work as it is now.
 fn groups_of(plan: Plan, work: &Work) -> Result<Vec<Group>, SplitError> {
     let same_place = plan.branch == work.branch && plan.base == work.base;
-    if !same_place || plan.tree != work.tree || plan.changes != listed(work) {
+    let same_files = plan.staged == work.staged && plan.tree == work.tree;
+    if !same_place || !same_files || plan.changes != listed(work) {
         return Err(SplitError::Changed);
     }
     let mut groups = Vec::new();
@@ -303,6 +306,7 @@ mod tests {
     #[test]
     fn a_plan_that_names_a_change_twice_or_wrongly_is_refused() {
         let work = Work {
+            staged: "s".into(),
             tree: "t".into(),
             files: vec![],
             changes: vec![Default::default(); 2],
@@ -310,7 +314,7 @@ mod tests {
             base: None,
         };
         let with = |commits: Value| {
-            let v = json!({"base": null, "tree": "t", "changes": listed(&work),
+            let v = json!({"base": null, "staged": "s", "tree": "t", "changes": listed(&work),
                 "commits": commits});
             groups_of(parse_plan(&v.to_string()).ok().unwrap(), &work)
         };

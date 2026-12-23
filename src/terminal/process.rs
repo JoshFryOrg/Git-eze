@@ -301,6 +301,9 @@ mod unix {
 
     use crate::terminal::shell::is_shell;
 
+    /// Helpers a prompt keeps in the background, there for as long as the shell is.
+    const PROMPT_HELPERS: [&str; 1] = ["gitstatusd"];
+
     /// The shell and its terminal, asked which program is in front.
     #[derive(Clone)]
     pub struct Processes {
@@ -323,28 +326,52 @@ mod unix {
             (group > 1 && group != self.shell).then_some(group)
         }
 
-        /// The name of the program in front, unless it is a shell.
-        pub fn running(&self) -> Vec<String> {
-            self.front()
-                .map(name_of)
-                .filter(|n| !is_shell(n.trim_start_matches('-')))
-                .into_iter()
-                .collect()
+        /// What the shell runs, in front, in the background or paused: every process of its
+        /// session outside its own group, as each job has one.
+        fn jobs(&self) -> Vec<i32> {
+            let ours = |&pid: &i32| {
+                // SAFETY: both only ask, and fail for a process that has gone.
+                unsafe { libc::getsid(pid) == self.shell && libc::getpgid(pid) != self.shell }
+            };
+            every_pid().into_iter().filter(ours).collect()
         }
 
-        /// How many of the shell and the program in front are still there (tests).
+        /// The names of the programs running now, shells left out.
+        pub fn running(&self) -> Vec<String> {
+            let counts = |name: &String| {
+                !name.is_empty()
+                    && !is_shell(name.trim_start_matches('-'))
+                    && !PROMPT_HELPERS.iter().any(|h| name.starts_with(h))
+            };
+            let jobs = self.jobs().into_iter();
+            let mut names: Vec<String> = jobs.map(name_of).filter(counts).collect();
+            names.sort();
+            names.dedup();
+            names
+        }
+
+        /// How many of the shell and what it runs are still there (tests).
         #[cfg(test)]
         pub fn left(&self) -> usize {
             // SAFETY: signal 0 only asks.
-            let there = |pid| unsafe { libc::kill(pid, 0) } == 0;
-            usize::from(there(self.shell)) + usize::from(self.front().is_some_and(|g| there(-g)))
+            let shell = unsafe { libc::kill(self.shell, 0) } == 0;
+            usize::from(shell) + self.jobs().len()
         }
 
-        /// Ends the shell and the program in front: asks both to hang up, and stops them when
-        /// they are still there after [`GRACE`](super::GRACE). Runs on the terminal's own thread, before
-        /// the shell is waited for.
+        /// Ends the shell and what it runs: asks all to hang up, and stops the shell and the
+        /// program in front when they are still there after [`GRACE`](super::GRACE). A job in the
+        /// background that ignores the asking was told to (`nohup`), so it goes on. Runs on the
+        /// terminal's own thread, before the shell is waited for.
         pub fn finish(&self) {
             let front = self.front();
+            for pid in self.jobs() {
+                // SAFETY: a signal to a process just seen in the shell's session. Not every shell
+                // passes the hang-up on, and a paused one has to go on to hear it.
+                unsafe {
+                    libc::kill(pid, libc::SIGHUP);
+                    libc::kill(pid, libc::SIGCONT);
+                }
+            }
             // SAFETY: signals to our own child (not yet waited for, so its id is still its own) and
             // to the group in front of its terminal.
             let send = |signal| unsafe {
@@ -383,6 +410,28 @@ mod unix {
                 r != 0 || info.si_signo == libc::SIGCHLD
             }
         }
+    }
+
+    #[cfg(target_os = "macos")]
+    fn every_pid() -> Vec<i32> {
+        // SAFETY: with no buffer it only says about how many there are.
+        let about = unsafe { libc::proc_listallpids(std::ptr::null_mut(), 0) }.max(0) as usize;
+        // Room for those started in between.
+        let mut pids = vec![0i32; about + 256];
+        let bytes = size_of_val(pids.as_slice()) as i32;
+        // SAFETY: the buffer and its size in bytes match.
+        let n = unsafe { libc::proc_listallpids(pids.as_mut_ptr().cast(), bytes) };
+        pids.truncate(n.max(0) as usize);
+        pids.retain(|&pid| pid > 0);
+        pids
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    fn every_pid() -> Vec<i32> {
+        let entries = std::fs::read_dir("/proc").into_iter().flatten().flatten();
+        entries
+            .filter_map(|e| e.file_name().to_str()?.parse().ok())
+            .collect()
     }
 
     #[cfg(target_os = "macos")]

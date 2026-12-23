@@ -75,8 +75,8 @@ Written by agents and can be wrong: the maintainer is the authority. From the CL
   `signed_out`, `ai_off`, `nothing_staged` (5), `no_answer`, `rate_limited`, `timeout` (1), and for a hosted service
   `key_missing`, `key_refused`, `key_scope`. `ai key-set` reads the key from stdin, never an argument.
   `ai commit-split` prints a plan and commits nothing; `ai commit-split-apply` sends nothing and makes the plan's
-  commits. The plan holds the branch, the commit and the tree it was made from, so one made before any of them
-  changed is refused (`plan_outdated`, 5), and an edited one goes through the same check as the app's (`bad_plan`, 2).
+  commits. The plan holds the branch, the commit, what was staged and the tree it was made from, so one made before
+  any of them changed is refused (`plan_outdated`, 5), and an edited one goes through the same check as the app's (`bad_plan`, 2).
 - **`flow run` needs `--yes`, and for a repository's flow the plan's name too** (`--plan`, from `flow plan`): the file can
   change between looking and running, and `--yes` alone would agree to whatever it holds by then. Exit 5
   `plan_changed` carries the plan as it is now. A flow that stopped is exit 1 (8 with conflicts) with each step's
