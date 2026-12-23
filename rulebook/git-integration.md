@@ -113,12 +113,15 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   tab's `CommandLog` (the user's own successful commands, for the record only). "Put it back" is `reset --keep`
   (git refuses rather than overwrite uncommitted work), `git branch <name> <id>` for a branch deleted since it was
   last checked out, or `git stash store`; each is confirmed, and runs with `GIT_REFLOG_ACTION=git-eze put back`.
-  A discarded file comes back with `git restore` after what is there now is saved the same way.
+  A discarded file comes back byte for byte after what is there now is saved the same way.
   Reason: putting one thing back must never lose another.
 - **Discard saves the file first** (maintainer, 2026-12-22: "let's build all of the features"): `git::discarded`
   writes the file as it was (and its staged version, as that commit's parent) into a commit built with an index of
   the app's own (`GIT_INDEX_FILE` in the temp folder, never the user's staging area), kept by a backup ref
-  `<time>-discard/files/<id>`. Discarding a hunk or lines saves the whole file. If saving fails, nothing is
+  `<time>-discard/files/<id>`. The bytes on disk are what is kept (`hash-object --no-filters`) and written back
+  (`app::file_edit::put_bytes`, never through a link): `git add` and `git restore` run line endings and filters,
+  which do not always return the same bytes. Only a symbolic link, and a file staged and then
+  deleted (its staged version is all there is), go through git. Discarding a hunk or lines saves the whole file. If saving fails, nothing is
   discarded. The toolbar's Undo puts the newest back while HEAD has not moved, the timeline any for 30 days.
   Reason: uncommitted work is the one thing git's own reflog cannot bring back.
 - **Splitting the work into commits never writes a file** (2026-12-22): `git::split_commits` reads all uncommitted

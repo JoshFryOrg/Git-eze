@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use super::repo::Repo;
 use super::runner::Runner;
 use super::{GitError, Mode};
+use crate::app::file_edit::{self, Refusal};
 
 /// The action named in the backup ref.
 pub const ACTION: &str = "discard";
@@ -46,8 +47,25 @@ impl Drop for OwnIndex {
     }
 }
 
-/// The user's line endings are kept as they are, both ways.
-const AS_IS: [&str; 2] = ["-c", "core.autocrlf=false"];
+/// The rest of the message on a commit holding a file's own bytes. One without it holds what git
+/// stores (a link, or a file only its staged version was left of), so git writes it back.
+const OWN_BYTES: &str = "the bytes on disk";
+
+/// The file mode git gives a symbolic link.
+const LINK: &str = "120000";
+
+/// The mode git gives the file `meta` describes.
+fn mode_of(meta: &std::fs::Metadata) -> &'static str {
+    #[cfg(unix)]
+    let executable = std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o100 != 0;
+    #[cfg(not(unix))]
+    let executable = false;
+    match executable {
+        _ if meta.is_symlink() => LINK,
+        true => "100755",
+        false => "100644",
+    }
+}
 
 /// `path` and nothing else, whatever characters it has.
 fn exactly(path: &str) -> String {
@@ -76,7 +94,7 @@ impl Repo {
     async fn commit_index(
         &self,
         git: &Runner,
-        path: &str,
+        message: &[&str],
         parent: Option<&str>,
     ) -> Result<String, GitError> {
         let tree = line(git, vec!["write-tree".into()]).await?;
@@ -84,7 +102,10 @@ impl Repo {
         if let Some(p) = parent {
             args.extend(["-p".into(), p.into()]);
         }
-        args.extend(["-m".into(), path.into(), tree]);
+        for part in message {
+            args.extend(["-m".into(), part.to_string()]);
+        }
+        args.push(tree);
         line(git, args).await
     }
 
@@ -103,19 +124,46 @@ impl Repo {
         };
         let mut meta = meta.split(' ');
         let (mode, id) = (meta.next().unwrap_or(""), meta.next().unwrap_or(""));
+        self.commit_blob((mode, id), path, &[path], None)
+            .await
+            .map(Some)
+    }
+
+    /// A commit holding only `path`, with the content `id`.
+    async fn commit_blob(
+        &self,
+        (mode, id): (&str, &str),
+        path: &str,
+        message: &[&str],
+        parent: Option<&str>,
+    ) -> Result<String, GitError> {
         let index = OwnIndex::new();
         let git = self.with_index(&index.0);
-        line(
-            &git,
-            vec![
-                "update-index".into(),
-                "--add".into(),
-                "--cacheinfo".into(),
-                format!("{mode},{id},{path}"),
-            ],
-        )
-        .await?;
-        self.commit_index(&git, path, None).await.map(Some)
+        let entry = format!("{mode},{id},{path}");
+        let add = ["update-index", "--add", "--cacheinfo", &entry];
+        line(&git, add.map(String::from).to_vec()).await?;
+        self.commit_index(&git, message, parent).await
+    }
+
+    /// `path` as it is on disk, as a commit. A file's own bytes: `git add` would pass them
+    /// through its line endings and filters, which do not always give the same bytes back.
+    async fn save_on_disk(
+        &self,
+        path: &str,
+        mode: &str,
+        parent: Option<&str>,
+    ) -> Result<String, GitError> {
+        if mode == LINK {
+            let index = OwnIndex::new();
+            let git = self.with_index(&index.0);
+            let add = ["add", "-f", "--sparse", "--", &exactly(path)];
+            line(&git, add.map(String::from).to_vec()).await?;
+            return self.commit_index(&git, &[path], parent).await;
+        }
+        let hash = ["hash-object", "-w", "--no-filters", "--", path];
+        let id = line(&self.git, hash.map(String::from).to_vec()).await?;
+        self.commit_blob((mode, &id), path, &[path, OWN_BYTES], parent)
+            .await
     }
 
     /// Saves `path` as it is on disk (and, with `staged`, as it is staged) before it is thrown
@@ -129,19 +177,14 @@ impl Repo {
             true => self.save_staged(path).await?,
             false => None,
         };
-        let here = std::fs::symlink_metadata(self.root.join(path)).is_ok_and(|m| !m.is_dir());
-        let id = if here {
-            let index = OwnIndex::new();
-            let git = self.with_index(&index.0);
-            let [c, as_is] = AS_IS;
-            let add = [c, as_is, "add", "-f", "--sparse", "--", &exactly(path)];
-            line(&git, add.map(String::from).to_vec()).await?;
-            self.commit_index(&git, path, parent.as_deref()).await?
-        } else {
-            match parent {
-                Some(p) => p,
-                None => return Ok(None),
+        let here = std::fs::symlink_metadata(self.root.join(path)).ok();
+        let id = match (here.filter(|m| !m.is_dir()), parent) {
+            (Some(meta), parent) => {
+                self.save_on_disk(path, mode_of(&meta), parent.as_deref())
+                    .await?
             }
+            (None, Some(parent)) => parent,
+            (None, None) => return Ok(None),
         };
         let what = format!("{FILES}{id}");
         self.backup(ACTION, &id, &what).await?;
@@ -159,25 +202,52 @@ impl Repo {
             )
             .await
             .is_ok();
-        let args = ["ls-tree", "-r", "--name-only", "-z", id];
+        let args = ["cat-file", "commit", id];
+        let saved = self.git.run_async(args, Mode::Background).await?;
+        let own_bytes = String::from_utf8_lossy(&saved)
+            .trim_end()
+            .ends_with(&format!("\n\n{OWN_BYTES}"));
+        let args = ["ls-tree", "-r", "-z", id];
         let out = self.git.run_async(args, Mode::Background).await?;
-        for path in String::from_utf8_lossy(&out)
-            .split('\0')
-            .filter(|p| !p.is_empty())
-        {
+        let out = String::from_utf8_lossy(&out);
+        // `<mode> blob <id>\t<path>`
+        for (meta, path) in out.split('\0').filter_map(|e| e.split_once('\t')) {
             self.save_file(path, has_staged).await?;
-            let mut from = vec![(id, "--worktree")];
-            if has_staged {
-                from.push((&staged, "--staged"));
+            match (meta.split(' ').next(), meta.rsplit(' ').next()) {
+                (Some(mode), Some(blob)) if own_bytes => {
+                    self.write_back(path, blob, mode == "100755").await?;
+                }
+                _ => self.restore(id, "--worktree", path).await?,
             }
-            for (source, to) in from {
-                let source = format!("--source={source}");
-                let [c, as_is] = AS_IS;
-                let args = [c, as_is, "restore", &source, to, "--", &exactly(path)];
-                line(&self.git, args.map(String::from).to_vec()).await?;
+            if has_staged {
+                self.restore(&staged, "--staged", path).await?;
             }
         }
         Ok(())
+    }
+
+    async fn restore(&self, source: &str, to: &str, path: &str) -> Result<(), GitError> {
+        let source = format!("--source={source}");
+        let args = ["restore", &source, to, "--", &exactly(path)];
+        line(&self.git, args.map(String::from).to_vec())
+            .await
+            .map(|_| ())
+    }
+
+    /// Writes the saved bytes themselves: `git restore` would pass them through filters.
+    async fn write_back(&self, path: &str, blob: &str, exe: bool) -> Result<(), GitError> {
+        let args = ["cat-file", "blob", blob];
+        let bytes = self.git.run_async(args, Mode::Background).await?;
+        let (root, rel) = (self.root.clone(), path.to_string());
+        crate::offload::unblock(move || file_edit::put_bytes(&root, &rel, &bytes, exe))
+            .await
+            .map_err(|e| {
+                let why = match e {
+                    Refusal::Io(why) => why,
+                    _ => "a link or a file is where its folder was".into(),
+                };
+                GitError::Other(format!("could not put {path} back: {why}"))
+            })
     }
 }
 
@@ -248,6 +318,70 @@ mod tests {
         assert_eq!(git(dir, &["show", ":a [1]/t.txt"]), "staged\n");
         // Never a branch or a commit of the user's.
         assert_eq!(git(dir, &["rev-list", "--count", "--branches"]).trim(), "1");
+    }
+
+    #[test]
+    fn a_discarded_file_comes_back_byte_for_byte_whatever_git_does_to_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        let rules = "*.lf text eol=lf\n*.crlf text eol=crlf\n*.up filter=up\n*.id ident\n";
+        std::fs::write(dir.join(".gitattributes"), rules).unwrap();
+        git(dir, &["config", "filter.up.clean", "tr a-z A-Z"]);
+        git(dir, &["config", "filter.up.smudge", "tr a-z A-Z"]);
+        let names = ["t.lf", "t.crlf", "t.up", "t.id"];
+        for name in names {
+            std::fs::write(dir.join(name), "one\n").unwrap();
+        }
+        git(dir, &["add", "."]);
+        git(dir, &["commit", "-q", "-m", "one"]);
+        let repo = user_repo(dir);
+        let mixed = b"edited\r\nmixed\n$Id: mine $\r\n\xFF";
+        let new = names.map(|n| format!("new.{n}"));
+        for name in names.into_iter().chain(new.iter().map(String::as_str)) {
+            let file = dir.join(name);
+            std::fs::write(&file, mixed).unwrap();
+            discard(&repo, name, false);
+            assert_ne!(std::fs::read(&file).ok().as_deref(), Some(&mixed[..]));
+            repo.put_back(&newest(&repo)).wait().unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), mixed, "{name}");
+        }
+        assert_eq!(git(dir, &["diff", "--cached", "--name-only"]), "");
+
+        // Staged, then deleted: only what git stored is left, so git writes it out.
+        git(dir, &["restore", "."]);
+        std::fs::write(dir.join("t.crlf"), "staged\n").unwrap();
+        git(dir, &["add", "t.crlf"]);
+        std::fs::remove_file(dir.join("t.crlf")).unwrap();
+        discard(&repo, "t.crlf", true);
+        repo.put_back(&newest(&repo)).wait().unwrap();
+        assert_eq!(std::fs::read(dir.join("t.crlf")).unwrap(), b"staged\r\n");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_and_a_program_come_back_as_they_were() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        init(dir);
+        git(dir, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        let repo = user_repo(dir);
+        symlink("nowhere", dir.join("link")).unwrap();
+        discard(&repo, "link", false);
+        assert!(dir.join("link").symlink_metadata().is_err());
+        repo.put_back(&newest(&repo)).wait().unwrap();
+        let to = std::fs::read_link(dir.join("link")).unwrap();
+        assert_eq!(to, Path::new("nowhere"));
+
+        let run = dir.join("run");
+        std::fs::write(&run, "#!/bin/sh\n").unwrap();
+        std::fs::set_permissions(&run, std::fs::Permissions::from_mode(0o755)).unwrap();
+        discard(&repo, "run", false);
+        assert!(!run.exists());
+        repo.put_back(&newest(&repo)).wait().unwrap();
+        let mode = std::fs::metadata(&run).unwrap().permissions().mode();
+        assert_eq!(mode & 0o100, 0o100);
     }
 
     #[test]

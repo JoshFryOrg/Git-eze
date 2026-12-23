@@ -33,7 +33,7 @@ pub enum PutBack {
     Branch { name: String, id: String },
     /// Put a dropped stash back on the list (`git stash store`).
     Stash { id: String, message: String },
-    /// Put a discarded file back as it was (`git restore` from what Discard saved).
+    /// Put a discarded file back as it was (from what Discard saved).
     File { id: String, path: String },
 }
 
