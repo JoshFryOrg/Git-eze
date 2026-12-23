@@ -121,13 +121,9 @@ impl Layout {
 
         // Parents: the first continues this column; others join a lane already waiting for them or
         // take a new one.
-        // Lanes that pass through this row from above keep going, unless moved below.
-        let before = self.colors.clone();
-        let mut through: Vec<Option<usize>> = self
-            .lanes
-            .iter()
-            .enumerate()
-            .map(|(i, l)| l.as_ref().map(|_| i))
+        // Lanes that pass through this row from above keep going.
+        let through: Vec<usize> = (0..self.lanes.len())
+            .filter(|&i| self.lanes[i].is_some())
             .collect();
         let mut edges: Vec<usize> = Vec::new();
         for (n, parent) in parents.iter().enumerate() {
@@ -136,27 +132,15 @@ impl Layout {
                 .iter()
                 .position(|l| l.as_deref() == Some(parent.as_str()));
             let lane = match (n, existing) {
-                // The first parent is already awaited further right: pull that lane in to this
-                // column so the line that started first keeps the lower lane.
-                (0, Some(l)) if l > column => {
-                    self.lanes[l] = None;
-                    self.set(column, parent, color);
-                    through[l] = Some(column);
-                    column
-                }
-                // The first parent already awaited in a lane further left: keep this branch in
-                // its own lane down to the parent, so it leaves the fork point to the right then
-                // runs up, rather than sharing the near lane and turning across at the top
-                // (maintainer, 2026-12-18).
-                (0, Some(_)) => {
+                // The first parent runs down this commit's own lane all the way to the parent,
+                // even when another lane waits for it too (maintainer, 2026-12-18, for a lane on
+                // the right). Joining any earlier would turn the line in at a commit it does not
+                // come from.
+                (0, _) => {
                     self.set(column, parent, color);
                     column
                 }
                 (_, Some(l)) => l,
-                (0, None) => {
-                    self.set(column, parent, color);
-                    column
-                }
                 (_, None) => {
                     let l = self.free_lane();
                     let c = self.new_color();
@@ -171,12 +155,10 @@ impl Layout {
         // A line into a parent's lane wears that lane's colour; one moving across keeps its own.
         let mut bottom: Vec<(usize, usize)> = edges.iter().map(|&l| (column, l)).collect();
         let mut bottom_colors: Vec<u8> = edges.iter().map(|&l| self.colors[l]).collect();
-        for (i, to) in through.iter().enumerate() {
-            if let Some(to) = to
-                && !bottom.contains(&(i, *to))
-            {
-                bottom.push((i, *to));
-                bottom_colors.push(if i == *to { self.colors[i] } else { before[i] });
+        for i in through {
+            if !bottom.contains(&(i, i)) {
+                bottom.push((i, i));
+                bottom_colors.push(self.colors[i]);
             }
         }
 
@@ -282,12 +264,11 @@ mod tests {
         assert_eq!(rows[1].column, 1);
         assert_eq!(rows[1].top, vec![(0, 0), (1, 1)]);
         assert_eq!(rows[1].bottom, vec![(1, 1), (0, 0)]);
-        // b's parent a is already awaited in lane 1: that lane is pulled into lane 0.
+        // b's parent a is already awaited in lane 1: that lane runs on, and joins at a, not at b.
         assert_eq!(rows[2].column, 0);
-        assert_eq!(rows[2].bottom, vec![(0, 0), (1, 0)]);
+        assert_eq!(rows[2].bottom, vec![(0, 0), (1, 1)]);
         assert_eq!(rows[3].column, 0);
-        assert_eq!(rows[3].top, vec![(0, 0)]);
-        assert_eq!(rows[3].width, 1);
+        assert_eq!(rows[3].top, vec![(0, 0), (1, 0)]);
     }
 
     #[test]
@@ -299,6 +280,22 @@ mod tests {
         assert_eq!(rows[1].top, vec![(0, 0)]);
         assert_eq!(rows[1].bottom, vec![(1, 1), (0, 0)]);
         assert_eq!(rows[2].top, vec![(0, 0), (1, 0)]);
+    }
+
+    #[test]
+    fn a_line_turns_in_only_at_the_commit_it_comes_from() {
+        // s forks from a; d and b continue the pinned lane above a.
+        let all: &[(&str, &[&str])] = &[
+            ("s", &["a"]),
+            ("d", &["b"]),
+            ("b", &["a"]),
+            ("a", &["r"]),
+            ("r", &[]),
+        ];
+        let rows = lay_pinned(all, "d", 2);
+        let turns = |r: &Row| r.top.iter().chain(&r.bottom).any(|(a, b)| a != b);
+        let at: Vec<usize> = (0..rows.len()).filter(|&i| turns(&rows[i])).collect();
+        assert_eq!(at, [3], "only at a");
     }
 
     #[test]

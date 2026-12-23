@@ -163,10 +163,12 @@ impl Tab {
             - self.panels.detail
             - layout::SPLITTER * 2.
             - crate::ui::zoom::unzoom(gpui_kit::px(layout::SCROLLBAR_W));
-        let lanes = self
-            .repo
-            .as_ref()
-            .map_or(1, |s| s.rows.iter().map(|r| r.width).max().unwrap_or(1));
+        let lanes = self.repo.as_ref().map_or(1, |s| {
+            let rows = s.rows.iter().map(|r| r.width).max().unwrap_or(1);
+            // The work-in-progress line may need a lane of its own.
+            let wip = s.wip_lane().filter(|_| !s.wip_hidden());
+            rows.max(wip.map_or(1, |(_, lane)| lane + 1))
+        });
         let prefs = self.layout_prefs(cx);
         (self.graph_width, self.graph_mode) = layout::graph_column(
             graph_view::cell_width(lanes.min(10)),
@@ -700,13 +702,12 @@ impl Tab {
         let theme = &cx.theme().clone();
         let state = self.repo.as_ref().expect("repo open");
         let prefs = self.layout_prefs(cx);
-        let head = state.status.as_ref().and_then(|s| s.branch.oid.clone());
-        let (column, color) = head
-            .and_then(|id| state.commits.iter().position(|c| c.id == id))
-            .map_or((0, theme.muted_foreground), |i| {
+        let (column, color) = state
+            .wip_lane()
+            .map_or((0, theme.muted_foreground), |(i, lane)| {
                 let row = &state.rows[i];
                 (
-                    row.column,
+                    lane,
                     graph_view::lane_color(&graph_view::lane_palette(theme), row.color),
                 )
             });
