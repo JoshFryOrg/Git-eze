@@ -62,13 +62,14 @@ Written by agents and can be wrong: the maintainer is the authority.
     `cargo update -p two-face`, run the gate and the app. Drop the patch, the folder and the Dependabot ignore
     when gpui-kit asks for 0.5 or later.
   - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/pdfium.sh`; `decisions/file-preview.md` D2, vetted
-    2026-12-16): bblanchon/pdfium-binaries `chromium/8206` (2026-12-09), its non-V8 builds (no JavaScript engine).
-    Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts; its `LICENSE` ships beside the library. The
+    2026-12-16): bblanchon/pdfium-binaries `chromium/8218` (2026-12-20), its non-V8 builds (no JavaScript engine).
+    Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts. The archive's `LICENSE` is only the build
+    scripts': `pdfium.sh` joins it with every file in `licenses/` into the one that ships beside the library. The
     project publishes no checksum files, so the pin holds our own, which matched GitHub's recorded asset digests:
-    `pdfium-linux-x64.tgz` d9a0530e58ba813240eb699ad47c1c699e4dd6f967941b4a76ca1e9e61f38d89,
-    `pdfium-linux-arm64.tgz` f45c3e58b3d1a478533ac19fd8a508e19c6bb847a98de6b320c0e51b14628971,
-    `pdfium-win-x64.tgz` 6b24b1d1247e2471ef90042546ec8500bffc3d6948b03c367bc148e87dd45489,
-    `pdfium-mac-arm64.tgz` ff8b91a67548f723170700a4b6ca68d4facf40c12996b503f33b7a8b440fbc45.
+    `pdfium-linux-x64.tgz` 56a043d7a70a28d990a6dad6a72c84f7587d41c5ed763c830da58e06e3fcbc3b,
+    `pdfium-linux-arm64.tgz` 5acb4dcb2110d5e9fbaea2c8ce2b604418e3ad3a2ca56802a880ae47856d3f4a,
+    `pdfium-win-x64.tgz` b2618ee0062c49b784d42457f8ec9a7fa600f2068f3a3da29abed81966eae6ec,
+    `pdfium-mac-arm64.tgz` 2252fbdd084c6691da6b53629c2c512fcbe04cd20baae1eae3c4fb573e59f18f.
     Move the tag and all four together (`gh release view -R bblanchon/pdfium-binaries --json assets` shows the
     digests; download and `sha256sum` to confirm), and keep `pdfium-render`'s `pdfium_*` API feature at or below it.
   - **wixl and msitools 0.106** (GNOME msitools, LGPL-2.1, free; `deploy.yml`'s `windows-msi` job installs
