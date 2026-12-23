@@ -128,7 +128,8 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   work into a tree through an index of the app's own (`GIT_INDEX_FILE` in the temp folder), builds each commit there
   from the bytes that were read (never a patch that could land elsewhere) and runs the user's `git commit`, hooks
   and signing included. Every change is in one commit or stays uncommitted, checked in code (`check`) whoever made
-  the groups. It is refused when the files, the staging area or the branch changed since they were read. A commit
+  the groups. It is refused when the files, the staging area, the commit or the branch checked out changed since they
+  were read (two branches can be at one commit), and HEAD is checked again before each commit. A commit
   that fails stops it: those made stay, and the user's staging area has followed only the files they changed.
   Reason: uncommitted work has no other copy, so the only safe way to rearrange it is not to touch it.
 - **A switch asks about uncommitted changes only when git refuses it** (2026-12-22): `Repo::switch_to` tries the

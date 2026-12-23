@@ -280,7 +280,21 @@ fn a_plan_that_no_longer_fits_is_refused() {
     let r = commit(&p, &work, &[group("A", &[0])]);
     assert!(matches!(r, Err(SplitError::Changed)), "{r:?}");
 
+    // Another branch at the same commit, and no branch at all.
     let work = p.repo.read_work().wait().unwrap();
+    let head = || git(&p.dir, &["rev-parse", "HEAD"]);
+    let before = head();
+    for go in [
+        &["switch", "-q", "-c", "other"][..],
+        &["switch", "-q", "--detach"],
+    ] {
+        git(&p.dir, go);
+        let r = commit(&p, &work, &[group("A", &[0])]);
+        assert!(matches!(r, Err(SplitError::Changed)), "{go:?} {r:?}");
+        assert_eq!(head(), before);
+    }
+    git(&p.dir, &["switch", "-q", "main"]);
+
     let cancelled = Progress::default();
     cancelled.cancel();
     let groups = [group("A", &[0])];
@@ -288,6 +302,29 @@ fn a_plan_that_no_longer_fits_is_refused() {
     let made = made.wait().unwrap();
     assert!(made.commits.is_empty() && matches!(made.stopped, Some(GitError::Cancelled)));
     assert_eq!(status(&p.dir), " M a.txt\n");
+}
+
+/// A hook that moves to another branch at the new commit stops the rest of the plan there.
+#[test]
+fn a_branch_switched_between_two_commits_stops_the_rest() {
+    let p = place(&[("a.txt", b"a\n"), ("b.txt", b"b\n")]);
+    write(&p.dir, "a.txt", "aa\n");
+    write(&p.dir, "b.txt", "bb\n");
+    let hook = "#!/bin/sh\nunset GIT_INDEX_FILE\ngit branch other\n\
+        git symbolic-ref HEAD refs/heads/other\n";
+    let file = p.dir.join(".git/hooks/post-commit");
+    std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+    std::fs::write(&file, hook).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let work = p.repo.read_work().wait().unwrap();
+    let made = commit(&p, &work, &[group("A", &[0]), group("B", &[1])]).unwrap();
+    assert_eq!(made.commits.len(), 1);
+    assert!(made.stopped.is_some());
+    assert_eq!(git(&p.dir, &["rev-list", "--count", "other"]).trim(), "2");
 }
 
 #[test]

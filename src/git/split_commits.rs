@@ -99,6 +99,8 @@ pub struct Change {
 /// The uncommitted work as it was read. A change is named by its index in `changes`.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Work {
+    /// The branch checked out, as its full ref; `None` when HEAD is detached.
+    pub branch: Option<String>,
     /// The commit it sits on; `None` before the first one.
     pub base: Option<String>,
     /// The tree holding every file as it was read.
@@ -477,6 +479,17 @@ impl Repo {
         Ok((!id.is_empty()).then_some(id))
     }
 
+    /// The branch HEAD is on, one with no commits yet included. `None` when it is detached.
+    async fn attached_branch(&self) -> Result<Option<String>, GitError> {
+        let args = ["symbolic-ref", "--quiet", "HEAD"];
+        let out = self
+            .git
+            .run_accepting_with_input_async(args, Mode::Background, None, &[0, 1])
+            .await?;
+        let name = text_of(&out);
+        Ok((!name.is_empty()).then_some(name))
+    }
+
     /// The tree of `commit`, or git's empty one before the first commit.
     async fn tree_of(&self, commit: Option<&str>) -> Result<String, GitError> {
         let out = match commit {
@@ -554,6 +567,7 @@ impl Repo {
             return Err(SplitError::Unfinished);
         }
         let staged = self.index_entries().await?;
+        let branch = self.attached_branch().await?;
         let base = self.head_commit().await?;
         let before = self.tree_of(base.as_deref()).await?;
         let index = self.copy_index().await?;
@@ -594,6 +608,7 @@ impl Repo {
             }
         }
         Ok(Work {
+            branch,
             base,
             tree,
             changes: changes(&files),
@@ -720,9 +735,10 @@ impl Repo {
         if progress.is_cancelled() {
             return Err(GitError::Cancelled);
         }
-        if self.head_commit().await? != *head {
+        // Two branches can be at the same commit, so where HEAD points is asked as well.
+        if self.attached_branch().await? != work.branch || self.head_commit().await? != *head {
             return Err(GitError::Other(
-                "the branch moved while the commits were being made".into(),
+                "the branch changed while the commits were being made".into(),
             ));
         }
         let mut entries = Vec::new();

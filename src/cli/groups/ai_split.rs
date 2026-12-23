@@ -58,6 +58,7 @@ fn as_json(work: &Work, groups: &[Group]) -> Value {
         })
         .collect();
     json!({
+        "branch": work.branch,
         "base": work.base,
         "tree": work.tree,
         "changes": listed(work),
@@ -122,6 +123,7 @@ async fn plan_with(
 
 #[derive(Deserialize)]
 struct Plan {
+    branch: Option<String>,
     base: Option<String>,
     tree: String,
     changes: Value,
@@ -151,7 +153,8 @@ fn parse_plan(text: &str) -> Result<Plan, CliError> {
 
 /// The groups of a plan, if it is about the work as it is now.
 fn groups_of(plan: Plan, work: &Work) -> Result<Vec<Group>, SplitError> {
-    if plan.base != work.base || plan.tree != work.tree || plan.changes != listed(work) {
+    let same_place = plan.branch == work.branch && plan.base == work.base;
+    if !same_place || plan.tree != work.tree || plan.changes != listed(work) {
         return Err(SplitError::Changed);
     }
     let mut groups = Vec::new();
@@ -283,6 +286,11 @@ mod tests {
         assert_eq!(apply(false, false).err().unwrap().exit, exit::NEEDS_CONFIRM);
         assert_eq!(apply(true, true).ok().unwrap().data["dry_run"], true);
         assert_eq!(repo.read_work().wait().unwrap(), work, "still untouched");
+        // Another branch at the same commit is not where the plan was made.
+        let branch = git(&d, &["symbolic-ref", "HEAD"]);
+        git(&d, &["symbolic-ref", "HEAD", "refs/heads/other"]);
+        assert_eq!(apply(true, false).err().unwrap().code, "plan_outdated");
+        git(&d, &["symbolic-ref", "HEAD", branch.trim()]);
         let done = apply(true, false).ok().unwrap();
         assert_eq!(done.data["commits"].as_array().unwrap().len(), 2);
         assert_eq!(done.data["left"], json!([3]));
@@ -298,6 +306,7 @@ mod tests {
             tree: "t".into(),
             files: vec![],
             changes: vec![Default::default(); 2],
+            branch: None,
             base: None,
         };
         let with = |commits: Value| {
