@@ -3,6 +3,7 @@ shortcut-sheet
 open-repo
 switch-repo
 new-repo
+set-alias
 new-tab
 close-tab
 next-tab
@@ -77,6 +78,8 @@ fetch
 pull
 push
 new-branch
+add-remote
+remove-remote
 switch-branch
 stash
 pop-stash

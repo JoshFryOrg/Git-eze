@@ -90,6 +90,8 @@ status: applied (phase 11c, branch `phase/10c-11c-filter-pin`: `graph::Layout::p
 **Answer:** A, keep the pinned branch's line in the leftmost lane (maintainer, 2026-12-15). To build (phase 11c
 below): `graph::Layout` reserves lane 0 for the pinned branch's first-parent chain; "Pin to left" / "Unpin" on
 the branch menu, saved per repo.
+*Added 2026-12-23 (maintainer: "Make it go straight up, same colour"):* the lane also carries on up through the newest
+branch that only adds commits to the kept one (`repo_view::lane_top`), rather than that branch bending off to the right.
 
 ### D10. The josh library can't be installed as published; how should folder views go ahead?
 

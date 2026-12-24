@@ -128,6 +128,7 @@ impl Tab {
                 this.open_palette(tools::PaletteKind::Commands, w, cx)
             }))
             .on_action(cx.listener(|this, _: &NewRepo, w, cx| this.new_repo_dialog(w, cx)))
+            .on_action(cx.listener(|this, _: &SetAlias, w, cx| this.ask_alias(w, cx)))
             .on_action(cx.listener(|this, _: &SwitchRepo, w, cx| {
                 this.open_palette(tools::PaletteKind::Repos, w, cx)
             }))
@@ -200,6 +201,16 @@ impl Tab {
         .on_action(cx.listener(|this, _: &NewBranch, w, cx| {
             if this.can_act() {
                 this.create_branch_at("HEAD".into(), w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &AddRemote, w, cx| {
+            if this.can_act() {
+                this.ask_add_remote(w, cx)
+            }
+        }))
+        .on_action(cx.listener(|this, _: &RemoveRemote, w, cx| {
+            if this.can_act() {
+                this.ask_remove_remote(w, cx)
             }
         }))
         .on_action(cx.listener(|this, _: &SwitchBranch, w, cx| {

@@ -407,7 +407,7 @@ impl Tab {
             .repo
             .as_ref()
             .filter(|_| self.welcome.as_ref().is_some_and(|w| w.had_repo))
-            .map(|_| self.tab_title());
+            .map(|_| self.tab_title(cx));
         div()
             .flex()
             .flex_col()
@@ -657,10 +657,7 @@ impl Tab {
             .gap_1()
             .child(div().text_color(theme.muted_foreground).child(s::RECENT))
             .children(paths.into_iter().enumerate().map(|(i, path)| {
-                let name = path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| path.display().to_string());
+                let name = app_state::settings(cx).repo_name(&path);
                 let tip = path.display().to_string();
                 div()
                     .id((id, i))
@@ -735,6 +732,12 @@ fn recent_menu(
                 move |_, _, cx| app_state::update_settings(cx, |s| s.toggle_pin(&p))
             }),
         )
+        .item(PopupMenuItem::new(s::ALIAS_MENU).on_click({
+            let (weak, p) = (weak.clone(), p.clone());
+            move |_, w, cx| {
+                let _ = weak.update(cx, |t, cx| t.ask_alias_of(p.clone(), w, cx));
+            }
+        }))
         .item(
             PopupMenuItem::new(s::RECENT_FORGET).on_click(move |_, _, cx| {
                 app_state::update_settings(cx, |s| s.forget_recent(&p));

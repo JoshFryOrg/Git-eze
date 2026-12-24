@@ -68,6 +68,8 @@ pub const PUSH: IconName = IconName::ArrowUpFromLine;
 /// Create a branch.
 pub const NEW_BRANCH: IconName = IconName::GitBranchPlus;
 pub const NEW_ISSUE: IconName = IconName::SquarePlus;
+/// Add one to a left panel section, as New issue does.
+pub const ADD_REMOTE: IconName = NEW_ISSUE;
 /// Undo the last git action.
 pub const UNDO: IconName = IconName::Undo2;
 /// Redo it.
@@ -325,7 +327,7 @@ pub fn for_menu(label: &str) -> IconName {
         (&["force push", "force-push"], FORCE_PUSH),
         (&["delete", "remove", "drop"], DELETE),
         (&["discard"], DISCARD),
-        (&["rename"], RENAME),
+        (&["rename", "alias"], RENAME),
         (&["reset"], RESET),
         (&["revert"], REVERT),
         (&["cherry"], CHERRY_PICK),

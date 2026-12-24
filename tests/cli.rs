@@ -216,6 +216,20 @@ fn repositories_pin_unpin_forget_and_info() {
     let (_, v) = env.json(&["repo", "info", "--repo", s(&repo)]);
     assert_eq!(v["data"]["branch"], "main");
     assert_eq!(v["data"]["pinned"], true);
+    // Its alias: set, read back, listed, and taken off.
+    let alias = |args: &[&str]| {
+        let (code, v) = env.json(&[&["repo", "alias", "--repo", s(&repo)], args].concat());
+        assert_eq!(code, 0, "{v}");
+        v["data"].clone()
+    };
+    assert_eq!(alias(&["Day job", "--dry-run"])["changed"], true);
+    assert_eq!(alias(&[])["name"], "work", "a dry run saves nothing");
+    assert_eq!(alias(&["Day job"])["name"], "Day job");
+    assert_eq!(alias(&["Day job"])["changed"], false);
+    let (_, v) = env.json(&["repo", "list"]);
+    assert_eq!(v["data"]["repos"][0]["name"], "Day job");
+    assert_eq!(alias(&["--clear"])["name"], "work");
+    assert!(alias(&[])["alias"].is_null());
     // A repository's own settings.
     let (code, _) = env.json(&[
         "settings",

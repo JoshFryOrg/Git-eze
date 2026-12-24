@@ -76,18 +76,22 @@ impl Tab {
         state.pinned_branch = pin.clone();
         // Laid out again off the UI thread; the rows on screen stay until it is done.
         let tip = state.pinned_tip();
-        let commits = state.commits.clone();
+        let (commits, stashes) = (state.commits.clone(), state.stash_ids());
         cx.spawn(async move |this, cx| {
             let t2 = tip.clone();
-            let laid = cx
-                .background_spawn(async move { crate::app::repo_view::lay_out(&commits, t2) })
+            let (top, laid) = cx
+                .background_spawn(async move {
+                    use crate::app::repo_view::{lane_top, lay_out};
+                    let top = t2.map(|t| lane_top(&commits, t, &stashes));
+                    (top.clone(), lay_out(&commits, top))
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 if let Some(state) = this.repo.as_mut()
                     && state.pinned_tip() == tip
                     && state.rows.len() == laid.1.len()
                 {
-                    state.take_layout(tip, laid);
+                    state.take_layout(top, laid);
                     cx.notify();
                 }
             });
@@ -959,6 +963,7 @@ mod side_list_tests {
 
 mod checkout;
 mod remote_ops;
+mod remotes;
 mod sidebar;
 #[cfg(test)]
 mod tests;

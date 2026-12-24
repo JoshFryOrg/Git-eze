@@ -51,6 +51,9 @@ The palette, sheet, settings page, Find bar, browse and `open_repo_in` live in
 `ui::tab::tools`; what the palette finds besides commands (branches, loaded commits, an id asked of git) and the
 branch picker behind the toolbar's branch name live in `ui::tab::finder`, ranked by the pure `app::finder`.
 
+**A repository's name on screen is `Settings::repo_name(root)`** (its alias, else its folder; 2026-12-24), never
+`Repo::name()` or `file_name()`: those are for making folders. A place that skips it shows two names for one repository.
+
 ## Tab structure
 
 `ui::tab::Tab` is one tab's view. It owns the open repo (`RepoState` from `src/app/repo_view.rs`),
@@ -60,7 +63,8 @@ the command log, the diff entity, the commit box and transient UI state. Renderi
 (`render_working_tree`, `render_hunk_bar`, `render_commit_box`, `run_write`, `confirm`, `refresh_soon`,
 `on_diff_event`), sharing the struct. Branches, tags and remotes live in `ui::tab::branches`
 (`render_sidebar`, `render_remote_buttons`, `render_banners`, `run_long`, `prompt`, the branch/remote/tag row
-menus, background fetch, clone). History operations live in `ui::tab::history` (the commit menu's write
+menus, background fetch, clone); adding and removing a remote is `branches::remotes`, which drops what was read from
+the old provider (`forget_provider`) so the next refresh reads it for the remotes there are now. History operations live in `ui::tab::history` (the commit menu's write
 items via `commit_history_items`, merge and rebase from a branch menu, apply a patch, compare with the working
 directory, the in-progress banner with Continue / Skip / Abort, Undo / Redo in the toolbar with what they do in
 the tooltip, Stash / Pop and the STASHES and HOOKS sections, and the failed-hook banner with Retry and "Skip hooks
@@ -289,6 +293,9 @@ phase 10 pushed the same way. How to apply them when building a view:
   (2026-12-22). `main` and `origin/main` on one commit are ONE label, tracked or not
   (`ref_labels::remote_copy`), and Push then sets the tracking (2026-12-22).
   Dark lane colours are vivid (`assets/themes/generate.py`).
+  A cut name always keeps its first letters, never only ".." (2026-12-23): the chip shrinks in its flex row
+  beside "+N" and the pull request badge (no guessed reserve for them), the name has a minimum width
+  (`labels::NAME_MIN_EMS`), and in a narrow column the place icons give way first (`labels::icons_fit`).
 
 Each of these was reported by the maintainer after an agent shipped it wrong. Check a change against them
 before calling it done, and add the next one here in the same change that fixes it.

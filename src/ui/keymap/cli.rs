@@ -20,6 +20,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "open-repo" => Cli::Command("repo open"),
         "switch-repo" => Cli::Command("tab open"),
         "new-repo" => Cli::Command("repo init"),
+        "set-alias" => Cli::Command("repo alias"),
         "new-tab" => Cli::UiOnly(
             "an empty tab shows the welcome screen; `tab open <path>` opens a repository",
         ),
@@ -100,6 +101,8 @@ pub fn cli(id: &str) -> Option<Cli> {
         "pull" => Cli::Command("pull"),
         "push" => Cli::Command("push"),
         "new-branch" => Cli::Command("branch create"),
+        "add-remote" => Cli::Command("remote add"),
+        "remove-remote" => Cli::Command("remote remove"),
         "switch-branch" => Cli::Command("checkout"),
         "stash" => Cli::Command("stash save"),
         "pop-stash" => Cli::Command("stash pop"),

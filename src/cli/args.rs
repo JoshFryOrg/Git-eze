@@ -723,6 +723,7 @@ impl Cmd {
                 RepoCmd::List(_) => "repo.list",
                 RepoCmd::Pin => "repo.pin",
                 RepoCmd::Unpin => "repo.unpin",
+                RepoCmd::Alias { .. } => "repo.alias",
                 RepoCmd::Forget { .. } => "repo.forget",
                 RepoCmd::Clone { .. } => "repo.clone",
                 RepoCmd::Init { .. } => "repo.init",

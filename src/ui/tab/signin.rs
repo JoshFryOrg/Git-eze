@@ -93,11 +93,7 @@ impl Tab {
                     .as_ref()
                     .is_some_and(|a| a.login.eq_ignore_ascii_case(login))
             })
-            .map(|(path, _)| {
-                std::path::Path::new(path)
-                    .file_name()
-                    .map_or(path.clone(), |n| n.to_string_lossy().into_owned())
-            })
+            .map(|(path, _)| self.settings.repo_name(std::path::Path::new(path)))
             .collect()
     }
 

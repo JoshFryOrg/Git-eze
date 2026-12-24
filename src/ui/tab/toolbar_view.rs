@@ -10,7 +10,7 @@ impl Tab {
         let mut title = s::APP_NAME.to_string();
         let mut branch = None;
         if let Some(state) = &self.repo {
-            title = state.repo.name();
+            title = app_state::settings(cx).repo_name(&state.repo.root);
             if let Some(st) = &state.status {
                 // The ahead and behind counts are on Push and Pull (maintainer, 2026-12-18).
                 branch = Some(

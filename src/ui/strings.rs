@@ -1,21 +1,25 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
 mod activity;
+mod alias;
 mod features;
 mod flows;
 mod net;
 mod polish;
 mod previews;
+mod remotes;
 mod reviews;
 mod runs;
 mod split;
 mod terminal;
 pub use activity::*;
+pub use alias::*;
 pub use features::*;
 pub use flows::*;
 pub use net::*;
 pub use polish::*;
 pub use previews::*;
+pub use remotes::*;
 pub use reviews::*;
 pub use runs::*;
 pub use split::*;
@@ -160,7 +164,6 @@ pub const CONFLICT_DESC: &str =
 pub const STAGE_ANYWAY: &str = "Stage anyway";
 pub const WORKING: &str = "Working…";
 pub const LOCAL: &str = "Local";
-pub const REMOTE: &str = "Remote";
 pub const GONE: &str = "gone";
 pub const FETCH: &str = "Fetch";
 pub const PULL: &str = "Pull";
@@ -168,19 +171,6 @@ pub const PUSH: &str = "Push";
 pub const BRANCH: &str = "Branch";
 pub const CLONE: &str = "Clone";
 pub const CLONE_MENU: &str = "Clone…";
-pub const REMOTE_CHECKOUT_TITLE: &str = "Your branch has its own commits";
-/// "main has 1 commit that isn't on origin/main." The count's words come from
-/// `remote_checkout_desc`.
-pub const REMOTE_CHECKOUT_ONE: &str = "commit that isn't on";
-pub const REMOTE_CHECKOUT_MANY: &str = "commits that aren't on";
-pub const REMOTE_CHECKOUT_THEIRS_ONE: &str = "has 1 commit you don't have.";
-pub const REMOTE_CHECKOUT_THEIRS_MANY: &str = "commits you don't have.";
-pub const REMOTE_CHECKOUT_RESET_NOTE: &str =
-    "Resetting keeps a backup of your commits in the Timeline.";
-pub const REMOTE_CHECKOUT_KEEP_A: &str = "Switch to";
-pub const REMOTE_CHECKOUT_KEEP_B: &str = "as it is";
-pub const REMOTE_CHECKOUT_RESET_A: &str = "Replace with";
-pub const REMOTE_CHECKOUT_RESET_B: &str = "to";
 pub const SWITCH_BLOCKED_TITLE: &str = "What about your uncommitted changes?";
 pub const SWITCH_BLOCKED_DESC: &str = "Some of the files you changed are different there.";
 pub const SWITCH_BRING: &str = "Bring my changes";

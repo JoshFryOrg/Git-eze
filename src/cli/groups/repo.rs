@@ -17,6 +17,10 @@ pub async fn run(cmd: &RepoCmd, cx: &Context) -> Result<Outcome, CliError> {
         RepoCmd::List(a) => list(cx, a.recent, a.pinned),
         RepoCmd::Pin => pin(cx, true).await,
         RepoCmd::Unpin => pin(cx, false).await,
+        RepoCmd::Alias { name, clear } => {
+            let name = if *clear { Some("") } else { name.as_deref() };
+            alias(cx, name).await
+        }
         RepoCmd::Forget { path } => forget(cx, path.clone()).await,
         RepoCmd::Info => info(cx).await,
         RepoCmd::Open { path } => crate::cli::control::repo_open(path, cx).await,
@@ -98,7 +102,7 @@ fn list(cx: &Context, only_recent: bool, only_pinned: bool) -> Result<Outcome, C
         .join("\n");
     let repos: Vec<Value> = rows
         .iter()
-        .map(|(p, pinned, recent)| json!({"path": p, "pinned": pinned, "recent": recent}))
+        .map(|(p, pinned, recent)| json!({"path": p, "name": s.repo_name(p), "pinned": pinned, "recent": recent}))
         .collect();
     Ok(Outcome::new(json!({ "repos": repos }), human))
 }
@@ -132,6 +136,27 @@ async fn pin(cx: &Context, want: bool) -> Result<Outcome, CliError> {
     };
     Ok(Outcome::new(
         json!({"path": root, "changed": changed, "dry_run": cx.dry_run}),
+        human,
+    ))
+}
+
+/// `repo alias`: sets the name the app shows (empty takes it off), or only reads it.
+async fn alias(cx: &Context, name: Option<&str>) -> Result<Outcome, CliError> {
+    let (file, mut s) = cx.settings()?;
+    let root = cx.repo(&s).await?.root;
+    let changed = name.is_some_and(|n| s.set_alias(&root, n));
+    if changed {
+        save(cx, &file, &s)?;
+    }
+    let shown = s.repo_name(&root);
+    let human = match (name, changed, cx.dry_run) {
+        (None, ..) => shown.clone(),
+        (_, false, _) => format!("{} is already shown as {shown}", root.display()),
+        (_, true, true) => format!("would show {} as {shown}", root.display()),
+        (_, true, false) => format!("{} is now shown as {shown}", root.display()),
+    };
+    Ok(Outcome::new(
+        json!({"path": root, "name": shown, "alias": s.repo(&root).alias, "changed": changed, "dry_run": cx.dry_run}),
         human,
     ))
 }
@@ -180,6 +205,7 @@ async fn info(cx: &Context) -> Result<Outcome, CliError> {
     let prefs = serde_json::to_value(s.repo(&repo.root)).unwrap_or(Value::Null);
     let data = json!({
         "path": repo.root,
+        "name": s.repo_name(&repo.root),
         "bare": repo.bare,
         "branch": branch,
         "object_format": format_name(&repo.format),

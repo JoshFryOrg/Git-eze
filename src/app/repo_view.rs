@@ -14,6 +14,9 @@ use crate::git::stash::Stash;
 use crate::git::status::Status;
 use crate::graph::{Layout, Row};
 
+mod lanes;
+pub use lanes::lane_top;
+
 /// Commits fetched per page of the graph.
 pub const PAGE: usize = 1_000;
 
@@ -287,7 +290,10 @@ impl RepoState {
     /// git listed for it, before stash bookkeeping commits were hidden.
     pub fn reset_graph(&mut self, commits: Vec<Commit>, listed: usize) {
         self.walked = Some(self.walk_key());
-        self.laid_with = self.pinned_tip();
+        let stashes = self.stash_ids();
+        self.laid_with = self
+            .pinned_tip()
+            .map(|tip| lane_top(&commits, tip, &stashes));
         self.layout = Layout::pinned(self.laid_with.clone());
         self.commits = Arc::default();
         self.rows = Arc::default();
@@ -378,6 +384,7 @@ impl RepoState {
             layout: self.layout.clone(),
             laid_with: self.laid_with.clone(),
             pinned_tip,
+            stashes: self.stash_ids(),
             more: self.more,
             walked: self.walked.clone(),
             walk_now: self.walk_key(),
@@ -434,6 +441,11 @@ impl RepoState {
                     .find(|r| r.is_head && r.kind == RefKind::Branch)
             })
             .map(|r| r.target.clone())
+    }
+
+    /// The commits the stashes are kept in.
+    pub fn stash_ids(&self) -> Vec<String> {
+        self.stashes.iter().map(|s| s.id.clone()).collect()
     }
 
     /// Lays the loaded commits out again (after the pin changed), keeping the selection. The
@@ -584,6 +596,8 @@ pub struct GraphSnapshot {
     pub layout: Layout,
     pub laid_with: Option<String>,
     pub pinned_tip: Option<String>,
+    /// The stashes' commits, which never carry a branch's lane up (`lane_top`).
+    pub stashes: Vec<String>,
     pub more: bool,
     /// What the loaded rows were walked from, and what the fresh page was.
     pub walked: Option<WalkKey>,
@@ -624,13 +638,17 @@ pub fn lay_out(commits: &[Commit], pinned_tip: Option<String>) -> (Layout, Vec<R
 /// one page however much is loaded. A rewritten history (rebase, forced pull) matches nothing
 /// and starts again from the page.
 pub fn merge_page(snap: &GraphSnapshot, page: Vec<Commit>, listed: usize) -> Graph {
+    let pin = snap
+        .pinned_tip
+        .clone()
+        .map(|tip| lane_top(&page, tip, &snap.stashes));
     let fresh = |page: Vec<Commit>| {
-        let (layout, rows) = lay_out(&page, snap.pinned_tip.clone());
+        let (layout, rows) = lay_out(&page, pin.clone());
         Graph {
             commits: Arc::new(page),
             rows: Arc::new(rows),
             layout,
-            laid_with: snap.pinned_tip.clone(),
+            laid_with: pin.clone(),
             walked: Some(snap.walk_now.clone()),
             listed,
             more: listed == PAGE,
@@ -651,11 +669,11 @@ pub fn merge_page(snap: &GraphSnapshot, page: Vec<Commit>, listed: usize) -> Gra
     // are left out, so the next page may start a little early; `append_page` drops repeats.
     let listed = listed + tail.len();
     // The old run's lane state where the two meet, laid out again from the old top only.
-    let (before, _) = lay_out(&snap.commits[..=k], snap.pinned_tip.clone());
-    let (after, top_rows) = lay_out(&page, snap.pinned_tip.clone());
+    let (before, _) = lay_out(&snap.commits[..=k], snap.laid_with.clone());
+    let (after, top_rows) = lay_out(&page, pin.clone());
     let mut commits = page;
     commits.extend_from_slice(tail);
-    let (layout, rows) = if before == after && snap.laid_with == snap.pinned_tip {
+    let (layout, rows) = if before == after {
         // The lanes meet the kept rows exactly as before: they stand as drawn, and the layout
         // carries on from where it was.
         let mut rows = top_rows;
@@ -663,13 +681,13 @@ pub fn merge_page(snap: &GraphSnapshot, page: Vec<Commit>, listed: usize) -> Gra
         (snap.layout.clone(), rows)
     } else {
         // A line now passes the meeting point (a new branch forked below it): lay out all.
-        lay_out(&commits, snap.pinned_tip.clone())
+        lay_out(&commits, pin.clone())
     };
     Graph {
         commits: Arc::new(commits),
         rows: Arc::new(rows),
         layout,
-        laid_with: snap.pinned_tip.clone(),
+        laid_with: pin.clone(),
         walked: Some(snap.walk_now.clone()),
         listed,
         more: snap.more,
@@ -697,7 +715,7 @@ mod tests {
     use crate::git::CommandLog;
     use crate::git::Wait;
 
-    fn commit(id: &str, parents: &[&str]) -> Commit {
+    pub(super) fn commit(id: &str, parents: &[&str]) -> Commit {
         Commit {
             id: id.repeat(40),
             parents: parents.iter().map(|p| p.repeat(40)).collect(),
@@ -708,7 +726,7 @@ mod tests {
         }
     }
 
-    fn state() -> RepoState {
+    pub(super) fn state() -> RepoState {
         let log = CommandLog::default();
         RepoState::new(Repo {
             root: ".".into(),
@@ -986,7 +1004,7 @@ mod tests {
         assert_eq!(s.pinned_tip(), Some("b".repeat(40)));
     }
 
-    fn branch(name: &str, target: &str, head: bool) -> Ref {
+    pub(super) fn branch(name: &str, target: &str, head: bool) -> Ref {
         Ref {
             kind: RefKind::Branch,
             name: name.into(),

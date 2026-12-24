@@ -45,6 +45,7 @@ pub fn area_of(id: &str) -> Area {
         "open-repo"
         | "switch-repo"
         | "new-repo"
+        | "set-alias"
         | "new-tab"
         | "close-tab"
         | "next-tab"
@@ -98,9 +99,8 @@ pub fn area_of(id: &str) -> Area {
         | "set-up-signing"
         | "undo"
         | "redo" => Area::Commit,
-        "fetch" | "pull" | "push" | "new-branch" | "switch-branch" | "stash" | "pop-stash" => {
-            Area::Branches
-        }
+        "fetch" | "pull" | "push" | "new-branch" | "add-remote" | "remove-remote"
+        | "switch-branch" | "stash" | "pop-stash" => Area::Branches,
         "open-resolver" | "continue-operation" | "abort-operation" | "bisect-good"
         | "bisect-bad" | "bisect-skip" | "bisect-run" | "bisect-stop" | "saved-flows" => {
             Area::Operations

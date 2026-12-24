@@ -19,6 +19,7 @@ mod accounts;
 mod activity;
 mod ai;
 mod ai_assist;
+mod alias;
 mod bisect;
 mod branches;
 mod clone;
@@ -88,7 +89,7 @@ use super::app_state;
 use super::autoscroll::{self, AutoScroll};
 use super::graph_view::{self, graph_cell};
 use super::keymap::*;
-use super::labels::{RemotePics, clip, label_chip_plain};
+use super::labels::{ChipRoom, RemotePics, clip, icons_fit, label_chip_plain, text_width};
 use super::layout;
 use super::status;
 use super::strings as s;
@@ -527,10 +528,10 @@ impl Tab {
         }
     }
 
-    pub fn tab_title(&self) -> String {
-        self.repo
-            .as_ref()
-            .map_or(s::NEW_TAB.to_string(), |s| s.repo.name())
+    pub fn tab_title(&self, cx: &App) -> String {
+        self.repo.as_ref().map_or(s::NEW_TAB.to_string(), |s| {
+            app_state::settings(cx).repo_name(&s.repo.root)
+        })
     }
 
     /// Gives this tab the keyboard.
@@ -806,14 +807,14 @@ impl Tab {
         if state.wip_hidden() {
             return None;
         }
-        let head = state.status.as_ref()?.branch.oid.as_deref()?;
-        let h = state.commits.iter().position(|c| c.id == head)?;
+        let (h, lane) = state.wip_lane()?;
         if i > h {
             return None;
         }
         let row = &state.rows[h];
         Some(graph_view::WipLine {
-            column: row.column,
+            column: lane,
+            to: row.column,
             color: graph_view::lane_color(&graph_view::lane_palette(theme), row.color),
             ends_here: i == h,
         })
