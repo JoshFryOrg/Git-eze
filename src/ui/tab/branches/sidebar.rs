@@ -258,7 +258,21 @@ impl Tab {
                         format!("{} ({})", s::TAGS, count(RefKind::Tag)),
                     ),
                 };
-                self.section_header(key, icon, title, cx).into_any_element()
+                self.section_header(key, icon, title, cx)
+                    .when(key == "remote", |d| {
+                        d.child(crate::ui::toolbar::pointer(
+                            crate::ui::button::ghost("add-remote", crate::ui::button::Size::Small)
+                                .icon(crate::ui::icons::ADD_REMOTE)
+                                .tooltip(s::CMD_ADD_REMOTE)
+                                .disabled(!self.can_act())
+                                .on_click(cx.listener(|this, _, w, cx| {
+                                    cx.stop_propagation();
+                                    this.ask_add_remote(w, cx)
+                                })),
+                            self.can_act(),
+                        ))
+                    })
+                    .into_any_element()
             }
             SideItem::Folder {
                 key,
@@ -268,7 +282,12 @@ impl Tab {
             } => self.folder_row(key, name, count, depth, cx),
             SideItem::RemoteHead(remote) => {
                 let pics = self.remote_pics();
+                let menu = remotes::remote_menu(cx.entity().downgrade(), remote.clone());
                 div()
+                    .id(SharedString::from(format!("remote-row-{remote}")))
+                    .debug_selector(|| format!("remote-row-{remote}"))
+                    .radius_row()
+                    .hover(|d| d.bg(theme.list_hover))
                     .flex()
                     .items_center()
                     .gap_1()
@@ -285,6 +304,7 @@ impl Tab {
                         SharedString::from(format!("remote-head-{remote}")),
                         remote.clone(),
                     ))
+                    .context_menu(crate::ui::menus::full(menu))
                     .into_any_element()
             }
             SideItem::Branch {

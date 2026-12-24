@@ -85,6 +85,8 @@ pub const RESETTING_BRANCH: Doing = Doing::new("Replacing", "Replaced").dims(Dim
 pub const LINKING_BRANCH: Doing = Doing::new("Linking to the server", "Linked to the server");
 pub const CREATING_TAG: Doing = Doing::new("Creating tag", "Created tag");
 pub const DELETING_TAG: Doing = Doing::new("Deleting tag", "Deleted tag");
+pub const ADDING_REMOTE: Doing = Doing::new("Adding", "Added");
+pub const REMOVING_REMOTE: Doing = Doing::new("Removing", "Removed");
 pub const STARTING_RUN: Doing = Doing::new("Starting", "Started");
 pub const SAVING_STACK: Doing = Doing::new("Saving the stack", "Stack saved");
 

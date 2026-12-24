@@ -90,6 +90,58 @@ fn pull_all_catches_up_and_lists_what_it_left(cx: &mut TestAppContext) {
     h.with(cx, |window, _| window.find("ws-pulled-close"));
 }
 
+/// A remote is added from the left panel, its branches fetched, and removed again after a
+/// question; the user's own branches stay.
+#[gpui_kit::test]
+fn a_remote_is_added_and_removed_from_the_left_panel(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = small_repo(tmp.path(), "server");
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let before = git(&dir, &["branch"]);
+    click(&h, cx, "add-remote");
+    assert!(dialog_open(&h, cx));
+    // The address has the keyboard; "origin" is already offered as the name.
+    let address = server.to_str().unwrap().to_string();
+    h.with(cx, |window, cx| window.input(&address, cx));
+    click(&h, cx, "ask-ok");
+    h.settle(cx);
+    assert!(!dialog_open(&h, cx));
+    assert_eq!(git(&dir, &["remote"]), "origin\n");
+    assert!(git(&dir, &["branch", "-r"]).contains("origin/"), "fetched");
+    tab.read_with(cx, |t, _| {
+        assert_eq!(t.repo.as_ref().unwrap().remotes, ["origin"]);
+        assert_eq!(t.op_error, None);
+    });
+    // Cancel keeps it.
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.ask_remove_remote(window, cx))
+    });
+    h.settle(cx);
+    h.with(cx, |window, cx| window.press("escape", cx));
+    h.settle(cx);
+    assert_eq!(git(&dir, &["remote"]), "origin\n");
+    // With two, the name is asked for, then the question.
+    git(&dir, &["remote", "add", "fork", &address]);
+    tab.update(cx, |t, cx| t.refresh_soon(cx));
+    h.settle(cx);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.ask_remove_remote(window, cx))
+    });
+    h.settle(cx);
+    h.with(cx, |window, cx| window.press("enter", cx));
+    h.settle(cx);
+    assert!(dialog_open(&h, cx), "the question follows the name");
+    click(&h, cx, "ask-ok");
+    assert!(!dialog_open(&h, cx));
+    assert_eq!(git(&dir, &["remote"]).lines().count(), 1, "one was removed");
+    assert_eq!(git(&dir, &["branch"]), before);
+    tab.read_with(cx, |t, _| {
+        assert_eq!(t.repo.as_ref().unwrap().remotes.len(), 1);
+    });
+}
+
 #[test]
 fn stage_items_have_their_own_icons_not_the_tag() {
     use crate::ui::{icons, strings as s};

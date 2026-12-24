@@ -77,6 +77,8 @@ fetch
 pull
 push
 new-branch
+add-remote
+remove-remote
 switch-branch
 stash
 pop-stash

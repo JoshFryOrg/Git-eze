@@ -101,6 +101,8 @@ actions!(
         Pull,
         Push,
         NewBranch,
+        AddRemote,
+        RemoveRemote,
         SwitchBranch,
         Stash,
         PopStash,
@@ -607,6 +609,14 @@ pub fn commands() -> Vec<Command> {
         cmd!("pull", s::CMD_PULL, Pull, [], None),
         cmd!("push", s::CMD_PUSH, Push, [], None),
         cmd!("new-branch", s::CMD_NEW_BRANCH, NewBranch, [], None),
+        cmd!("add-remote", s::CMD_ADD_REMOTE, AddRemote, [], None),
+        cmd!(
+            "remove-remote",
+            s::REMOVE_REMOTE_MENU,
+            RemoveRemote,
+            [],
+            None
+        ),
         cmd!(
             "switch-branch",
             s::CMD_SWITCH_BRANCH,

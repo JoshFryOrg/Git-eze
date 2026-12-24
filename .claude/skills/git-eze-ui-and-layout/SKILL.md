@@ -60,7 +60,8 @@ the command log, the diff entity, the commit box and transient UI state. Renderi
 (`render_working_tree`, `render_hunk_bar`, `render_commit_box`, `run_write`, `confirm`, `refresh_soon`,
 `on_diff_event`), sharing the struct. Branches, tags and remotes live in `ui::tab::branches`
 (`render_sidebar`, `render_remote_buttons`, `render_banners`, `run_long`, `prompt`, the branch/remote/tag row
-menus, background fetch, clone). History operations live in `ui::tab::history` (the commit menu's write
+menus, background fetch, clone); adding and removing a remote is `branches::remotes`, which drops what was read from
+the old provider (`forget_provider`) so the next refresh reads it for the remotes there are now. History operations live in `ui::tab::history` (the commit menu's write
 items via `commit_history_items`, merge and rebase from a branch menu, apply a patch, compare with the working
 directory, the in-progress banner with Continue / Skip / Abort, Undo / Redo in the toolbar with what they do in
 the tooltip, Stash / Pop and the STASHES and HOOKS sections, and the failed-hook banner with Retry and "Skip hooks
