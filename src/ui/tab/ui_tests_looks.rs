@@ -137,7 +137,11 @@ fn the_graph_column_can_be_dragged_to_show_every_lane(cx: &mut TestAppContext) {
     let dir = small_repo(tmp.path(), "repo");
     for n in 0..14 {
         git(&dir, &["checkout", "-q", "-b", &format!("b{n}"), "main"]);
-        git(&dir, &["commit", "-q", "--allow-empty", "-m", "work"]);
+        // Each its own message: the same commit made in the same second is one commit.
+        git(
+            &dir,
+            &["commit", "-q", "--allow-empty", "-m", &format!("work {n}")],
+        );
     }
     let h = open_repo(cx, &dir, ThemeChoice::Dark);
     h.frame(cx);
