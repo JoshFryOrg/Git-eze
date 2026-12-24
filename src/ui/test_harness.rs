@@ -17,6 +17,13 @@ use super::tab::Tab;
 use crate::app::session::WindowSession;
 use crate::app::settings::{Settings, ThemeChoice};
 
+/// Select all in a text box: Cmd+A on macOS, Ctrl+A elsewhere.
+pub const SELECT_ALL: &str = if cfg!(target_os = "macos") {
+    "cmd-a"
+} else {
+    "ctrl-a"
+};
+
 /// One open app window.
 pub(crate) struct Harness {
     pub handle: AnyWindowHandle,

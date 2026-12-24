@@ -154,6 +154,30 @@ mod tests {
         );
     }
 
+    /// A UI test that presses Ctrl+A passes on Windows and Linux and fails on macOS, which only
+    /// runs at a release tag (0.1.6 and 0.1.8 were never published for it).
+    #[test]
+    fn ui_tests_press_no_shortcut_by_its_platform_key() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let mut all = Vec::new();
+        files(&root, &mut all);
+        all.retain(|f| {
+            f.file_name()
+                .unwrap()
+                .to_string_lossy()
+                .contains("ui_tests")
+        });
+        assert!(!all.is_empty());
+        for f in all {
+            let text = std::fs::read_to_string(&f).unwrap();
+            assert!(
+                !text.contains("\"ctrl-") && !text.contains("\"cmd-"),
+                "{}: name the shortcut in ui::test_harness, for both platforms",
+                f.display()
+            );
+        }
+    }
+
     #[test]
     fn the_scan_catches_each_rule() {
         let bad = "Button::new(\"x\").ghost().xsmall()\n\

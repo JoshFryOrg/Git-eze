@@ -113,11 +113,7 @@ fn the_plan_is_edited_then_made_with_one_confirmation(cx: &mut TestAppContext) {
     });
     h.settle(cx);
     // Ctrl+A goes to the start of the line on macOS.
-    let all = if cfg!(target_os = "macos") {
-        "cmd-a"
-    } else {
-        "ctrl-a"
-    };
+    let all = crate::ui::test_harness::SELECT_ALL;
     h.with(cx, |w, cx| w.press(all, cx));
     h.with(cx, |w, cx| w.input("Add the rest", cx));
     h.settle(cx);

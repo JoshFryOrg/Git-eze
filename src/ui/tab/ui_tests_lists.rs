@@ -156,7 +156,7 @@ fn an_alias_replaces_the_folder_name_and_an_empty_one_gives_it_back(cx: &mut Tes
         h.settle(cx);
         assert!(dialog_open(&h, cx));
         h.with(cx, |window, cx| {
-            window.press("ctrl-a", cx);
+            window.press(crate::ui::test_harness::SELECT_ALL, cx);
             window.press("backspace", cx);
             window.input(typed, cx);
             window.press("enter", cx);
