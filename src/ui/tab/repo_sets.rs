@@ -9,14 +9,8 @@ use crate::app::repo_sets::{self, RepoLine};
 use crate::ui::button::{self, Size};
 use crate::ui::zoom::px;
 
-fn repo_name(path: &std::path::Path) -> String {
-    path.file_name()
-        .map(|f| f.to_string_lossy().into_owned())
-        .unwrap_or_else(|| path.display().to_string())
-}
-
 /// What "Pull all" did to one repository, in plain words.
-fn pulled_text(l: &Line) -> String {
+fn pulled_text(name: &str, l: &Line) -> String {
     let what = match &l.result {
         CaughtUp::Moved(n) => s::ws_moved(*n),
         CaughtUp::Already => s::WS_UP_TO_DATE.into(),
@@ -28,13 +22,12 @@ fn pulled_text(l: &Line) -> String {
         CaughtUp::Left(Left::Failed(why)) => s::ws_left_failed(why),
     };
     match &l.branch {
-        Some(b) => format!("{}  ·  {b}  ·  {what}", repo_name(&l.path)),
-        None => format!("{}  ·  {what}", repo_name(&l.path)),
+        Some(b) => format!("{name}  ·  {b}  ·  {what}"),
+        None => format!("{name}  ·  {what}"),
     }
 }
 
-fn line_text(l: &RepoLine) -> String {
-    let name = repo_name(&l.path);
+fn line_text(name: &str, l: &RepoLine) -> String {
     if let Some(e) = &l.error {
         return format!("{name}: {e}");
     }
@@ -261,7 +254,10 @@ impl Tab {
                         .cursor_pointer()
                         .hover(|d| d.bg(theme.list_hover))
                         .text_color(colour)
-                        .child(clip(("ws-line-text", i), line_text(l)))
+                        .child(clip(
+                            ("ws-line-text", i),
+                            line_text(&app_state::settings(cx).repo_name(&l.path), l),
+                        ))
                         .on_click(move |_, w, cx| {
                             w.close_dialog(cx);
                             let p = path.clone();
@@ -387,7 +383,12 @@ impl Tab {
                     .items_start()
                     .gap_2()
                     .child(crate::ui::icons::row(icon).flex_none().text_color(colour))
-                    .child(div().flex_1().min_w_0().child(pulled_text(l)))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .child(pulled_text(&app_state::settings(cx).repo_name(&l.path), l)),
+                    )
             });
             let body = div().flex().flex_col().gap_2().text_sm().children(rows);
             dialog

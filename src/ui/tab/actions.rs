@@ -128,6 +128,7 @@ impl Tab {
                 this.open_palette(tools::PaletteKind::Commands, w, cx)
             }))
             .on_action(cx.listener(|this, _: &NewRepo, w, cx| this.new_repo_dialog(w, cx)))
+            .on_action(cx.listener(|this, _: &SetAlias, w, cx| this.ask_alias(w, cx)))
             .on_action(cx.listener(|this, _: &SwitchRepo, w, cx| {
                 this.open_palette(tools::PaletteKind::Repos, w, cx)
             }))

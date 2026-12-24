@@ -60,6 +60,7 @@ actions!(
         NewWindow,
         MoveTabToNewWindow,
         SwitchRepo,
+        SetAlias,
         NewRepo,
         CommandPalette,
         ShortcutSheet,
@@ -223,6 +224,7 @@ pub fn commands() -> Vec<Command> {
             None
         ),
         cmd!("new-repo", s::NEW_REPO_MENU, NewRepo, [], None),
+        cmd!("set-alias", s::ALIAS_MENU, SetAlias, [], None),
         cmd!(
             "new-tab",
             s::CMD_NEW_TAB,

@@ -575,6 +575,16 @@ pub enum RepoCmd {
     Pin,
     /// Unpins it.
     Unpin,
+    /// Names the repository in the app only, instead of its folder's name. Without NAME, prints
+    /// the name shown.
+    Alias {
+        /// The name to show.
+        #[arg(conflicts_with = "clear")]
+        name: Option<String>,
+        /// Go back to the folder's name.
+        #[arg(long)]
+        clear: bool,
+    },
     /// Takes a repository off the recent and pinned lists. Its folder is untouched.
     Forget {
         /// The path as listed by `repo list` (it need not exist any more).

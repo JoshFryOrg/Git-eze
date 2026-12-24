@@ -251,15 +251,16 @@ impl Tab {
         cx: &mut Context<Self>,
     ) -> Command {
         let repos = self.switcher_repos(cx);
-        let labels: Vec<String> = repos.iter().map(|p| p.display().to_string()).collect();
+        // Found by its alias as well as by its folder.
+        let settings = app_state::settings(cx);
+        let labels: Vec<String> = repos
+            .iter()
+            .map(|p| format!("{}  ·  {}", settings.repo_name(p), p.display()))
+            .collect();
         let order = palette::rank(query, labels.iter().map(String::as_str));
         let picked: Vec<PathBuf> = order.iter().map(|&i| repos[i].clone()).collect();
         for &i in &order {
-            let name = repos[i]
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_else(|| labels[i].clone());
-            command = command.item(CommandItem::new().label(format!("{name}  ·  {}", labels[i])));
+            command = command.item(CommandItem::new().label(labels[i].clone()));
         }
         // Always last: a new repository instead of an existing one.
         command = command.item(CommandItem::new().label(s::NEW_REPO_MENU));

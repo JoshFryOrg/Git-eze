@@ -142,6 +142,32 @@ fn a_remote_is_added_and_removed_from_the_left_panel(cx: &mut TestAppContext) {
     });
 }
 
+#[gpui_kit::test]
+fn an_alias_replaces_the_folder_name_and_an_empty_one_gives_it_back(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let title = |cx: &mut TestAppContext| tab.read_with(cx, |t, cx| t.tab_title(cx));
+    for (typed, shown) in [("Billing", "Billing"), ("", "repo")] {
+        h.with(cx, |window, cx| {
+            tab.update(cx, |t, cx| t.ask_alias(window, cx))
+        });
+        h.settle(cx);
+        assert!(dialog_open(&h, cx));
+        h.with(cx, |window, cx| {
+            window.press("ctrl-a", cx);
+            window.press("backspace", cx);
+            window.input(typed, cx);
+            window.press("enter", cx);
+        });
+        h.settle(cx);
+        assert!(!dialog_open(&h, cx));
+        assert_eq!(title(cx), shown);
+    }
+    assert!(dir.is_dir(), "the folder keeps its name");
+}
+
 #[test]
 fn stage_items_have_their_own_icons_not_the_tag() {
     use crate::ui::{icons, strings as s};

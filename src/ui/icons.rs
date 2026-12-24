@@ -327,7 +327,7 @@ pub fn for_menu(label: &str) -> IconName {
         (&["force push", "force-push"], FORCE_PUSH),
         (&["delete", "remove", "drop"], DELETE),
         (&["discard"], DISCARD),
-        (&["rename"], RENAME),
+        (&["rename", "alias"], RENAME),
         (&["reset"], RESET),
         (&["revert"], REVERT),
         (&["cherry"], CHERRY_PICK),

@@ -37,6 +37,7 @@ Every command and flag is in [reference.md](reference.md).
 
 - Switch the theme: `git-eze-cli theme set light --json` (the open app changes at once).
 - Pin a repository: `git-eze-cli repo pin --repo <path> --json`.
+- Give it a name of the user's own in the app: `git-eze-cli repo alias "<name>" --repo <path> --json`.
 - Open a repository in the running app: `git-eze-cli repo open <path> --json` (exit 7: the app is not running).
 - Stage and commit: `git-eze-cli stage --all --json`, then write the message to a file and
   `git-eze-cli commit --file <msg.txt> --json`.

@@ -100,7 +100,7 @@ pub const COMMANDS: &[Spec] = &[
     spec(
         "repo.list",
         "Recent and pinned repositories",
-        "{repos: [{path, pinned, recent}]}",
+        "{repos: [{path, name, pinned, recent}]}",
     ),
     repo(spec(
         "repo.pin",
@@ -108,6 +108,11 @@ pub const COMMANDS: &[Spec] = &[
         "{path, changed}",
     )),
     repo(spec("repo.unpin", "Unpins a repository", "{path, changed}")),
+    repo(spec(
+        "repo.alias",
+        "Names a repository in the app only (its folder keeps its name); --clear takes it off, no name reads it",
+        "{path, name, alias, changed}",
+    )),
     spec(
         "repo.forget",
         "Takes a repository off the recent and pinned lists (its folder is untouched)",
@@ -131,7 +136,7 @@ pub const COMMANDS: &[Spec] = &[
     repo(spec(
         "repo.info",
         "A repository's folder, branch, object format and remembered choices",
-        "{path, bare, branch, object_format, pinned, recent, prefs}",
+        "{path, name, bare, branch, object_format, pinned, recent, prefs}",
     )),
     repo(spec(
         "status",

@@ -51,6 +51,9 @@ The palette, sheet, settings page, Find bar, browse and `open_repo_in` live in
 `ui::tab::tools`; what the palette finds besides commands (branches, loaded commits, an id asked of git) and the
 branch picker behind the toolbar's branch name live in `ui::tab::finder`, ranked by the pure `app::finder`.
 
+**A repository's name on screen is `Settings::repo_name(root)`** (its alias, else its folder; 2026-12-24), never
+`Repo::name()` or `file_name()`: those are for making folders. A place that skips it shows two names for one repository.
+
 ## Tab structure
 
 `ui::tab::Tab` is one tab's view. It owns the open repo (`RepoState` from `src/app/repo_view.rs`),

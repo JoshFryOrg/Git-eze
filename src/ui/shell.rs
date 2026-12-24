@@ -158,7 +158,7 @@ impl Shell {
             .iter()
             .map(|t| {
                 let w = t.read(cx);
-                (t.entity_id().as_u64(), w.root(), w.tab_title())
+                (t.entity_id().as_u64(), w.root(), w.tab_title(cx))
             })
             .collect()
     }
@@ -370,7 +370,7 @@ impl Shell {
     pub fn title(&self, cx: &App) -> String {
         self.tabs
             .get(self.active)
-            .map(|t| t.read(cx).tab_title())
+            .map(|t| t.read(cx).tab_title(cx))
             .unwrap_or_else(|| s::APP_NAME.to_string())
     }
 
@@ -455,12 +455,13 @@ impl Shell {
         let theme = cx.theme().clone();
         let t = &self.tabs[ix];
         let linked = t.read(cx).is_linked_worktree();
-        let title: SharedString = t.read(cx).tab_title().into();
+        let title: SharedString = t.read(cx).tab_title(cx).into();
         let tip = t
             .read(cx)
             .root()
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| title.to_string());
+        let has_repo = t.read(cx).root().is_some();
         let mark = t.read(cx).tab_mark();
         let mut tip = tip;
         for line in mark
@@ -556,7 +557,7 @@ impl Shell {
                 cx.new(|_| Ghost(title))
             })
             .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
-                tab_menu(menu, ix, &w1, &others)
+                tab_menu(menu, ix, &w1, &others, has_repo)
             }))
     }
 
@@ -732,6 +733,7 @@ fn tab_menu(
     ix: usize,
     w1: &WeakEntity<Shell>,
     others: &[(AnyWindowHandle, String)],
+    has_repo: bool,
 ) -> PopupMenu {
     let (a, b, c) = (w1.clone(), w1.clone(), w1.clone());
     let mut menu = menu
@@ -751,6 +753,17 @@ fn tab_menu(
                 let _ = c.update(cx, |t, cx| t.move_to_new_window(ix, None, w, cx));
             }),
         );
+    if has_repo {
+        let d = w1.clone();
+        menu = menu.item(
+            crate::ui::menus::item(s::ALIAS_MENU).on_click(move |_, w, cx| {
+                let _ = d.update(cx, |t, cx| {
+                    t.activate(ix, w, cx);
+                    t.tabs[ix].update(cx, |t, cx| t.ask_alias(w, cx));
+                });
+            }),
+        );
+    }
     for (h, name) in others {
         let (h, w2) = (*h, w1.clone());
         menu = menu.item(

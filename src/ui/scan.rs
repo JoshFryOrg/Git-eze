@@ -380,6 +380,7 @@ mod tests {
             "src/ui/strings/net.rs",
             "src/ui/strings/polish.rs",
             "src/ui/strings/previews.rs",
+            "src/ui/strings/alias.rs",
             "src/ui/strings/remotes.rs",
             "src/ui/strings/reviews.rs",
             "src/ui/strings/flows.rs",
