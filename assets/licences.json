@@ -6970,10 +6970,10 @@
 },
 {
 "name": "thiserror",
-"version": "2.0.23",
+"version": "2.0.24",
 "licence": "MIT OR Apache-2.0",
 "authors": "David Tolnay <dtolnay@gmail.com>",
-"source": "https://crates.io/crates/thiserror/2.0.23",
+"source": "https://crates.io/crates/thiserror/2.0.24",
 "texts": [
 16,
 5
@@ -6992,10 +6992,10 @@
 },
 {
 "name": "thiserror-impl",
-"version": "2.0.23",
+"version": "2.0.24",
 "licence": "MIT OR Apache-2.0",
 "authors": "David Tolnay <dtolnay@gmail.com>",
-"source": "https://crates.io/crates/thiserror-impl/2.0.23",
+"source": "https://crates.io/crates/thiserror-impl/2.0.24",
 "texts": [
 16,
 5

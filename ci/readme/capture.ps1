@@ -3,6 +3,7 @@
 # author pictures, so nothing is fetched), sizes the window, drives it with posted window messages (never the real
 # mouse) and saves each picture to docs/images/. Run it before each release and after any change to a pictured
 # screen (RELEASING.md); then look at every picture before committing it.
+# Started where nothing takes its output (a hidden desktop), it stops silently: send the output to a file.
 param(
   [string]$Exe = "target\release\git-eze.exe",
   [int]$Width = 1400,
