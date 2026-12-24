@@ -174,6 +174,9 @@ impl Default for LayoutPrefs {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RepoPrefs {
+    /// The name the app shows for this repository instead of its folder's
+    /// ([`Settings::repo_name`]).
+    pub alias: Option<String>,
     /// Which pull requests the left panel lists (D8).
     pub pr_filter: crate::app::github_state::PrFilter,
     /// The full ref (`refs/heads/main`) whose first-parent line keeps the graph's leftmost lane
@@ -476,6 +479,26 @@ impl Settings {
         }
     }
 
+    /// The name to show for `repo`: its alias, else its folder's name.
+    pub fn repo_name(&self, repo: &Path) -> String {
+        self.repos
+            .get(&repo_key(repo))
+            .and_then(|p| p.alias.as_deref())
+            .and_then(clean_alias)
+            .unwrap_or_else(|| folder_name(repo))
+    }
+
+    /// Names `repo` in the app only (its folder and remotes keep theirs). An empty name, or the
+    /// folder's own, takes the alias off. Says whether anything changed.
+    pub fn set_alias(&mut self, repo: &Path, name: &str) -> bool {
+        let alias = clean_alias(name).filter(|n| *n != folder_name(repo));
+        let changed = self.repo(repo).alias != alias;
+        if changed {
+            self.update_repo(repo, |p| p.alias = alias);
+        }
+        changed
+    }
+
     /// Recent repositories that are not pinned, most recent first.
     pub fn unpinned_recent(&self) -> impl Iterator<Item = &PathBuf> {
         self.recent.iter().filter(|p| !self.pinned.contains(p))
@@ -583,8 +606,43 @@ fn repo_key(repo: &Path) -> String {
     repo.to_string_lossy().into_owned()
 }
 
+/// `repo`'s folder name, or its whole path when it has none (a drive's root).
+fn folder_name(repo: &Path) -> String {
+    repo.file_name()
+        .map_or_else(|| repo_key(repo), |n| n.to_string_lossy().into_owned())
+}
+
+/// A typed alias on one line with single spaces; `None` when nothing is left.
+fn clean_alias(name: &str) -> Option<String> {
+    let words: Vec<&str> = name
+        .split(|c: char| c.is_whitespace() || c.is_control())
+        .filter(|w| !w.is_empty())
+        .collect();
+    (!words.is_empty()).then(|| words.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn an_alias_names_a_repo_until_it_is_taken_off() {
+        use super::*;
+        let mut s = Settings::default();
+        let (repo, other) = (Path::new("C:/w/api"), Path::new("C:/old/api"));
+        assert_eq!(s.repo_name(repo), "api");
+        assert!(s.set_alias(repo, "  Billing \n API "));
+        assert!(!s.set_alias(repo, "Billing API"), "already that");
+        assert_eq!(s.repo_name(repo), "Billing API");
+        assert_eq!(s.repo_name(other), "api", "only that folder");
+        let mut back: Settings = toml::from_str(&toml::to_string_pretty(&s).unwrap()).unwrap();
+        assert_eq!(back.repo_name(repo), "Billing API", "kept in the file");
+        for off in ["", "  ", "api"] {
+            back.set_alias(repo, "Billing API");
+            assert!(back.set_alias(repo, off));
+            assert_eq!(back.repo_name(repo), "api");
+            assert!(back.repos.is_empty());
+        }
+    }
+
     #[test]
     fn a_forgotten_repo_leaves_recent_and_pinned() {
         use super::*;

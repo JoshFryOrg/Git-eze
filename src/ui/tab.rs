@@ -19,6 +19,7 @@ mod accounts;
 mod activity;
 mod ai;
 mod ai_assist;
+mod alias;
 mod bisect;
 mod branches;
 mod clone;
@@ -527,10 +528,10 @@ impl Tab {
         }
     }
 
-    pub fn tab_title(&self) -> String {
-        self.repo
-            .as_ref()
-            .map_or(s::NEW_TAB.to_string(), |s| s.repo.name())
+    pub fn tab_title(&self, cx: &App) -> String {
+        self.repo.as_ref().map_or(s::NEW_TAB.to_string(), |s| {
+            app_state::settings(cx).repo_name(&s.repo.root)
+        })
     }
 
     /// Gives this tab the keyboard.

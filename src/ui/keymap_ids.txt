@@ -3,6 +3,7 @@ shortcut-sheet
 open-repo
 switch-repo
 new-repo
+set-alias
 new-tab
 close-tab
 next-tab

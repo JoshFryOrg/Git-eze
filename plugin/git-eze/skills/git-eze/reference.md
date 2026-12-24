@@ -101,7 +101,7 @@ Data: `{theme, changed}`
 
 Recent and pinned repositories.
 
-Data: `{repos: [{path, pinned, recent}]}`
+Data: `{repos: [{path, name, pinned, recent}]}`
 
 - `--recent` one of true, false: Only recent repositories
 - `--pinned` one of true, false: Only pinned repositories
@@ -117,6 +117,15 @@ Data: `{path, changed}`
 Unpins a repository. (works on a repository)
 
 Data: `{path, changed}`
+
+### `repo alias`
+
+Names a repository in the app only (its folder keeps its name); --clear takes it off, no name reads it. (works on a repository)
+
+Data: `{path, name, alias, changed}`
+
+- `<name>`: The name to show
+- `--clear` one of true, false: Go back to the folder's name
 
 ### `repo forget`
 
@@ -159,7 +168,7 @@ Data: `{url, dest, partial, sparse}`
 
 A repository's folder, branch, object format and remembered choices. (works on a repository)
 
-Data: `{path, bare, branch, object_format, pinned, recent, prefs}`
+Data: `{path, name, bare, branch, object_format, pinned, recent, prefs}`
 
 ### `status`
 

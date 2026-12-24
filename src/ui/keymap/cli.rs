@@ -20,6 +20,7 @@ pub fn cli(id: &str) -> Option<Cli> {
         "open-repo" => Cli::Command("repo open"),
         "switch-repo" => Cli::Command("tab open"),
         "new-repo" => Cli::Command("repo init"),
+        "set-alias" => Cli::Command("repo alias"),
         "new-tab" => Cli::UiOnly(
             "an empty tab shows the welcome screen; `tab open <path>` opens a repository",
         ),

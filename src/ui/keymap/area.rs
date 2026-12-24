@@ -45,6 +45,7 @@ pub fn area_of(id: &str) -> Area {
         "open-repo"
         | "switch-repo"
         | "new-repo"
+        | "set-alias"
         | "new-tab"
         | "close-tab"
         | "next-tab"

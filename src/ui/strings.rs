@@ -1,6 +1,7 @@
 //! Every word the UI shows, in one place so translation can be added later. English only in v1.
 
 mod activity;
+mod alias;
 mod features;
 mod flows;
 mod net;
@@ -12,6 +13,7 @@ mod runs;
 mod split;
 mod terminal;
 pub use activity::*;
+pub use alias::*;
 pub use features::*;
 pub use flows::*;
 pub use net::*;
