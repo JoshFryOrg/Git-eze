@@ -98,7 +98,7 @@ impl Tab {
     }
 
     /// Double-clicking a column's splitter fits the column to its widest cell among the loaded
-    /// commits (the graph column goes back to fitting its lanes).
+    /// commits (the graph column to all its lanes).
     pub(in crate::ui::tab) fn auto_fit(
         &mut self,
         c: GraphColumn,
@@ -172,13 +172,18 @@ impl Tab {
             })
             .fold(0f32, f32::max);
         let mut prefs = self.layout_prefs(cx);
-        let width = layout::fit_width(widest + extra);
+        let width = if c == GraphColumn::Graph {
+            layout::graph_fit(self.graph_lanes_width)
+        } else {
+            layout::fit_width(widest + extra)
+        };
         layout::Splitter {
             edge: layout::Edge::Column(c),
             start_x: 0.,
             start_width: width,
+            lanes_width: self.graph_lanes_width,
         }
-        .apply(if c == GraphColumn::Graph { 0. } else { width }, &mut prefs);
+        .apply(width, &mut prefs);
         self.save_layout(prefs, cx);
         cx.notify();
     }
@@ -195,6 +200,7 @@ impl Tab {
         let dragging = self.splitter.is_some_and(|s| s.edge == edge);
         div()
             .id(id)
+            .debug_selector(move || format!("splitter-{edge:?}"))
             .flex_none()
             .w(px(layout::SPLITTER))
             .h_full()
@@ -217,6 +223,7 @@ impl Tab {
                         edge,
                         start_x: crate::ui::zoom::unzoom(e.position.x),
                         start_width: width,
+                        lanes_width: this.graph_lanes_width,
                     });
                     // No stop_propagation: GPUI's own drag listener on this element must also
                     // see the press, or the drag never starts.

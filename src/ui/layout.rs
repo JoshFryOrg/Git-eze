@@ -145,6 +145,10 @@ pub const GRAPH_NARROW: f32 = 36.;
 /// to an ellipsis (a repository with one lane is narrower than "Graph").
 pub const GRAPH_TITLE_MIN: f32 = 64.;
 
+/// The widest the graph column makes itself (ten lanes), so a busy repository leaves room for the
+/// messages. Dragging, or a double-click on the splitter, shows every lane.
+pub const GRAPH_AUTO_MAX: f32 = 208.;
+
 /// How the graph draws in its column as the column narrows (maintainer, 2026-12-15, taken from
 /// the reference client's behaviour): lanes keep their spacing at every stage and never squash.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -168,13 +172,15 @@ impl GraphMode {
     }
 }
 
-/// The graph column's width and mode: as wide as the lanes `needed`, or the width the user
-/// dragged it to. `two_lanes` is the width two lanes take, below which the graph is compact.
+/// The graph column's width and mode: as wide as the lanes `needed` (all of them) up to
+/// [`GRAPH_AUTO_MAX`], or the width the user dragged it to. `two_lanes` is the width two lanes
+/// take, below which the graph is compact.
 pub fn graph_column(needed: f32, two_lanes: f32, dragged: f32) -> (f32, GraphMode) {
-    if dragged <= 0. {
-        return (needed, GraphMode::Full { margin: 0. });
-    }
-    let w = dragged.max(GRAPH_MIN);
+    let w = if dragged <= 0. {
+        needed.min(GRAPH_AUTO_MAX)
+    } else {
+        dragged.max(GRAPH_MIN)
+    };
     let mode = if w >= needed {
         GraphMode::Full { margin: w - needed }
     } else if w >= two_lanes {
@@ -185,6 +191,12 @@ pub fn graph_column(needed: f32, two_lanes: f32, dragged: f32) -> (f32, GraphMod
         GraphMode::Narrow
     };
     (w, mode)
+}
+
+/// The width a double-click on the graph's splitter saves: every lane, or 0 (keep following the
+/// lanes) while the column fits them all by itself.
+pub fn graph_fit(needed: f32) -> f32 {
+    if needed <= GRAPH_AUTO_MAX { 0. } else { needed }
 }
 
 /// The gap between graph columns and the table's end padding, as the header and rows draw them.
@@ -217,6 +229,8 @@ pub struct Splitter {
     pub edge: Edge,
     pub start_x: f32,
     pub start_width: f32,
+    /// The width every lane of the graph takes, which its column can always be dragged to.
+    pub lanes_width: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -235,7 +249,7 @@ impl Splitter {
             // The right panel's edge is on its left: dragging left widens it.
             Edge::Detail => (self.start_width - delta).clamp(DETAIL_MIN, DETAIL_MAX),
             Edge::Column(GraphColumn::Graph) => {
-                (self.start_width + delta).clamp(GRAPH_MIN, COLUMN_MAX)
+                (self.start_width + delta).clamp(GRAPH_MIN, COLUMN_MAX.max(self.lanes_width))
             }
             Edge::Column(_) => (self.start_width + delta).clamp(COLUMN_MIN, COLUMN_MAX),
         }
@@ -330,12 +344,34 @@ mod tests {
         assert!(Narrow.single() && Compact.single() && !Clipped.single());
     }
 
+    /// Fourteen lanes, 288 wide: dragging past the automatic width shows more lanes, never an
+    /// empty margin before the first one while others are still hidden.
+    #[test]
+    fn a_graph_wider_than_its_automatic_width_can_be_dragged_to_show_every_lane() {
+        use GraphMode::*;
+        assert_eq!(graph_column(288., 48., 0.), (GRAPH_AUTO_MAX, Clipped));
+        assert_eq!(graph_column(288., 48., 230.), (230., Clipped));
+        assert_eq!(graph_column(288., 48., 288.), (288., Full { margin: 0. }));
+        assert_eq!(graph_column(288., 48., 300.), (300., Full { margin: 12. }));
+        assert_eq!((graph_fit(88.), graph_fit(288.)), (0., 288.));
+        let drag = |lanes_width| Splitter {
+            edge: Edge::Column(GraphColumn::Graph),
+            start_x: 0.,
+            start_width: GRAPH_AUTO_MAX,
+            lanes_width,
+        };
+        assert_eq!(drag(288.).width_at(2000.), COLUMN_MAX);
+        assert_eq!(drag(828.).width_at(2000.), 828., "forty-one lanes");
+        assert_eq!(drag(828.).width_at(-2000.), GRAPH_MIN);
+    }
+
     #[test]
     fn dragging_keeps_widths_within_limits() {
         let s = Splitter {
             edge: Edge::Detail,
             start_x: 1000.,
             start_width: 360.,
+            lanes_width: 0.,
         };
         assert_eq!(s.width_at(900.), 460.);
         assert_eq!(s.width_at(2000.), DETAIL_MIN);
@@ -343,6 +379,7 @@ mod tests {
             edge: Edge::Column(GraphColumn::Author),
             start_x: 0.,
             start_width: 120.,
+            lanes_width: 0.,
         };
         assert_eq!(c.width_at(-500.), COLUMN_MIN);
         let mut p = LayoutPrefs::default();

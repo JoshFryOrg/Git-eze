@@ -66,6 +66,7 @@ impl Tab {
             narrow: false,
             graph_cols: GraphColumn::ALL.to_vec(),
             graph_width: graph_view::cell_width(1),
+            graph_lanes_width: graph_view::cell_width(1),
             graph_mode: layout::GraphMode::Full { margin: 0. },
             graph_h: ScrollHandle::new(),
             toolbar_h: ScrollHandle::new(),

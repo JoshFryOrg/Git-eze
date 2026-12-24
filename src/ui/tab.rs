@@ -271,6 +271,8 @@ pub struct Tab {
     /// The graph columns that fit at the last render, and the graph column's width.
     graph_cols: Vec<GraphColumn>,
     graph_width: f32,
+    /// The width that shows every lane, which may be more than the column has.
+    graph_lanes_width: f32,
     /// The graph column is narrower than its lanes: one column of dots, no lines.
     graph_mode: layout::GraphMode,
     /// The graph table's sideways scroll, for its scrollbar and its edge shades.

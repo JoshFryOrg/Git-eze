@@ -213,8 +213,9 @@ widths (and whether the left one is a rail) for the window's width each frame; `
 columns the user chose and never drops one for room (maintainer, 2026-12-15): `table_width` makes the header and
 rows wider than the centre and the `graph-h` area scrolls them sideways together, with the vertical scrollbar on
 the outer div so it stays at the visible edge. `graph_column(needed, two_lanes, dragged)` returns the width and
-a `GraphMode`: `Full { margin }` (extra room is a left margin before lane 0), `Clipped` (lane 0 stays, the right
-lanes slide under the edge into a shade), `Compact` (under two lanes: one line of ringed dots, no edges) and
+a `GraphMode` (`needed` is every lane's width, never a capped one: with the cap passed in, dragging wider only added
+an empty margin and the hidden lanes stayed hidden, 2026-12-24): `Full { margin }` (extra room is a left margin
+before lane 0), `Clipped` (lane 0 stays, the right lanes slide under the edge into a shade), `Compact` (under two lanes: one line of ringed dots, no edges) and
 `Narrow` (under `GRAPH_NARROW`: icon header, dots at the right edge, a lane bar per row). Lanes never squash.
 Column widths are saved per repo (`RepoPrefs::columns`) and as the shared default (`save_layout`); a double-click
 on a column's splitter fits it (`auto_fit`, read from the mouse-down's `click_count` because the press also starts

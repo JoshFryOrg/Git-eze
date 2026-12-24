@@ -123,3 +123,62 @@ fn a_long_branch_name_beside_a_badge_keeps_its_first_letters(cx: &mut TestAppCon
         }
     }
 }
+
+/// Fourteen branches side by side: the graph column stops at ten lanes by itself, and dragging its
+/// splitter, or a double-click on it, shows the rest (maintainer, 2026-12-24).
+#[gpui_kit::test]
+fn the_graph_column_can_be_dragged_to_show_every_lane(cx: &mut TestAppContext) {
+    use gpui_kit::test::TestEventExt;
+    use gpui_kit::{MouseButton, point};
+
+    use crate::ui::layout::{GRAPH_AUTO_MAX, GraphMode};
+    use crate::ui::zoom::px;
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    for n in 0..14 {
+        git(&dir, &["checkout", "-q", "-b", &format!("b{n}"), "main"]);
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", "work"]);
+    }
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    h.frame(cx);
+    let tab = h.tab(cx, 0);
+    let drawn = |cx: &mut TestAppContext| tab.read_with(cx, |t, _| (t.graph_width, t.graph_mode));
+    let all = tab.read_with(cx, |t, _| t.graph_lanes_width);
+    assert!(all > GRAPH_AUTO_MAX, "more than ten lanes: {all}");
+    assert_eq!(drawn(cx), (GRAPH_AUTO_MAX, GraphMode::Clipped));
+
+    let drag = |by: f32, cx: &mut TestAppContext| {
+        let from = gpui_kit::VisualTestContext::from_window(h.handle, cx)
+            .debug_bounds("splitter-Column(Graph)")
+            .expect("the splitter is drawn")
+            .center();
+        let left = Some(MouseButton::Left);
+        h.with(cx, |w, cx| {
+            w.pointer_move(from, None, cx);
+            w.pointer_down(from, MouseButton::Left, cx);
+            w.pointer_move(from + point(px(by / 2.), px(0.)), left, cx);
+        });
+        h.settle(cx);
+        let to = from + point(px(by), px(0.));
+        h.with(cx, |w, cx| {
+            w.pointer_move(to, left, cx);
+            w.pointer_up(to, MouseButton::Left, cx);
+        });
+        h.settle(cx);
+        h.frame(cx);
+    };
+    drag(20., cx);
+    assert_eq!(drawn(cx), (GRAPH_AUTO_MAX + 20., GraphMode::Clipped));
+    drag(all - GRAPH_AUTO_MAX - 20., cx);
+    assert_eq!(drawn(cx), (all, GraphMode::Full { margin: 0. }));
+
+    drag(-60., cx);
+    assert_eq!(drawn(cx), (all - 60., GraphMode::Clipped));
+    h.with(cx, |window, cx| {
+        let graph = crate::app::settings::GraphColumn::Graph;
+        tab.update(cx, |t, cx| t.auto_fit(graph, window, cx))
+    });
+    h.settle(cx);
+    h.frame(cx);
+    assert_eq!(drawn(cx), (all, GraphMode::Full { margin: 0. }));
+}
