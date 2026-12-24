@@ -91,6 +91,13 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **The graph reads like the reference client's** (maintainer, 2026-12-17, after comparing screenshots): commits
   in date order (`git log --date-order`, so the most recently committed branch sits leftmost), every row tinted
   with its lane's colour (`LANE_TINT`, 7%), and the author's picture kept inside each dot, merge dots included.
+- **A branch that only adds commits on top of yours goes straight up from it, in the same lane and colour**
+  (maintainer, 2026-12-23: "Make it go straight up, same colour"); with several, the newest does
+  (`repo_view::lane_top`). Reason: a bend there looked like a split where nothing diverges. A stash stays beside, and
+  the dotted line of uncommitted changes takes a lane of its own (`RepoState::wip_lane`), so they never look as if
+  they sit on those newer commits.
+- **A line turns in only at the commit it comes from** (`graph::Layout::row`): two lanes waiting for the same parent
+  both run down to it. Reason: joining a row early, to save width, drew a branch or stash as forked from the wrong commit.
 - **Diffs are our own view** (maintainer, D2, 2026-12-15): `ui::tab::diff_view`, never gpui-kit's
   `Diff`. Tints fill the pane width, hunks are split by a divider in a theme colour, changed words get a stronger
   tint. Reason: the kit's unified tints stopped at the longest line and its divider could not be seen.

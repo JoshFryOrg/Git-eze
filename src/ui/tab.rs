@@ -806,14 +806,14 @@ impl Tab {
         if state.wip_hidden() {
             return None;
         }
-        let head = state.status.as_ref()?.branch.oid.as_deref()?;
-        let h = state.commits.iter().position(|c| c.id == head)?;
+        let (h, lane) = state.wip_lane()?;
         if i > h {
             return None;
         }
         let row = &state.rows[h];
         Some(graph_view::WipLine {
-            column: row.column,
+            column: lane,
+            to: row.column,
             color: graph_view::lane_color(&graph_view::lane_palette(theme), row.color),
             ends_here: i == h,
         })

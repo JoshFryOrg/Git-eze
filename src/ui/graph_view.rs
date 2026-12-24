@@ -191,8 +191,10 @@ fn lane0_offset(mode: GraphMode, col_w: f32) -> f32 {
 /// The work-in-progress row's dotted line as it passes a commit row.
 #[derive(Clone, Copy)]
 pub struct WipLine {
-    /// The checked-out commit's lane.
+    /// The lane it comes down in (`RepoState::wip_lane`).
     pub column: usize,
+    /// The checked-out commit's lane, which it turns into at that commit.
+    pub to: usize,
     pub color: Hsla,
     /// This row is the checked-out commit: the line stops at its dot.
     pub ends_here: bool,
@@ -200,6 +202,35 @@ pub struct WipLine {
 
 /// Length of one dash (and of the gap after it) in the work-in-progress marks.
 const DASH: f32 = 3.;
+
+/// The dashes along the line through `pts`, each as the points it passes, so a dash follows a
+/// turn.
+fn dash_path(pts: &[(f32, f32)]) -> Vec<Vec<(f32, f32)>> {
+    let mut out: Vec<Vec<(f32, f32)>> = Vec::new();
+    // How far into the current dash or gap, and which of the two it is.
+    let (mut done, mut drawing) = (0., true);
+    for w in pts.windows(2) {
+        let (a, b) = (w[0], w[1]);
+        let len = ((b.0 - a.0).powi(2) + (b.1 - a.1).powi(2)).sqrt();
+        let at = |d: f32| (a.0 + (b.0 - a.0) * d / len, a.1 + (b.1 - a.1) * d / len);
+        let mut from = 0.;
+        while from < len {
+            let to = (from + DASH - done).min(len);
+            if drawing {
+                match out.last_mut().filter(|_| done > 0.) {
+                    Some(dash) => dash.push(at(to)),
+                    None => out.push(vec![at(from), at(to)]),
+                }
+            }
+            done += to - from;
+            if done >= DASH - 0.001 {
+                (done, drawing) = (0., !drawing);
+            }
+            from = to;
+        }
+    }
+    out
+}
 
 /// A dashed vertical line at `x` from `y0` to `y1` (unzoomed, from the cell's origin `o`).
 fn dashes(window: &mut Window, o: Point<Pixels>, x: f32, y0: f32, y1: f32, color: Hsla) {
@@ -372,8 +403,15 @@ pub fn graph_cell(
                     // The dotted line from the work-in-progress row down to the checked-out
                     // commit: through every row between, ending at that commit's dot.
                     if let Some(w) = wip.filter(|_| !compact) {
-                        let end = if w.ends_here { mid_e } else { bottom_e };
-                        dashes(window, o, lx(w.column), top_e, end, w.color);
+                        if w.ends_here && w.column != w.to {
+                            let (from, to) = ((lx(w.column), top_e), (lx(w.to), mid_e));
+                            for dash in dash_path(&elbow_path(from, to, true, CORNER)) {
+                                draw(&dash, w.color);
+                            }
+                        } else {
+                            let end = if w.ends_here { mid_e } else { bottom_e };
+                            dashes(window, o, lx(w.column), top_e, end, w.color);
+                        }
                     }
                     let (size_px, inset) = (FACE + RING * 2., RING);
                     let dot = Bounds::new(
@@ -446,7 +484,22 @@ mod elbow_tests {
 
 #[cfg(test)]
 mod shift_tests {
-    use super::{elbow, shift_path};
+    use super::{DASH, dash_path, elbow, elbow_path, shift_path};
+
+    #[test]
+    fn dashes_follow_a_turn_and_keep_their_length() {
+        let line = elbow_path((18., 0.), (0., 13.), true, 8.);
+        let dashes = dash_path(&line);
+        assert_eq!(dashes[0][0], (18., 0.));
+        assert!(dashes.len() >= 3);
+        for d in &dashes {
+            let long: f32 = d
+                .windows(2)
+                .map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt())
+                .sum();
+            assert!(long <= DASH + 0.01, "{long}");
+        }
+    }
 
     /// No two consecutive segments meet at a right angle: every turn is a run of short segments.
     fn no_square_joins(pts: &[(f32, f32)]) -> bool {
