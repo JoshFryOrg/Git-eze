@@ -222,38 +222,83 @@ const NAME_MIN_EMS: f32 = 3.5;
 /// A name this short is never cut: it takes about the room a cut one would.
 const NAME_WHOLE: usize = 7;
 
-/// The room a chip has: its widest, and whether its place icons are drawn.
+/// The least of a name a tight chip keeps, in ems: about three letters and the "…".
+const NAME_TIGHT_EMS: f32 = 2.5;
+/// A name this short is whole even in a tight chip.
+const NAME_TIGHT_WHOLE: usize = 3;
+
+/// The room a chip has: its widest, its narrowest, and whether it is drawn tight.
 #[derive(Clone, Copy)]
 pub struct ChipRoom {
     pub max: Pixels,
-    pub icons: bool,
+    pub min: Pixels,
+    /// Closer padding and a shorter name, so its marks stay in a narrow column.
+    pub tight: bool,
 }
 
-/// Whether a label's icons fit beside a readable piece of its name in `avail` (unzoomed pixels,
-/// `em` its text size). When they do not, the icons give way: the hover panel shows them, and a
-/// name cut to dots says nothing.
-pub fn icons_fit(label: &Label, avail: f32, em: f32) -> bool {
-    // Padding and border, then each part with the gap before it.
-    const FRAME: f32 = 18.;
-    const ICON: f32 = 18.;
-    let own = matches!(label.kind, LabelKind::Tag | LabelKind::Worktree);
-    let icons = label.places.len()
+impl ChipRoom {
+    /// A chip free to grow to `max`.
+    pub fn wide(max: Pixels) -> Self {
+        Self {
+            max,
+            min: px(0.),
+            tight: false,
+        }
+    }
+
+    /// The first label of a graph row: `avail` is the room left beside the row's other parts, in
+    /// a column `width` wide (unzoomed pixels, `em` the text size).
+    pub fn in_column(label: &Label, avail: f32, width: f32, em: f32) -> Self {
+        let tight = chip_need(label, em, false) > avail;
+        Self {
+            max: px(width),
+            min: px(if tight {
+                chip_need(label, em, true)
+            } else {
+                0.
+            }),
+            tight,
+        }
+    }
+}
+
+/// The least width that shows all of a label's marks beside a readable piece of its name
+/// (unzoomed pixels). The marks say where a branch is, so they never give way: the chip tightens
+/// and the name shortens instead (maintainer, 2026-12-26).
+pub fn chip_need(label: &Label, em: f32, tight: bool) -> f32 {
+    // Padding and border, then each mark with the gap before it.
+    const MARK: f32 = 17.;
+    const GAP: f32 = 4.;
+    let (frame, ems) = if tight {
+        (10., NAME_TIGHT_EMS)
+    } else {
+        (18., NAME_MIN_EMS)
+    };
+    let own = matches!(
+        label.kind,
+        LabelKind::Tag | LabelKind::Worktree | LabelKind::Stash
+    );
+    // Only a branch draws a mark for this computer; a stash draws its own alone.
+    let places = label.places.iter().filter(|p| match p {
+        Place::Local => label.kind == LabelKind::Branch,
+        Place::Remote(_) => label.kind != LabelKind::Stash,
+    });
+    let marks = places.count()
         + usize::from(own)
         + usize::from(label.local_only)
         + usize::from(label.is_head)
         + usize::from(label.elsewhere.is_some() && !label.in_worktree);
-    let counts = [
+    let counts: f32 = [
         label.ahead as usize,
         label.behind as usize,
         label.elsewhere_changes,
-    ];
-    let counts: f32 = counts
-        .iter()
-        .filter(|n| **n > 0)
-        .map(|n| text_width(n.to_string().len() + 1, em) + 4.)
-        .sum();
-    let name = text_width(label.text.chars().count(), em).min(NAME_MIN_EMS * em);
-    FRAME + icons as f32 * ICON + counts + name <= avail
+    ]
+    .iter()
+    .filter(|n| **n > 0)
+    .map(|n| text_width(n.to_string().len() + 1, em) + GAP)
+    .sum();
+    let name = text_width(label.text.chars().count(), em).min(ems * em);
+    frame + marks as f32 * MARK + counts + name
 }
 
 /// A generous guess at the width of `chars` letters at text size `em`.
@@ -284,14 +329,29 @@ pub fn label_chip_plain(
     if label.behind > 0 {
         counts.push_str(&format!("↓{}", label.behind));
     }
+    let mark_color = if label.is_head {
+        on_color(c)
+    } else {
+        theme.foreground
+    };
+    let mut marks = place_icons_in(label, theme, pics, mark_color);
+    // One tree per label: "held by another worktree" only when it is not already marked as the
+    // worktree open here.
+    if label.elsewhere.is_some() && !label.in_worktree {
+        marks.push(
+            crate::ui::icons::inline(crate::ui::icons::WORKTREE)
+                .flex_none()
+                .into_any_element(),
+        );
+    }
     div()
         .flex()
         .flex_none()
-        .min_w_0()
+        .min_w(room.min)
         .max_w(room.max)
         .items_center()
         .gap_1()
-        .px_2()
+        .map(|d| if room.tight { d.px_1() } else { d.px_2() })
         .radius_row()
         .text_xs()
         .border_1()
@@ -327,10 +387,15 @@ pub fn label_chip_plain(
                 .text_ellipsis()
                 .whitespace_nowrap()
                 .map(|d| {
-                    if label.text.chars().count() <= NAME_WHOLE {
+                    let (whole, ems) = if room.tight {
+                        (NAME_TIGHT_WHOLE, NAME_TIGHT_EMS)
+                    } else {
+                        (NAME_WHOLE, NAME_MIN_EMS)
+                    };
+                    if label.text.chars().count() <= whole {
                         d.flex_none()
                     } else {
-                        d.flex_1().min_w(theme.font_size * 0.75 * NAME_MIN_EMS)
+                        d.flex_1().min_w(theme.font_size * 0.75 * ems)
                     }
                 })
                 .child(label.text.clone()),
@@ -338,18 +403,16 @@ pub fn label_chip_plain(
         .when(!counts.is_empty(), |d| {
             d.child(div().flex_none().child(counts))
         })
-        .when(room.icons, |d| {
-            let c = if label.is_head {
-                on_color(c)
-            } else {
-                theme.foreground
-            };
-            d.children(place_icons_in(label, theme, pics, c))
-        })
-        // One tree per label: "held by another worktree" only when it is not already marked as
-        // the worktree open here.
-        .when(label.elsewhere.is_some() && !label.in_worktree, |d| {
-            d.child(crate::ui::icons::inline(crate::ui::icons::WORKTREE).flex_none())
+        .when(!marks.is_empty(), |d| {
+            d.child(
+                div()
+                    .debug_selector(|| format!("marks-{}", label.text))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_1()
+                    .children(marks),
+            )
         })
         // Work in flight in the other worktree: its changed-file count, as on the WIP row.
         .when(label.elsewhere_changes > 0, |d| {
@@ -421,7 +484,7 @@ pub fn contrast(a: Hsla, b: Hsla) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{contrast, icons_fit, on_color, provider_label_look, surely_fits};
+    use super::{chip_need, contrast, on_color, provider_label_look, surely_fits};
 
     #[test]
     fn every_provider_label_colour_reads_at_aa_in_both_themes() {
@@ -459,17 +522,22 @@ mod tests {
     }
 
     #[test]
-    fn icons_give_way_before_the_name_is_cut_to_dots() {
+    fn the_narrowest_column_holds_every_mark_of_the_checked_out_branch() {
         use crate::app::ref_labels::{LabelKind, Place, head_label};
         let mut l = head_label("c");
         l.kind = LabelKind::Branch;
-        l.is_head = false;
-        l.text = "dependabot/cargo/thiserror".into();
-        l.places = vec![Place::Remote("origin".into())];
-        assert!(icons_fit(&l, 114., 12.), "the default column with a badge");
-        assert!(!icons_fit(&l, 40., 12.), "only the icon would fit");
+        l.text = "feature/long-name".into();
+        l.places = vec![Place::Local, Place::Remote("origin".into())];
+        let need = chip_need(&l, 12., true);
+        // The cell pads its left edge by 4.
+        assert!(need + 4. <= crate::ui::layout::REFS_MIN, "{need}");
+        assert!(need < chip_need(&l, 12., false));
         l.text = "v1".into();
-        assert!(icons_fit(&l, 60., 12.), "a short name needs less");
+        assert!(chip_need(&l, 12., true) < need, "a short name needs less");
+        let branch = chip_need(&l, 12., true);
+        l.kind = LabelKind::Tag;
+        l.places = vec![Place::Local];
+        assert_eq!(branch - chip_need(&l, 12., true), 17., "a tag has one icon");
     }
 
     #[test]

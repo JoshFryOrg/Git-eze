@@ -774,6 +774,7 @@ impl Tab {
         let pics = self.remote_pics();
         let mut cell = div()
             .id(("refs", ix))
+            .debug_selector(move || format!("refs-cell-{ix}"))
             .relative()
             .flex_none()
             .w(px(width))
@@ -785,8 +786,9 @@ impl Tab {
             .overflow_hidden();
         let badge = self.pr_badge(ix, labels, cx);
         if let Some(first) = labels.first() {
-            // What "+N" and a pull request badge leave to the first label. Only its icons are
-            // decided from this guess; the flex row gives the chip the room there really is.
+            // What "+N" and a pull request badge leave to the first label. Only whether
+            // it is drawn tight comes from this guess; the flex row gives the chip the room there
+            // really is.
             let em = crate::ui::zoom::unzoom(theme.font_size) * 0.75;
             let mut room = width - 4.;
             if labels.len() > 1 {
@@ -803,10 +805,7 @@ impl Tab {
                         first,
                         &theme,
                         &pics,
-                        ChipRoom {
-                            max: px(width),
-                            icons: icons_fit(first, room, em),
-                        },
+                        ChipRoom::in_column(first, room, width, em),
                         Some(lane),
                         self.is_switching(first),
                     )
@@ -846,10 +845,7 @@ impl Tab {
         // Every label, the first included: the cell clips its name, the panel shows it whole.
         let listed: Vec<&Label> = labels.iter().collect();
         // Full names in the panel: it floats over the next columns, so it is not held to the cell.
-        let chip_max = ChipRoom {
-            max: px(480.),
-            icons: true,
-        };
+        let chip_max = ChipRoom::wide(px(480.));
         let items = listed.into_iter().enumerate().map(|(i, l)| {
             let r = l.r#ref.clone();
             let acts = l.acts();

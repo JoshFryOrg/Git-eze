@@ -89,7 +89,7 @@ use super::app_state;
 use super::autoscroll::{self, AutoScroll};
 use super::graph_view::{self, graph_cell};
 use super::keymap::*;
-use super::labels::{ChipRoom, RemotePics, clip, icons_fit, label_chip_plain, text_width};
+use super::labels::{ChipRoom, RemotePics, clip, label_chip_plain, text_width};
 use super::layout;
 use super::status;
 use super::strings as s;
@@ -744,10 +744,13 @@ impl Tab {
         }
         let st = app_state::settings(cx);
         // Column widths are remembered per repository; panels are shared by every window.
-        match self.root().and_then(|r| st.repo(&r).columns) {
+        let mut prefs = match self.root().and_then(|r| st.repo(&r).columns) {
             Some(c) => st.layout.clone().with_columns(c),
             None => st.layout.clone(),
-        }
+        };
+        // A width saved before the labels' column had its own minimum.
+        prefs.refs_width = prefs.refs_width.max(layout::REFS_MIN);
+        prefs
     }
 
     /// Saves `prefs`: the panels for every window, the column widths for this repository too.

@@ -73,6 +73,9 @@ pub const CENTRE_MIN: f32 = 360.;
 /// The commit message column never shrinks below this.
 pub const MESSAGE_MIN: f32 = 220.;
 pub const COLUMN_MIN: f32 = 60.;
+/// The branch labels' column keeps room for a label's marks (the tick, this computer, a remote)
+/// beside the first letters of its name, and the "+N" after it.
+pub const REFS_MIN: f32 = 100.;
 pub const COLUMN_MAX: f32 = 420.;
 
 /// A column's width fitted to its widest cell (`content`): that plus the cell's padding, within
@@ -246,7 +249,7 @@ impl Splitter {
         match self.edge {
             Edge::Sidebar => prefs.sidebar_width = width,
             Edge::Detail => prefs.detail_width = width,
-            Edge::Column(GraphColumn::Refs) => prefs.refs_width = width,
+            Edge::Column(GraphColumn::Refs) => prefs.refs_width = width.max(REFS_MIN),
             Edge::Column(GraphColumn::Author) => prefs.author_width = width,
             Edge::Column(GraphColumn::Date) => prefs.date_width = width,
             Edge::Column(GraphColumn::Graph) => prefs.graph_width = width,
