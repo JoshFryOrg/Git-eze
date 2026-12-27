@@ -81,7 +81,9 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **Merge commits show the author's face** like every commit (maintainer, 2026-12-15).
 - **Graph columns are never dropped for room** (maintainer, 2026-12-15): the table scrolls sideways; every column
   but the message is resizable, remembered per repository and fitted by a double-click on its splitter; as the graph
-  column narrows it goes through the four `GraphMode` stages (maintainer, 2026-12-15).
+  column narrows it goes through the four `GraphMode` stages (maintainer, 2026-12-15). By itself it grows to ten
+  lanes at most (`layout::GRAPH_AUTO_MAX`); a drag or a double-click shows every lane, however many, and spare room
+  before the first lane appears only once none is hidden (maintainer, 2026-12-24: "I can't make the graph bigger").
 - **Menus use the whole window height** (`ui::menus::full`) and **scrollbars always show** while content
   overflows (`overflow_y_scrollbar`, theme `scrollbar_mode = Always`), maintainer, 2026-12-15.
 - **A row of buttons never overflows**: each `flex_1` button has `min_w_0` and a tooltip, or the row stacks below
