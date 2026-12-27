@@ -170,8 +170,9 @@ impl Tab {
             rows.max(wip.map_or(1, |(_, lane)| lane + 1))
         });
         let prefs = self.layout_prefs(cx);
+        self.graph_lanes_width = graph_view::cell_width(lanes);
         (self.graph_width, self.graph_mode) = layout::graph_column(
-            graph_view::cell_width(lanes.min(10)),
+            self.graph_lanes_width,
             graph_view::cell_width(2),
             prefs.graph_width,
         );
