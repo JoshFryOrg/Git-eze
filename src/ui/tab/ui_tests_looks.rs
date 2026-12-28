@@ -98,7 +98,7 @@ fn a_long_branch_name_beside_a_badge_keeps_its_first_letters(cx: &mut TestAppCon
         }];
         cx.notify();
     });
-    for width in [170., 130., 100., 60.] {
+    for width in [170., 130., 100.] {
         cx.update(|cx| {
             crate::ui::app_state::update_settings(cx, |s| {
                 s.layout.refs_width = width;
@@ -113,13 +113,61 @@ fn a_long_branch_name_beside_a_badge_keeps_its_first_letters(cx: &mut TestAppCon
             .debug_bounds("label-dependabot/cargo/develop/cargo-fa1b2deda9")
             .expect("the label is drawn");
         let wide = f32::from(text.size.width);
-        assert!(wide >= 40., "at {width} the name has {wide}");
+        assert!(wide >= 29., "at {width} the name has {wide}");
         if width == 170. {
             assert!(wide >= 55., "the spare room is used: {wide}");
             let badge = window.debug_bounds("pr-badge-31").expect("the badge");
             // The name starts after the cell's and the chip's padding and the chip's border.
             let cell_end = f32::from(text.left()) - 13. + width;
             assert!(f32::from(badge.right()) <= cell_end, "the badge is whole");
+        }
+    }
+}
+
+/// A label's marks (this computer, the remote) stay inside the column at every width it can have
+/// (maintainer, 2026-12-26: they disappeared in a narrow one), and a narrower saved width is raised.
+#[gpui_kit::test]
+fn a_labels_marks_stay_in_a_narrow_column(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let bare = tmp.path().join("origin.git");
+    git(&dir, &["init", "-q", "--bare", bare.to_str().unwrap()]);
+    git(&dir, &["remote", "add", "origin", bare.to_str().unwrap()]);
+    let long = "fix/a-long-branch-name";
+    git(&dir, &["checkout", "-q", "-b", long]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "fix"]);
+    git(&dir, &["push", "-q", "-u", "origin", long]);
+    git(&dir, &["checkout", "-q", "-b", "develop"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "next"]);
+    git(&dir, &["push", "-q", "-u", "origin", "develop"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    for width in [170., 130., 110., 100., 60.] {
+        cx.update(|cx| {
+            crate::ui::app_state::update_settings(cx, |s| {
+                s.layout.refs_width = width;
+                let l = s.layout.clone();
+                s.update_repo(&dir, |p| p.columns = Some(l.columns()));
+            })
+        });
+        h.settle(cx);
+        h.frame(cx);
+        let drawn = tab.read_with(cx, |t, cx| t.layout_prefs(cx).refs_width);
+        assert_eq!(drawn, width.max(crate::ui::layout::REFS_MIN));
+        let mut window = gpui_kit::VisualTestContext::from_window(h.handle, cx);
+        let cell = window.debug_bounds("refs-cell-1").expect("the cell");
+        for name in ["label-develop", "label-fix/a-long-branch-name"] {
+            let text = window.debug_bounds(name).expect("the name");
+            let marks = window
+                .debug_bounds(match name {
+                    "label-develop" => "marks-develop",
+                    _ => "marks-fix/a-long-branch-name",
+                })
+                .expect("the marks are drawn");
+            assert!(f32::from(marks.size.width) >= 26., "at {width}: {marks:?}");
+            assert!(marks.right() <= cell.right(), "{name} at {width}");
+            assert!(text.right() <= marks.left(), "{name} at {width}");
+            assert!(f32::from(text.size.width) >= 29., "{name} at {width}");
         }
     }
 }
