@@ -28,6 +28,8 @@ pub struct AppState {
     watchers: HashMap<String, (notify::RecommendedWatcher, Task<()>)>,
     /// Every open window's root view, in the order the windows were opened.
     shells: Vec<(AnyWindowHandle, WeakEntity<Shell>)>,
+    /// The windows closed last, for the session.
+    closed: session::Closed,
     /// The theme's own fonts and size, for "default" in settings and for scaling.
     base_font: (SharedString, SharedString, Pixels),
     /// The last update check (phase 13c) and whether one is running.
@@ -72,6 +74,7 @@ pub fn init(cx: &mut App) {
         hub: Hub::default(),
         watchers: HashMap::new(),
         shells: Vec::new(),
+        closed: Default::default(),
         base_font,
         updates: None,
         update_checking: false,
@@ -528,28 +531,28 @@ fn open(win: WindowSession, moved: Option<Moved>, landed: Landed, cx: &mut App) 
     .detach();
 }
 
-/// The windows to open at start: the folder given on the command line, else the last session
-/// (when the setting allows), else one welcome window.
-pub fn open_initial(initial: Option<PathBuf>, cx: &mut App) {
-    let restore = settings(cx).restore_session;
-    let initial_is_none_and_no_session =
-        |restored: bool| initial.is_none() && (restored || Session::load().windows.is_empty());
-    let windows = match initial.clone() {
-        Some(p) => vec![WindowSession {
-            tabs: vec![p],
-            ..Default::default()
-        }],
-        None if restore => Session::load().windows,
-        None => Vec::new(),
+/// The windows to open at start: the last session (when the setting allows), with the folder
+/// given on the command line in front, else one welcome window. `alone` is false when another
+/// copy of the app is running: the session is that one's, and only the folder opens here.
+pub fn open_initial(initial: Option<PathBuf>, alone: bool, cx: &mut App) {
+    let last = Session::load();
+    // The welcome shows only when there is no repository and no session at all, not merely
+    // when restoring is turned off.
+    let first = initial.is_none() && last.windows.is_empty() && !settings(cx).welcome_done;
+    let session = if alone && settings(cx).restore_session {
+        last
+    } else {
+        Session::default()
     };
-    if windows.is_empty() {
-        // The welcome shows only when there is no repository and no session at all, not merely
-        // when restoring is turned off.
-        let first = initial_is_none_and_no_session(restore) && !settings(cx).welcome_done;
+    let session = match initial {
+        Some(folder) => session.with_folder(folder),
+        None => session,
+    };
+    if session.windows.is_empty() {
         cx.global_mut::<AppState>().first_launch = first;
         open_window(WindowSession::default(), cx);
     }
-    for w in windows {
+    for w in session.windows {
         open_window(w, cx);
     }
 }
@@ -692,31 +695,35 @@ pub fn focus_view(view: &WeakEntity<Tab>, cx: &mut App) -> bool {
     false
 }
 
-/// A window is closing: it leaves the session unless it is the last one (so the next start
-/// reopens it).
+/// A window is closing: it leaves the session, unless it is one of the last ones closed together
+/// (`session::Closed`), which the next start reopens.
 pub fn window_closing(handle: AnyWindowHandle, cx: &mut App) {
-    let state = cx.global_mut::<AppState>();
-    state.shells.retain(|(_, s)| s.upgrade().is_some());
-    if state.shells.len() > 1 {
-        state.shells.retain(|(h, _)| *h != handle);
-        save_session(cx);
-    } else {
-        save_session(cx);
-        cx.global_mut::<AppState>()
-            .shells
-            .retain(|(h, _)| *h != handle);
+    let now = cx.background_executor().now();
+    let shells = &mut cx.global_mut::<AppState>().shells;
+    let Some(ix) = shells.iter().position(|(h, _)| *h == handle) else {
+        return;
+    };
+    let (_, shell) = shells.remove(ix);
+    if let Some(shell) = shell.upgrade() {
+        let window = shell.read(cx).session(cx);
+        let open = open_sessions(cx);
+        cx.global_mut::<AppState>().closed.close(window, &open, now);
     }
+    save_session(cx);
+}
+
+fn open_sessions(cx: &App) -> Vec<WindowSession> {
+    let shells = &cx.global::<AppState>().shells;
+    shells
+        .iter()
+        .filter_map(|(_, s)| Some(s.upgrade()?.read(cx).session(cx)))
+        .collect()
 }
 
 /// Writes every window's position, size and tabs.
 pub fn save_session(cx: &mut App) {
-    let shells = cx.global::<AppState>().shells.clone();
-    let windows: Vec<WindowSession> = shells
-        .iter()
-        .filter_map(|(_, s)| Some(s.upgrade()?.read(cx).session(cx)))
-        .filter(|w| !w.tabs.is_empty())
-        .collect();
-    Session { windows }.save();
+    let open = open_sessions(cx);
+    cx.global_mut::<AppState>().closed.session(open).save();
 }
 
 pub fn session_bounds(b: Bounds<Pixels>) -> session::Bounds {
