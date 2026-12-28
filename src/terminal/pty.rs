@@ -38,7 +38,17 @@ impl EventedReadWrite for Real {
 
     unsafe fn register(&mut self, p: &Arc<Poller>, e: Event, m: PollMode) -> io::Result<()> {
         // SAFETY: passed on; the caller keeps the source alive while it is registered.
-        unsafe { self.pty.register(p, e, m) }
+        unsafe { self.pty.register(p, e, m)? }
+        // A shell gone before this had no one to tell, and the library would wait for ever
+        // (issues/alacritty-terminal-early-exit.md): ask once now. A live one answers nothing.
+        #[cfg(windows)]
+        {
+            use polling::os::iocp::{CompletionPacket, PollerIocpExt as _};
+            p.post(CompletionPacket::new(Event::readable(
+                tty::PTY_CHILD_EVENT_TOKEN,
+            )))?;
+        }
+        Ok(())
     }
     fn reregister(&mut self, p: &Arc<Poller>, e: Event, m: PollMode) -> io::Result<()> {
         self.pty.reregister(p, e, m)
