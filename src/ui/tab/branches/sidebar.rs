@@ -247,15 +247,15 @@ impl Tab {
                 let (icon, title) = match key {
                     "local" => (
                         crate::ui::icons::LOCAL,
-                        format!("{} ({})", s::LOCAL, count(RefKind::Branch)),
+                        crate::msg!("local-count", count = count(RefKind::Branch)),
                     ),
                     "remote" => (
                         crate::ui::icons::REMOTE,
-                        format!("{} ({})", s::REMOTE, state.remotes.len()),
+                        crate::msg!("remote-count", count = state.remotes.len()),
                     ),
                     _ => (
                         crate::ui::icons::TAG,
-                        format!("{} ({})", s::TAGS, count(RefKind::Tag)),
+                        crate::msg!("tags-count", count = count(RefKind::Tag)),
                     ),
                 };
                 self.section_header(key, icon, title, cx)
@@ -548,7 +548,7 @@ impl Tab {
             .repo
             .as_ref()
             .and_then(|s| s.held_elsewhere(&r.name))
-            .map(|w| format!("{} {}", s::WT_ELSEWHERE, w.path.display()));
+            .map(|w| crate::msg!("wt-elsewhere-path", path = w.path.display()));
         let is_head = r.is_head;
         let switching = is_head && self.switching_to().is_some_and(|to| to == r.name);
         let text = if is_head && !switching {

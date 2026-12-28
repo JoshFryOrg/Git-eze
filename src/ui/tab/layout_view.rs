@@ -122,7 +122,7 @@ impl Tab {
             ),
             GraphColumn::Date => (
                 commits
-                    .map(|m| time::relative(m.author_time, now))
+                    .map(|m| crate::ui::strings::ago(m.author_time, now))
                     .collect(),
                 false,
                 0.,

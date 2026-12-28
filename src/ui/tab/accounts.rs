@@ -150,10 +150,7 @@ impl Tab {
             let _ = this.update(cx, |this, cx| {
                 match r {
                     Ok(accounts::Follow::NotSignedIn) => {
-                        this.op_notice = Some(format!(
-                            "{login} {} gh auth login",
-                            s::ACCT_FOLLOW_NOT_THERE
-                        ))
+                        this.op_notice = Some(crate::msg!("acct-follow-not-there-login", login))
                     }
                     Ok(_) => {}
                     Err(e) => this.op_error = Some(error_text(&e)),
@@ -200,20 +197,20 @@ impl Tab {
         self.prompt(
             w,
             cx,
-            s::ACCT_GIT_TITLE,
+            s::ACCT_GIT_TITLE.get(),
             vec![
-                (s::ACCT_GIT_FIELD, user),
+                (s::ACCT_GIT_FIELD.get(), user),
                 (
-                    s::ACCT_GIT_PATH_FIELD,
+                    s::ACCT_GIT_PATH_FIELD.get(),
                     if path { s::YES.into() } else { "no".into() },
                 ),
             ],
-            s::ACCT_GIT_OK,
+            s::ACCT_GIT_OK.get(),
             move |this, vals, w, cx| {
                 let user = vals.first().cloned().unwrap_or_default();
                 let path = vals
                     .get(1)
-                    .is_some_and(|v| v.trim().eq_ignore_ascii_case(s::YES));
+                    .is_some_and(|v| v.trim().eq_ignore_ascii_case(s::YES.get()));
                 let url = url.clone();
                 this.doing(s::SAVING_SETTING, "");
                 this.run_write(
@@ -254,9 +251,12 @@ impl Tab {
         self.prompt(
             w,
             cx,
-            s::ACCT_IDENTITY_TITLE,
-            vec![(s::ACCT_NAME_FIELD, name), (s::ACCT_EMAIL_FIELD, email)],
-            s::ACCT_GIT_OK,
+            s::ACCT_IDENTITY_TITLE.get(),
+            vec![
+                (s::ACCT_NAME_FIELD.get(), name),
+                (s::ACCT_EMAIL_FIELD.get(), email),
+            ],
+            s::ACCT_GIT_OK.get(),
             |this, vals, w, cx| {
                 let name = vals.first().cloned().unwrap_or_default();
                 let email = vals.get(1).cloned().unwrap_or_default();
@@ -287,9 +287,9 @@ impl Tab {
         self.confirm(
             w,
             cx,
-            s::ACCT_CLEAR_TITLE,
+            s::ACCT_CLEAR_TITLE.get(),
             s::ACCT_CLEAR_BODY.into(),
-            s::ACCT_CLEAR,
+            s::ACCT_CLEAR.get(),
             move |this, w, cx| {
                 if let Some(root) = this.repo.as_ref().map(|s| s.repo.root.clone()) {
                     crate::ui::app_state::update_settings(cx, |st| {

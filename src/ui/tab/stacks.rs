@@ -101,9 +101,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::STACK_REBASE_TITLE,
+            s::STACK_REBASE_TITLE.get(),
             body,
-            s::STACK_REBASE_OK,
+            s::STACK_REBASE_OK.get(),
             move |this, w, cx| {
                 let st = st.clone();
                 this.run_long(s::REBASING, w, cx, move |r, _| async move {
@@ -140,9 +140,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::STACK_PUSH_TITLE,
+            s::STACK_PUSH_TITLE.get(),
             body,
-            s::STACK_PUSH_OK,
+            s::STACK_PUSH_OK.get(),
             move |this, w, cx| {
                 let (st, remote) = (st.clone(), remote.clone());
                 this.run_long(s::PUSHING, w, cx, move |r, _| async move {
@@ -206,10 +206,10 @@ pub(super) fn stack_items(
         })
     };
     if !in_stack {
-        return menu.item(item(s::STACK_MARK, Tab::mark_stack));
+        return menu.item(item(s::STACK_MARK.get(), Tab::mark_stack));
     }
-    menu.item(item(s::STACK_REBASE, Tab::rebase_stack))
-        .item(item(s::STACK_PUSH, Tab::push_stack))
-        .item(item(s::STACK_CRS, Tab::stack_change_requests).disabled(!can_cr))
-        .item(item(s::STACK_FORGET, Tab::forget_stack))
+    menu.item(item(s::STACK_REBASE.get(), Tab::rebase_stack))
+        .item(item(s::STACK_PUSH.get(), Tab::push_stack))
+        .item(item(s::STACK_CRS.get(), Tab::stack_change_requests).disabled(!can_cr))
+        .item(item(s::STACK_FORGET.get(), Tab::forget_stack))
 }

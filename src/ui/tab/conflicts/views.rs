@@ -15,11 +15,10 @@ impl Tab {
         let n = doc.conflicts();
         let left = match n {
             0 => s::NO_CONFLICTS_LEFT.to_string(),
-            1 => s::CONFLICTS_LEFT_ONE.to_string(),
-            n => format!("{n} {}", s::CONFLICTS_LEFT_MANY),
+            n => crate::msg!("conflicts-left", n),
         };
-        let keep = choice_label(s::TAKE_OURS, ed.ours_short.as_deref());
-        let take = choice_label(s::TAKE_THEIRS, ed.theirs_short.as_deref());
+        let keep = choice_label(s::TAKE_OURS.get(), ed.ours_short.as_deref());
+        let take = choice_label(s::TAKE_THEIRS.get(), ed.theirs_short.as_deref());
         // One card per conflict: the two versions, then the three choices. Invisible and
         // unusual characters are boxed line by line (N2k) when the setting is on.
         let show_unusual = self.settings.show_unusual_chars;
@@ -104,12 +103,7 @@ impl Tab {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(format!(
-                                "{} {} {} {n}",
-                                s::CONFLICT_WORD,
-                                ix + 1,
-                                s::CONFLICT_N_OF
-                            )),
+                            .child(crate::msg!("conflict-n-of-total", n = ix + 1, total = n)),
                     )
                     .child(
                         div()
@@ -153,11 +147,7 @@ impl Tab {
                                     .child(side(
                                         ("card-ai", ix),
                                         if sug.low {
-                                            format!(
-                                                "{} ({})",
-                                                s::AI_SUGGESTED,
-                                                s::AI_LOW_CONFIDENCE
-                                            )
+                                            crate::msg!("ai-suggested-both")
                                         } else {
                                             s::AI_SUGGESTED.to_string()
                                         },
@@ -352,12 +342,12 @@ impl Tab {
             .px_2()
             .child(pane(
                 "ours-title",
-                format!("{}: {}", s::OURS, ed.ours_name),
+                crate::msg!("ours-name", name = ed.ours_name),
                 &ed.ours_view,
             ))
             .child(pane(
                 "theirs-title",
-                format!("{}: {}", s::THEIRS, ed.theirs_name),
+                crate::msg!("theirs-name", name = ed.theirs_name),
                 &ed.theirs_view,
             ));
         let step = |id: &'static str, label: &'static str, d: isize| {
@@ -380,15 +370,14 @@ impl Tab {
             .border_b_1()
             .border_color(theme.border)
             .when(n > 0, |d| {
-                d.child(div().flex_none().text_xs().child(format!(
-                    "{} {} {} {n}",
-                    s::CONFLICT_WORD,
-                    ed.current + 1,
-                    s::CONFLICT_N_OF
+                d.child(div().flex_none().text_xs().child(crate::msg!(
+                    "conflict-n-of-total",
+                    n = ed.current + 1,
+                    total = n
                 )))
             })
-            .child(step("conflict-prev", s::PREV_CONFLICT, -1))
-            .child(step("conflict-next", s::NEXT_CONFLICT, 1))
+            .child(step("conflict-prev", s::PREV_CONFLICT.get(), -1))
+            .child(step("conflict-next", s::NEXT_CONFLICT.get(), 1))
             .child(crate::ui::toolbar::pointer(
                 button::secondary("take-both-theirs", Size::Small)
                     .label(s::TAKE_BOTH_THEIRS_FIRST)
@@ -457,13 +446,13 @@ impl Tab {
                 .unwrap_or_default()
         };
         let what = match c.kind {
-            ConflictKind::DeletedByUs => s::DELETED_BY_US,
-            ConflictKind::DeletedByThem => s::DELETED_BY_THEM,
-            ConflictKind::AddedByUs => s::ADDED_BY_US,
-            ConflictKind::AddedByThem => s::ADDED_BY_THEM,
-            ConflictKind::BothDeleted => s::BOTH_DELETED,
-            ConflictKind::Binary => s::BINARY_CONFLICT,
-            ConflictKind::Submodule => s::SUBMODULE_CONFLICT,
+            ConflictKind::DeletedByUs => s::DELETED_BY_US.get(),
+            ConflictKind::DeletedByThem => s::DELETED_BY_THEM.get(),
+            ConflictKind::AddedByUs => s::ADDED_BY_US.get(),
+            ConflictKind::AddedByThem => s::ADDED_BY_THEM.get(),
+            ConflictKind::BothDeleted => s::BOTH_DELETED.get(),
+            ConflictKind::Binary => s::BINARY_CONFLICT.get(),
+            ConflictKind::Submodule => s::SUBMODULE_CONFLICT.get(),
             ConflictKind::Text => "",
         };
         let mut buttons: Vec<AnyElement> = Vec::new();
@@ -517,13 +506,13 @@ impl Tab {
             ConflictKind::Binary | ConflictKind::Text => {
                 add(
                     "take-ours-file",
-                    format!("{} ({})", s::TAKE_OURS_FILE, ed.ours_name),
+                    crate::msg!("take-ours-file-name", name = ed.ours_name),
                     false,
                     Arc::new(ours),
                 );
                 add(
                     "take-theirs-file",
-                    format!("{} ({})", s::TAKE_THEIRS_FILE, ed.theirs_name),
+                    crate::msg!("take-theirs-file-name", name = ed.theirs_name),
                     false,
                     Arc::new(theirs),
                 );
@@ -561,11 +550,19 @@ impl Tab {
             .text_color(theme.muted_foreground)
             .child(clip(
                 "special-ours",
-                format!("{}: {} {}", s::OURS, ed.ours_name, short(&u.ours)),
+                crate::msg!(
+                    "ours-name-commit",
+                    name = ed.ours_name,
+                    commit = short(&u.ours)
+                ),
             ))
             .child(clip(
                 "special-theirs",
-                format!("{}: {} {}", s::THEIRS, ed.theirs_name, short(&u.theirs)),
+                crate::msg!(
+                    "theirs-name-commit",
+                    name = ed.theirs_name,
+                    commit = short(&u.theirs)
+                ),
             ));
         div()
             .p_4()

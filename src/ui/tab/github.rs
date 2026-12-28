@@ -99,7 +99,7 @@ pub(super) fn check_look(
         CheckState::Neutral => (theme.muted_foreground, s::CHECKS_NEUTRAL),
         CheckState::None => (theme.muted_foreground, s::CHECKS_NONE),
     };
-    (check_glyph(c), colour, words)
+    (check_glyph(c), colour, words.get())
 }
 
 fn check_glyph(c: CheckState) -> &'static str {
@@ -114,9 +114,9 @@ fn check_glyph(c: CheckState) -> &'static str {
 
 fn review_words(decision: &str) -> Option<&'static str> {
     match decision {
-        "APPROVED" => Some(s::REVIEW_APPROVED),
-        "CHANGES_REQUESTED" => Some(s::REVIEW_CHANGES),
-        "REVIEW_REQUIRED" => Some(s::REVIEW_REQUIRED),
+        "APPROVED" => Some(s::REVIEW_APPROVED.get()),
+        "CHANGES_REQUESTED" => Some(s::REVIEW_CHANGES.get()),
+        "REVIEW_REQUIRED" => Some(s::REVIEW_REQUIRED.get()),
         _ => None,
     }
 }
@@ -706,8 +706,12 @@ impl Tab {
         self.text_dialog(
             window,
             cx,
-            (s::COMMENT_TITLE, s::COMMENT_PLACEHOLDER, s::SEND),
-            Some(s::COMMENT_PLACEHOLDER),
+            (
+                s::COMMENT_TITLE.get(),
+                s::COMMENT_PLACEHOLDER.get(),
+                s::SEND.get(),
+            ),
+            Some(s::COMMENT_PLACEHOLDER.get()),
             move |this, body, w, cx| {
                 this.gh_action(w, cx, s::GH_DONE.into(), move |gh| async move {
                     gh.comment(number, &body).await
@@ -717,7 +721,7 @@ impl Tab {
     }
 
     fn rerun_failed(&mut self, run: Run, window: &mut Window, cx: &mut Context<Self>) {
-        let done = format!("{} {}", s::RERUN_STARTED, run.pipeline);
+        let done = crate::msg!("rerun-started-pipeline", pipeline = run.pipeline);
         self.gh_action(window, cx, done, move |gh| async move {
             gh.rerun_failed(run.id).await
         });
@@ -777,7 +781,7 @@ impl Tab {
                             .pr_1()
                             .text_color(colour)
                             .child(glyph)
-                            .tooltip(crate::ui::menus::tip(format!("{}: {words}", s::CHECKS))),
+                            .tooltip(crate::ui::menus::tip(crate::msg!("checks-words", words))),
                     )
                 })
                 .into_any_element(),
@@ -834,7 +838,7 @@ impl Tab {
             crate::ui::button::split("checks", crate::ui::button::Size::Regular)
                 .button(
                     crate::ui::button::split_part("checks-main")
-                        .label(format!("{glyph} {}", s::CHECKS_BUTTON))
+                        .label(crate::msg!("checks-button-glyph", glyph))
                         .text_color(colour)
                         .tooltip(words)
                         .on_click(move |_, _, cx| cx.open_url(&first_url)),
@@ -845,11 +849,14 @@ impl Tab {
                         let (run, w) = (r.clone(), weak.clone());
                         let g = check_glyph(r.check_state());
                         menu = menu.item(
-                            PopupMenuItem::new(format!("{} {} {}", s::VIEW_LOGS, r.pipeline, g))
-                                .on_click(move |_, _, cx| {
-                                    let _ =
-                                        w.update(cx, |this, cx| this.open_run_log(run.clone(), cx));
-                                }),
+                            PopupMenuItem::new(crate::msg!(
+                                "view-logs-pipeline-g",
+                                pipeline = r.pipeline,
+                                g
+                            ))
+                            .on_click(move |_, _, cx| {
+                                let _ = w.update(cx, |this, cx| this.open_run_log(run.clone(), cx));
+                            }),
                         );
                     }
                     let failed: Vec<Run> = runs
@@ -863,13 +870,16 @@ impl Tab {
                     for r in failed {
                         let weak = weak.clone();
                         menu = menu.item(
-                            PopupMenuItem::new(format!("{} {}", s::RERUN_FAILED, r.pipeline))
-                                .disabled(busy)
-                                .on_click(move |_, window, cx| {
-                                    let _ = weak.update(cx, |this, cx| {
-                                        this.rerun_failed(r.clone(), window, cx)
-                                    });
-                                }),
+                            PopupMenuItem::new(crate::msg!(
+                                "rerun-failed-pipeline",
+                                pipeline = r.pipeline
+                            ))
+                            .disabled(busy)
+                            .on_click(move |_, window, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.rerun_failed(r.clone(), window, cx)
+                                });
+                            }),
                         );
                     }
                     menu
@@ -890,12 +900,12 @@ fn base_only(s: &str) -> String {
 /// The words for a forge kind.
 pub(super) fn forge_name(kind: forge_api::ForgeKind) -> &'static str {
     match kind {
-        forge_api::ForgeKind::GitHub => s::FORGE_GITHUB,
-        forge_api::ForgeKind::GitLab => s::FORGE_GITLAB,
-        forge_api::ForgeKind::AzureDevOps => s::FORGE_AZURE,
-        forge_api::ForgeKind::Gitea => s::FORGE_GITEA,
-        forge_api::ForgeKind::Bitbucket => s::FORGE_BITBUCKET,
-        forge_api::ForgeKind::Plain => s::FORGE_PLAIN,
+        forge_api::ForgeKind::GitHub => s::FORGE_GITHUB.get(),
+        forge_api::ForgeKind::GitLab => s::FORGE_GITLAB.get(),
+        forge_api::ForgeKind::AzureDevOps => s::FORGE_AZURE.get(),
+        forge_api::ForgeKind::Gitea => s::FORGE_GITEA.get(),
+        forge_api::ForgeKind::Bitbucket => s::FORGE_BITBUCKET.get(),
+        forge_api::ForgeKind::Plain => s::FORGE_PLAIN.get(),
     }
 }
 

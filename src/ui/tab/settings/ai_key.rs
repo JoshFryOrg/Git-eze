@@ -50,13 +50,14 @@ impl Tab {
         let buttons = div().flex().gap_2().child(pointer(set, true));
         let hint = Some(s::AK_HINT.into());
         let control = buttons.children(remove).into_any_element();
-        let mut rows =
-            vec![setting_row(Item::AiMore, s::AK_ROW, hint, control, &theme).into_any_element()];
+        let mut rows = vec![
+            setting_row(Item::AiMore, s::AK_ROW.get(), hint, control, &theme).into_any_element(),
+        ];
         if let Some(p) = profile {
             let hint = Some(s::AK_MODEL_HINT.into());
             let pick = select("set-ai-model", models(service, p));
             rows.push(
-                setting_row(Item::AiMore, s::AK_MODEL, hint, pick, &theme).into_any_element(),
+                setting_row(Item::AiMore, s::AK_MODEL.get(), hint, pick, &theme).into_any_element(),
             );
         }
         rows
@@ -178,9 +179,9 @@ impl Tab {
         self.confirm(
             w,
             cx,
-            s::AK_REMOVE_TITLE,
+            s::AK_REMOVE_TITLE.get(),
             s::AK_REMOVE_BODY.into(),
-            s::AK_REMOVE,
+            s::AK_REMOVE.get(),
             |this, w, cx| {
                 this.doing(s::REMOVING_KEY, "");
                 let shown = this.activity_begin(None, cx);

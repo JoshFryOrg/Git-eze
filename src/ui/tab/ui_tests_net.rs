@@ -100,7 +100,7 @@ fn a_password_goes_to_git_and_nowhere_else(cx: &mut TestAppContext) {
             .contains("me:made-up")
     );
     tab.read_with(cx, |t, _| {
-        assert!(t.op_notice.as_ref().unwrap().starts_with(s::GL_SAVED));
+        assert!(t.op_notice.as_ref().unwrap().starts_with(s::GL_SAVED.get()));
         for e in t.log.snapshot() {
             assert!(!format!("{} {}", e.display, e.stderr).contains("made-up"));
         }
@@ -175,14 +175,14 @@ fn a_refused_push_asks_for_a_sign_in_and_other_failures_do_not(cx: &mut TestAppC
         h.settle(cx);
         taken
     };
-    assert!(!fail(cx, s::PULL_DIVERGED));
+    assert!(!fail(cx, s::PULL_DIVERGED.get()));
     assert!(!dialog_open(&h, cx));
-    assert!(fail(cx, s::ERR_SIGN_IN));
+    assert!(fail(cx, s::ERR_SIGN_IN.get()));
     assert!(dialog_open(&h, cx));
     tab.read_with(cx, |t, _| {
         let f = t.signin_flow.as_ref().unwrap();
         assert_eq!(f.then, Some(After::Push { force: false }));
-        assert_eq!(f.error.as_deref(), Some(s::GL_AGAIN));
+        assert_eq!(f.error.as_deref(), Some(s::GL_AGAIN.get()));
     });
 }
 
@@ -304,7 +304,7 @@ fn an_api_key_is_tried_kept_and_used_with_a_notice_of_its_own(cx: &mut TestAppCo
     h.settle(cx);
     tab.read_with(cx, |t, _| {
         assert_eq!(t.ai_draft.as_ref().unwrap().shown(), "Say more");
-        assert_eq!(t.op_notice.as_deref(), Some(s::AI_COST_CENT));
+        assert_eq!(t.op_notice.as_deref(), Some(s::AI_COST_CENT.get()));
         let log = format!("{:?}", t.log.snapshot());
         assert!(log.contains("Anthropic POST") && !log.contains(API_KEY));
     });

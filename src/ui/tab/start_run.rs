@@ -165,7 +165,7 @@ impl RunForm {
                 }
                 _ => Entry::Text(cx.new(|cx| {
                     let hint = match i.kind {
-                        InputKind::List => s::RUN_LIST_HINT,
+                        InputKind::List => s::RUN_LIST_HINT.get(),
                         _ => "",
                     };
                     InputState::new(window, cx)
@@ -280,18 +280,18 @@ impl Render for RunForm {
             .max_h(px(460.))
             .overflow_y_scroll()
             .text_sm()
-            .child(labelled(s::RUN_ON, Select::new(&self.on_picker)))
+            .child(labelled(s::RUN_ON.get(), Select::new(&self.on_picker)))
             .when(self.found.is_none(), |d| {
                 d.child(crate::ui::pattern::loading(s::RUN_READING, cx))
             })
             .when_some(self.which_picker.as_ref(), |d, p| {
-                d.child(labelled(s::RUN_WORKFLOW, Select::new(p)))
+                d.child(labelled(s::RUN_WORKFLOW.get(), Select::new(p)))
             })
             .when(self.which_picker.is_none(), |d| {
                 // One is not a choice: its name says what will be started.
                 d.children(
                     self.workflow()
-                        .map(|w| labelled(s::RUN_WORKFLOW, shown_name(w))),
+                        .map(|w| labelled(s::RUN_WORKFLOW.get(), shown_name(w))),
                 )
             })
             .children(rows)
@@ -398,7 +398,7 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (s::RUN_CONFIRM, s::RUN_START),
+            (s::RUN_CONFIRM.get(), s::RUN_START.get()),
             body,
             move |this, window, cx| this.start_run(new.clone(), window, cx),
         );

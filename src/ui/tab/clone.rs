@@ -75,7 +75,7 @@ impl Tab {
                             .flex()
                             .flex_col()
                             .gap(rems(0.25))
-                            .child(label(s::CLONE_URL))
+                            .child(label(s::CLONE_URL.get()))
                             .child(crate::ui::size::field(Input::new(&u).cleanable(true))),
                     )
                     .child(
@@ -83,7 +83,7 @@ impl Tab {
                             .flex()
                             .flex_col()
                             .gap(rems(0.25))
-                            .child(label(s::CLONE_SAVE_IN))
+                            .child(label(s::CLONE_SAVE_IN.get()))
                             .child(
                                 div()
                                     .flex()
@@ -143,7 +143,7 @@ impl Tab {
                             div()
                                 .text_sm()
                                 .text_color(theme.muted_foreground)
-                                .child(format!("{} {}", s::CLONE_INTO, target.display())),
+                                .child(crate::msg!("clone-into-path", path = target.display())),
                         )
                     });
             let footer = crate::ui::pattern::dialog_footer()
@@ -228,7 +228,7 @@ impl Tab {
             .and_then(|r| r.parent().map(std::path::Path::to_path_buf))
             .or_else(|| directories::UserDirs::new().map(|d| d.home_dir().to_path_buf()))
             .unwrap_or_default();
-        let start = base.join(s::NEW_REPO_SUGGESTED).display().to_string();
+        let start = base.join(s::NEW_REPO_SUGGESTED.get()).display().to_string();
         // git reports roots with forward slashes; show one kind of separator on Windows.
         #[cfg(windows)]
         let start = start.replace('/', "\\");
@@ -274,7 +274,7 @@ impl Tab {
                             .flex()
                             .flex_col()
                             .gap(rems(0.25))
-                            .child(label(s::NEW_REPO_FOLDER))
+                            .child(label(s::NEW_REPO_FOLDER.get()))
                             .child(
                                 div()
                                     .flex()
@@ -300,7 +300,7 @@ impl Tab {
                             .flex()
                             .flex_col()
                             .gap(rems(0.25))
-                            .child(label(s::NEW_REPO_BRANCH))
+                            .child(label(s::NEW_REPO_BRANCH.get()))
                             .child(crate::ui::size::field(Input::new(&b).cleanable(true))),
                     );
             let footer = crate::ui::pattern::dialog_footer()
@@ -366,7 +366,7 @@ impl Tab {
                             w,
                             cx,
                             ButtonVariant::Primary,
-                            (s::NEW_REPO_COMMIT_TITLE, s::NEW_REPO_COMMIT),
+                            (s::NEW_REPO_COMMIT_TITLE.get(), s::NEW_REPO_COMMIT.get()),
                             s::NEW_REPO_COMMIT_DESC.to_string(),
                             move |this, _, cx| this.new_repo_first_commit(d.clone(), cx),
                         );
@@ -390,7 +390,7 @@ impl Tab {
         self.busy = true;
         cx.spawn(async move |this, cx| {
             let result = async move {
-                branch_ops::first_commit(&git, &dir, s::NEW_REPO_INITIAL_MESSAGE, &log).await
+                branch_ops::first_commit(&git, &dir, s::NEW_REPO_INITIAL_MESSAGE.get(), &log).await
             }
             .await;
             let _ = this.update(cx, |this, cx| {

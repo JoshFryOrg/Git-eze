@@ -130,7 +130,7 @@ fn a_refused_start_names_the_permission(cx: &mut TestAppContext) {
     agree(&h, cx);
     tab.read_with(cx, |t, _| {
         let said = t.op_error.clone().unwrap();
-        assert!(said.contains(s::TOK_REFUSED_RUN), "{said}");
+        assert!(said.contains(s::TOK_REFUSED_RUN.get()), "{said}");
         assert!(said.contains("Actions: Read and write"), "{said}");
         assert!(t.run_of_notice().is_none());
     });
@@ -142,7 +142,7 @@ fn a_server_that_cannot_opens_nothing(cx: &mut TestAppContext) {
     let (h, tab, fake) = opened(cx, tmp.path(), FakeForge::new(Capabilities::NONE));
     assert!(!dialog_open(&h, cx));
     tab.read_with(cx, |t, _| {
-        assert_eq!(t.op_error.as_deref(), Some(s::RUN_UNSUPPORTED))
+        assert_eq!(t.op_error.as_deref(), Some(s::RUN_UNSUPPORTED.get()))
     });
     assert_eq!(starts(&fake), [""; 0]);
 }

@@ -87,12 +87,12 @@ impl Tab {
 
 pub(super) fn field_label(f: Field) -> &'static str {
     match f {
-        Field::Message => s::SEARCH_MESSAGE,
-        Field::Author => s::SEARCH_AUTHOR,
-        Field::Id => s::SEARCH_ID,
-        Field::Changes => s::SEARCH_CHANGES,
-        Field::ChangedLines => s::SEARCH_CHANGED_LINES,
-        Field::Path => s::SEARCH_PATH,
+        Field::Message => s::SEARCH_MESSAGE.get(),
+        Field::Author => s::SEARCH_AUTHOR.get(),
+        Field::Id => s::SEARCH_ID.get(),
+        Field::Changes => s::SEARCH_CHANGES.get(),
+        Field::ChangedLines => s::SEARCH_CHANGED_LINES.get(),
+        Field::Path => s::SEARCH_PATH.get(),
     }
 }
 
@@ -319,9 +319,9 @@ impl Tab {
         self.prompt_checked(
             window,
             cx,
-            (s::VIEW_SAVE_TITLE, s::SAVE),
-            vec![(s::VIEW_NAME_FIELD, String::new())],
-            |v| (!crate::app::views::valid_name(&v[0])).then_some(s::VIEW_NAME_NEEDED),
+            (s::VIEW_SAVE_TITLE.get(), s::SAVE.get()),
+            vec![(s::VIEW_NAME_FIELD.get(), String::new())],
+            |v| (!crate::app::views::valid_name(&v[0])).then_some(s::VIEW_NAME_NEEDED.get()),
             |this, v, _, cx| {
                 let name = v[0].trim().to_string();
                 if !crate::app::views::valid_name(&name) {
@@ -362,9 +362,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::FILTER_AUTHOR_TITLE,
-            vec![(s::FILTER_AUTHOR_FIELD, current)],
-            s::APPLY,
+            s::FILTER_AUTHOR_TITLE.get(),
+            vec![(s::FILTER_AUTHOR_FIELD.get(), current)],
+            s::APPLY.get(),
             |this, v, _, cx| {
                 let mut w = this.walk();
                 w.author = (!v[0].is_empty()).then(|| v[0].clone());
@@ -378,12 +378,12 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::FILTER_DATES_TITLE,
+            s::FILTER_DATES_TITLE.get(),
             vec![
-                (s::FILTER_FROM, w.since.unwrap_or_default()),
-                (s::FILTER_TO, w.until.unwrap_or_default()),
+                (s::FILTER_FROM.get(), w.since.unwrap_or_default()),
+                (s::FILTER_TO.get(), w.until.unwrap_or_default()),
             ],
-            s::APPLY,
+            s::APPLY.get(),
             |this, v, _, cx| {
                 if v.iter().any(|d| !d.is_empty() && !log::is_day(d)) {
                     this.op_error = Some(s::BAD_DAY.to_string());
@@ -415,18 +415,21 @@ impl Tab {
             let mut w = walk.clone();
             w.only.clear();
             let names: Vec<String> = walk.only.iter().map(|f| name(f)).collect();
-            chips.push((format!("{}: {}", s::FILTER_ONLY, names.join(", ")), w));
+            chips.push((crate::msg!("filter-only-list", list = names.join(", ")), w));
         }
         if !walk.hide.is_empty() {
             let mut w = walk.clone();
             w.hide.clear();
             let names: Vec<String> = walk.hide.iter().map(|f| name(f)).collect();
-            chips.push((format!("{}: {}", s::FILTER_HIDDEN, names.join(", ")), w));
+            chips.push((
+                crate::msg!("filter-hidden-list", list = names.join(", ")),
+                w,
+            ));
         }
         if let Some(a) = &walk.author {
             let mut w = walk.clone();
             w.author = None;
-            chips.push((format!("{}: {a}", s::FILTER_BY), w));
+            chips.push((crate::msg!("filter-by-a", a), w));
         }
         if walk.since.is_some() || walk.until.is_some() {
             let mut w = walk.clone();
@@ -435,10 +438,10 @@ impl Tab {
             let text = [
                 walk.since
                     .as_ref()
-                    .map(|d| format!("{} {d}", s::FILTER_FROM_SHORT)),
+                    .map(|d| crate::msg!("filter-from-short-d", d)),
                 walk.until
                     .as_ref()
-                    .map(|d| format!("{} {d}", s::FILTER_TO_SHORT)),
+                    .map(|d| crate::msg!("filter-to-short-d", d)),
             ]
             .into_iter()
             .flatten()
@@ -761,7 +764,7 @@ impl Tab {
                 for rev in [&a, &b] {
                     match repo.resolve_commit(rev).await {
                         Ok(id) => ids.push(id),
-                        Err(_) => return Err(format!("{rev} {}", s::NOT_A_REVISION)),
+                        Err(_) => return Err(crate::msg!("not-a-revision-rev", rev)),
                     }
                 }
                 Ok(ids)
@@ -813,9 +816,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::COMPARE_TITLE,
-            vec![(s::COMPARE_FIELD, String::new())],
-            s::COMPARE,
+            s::COMPARE_TITLE.get(),
+            vec![(s::COMPARE_FIELD.get(), String::new())],
+            s::COMPARE.get(),
             move |this, v, _, cx| {
                 if !v[0].is_empty() {
                     this.pick_pair(a.clone(), v[0].clone(), cx);
@@ -870,9 +873,9 @@ impl Tab {
             self.confirm(
                 window,
                 cx,
-                s::CHECKOUT_FILE_TITLE,
+                s::CHECKOUT_FILE_TITLE.get(),
                 what,
-                s::CHECKOUT_FILE_OK,
+                s::CHECKOUT_FILE_OK.get(),
                 run,
             );
         } else {
@@ -881,7 +884,7 @@ impl Tab {
     }
 
     fn checkout_description(&self, _: &App) -> String {
-        format!("{} {}", s::CHECKOUT_FILE_BODY, s::CHECKOUT_FILE_BODY_END)
+        crate::msg!("checkout-file-body-whole")
     }
 
     /// The items every file menu gains: history, blame, take the file from this revision, copy
@@ -914,12 +917,12 @@ impl Tab {
             let mut menu = menu
                 .separator()
                 .item(item(
-                    s::FILE_HISTORY,
+                    s::FILE_HISTORY.get(),
                     Rc::new(move |t, _, cx| t.open_file_history(p1.clone(), cx)),
                 ))
                 .item(
                     item(
-                        s::BLAME,
+                        s::BLAME.get(),
                         Rc::new(move |t, _, cx| t.open_blame(r2.clone(), p2.clone(), false, cx)),
                     )
                     .disabled(gone),
@@ -927,7 +930,7 @@ impl Tab {
             if let Some(r3) = r3 {
                 menu = menu.item(
                     item(
-                        s::CHECKOUT_FILE_HERE,
+                        s::CHECKOUT_FILE_HERE.get(),
                         Rc::new(move |t, w, cx| t.checkout_file(r3.clone(), p3.clone(), w, cx)),
                     )
                     .disabled(gone),
@@ -964,10 +967,18 @@ impl Tab {
 
 /// The commit menu's explore items: compare with a typed revision, and browse.
 pub(super) fn commit_explore_items(menu: Menu, weak: &WeakEntity<Tab>, id: &str) -> Menu {
-    menu.item(commit_action(weak, s::COMPARE_WITH, id, Tab::compare_with))
-        .item(commit_action(weak, s::BROWSE_FILES, id, |t, id, _, cx| {
-            t.browse_at(id, cx)
-        }))
+    menu.item(commit_action(
+        weak,
+        s::COMPARE_WITH.get(),
+        id,
+        Tab::compare_with,
+    ))
+    .item(commit_action(
+        weak,
+        s::BROWSE_FILES.get(),
+        id,
+        |t, id, _, cx| t.browse_at(id, cx),
+    ))
 }
 
 /// A ref menu's explore items: show only, also show, hide, compare.
@@ -994,21 +1005,21 @@ pub(super) fn ref_explore_items(
     let m = menu
         .separator()
         .item(item(
-            s::SOLO_BRANCH,
+            s::SOLO_BRANCH.get(),
             Rc::new(move |t, _, cx| t.solo_ref(f1.clone(), false, cx)),
         ))
         .when(soloing, |m| {
             m.item(item(
-                s::SOLO_ADD,
+                s::SOLO_ADD.get(),
                 Rc::new(move |t, _, cx| t.solo_ref(f2.clone(), true, cx)),
             ))
         })
         .item(item(
-            s::HIDE_BRANCH,
+            s::HIDE_BRANCH.get(),
             Rc::new(move |t, _, cx| t.hide_ref(f3.clone(), cx)),
         ));
     let weak = weak.clone();
-    crate::ui::menus::sub(m, s::COMPARE_SUBMENU, window, cx, move |m, _, _| {
+    crate::ui::menus::sub(m, s::COMPARE_SUBMENU.get(), window, cx, move |m, _, _| {
         let item = |label: &'static str, f: Act| {
             let weak = weak.clone();
             crate::ui::menus::item(label).on_click(move |_, window, cx| {
@@ -1018,11 +1029,11 @@ pub(super) fn ref_explore_items(
         };
         let (n1, n2) = (n1.clone(), n2.clone());
         m.item(item(
-            s::COMPARE_WITH_CURRENT,
+            s::COMPARE_WITH_CURRENT.get(),
             Rc::new(move |t, w, cx| t.compare_with_current(n1.clone(), w, cx)),
         ))
         .item(item(
-            s::COMPARE_WITH,
+            s::COMPARE_WITH.get(),
             Rc::new(move |t, w, cx| t.compare_with(n2.clone(), w, cx)),
         ))
     })

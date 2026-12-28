@@ -77,7 +77,7 @@ impl Tab {
                                 .map_err(|e| super::branches::error_text(&e))
                         },
                         move |this, _, _| {
-                            this.op_notice = Some(format!("{} {shown}", s::PATCH_SAVED))
+                            this.op_notice = Some(crate::msg!("patch-saved-shown", shown))
                         },
                     );
                 });
@@ -100,9 +100,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::DELETE_FILE_TITLE,
+            s::DELETE_FILE_TITLE.get(),
             desc,
-            s::DELETE_FILE,
+            s::DELETE_FILE.get(),
             move |this, window, cx| {
                 let (root, path) = (root.clone(), path.clone());
                 this.doing(s::DELETING_FILE, "");
@@ -223,11 +223,11 @@ impl Tab {
                     let (a, b, c, d) = (p.clone(), p.clone(), p.clone(), p.clone());
                     menu = menu
                         .item(item(
-                            s::RESOLVE,
+                            s::RESOLVE.get(),
                             Rc::new(move |this, w, cx| this.open_conflict(a.clone(), w, cx)),
                         ))
                         .item(item(
-                            s::TAKE_OURS_FILE,
+                            s::TAKE_OURS_FILE.get(),
                             Rc::new(move |this, w, cx| {
                                 this.resolve_path(b.clone(), w, cx, move |r, p| async move {
                                     let (r, p) = (&r, &p);
@@ -236,7 +236,7 @@ impl Tab {
                             }),
                         ))
                         .item(item(
-                            s::TAKE_THEIRS_FILE,
+                            s::TAKE_THEIRS_FILE.get(),
                             Rc::new(move |this, w, cx| {
                                 this.resolve_path(c.clone(), w, cx, move |r, p| async move {
                                     let (r, p) = (&r, &p);
@@ -246,22 +246,22 @@ impl Tab {
                         ));
                     if has_tool {
                         menu = menu.item(item(
-                            s::OPEN_MERGE_TOOL,
+                            s::OPEN_MERGE_TOOL.get(),
                             Rc::new(move |this, w, cx| this.run_merge_tool(d.clone(), w, cx)),
                         ));
                     }
                     menu = menu.item(item(
-                        s::MARK_RESOLVED,
+                        s::MARK_RESOLVED.get(),
                         Rc::new(move |this, w, cx| this.stage_paths(vec![p.clone()], w, cx)),
                     ));
                 } else if kind == ListKind::Staged {
                     menu = menu.item(item(
-                        s::UNSTAGE,
+                        s::UNSTAGE.get(),
                         Rc::new(move |this, w, cx| this.unstage_paths(vec![p.clone()], w, cx)),
                     ));
                 } else {
                     menu = menu.item(item(
-                        s::STAGE,
+                        s::STAGE.get(),
                         Rc::new(move |this, w, cx| this.stage_paths(vec![p.clone()], w, cx)),
                     ));
                 }
@@ -269,7 +269,7 @@ impl Tab {
                     let e = entry.clone();
                     let staged = kind == ListKind::Staged;
                     menu = menu.item(item(
-                        s::DISCARD,
+                        s::DISCARD.get(),
                         Rc::new(move |this, w, cx| this.discard_file(e.clone(), staged, w, cx)),
                     ));
                 }
@@ -279,23 +279,23 @@ impl Tab {
                     let (a, b, c, d) = (ep.clone(), ep.clone(), ep.clone(), ep);
                     menu = menu
                         .item(item(
-                            s::STASH_FILE,
+                            s::STASH_FILE.get(),
                             Rc::new(move |this, w, cx| this.stash_file(a.clone(), w, cx)),
                         ))
                         .item(item(
-                            s::OPEN_DIFF_TOOL,
+                            s::OPEN_DIFF_TOOL.get(),
                             Rc::new(move |this, w, cx| {
                                 this.open_difftool(b.clone(), staged, w, cx)
                             }),
                         ))
                         .item(item(
-                            s::CREATE_FILE_PATCH,
+                            s::CREATE_FILE_PATCH.get(),
                             Rc::new(move |this, w, cx| {
                                 this.save_file_patch(c.clone(), staged, w, cx)
                             }),
                         ))
                         .item(item(
-                            s::DELETE_FILE,
+                            s::DELETE_FILE.get(),
                             Rc::new(move |this, w, cx| this.delete_file(d.clone(), w, cx)),
                         ));
                 }
@@ -303,7 +303,7 @@ impl Tab {
                     let (weak, ipath) = (weak.clone(), entry.path.clone());
                     menu = crate::ui::menus::sub(
                         menu.separator(),
-                        s::IGNORE_SUBMENU,
+                        s::IGNORE_SUBMENU.get(),
                         window,
                         cx,
                         move |mut m, _, _| {
@@ -338,7 +338,7 @@ impl Tab {
             // The working-tree copy: from a commit's list too, while the file is still there.
             let editable = !gone || kind != ListKind::Commit;
             let (pe, po, weak) = (path.clone(), path.clone(), weak.clone());
-            crate::ui::menus::sub(menu, s::OPEN_SUBMENU, window, cx, move |m, _, _| {
+            crate::ui::menus::sub(menu, s::OPEN_SUBMENU.get(), window, cx, move |m, _, _| {
                 let (pe, po, we, wo) = (pe.clone(), po.clone(), weak.clone(), weak.clone());
                 let m = if editable {
                     m.item(

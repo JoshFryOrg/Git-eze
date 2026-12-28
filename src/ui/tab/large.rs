@@ -15,8 +15,8 @@ use crate::ui::zoom::px;
 /// Plain words for a suggested setting.
 fn tune_words(t: &Tune) -> (&'static str, &'static str) {
     match t.key {
-        "core.fsmonitor" => (s::TUNE_MONITOR, s::TUNE_MONITOR_WHY),
-        _ => (s::TUNE_MANY_FILES, s::TUNE_MANY_FILES_WHY),
+        "core.fsmonitor" => (s::TUNE_MONITOR.get(), s::TUNE_MONITOR_WHY.get()),
+        _ => (s::TUNE_MANY_FILES.get(), s::TUNE_MANY_FILES_WHY.get()),
     }
 }
 
@@ -61,7 +61,7 @@ impl Tab {
         let hint = if tops.is_empty() {
             String::new()
         } else {
-            format!("{} {}", s::SPARSE_TOPS, tops.join(", "))
+            crate::msg!("sparse-tops-list", list = tops.join(", "))
         };
         let state = if sp.enabled {
             s::SPARSE_ON
@@ -127,7 +127,7 @@ impl Tab {
     fn sparse_apply(&mut self, text: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let dirs = match text.as_deref().map(large::parse_dirs) {
             Some(Err(bad)) => {
-                self.op_error = Some(format!("{} {bad}", s::SPARSE_BAD));
+                self.op_error = Some(crate::msg!("sparse-bad-bad", bad));
                 cx.notify();
                 return;
             }
@@ -147,7 +147,7 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (s::SPARSE_TITLE, s::SPARSE_GO),
+            (s::SPARSE_TITLE.get(), s::SPARSE_GO.get()),
             desc,
             move |this, w, cx| {
                 let dirs = dirs.clone();
@@ -277,7 +277,7 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (s::TUNE_TITLE, s::TUNE_ON),
+            (s::TUNE_TITLE.get(), s::TUNE_ON.get()),
             format!("{name}\n\n{} {key} = {value}", s::TUNE_CONFIRM),
             move |this, w, cx| {
                 this.doing(s::SAVING_SETTING, "");

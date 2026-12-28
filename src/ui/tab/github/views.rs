@@ -62,7 +62,7 @@ impl Tab {
         let filtered = g.filtered(self.pr_filter);
         out.push(
             header(
-                format!("{} ({})", s::PULL_REQUESTS, g.prs.len()),
+                crate::msg!("pull-requests-count", count = g.prs.len()),
                 "gh-pr-head",
                 cx,
             )
@@ -138,22 +138,22 @@ impl Tab {
                     .px_1()
                     .child(filter_button(
                         "prf-assigned",
-                        s::PR_ASSIGNED,
-                        s::PR_ASSIGNED_TIP,
+                        s::PR_ASSIGNED.get(),
+                        s::PR_ASSIGNED_TIP.get(),
                         PrFilter::Assigned,
                         cx,
                     ))
                     .child(filter_button(
                         "prf-review",
-                        s::PR_REVIEW,
-                        s::PR_REVIEW_TIP,
+                        s::PR_REVIEW.get(),
+                        s::PR_REVIEW_TIP.get(),
                         PrFilter::ReviewRequested,
                         cx,
                     ))
                     .child(filter_button(
                         "prf-all",
-                        s::PR_ALL,
-                        s::PR_ALL_TIP,
+                        s::PR_ALL.get(),
+                        s::PR_ALL_TIP.get(),
                         PrFilter::All,
                         cx,
                     ))
@@ -185,7 +185,7 @@ impl Tab {
                 );
             }
             if filtered.is_empty() && g.updated.is_some() {
-                out.push(note("gh-no-prs", s::NO_PRS).into_any_element());
+                out.push(note("gh-no-prs", s::NO_PRS.get()).into_any_element());
             }
         }
         let open = self.pr_view.as_ref().map(|v| v.number);
@@ -197,7 +197,7 @@ impl Tab {
         let prs = std::mem::take(&mut out);
         out.push(
             header(
-                format!("{} ({})", s::ISSUES, g.issues.len()),
+                crate::msg!("issues-count", count = g.issues.len()),
                 "gh-issue-head",
                 cx,
             )
@@ -221,7 +221,7 @@ impl Tab {
             } else {
                 s::NO_ISSUES_HERE
             };
-            out.push(note("gh-no-issues", text).into_any_element());
+            out.push(note("gh-no-issues", text.get()).into_any_element());
         }
         let issues: &[forge_api::Issue] = if self.section_open("issues") {
             &filtered_issues
@@ -296,7 +296,7 @@ impl Tab {
             self.section_header(
                 "actions",
                 crate::ui::icons::ACTIONS,
-                format!("{} ({})", s::ACTIONS, runs.len()),
+                crate::msg!("actions-count", count = runs.len()),
                 cx,
             )
             .when(able, |d| {
@@ -356,11 +356,10 @@ impl Tab {
         let theme = cx.theme().clone();
         let (glyph, colour, check_words) = check_look(pr.checks(), &theme);
         let mut tip = format!(
-            "#{} {}\n{} {}",
+            "#{} {}\n{}",
             pr.number,
             pr.title,
-            s::PR_BY,
-            pr.author.login
+            crate::msg!("pr-by-login", login = pr.author.login)
         );
         if pr.is_draft {
             tip.push_str(&format!("\n{}", s::DRAFT));

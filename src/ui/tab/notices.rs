@@ -30,7 +30,7 @@ impl Tab {
         let log = self.log.clone();
         cx.spawn(async move |_, _| {
             for n in fresh {
-                notify::show_os(&dir, &log, s::NOTE_APP, &words(&n)).await;
+                notify::show_os(&dir, &log, s::NOTE_APP.get(), &words(&n)).await;
             }
         })
         .detach();
@@ -46,7 +46,7 @@ impl Tab {
         let label = if unread == 0 {
             s::TB_NOTES.to_string()
         } else {
-            format!("{} {unread}", s::TB_NOTES)
+            crate::msg!("tb-notes-unread", unread)
         };
         Some(
             self.tool("notices", crate::ui::icons::NOTICES, label)

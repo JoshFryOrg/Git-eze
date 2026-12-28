@@ -105,22 +105,8 @@ fn draws_every_screen_in(theme: ThemeChoice, name: &str, cx: &mut TestAppContext
     });
     h.settle(cx);
     assert!(dialog_open(&h, cx), "the remote-checkout dialog opened");
-    assert_eq!(
-        label(&h, cx, "rco-keep"),
-        format!(
-            "{} topic {}",
-            s::REMOTE_CHECKOUT_KEEP_A,
-            s::REMOTE_CHECKOUT_KEEP_B
-        )
-    );
-    assert_eq!(
-        label(&h, cx, "rco-reset"),
-        format!(
-            "{} topic {} origin",
-            s::REMOTE_CHECKOUT_RESET_A,
-            s::REMOTE_CHECKOUT_RESET_B
-        )
-    );
+    assert_eq!(label(&h, cx, "rco-keep"), "Switch to topic as it is");
+    assert_eq!(label(&h, cx, "rco-reset"), "Replace topic with origin");
     h.with(cx, |window, cx| window.click("rco-cancel", cx));
     h.settle(cx);
     assert!(!dialog_open(&h, cx), "Cancel closed it");
@@ -805,8 +791,8 @@ fn a_changed_video_offers_the_system_player_for_each_side(cx: &mut TestAppContex
         )
     });
     h.settle(cx);
-    assert!(label(&h, cx, "fp-play-0").starts_with(s::FP_OPEN_PLAYER));
-    assert!(label(&h, cx, "fp-play-1").contains(s::IMAGE_AFTER));
+    assert!(label(&h, cx, "fp-play-0").starts_with(s::FP_OPEN_PLAYER.get()));
+    assert!(label(&h, cx, "fp-play-1").contains(s::IMAGE_AFTER.get()));
 }
 
 /// A click on the dimmed layer outside the repository picker closes it.

@@ -659,10 +659,13 @@ impl Tab {
                         .text_color(theme.muted_foreground),
                 ),
                 GraphColumn::Date => out.child(
-                    clip(("date", ix), time::relative(commit.author_time, now))
-                        .flex_none()
-                        .w(px(prefs.date_width))
-                        .text_color(theme.muted_foreground),
+                    clip(
+                        ("date", ix),
+                        crate::ui::strings::ago(commit.author_time, now),
+                    )
+                    .flex_none()
+                    .w(px(prefs.date_width))
+                    .text_color(theme.muted_foreground),
                 ),
                 GraphColumn::Sha => out.child(
                     div()

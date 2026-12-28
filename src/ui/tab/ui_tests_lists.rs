@@ -171,7 +171,7 @@ fn an_alias_replaces_the_folder_name_and_an_empty_one_gives_it_back(cx: &mut Tes
 #[test]
 fn stage_items_have_their_own_icons_not_the_tag() {
     use crate::ui::{icons, strings as s};
-    assert_eq!(icons::for_menu(s::STAGE_FOLDER), icons::STAGE);
-    assert_eq!(icons::for_menu(s::UNSTAGE_FOLDER), icons::UNSTAGE);
-    assert_eq!(icons::for_menu(s::CREATE_TAG), icons::TAG);
+    assert_eq!(icons::for_menu(s::STAGE_FOLDER.get()), icons::STAGE);
+    assert_eq!(icons::for_menu(s::UNSTAGE_FOLDER.get()), icons::UNSTAGE);
+    assert_eq!(icons::for_menu(s::CREATE_TAG.get()), icons::TAG);
 }

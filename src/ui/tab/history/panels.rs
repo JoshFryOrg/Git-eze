@@ -6,11 +6,11 @@ use crate::ui::zoom::px;
 /// The paused operation in words, for the banner over the graph and the tab's mark.
 pub(in crate::ui::tab) fn paused_words(op: InProgress) -> &'static str {
     match op {
-        InProgress::Merge => s::IN_PROGRESS_MERGE,
-        InProgress::CherryPick => s::IN_PROGRESS_CHERRY_PICK,
-        InProgress::Revert => s::IN_PROGRESS_REVERT,
-        InProgress::Rebase => s::IN_PROGRESS_REBASE,
-        InProgress::Am => s::IN_PROGRESS_AM,
+        InProgress::Merge => s::IN_PROGRESS_MERGE.get(),
+        InProgress::CherryPick => s::IN_PROGRESS_CHERRY_PICK.get(),
+        InProgress::Revert => s::IN_PROGRESS_REVERT.get(),
+        InProgress::Rebase => s::IN_PROGRESS_REBASE.get(),
+        InProgress::Am => s::IN_PROGRESS_AM.get(),
     }
 }
 
@@ -81,12 +81,12 @@ impl Tab {
         self.field_dialog(
             window,
             cx,
-            (s::STASH_TITLE, s::STASH_MESSAGE, s::STASH),
+            (s::STASH_TITLE.get(), s::STASH_MESSAGE.get(), s::STASH.get()),
             input,
             super::ai_assist::AiField {
                 id: "stash-ai",
-                label: s::AI_MESSAGE,
-                tip: s::AI_STASH_TIP,
+                label: s::AI_MESSAGE.get(),
+                tip: s::AI_STASH_TIP.get(),
                 assist,
                 choices: None,
             },
@@ -150,9 +150,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::STASH_DROP_TITLE,
-            format!("{} {sel} \"{message}\"", s::STASH_DROP_DESC),
-            s::DELETE,
+            s::STASH_DROP_TITLE.get(),
+            crate::msg!("stash-drop-desc-sel-message", sel, message),
+            s::DELETE.get(),
             move |this, w, cx| {
                 let sel = sel.clone();
                 this.doing(s::DELETING_STASH, "");
@@ -180,7 +180,7 @@ impl Tab {
             .is_some_and(|s| s.last_discarded().is_some() || (s.undo.is_ok() && !s.undo_pushed));
         let redo = state.and_then(|s| s.current_redo());
         let redo_tip = redo.map_or(s::NOTHING_TO_REDO.to_string(), |r| {
-            format!("{} {}", s::REDO_TIP, r.what)
+            crate::msg!("redo-tip-what", what = r.what)
         });
         let can_pop = state.is_some_and(|s| !s.stashes.is_empty());
         let bare = self.repo.as_ref().is_some_and(|s| s.repo.bare);
@@ -264,8 +264,7 @@ impl Tab {
         let resolved_some = state.is_some_and(|s| !s.resolved.is_empty());
         let need_you = match conflicts {
             0 => String::new(),
-            1 => s::NEED_YOU_ONE.to_string(),
-            n => format!("{n} {}", s::NEED_YOU_MANY),
+            n => crate::msg!("need-you", n),
         };
         let resolve_btn = |cx: &mut Context<Self>| {
             crate::ui::button::primary("op-resolve", crate::ui::button::Size::Small)
@@ -285,7 +284,7 @@ impl Tab {
                         .child(
                             clip(
                                 "stash-conflicts",
-                                format!("{} {need_you}", s::STASH_CONFLICTS),
+                                crate::msg!("stash-conflicts-need-you", need_you),
                             )
                             .flex_1(),
                         )
@@ -295,7 +294,7 @@ impl Tab {
             .when_some(op, |d, op| {
                 let text = match op {
                     InProgress::Rebase if conflicts == 0 && !resolved_some => {
-                        s::IN_PROGRESS_REBASE_STOPPED
+                        s::IN_PROGRESS_REBASE_STOPPED.get()
                     }
                     op => paused_words(op),
                 };
@@ -309,7 +308,7 @@ impl Tab {
                 let text = if conflicts > 0 {
                     format!("{text} {need_you}")
                 } else if resolved_some {
-                    format!("{text} {}", s::ALL_RESOLVED)
+                    crate::msg!("all-resolved-text", text)
                 } else {
                     text
                 };
@@ -325,9 +324,9 @@ impl Tab {
             .when_some(self.hook_failure.as_ref(), |d, f| {
                 let title = match f.op {
                     HookedOp::Commit => {
-                        format!("{} ({}).", s::HOOK_COMMIT_FAILED, f.hooks.join(", "))
+                        crate::msg!("hook-commit-failed-list", list = f.hooks.join(", "))
                     }
-                    HookedOp::Push => format!("{}.", s::HOOK_PUSH_FAILED),
+                    HookedOp::Push => crate::msg!("hook-push-failed-both"),
                 };
                 d.child(
                     crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
@@ -431,7 +430,7 @@ impl Tab {
             self.section_header(
                 "stashes",
                 crate::ui::icons::STASH,
-                format!("{} ({})", s::STASHES, state.stashes.len()),
+                crate::msg!("stashes-count", count = state.stashes.len()),
                 cx,
             )
             .into_any_element(),
@@ -447,14 +446,14 @@ impl Tab {
                 self.section_header(
                     "hooks",
                     crate::ui::icons::HOOKS,
-                    format!("{} ({})", s::HOOKS, state.hooks.names.len()),
+                    crate::msg!("hooks-count", count = state.hooks.names.len()),
                     cx,
                 )
                 .into_any_element(),
             );
         }
         if !state.hooks.names.is_empty() && self.section_open("hooks") {
-            let tip = format!("{} {}", s::HOOKS_TIP, state.hooks.dir.display());
+            let tip = crate::msg!("hooks-tip-path", path = state.hooks.dir.display());
             for (ix, name) in state.hooks.names.iter().enumerate() {
                 out.push(
                     div()

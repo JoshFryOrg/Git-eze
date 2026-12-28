@@ -68,19 +68,21 @@ fn starter() -> Flow {
 fn fields_of(step: &Step) -> Vec<(&'static str, String)> {
     match step {
         Step::Fetch | Step::Pull | Step::Push => Vec::new(),
-        Step::Switch { branch } | Step::Merge { branch } => vec![(s::FLOW_BRANCH, branch.clone())],
+        Step::Switch { branch } | Step::Merge { branch } => {
+            vec![(s::FLOW_BRANCH.get(), branch.clone())]
+        }
         Step::Tag { name, message } => vec![
-            (s::FLOW_TAG, name.clone()),
-            (s::FLOW_MESSAGE, message.clone()),
+            (s::FLOW_TAG.get(), name.clone()),
+            (s::FLOW_MESSAGE.get(), message.clone()),
         ],
-        Step::PushTag { name } => vec![(s::FLOW_TAG, name.clone())],
+        Step::PushTag { name } => vec![(s::FLOW_TAG.get(), name.clone())],
         Step::StartRun { workflow, on, .. } => {
             vec![
-                (s::FLOW_WORKFLOW, workflow.clone()),
-                (s::FLOW_ON, on.clone()),
+                (s::FLOW_WORKFLOW.get(), workflow.clone()),
+                (s::FLOW_ON.get(), on.clone()),
             ]
         }
-        Step::Command { run } => vec![(s::FLOW_PROGRAM, join_words(run))],
+        Step::Command { run } => vec![(s::FLOW_PROGRAM.get(), join_words(run))],
     }
 }
 

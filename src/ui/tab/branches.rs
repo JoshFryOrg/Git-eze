@@ -43,17 +43,17 @@ pub(super) fn error_text(e: &GitError) -> String {
 pub(super) fn plain_error(stderr: &str) -> Option<&'static str> {
     use crate::git::problem::{self, Problem};
     Some(match problem::classify(stderr)? {
-        Problem::NoRemote => s::ERR_NO_REMOTE,
-        Problem::Behind => s::ERR_BEHIND,
-        Problem::StaleLease => s::ERR_STALE_LEASE,
-        Problem::SignIn => s::ERR_SIGN_IN,
-        Problem::SshKey => s::ERR_SSH_KEY,
-        Problem::NotFound => s::ERR_NOT_FOUND,
-        Problem::Offline => s::ERR_OFFLINE,
-        Problem::RemoteExists => s::ERR_REMOTE_EXISTS,
-        Problem::NoCommits => s::ERR_NO_COMMITS,
-        Problem::LocalChanges => s::ERR_LOCAL_CHANGES,
-        Problem::Locked => s::ERR_LOCKED,
+        Problem::NoRemote => s::ERR_NO_REMOTE.get(),
+        Problem::Behind => s::ERR_BEHIND.get(),
+        Problem::StaleLease => s::ERR_STALE_LEASE.get(),
+        Problem::SignIn => s::ERR_SIGN_IN.get(),
+        Problem::SshKey => s::ERR_SSH_KEY.get(),
+        Problem::NotFound => s::ERR_NOT_FOUND.get(),
+        Problem::Offline => s::ERR_OFFLINE.get(),
+        Problem::RemoteExists => s::ERR_REMOTE_EXISTS.get(),
+        Problem::NoCommits => s::ERR_NO_COMMITS.get(),
+        Problem::LocalChanges => s::ERR_LOCAL_CHANGES.get(),
+        Problem::Locked => s::ERR_LOCKED.get(),
     })
 }
 
@@ -109,7 +109,7 @@ impl Tab {
     /// Cancel button, then refreshes.
     pub(super) fn run_long<F: Future<Output = Result<(), GitError>> + Send + 'static>(
         &mut self,
-        label: &'static str,
+        label: s::Text,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(Repo, Progress) -> F + Send + 'static,
@@ -120,7 +120,7 @@ impl Tab {
     /// As `run_long`, with `on_ok` after a success.
     pub(super) fn run_long_then<F: Future<Output = Result<(), GitError>> + Send + 'static>(
         &mut self,
-        label: &'static str,
+        label: s::Text,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(Repo, Progress) -> F + Send + 'static,
@@ -141,7 +141,7 @@ impl Tab {
     /// As `run_long_then`, with `on_err` deciding how a failure is shown.
     pub(super) fn run_long_full<F: Future<Output = Result<(), String>> + Send + 'static>(
         &mut self,
-        label: &'static str,
+        label: s::Text,
         window: &mut Window,
         cx: &mut Context<Self>,
         f: impl FnOnce(Repo, Progress) -> F + Send + 'static,
@@ -162,11 +162,7 @@ impl Tab {
     }
 
     /// Shows the progress banner and repaints it while the command runs.
-    pub(super) fn start_progress(
-        &mut self,
-        label: &'static str,
-        cx: &mut Context<Self>,
-    ) -> Progress {
+    pub(super) fn start_progress(&mut self, label: s::Text, cx: &mut Context<Self>) -> Progress {
         let p = Progress::default();
         self.progress = Some(p.clone());
         self.activity_begin(Some(s::Doing::long(label)), cx);
@@ -284,9 +280,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::CREATE_BRANCH_TITLE,
-            vec![(s::BRANCH_NAME, String::new())],
-            s::CREATE_BRANCH,
+            s::CREATE_BRANCH_TITLE.get(),
+            vec![(s::BRANCH_NAME.get(), String::new())],
+            s::CREATE_BRANCH.get(),
             move |this, v, window, cx| {
                 let (name, at) = (v[0].clone(), at.clone());
                 this.doing(s::CREATING_BRANCH, &name);
@@ -335,7 +331,7 @@ impl Tab {
                         let req = branch_name::request(&description, &prefixes);
                         Ok((
                             req,
-                            super::ai_assist::Sends::Only(s::AI_BRANCH_SENDS),
+                            super::ai_assist::Sends::Only(s::AI_BRANCH_SENDS.get()),
                             repo.clone(),
                         ))
                     },
@@ -356,12 +352,16 @@ impl Tab {
         self.field_dialog(
             window,
             cx,
-            (s::CREATE_BRANCH_TITLE, s::BRANCH_NAME, s::CREATE_BRANCH),
+            (
+                s::CREATE_BRANCH_TITLE.get(),
+                s::BRANCH_NAME.get(),
+                s::CREATE_BRANCH.get(),
+            ),
             name_in,
             super::ai_assist::AiField {
                 id: "branch-ai",
-                label: s::AI_BRANCH_SUGGEST,
-                tip: s::AI_BRANCH_TIP,
+                label: s::AI_BRANCH_SUGGEST.get(),
+                tip: s::AI_BRANCH_TIP.get(),
                 assist,
                 choices: Some(names),
             },
@@ -397,20 +397,20 @@ impl Tab {
             let tags = st.refs.iter().filter(|r| r.kind == RefKind::Tag);
             crate::app::version_order::next(&tags.map(|r| r.name.as_str()).collect::<Vec<_>>())
         });
-        let mut fields = vec![(s::TAG_NAME, next.unwrap_or_default())];
+        let mut fields = vec![(s::TAG_NAME.get(), next.unwrap_or_default())];
         if annotated {
-            fields.push((s::TAG_MESSAGE, String::new()));
+            fields.push((s::TAG_MESSAGE.get(), String::new()));
         }
         self.prompt(
             window,
             cx,
             if annotated {
-                s::CREATE_ANNOTATED_TAG_TITLE
+                s::CREATE_ANNOTATED_TAG_TITLE.get()
             } else {
-                s::CREATE_TAG_TITLE
+                s::CREATE_TAG_TITLE.get()
             },
             fields,
-            s::CREATE_TAG,
+            s::CREATE_TAG.get(),
             move |this, v, window, cx| {
                 let name = v[0].clone();
                 let message = v.get(1).cloned().filter(|m| !m.is_empty());
@@ -673,9 +673,9 @@ pub(super) fn ref_menu(
                         });
                     })
                 };
-                menu.item(open(s::WT_OPEN_ITS, Target::Here))
-                    .item(open(s::WT_OPEN_ITS_TAB, Target::NewTab))
-                    .item(open(s::WT_OPEN_ITS_WINDOW, Target::NewWindow))
+                menu.item(open(s::WT_OPEN_ITS.get(), Target::Here))
+                    .item(open(s::WT_OPEN_ITS_TAB.get(), Target::NewTab))
+                    .item(open(s::WT_OPEN_ITS_WINDOW.get(), Target::NewWindow))
                     .separator()
             }
             _ => menu,
@@ -692,9 +692,9 @@ pub(super) fn ref_menu(
                             let _ = weak.update(cx, |this, cx| f(this, n.clone(), window, cx));
                         })
                     };
-                m.item(item(s::REBASE_CURRENT_ONTO, Tab::rebase_onto))
+                m.item(item(s::REBASE_CURRENT_ONTO.get(), Tab::rebase_onto))
                     .item(item(
-                        s::REBASE_ONTO_INTERACTIVE,
+                        s::REBASE_ONTO_INTERACTIVE.get(),
                         Tab::rebase_onto_interactive,
                     ))
             }
@@ -720,46 +720,59 @@ pub(super) fn ref_menu(
         let built = match r.kind {
             RefKind::Branch => {
                 let m = menu
-                    .item(item(s::CHECKOUT, n.clone(), Tab::checkout_local).disabled(r.is_head))
+                    .item(
+                        item(s::CHECKOUT.get(), n.clone(), Tab::checkout_local).disabled(r.is_head),
+                    )
                     .item(item(
-                        s::CREATE_BRANCH_HERE,
+                        s::CREATE_BRANCH_HERE.get(),
                         n.clone(),
                         Tab::create_branch_at,
                     ))
                     .map(catch_up)
                     .item(
-                        item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch)
+                        item(s::MERGE_INTO_CURRENT.get(), n.clone(), Tab::merge_branch)
                             .disabled(r.is_head),
                     );
                 let m = if r.is_head {
                     m.item(crate::ui::menus::item(s::REBASE_SUBMENU).disabled(true))
                 } else {
-                    crate::ui::menus::sub(m, s::REBASE_SUBMENU, window, cx, rebase_sub(n.clone()))
+                    crate::ui::menus::sub(
+                        m,
+                        s::REBASE_SUBMENU.get(),
+                        window,
+                        cx,
+                        rebase_sub(n.clone()),
+                    )
                 };
                 let m = m
                     .item(super::github::start_pr_item(&weak, &n, can_cr))
                     .separator();
                 let (w, tn) = (weak.clone(), n.clone());
-                let m = crate::ui::menus::sub(m, s::TAG_SUBMENU, window, cx, move |m, _, _| {
-                    let item = |label: &'static str, annotated: bool| {
-                        let (w, tn) = (w.clone(), tn.clone());
-                        crate::ui::menus::item(label).on_click(move |_, window, cx| {
-                            let _ = w.update(cx, |t, cx| {
-                                t.create_tag_at(tn.clone(), annotated, window, cx)
-                            });
-                        })
-                    };
-                    m.item(item(s::CREATE_TAG_HERE, false))
-                        .item(item(s::CREATE_ANNOTATED_TAG_HERE, true))
-                });
+                let m =
+                    crate::ui::menus::sub(m, s::TAG_SUBMENU.get(), window, cx, move |m, _, _| {
+                        let item = |label: &'static str, annotated: bool| {
+                            let (w, tn) = (w.clone(), tn.clone());
+                            crate::ui::menus::item(label).on_click(move |_, window, cx| {
+                                let _ = w.update(cx, |t, cx| {
+                                    t.create_tag_at(tn.clone(), annotated, window, cx)
+                                });
+                            })
+                        };
+                        m.item(item(s::CREATE_TAG_HERE.get(), false))
+                            .item(item(s::CREATE_ANNOTATED_TAG_HERE.get(), true))
+                    });
                 let m = m
-                    .item(item(s::WT_CREATE, n.clone(), |t, n, w, c| {
+                    .item(item(s::WT_CREATE.get(), n.clone(), |t, n, w, c| {
                         t.create_worktree(n.clone(), Some(n), w, c)
                     }))
-                    .item(item(s::SET_UPSTREAM_MENU, n.clone(), Tab::set_upstream))
-                    .item(item(s::RENAME_MENU, n.clone(), Tab::rename_branch))
+                    .item(item(
+                        s::SET_UPSTREAM_MENU.get(),
+                        n.clone(),
+                        Tab::set_upstream,
+                    ))
+                    .item(item(s::RENAME_MENU.get(), n.clone(), Tab::rename_branch))
                     .item(
-                        item(s::DELETE_BRANCH_MENU, n.clone(), Tab::delete_branch)
+                        item(s::DELETE_BRANCH_MENU.get(), n.clone(), Tab::delete_branch)
                             .disabled(r.is_head),
                     )
                     .separator()
@@ -771,59 +784,73 @@ pub(super) fn ref_menu(
                         .as_ref()
                         .map(|g| crate::git::history::github_branch_url(g, &n)),
                 );
-                crate::ui::menus::sub(m, s::COPY_SUBMENU, window, cx, move |m, _, _| {
-                    m.item(copy(s::COPY_BRANCH_NAME, name.clone()))
+                crate::ui::menus::sub(m, s::COPY_SUBMENU.get(), window, cx, move |m, _, _| {
+                    m.item(copy(s::COPY_BRANCH_NAME.get(), name.clone()))
                         .item(match &link {
-                            Some(l) => copy(s::COPY_BRANCH_LINK, l.clone()),
+                            Some(l) => copy(s::COPY_BRANCH_LINK.get(), l.clone()),
                             None => crate::ui::menus::item(s::COPY_BRANCH_LINK).disabled(true),
                         })
                 })
             }
             RefKind::Remote => {
                 let m = menu
-                    .item(item(s::CHECKOUT_TRACKING, n.clone(), Tab::checkout_remote))
                     .item(item(
-                        s::CREATE_BRANCH_HERE,
+                        s::CHECKOUT_TRACKING.get(),
+                        n.clone(),
+                        Tab::checkout_remote,
+                    ))
+                    .item(item(
+                        s::CREATE_BRANCH_HERE.get(),
                         n.clone(),
                         Tab::create_branch_at,
                     ))
                     .map(catch_up)
-                    .item(item(s::MERGE_INTO_CURRENT, n.clone(), Tab::merge_branch));
-                crate::ui::menus::sub(m, s::REBASE_SUBMENU, window, cx, rebase_sub(n.clone()))
-                    .item(super::github::start_pr_item(&weak, &n, can_cr))
-                    .separator()
                     .item(item(
-                        s::DELETE_REMOTE_BRANCH_MENU,
+                        s::MERGE_INTO_CURRENT.get(),
                         n.clone(),
-                        Tab::delete_remote_branch,
-                    ))
-                    .separator()
-                    .item(copy(s::COPY_BRANCH_NAME, n))
+                        Tab::merge_branch,
+                    ));
+                crate::ui::menus::sub(
+                    m,
+                    s::REBASE_SUBMENU.get(),
+                    window,
+                    cx,
+                    rebase_sub(n.clone()),
+                )
+                .item(super::github::start_pr_item(&weak, &n, can_cr))
+                .separator()
+                .item(item(
+                    s::DELETE_REMOTE_BRANCH_MENU.get(),
+                    n.clone(),
+                    Tab::delete_remote_branch,
+                ))
+                .separator()
+                .item(copy(s::COPY_BRANCH_NAME.get(), n))
             }
             RefKind::Tag => menu
                 .item(item(
-                    s::CHECKOUT_DETACHED,
+                    s::CHECKOUT_DETACHED.get(),
                     r.target.clone(),
                     Tab::checkout_commit,
                 ))
                 .item(item(
-                    s::CREATE_BRANCH_HERE,
+                    s::CREATE_BRANCH_HERE.get(),
                     r.target.clone(),
                     Tab::create_branch_at,
                 ))
                 .separator()
-                .item(item(s::PUSH_TAG, n.clone(), Tab::push_tag))
-                .item(item(s::DELETE_TAG_MENU, n.clone(), Tab::delete_tag))
+                .item(item(s::PUSH_TAG.get(), n.clone(), Tab::push_tag))
+                .item(item(s::DELETE_TAG_MENU.get(), n.clone(), Tab::delete_tag))
                 .separator()
-                .item(copy(s::COPY_TAG_NAME, n)),
+                .item(copy(s::COPY_TAG_NAME.get(), n)),
             RefKind::Stash => menu
-                .item(item(s::STASH_APPLY, n.clone(), Tab::stash_apply))
-                .item(item(s::STASH_POP, n.clone(), Tab::stash_pop))
-                .item(item(s::STASH_VIEW, n.clone(), Tab::view_stash))
+                .item(item(s::STASH_APPLY.get(), n.clone(), Tab::stash_apply))
+                .item(item(s::STASH_POP.get(), n.clone(), Tab::stash_pop))
+                .item(item(s::STASH_VIEW.get(), n.clone(), Tab::view_stash))
                 .separator()
-                .item(item(s::STASH_DROP, n.clone(), Tab::stash_drop))
+                .item(item(s::STASH_DROP.get(), n.clone(), Tab::stash_drop))
                 .separator()
-                .item(copy(s::COPY_STASH_NAME, n)),
+                .item(copy(s::COPY_STASH_NAME.get(), n)),
         };
         let built = super::start_run::with_start_run(built, &weak, &r, cx);
         super::explore::ref_explore_items(built, &weak, &r, soloing, window, cx)
@@ -834,17 +861,15 @@ pub(super) fn ref_menu(
 /// "main has 1 commit that isn't on origin/main. origin/main has 2 commits you don't have.
 /// Resetting keeps a backup of your commits in the Timeline."
 fn remote_checkout_desc(local: &str, remote: &str, ahead: usize, behind: usize) -> String {
-    let mine = if ahead == 1 {
-        format!("{local} has 1 {} {remote}.", s::REMOTE_CHECKOUT_ONE)
-    } else {
-        format!("{local} has {ahead} {} {remote}.", s::REMOTE_CHECKOUT_MANY)
-    };
-    let theirs = match behind {
-        0 => String::new(),
-        1 => format!(" {remote} {}", s::REMOTE_CHECKOUT_THEIRS_ONE),
-        n => format!(" {remote} has {n} {}", s::REMOTE_CHECKOUT_THEIRS_MANY),
-    };
-    format!("{mine}{theirs} {}", s::REMOTE_CHECKOUT_RESET_NOTE)
+    let mine = crate::msg!("remote-checkout-ahead", local, remote, ahead);
+    let backup = s::REMOTE_CHECKOUT_RESET_NOTE;
+    match behind {
+        0 => format!("{mine} {backup}"),
+        _ => format!(
+            "{mine} {} {backup}",
+            crate::msg!("remote-checkout-behind", remote, behind)
+        ),
+    }
 }
 
 #[cfg(test)]

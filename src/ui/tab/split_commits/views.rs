@@ -74,7 +74,7 @@ impl Tab {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.muted_foreground)
-                    .child(format!("{} ({})", s::SC_LEFT, left.len()))
+                    .child(crate::msg!("sc-left-count", count = left.len()))
                     .into_any_element(),
             );
             for c in &left {
@@ -82,7 +82,7 @@ impl Tab {
             }
         }
         let made = ed.plan.made().len();
-        let title = format!("{}: {}", s::SC_TITLE, s::sc_commits(made));
+        let title = crate::msg!("sc-title-commits", made);
         div()
             .flex_1()
             .min_w_0()
@@ -252,8 +252,8 @@ impl Tab {
                     .text_color(theme.muted_foreground)
                     .child(note),
             )
-            .child(step("split-up", "↑", s::SC_UP_TIP, false))
-            .child(step("split-down", "↓", s::SC_DOWN_TIP, true))
+            .child(step("split-up", "↑", s::SC_UP_TIP.get(), false))
+            .child(step("split-down", "↓", s::SC_DOWN_TIP.get(), true))
             .when(ix > 0, |d| {
                 d.child(pointer(
                     button::ghost(("split-join", ix), Size::Small)

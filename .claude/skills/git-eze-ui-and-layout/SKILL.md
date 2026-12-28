@@ -464,4 +464,5 @@ checked (real keyboard chords, light theme by eye).
 - **The diff draws no `@@` header**: each hunk's divider row says "Lines 10–24 · fn name" (`hunk_label`) in a
   band of the theme's `border` colour and holds that hunk's Stage / Unstage / Discard; the bar above the diff
   holds only the selected-lines buttons, or the note that staging is off while whitespace is hidden.
-- English only; the catalog exists so translation can come later.
+- No language but English yet, and no picker until there are two (`decisions/i18n.md` D3); `language` in
+  `settings.toml` sets one by hand. No mirrored layout for right-to-left languages (D2, open).

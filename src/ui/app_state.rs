@@ -60,6 +60,7 @@ pub fn init(cx: &mut App) {
     // Account folders made before accounts per provider move to `forge-accounts/github` first.
     crate::forge::accounts::migrate_at_start();
     let settings = Settings::load();
+    crate::app::i18n::start(settings.language.as_deref());
     let t = Theme::global(cx);
     let base_font = (
         t.font_family.clone(),

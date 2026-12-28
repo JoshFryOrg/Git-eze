@@ -228,7 +228,7 @@ impl Tab {
                         };
                     let menu = if has_repo {
                         menu.item(item(
-                            s::CMD_TOGGLE_TERMINAL,
+                            s::CMD_TOGGLE_TERMINAL.get(),
                             crate::ui::icons::TERMINAL,
                             |t, w, cx| t.click_terminal(w, cx),
                         ))
@@ -236,20 +236,22 @@ impl Tab {
                         menu
                     };
                     menu.item(item(
-                        s::OPEN_REPO,
+                        s::OPEN_REPO.get(),
                         crate::ui::icons::OPEN_REPO,
                         |t, w, cx| t.on_open(&OpenRepo, w, cx),
                     ))
-                    .item(item(s::CLONE_MENU, crate::ui::icons::CLONE, |t, w, cx| {
-                        t.clone_dialog(w, cx)
-                    }))
                     .item(item(
-                        s::NEW_REPO_MENU,
+                        s::CLONE_MENU.get(),
+                        crate::ui::icons::CLONE,
+                        |t, w, cx| t.clone_dialog(w, cx),
+                    ))
+                    .item(item(
+                        s::NEW_REPO_MENU.get(),
                         crate::ui::icons::NEW_REPO,
                         |t, w, cx| t.new_repo_dialog(w, cx),
                     ))
                     .item(item(
-                        log_label,
+                        log_label.get(),
                         crate::ui::icons::COMMAND_LOG,
                         |t, w, cx| t.on_toggle_log(&ToggleLog, w, cx),
                     ))

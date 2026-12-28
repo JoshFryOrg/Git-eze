@@ -141,7 +141,7 @@ impl Tab {
                         branch: branch.clone(),
                         from: from.clone(),
                     },
-                    (s::MERGE_TITLE, s::MERGE_OK),
+                    (s::MERGE_TITLE.get(), s::MERGE_OK.get()),
                     base,
                     move |this, w, cx| {
                         let (branch, from) = (branch.clone(), from.clone());
@@ -161,7 +161,7 @@ impl Tab {
                         branch: branch.clone(),
                         onto: onto.clone(),
                     },
-                    (s::REBASE_ASK_TITLE, s::REBASE_OK),
+                    (s::REBASE_ASK_TITLE.get(), s::REBASE_OK.get()),
                     base,
                     move |this, w, cx| {
                         let (branch, onto) = (branch.clone(), onto.clone());

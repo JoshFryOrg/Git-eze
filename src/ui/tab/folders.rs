@@ -25,9 +25,9 @@ fn folder_list(text: &str) -> Vec<String> {
 
 fn filter_message(e: &FilterError) -> String {
     match e {
-        FilterError::Empty => format!("{} -", s::JOSH_BAD_FOLDER),
-        FilterError::Outside(f) => format!("{} {f}", s::JOSH_BAD_FOLDER),
-        FilterError::Unsupported(f) => format!("{} {f}", s::JOSH_UNSUPPORTED),
+        FilterError::Empty => crate::msg!("josh-bad-folder-both"),
+        FilterError::Outside(f) => crate::msg!("josh-bad-folder-f", f),
+        FilterError::Unsupported(f) => crate::msg!("josh-unsupported-f", f),
     }
 }
 
@@ -108,9 +108,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::JOSH_COMBINED_TITLE,
-            vec![(s::JOSH_FOLDERS, String::new())],
-            s::JOSH_OPEN,
+            s::JOSH_COMBINED_TITLE.get(),
+            vec![(s::JOSH_FOLDERS.get(), String::new())],
+            s::JOSH_OPEN.get(),
             |this, vals, w, cx| {
                 let folders = folder_list(vals.first().map(String::as_str).unwrap_or(""));
                 this.open_folder_view(folders, w, cx);
@@ -139,12 +139,12 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::JOSH_SPLIT_TITLE,
+            s::JOSH_SPLIT_TITLE.get(),
             vec![
-                (s::JOSH_SPLIT_FOLDER_FIELD, folder),
-                (s::JOSH_SPLIT_DEST, dest.display().to_string()),
+                (s::JOSH_SPLIT_FOLDER_FIELD.get(), folder),
+                (s::JOSH_SPLIT_DEST.get(), dest.display().to_string()),
             ],
-            s::JOSH_SPLIT_OK,
+            s::JOSH_SPLIT_OK.get(),
             |this, vals, w, cx| {
                 let (program, root, branch) = match this.josh_ready() {
                     Ok(r) => r,
@@ -185,7 +185,8 @@ impl Tab {
                         }
                     },
                     move |this, (), w, cx| {
-                        this.op_notice = Some(format!("{} {}", s::JOSH_SPLIT_DONE, dest.display()));
+                        this.op_notice =
+                            Some(crate::msg!("josh-split-done-path", path = dest.display()));
                         this.open_repo_in(dest.clone(), Target::NewTab, w, cx);
                         this.refresh_soon(cx);
                     },
@@ -199,9 +200,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::JOSH_CLEAR_TITLE,
+            s::JOSH_CLEAR_TITLE.get(),
             s::JOSH_CLEAR_BODY.into(),
-            s::JOSH_CLEAR,
+            s::JOSH_CLEAR.get(),
             |this, w, cx| {
                 this.doing(s::CLEARING_VIEWS, "");
                 this.run_write_with(
@@ -252,7 +253,7 @@ impl Tab {
                             .map(|w| match w {
                                 WriteBack::Nothing => s::JOSH_NOTHING.to_string(),
                                 WriteBack::Written { commits } => {
-                                    format!("{} {commits}", s::JOSH_WRITTEN)
+                                    crate::msg!("josh-written-commits", commits)
                                 }
                             })
                             .map_err(|e| error_text(&e))
@@ -314,11 +315,11 @@ impl Tab {
             }
             let (a, c) = (folder.clone(), folder.clone());
             menu.item(item(
-                s::JOSH_OPEN_FOLDER,
+                s::JOSH_OPEN_FOLDER.get(),
                 std::rc::Rc::new(move |t, w, cx| t.open_folder_view(vec![a.clone()], w, cx)),
             ))
             .item(item(
-                s::JOSH_SPLIT_FOLDER,
+                s::JOSH_SPLIT_FOLDER.get(),
                 std::rc::Rc::new(move |t, w, cx| t.prompt_split(c.clone(), w, cx)),
             ))
         }
@@ -340,14 +341,14 @@ impl Tab {
                         .tooltip(crate::ui::menus::tip(view.source.display().to_string()))
                         .child(clip(
                             "josh-view",
-                            format!(
-                                "{} {}: {}",
-                                s::JOSH_VIEW_OF,
-                                view.source
+                            crate::msg!(
+                                "josh-view-of-name-label",
+                                name = view
+                                    .source
                                     .file_name()
                                     .map(|n| n.to_string_lossy().to_string())
                                     .unwrap_or_default(),
-                                view.label(),
+                                label = view.label()
                             ),
                         )),
                 )
@@ -360,7 +361,7 @@ impl Tab {
                 ))
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::primary("josh-write", crate::ui::button::Size::Small)
-                        .label(format!("{} → {}", s::JOSH_WRITE_BACK, view.branch))
+                        .label(crate::msg!("josh-write-back-branch", branch = view.branch))
                         .disabled(!ready)
                         .on_click(cx.listener(|this, _, w, cx| this.sync_view(true, w, cx))),
                     !(!ready),
@@ -442,7 +443,7 @@ fn sync_notice(sync: Sync, branch: &str) -> Option<String> {
     match sync {
         Sync::Updated => Some(s::JOSH_UPDATED.to_string()),
         Sync::Current { .. } => Some(s::JOSH_CURRENT.to_string()),
-        Sync::Diverged { .. } => Some(format!("{}{branch}", s::JOSH_DIVERGED)),
+        Sync::Diverged { .. } => Some(crate::msg!("josh-diverged-on", branch)),
     }
 }
 

@@ -456,7 +456,7 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (s::SC_CONFIRM_TITLE, s::SC_CREATE),
+            (s::SC_CONFIRM_TITLE.get(), s::SC_CREATE.get()),
             s::sc_confirm(groups.len(), ed.plan.left().len()),
             |this, window, cx| this.make_split(window, cx),
         );

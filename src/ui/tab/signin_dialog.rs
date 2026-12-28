@@ -80,15 +80,15 @@ pub(super) struct SignInFlow {
 /// The checklist label of each feature.
 fn feature_label(f: Feature) -> &'static str {
     match f {
-        Feature::Browse => s::TOK_FEATURE_BROWSE,
-        Feature::Push => s::TOK_FEATURE_PUSH,
-        Feature::ViewPulls => s::TOK_FEATURE_VIEW_PRS,
-        Feature::WritePulls => s::TOK_FEATURE_WRITE_PRS,
-        Feature::ReadIssues => s::TOK_FEATURE_READ_ISSUES,
-        Feature::WriteIssues => s::TOK_FEATURE_WRITE_ISSUES,
-        Feature::Checks => s::TOK_FEATURE_CHECKS,
-        Feature::Runs => s::TOK_FEATURE_RUNS,
-        Feature::Updates => s::TOK_FEATURE_UPDATES,
+        Feature::Browse => s::TOK_FEATURE_BROWSE.get(),
+        Feature::Push => s::TOK_FEATURE_PUSH.get(),
+        Feature::ViewPulls => s::TOK_FEATURE_VIEW_PRS.get(),
+        Feature::WritePulls => s::TOK_FEATURE_WRITE_PRS.get(),
+        Feature::ReadIssues => s::TOK_FEATURE_READ_ISSUES.get(),
+        Feature::WriteIssues => s::TOK_FEATURE_WRITE_ISSUES.get(),
+        Feature::Checks => s::TOK_FEATURE_CHECKS.get(),
+        Feature::Runs => s::TOK_FEATURE_RUNS.get(),
+        Feature::Updates => s::TOK_FEATURE_UPDATES.get(),
     }
 }
 
@@ -116,26 +116,25 @@ pub(super) fn summary_line(features: &[Feature]) -> String {
 pub(super) fn refusal_text(command: &str, stderr: &str) -> Option<String> {
     let r = permissions::refusal_of(command, stderr)?;
     let what = match r {
-        Refusal::Push => s::TOK_REFUSED_PUSH,
-        Refusal::PullRequest => s::TOK_REFUSED_PR,
-        Refusal::Issue => s::TOK_REFUSED_ISSUE,
-        Refusal::Run => s::TOK_REFUSED_RUN,
+        Refusal::Push => s::TOK_REFUSED_PUSH.get(),
+        Refusal::PullRequest => s::TOK_REFUSED_PR.get(),
+        Refusal::Issue => s::TOK_REFUSED_ISSUE.get(),
+        Refusal::Run => s::TOK_REFUSED_RUN.get(),
         Refusal::Other => "",
     };
     let first = match r.needs() {
-        Some((p, a)) => format!(
-            "{} {what} {} {}: {}.",
-            s::TOK_REFUSED_READ_ONLY,
-            s::TOK_REFUSED_NEEDS,
-            p.name(),
-            a.name()
+        Some((p, a)) => crate::msg!(
+            "tok-refused-read-only-what",
+            what,
+            provider = p.name(),
+            permission = a.name()
         ),
         None => s::TOK_REFUSED_OTHER.to_string(),
     };
-    Some(format!(
-        "{first} {} {}",
-        s::TOK_REFUSED_FIX,
-        tl::TOKEN_PAGE_URL
+    Some(crate::msg!(
+        "tok-refused-fix-page",
+        first,
+        page = tl::TOKEN_PAGE_URL
     ))
 }
 
@@ -703,10 +702,10 @@ impl Tab {
         let row = || div().flex().flex_wrap().items_center().gap(rems(0.5));
         let mut body = div().flex().flex_col().gap(rems(0.75)).w_full();
         let mut details: Vec<String> = Vec::new();
-        let back = regular_button("si-back", s::SI_BACK)
+        let back = regular_button("si-back", s::SI_BACK.get())
             .on_click(cx.listener(|this, _, w, cx| this.signin_back(w, cx)));
         let cancel =
-            regular_button("si-cancel", s::CANCEL).on_click(cx.listener(|this, _, w, cx| {
+            regular_button("si-cancel", s::CANCEL.get()).on_click(cx.listener(|this, _, w, cx| {
                 w.close_dialog(cx);
                 this.signin_closed(cx);
             }));
@@ -734,9 +733,9 @@ impl Tab {
                             regular_button(
                                 "si-recheck",
                                 if f.gh_found.is_none() {
-                                    s::SI_CHECKING
+                                    s::SI_CHECKING.get()
                                 } else {
-                                    s::SI_CHECK_AGAIN
+                                    s::SI_CHECK_AGAIN.get()
                                 },
                             )
                             .icon(icons::REFRESH)
@@ -745,10 +744,9 @@ impl Tab {
                 );
                 body = body.children(self.render_without_gh(&f, cx));
                 let os = tl::Os::current(std::env::consts::OS);
-                details.push(format!(
-                    "{} {}",
-                    s::SI_DETAIL_INSTALL,
-                    tl::install_commands(os)[0].1
+                details.push(crate::msg!(
+                    "si-detail-install-os",
+                    os = tl::install_commands(os)[0].1
                 ));
                 footer = footer.child(cancel);
             }
@@ -770,9 +768,11 @@ impl Tab {
                 if f.gh_found.is_none() {
                     body = body.child(muted(s::SI_CHECKING.into()));
                 }
-                footer = footer
-                    .child(cancel)
-                    .child(next(s::SI_NEXT, f.gh_found == Some(true), cx));
+                footer = footer.child(cancel).child(next(
+                    s::SI_NEXT.get(),
+                    f.gh_found == Some(true),
+                    cx,
+                ));
             }
             Screen::Token => {
                 let page = crate::forge::signin::token_page_url(f.kind, f.host.as_deref())
@@ -783,7 +783,7 @@ impl Tab {
                     .child(
                         row()
                             .child(
-                                regular_button("si-copy-link", s::TOK_COPY_LINK)
+                                regular_button("si-copy-link", s::TOK_COPY_LINK.get())
                                     .icon(icons::COPY)
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.write_to_clipboard(ClipboardItem::new_string(
@@ -796,7 +796,7 @@ impl Tab {
                                     })),
                             )
                             .child(
-                                regular_button("si-open-page", s::SI_OPEN_TOKEN_PAGE)
+                                regular_button("si-open-page", s::SI_OPEN_TOKEN_PAGE.get())
                                     .icon(icons::OPEN_LINK)
                                     .on_click(move |_, _, cx| cx.open_url(&open_page)),
                             ),
@@ -834,13 +834,13 @@ impl Tab {
                     );
                 }
                 if let Some(d) = &f.folder {
-                    details.push(format!("{} {}", s::SI_DETAIL_FOLDER, d.display()));
+                    details.push(crate::msg!("si-detail-folder-path", path = d.display()));
                 }
                 footer = footer.child(back).child(next(
                     if f.busy {
-                        s::TOK_SIGNING_IN
+                        s::TOK_SIGNING_IN.get()
                     } else {
-                        s::TOK_SIGN_IN
+                        s::TOK_SIGN_IN.get()
                     },
                     !f.busy,
                     cx,
@@ -911,7 +911,7 @@ impl Tab {
                             )),
                         ),
                     );
-                footer = footer.child(back).child(next(s::SI_NEXT, true, cx));
+                footer = footer.child(back).child(next(s::SI_NEXT.get(), true, cx));
             }
             Screen::Browser => {
                 match &f.code {
@@ -970,9 +970,9 @@ impl Tab {
             }
             Screen::Done => {
                 if let Some(login) = &f.login {
-                    let mut line = format!("{} @{login}.", s::SI_SIGNED_IN_AS);
+                    let mut line = crate::msg!("si-signed-in-as-login", login);
                     if self.repo.is_some() && f.error.is_none() {
-                        line = format!("{line} {} @{login}.", s::SI_PUSHES_USE);
+                        line = crate::msg!("si-pushes-use-line-login", line, login);
                     }
                     body = body.child(
                         row()
@@ -985,12 +985,12 @@ impl Tab {
                         Store::Keyring => s::TOK_STORE_KEYRING.to_string(),
                         Store::PlainText(p) | Store::Environment(p) => p.clone(),
                     };
-                    details.push(format!("{} {at}", s::SI_DETAIL_STORE));
+                    details.push(crate::msg!("si-detail-store-at", at));
                 }
                 if let Some(d) = &f.folder {
-                    details.push(format!("{} {}", s::SI_DETAIL_FOLDER, d.display()));
+                    details.push(crate::msg!("si-detail-folder-path", path = d.display()));
                 }
-                footer = footer.child(next(s::SI_DONE, true, cx));
+                footer = footer.child(next(s::SI_DONE.get(), true, cx));
             }
         }
         // One problem, one Fix.
@@ -1000,9 +1000,9 @@ impl Tab {
                 Problem::NotSignedIn => (s::SI_PROBLEM_NONE.into(), Some(s::SI_FIX_AGAIN.into())),
                 Problem::OtherAccount(l) => (
                     s::SI_PROBLEM_OTHER.into(),
-                    Some(format!("{} @{l} {}", s::SI_USE, s::SI_HERE)),
+                    Some(crate::msg!("si-use-login", login = l)),
                 ),
-                Problem::Environment(n) => (format!("{} {n}", s::SI_PROBLEM_ENV), None),
+                Problem::Environment(n) => (crate::msg!("si-problem-env-n", n), None),
             };
             body = body.child(
                 row()

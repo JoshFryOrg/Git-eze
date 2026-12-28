@@ -797,7 +797,7 @@ fn tab_menu(
     for (h, name) in others {
         let (h, w2) = (*h, w1.clone());
         menu = menu.item(
-            crate::ui::menus::item(format!("{} {name}", s::TAB_MOVE_TO)).on_click(
+            crate::ui::menus::item(crate::msg!("tab-move-to-name", name)).on_click(
                 move |_, w, cx| {
                     let _ = w2.update(cx, |t, cx| t.move_to_window(ix, h, None, w, cx));
                 },

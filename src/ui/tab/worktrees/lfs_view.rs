@@ -75,9 +75,9 @@ impl Tab {
                 .cloned()
                 .collect();
             if tracked.is_empty() {
-                plan.push(LfsItem::Track(s::LFS_TRACK_FILE, file_pat));
+                plan.push(LfsItem::Track(s::LFS_TRACK_FILE.get(), file_pat));
                 if let Some(e) = ext_pat {
-                    plan.push(LfsItem::Track(s::LFS_TRACK_EXT, e));
+                    plan.push(LfsItem::Track(s::LFS_TRACK_EXT.get(), e));
                 }
             } else {
                 plan.extend(tracked.into_iter().map(LfsItem::Untrack));
@@ -106,10 +106,10 @@ impl Tab {
                 let (weak, it) = (weak.clone(), it.clone());
                 let label = match &it {
                     LfsItem::Track(l, _) => *l,
-                    LfsItem::Untrack(_) => s::LFS_UNTRACK,
-                    LfsItem::Lock(_) => s::LFS_LOCK,
-                    LfsItem::Unlock(_) => s::LFS_UNLOCK,
-                    LfsItem::Break(..) => s::LFS_FORCE_UNLOCK,
+                    LfsItem::Untrack(_) => s::LFS_UNTRACK.get(),
+                    LfsItem::Lock(_) => s::LFS_LOCK.get(),
+                    LfsItem::Unlock(_) => s::LFS_UNLOCK.get(),
+                    LfsItem::Break(..) => s::LFS_FORCE_UNLOCK.get(),
                 };
                 menu = menu.item(
                     crate::ui::menus::item(label).on_click(move |_, window, cx| {
@@ -134,9 +134,9 @@ impl Tab {
             LfsItem::Break(p, owner) => self.confirm(
                 window,
                 cx,
-                s::LFS_FORCE_UNLOCK_TITLE,
-                format!("{p} {} {owner}", s::LFS_FORCE_UNLOCK_BODY),
-                s::LFS_FORCE_UNLOCK,
+                s::LFS_FORCE_UNLOCK_TITLE.get(),
+                crate::msg!("lfs-force-unlock-body-path", path = p, owner),
+                s::LFS_FORCE_UNLOCK.get(),
                 move |this, window, cx| {
                     let p = p.clone();
                     this.doing(s::UPDATING_LFS, "");
@@ -237,7 +237,7 @@ impl Tab {
             let tip = if l.ours {
                 s::LFS_LOCKED_BY_YOU.to_string()
             } else {
-                format!("{} {}", s::LFS_LOCKED_BY, l.owner)
+                crate::msg!("lfs-locked-by-owner", owner = l.owner)
             };
             out.push(
                 div()
@@ -375,10 +375,10 @@ impl Tab {
                 match summary {
                     None => {}
                     Some(Summary::Added(id)) => {
-                        col = col.child(format!("{} {}", s::SUB_ADDED, short(id)))
+                        col = col.child(crate::msg!("sub-added-commit", commit = short(id)))
                     }
                     Some(Summary::Removed(id)) => {
-                        col = col.child(format!("{} {}", s::SUB_REMOVED, short(id)))
+                        col = col.child(crate::msg!("sub-removed-commit", commit = short(id)))
                     }
                     Some(Summary::Unavailable) => {
                         col = col.child(
@@ -399,7 +399,11 @@ impl Tab {
                             let text = if sc.added {
                                 format!("+ {} {}", short(&sc.id), sc.subject)
                             } else {
-                                format!("− {} {} ({})", short(&sc.id), sc.subject, s::SUB_BACKWARDS)
+                                crate::msg!(
+                                    "sub-backwards-commit",
+                                    commit = short(&sc.id),
+                                    subject = sc.subject
+                                )
                             };
                             col = col.child(
                                 div()
@@ -456,12 +460,10 @@ impl Tab {
                                     .child(s::LFS_POINTER),
                             ),
                     )
-                    .child(format!(
-                        "{}: {}    {}: {}",
-                        s::LFS_SIZE_OLD,
-                        size(old),
-                        s::LFS_SIZE_NEW,
-                        size(new)
+                    .child(crate::msg!(
+                        "lfs-sizes",
+                        before = size(old),
+                        after = size(new)
                     ));
                 match preview {
                     Some(Ok(p)) => {
@@ -476,7 +478,7 @@ impl Tab {
                         col = col.child(
                             div()
                                 .text_color(theme.muted_foreground)
-                                .child(format!("{} {e}", s::LFS_NOT_DOWNLOADED)),
+                                .child(crate::msg!("lfs-not-downloaded-e", e)),
                         )
                     }
                     None => {}

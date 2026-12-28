@@ -144,28 +144,28 @@ impl Render for DraggedRow {
 
 fn action_label(a: TodoAction) -> (&'static str, &'static str) {
     match a {
-        TodoAction::Pick => (s::ACTION_PICK, s::ACTION_PICK_TIP),
-        TodoAction::Reword => (s::ACTION_REWORD, s::ACTION_REWORD_TIP),
-        TodoAction::Edit => (s::ACTION_EDIT, s::ACTION_EDIT_TIP),
-        TodoAction::Squash => (s::ACTION_SQUASH, s::ACTION_SQUASH_TIP),
-        TodoAction::Fixup => (s::ACTION_FIXUP, s::ACTION_FIXUP_TIP),
-        TodoAction::Drop => (s::ACTION_DROP, s::ACTION_DROP_TIP),
+        TodoAction::Pick => (s::ACTION_PICK.get(), s::ACTION_PICK_TIP.get()),
+        TodoAction::Reword => (s::ACTION_REWORD.get(), s::ACTION_REWORD_TIP.get()),
+        TodoAction::Edit => (s::ACTION_EDIT.get(), s::ACTION_EDIT_TIP.get()),
+        TodoAction::Squash => (s::ACTION_SQUASH.get(), s::ACTION_SQUASH_TIP.get()),
+        TodoAction::Fixup => (s::ACTION_FIXUP.get(), s::ACTION_FIXUP_TIP.get()),
+        TodoAction::Drop => (s::ACTION_DROP.get(), s::ACTION_DROP_TIP.get()),
     }
 }
 
 fn todo_error_text(e: TodoError) -> &'static str {
     match e {
-        TodoError::Empty => s::REBASE_NOTHING,
-        TodoError::FoldsFirst => s::REBASE_FOLDS_FIRST,
-        TodoError::AllDropped => s::REBASE_ALL_DROPPED,
-        TodoError::EmptyMessage => s::REBASE_EMPTY_MESSAGE,
+        TodoError::Empty => s::REBASE_NOTHING.get(),
+        TodoError::FoldsFirst => s::REBASE_FOLDS_FIRST.get(),
+        TodoError::AllDropped => s::REBASE_ALL_DROPPED.get(),
+        TodoError::EmptyMessage => s::REBASE_EMPTY_MESSAGE.get(),
     }
 }
 
 fn range_problem_text(p: RangeProblem) -> &'static str {
     match p {
-        RangeProblem::NotOnBranch => s::REBASE_NOT_ON_BRANCH,
-        RangeProblem::Nothing => s::REBASE_NOTHING,
+        RangeProblem::NotOnBranch => s::REBASE_NOT_ON_BRANCH.get(),
+        RangeProblem::Nothing => s::REBASE_NOTHING.get(),
     }
 }
 
@@ -413,10 +413,10 @@ impl Tab {
         };
         let mut why = Vec::new();
         if pushed {
-            why.push(s::REBASE_PUSHED);
+            why.push(s::REBASE_PUSHED.get());
         }
         if dirty {
-            why.push(s::REBASE_DIRTY);
+            why.push(s::REBASE_DIRTY.get());
         }
         if why.is_empty() {
             go(self, window, cx);
@@ -430,7 +430,7 @@ impl Tab {
                 window,
                 cx,
                 variant,
-                (s::REBASE_CONFIRM_TITLE, s::REBASE_CONFIRM_OK),
+                (s::REBASE_CONFIRM_TITLE.get(), s::REBASE_CONFIRM_OK.get()),
                 why.join(" "),
                 go,
             );
@@ -621,10 +621,10 @@ impl Tab {
         };
         let mut why = Vec::new();
         if pushed {
-            why.push(s::REBASE_PUSHED);
+            why.push(s::REBASE_PUSHED.get());
         }
         if dirty {
-            why.push(s::REBASE_DIRTY);
+            why.push(s::REBASE_DIRTY.get());
         }
         if why.is_empty() {
             go(self, window, cx);
@@ -638,7 +638,7 @@ impl Tab {
                 window,
                 cx,
                 variant,
-                (s::REBASE_CONFIRM_TITLE, s::REBASE_CONFIRM_OK),
+                (s::REBASE_CONFIRM_TITLE.get(), s::REBASE_CONFIRM_OK.get()),
                 why.join(" "),
                 go,
             );
@@ -681,9 +681,9 @@ impl Tab {
             this.prompt(
                 window,
                 cx,
-                s::EDIT_MESSAGE_TITLE,
-                vec![(s::SUMMARY, summary), (s::DESCRIPTION, body)],
-                s::SAVE,
+                s::EDIT_MESSAGE_TITLE.get(),
+                vec![(s::SUMMARY.get(), summary), (s::DESCRIPTION.get(), body)],
+                s::SAVE.get(),
                 move |this, v, w, cx| {
                     if v[0].is_empty() {
                         this.op_error = Some(s::NEED_SUMMARY.into());
@@ -806,9 +806,9 @@ impl Tab {
             this.prompt(
                 window,
                 cx,
-                s::SQUASH_TITLE,
-                vec![(s::SUMMARY, summary), (s::DESCRIPTION, body)],
-                s::SQUASH_OK,
+                s::SQUASH_TITLE.get(),
+                vec![(s::SUMMARY.get(), summary), (s::DESCRIPTION.get(), body)],
+                s::SQUASH_OK.get(),
                 move |this, v, w, cx| {
                     if v[0].is_empty() {
                         this.op_error = Some(s::NEED_SUMMARY.into());
@@ -853,7 +853,7 @@ impl Tab {
                 let req = plan::request(&commits);
                 Ok((
                     req,
-                    super::ai_assist::Sends::Only(s::AI_REBASE_SENDS),
+                    super::ai_assist::Sends::Only(s::AI_REBASE_SENDS.get()),
                     commits,
                 ))
             },
@@ -899,9 +899,9 @@ pub(super) fn commit_rebase_items(
     let action = |label: &'static str, f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
         super::commit_action(weak, label, id, f)
     };
-    menu.item(action(s::REBASE_FROM_HERE, Tab::rebase_from_here).disabled(is_head))
-        .item(action(s::MOVE_UP_MENU, Tab::move_commit_up).disabled(is_head))
-        .item(action(s::MOVE_DOWN_MENU, Tab::move_commit_down).disabled(is_root))
+    menu.item(action(s::REBASE_FROM_HERE.get(), Tab::rebase_from_here).disabled(is_head))
+        .item(action(s::MOVE_UP_MENU.get(), Tab::move_commit_up).disabled(is_head))
+        .item(action(s::MOVE_DOWN_MENU.get(), Tab::move_commit_down).disabled(is_root))
 }
 
 /// Cherry-pick and squash of the marked commits, when two or more are marked.
@@ -915,18 +915,16 @@ pub(super) fn commit_marked_items(
         menu = menu
             .separator()
             .item(
-                crate::ui::menus::item(format!("{} ({marked})", s::CHERRY_PICK_N)).on_click(
-                    move |_, window, cx| {
+                crate::ui::menus::item(crate::msg!("cherry-pick-marked-count", count = marked))
+                    .on_click(move |_, window, cx| {
                         let _ = w1.update(cx, |t, cx| t.cherry_pick_marked(window, cx));
-                    },
-                ),
+                    }),
             )
             .item(
-                crate::ui::menus::item(format!("{} ({marked})", s::SQUASH_N)).on_click(
-                    move |_, window, cx| {
+                crate::ui::menus::item(crate::msg!("squash-marked-count", count = marked))
+                    .on_click(move |_, window, cx| {
                         let _ = w2.update(cx, |t, cx| t.squash_marked(window, cx));
-                    },
-                ),
+                    }),
             );
     }
     menu

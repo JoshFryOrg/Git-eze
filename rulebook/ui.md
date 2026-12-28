@@ -20,8 +20,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   slow provider reads (offline, a hung remote) used to stop every git read; a slow repo or network must never
   freeze the window. Watch for a dropped future: a call that became async but is not awaited does nothing, and
   clippy only warns on `let _ =` of one (two were found in the conversion, 2026-12-17).
-- **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
-  added later. Reason: the i18n bar, adapted to a desktop app.
+- **All user-visible words live in `locales/en/main.ftl`** (Fluent, `decisions/i18n.md` D1), named in `src/ui/strings.rs`:
+  `Text::new("id")` for words with nothing to fill in, `msg!("id", slot = value)` for a sentence. **One message is one
+  whole sentence**: never join two messages, or a message and a value, into a sentence with `format!`, and never choose a
+  plural in Rust (`{ $n -> [one] ... *[other] ... }` does). Reason: word order and plurals differ by language. A test
+  (`app::i18n`) holds the names and slots in the source to the file. Look at a new screen once with `language = "en-XA"`
+  in `settings.toml`: a word without accents was missed, and cut-off text has no room for a longer language.
 - **Dark theme by default; Light, Midnight, Paper and follow-the-system available** (`ThemeChoice`), maintainer's
   direction 2026-12-14, themes added 2026-12-15. The themes are `assets/themes/git-eze.json`, written by
   `assets/themes/generate.py`, which refuses text under 4.5:1 and lane colours under 3:1; fonts and interface scale come from settings
@@ -231,9 +235,9 @@ eight rules bind every new screen and every change to an old one. Reasoning and 
   (`decisions/plain-words.md` D1).
 - **A confirmation** says in one or two sentences what changes, the risky part last, and names a commit by its
   message (`Tab::describe`), not its id alone.
-- Enforced by `ui::scan`'s `git_words_come_with_a_plain_one` over `src/ui/strings.rs` and `src/ui/strings/`: a
-  new string with a listed word needs the plain word beside it, a `_TIP` name, or a reasoned `PLAIN_ALLOW` entry;
-  each listed word needs its glossary row. Strings built by `format!` in functions are checked by hand.
+- Enforced by `ui::scan`'s `git_words_come_with_a_plain_one` over `locales/en/main.ftl`: a
+  new message with a listed word needs the plain word beside it, a `-tip` name, or a reasoned `PLAIN_ALLOW` entry;
+  each listed word needs its glossary row.
 
 ## Consistent by default (maintainer, 2026-12-15)
 

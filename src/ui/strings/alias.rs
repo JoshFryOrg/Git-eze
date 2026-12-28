@@ -1,6 +1,8 @@
 //! Giving a repository a name of the user's own.
 
-pub const ALIAS_MENU: &str = "Set alias…";
-pub const ALIAS_TITLE: &str = "Set an alias";
-pub const ALIAS_FIELD: &str = "Name shown in Git-eze (leave empty for the folder's name)";
-pub const ALIAS_SAVE: &str = "Save";
+use super::Text;
+
+pub const ALIAS_MENU: Text = Text::new("alias-menu");
+pub const ALIAS_TITLE: Text = Text::new("alias-title");
+pub const ALIAS_FIELD: Text = Text::new("alias-field");
+pub const ALIAS_SAVE: Text = Text::new("alias-save");

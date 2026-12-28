@@ -4,20 +4,20 @@ use super::{InProgress, choice_label, preview, s, short_names, side_names};
 fn choice_buttons_carry_the_real_branch_names() {
     let (o, t) = short_names(Some(InProgress::Merge), Some("main"), Some("feature"));
     assert_eq!(
-        choice_label(s::TAKE_OURS, o.as_deref()),
+        choice_label(s::TAKE_OURS.get(), o.as_deref()),
         "Keep current (main)"
     );
     assert_eq!(
-        choice_label(s::TAKE_THEIRS, t.as_deref()),
+        choice_label(s::TAKE_THEIRS.get(), t.as_deref()),
         "Take incoming (feature)"
     );
     let (o, t) = short_names(Some(InProgress::CherryPick), None, Some("HEAD"));
     assert_eq!((o, t), (None, None));
-    assert_eq!(choice_label(s::TAKE_OURS, None), "Keep current");
+    assert_eq!(choice_label(s::TAKE_OURS.get(), None), "Keep current");
     let (_, t) = short_names(None, Some("main"), Some("Stashed changes"));
-    assert_eq!(t.as_deref(), Some(s::STASH_THEIRS));
+    assert_eq!(t.as_deref(), Some(s::STASH_THEIRS.get()));
     let (o, _) = short_names(Some(InProgress::Rebase), None, Some("abc"));
-    assert_eq!(o.as_deref(), Some(s::REBASE_OURS));
+    assert_eq!(o.as_deref(), Some(s::REBASE_OURS.get()));
 }
 
 #[test]
@@ -40,5 +40,8 @@ fn names_the_sides_for_each_operation() {
     let (_, t) = side_names(None, Some("main"), Some("Stashed changes"));
     assert_eq!(t, s::STASH_THEIRS);
     let (o, t) = side_names(Some(InProgress::CherryPick), None, None);
-    assert_eq!((o.as_str(), t.as_str()), (s::CURRENT_BRANCH, s::INCOMING));
+    assert_eq!(
+        (o.as_str(), t.as_str()),
+        (s::CURRENT_BRANCH.get(), s::INCOMING.get())
+    );
 }

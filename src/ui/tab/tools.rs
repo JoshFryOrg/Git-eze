@@ -309,16 +309,16 @@ impl Tab {
                         super::github::forge_name(account.kind)
                     );
                     if account.config_dir.is_none() {
-                        l = format!("{l}  {}", s::ACCT_YOUR_GH);
+                        l = crate::msg!("acct-your-gh-login", login = l);
                     }
                     if *current {
-                        l = format!("{l}  {}", s::ACCT_CURRENT);
+                        l = crate::msg!("acct-current-login", login = l);
                     }
                     l
                 }
                 SwitcherEntry::Add => s::ACCT_ADD.to_string(),
                 SwitcherEntry::AddOff => {
-                    format!("{}  {}", s::ACCT_ADD, s::ACCT_ONE_PER_HOST)
+                    crate::msg!("acct-add-both")
                 }
             })
             .collect();
@@ -657,7 +657,11 @@ impl Tab {
         let count = if f.matches.is_empty() {
             s::NO_MATCHES.to_string()
         } else {
-            format!("{} {} {}", f.current + 1, s::MATCHES_OF, f.matches.len())
+            crate::msg!(
+                "matches-of-count",
+                current = f.current + 1,
+                count = f.matches.len()
+            )
         };
         Some(
             div()

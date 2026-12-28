@@ -67,16 +67,16 @@ impl Tab {
         self.confirm(
             w,
             cx,
-            s::ACCTS_SIGN_OUT_TITLE,
-            format!("{} {login}?", s::ACCTS_SIGN_OUT_BODY),
-            s::ACCTS_SIGN_OUT,
+            s::ACCTS_SIGN_OUT_TITLE.get(),
+            crate::msg!("accts-sign-out-body-login", login),
+            s::ACCTS_SIGN_OUT.get(),
             move |this, _, cx| {
                 let (login, dir) = (a.login.clone(), a.config_dir.clone());
                 this.accounts_step(
                     move |gh, log| async move {
                         signin::sign_out(&gh, &log, &login, dir.as_deref()).await
                     },
-                    s::ACCTS_SIGNED_OUT,
+                    s::ACCTS_SIGNED_OUT.get(),
                     cx,
                 );
             },
@@ -120,7 +120,7 @@ impl Tab {
             let used = if repos.is_empty() {
                 s::ACCTS_UNUSED.to_string()
             } else {
-                format!("{}: {}", s::ACCTS_USED_BY, repos.join(", "))
+                crate::msg!("accts-used-by-list", list = repos.join(", "))
             };
             let is_here = here
                 .as_deref()
