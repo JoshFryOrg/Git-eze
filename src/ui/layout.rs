@@ -38,11 +38,13 @@ where
 {
     use gpui_kit::component::scroll::ScrollableElement as _;
     use gpui_kit::prelude::*;
+
+    use crate::ui::zoom::px;
     let below = if strip { SCROLLBAR_STRIP } else { 0. };
     gpui_kit::div()
         .absolute()
         .inset_0()
-        .bottom(crate::ui::zoom::px(below))
+        .bottom(px(below))
         .vertical_scrollbar(handle)
 }
 
