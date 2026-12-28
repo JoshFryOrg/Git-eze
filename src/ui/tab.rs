@@ -24,6 +24,7 @@ mod bisect;
 mod branches;
 mod clone;
 mod conflicts;
+mod diff_select;
 mod diff_view;
 mod diff_wrap;
 mod drop;

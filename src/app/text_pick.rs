@@ -28,7 +28,8 @@ impl TextPick {
         self.anchor == self.head
     }
 
-    fn takes(&self, kind: LineKind) -> bool {
+    /// Whether lines of `kind` are in the half it was started in.
+    pub fn takes(&self, kind: LineKind) -> bool {
         match self.side {
             Some(0) => kind != LineKind::Added,
             Some(_) => kind != LineKind::Removed,

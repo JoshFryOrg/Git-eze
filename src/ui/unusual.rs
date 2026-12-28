@@ -15,6 +15,9 @@ use crate::app::unusual;
 use crate::ui::size::Radius as _;
 use crate::ui::strings as s;
 
+mod selectable;
+use selectable::{Piece, SelectableLine};
+
 /// The longest wrapped line drawn a word at a time, in bytes.
 const WORDS_UP_TO: usize = 2000;
 
@@ -143,6 +146,7 @@ pub fn line_in(
     if show.wrap && text.len() <= WORDS_UP_TO {
         pieces = unusual::words(&text, pieces);
     }
+    let mut selectable: Vec<Piece> = Vec::new();
     for (range, which) in pieces {
         let inside: Vec<(Range<usize>, HighlightStyle)> = highlights
             .iter()
@@ -156,9 +160,15 @@ pub fn line_in(
             .collect();
         match which {
             None => {
-                let text = StyledText::new(SharedString::from(text[range.clone()].to_string()))
-                    .with_highlights(inside);
+                let words = SharedString::from(text[range.clone()].to_string());
+                let text = StyledText::new(words.clone()).with_highlights(inside);
                 drawn.0.push((range.start, text.layout().clone()));
+                selectable.push(Piece {
+                    range,
+                    text: words,
+                    layout: text.layout().clone(),
+                    boxed: false,
+                });
                 row = if show.wrap {
                     // Never wider than the line: a word longer than it breaks.
                     row.child(div().min_w_0().max_w_full().child(text))
@@ -168,6 +178,14 @@ pub fn line_in(
             }
             Some(i) => {
                 let f = &found[i];
+                let label = SharedString::from(s::unusual_label(f.kind, f.ch));
+                let words = StyledText::new(label.clone());
+                selectable.push(Piece {
+                    range,
+                    text: label,
+                    layout: words.layout().clone(),
+                    boxed: true,
+                });
                 let bg = inside.iter().find_map(|(_, h)| h.background_color);
                 row = row.child(
                     div()
@@ -183,11 +201,23 @@ pub fn line_in(
                         .text_size(rems(0.65))
                         .line_height(rems(0.9))
                         .when_some(bg, |d, bg| d.bg(bg))
-                        .child(s::unusual_label(f.kind, f.ch))
+                        .child(words)
                         .tooltip(crate::ui::menus::tip(s::unusual_name(f.kind, f.ch))),
                 );
             }
         }
+    }
+    if show.select {
+        let name = id.clone();
+        return SelectableLine {
+            id,
+            text,
+            pieces: selectable,
+            row: row
+                .debug_selector(move || name.to_string())
+                .into_any_element(),
+        }
+        .into_any_element();
     }
     row.into_any_element()
 }

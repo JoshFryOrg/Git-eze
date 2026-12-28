@@ -145,6 +145,52 @@ fn a_split_half_copies_its_own_side_only(cx: &mut TestAppContext) {
     drag_to(&h, cx, to);
     release(&h, cx, to, 1);
     assert_eq!(copied(&tab, cx), "line\n\tlet cost = 2;\nlast");
+    // Nor is the other half's removed line staged with it.
+    let lines = tab.read_with(cx, |t, _| t.selected_lines());
+    assert_eq!(lines, [(0, 0), (0, 2), (0, 3)]);
+}
+
+/// A line drawn with a boxed character is selectable like any other, and the character itself is
+/// copied, not the box's label.
+#[gpui_kit::test]
+fn a_conflict_line_with_a_boxed_character_is_selectable(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let commit = |text: &str| {
+        std::fs::write(dir.join("a.txt"), text).unwrap();
+        git(&dir, &["commit", "-q", "-am", "edit"]);
+    };
+    git(&dir, &["checkout", "-q", "-b", "feature"]);
+    commit("theirs\n");
+    git(&dir, &["checkout", "-q", "main"]);
+    commit("our\u{200b}words here\n");
+    std::process::Command::new("git")
+        .env(crate::git::runner::CEILING, crate::git::runner::ceiling())
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .current_dir(&dir)
+        .args(["-c", "user.name=T", "-c", "user.email=t@e"])
+        .args(["merge", "feature"])
+        .output()
+        .unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| t.open_conflict("a.txt".into(), window, cx))
+    });
+    h.settle(cx);
+    h.frame(cx);
+    let b = VisualTestContext::from_window(h.handle, cx)
+        .debug_bounds("card-ours-0-u0")
+        .expect("the current version is drawn");
+    let from = point(b.left(), b.center().y);
+    let to = point(b.right(), b.center().y);
+    press(&h, cx, from, 1);
+    drag_to(&h, cx, to);
+    release(&h, cx, to, 1);
+    let text = h.with(cx, |w, cx| {
+        gpui_kit::base::TextSelection::selected_text(w, cx)
+    });
+    assert_eq!(text, "our\u{200b}words here");
 }
 
 /// The last line of a long, wide diff ends above the sideways scrollbar, and dragging past the
