@@ -21,6 +21,10 @@ and record here what they saw; the rest is for the maintainer. When a check is d
 
 - Reset: Hard with an edit under way (the dialog names the commits and the edit to be lost; Enter lands on Cancel) and
   Mixed; Undo brought the commits back after each. Undoing Mixed was refused when a commit had added a file: fixed.
+- Text dragged in the unified, split and wrapped diff, a conflict card and blame, over a boxed character too, dark and
+  light; staging a pick from one split half (`git diff --cached` held that half's lines only).
+- Quit with Ctrl+Q: the app exits and its session file keeps the tab. In the terminal Ctrl+Q goes to the shell.
+- Commit, push refused, pull stopping on a conflict, Keep both, Continue, push (`docs/usability-script.md`).
 - Drop a commit in the middle, one already on a remote (the force-push warning), and its Undo.
 - An interactive rebase: D on a row, Start, the "already on the server" question, Rewrite; undone whole from the toolbar.
 - Free text selection in the unified diff and the commit message; the last line above the sideways scrollbar; the
