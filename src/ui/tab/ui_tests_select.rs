@@ -150,6 +150,27 @@ fn a_split_half_copies_its_own_side_only(cx: &mut TestAppContext) {
     assert_eq!(lines, [(0, 0), (0, 2), (0, 3)]);
 }
 
+/// A box in the diff is a character like any other: at the start of a line, or all there is of it.
+#[gpui_kit::test]
+fn a_pick_in_the_diff_starts_on_a_boxed_character(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let new = "first line\n\u{200b}tea\n\u{200b}\nlast line\n";
+    let h = open_diff(cx, tmp.path(), OLD, new);
+    let tab = h.tab(cx, 0);
+    for (cell, all) in [
+        ("diff-text-0-2", "\u{200b}tea"),
+        ("diff-text-0-3", "\u{200b}"),
+    ] {
+        let from = gap(&h, cx, cell, 0);
+        let from = point(from.x + Pixels::from(6.0_f32), from.y);
+        let to = point(from.x + Pixels::from(200.0_f32), from.y);
+        press(&h, cx, from, 1);
+        drag_to(&h, cx, to);
+        release(&h, cx, to, 1);
+        assert_eq!(copied(&tab, cx), all, "{cell}");
+    }
+}
+
 /// A line drawn with a boxed character is selectable like any other, and the character itself is
 /// copied, not the box's label.
 #[gpui_kit::test]

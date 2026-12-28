@@ -54,15 +54,24 @@ pub fn line(
     line_in(id, text, highlights, show, &mut Pieces::default(), cx)
 }
 
-/// A drawn line's stretches of text, each with where it starts, to tell which character is under
-/// the pointer.
+/// A drawn line's stretches of text and its boxes, in order, to tell which character is under the
+/// pointer.
 #[derive(Clone, Default)]
-pub struct Pieces(Vec<(usize, TextLayout)>);
+pub struct Pieces(Vec<Drawn>);
+
+#[derive(Clone)]
+struct Drawn {
+    /// The bytes of the line it stands for.
+    range: Range<usize>,
+    layout: TextLayout,
+    /// A box, whose label is not the line's text: before it or after it, never inside.
+    boxed: bool,
+}
 
 impl Pieces {
     /// The line's left edge.
     pub fn left(&self) -> Option<Pixels> {
-        self.0.first().map(|(_, l)| l.bounds().left())
+        self.0.first().map(|d| d.layout.bounds().left())
     }
 
     /// The gap between characters nearest `at`, as a byte of the line, `len` bytes long.
@@ -76,14 +85,23 @@ impl Pieces {
             );
             (y, x)
         };
-        let nearest = self
-            .0
-            .iter()
-            .min_by(|(_, a), (_, b)| away(a).partial_cmp(&away(b)).unwrap_or(Ordering::Equal));
-        let Some((start, layout)) = nearest else {
+        let nearest = self.0.iter().min_by(|a, b| {
+            let (a, b) = (away(&a.layout), away(&b.layout));
+            a.partial_cmp(&b).unwrap_or(Ordering::Equal)
+        });
+        let Some(Drawn {
+            range,
+            layout,
+            boxed,
+        }) = nearest
+        else {
             return 0;
         };
         let b = layout.bounds();
+        if *boxed {
+            let after = at.x > b.center().x;
+            return if after { range.end } else { range.start }.min(len);
+        }
         // A row is taller than its text: a press just above or below is on the line all the same.
         let y = at.y.min(b.bottom() - Pixels::from(1.0_f32)).max(b.top());
         let byte = match layout.index_for_position(point(at.x, y)) {
@@ -101,7 +119,7 @@ impl Pieces {
                 }
             }
         };
-        (start + byte).min(len)
+        (range.start + byte).min(len)
     }
 }
 
@@ -127,8 +145,13 @@ pub fn line_in(
                 .highlights(highlights)
                 .into_any_element();
         }
+        let range = 0..text.len();
         let text = StyledText::new(text).with_highlights(highlights);
-        drawn.0.push((0, text.layout().clone()));
+        drawn.0.push(Drawn {
+            range,
+            layout: text.layout().clone(),
+            boxed: false,
+        });
         return text.into_any_element();
     }
     let id: SharedString = id.into();
@@ -162,7 +185,11 @@ pub fn line_in(
             None => {
                 let words = SharedString::from(text[range.clone()].to_string());
                 let text = StyledText::new(words.clone()).with_highlights(inside);
-                drawn.0.push((range.start, text.layout().clone()));
+                drawn.0.push(Drawn {
+                    range: range.clone(),
+                    layout: text.layout().clone(),
+                    boxed: false,
+                });
                 selectable.push(Piece {
                     range,
                     text: words,
@@ -180,6 +207,11 @@ pub fn line_in(
                 let f = &found[i];
                 let label = SharedString::from(s::unusual_label(f.kind, f.ch));
                 let words = StyledText::new(label.clone());
+                drawn.0.push(Drawn {
+                    range: range.clone(),
+                    layout: words.layout().clone(),
+                    boxed: true,
+                });
                 selectable.push(Piece {
                     range,
                     text: label,
