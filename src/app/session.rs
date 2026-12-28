@@ -2,6 +2,7 @@
 //! settings and reopened at start.
 
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
 
@@ -29,6 +30,53 @@ pub struct Bounds {
     pub y: f32,
     pub width: f32,
     pub height: f32,
+}
+
+/// Windows closed one after another, each within this long of the one before, were closed to leave
+/// the app: the next start reopens them all. One closed earlier was closed for good.
+const LEAVING: Duration = Duration::from_secs(10);
+
+/// The windows closed most recently, so closing the last one does not forget the ones before it
+/// (maintainer, 2026-12-27: the app did not remember the windows last open).
+#[derive(Debug, Default)]
+pub struct Closed {
+    recent: Vec<WindowSession>,
+    last: Option<Instant>,
+    /// What the next start reopens while no open window shows a repository.
+    kept: Vec<WindowSession>,
+}
+
+impl Closed {
+    /// `window` closed at `now`, leaving the windows `open`.
+    pub fn close(&mut self, window: WindowSession, open: &[WindowSession], now: Instant) {
+        if self
+            .last
+            .is_some_and(|t| now.saturating_duration_since(t) > LEAVING)
+        {
+            self.recent.clear();
+        }
+        self.last = Some(now);
+        if window.tabs.is_empty() {
+            return;
+        }
+        self.recent.push(window);
+        if open.iter().all(|w| w.tabs.is_empty()) {
+            self.kept = self.recent.clone();
+        }
+    }
+
+    /// The session to save while the windows `open` are open. A window with no repository is not
+    /// kept, and one left open alone does not replace the windows closed before it.
+    pub fn session(&mut self, open: Vec<WindowSession>) -> Session {
+        let open: Vec<_> = open.into_iter().filter(|w| !w.tabs.is_empty()).collect();
+        if open.is_empty() {
+            return Session {
+                windows: self.kept.clone(),
+            };
+        }
+        self.kept.clear();
+        Session { windows: open }
+    }
 }
 
 /// The smallest window size restored, so a broken file never opens an unusable window.
@@ -83,6 +131,32 @@ impl Session {
             })
             .unwrap_or_default();
         s.clean()
+    }
+
+    /// Adds the folder the app was started with: its tab comes to the front, a new one in the last
+    /// window when no window has it. Its window goes last, which opens it over the others.
+    pub fn with_folder(mut self, folder: PathBuf) -> Self {
+        let key = super::hub::key(&folder);
+        let found = self.windows.iter().enumerate().find_map(|(w, win)| {
+            let t = win.tabs.iter().position(|t| super::hub::key(t) == key)?;
+            Some((w, t))
+        });
+        let mut window = match found {
+            Some((w, t)) => {
+                let mut window = self.windows.remove(w);
+                window.active = t;
+                window
+            }
+            None => {
+                let mut window = self.windows.pop().unwrap_or_default();
+                window.tabs.push(folder);
+                window.active = window.tabs.len() - 1;
+                window
+            }
+        };
+        window.active = window.active.min(window.tabs.len() - 1);
+        self.windows.push(window);
+        self
     }
 
     /// Drops windows with no tabs, keeps `active` in range and sizes sensible.
@@ -152,6 +226,63 @@ mod tests {
             .unwrap();
         assert_eq!((ix, back.x, back.y), (0, 1418., 0.));
         assert_eq!(left.on_a_screen(&[]), None);
+    }
+
+    fn win(tabs: &[&str]) -> WindowSession {
+        WindowSession {
+            tabs: tabs.iter().map(PathBuf::from).collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn windows_closed_one_after_another_are_all_kept() {
+        let (a, b, c) = (win(&["/a", "/b"]), win(&["/c"]), win(&["/d"]));
+        let start = Instant::now();
+        let at = |s| start + Duration::from_secs(s);
+        let mut closed = Closed::default();
+        closed.close(a.clone(), &[b.clone(), c.clone()], at(0));
+        let open = closed.session(vec![b.clone(), c.clone()]);
+        assert_eq!(
+            open.windows,
+            [b.clone(), c.clone()],
+            "gone while others stay"
+        );
+        // Long after: `a` was closed for good, `b` and `c` to leave.
+        closed.close(b.clone(), std::slice::from_ref(&c), at(60));
+        closed.close(c.clone(), &[], at(63));
+        assert_eq!(closed.session(vec![]).windows, [b, c]);
+    }
+
+    #[test]
+    fn an_empty_window_left_open_does_not_replace_the_closed_ones() {
+        let (a, blank) = (win(&["/a"]), win(&[]));
+        let now = Instant::now();
+        let mut closed = Closed::default();
+        closed.close(a.clone(), std::slice::from_ref(&blank), now);
+        assert_eq!(closed.session(vec![blank.clone()]).windows, vec![a.clone()]);
+        closed.close(blank.clone(), &[], now + Duration::from_secs(600));
+        assert_eq!(closed.session(vec![]).windows, [a]);
+        // A repository opened since, then its tab closed: that is what was last open.
+        closed.session(vec![win(&["/b"])]);
+        assert_eq!(closed.session(vec![blank]), Session::default());
+    }
+
+    #[test]
+    fn the_folder_given_at_start_joins_the_last_session() {
+        let s = Session {
+            windows: vec![win(&["/a", "/b"]), win(&["/c"])],
+        };
+        let new = s.clone().with_folder("/d".into());
+        assert_eq!(new.windows[0], s.windows[0]);
+        assert_eq!(new.windows[1].tabs, win(&["/c", "/d"]).tabs);
+        assert_eq!(new.windows[1].active, 1);
+        let known = s.clone().with_folder("/b/".into());
+        assert_eq!(known.windows[0], s.windows[1]);
+        assert_eq!(known.windows[1].tabs, s.windows[0].tabs);
+        assert_eq!(known.windows[1].active, 1);
+        let alone = Session::default().with_folder("/d".into());
+        assert_eq!(alone.windows, [win(&["/d"])]);
     }
 
     #[test]

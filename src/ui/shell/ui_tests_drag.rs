@@ -249,3 +249,41 @@ fn an_only_tab_let_go_over_its_own_window_stays(cx: &mut TestAppContext) {
     assert_eq!(titles(&w, cx), ["one"]);
     assert_eq!(windows(cx).len(), 1);
 }
+
+/// Closes `w` as its close button does.
+fn close(w: &Win, cx: &mut TestAppContext) {
+    let mut window = gpui_kit::VisualTestContext::from_window(w.handle, cx);
+    assert!(window.simulate_close(), "nothing to ask about");
+    draw(cx);
+}
+
+/// Two windows closed one after the other are both in the saved session; one closed well before
+/// the last is not (maintainer, 2026-12-27: the app forgot the windows last open).
+#[gpui_kit::test]
+fn windows_closed_together_are_all_in_the_session(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_h, first) = start(cx, tmp.path(), &["one", "two"]);
+    let other = second(cx, tmp.path(), "three", &first);
+    let gone = second(cx, tmp.path(), "four", &first);
+    let gone = if gone.handle == other.handle {
+        windows(cx).pop().unwrap()
+    } else {
+        gone
+    };
+    let saved = || -> Vec<Vec<String>> {
+        let name = |p: &std::path::PathBuf| p.file_name().unwrap().to_string_lossy().into_owned();
+        let windows = session::Session::load().windows;
+        windows
+            .iter()
+            .map(|w| w.tabs.iter().map(name).collect())
+            .collect()
+    };
+    close(&gone, cx);
+    assert_eq!(saved(), [vec!["one", "two"], vec!["three"]]);
+    cx.executor()
+        .advance_clock(std::time::Duration::from_secs(60));
+    close(&first, cx);
+    assert_eq!(saved(), [vec!["three"]]);
+    close(&other, cx);
+    assert_eq!(saved(), [vec!["one", "two"], vec!["three"]]);
+}

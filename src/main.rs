@@ -54,7 +54,7 @@ fn main() {
         unsafe { std::env::remove_var(name) };
     }
 
-    let initial = std::env::args_os().nth(1).map(PathBuf::from);
+    let initial = std::env::args_os().nth(1).map(|p| start_folder(p.into()));
 
     // One app per data folder: when one is already running, it opens the repository (or a new
     // window) and this start ends there, so two processes never fight over the settings and
@@ -62,6 +62,11 @@ fn main() {
     if hand_over(initial.as_deref()) {
         return;
     }
+    // Only a folder that is no repository gets here with the app running already.
+    let alone = initial
+        .as_deref()
+        .is_none_or(git_eze::control::is_repo_folder)
+        || !running();
 
     gpui_kit::application()
         .with_assets(ui::app_icons::AppIcons)
@@ -70,8 +75,22 @@ fn main() {
             ui::tab::bind_keys(cx);
             ui::app_state::init(cx);
             ui::remote::start(cx);
-            ui::app_state::open_initial(initial, cx);
+            ui::app_state::open_initial(initial, alone, cx);
         });
+}
+
+/// The folder given at start as the app keys its tabs: the top of the repository it is in, or the
+/// folder itself when it is in none (its tab says why it cannot open).
+fn start_folder(p: PathBuf) -> PathBuf {
+    let p = std::fs::canonicalize(&p).map_or(p, |p| cli::context::plain_path(&p));
+    let top = p.ancestors().find(|a| git_eze::control::is_repo_folder(a));
+    top.map(PathBuf::from).unwrap_or(p)
+}
+
+/// Another copy of the app is running on the same data folder.
+fn running() -> bool {
+    use git_eze::control::{Request, client};
+    app::settings::data_dir().is_some_and(|d| client::send(&d, Request::Ping).is_ok())
 }
 
 /// Asks a running app to open `initial` (or a new window); true when one did.
@@ -80,14 +99,9 @@ fn hand_over(initial: Option<&std::path::Path>) -> bool {
     let Some(data) = app::settings::data_dir() else {
         return false;
     };
-    // The repository's top folder, as the app keys its tabs (a subfolder opens its repository).
-    let path = initial.map(|p| {
-        let p = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        cli::context::plain_path(&p)
-    });
-    let request = match path {
-        Some(p) if git_eze::control::is_repo_folder(&p) => Request::TabOpen {
-            path: p,
+    let request = match initial {
+        Some(p) if git_eze::control::is_repo_folder(p) => Request::TabOpen {
+            path: p.to_path_buf(),
             window: None,
         },
         // A folder that is not a repository's top: a new window, which says why it cannot open.

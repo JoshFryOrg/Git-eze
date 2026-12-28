@@ -65,6 +65,10 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   write-then-rename, applied in every window); new settings fields are defaulted so an older file still loads.
   State that belongs to a repository stays on `RepoState`; a write refreshes every tab showing that repository
   (`Tab::refresh_soon`).
+- **The app reopens what was last open** (maintainer, 2026-12-27: it forgot windows and tabs). Windows closed one
+  after another (each within ten seconds of the one before) all come back, as there is no other way to leave the app
+  with several open; one closed earlier stays closed. An empty window never replaces what was open before it, and a
+  folder given at start is added to the session, never put in its place (`app::session::Closed`, `with_folder`).
 - **Status colours come from `ui::status`** (modified yellow, added green, deleted red, renamed blue, conflicted
   magenta, each with its own icon so colour is never the only sign). Reason: one place, the same everywhere.
 - **Layout sizes live in `ui::layout`** (minimum window, breakpoints, panel and column limits); a view never
