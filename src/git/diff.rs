@@ -24,8 +24,8 @@ pub fn commit_files_args(id: &str) -> Vec<String> {
         "-M",
         "--name-status",
         "--root",
-        "-m",
-        "--first-parent",
+        // Not `-m --first-parent`: diff-tree ignores the second and lists every parent's changes.
+        "--diff-merges=first-parent",
         id,
     ]
     .iter()

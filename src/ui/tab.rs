@@ -54,6 +54,8 @@ mod tools;
 #[cfg(test)]
 pub(super) mod ui_tests;
 #[cfg(test)]
+mod ui_tests_conflicts;
+#[cfg(test)]
 mod ui_tests_files;
 #[cfg(test)]
 mod ui_tests_finding;

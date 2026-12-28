@@ -1,4 +1,6 @@
-use super::{InProgress, choice_label, preview, s, short_names, side_names};
+use super::{
+    InProgress, Ref, RefKind, choice_label, incoming_label, preview, s, short_names, side_names,
+};
 
 #[test]
 fn choice_buttons_carry_the_real_branch_names() {
@@ -44,4 +46,27 @@ fn names_the_sides_for_each_operation() {
         (o.as_str(), t.as_str()),
         (s::CURRENT_BRANCH.get(), s::INCOMING.get())
     );
+}
+
+#[test]
+fn a_bare_id_is_named_by_its_branch() {
+    let id = "6bf502173e2b6e0a7c4261fe487cb0143c80bb57";
+    let on = |kind, name: &str| Ref {
+        kind,
+        name: name.into(),
+        target: id.into(),
+        is_head: false,
+        upstream: None,
+        ahead: 0,
+        behind: 0,
+        gone: false,
+    };
+    let refs = [
+        on(RefKind::Branch, "topic"),
+        on(RefKind::Remote, "origin/main"),
+    ];
+    assert_eq!(incoming_label(id, &refs, 7), "origin/main");
+    assert_eq!(incoming_label(id, &refs[..1], 7), "topic");
+    assert_eq!(incoming_label(id, &[], 7), "6bf5021");
+    assert_eq!(incoming_label("feature", &refs, 7), "feature");
 }
