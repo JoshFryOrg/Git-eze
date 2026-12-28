@@ -81,6 +81,8 @@ impl Tab {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             app_state::update_settings(cx, |s| s.forget_recent(&path));
                             this.missing_recent = None;
+                            this.unopened = None;
+                            cx.emit(TabEvent::Changed);
                             this.open_error = None;
                             cx.notify();
                         })),

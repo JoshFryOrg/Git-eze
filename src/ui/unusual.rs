@@ -4,6 +4,7 @@
 //! file view) shows them; the text itself is never changed, so copying and staging still use
 //! the real characters.
 
+use std::cmp::Ordering;
 use std::ops::Range;
 
 use gpui_kit::component::ActiveTheme as _;
@@ -24,11 +25,17 @@ pub struct Show {
     pub boxes: bool,
     /// The line wraps: its pieces go onto more lines too.
     pub wrap: bool,
+    /// The text can be selected and copied by itself, for a line no view selects for.
+    pub select: bool,
 }
 
 impl From<bool> for Show {
     fn from(boxes: bool) -> Self {
-        Self { boxes, wrap: false }
+        Self {
+            boxes,
+            wrap: false,
+            select: false,
+        }
     }
 }
 
@@ -41,6 +48,69 @@ pub fn line(
     show: impl Into<Show>,
     cx: &App,
 ) -> AnyElement {
+    line_in(id, text, highlights, show, &mut Pieces::default(), cx)
+}
+
+/// A drawn line's stretches of text, each with where it starts, to tell which character is under
+/// the pointer.
+#[derive(Clone, Default)]
+pub struct Pieces(Vec<(usize, TextLayout)>);
+
+impl Pieces {
+    /// The line's left edge.
+    pub fn left(&self) -> Option<Pixels> {
+        self.0.first().map(|(_, l)| l.bounds().left())
+    }
+
+    /// The gap between characters nearest `at`, as a byte of the line, `len` bytes long.
+    pub fn byte_at(&self, at: Point<Pixels>, len: usize) -> usize {
+        let away = |l: &TextLayout| {
+            let b = l.bounds();
+            let out = |v: Pixels, lo: Pixels, hi: Pixels| f32::from((lo - v).max(v - hi)).max(0.);
+            let (x, y) = (
+                out(at.x, b.left(), b.right()),
+                out(at.y, b.top(), b.bottom()),
+            );
+            (y, x)
+        };
+        let nearest = self
+            .0
+            .iter()
+            .min_by(|(_, a), (_, b)| away(a).partial_cmp(&away(b)).unwrap_or(Ordering::Equal));
+        let Some((start, layout)) = nearest else {
+            return 0;
+        };
+        let b = layout.bounds();
+        // A row is taller than its text: a press just above or below is on the line all the same.
+        let y = at.y.min(b.bottom() - Pixels::from(1.0_f32)).max(b.top());
+        let byte = match layout.index_for_position(point(at.x, y)) {
+            Err(i) => i,
+            Ok(i) => {
+                // Past the middle of a character is after it.
+                let text = layout.text();
+                let next = i + text[i..].chars().next().map_or(0, char::len_utf8);
+                match (
+                    layout.position_for_index(i),
+                    layout.position_for_index(next),
+                ) {
+                    (Some(a), Some(b)) if a.y == b.y && at.x > (a.x + b.x) / 2. => next,
+                    _ => i,
+                }
+            }
+        };
+        (start + byte).min(len)
+    }
+}
+
+/// [`line`], noting where its text is in `pieces`.
+pub fn line_in(
+    id: impl Into<SharedString>,
+    text: SharedString,
+    highlights: Vec<(Range<usize>, HighlightStyle)>,
+    show: impl Into<Show>,
+    drawn: &mut Pieces,
+    cx: &App,
+) -> AnyElement {
     let show = show.into();
     let found = if show.boxes {
         unusual::find(&text)
@@ -48,9 +118,15 @@ pub fn line(
         Vec::new()
     };
     if found.is_empty() {
-        return StyledText::new(text)
-            .with_highlights(highlights)
-            .into_any_element();
+        if show.select {
+            return gpui_kit::base::SelectableText::new(id.into(), text)
+                .in_paint_order()
+                .highlights(highlights)
+                .into_any_element();
+        }
+        let text = StyledText::new(text).with_highlights(highlights);
+        drawn.0.push((0, text.layout().clone()));
+        return text.into_any_element();
     }
     let id: SharedString = id.into();
     let theme = cx.theme();
@@ -82,6 +158,7 @@ pub fn line(
             None => {
                 let text = StyledText::new(SharedString::from(text[range.clone()].to_string()))
                     .with_highlights(inside);
+                drawn.0.push((range.start, text.layout().clone()));
                 row = if show.wrap {
                     // Never wider than the line: a word longer than it breaks.
                     row.child(div().min_w_0().max_w_full().child(text))

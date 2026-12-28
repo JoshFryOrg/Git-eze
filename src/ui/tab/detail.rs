@@ -64,7 +64,6 @@ impl Tab {
         }
         match state.selected_commit() {
             Some(c) => {
-                let id = c.id.clone();
                 let files: Vec<(String, String, PatchSource)> = match &state.commit_files {
                     Some((cid, files)) if *cid == c.id => files
                         .iter()
@@ -192,7 +191,7 @@ impl Tab {
                         .font_family(theme.mono_font_family.clone())
                         .items_center()
                         .child({
-                            // Clicking the id copies it, as the icon beside it does.
+                            // Clicking the id copies it (maintainer, 2026-12-28: no button beside it).
                             let full = c.id.clone();
                             div()
                                 .id("detail-sha")
@@ -204,17 +203,6 @@ impl Tab {
                                     cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
                                 })
                         })
-                        .child(crate::ui::button::in_row(
-                            crate::ui::button::icon(
-                                "copy-sha",
-                                crate::ui::icons::COPY,
-                                s::COPY_SHA,
-                                false,
-                            )
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
-                            }),
-                        ))
                         .child(format!(
                             "{} {}",
                             s::PARENTS,

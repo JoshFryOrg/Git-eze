@@ -287,3 +287,34 @@ fn windows_closed_together_are_all_in_the_session(cx: &mut TestAppContext) {
     close(&other, cx);
     assert_eq!(saved(), [vec!["one", "two"], vec!["three"]]);
 }
+
+/// Quit keeps every window, however long ago another was closed, and a tab whose folder could not
+/// open (maintainer, 2026-12-28).
+#[gpui_kit::test]
+fn quit_keeps_every_window_and_a_tab_that_could_not_open(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_h, first) = start(cx, tmp.path(), &["one"]);
+    let unplugged = tmp.path().join("unplugged");
+    let other = {
+        let folder = unplugged.clone();
+        cx.update(|cx| {
+            app_state::open_window(
+                WindowSession {
+                    tabs: vec![folder],
+                    ..Default::default()
+                },
+                cx,
+            )
+        });
+        draw(cx);
+        let all = windows(cx);
+        all.into_iter().find(|w| w.handle != first.handle).unwrap()
+    };
+    assert_eq!(titles(&other, cx), ["unplugged"]);
+    std::fs::remove_file(session::Session::file().unwrap()).unwrap();
+    cx.dispatch_action(other.handle, crate::ui::keymap::Quit);
+    draw(cx);
+    let saved = session::Session::load().windows;
+    assert_eq!(saved.len(), 2);
+    assert_eq!(saved[1].tabs, [unplugged]);
+}

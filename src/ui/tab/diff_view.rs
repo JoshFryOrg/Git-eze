@@ -16,9 +16,11 @@ use gpui_kit::component::scroll::ScrollbarAxis;
 
 use super::*;
 use crate::app::diff_rows::{self, Cell, DiffRows, Paint, Row, SplitRow};
+use crate::app::text_pick::{TextAt, TextPick, word_at};
 use crate::app::word_diff::Unit;
 use crate::git::diff::Whitespace;
 use crate::git::patch::LineKind;
+use crate::ui::unusual::Pieces;
 use crate::ui::zoom::px;
 
 /// A line in the open diff: its hunk and its index in that hunk.
@@ -30,6 +32,8 @@ type Found = HashMap<LineAt, Vec<(Range<usize>, bool)>>;
 /// What is drawn over a line besides its text: the selection, and its comments' words (N3a).
 struct LineMarks {
     selected: bool,
+    /// The bytes of it picked as text, with nothing picked elsewhere told apart by `None`.
+    picked: Option<Range<usize>>,
     comments: Option<String>,
 }
 
@@ -39,10 +43,23 @@ pub(super) struct OverRows {
     comments: HashMap<u32, String>,
     /// In patch order.
     selected: Vec<LineAt>,
+    /// Text picked freely, whose lines are the selected ones.
+    pick: Option<TextPick>,
+}
+
+/// What the left button is dragging over the diff.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Dragging {
+    /// Whole lines, from their numbers.
+    Lines,
+    Text,
 }
 
 /// The least room a split half keeps for its text, before the pane scrolls sideways.
 const SPLIT_TEXT_MIN: f32 = 160.;
+
+/// How near the pane's top or bottom a drag starts scrolling.
+const DRAG_EDGE: f32 = 8.;
 
 /// The fewest characters a wrapped split half keeps on a line.
 const WRAPPED_MIN: f32 = 8.;
@@ -210,12 +227,15 @@ impl Tab {
             .collect()
     }
 
-    /// Copies the selected lines' text (Ctrl+C in the diff, or its menu).
+    /// Copies the picked text, else the selected lines' (Ctrl+C in the diff, or its menu).
     pub(super) fn copy_diff_lines(&mut self, cx: &mut Context<Self>) {
         let Some(fp) = &self.diff_shown else {
             return;
         };
-        let text = diff_rows::copy_text(fp, &self.selected_lines());
+        let text = match self.text_pick.filter(|p| !p.is_empty()) {
+            Some(pick) => pick.text(fp),
+            None => diff_rows::copy_text(fp, &self.selected_lines()),
+        };
         if !text.is_empty() {
             cx.write_to_clipboard(ClipboardItem::new_string(text));
         }
@@ -226,16 +246,176 @@ impl Tab {
             (Some((anchor, _)), true) => Some((anchor, at)),
             _ => Some((at, at)),
         };
-        self.diff_drag = true;
+        self.text_pick = None;
+        self.diff_drag = Some(Dragging::Lines);
         cx.notify();
     }
 
-    fn drag_line(&mut self, at: LineAt, pressed: bool, cx: &mut Context<Self>) {
-        if !pressed {
-            self.diff_drag = false;
+    /// A press on a line's text: the start of a pick, the word under it (twice) or the whole line
+    /// (three times). With Shift the pick there is grows to it. The line is selected too, so
+    /// staging, comments and the keys that act on a line still have one.
+    fn press_text(
+        &mut self,
+        at: TextAt,
+        side: Option<usize>,
+        text: &str,
+        e: &MouseDownEvent,
+        cx: &mut Context<Self>,
+    ) {
+        let on = |byte| TextAt { byte, ..at };
+        let pick = match (e.click_count, self.text_pick) {
+            (_, Some(p)) if e.modifiers.shift && p.side == side => TextPick { head: at, ..p },
+            (2, _) => {
+                let word = word_at(text, at.byte);
+                TextPick {
+                    anchor: on(word.start),
+                    head: on(word.end),
+                    side,
+                }
+            }
+            (n, _) if n > 2 => TextPick {
+                anchor: on(0),
+                head: on(text.len()),
+                side,
+            },
+            _ => TextPick {
+                anchor: at,
+                head: at,
+                side,
+            },
+        };
+        self.pick_text(pick, cx);
+        self.diff_drag = Some(Dragging::Text);
+    }
+
+    fn pick_text(&mut self, pick: TextPick, cx: &mut Context<Self>) {
+        self.line_selection = Some((pick.anchor.line, pick.head.line));
+        self.text_pick = Some(pick);
+        cx.notify();
+    }
+
+    /// The pointer moved over a line with the button down: the drag's moving end follows it.
+    fn drag_text(&mut self, head: TextAt, side: Option<usize>, cx: &mut Context<Self>) {
+        if let Some(p) = self.text_pick.filter(|p| p.side == side && p.head != head) {
+            self.pick_text(TextPick { head, ..p }, cx);
+        }
+    }
+
+    /// While text or lines are dragged past the pane's top or bottom, scrolls a row that way and
+    /// takes the row that comes in.
+    fn drag_past(&mut self, down: bool, cx: &mut Context<Self>) {
+        let (Some(rows), Some(kind)) = (self.diff_rows.clone(), self.diff_drag) else {
+            return;
+        };
+        let count = rows.count(self.diff_split);
+        let ix = if self.diff_wrap.on {
+            let height = crate::ui::zoom::px(crate::ui::size::DIFF_ROW);
+            self.diff_wrap
+                .list
+                .scroll_by(if down { height } else { -height });
+            let top = self.diff_wrap.list.logical_scroll_top().item_ix;
+            let bottom = self.diff_wrap.list.viewport_bounds().bottom();
+            if down {
+                (top..count)
+                    .take_while(|ix| {
+                        let b = self.diff_wrap.list.bounds_for_item(*ix);
+                        b.is_some_and(|b| b.top() < bottom)
+                    })
+                    .last()
+                    .unwrap_or(top)
+            } else {
+                top
+            }
+        } else {
+            let scroll = self.diff_scroll.0.borrow();
+            let Some(size) = scroll.last_item_size.filter(|_| count > 0) else {
+                return;
+            };
+            let row = size.contents.height / count as f32;
+            let handle = scroll.base_handle.clone();
+            drop(scroll);
+            let mut offset = handle.offset();
+            offset.y = (offset.y + if down { -row } else { row })
+                .clamp(-handle.max_offset().y, Pixels::ZERO);
+            handle.set_offset(offset);
+            let edge = if down {
+                handle.bounds().size.height - row
+            } else {
+                Pixels::ZERO
+            };
+            ((edge - offset.y) / row).max(0.) as usize
+        };
+        let side = self.text_pick.and_then(|p| p.side);
+        let cell = match self.diff_split {
+            true => match rows.split.get(ix.min(count.saturating_sub(1))) {
+                Some(SplitRow::Pair(l, r)) => match side {
+                    Some(0) => l.as_ref(),
+                    Some(_) => r.as_ref(),
+                    None => r.as_ref().or(l.as_ref()),
+                },
+                _ => None,
+            },
+            false => match rows.unified.get(ix.min(count.saturating_sub(1))) {
+                Some(Row::Line(c)) => Some(c),
+                _ => None,
+            },
+        };
+        if let Some(c) = cell {
+            match kind {
+                Dragging::Lines => self.drag_line(c.at, cx),
+                Dragging::Text => {
+                    let byte = if down { c.text.len() } else { 0 };
+                    self.drag_text(TextAt { line: c.at, byte }, side, cx)
+                }
+            }
+        }
+        cx.notify();
+    }
+
+    /// Follows a drag outside the rows: past an edge it scrolls until the pointer comes back or the
+    /// button is let go.
+    fn follow_drag(&mut self, pane: Bounds<Pixels>, e: &MouseMoveEvent, cx: &mut Context<Self>) {
+        if e.pressed_button != Some(MouseButton::Left) {
+            self.diff_drag = None;
+        }
+        // At the edge counts: a maximised window has nothing past its bottom to drag to.
+        let edge = px(DRAG_EDGE);
+        let past = match e.position.y {
+            y if y < pane.top() + edge => Some(false),
+            y if y > pane.bottom() - edge => Some(true),
+            _ => None,
+        };
+        let past = past.filter(|_| self.diff_drag.is_some());
+        if past == self.diff_drag_past {
             return;
         }
-        if let (true, Some((anchor, head))) = (self.diff_drag, self.line_selection)
+        self.diff_drag_past = past;
+        self._diff_drag_task = past.map(|down| {
+            cx.spawn(async move |this, cx| {
+                loop {
+                    let going = this.update(cx, |t, cx| {
+                        t.drag_past(down, cx);
+                        t.diff_drag.is_some()
+                    });
+                    if !going.unwrap_or(false) {
+                        return;
+                    }
+                    cx.background_executor()
+                        .timer(std::time::Duration::from_millis(40))
+                        .await;
+                }
+            })
+        });
+    }
+
+    fn end_diff_drag(&mut self) {
+        self.diff_drag = None;
+        self.diff_drag_past = None;
+        self._diff_drag_task = None;
+    }
+
+    fn drag_line(&mut self, at: LineAt, cx: &mut Context<Self>) {
+        if let Some((anchor, head)) = self.line_selection
             && head != at
         {
             self.line_selection = Some((anchor, at));
@@ -303,6 +483,7 @@ impl Tab {
             found: self.found(),
             comments: self.review_marks(),
             selected: self.selected_lines(),
+            pick: self.text_pick.filter(|p| !p.is_empty()),
         }
     }
 
@@ -322,12 +503,18 @@ impl Tab {
                 .flatten()
         };
         let sel = |c: &Cell| over.selected.binary_search(&c.at).is_ok();
+        // Picked text shows as itself; its lines then keep only the bar at their start.
+        let picked = |c: &Cell, side: Option<usize>| {
+            let p = over.pick.filter(|p| p.side == side)?;
+            Some(p.on_line(c.at, c.text.len(), c.kind).unwrap_or(0..0))
+        };
         if !m.split {
             return match &rows.unified[ix] {
                 Row::Hunk(h) => self.render_divider(ix, *h, m, cx),
                 Row::Line(c) => {
                     let marks = LineMarks {
                         selected: sel(c),
+                        picked: picked(c, None),
                         comments: mark(c),
                     };
                     self.render_line(ix, c, m, &over.found, marks, cx)
@@ -340,7 +527,8 @@ impl Tab {
         };
         let half = |c: Option<&Cell>, side: usize, cx: &mut Context<Self>| {
             let marks = LineMarks {
-                selected: c.is_some_and(sel),
+                selected: c.is_some_and(sel) && over.pick.is_none_or(|p| p.side == Some(side)),
+                picked: c.and_then(|c| picked(c, Some(side))),
                 comments: c.filter(|_| side == 1).and_then(mark),
             };
             self.render_half(c, side, m, &over.found, marks, cx)
@@ -438,7 +626,14 @@ impl Tab {
             .size_full()
             .into_any_element()
         };
+        // The sideways scrollbar gets a strip of its own, or it covers the last line.
+        let sideways = !self.diff_wrap.on && {
+            let m = self.metrics(digits, longest, window, cx);
+            m.row() > m.view
+        };
         let weak = cx.entity().downgrade();
+        let dragged = weak.clone();
+        let picked = self.text_pick.is_some_and(|p| !p.is_empty());
         let reviewing = self.forge_capabilities().inline_comments && self.reviewing_diff();
         Some(
             div()
@@ -447,7 +642,28 @@ impl Tab {
                 .size_full()
                 .font_family(cx.theme().mono_font_family.clone())
                 .text_sm()
+                .when(sideways, |d| d.pb(px(crate::ui::layout::SCROLLBAR_STRIP)))
                 .child(list)
+                .child(
+                    canvas(
+                        |b, _, _| b,
+                        move |pane, _, window, _| {
+                            let up = dragged.clone();
+                            window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Capture {
+                                    let _ = dragged.update(cx, |t, cx| t.follow_drag(pane, e, cx));
+                                }
+                            });
+                            window.on_mouse_event(move |_: &MouseUpEvent, phase, _, cx| {
+                                if phase == DispatchPhase::Capture {
+                                    let _ = up.update(cx, |t, _| t.end_diff_drag());
+                                }
+                            });
+                        },
+                    )
+                    .absolute()
+                    .inset_0(),
+                )
                 .children(
                     overview
                         .into_iter()
@@ -457,14 +673,16 @@ impl Tab {
                     if self.diff_wrap.on {
                         d.vertical_scrollbar(&self.diff_wrap.list)
                     } else {
-                        d.scrollbar(&self.diff_scroll, ScrollbarAxis::Both)
+                        d.scrollbar(&self.diff_scroll, ScrollbarAxis::Horizontal)
+                            .child(crate::ui::layout::above_strip(sideways, &self.diff_scroll))
                     }
                 })
                 .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
                     let (weak, w2, w3) = (weak.clone(), weak.clone(), weak.clone());
                     let (w4, w5) = (w3.clone(), w3.clone());
+                    let copy_label = if picked { s::COPY_TEXT } else { s::COPY_LINES };
                     menu.item(
-                        crate::ui::menus::item(s::COPY_LINES).on_click(move |_, _, cx| {
+                        crate::ui::menus::item(copy_label).on_click(move |_, _, cx| {
                             let _ = weak.update(cx, |this, cx| this.copy_diff_lines(cx));
                         }),
                     )
@@ -506,6 +724,7 @@ impl Tab {
         crate::ui::unusual::Show {
             boxes: self.settings.show_unusual_chars,
             wrap: m.wrap,
+            select: false,
         }
     }
 
@@ -522,6 +741,8 @@ impl Tab {
     fn line_text(
         c: &Cell,
         found: &Found,
+        picked: Option<Range<usize>>,
+        drawn: &mut Pieces,
         theme: &gpui_kit::component::Theme,
         show: crate::ui::unusual::Show,
         cx: &App,
@@ -556,11 +777,24 @@ impl Tab {
             .collect();
         let highlights: Vec<(Range<usize>, HighlightStyle)> =
             combine_highlights(colours, highlights).collect();
-        crate::ui::unusual::line(
+        // Over them all: what is picked.
+        let picked = picked.filter(|r| !r.is_empty()).map(|r| {
+            let background_color = Some(theme.selection);
+            (
+                r,
+                HighlightStyle {
+                    background_color,
+                    ..Default::default()
+                },
+            )
+        });
+        let highlights: Vec<_> = combine_highlights(highlights, picked).collect();
+        crate::ui::unusual::line_in(
             format!("diff-u-{}-{}", c.at.0, c.at.1),
             c.text.clone().into(),
             highlights,
             show,
+            drawn,
             cx,
         )
     }
@@ -614,24 +848,50 @@ impl Tab {
         }
     }
 
-    fn selection_mark(theme: &gpui_kit::component::Theme) -> Div {
+    /// `whole` tints the row; with text picked only the bar at its start shows.
+    fn selection_mark(whole: bool, theme: &gpui_kit::component::Theme) -> Div {
         div()
             .absolute()
             .inset_0()
-            .bg(theme.primary.opacity(0.18))
+            .when(whole, |d| d.bg(theme.primary.opacity(0.18)))
             .border_l_2()
             .border_color(theme.primary)
     }
 
-    fn line_events<E: InteractiveElement>(el: E, at: LineAt, cx: &mut Context<Self>) -> E {
+    /// A line's presses and drags: on its text they pick text, on its numbers whole lines.
+    /// `drawn` is where its text is, and `side` its split half.
+    fn line_events<E: InteractiveElement>(
+        el: E,
+        c: &Cell,
+        side: Option<usize>,
+        drawn: Pieces,
+        cx: &mut Context<Self>,
+    ) -> E {
+        let (line, text) = (c.at, SharedString::from(c.text.clone()));
+        let (moved, len) = (drawn.clone(), text.len());
         el.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                this.select_line(at, e.modifiers.shift, cx)
+                if drawn.left().is_some_and(|left| e.position.x >= left) {
+                    let byte = drawn.byte_at(e.position, text.len());
+                    this.press_text(TextAt { line, byte }, side, &text, e, cx)
+                } else {
+                    this.select_line(line, e.modifiers.shift, cx)
+                }
             }),
         )
         .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-            this.drag_line(at, e.pressed_button == Some(MouseButton::Left), cx)
+            if e.pressed_button != Some(MouseButton::Left) {
+                return;
+            }
+            match this.diff_drag {
+                Some(Dragging::Lines) => this.drag_line(line, cx),
+                Some(Dragging::Text) => {
+                    let byte = moved.byte_at(e.position, len);
+                    this.drag_text(TextAt { line, byte }, side, cx)
+                }
+                None => {}
+            }
         }))
     }
 
@@ -647,9 +907,13 @@ impl Tab {
     ) -> AnyElement {
         let LineMarks {
             selected,
+            picked,
             comments: mark,
         } = marks;
         let theme = cx.theme().clone();
+        let whole = picked.is_none();
+        let mut drawn = Pieces::default();
+        let text = Self::line_text(c, found, picked, &mut drawn, &theme, self.shows(m), cx);
         let (old, new) = match c.kind {
             LineKind::Removed => (Some(c.no), None),
             LineKind::Added => (None, Some(c.no)),
@@ -669,7 +933,7 @@ impl Tab {
             .min_w(m.row())
             .flex()
             .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
-            .when(selected, |d| d.child(Self::selection_mark(&theme)))
+            .when(selected, |d| d.child(Self::selection_mark(whole, &theme)))
             .child(Self::gutter(old, m, &theme))
             .child(Self::comment_mark(
                 Self::gutter(new, m, &theme),
@@ -687,9 +951,11 @@ impl Tab {
                             d.flex_none().whitespace_nowrap().pr_2()
                         }
                     })
-                    .child(Self::line_text(c, found, &theme, self.shows(m), cx)),
+                    .cursor_text()
+                    .debug_selector(|| format!("diff-text-{}-{}", c.at.0, c.at.1))
+                    .child(text),
             );
-        Self::line_events(row, c.at, cx).into_any_element()
+        Self::line_events(row, c, None, drawn, cx).into_any_element()
     }
 
     /// An overview strip: every changed line and Find match as a tick at its place in the
@@ -787,6 +1053,7 @@ impl Tab {
     ) -> AnyElement {
         let LineMarks {
             selected,
+            picked,
             comments: mark,
         } = marks;
         let theme = cx.theme().clone();
@@ -805,11 +1072,13 @@ impl Tab {
         let Some(c) = c else {
             return base.bg(theme.muted.opacity(0.5)).into_any_element();
         };
-        let text = Self::line_text(c, found, &theme, self.shows(m), cx);
+        let whole = picked.is_none();
+        let mut drawn = Pieces::default();
+        let text = Self::line_text(c, found, picked, &mut drawn, &theme, self.shows(m), cx);
         let half = base
             .id(("diff-half", side * 1_000_000 + c.at.0 * 100_000 + c.at.1))
             .when_some(Self::tints(c.kind, &theme), |d, t| d.bg(t.0))
-            .when(selected, |d| d.child(Self::selection_mark(&theme)))
+            .when(selected, |d| d.child(Self::selection_mark(whole, &theme)))
             .child(Self::comment_mark(
                 Self::gutter(Some(c.no), m, &theme),
                 (
@@ -825,7 +1094,7 @@ impl Tab {
                 // The text alone slides with the shared sideways scroll; the line number and
                 // sign stay put. Its own clip keeps the slid text off the gutter.
                 if m.wrap {
-                    let text = div().flex_1().min_w_0().child(text);
+                    let text = div().flex_1().min_w_0().cursor_text().child(text);
                     if side == 1 {
                         text.pr(wrapped_end())
                     } else {
@@ -836,19 +1105,21 @@ impl Tab {
                         .flex_1()
                         .h_full()
                         .overflow_hidden()
+                        .cursor_text()
                         .flex()
                         .items_center()
                         .child(
                             div()
                                 .flex_none()
                                 .ml(-m.scroll_x)
+                                .debug_selector(|| format!("diff-half-{side}-{}", c.at.1))
                                 .whitespace_nowrap()
                                 .pr_2()
                                 .child(text),
                         )
                 },
             );
-        Self::line_events(half, c.at, cx).into_any_element()
+        Self::line_events(half, c, Some(side), drawn, cx).into_any_element()
     }
 
     /// The divider before hunk `h`: "Lines 10–24 · fn name" and its Stage / Unstage / Discard

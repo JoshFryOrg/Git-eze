@@ -427,8 +427,10 @@ before calling it done, and add the next one here in the same change that fixes 
 - **Unusual characters split a line into pieces**: `ui::unusual::line` turns a line with any into a flex row of
   `StyledText` pieces and boxes, rebasing the word / Find highlights onto each piece (a box takes a highlight's
   background). A line with none stays one `StyledText`. A new text view calls it rather than drawing its own.
-- **Line selection is ours**: `Tab::line_selection` holds (anchor, head) as (hunk, line index); a press
-  on a row selects, Shift extends, a drag extends while the left button is held. `selected_lines` lists the range
+- **Text and line selection are ours**: `Tab::text_pick` holds the text picked (`app::text_pick`, bytes of the line as
+  shown), `Tab::line_selection` the lines it touches, as (hunk, line index). A press on the text starts a pick, on the
+  numbers a line selection; whatever sets or clears one sets or clears the other. `unusual::Pieces` finds the
+  character under the pointer. `selected_lines` lists the range
   in patch order; staging keeps only change lines, Ctrl+C / the menu copies them all.
 - **Ctrl+Enter inside the message inputs** is consumed by the input and arrives as
   `InputEvent::PressEnter { secondary: true }`; the window binding covers the rest. Handle both.

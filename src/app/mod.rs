@@ -31,6 +31,7 @@ pub mod settings;
 pub mod suggest;
 pub mod syntax;
 pub mod tab_drag;
+pub mod text_pick;
 pub mod time;
 pub mod unusual;
 pub mod version_order;

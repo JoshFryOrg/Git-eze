@@ -35,6 +35,7 @@ impl Tab {
             repo: None,
             open_error: None,
             missing_recent: None,
+            unopened: None,
             opening: None,
             show_log: false,
             show_timeline: false,
@@ -50,7 +51,9 @@ impl Tab {
             diff_words: Some(crate::app::word_diff::Unit::Words),
             diff_scroll: UniformListScrollHandle::new(),
             diff_wrap,
-            diff_drag: false,
+            diff_drag: None,
+            diff_drag_past: None,
+            _diff_drag_task: None,
             diff_open: None,
             diff_error: None,
             diff_loading: false,
@@ -94,6 +97,7 @@ impl Tab {
             view_search: None,
             hovered_row: None,
             line_selection: None,
+            text_pick: None,
             hovered_refs: None,
             refs_held: false,
             progress: None,
@@ -259,6 +263,7 @@ impl Tab {
                 }
                 self.open_error = None;
                 self.missing_recent = None;
+                self.unopened = None;
                 self.pr_view = None;
                 self.issue_view = None;
                 // A run log and a pending review belong to the provider of the repository they
@@ -322,6 +327,11 @@ impl Tab {
                 let gone = matches!(e, GitError::Other(_))
                     && app_state::settings(cx).recent.contains(&path);
                 self.missing_recent = gone.then(|| path.clone());
+                // A tab the app opened for a folder, not a folder just picked in it.
+                if !focus_existing && self.repo.is_none() {
+                    self.unopened = Some(path.clone());
+                    cx.emit(TabEvent::Changed);
+                }
                 self.open_error = Some(match e {
                     GitError::Failed { stderr, .. } => format!("{}: {stderr}", path.display()),
                     other => other.to_string(),
@@ -809,6 +819,7 @@ impl Tab {
         self.diff_error = None;
         self.diff_loading = true;
         self.line_selection = None;
+        self.text_pick = None;
         if !reload {
             self.diff_patch = None;
             self.diff_rows = None;
