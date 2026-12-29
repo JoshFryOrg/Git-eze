@@ -2487,170 +2487,170 @@
 },
 {
 "name": "gpui-base",
-"version": "1.1.0",
+"version": "1.2.0",
 "licence": "Apache-2.0",
 "authors": "its authors",
-"source": "https://crates.io/crates/gpui-base/1.1.0",
+"source": "https://crates.io/crates/gpui-base/1.2.0",
 "texts": [
 162
 ]
 },
 {
 "name": "gpui-component",
-"version": "1.1.0",
+"version": "1.2.0",
 "licence": "Apache-2.0",
 "authors": "its authors",
-"source": "https://crates.io/crates/gpui-component/1.1.0",
+"source": "https://crates.io/crates/gpui-component/1.2.0",
 "texts": [
 162
 ]
 },
 {
 "name": "gpui-component-macros",
-"version": "1.1.0",
+"version": "1.2.0",
 "licence": "Apache-2.0",
 "authors": "its authors",
-"source": "https://crates.io/crates/gpui-component-macros/1.1.0",
+"source": "https://crates.io/crates/gpui-component-macros/1.2.0",
 "texts": [
 162
 ]
 },
 {
 "name": "gpui-fast",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast/0.1.24",
+"source": "https://crates.io/crates/gpui-fast/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-apple",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-apple/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-apple/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-d3d11",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-d3d11/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-d3d11/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-ios",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-ios/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-ios/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-linux",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-linux/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-linux/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-macos",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-macos/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-macos/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-macros",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-macros/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-macros/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-platform",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-platform/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-platform/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-scheduler",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-scheduler/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-scheduler/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-web",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-web/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-web/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-wgpu",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-wgpu/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-wgpu/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-fast-windows",
-"version": "0.1.24",
+"version": "0.1.25",
 "licence": "Apache-2.0",
 "authors": "Longbridge",
-"source": "https://crates.io/crates/gpui-fast-windows/0.1.24",
+"source": "https://crates.io/crates/gpui-fast-windows/0.1.25",
 "texts": [
 163
 ]
 },
 {
 "name": "gpui-kit",
-"version": "1.1.0",
+"version": "1.2.0",
 "licence": "Apache-2.0",
 "authors": "its authors",
-"source": "https://crates.io/crates/gpui-kit/1.1.0",
+"source": "https://crates.io/crates/gpui-kit/1.2.0",
 "texts": [
 164
 ]
 },
 {
 "name": "gpui-kit-assets",
-"version": "1.1.0",
+"version": "1.2.0",
 "licence": "Apache-2.0",
 "authors": "its authors",
-"source": "https://crates.io/crates/gpui-kit-assets/1.1.0",
+"source": "https://crates.io/crates/gpui-kit-assets/1.2.0",
 "texts": [
 165
 ]
