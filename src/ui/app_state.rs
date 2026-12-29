@@ -712,6 +712,28 @@ pub fn window_closing(handle: AnyWindowHandle, cx: &mut App) {
     save_session(cx);
 }
 
+/// Quits with every window in the session, each asked first about what quitting would lose.
+pub fn quit(cx: &mut App) {
+    let windows = shells(cx);
+    quit_after(windows, cx);
+}
+
+fn quit_after(mut windows: Vec<(AnyWindowHandle, WeakEntity<Shell>)>, cx: &mut App) {
+    while let Some((handle, shell)) = windows.pop() {
+        let Some(shell) = shell.upgrade() else {
+            continue;
+        };
+        let _ = handle.update(cx, |_, window, cx| {
+            shell.update(cx, |s, cx| {
+                s.before_quit(window, cx, Box::new(move |cx| quit_after(windows, cx)))
+            });
+        });
+        return;
+    }
+    save_session(cx);
+    cx.quit();
+}
+
 fn open_sessions(cx: &App) -> Vec<WindowSession> {
     let shells = &cx.global::<AppState>().shells;
     shells

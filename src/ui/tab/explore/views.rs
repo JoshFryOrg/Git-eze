@@ -470,7 +470,10 @@ impl Tab {
                                             colours.as_ref().and_then(|c| c.get(i)),
                                             &theme,
                                         ),
-                                        show_unusual,
+                                        crate::ui::unusual::Show {
+                                            select: true,
+                                            ..show_unusual.into()
+                                        },
                                         cx,
                                     )),
                             )
@@ -594,14 +597,24 @@ impl Tab {
             ..Default::default()
         };
         let ranges: Vec<std::ops::Range<usize>> = found.iter().map(|(r, _)| r.clone()).collect();
-        let styled = StyledText::new(text.to_string())
-            .with_highlights(ranges.iter().map(|r| (r.clone(), highlight)));
+        let styled = StyledText::new(text.to_string());
         let weak = cx.entity().downgrade();
         let targets: Vec<Link> = found.into_iter().map(|(_, l)| l).collect();
+        // The text that is seen can be selected and copied; the links are on an unseen copy of it
+        // laid over it, as the kit's selectable text takes no clicks.
+        let seen = gpui_kit::base::SelectableText::new(
+            SharedString::from(format!("msg-text-{id}")),
+            text.to_string(),
+        )
+        .in_paint_order()
+        .highlights(ranges.iter().map(|r| (r.clone(), highlight)));
         div()
+            .relative()
             .min_w_0()
             .overflow_hidden()
-            .child(
+            .debug_selector(|| "commit-message".into())
+            .child(seen)
+            .child(div().absolute().inset_0().opacity(0.).child(
                 InteractiveText::new(SharedString::from(format!("msg-{id}")), styled).on_click(
                     ranges,
                     move |ix, _, cx| match &targets[ix] {
@@ -622,7 +635,7 @@ impl Tab {
                         }
                     },
                 ),
-            )
+            ))
             .into_any_element()
     }
 }

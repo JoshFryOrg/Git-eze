@@ -29,9 +29,30 @@ pub const SETTING_FIELD_W: f32 = 240.;
 /// The share of the centre the graph keeps above a file being resolved (the rest is the
 /// conflict's cards and editor).
 pub const CONFLICT_GRAPH_SHARE: f32 = 0.3;
+/// The vertical scrollbar of a list over `handle`, laid over its (relative) pane and ending above the
+/// sideways scrollbar's strip when there is one: the kit scrolls by the bar's own height, so one
+/// running into the strip stops short of the last row.
+pub fn above_strip<H>(strip: bool, handle: &H) -> gpui_kit::Div
+where
+    H: gpui_kit::component::scroll::ScrollbarHandle + Clone,
+{
+    use gpui_kit::component::scroll::ScrollableElement as _;
+    use gpui_kit::prelude::*;
+
+    use crate::ui::zoom::px;
+    let below = if strip { SCROLLBAR_STRIP } else { 0. };
+    gpui_kit::div()
+        .absolute()
+        .inset_0()
+        .bottom(px(below))
+        .vertical_scrollbar(handle)
+}
+
 /// The diff's overview strip: its width, and its gap from the pane's right and bottom edges
 /// (the scrollbars' room).
 pub const OVERVIEW_W: f32 = 8.;
+/// The strip a sideways scrollbar gets under what it scrolls, so it never covers the last row.
+pub const SCROLLBAR_STRIP: f32 = 16.;
 pub const OVERVIEW_END: f32 = 12.;
 /// The strip shows nothing when each row would get this much of its height or more: the whole
 /// diff is then on screen (a diff row is taller than this).

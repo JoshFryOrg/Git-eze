@@ -6,6 +6,7 @@ use super::*;
 /// What a tab takes with it to another window.
 pub struct Moved {
     state: Option<RepoState>,
+    unopened: Option<PathBuf>,
     log: CommandLog,
     avatars: Avatars,
     summary: String,
@@ -32,6 +33,7 @@ impl Tab {
         }
         Moved {
             state: self.repo.take(),
+            unopened: self.unopened.take(),
             log: self.log.clone(),
             avatars: std::mem::take(&mut self.avatars),
             summary: self.commit_box.summary.read(cx).value().to_string(),
@@ -59,6 +61,9 @@ impl Tab {
             .description
             .update(cx, |i, cx| i.set_value(moved.description, window, cx));
         let Some(mut state) = moved.state else {
+            if let Some(folder) = moved.unopened {
+                self.open_with(folder, false, cx);
+            }
             return;
         };
         // Reads the old tab had under way end with it.

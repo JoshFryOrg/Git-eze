@@ -24,6 +24,7 @@ mod bisect;
 mod branches;
 mod clone;
 mod conflicts;
+mod diff_select;
 mod diff_view;
 mod diff_wrap;
 mod drop;
@@ -53,6 +54,8 @@ mod tools;
 #[cfg(test)]
 pub(super) mod ui_tests;
 #[cfg(test)]
+mod ui_tests_conflicts;
+#[cfg(test)]
 mod ui_tests_files;
 #[cfg(test)]
 mod ui_tests_finding;
@@ -72,6 +75,8 @@ mod ui_tests_previews;
 mod ui_tests_runs;
 #[cfg(test)]
 mod ui_tests_safety;
+#[cfg(test)]
+mod ui_tests_select;
 #[cfg(test)]
 mod ui_tests_split;
 #[cfg(test)]
@@ -219,6 +224,9 @@ pub struct Tab {
     /// The recent folder that just failed to open because it is gone: the error offers to
     /// take it off the list.
     missing_recent: Option<PathBuf>,
+    /// The folder this tab was opened for but could not open (a drive not plugged in): the tab
+    /// keeps it, so the next start tries again, until it is closed or opens something else.
+    unopened: Option<PathBuf>,
     /// The folder being opened while `repo` is its provisional stand-in (`Repo::provisional`):
     /// the repository screen shows in the click's own frame and fills in when git answers.
     opening: Option<PathBuf>,
@@ -244,7 +252,10 @@ pub struct Tab {
     /// "Wrap lines" and the list drawn while it is on.
     diff_wrap: diff_wrap::Wrap,
     /// A line selection is being dragged.
-    diff_drag: bool,
+    diff_drag: Option<diff_view::Dragging>,
+    /// A drag past the diff's top (false) or bottom (true), and the scrolling it does.
+    diff_drag_past: Option<bool>,
+    _diff_drag_task: Option<Task<()>>,
     diff_open: Option<PatchSource>,
     diff_error: Option<String>,
     /// A patch is being read for the open diff: shows "Loading" rather than "No changes".
@@ -319,6 +330,8 @@ pub struct Tab {
     /// The diff's line selection, kept here because any click (a hunk-bar button included)
     /// clears the diff's own copy.
     line_selection: Option<(diff_view::LineAt, diff_view::LineAt)>,
+    /// Text picked in the diff, character by character; its lines are `line_selection`.
+    text_pick: Option<crate::app::text_pick::TextPick>,
     /// The graph row whose ref labels are expanded (the pointer is over them).
     hovered_refs: Option<usize>,
     /// The pointer left the expanded labels while a right-click menu opened from one was up:
@@ -486,6 +499,7 @@ impl Tab {
             self.opening = Some(path.clone());
             self.open_error = None;
             self.missing_recent = None;
+            self.unopened = None;
             cx.emit(TabEvent::Changed);
             cx.notify();
         }
@@ -513,6 +527,12 @@ impl Tab {
         self.repo.as_ref().map(|s| s.repo.root.clone())
     }
 
+    /// The folder the session keeps for this tab: the open repository's, or the one that could
+    /// not open.
+    pub fn session_folder(&self) -> Option<PathBuf> {
+        self.root().or_else(|| self.unopened.clone())
+    }
+
     /// What the tab shows: the repository's name, or "New tab".
     /// The tab shows a worktree icon: this tab is a linked worktree.
     pub fn is_linked_worktree(&self) -> bool {
@@ -531,8 +551,8 @@ impl Tab {
     }
 
     pub fn tab_title(&self, cx: &App) -> String {
-        self.repo.as_ref().map_or(s::NEW_TAB.to_string(), |s| {
-            app_state::settings(cx).repo_name(&s.repo.root)
+        self.session_folder().map_or(s::NEW_TAB.to_string(), |f| {
+            app_state::settings(cx).repo_name(&f)
         })
     }
 
@@ -578,6 +598,7 @@ impl Tab {
             self.diff_rows = None;
             self.diff_shown = None;
             self.line_selection = None;
+            self.text_pick = None;
             cx.notify();
         }
     }

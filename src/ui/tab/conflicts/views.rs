@@ -29,7 +29,10 @@ impl Tab {
                     format!("{}-{}-u{i}", id.0, id.1),
                     SharedString::from(l.to_string()),
                     Vec::new(),
-                    show_unusual,
+                    crate::ui::unusual::Show {
+                        select: true,
+                        ..show_unusual.into()
+                    },
                     cx,
                 )
             });

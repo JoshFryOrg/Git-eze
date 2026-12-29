@@ -475,6 +475,7 @@ impl Tab {
         };
         let anchor = self.line_selection.map_or(next, |(a, _)| a);
         self.line_selection = Some((anchor, next));
+        self.text_pick = None;
         self.scroll_diff_to(next);
         cx.notify();
     }
@@ -561,6 +562,7 @@ impl Tab {
                 move |this, saved, _, cx| {
                     this.discarded(saved, lost);
                     this.line_selection = None;
+                    this.text_pick = None;
                     cx.notify();
                 },
             );

@@ -21,6 +21,7 @@ use super::*;
 use crate::git::GitError;
 use crate::git::conflict::{self, Choice, Conflict, ConflictKind, Doc, Region, Side, View};
 use crate::git::history::InProgress;
+use crate::git::refs::Ref;
 use crate::git::repo::Repo;
 
 /// A resolving write for one path, shared by the buttons that offer it.
@@ -108,6 +109,20 @@ pub(super) fn side_names(
             };
             (ours, theirs)
         }
+    }
+}
+
+/// What git calls the incoming side in the file. A pull writes only the commit's id: that is the
+/// branch the commit came from (the server's first), else the short id.
+pub(super) fn incoming_label(label: &str, refs: &[Ref], abbrev: usize) -> String {
+    let whole_id = label.len() >= 40 && label.bytes().all(|b| b.is_ascii_hexdigit());
+    if !whole_id {
+        return label.to_string();
+    }
+    let of = |kind| refs.iter().find(|r| r.kind == kind && r.target == label);
+    match of(RefKind::Remote).or_else(|| of(RefKind::Branch)) {
+        Some(r) => r.name.clone(),
+        None => crate::git::oid::short(label, abbrev).to_string(),
     }
 }
 
@@ -234,6 +249,8 @@ impl Tab {
                     .as_ref()
                     .and_then(|s| s.status.as_ref())
                     .and_then(|st| st.branch.head.clone());
+                let refs = this.repo.as_ref().map_or(Vec::new(), |s| s.refs.clone());
+                let abbrev = this.abbrev();
                 let Some(ed) = this.conflict.as_mut().filter(|e| e.path == path) else {
                     return;
                 };
@@ -241,19 +258,13 @@ impl Tab {
                     Ok(c) => {
                         let bytes = c.worktree.clone().unwrap_or_default();
                         let doc = Doc::parse(&bytes, c.marker_size);
-                        let first = doc.hunks().next();
-                        let (ours, theirs) = side_names(
-                            op,
-                            branch.as_deref(),
-                            first.map(|h| h.theirs_label.as_str()),
-                        );
+                        let first = (doc.hunks().next())
+                            .map(|h| incoming_label(&h.theirs_label, &refs, abbrev));
+                        let (ours, theirs) = side_names(op, branch.as_deref(), first.as_deref());
                         ed.ours_name = ours;
                         ed.theirs_name = theirs;
-                        (ed.ours_short, ed.theirs_short) = short_names(
-                            op,
-                            branch.as_deref(),
-                            first.map(|h| h.theirs_label.as_str()),
-                        );
+                        (ed.ours_short, ed.theirs_short) =
+                            short_names(op, branch.as_deref(), first.as_deref());
                         ed.editable =
                             c.kind == ConflictKind::Text && conflict::to_display(&bytes).is_some();
                         ed.master = bytes;

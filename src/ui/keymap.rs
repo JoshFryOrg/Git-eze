@@ -58,6 +58,7 @@ actions!(
         NextTab,
         PrevTab,
         NewWindow,
+        Quit,
         MoveTabToNewWindow,
         SwitchRepo,
         SetAlias,
@@ -254,6 +255,7 @@ pub fn commands() -> Vec<Command> {
             [concat!(MOD!(), "-shift-n")],
             None
         ),
+        cmd!("quit", s::CMD_QUIT, Quit, [concat!(MOD!(), "-q")], None),
         cmd!(
             "move-tab-to-new-window",
             s::TAB_MOVE_NEW_WINDOW,

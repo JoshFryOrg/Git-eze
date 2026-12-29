@@ -82,7 +82,11 @@ fn main() {
 /// The folder given at start as the app keys its tabs: the top of the repository it is in, or the
 /// folder itself when it is in none (its tab says why it cannot open).
 fn start_folder(p: PathBuf) -> PathBuf {
-    let p = std::fs::canonicalize(&p).map_or(p, |p| cli::context::plain_path(&p));
+    // One that is not there stays as it is, so its tab says so: never a repository above it.
+    let Ok(found) = std::fs::canonicalize(&p) else {
+        return p;
+    };
+    let p = cli::context::plain_path(&found);
     let top = p.ancestors().find(|a| git_eze::control::is_repo_folder(a));
     top.map(PathBuf::from).unwrap_or(p)
 }

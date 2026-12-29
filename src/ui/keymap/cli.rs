@@ -28,6 +28,9 @@ pub fn cli(id: &str) -> Option<Cli> {
         "next-tab" => Cli::Command("tab focus"),
         "prev-tab" => Cli::Command("tab focus"),
         "new-window" => Cli::Command("window new"),
+        "quit" => {
+            Cli::UiOnly("quitting asks in the window about unsaved edits and running programs")
+        }
         "move-tab-to-new-window" => Cli::Command("tab move --new-window"),
         "refresh" => Cli::UiOnly("the app re-reads after every outside change"),
         "toggle-log" => Cli::Command("log-commands"),

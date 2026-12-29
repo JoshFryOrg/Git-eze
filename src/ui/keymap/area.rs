@@ -51,6 +51,7 @@ pub fn area_of(id: &str) -> Area {
         | "next-tab"
         | "prev-tab"
         | "new-window"
+        | "quit"
         | "move-tab-to-new-window"
         | "workspaces"
         | "save-workspace" => Area::Tabs,

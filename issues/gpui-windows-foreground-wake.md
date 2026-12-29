@@ -21,6 +21,10 @@ zed-industries/gpui#157 (panes stop rendering until mouse or keyboard input).
 post 30 Down key presses 10 ms apart (`PostMessage` WM_KEYDOWN/WM_KEYUP); wait: "Loading..." stays; move the
 mouse: the files appear.
 
+**Checked again 2026-12-28** (0.1.9, 30,000 and 100,000 commits, 30 Down presses 10 ms apart, pictures before and
+after a mouse move): none of 51 bursts needed the move. 0.1.4, on the same library version, needed it in at most 1 of
+47, which may have been a slow read. Not seen often enough to work round; look again if it is reported.
+
 **Workaround in place:** none (a workaround is the maintainer's call).
 
 **Upstream report:** to file against gpui's Windows platform, with this reproduction.

@@ -12,7 +12,7 @@ use crate::app::word_diff::{self, Unit};
 use crate::git::patch::{FilePatch, LineKind, PatchLine};
 
 /// Spaces a tab is shown as.
-const TAB: &str = "    ";
+pub const TAB: &str = "    ";
 
 /// One line of the patch as drawn.
 #[derive(Clone, Debug, PartialEq, Eq)]

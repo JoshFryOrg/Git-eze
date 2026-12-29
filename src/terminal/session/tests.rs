@@ -244,3 +244,47 @@ fn any_window_gives_a_size_the_system_takes() {
         assert!(s.rows * usize::from(s.cell.1) <= usize::from(u16::MAX));
     }
 }
+
+/// The library reports an exit only to a loop that is already waiting
+/// (`issues/alacritty-terminal-early-exit.md`).
+#[cfg(windows)]
+#[test]
+fn a_shell_gone_before_the_loop_starts_is_reported() {
+    use alacritty_terminal::tty::{ChildEvent, EventedPty as _, EventedReadWrite as _};
+    let system = std::env::var_os("SystemRoot").unwrap();
+    let launch = Launch {
+        program: Path::new(&system).join(r"System32\findstr.exe"),
+        args: Vec::new(),
+    };
+    let options = tty::Options {
+        shell: Some(tty::Shell::new(program_text(&launch), Vec::new())),
+        ..Default::default()
+    };
+    let pty = tty::new(&options, SIZE.window(), 0).unwrap();
+    let processes = watch(&pty, &launch);
+    let mut source = crate::terminal::pty::Real { pty, processes };
+    // Long gone, its exit queued with nobody listening.
+    std::thread::sleep(Duration::from_secs(1));
+    let poller = Arc::new(polling::Poller::new().unwrap());
+    // SAFETY: `source` outlives the poller's use of it, and is taken out below.
+    unsafe {
+        source.register(
+            &poller,
+            polling::Event::readable(0),
+            polling::PollMode::Level,
+        )
+    }
+    .unwrap();
+    let until = Instant::now() + Duration::from_secs(5);
+    let mut events = polling::Events::new();
+    let mut told = false;
+    while !told && Instant::now() < until {
+        events.clear();
+        (poller.wait(&mut events, Some(Duration::from_millis(200)))).unwrap();
+        told = events.iter().any(|e| e.key == tty::PTY_CHILD_EVENT_TOKEN);
+    }
+    assert!(told, "the loop is woken for the exit");
+    let end = source.next_child_event();
+    assert!(matches!(end, Some(ChildEvent::Exited(_))), "{end:?}");
+    source.deregister(&poller).unwrap();
+}
