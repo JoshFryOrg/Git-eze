@@ -28,6 +28,8 @@ impl CodexCli {
         let _ = std::fs::create_dir_all(&self.app_dir);
         let mut r = Runner::new(&self.program, &self.app_dir, self.log.clone());
         r.env = args::env(self.profile.account_dir.as_deref());
+        // OpenAI names part of a key it refuses.
+        r.private_errors = true;
         r
     }
 
@@ -67,7 +69,7 @@ impl Provider for CodexCli {
     async fn status(&self) -> Result<SignIn, AiError> {
         let ran = self
             .runner()
-            .run_async(args::status(), Mode::Background)
+            .run_unquoted_async(args::status(), Mode::Background)
             .await;
         let logged_in = match ran {
             Ok(_) => true,
@@ -131,7 +133,13 @@ impl Provider for CodexCli {
                 ErrorKind::Unsupported,
                 "Git-eze can't turn off this Codex version's tools, so nothing was sent.",
             )),
-            Err(e) => Err(program::stopped(e, ProviderKind::Codex)),
+            Err(e) => {
+                let e = program::stopped(e, ProviderKind::Codex);
+                Err(AiError {
+                    detail: model::without_keys(&e.detail),
+                    ..e
+                })
+            }
             Ok(_) => match said.as_deref().and_then(model::answer) {
                 Some(json) => Ok(Outcome {
                     json,
@@ -218,6 +226,22 @@ mod tests {
     }
 
     #[test]
+    fn a_refused_key_is_neither_logged_nor_shown() {
+        let (f, t) = (FakeClaude::new(), tempfile::tempdir().unwrap());
+        let said = "Incorrect API key provided: sk-fakef***e1234.";
+        f.call_error(said);
+        f.exit_code(1);
+        let c = cli(&f, t.path());
+        let e = ask(&c).unwrap_err();
+        assert!(e.detail.contains("Incorrect API key"), "{}", e.detail);
+        let event = format!(r#"{{"type":"turn.failed","error":{{"message":"{said}"}}}}"#);
+        f.reply(&event);
+        let e2 = ask(&c).unwrap_err();
+        let all = format!("{e:?} {e2:?} {:?}", c.log.snapshot());
+        assert!(!all.contains("sk-fake"), "{all}");
+    }
+
+    #[test]
     fn a_version_whose_tools_cannot_be_turned_off_is_said_plainly() {
         assert!(unknown_switch("Error: Unknown feature flag: shell_tool"));
         assert!(unknown_switch(
@@ -227,12 +251,19 @@ mod tests {
     }
 
     #[test]
-    fn signed_in_by_exit_code_only() {
+    fn signed_in_by_exit_code_only_and_its_words_are_never_logged() {
         let (f, t) = (FakeClaude::new(), tempfile::tempdir().unwrap());
         let c = cli(&f, t.path());
+        // As `codex login status` prints it for an API key.
+        f.status_error("API key configured - sk-fakef***e1234");
         f.status("", 0);
         assert!(smol::block_on(c.status()).unwrap().logged_in);
         f.status("", 1);
         assert!(!smol::block_on(c.status()).unwrap().logged_in);
+        f.status("", 3);
+        let e = smol::block_on(c.status()).unwrap_err();
+        let log = c.log.snapshot();
+        assert_eq!(log.len(), 3, "each call is logged");
+        assert!(!format!("{log:?} {e:?}").contains("sk-fake"));
     }
 }

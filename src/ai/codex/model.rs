@@ -51,7 +51,16 @@ fn failure(message: &str) -> AiError {
         ErrorKind::Other
     };
     let first = message.lines().next().unwrap_or_default().trim();
-    AiError::new(kind, format!("Codex stopped: {first}"))
+    AiError::new(kind, format!("Codex stopped: {}", without_keys(first)))
+}
+
+/// `text` with each word that holds an OpenAI key, or part of one, replaced.
+pub fn without_keys(text: &str) -> String {
+    let word = |w: &str| match w.contains("sk-") {
+        true => "(key)".to_string(),
+        false => w.to_string(),
+    };
+    text.split(' ').map(word).collect::<Vec<_>>().join(" ")
 }
 
 /// The answer's JSON, without the fields it left empty ([`schema`] makes it name them all).

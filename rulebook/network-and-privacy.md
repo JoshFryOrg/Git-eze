@@ -169,7 +169,9 @@ Written by agents and can be wrong: the maintainer is the authority.
     do it again before changing a switch or when Codex changes its tools.
   - What still goes with a request: the user's own `AGENTS.md` from their Codex folder, which has no switch. The one-time
     notice says so.
-  - `codex login status` is read by its exit code only: its words can hold part of an API key. Codex reports no cost and
+  - `codex login status` is read by its exit code only: its words can hold part of an API key, so they are
+    dropped before the command log (`Runner::run_unquoted_async`). A call's own stderr is kept out of it too
+    (`Runner::private_errors`): OpenAI names part of a key it refuses. Codex reports no cost and
     takes no cap, so neither is shown (D6).
 - **AI through a hosted service** (maintainer, 2026-12-22: "We can offer direct calls out."; `decisions/ai-assist.md`
   D11). Code: `src/ai/hosted/`. One service so far, the Anthropic Messages API.
