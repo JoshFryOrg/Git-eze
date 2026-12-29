@@ -359,7 +359,7 @@ before calling it done, and add the next one here in the same change that fixes 
   forward develop?", asked with `main` checked out and `develop` straight behind it). `Tab::other_branch_actions`
   lists what can be done to another branch now: catch up to its remote copy or to the current branch, switch and
   merge, push. When an item is hidden because it cannot work, check the same step the other way round.
-- **A commit's message is edited where it is read** (2026-12-30: "easy to amend commits by clicking on their
+- **A commit's message is edited where it is read** (2026-12-29: "easy to amend commits by clicking on their
   info"): a click on it in the right panel, its pencil, the menu or F2 all call `Tab::edit_commit_message`
   (`ui::tab::message_edit`), the one editor for the newest commit and older ones. The boxes sit inside the pane
   whose key context is "Files", so that context is left out while they are open, or "j" and "k" would not type.
