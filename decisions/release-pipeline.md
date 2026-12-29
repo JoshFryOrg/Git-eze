@@ -52,7 +52,7 @@ Windows install is updated by hand once.
 
 ### D3. How would Git-eze's Windows installer be signed?
 
-status: deferred (maintainer, 2026-12-17: "regarding signing we're not doing that at the moment")
+status: answered
 
 **Evidence:** an unsigned `.msi` makes SmartScreen warn "unknown publisher". Signing adds one step to the Windows
 deploy jobs: sign `git-eze.exe` and `git-eze-cli.exe`, build the `.msi`, sign the `.msi`.
@@ -67,4 +67,6 @@ deploy jobs: sign `git-eze.exe` and `git-eze-cli.exe`, build the `.msi`, sign th
 
 **Recommendation:** A, the cheapest and simplest when signing starts.
 
-**Answer:** not now (2026-12-17).
+**Answer:** not now (2026-12-17). Then, asked again for everything left for later, "Get it all done now" (maintainer,
+2026-12-28): A is built, as the recommendation, and off until the account exists (`RELEASING.md`, "Signing the Windows
+installer"). The service is now named Azure Artifact Signing. Choosing B or C instead changes only the two signing jobs.

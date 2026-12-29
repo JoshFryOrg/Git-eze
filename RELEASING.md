@@ -37,8 +37,31 @@ its contents). A further job packs each Windows `.msi` and checks its tables. On
   Arm and PDFium's arm64 library (the package itself is labelled x64, which Windows 11 on Arm installs);
 - beside each, `<asset>.sha256` (`<hex>  <asset>`), which the in-app updater checks before installing.
 
-No Intel Mac yet; nothing is code-signed yet (how Windows signing would be added: `decisions/release-pipeline.md`). To rebuild an existing tag, run the workflow by hand
+No Intel Mac yet; the Windows programs and installers are signed once signing is set up (below), nothing else is. To rebuild an existing tag, run the workflow by hand
 from that tag, with that tag as its input (an older tag lacks scripts the newest workflow calls): it replaces the assets of the release.
+
+## Signing the Windows installer
+
+Without a signature Windows warns "unknown publisher" when the installer is opened. The deploy workflow signs with
+Azure Artifact Signing (about $10 a month; `decisions/release-pipeline.md` D3) as soon as these are in place; until
+then its two signing jobs are skipped. Only the maintainer can do these steps, once:
+
+1. In the Azure portal, register the `Microsoft.CodeSigning` resource provider and create an **Artifact Signing
+   account** (Basic). Note its region's endpoint, such as `https://weu.codesigning.azure.net`.
+2. Give yourself the **Artifact Signing Identity Verifier** role on it, then request a **Public** identity validation
+   for the organisation. Microsoft checks it in 1 to 30 business days. Organisations in the UK, EU, US and a few more
+   countries can have one; a person only in the US or Canada.
+3. Create a **Public Trust** certificate profile on that identity.
+4. In Entra ID, register an application (no secret). Under Federated credentials add one for GitHub Actions with the
+   subject `<prefix>:environment:signing`, where `<prefix>` is what
+   `gh api repos/{owner}/{repo}/actions/oidc/customization/sub --jq .sub_claim_prefix` prints. Give the application
+   the **Artifact Signing Certificate Profile Signer** role on the certificate profile.
+5. In the GitHub repository's settings, make an **environment** named `signing` that only `v*` tags may use, and set
+   five repository **variables** (none is a secret): `SIGNING_ENDPOINT`, `SIGNING_PROFILE`, `SIGNING_CLIENT_ID`,
+   `SIGNING_TENANT_ID`, and last `SIGNING_ACCOUNT`, which turns signing on.
+
+The next tag is signed. A failed signature stops the release rather than publishing it unsigned; to go back, delete
+`SIGNING_ACCOUNT`. A new publisher can still see SmartScreen's warning until enough people have installed it.
 
 To try a package locally, on the same OS as the target: `bash packaging/package.sh <target> <scratch>/dist`. On
 Windows it stages the programs; pack them with `packaging/windows/msi.sh <target> <dist>/payload-<target> <dist>` in

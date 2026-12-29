@@ -52,6 +52,7 @@ and the default branch's caches, so no release ever found one, and a publishing 
 | lint: clippy; test: `packaging/pdfium.sh`, `nextest --no-fail-fast` | the gate on that platform; all failures listed at once; with `GIT_EZE_TEST_PDFIUM` set, the PDF tests draw with the library that ships |
 | build: `packaging/package.sh <target> dist` | PDFium download + SHA-256, `cargo build --release --locked`, the package, a check of what is in it, `.sha256`; on Windows the programs go to `windows-msi` as `payload-<target>` |
 | `windows-msi` (Linux, `ubuntu:26.04` container) | `packaging/windows/msi.sh <target> payload dist`: wixl 0.106 packs the `.msi`, then `msiinfo export` checks the screens, PATH entry, condition, upgrade code and files |
+| `sign-programs`, `sign-msi` (x64 Windows) | skipped until the variable `SIGNING_ACCOUNT` is set (`RELEASING.md`). On, artifacts go `payload` > `signed` > `unsigned` > `asset`, and the `.sha256` is written again after signing. A job after a skipped one is skipped too unless its `if` says otherwise, hence the `!cancelled()` conditions |
 | `upload-artifact` `asset-<target>` | `publish` downloads them all with `merge-multiple` |
 
 `publish` uploads each job's assets as they are. From 0.1.3 there is no copy under the old
