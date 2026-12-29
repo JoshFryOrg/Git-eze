@@ -32,6 +32,10 @@ pub const GH_REPO: &str = "cli/cli";
 pub const GIT_FOR_WINDOWS_REPO: &str = "git-for-windows/git";
 /// Claude Code's releases (tags like `v2.1.348`), read through gh so the row can say "Up to date".
 pub const CLAUDE_REPO: &str = "anthropics/claude-code";
+/// Codex's releases (tags like `rust-v0.180.0`).
+pub const CODEX_REPO: &str = "openai/codex";
+/// Where OpenAI says how to install Codex (shown when it is missing).
+pub const CODEX_INSTALL_DOCS: &str = "https://learn.chatgpt.com/docs/codex/cli";
 /// Where Claude Code's own install instructions are (shown when it is missing).
 pub const CLAUDE_INSTALL_DOCS: &str = "https://docs.claude.com/en/docs/claude-code/setup";
 /// Where josh says how to install it where it publishes no binary.

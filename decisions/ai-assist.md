@@ -208,3 +208,21 @@ status: applied
 the agent, to change if the maintainer prefers: the Anthropic Messages API first; the key in the system's credential
 store; Claude Opus 5.6 at medium effort by default, with a $0.50 cap a request; another model may stand in when the
 first declines; setting it up makes it the default, and Claude Code's profile stays.
+
+### D12. May the app also use OpenAI's Codex CLI?
+
+status: applied
+
+**Evidence:** The provider was made to be swapped (A9, D3), with one program behind it. `codex` 0.180.0 is an agent with
+a shell and no single "no tools" switch.
+
+**Answer:** Yes: "Also add OpenAI's Codex CLI as an option for anything AI related." (maintainer, 2026-12-29, for
+0.1.11). Landed in `src/ai/codex/`; how its tools are kept off is in `rulebook/network-and-privacy.md`. Chosen by the
+agent, to change if the maintainer prefers:
+
+- It is picked under Settings > AI assistance > More options > "Who answers". Without a pick it answers only where Claude
+  Code is not installed and was never asked from here, so nothing starts going to another company by itself.
+- It has its own one-time notice, which names OpenAI.
+- It uses Codex's own default model, not the one in the user's `config.toml`, which is not read.
+- It never runs in the repository folder (D4's opt-in stays Claude Code's), and has no second accounts or spending cap
+  (D5, D6): Codex reports no cost and takes no cap.

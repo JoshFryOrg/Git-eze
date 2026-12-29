@@ -43,10 +43,20 @@ pub const UPD_LIMITED: Text = Text::new("upd-limited");
 /// it charges is said.
 pub fn ai_notice(notice: Text, kind: crate::ai::ProviderKind) -> String {
     let who = match crate::ai::hosted::service(kind) {
+        None if kind == crate::ai::ProviderKind::Codex => msg!("ai-by-codex"),
         None => msg!("ai-by-claude-code"),
         Some(s) => msg!("ai-by-hosted", company = s.company),
     };
     crate::app::i18n::fill(notice.id(), &[("who", crate::app::i18n::Slot::slot(&who))])
+}
+
+/// "Send to …?", naming who receives it.
+pub fn ai_preview_title(kind: crate::ai::ProviderKind) -> &'static str {
+    use crate::ui::strings as s;
+    match kind {
+        crate::ai::ProviderKind::Codex => s::AI_PREVIEW_TITLE_CODEX.get(),
+        _ => s::AI_PREVIEW_TITLE.get(),
+    }
 }
 
 pub fn ai_status_hosted(company: &str) -> String {
@@ -92,6 +102,8 @@ mod tests {
             s::AI_RELEASE_NOTICE,
         ] {
             assert!(s::ai_notice(n, ProviderKind::Claude).contains("Claude Code sign-in"));
+            let codex = s::ai_notice(n, ProviderKind::Codex);
+            assert!(codex.contains("OpenAI") && !codex.contains("Claude"));
             let hosted = s::ai_notice(n, ProviderKind::Anthropic);
             assert!(
                 hosted.contains("charged to your Anthropic account"),

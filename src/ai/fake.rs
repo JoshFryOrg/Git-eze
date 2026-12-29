@@ -1,8 +1,8 @@
-//! A stand-in `claude` for tests (like `FakeGh` and `FakeJosh`): records its arguments, the
+//! A stand-in `claude` (or `codex`) for tests (like `FakeGh` and `FakeJosh`): records its arguments, the
 //! `CLAUDE*` environment and stdin, and answers with a chosen fixture. It never calls a model.
 //!
 //! - `--version` prints a version.
-//! - `auth ...` prints `status.out` and exits with `status.code` (default 0).
+//! - `auth ...` and `login ...` print `status.out` and exits with `status.code` (default 0).
 //! - anything else saves stdin, sleeps `sleep` seconds if set, prints `reply.out` and exits with
 //!   `exit.code` (default 0).
 
@@ -28,18 +28,23 @@ impl FakeClaude {
                    echo 2.1.346 ^(Claude Code^)\r\n\
                    exit /b 0\r\n\
                  )\r\n\
-                 if \"%1\"==\"auth\" (\r\n\
+                 if \"%1\"==\"login\" goto :status\r\n\
+                 if \"%1\"==\"auth\" goto :status\r\n\
+                 goto :call\r\n\
+                 :status\r\n\
                    if exist \"%D%status.out\" type \"%D%status.out\"\r\n\
+                   if exist \"%D%status.err\" type \"%D%status.err\" 1>&2\r\n\
                    set C=0\r\n\
                    if exist \"%D%status.code\" set /p C=<\"%D%status.code\"\r\n\
                    goto :end_status\r\n\
-                 )\r\n\
+                 :call\r\n\
                  set >\"%D%env.txt\"\r\n\
                  more >\"%D%stdin.txt\"\r\n\
                  if exist \"%D%sleep\" (\r\n\
                    set /p S=<\"%D%sleep\"\r\n\
                    call ping -n %%S%% 127.0.0.1 >nul\r\n\
                  )\r\n\
+                 if exist \"%D%call.err\" type \"%D%call.err\" 1>&2\r\n\
                  if exist \"%D%reply.out\" type \"%D%reply.out\"\r\n\
                  set C=0\r\n\
                  if exist \"%D%exit.code\" set /p C=<\"%D%exit.code\"\r\n\
@@ -59,13 +64,15 @@ impl FakeClaude {
                  d=$(dirname \"$0\")\n\
                  echo \"$*\" >> \"$d/args.txt\"\n\
                  if [ \"$1\" = --version ]; then echo '2.1.346 (Claude Code)'; exit 0; fi\n\
-                 if [ \"$1\" = auth ]; then\n\
+                 if [ \"$1\" = auth ] || [ \"$1\" = login ]; then\n\
                    [ -f \"$d/status.out\" ] && cat \"$d/status.out\"\n\
+                   [ -f \"$d/status.err\" ] && cat \"$d/status.err\" >&2\n\
                    exit $(cat \"$d/status.code\" 2>/dev/null || echo 0)\n\
                  fi\n\
                  env > \"$d/env.txt\"\n\
                  cat > \"$d/stdin.txt\"\n\
                  [ -f \"$d/sleep\" ] && sleep $(cat \"$d/sleep\")\n\
+                 [ -f \"$d/call.err\" ] && cat \"$d/call.err\" >&2\n\
                  [ -f \"$d/reply.out\" ] && cat \"$d/reply.out\"\n\
                  exit $(cat \"$d/exit.code\" 2>/dev/null || echo 0)\n",
             )
@@ -104,6 +111,16 @@ impl FakeClaude {
     pub fn status(&self, json: &str, code: i32) {
         self.write("status.out", json);
         self.write("status.code", &code.to_string());
+    }
+
+    /// What a call prints to stderr.
+    pub fn call_error(&self, text: &str) {
+        self.write("call.err", text);
+    }
+
+    /// What the status prints to stderr.
+    pub fn status_error(&self, text: &str) {
+        self.write("status.err", text);
     }
 
     /// Every call's arguments, one line each.

@@ -21,6 +21,11 @@ pub fn parse_claude(out: &str) -> Option<String> {
         .then(|| v.to_string())
 }
 
+/// Reads `codex-cli 0.180.0` into `0.180.0`.
+pub fn parse_codex(out: &str) -> Option<String> {
+    after_prefix(out, "codex-cli ")
+}
+
 /// Reads `josh r26.12.04` into `26.12.04`.
 pub fn parse_josh(out: &str) -> Option<String> {
     crate::josh::args::parse_version(out)
@@ -33,10 +38,12 @@ fn after_prefix(out: &str, prefix: &str) -> Option<String> {
         .then(|| v.to_string())
 }
 
-/// A release tag as a version: `v2.107.0` and `r26.12.04` lose their letter;
+/// A release tag as a version: `v2.107.0` and `r26.12.04` lose their letter, `rust-v0.180.0`
+/// (Codex) what is before it too;
 /// `v2.56.1.windows.2` becomes `2.56.1.windows.2`.
 pub fn from_tag(tag: &str) -> String {
     let t = tag.trim();
+    let t = t.strip_prefix("rust-").unwrap_or(t);
     match t.strip_prefix(['v', 'r', 'V']) {
         Some(rest) if rest.starts_with(|c: char| c.is_ascii_digit()) => rest.to_string(),
         _ => t.to_string(),

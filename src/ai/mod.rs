@@ -1,17 +1,18 @@
-//! AI assistance through the user's own AI program (plan `ai-assist`; Claude Code's `claude`
-//! first), or a hosted service asked with the user's own key ([`hosted`]). Either runs with no
+//! AI assistance through the user's own AI program (Claude Code's `claude`, or OpenAI's `codex`), or a hosted service asked with the user's own key ([`hosted`]). Either runs with no
 //! tools, on a user action only, and is given its input on stdin or in the request; it
 //! returns JSON that a pure parser per task reads, and the app does every write after the user
 //! accepts. Rules: `rulebook/network-and-privacy.md` ("AI assistance through provider programs").
 
 pub mod accounts;
 pub mod claude;
+pub mod codex;
 pub mod context;
 #[cfg(test)]
 pub(crate) mod fake;
 pub mod hosted;
 pub mod locate;
 pub mod manual;
+pub mod program;
 pub mod secrets;
 pub mod tasks;
 
@@ -26,6 +27,8 @@ pub enum ProviderKind {
     /// Claude Code's `claude`.
     #[default]
     Claude,
+    /// OpenAI's `codex` (D12).
+    Codex,
     /// Anthropic's own API, asked over HTTPS with the user's key (D11).
     Anthropic,
 }
@@ -35,13 +38,29 @@ impl ProviderKind {
     pub fn label(self) -> &'static str {
         match self {
             ProviderKind::Claude => "Claude",
+            ProviderKind::Codex => "Codex",
             ProviderKind::Anthropic => "Anthropic API",
+        }
+    }
+    /// The program's own name, as its maker writes it.
+    pub fn program(self) -> &'static str {
+        match self {
+            ProviderKind::Claude => "Claude Code",
+            other => other.label(),
+        }
+    }
+    /// What signs it in, run by the user in a terminal.
+    pub fn sign_in_command(self) -> &'static str {
+        match self {
+            ProviderKind::Codex => "codex login",
+            _ => "claude auth login",
         }
     }
     /// Stable: the folder name under `ai-accounts/`, and a hosted service's profile and key.
     pub fn id(self) -> &'static str {
         match self {
             ProviderKind::Claude => "claude",
+            ProviderKind::Codex => "codex",
             ProviderKind::Anthropic => "anthropic",
         }
     }
@@ -95,6 +114,24 @@ impl Default for Profile {
     }
 }
 
+impl Profile {
+    /// Codex with the user's own sign-in.
+    pub fn codex() -> Self {
+        Self::of(ProviderKind::Codex)
+    }
+
+    /// The one profile a provider other than Claude's program has.
+    fn of(kind: ProviderKind) -> Self {
+        Self {
+            id: kind.id().into(),
+            name: kind.label().into(),
+            provider: kind,
+            timeout_secs: 180,
+            ..Self::default()
+        }
+    }
+}
+
 /// The AI section of the settings (`[ai]`).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -103,7 +140,7 @@ pub struct AiSettings {
     pub enabled: bool,
     /// The one-time notice of what is sent was shown (D1).
     pub notice_seen: bool,
-    /// The hosted services whose own notice was shown: seeing one provider's says nothing about
+    /// The other providers whose own notice was shown: seeing one provider's says nothing about
     /// where another sends things, or that it charges.
     pub services_seen: Vec<ProviderKind>,
     /// Named profiles; empty means one built-in profile, Claude with the user's own sign-in.
@@ -112,6 +149,8 @@ pub struct AiSettings {
     pub default_profile: Option<String>,
     /// Path to `claude`; `None` looks on `PATH`.
     pub claude_path: Option<PathBuf>,
+    /// Path to `codex`; `None` looks on `PATH`.
+    pub codex_path: Option<PathBuf>,
     /// Commit messages in Conventional Commits style (`feat: ...`).
     pub conventional_commits: bool,
 }
@@ -125,6 +164,7 @@ impl Default for AiSettings {
             profiles: Vec::new(),
             default_profile: None,
             claude_path: None,
+            codex_path: None,
             conventional_commits: false,
         }
     }
@@ -190,25 +230,25 @@ impl AiSettings {
         }
     }
 
-    /// Adds `service` as a profile (once) and makes it the one used by default.
-    pub fn add_service(&mut self, service: &hosted::Service, model: Option<&str>) {
-        let id = service.kind.id();
+    /// Adds `kind` as a profile (once) and makes it the one used by default.
+    pub fn use_provider(&mut self, kind: ProviderKind) {
+        let id = kind.id();
         if self.profiles.is_empty() {
             self.profiles.push(Profile::default());
         }
         if !self.profiles.iter().any(|p| p.id == id) {
-            self.profiles.push(Profile {
-                id: id.into(),
-                name: service.kind.label().into(),
-                provider: service.kind,
-                timeout_secs: 180,
-                ..Profile::default()
-            });
+            self.profiles.push(Profile::of(kind));
         }
+        self.default_profile = Some(id.into());
+    }
+
+    /// Adds `service`, with its model, and makes it the one used by default.
+    pub fn add_service(&mut self, service: &hosted::Service, model: Option<&str>) {
+        self.use_provider(service.kind);
+        let id = service.kind.id();
         if let (Some(m), Some(p)) = (model, self.profiles.iter_mut().find(|p| p.id == id)) {
             p.model = Some(m.into());
         }
-        self.default_profile = Some(id.into());
     }
 
     /// Removes `service`; what used it goes back to the first profile.
@@ -256,6 +296,51 @@ pub fn profile_for(settings: &AiSettings, repo: &RepoAi) -> Resolved {
     }
 }
 
+/// [`profile_for`], given which programs are on this computer. Someone who has only Codex need not
+/// choose it: it answers while nothing was ever chosen, Claude Code is missing and was never asked
+/// from here. What was going to one company never starts going to another by itself.
+pub fn profile_found(settings: &AiSettings, repo: &RepoAi, found: Found) -> Resolved {
+    let resolved = profile_for(settings, repo);
+    let untouched = settings.profiles.is_empty()
+        && settings.default_profile.is_none()
+        && settings.claude_path.is_none()
+        && !settings.notice_seen
+        && repo.profile.is_none();
+    match resolved {
+        Resolved::Use { .. } if untouched && !found.claude && found.codex => Resolved::Use {
+            profile: Profile::codex(),
+            missing: None,
+        },
+        other => other,
+    }
+}
+
+/// The AI programs on this computer.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Found {
+    pub claude: bool,
+    pub codex: bool,
+}
+
+impl Found {
+    /// Looks for both (settings, then `PATH`).
+    pub fn look(settings: &AiSettings) -> Self {
+        Self {
+            claude: locate::claude(settings.claude_path.as_deref()).is_some(),
+            codex: locate::codex(settings.codex_path.as_deref()).is_some(),
+        }
+    }
+
+    pub fn has(self, kind: ProviderKind) -> bool {
+        match kind {
+            ProviderKind::Claude => self.claude,
+            ProviderKind::Codex => self.codex,
+            // Set up by the user, so there; a missing key is said when it is asked.
+            ProviderKind::Anthropic => true,
+        }
+    }
+}
+
 /// Whether Conventional Commits style applies in `repo`.
 pub fn conventional(settings: &AiSettings, repo: &RepoAi) -> bool {
     repo.conventional_commits
@@ -271,6 +356,7 @@ pub fn work_dir(data: &Path) -> PathBuf {
 #[derive(Clone)]
 pub enum Backend {
     Program(claude::ClaudeCli),
+    Codex(codex::CodexCli),
     Hosted(hosted::Hosted),
 }
 
@@ -278,6 +364,7 @@ impl Backend {
     pub fn profile(&self) -> &Profile {
         match self {
             Backend::Program(p) => &p.profile,
+            Backend::Codex(p) => &p.profile,
             Backend::Hosted(h) => &h.profile,
         }
     }
@@ -296,6 +383,7 @@ impl Provider for Backend {
     async fn status(&self) -> Result<SignIn, AiError> {
         match self {
             Backend::Program(p) => p.status().await,
+            Backend::Codex(p) => p.status().await,
             Backend::Hosted(h) => h.status().await,
         }
     }
@@ -306,10 +394,12 @@ impl Provider for Backend {
         on_event: &mut (dyn FnMut(Event) + Send),
         cancel: &crate::git::runner::Progress,
     ) -> Result<Outcome, AiError> {
-        match self {
+        let ran = match self {
             Backend::Program(p) => p.run(req, on_event, cancel).await,
+            Backend::Codex(p) => p.run(req, on_event, cancel).await,
             Backend::Hosted(h) => h.run(req, on_event, cancel).await,
-        }
+        };
+        ran.map_err(|e| e.by(self.kind()))
     }
 }
 
@@ -322,8 +412,8 @@ pub struct Ready {
     pub missing_profile: Option<String>,
 }
 
-/// Resolves the profile for `repo` (or the default with none), then finds `claude` and reads who
-/// is signed in, or reads the hosted service's key. Every entry point (the app's buttons and the command line) starts here, so both
+/// Resolves the profile for `repo` (or the default with none), then finds its program and reads
+/// who is signed in, or reads the hosted service's key. Every entry point (the app's buttons and the command line) starts here, so both
 /// apply the same switches (D1), folder policy (D4) and cost rule (D6).
 pub async fn ready(
     settings: &crate::app::settings::Settings,
@@ -331,21 +421,22 @@ pub async fn ready(
     log: &crate::git::CommandLog,
 ) -> Result<Ready, AiError> {
     let prefs = repo.map(|r| settings.repo(r).ai).unwrap_or_default();
-    let (profile, missing_profile) = match profile_for(&settings.ai, &prefs) {
-        Resolved::Off(OffReason::Disabled) => {
-            return Err(AiError::new(
-                ErrorKind::Off,
-                "AI assistance is turned off in Settings.",
-            ));
-        }
-        Resolved::Off(OffReason::RepoOff) => {
-            return Err(AiError::new(
-                ErrorKind::Off,
-                "AI assistance is turned off for this repository.",
-            ));
-        }
-        Resolved::Use { profile, missing } => (profile, missing),
-    };
+    let (profile, missing_profile) =
+        match profile_found(&settings.ai, &prefs, Found::look(&settings.ai)) {
+            Resolved::Off(OffReason::Disabled) => {
+                return Err(AiError::new(
+                    ErrorKind::Off,
+                    "AI assistance is turned off in Settings.",
+                ));
+            }
+            Resolved::Off(OffReason::RepoOff) => {
+                return Err(AiError::new(
+                    ErrorKind::Off,
+                    "AI assistance is turned off for this repository.",
+                ));
+            }
+            Resolved::Use { profile, missing } => (profile, missing),
+        };
     if let Some(service) = hosted::service(profile.provider) {
         let key = hosted::key::load(service)
             .await
@@ -358,10 +449,33 @@ pub async fn ready(
             missing_profile,
         });
     }
-    let program = locate::claude(settings.ai.claude_path.as_deref())
-        .ok_or_else(|| AiError::new(ErrorKind::NotInstalled, "Claude Code is not installed."))?;
+    let who = profile.provider;
+    let missing =
+        |kind, what: &str| AiError::new(kind, format!("{} is not {what}.", who.program())).by(who);
+    let program = match who {
+        ProviderKind::Codex => locate::codex(settings.ai.codex_path.as_deref()),
+        _ => locate::claude(settings.ai.claude_path.as_deref()),
+    }
+    .ok_or_else(|| missing(ErrorKind::NotInstalled, "installed"))?;
     let data =
         crate::app::settings::data_dir().unwrap_or_else(|| std::env::temp_dir().join("git-eze"));
+    if who == ProviderKind::Codex {
+        let cli = codex::CodexCli {
+            program,
+            profile,
+            app_dir: work_dir(&data),
+            log: log.clone(),
+        };
+        let sign_in = cli.status().await.map_err(|e| e.by(who))?;
+        if !sign_in.logged_in {
+            return Err(missing(ErrorKind::SignedOut, "signed in"));
+        }
+        return Ok(Ready {
+            provider: Backend::Codex(cli),
+            sign_in,
+            missing_profile,
+        });
+    }
     let mut cli = claude::ClaudeCli {
         program,
         profile,
@@ -372,10 +486,7 @@ pub async fn ready(
     };
     let sign_in = cli.status().await?;
     if !sign_in.logged_in {
-        return Err(AiError::new(
-            ErrorKind::SignedOut,
-            "Claude Code is not signed in.",
-        ));
+        return Err(missing(ErrorKind::SignedOut, "signed in"));
     }
     cli.cap_cost = sign_in.bills_by_key();
     Ok(Ready {
@@ -404,6 +515,10 @@ pub enum ErrorKind {
     NoStructuredOutput,
     Timeout,
     Cancelled,
+    /// The program tried to use a tool, which it was told not to, and was stopped.
+    UsedTool,
+    /// The program's version does not know how to turn its tools off, so it was not asked.
+    Unsupported,
     /// Too much to send, refused before anything ran.
     InputTooLarge,
     /// Off globally or for the repository.
@@ -418,6 +533,8 @@ pub enum ErrorKind {
 pub struct AiError {
     pub kind: ErrorKind,
     pub detail: String,
+    /// Who was asked, for the words the user sees.
+    pub who: ProviderKind,
 }
 
 impl AiError {
@@ -425,11 +542,16 @@ impl AiError {
         Self {
             kind,
             detail: detail.into(),
+            who: ProviderKind::default(),
         }
+    }
+
+    pub fn by(self, who: ProviderKind) -> Self {
+        Self { who, ..self }
     }
 }
 
-/// Who is signed in to a provider, read from `claude auth status` (account and billing only).
+/// Who is signed in to a provider, read from the program's own status (account and billing only).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize)]
 pub struct SignIn {
     pub logged_in: bool,
@@ -521,6 +643,45 @@ mod tests {
             name: "Work".into(),
             ..Profile::default()
         }
+    }
+
+    #[test]
+    fn codex_answers_unasked_only_where_claude_never_did() {
+        let only_codex = Found {
+            claude: false,
+            codex: true,
+        };
+        let kind = |s: &AiSettings, r: &RepoAi, f| match profile_found(s, r, f) {
+            Resolved::Use { profile, .. } => Some(profile.provider),
+            Resolved::Off(_) => None,
+        };
+        let (s, r) = (AiSettings::default(), RepoAi::default());
+        assert_eq!(kind(&s, &r, only_codex), Some(ProviderKind::Codex));
+        let both = Found {
+            claude: true,
+            codex: true,
+        };
+        assert_eq!(kind(&s, &r, both), Some(ProviderKind::Claude));
+        assert_eq!(
+            kind(&s, &r, Found::default()),
+            Some(ProviderKind::Claude),
+            "neither: the one that is named as missing"
+        );
+        // Claude Code was used from here and has gone: nobody else is asked instead.
+        let used = AiSettings {
+            notice_seen: true,
+            ..AiSettings::default()
+        };
+        assert_eq!(kind(&used, &r, only_codex), Some(ProviderKind::Claude));
+        let mut chosen = AiSettings::default();
+        chosen.use_provider(ProviderKind::Codex);
+        assert_eq!(kind(&chosen, &r, both), Some(ProviderKind::Codex));
+        assert_eq!(chosen.profiles.len(), 2, "Claude stays to go back to");
+        let off = RepoAi {
+            off: true,
+            ..RepoAi::default()
+        };
+        assert_eq!(kind(&s, &off, only_codex), None);
     }
 
     #[test]

@@ -120,15 +120,16 @@ pub fn check_updates(log: crate::git::CommandLog, cx: &mut App) {
     }
     state.update_checking = true;
     let (git, gh) = (state.settings.git(), state.settings.gh());
-    let claude_setting = state.settings.ai.claude_path.clone();
+    let ai = state.settings.ai.clone();
     cx.spawn(async move |cx| {
-        // Finding josh and claude looks through folders on disk: the background pool. The checks
+        // Finding josh and the AI programs looks through folders on disk: the background pool. The checks
         // themselves run programs and are awaited.
-        let (josh, claude) = cx
+        let (josh, claude, codex) = cx
             .background_spawn(async move {
                 (
                     crate::josh::locate(),
-                    crate::ai::locate::claude(claude_setting.as_deref()),
+                    crate::ai::locate::claude(ai.claude_path.as_deref()),
+                    crate::ai::locate::codex(ai.codex_path.as_deref()),
                 )
             })
             .await;
@@ -136,10 +137,13 @@ pub fn check_updates(log: crate::git::CommandLog, cx: &mut App) {
             let data = crate::app::settings::data_dir();
             let acct = crate::updates::account_dir(&gh, &log, data.as_deref()).await;
             let r = crate::updates::check(
-                &git,
-                &gh,
-                josh.as_deref(),
-                claude.as_deref(),
+                crate::updates::Programs {
+                    git: &git,
+                    gh: &gh,
+                    josh: josh.as_deref(),
+                    claude: claude.as_deref(),
+                    codex: codex.as_deref(),
+                },
                 &log,
                 acct.as_deref(),
             )

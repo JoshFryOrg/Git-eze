@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a2c187-accb-7742-92e5-5ce88f130c89"}
+{"type":"turn.started"}
+{"type":"error","message":"unexpected status 402 Payment Required: fake 402"}
+{"type":"turn.failed","error":{"message":"unexpected status 402 Payment Required: fake 402"}}

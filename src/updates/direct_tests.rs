@@ -194,7 +194,13 @@ fn a_check_without_gh_still_finds_the_apps_own_update() {
     let gh = std::path::Path::new("no-such-gh");
     let git = std::path::Path::new("git");
     let log = CommandLog::default();
-    let r = super::super::check_with(git, gh, None, None, &log, None, &on(&server)).wait();
+    let r = super::super::check_with(
+        super::super::Programs::needed(git, gh),
+        &log,
+        None,
+        &on(&server),
+    )
+    .wait();
     assert_eq!(r.gh, GhState::Missing);
     assert_eq!(r.app_update_to_offer(None).as_deref(), Some("9.1.0"));
     // The other programs still need gh.

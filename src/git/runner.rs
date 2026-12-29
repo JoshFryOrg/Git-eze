@@ -119,6 +119,9 @@ pub struct Runner {
     /// A failure also carries the end of what the program wrote to its output: a person's own
     /// program (a saved flow's) reports there as often as not. Off for git and the rest.
     pub say_output: bool,
+    /// Keeps a piped program's stderr out of the log: its words can hold part of a secret. The
+    /// failure still carries them, for the caller to read and never to show as they are.
+    pub private_errors: bool,
 }
 
 impl Runner {
@@ -130,6 +133,7 @@ impl Runner {
             env: Vec::new(),
             dry_run: false,
             say_output: false,
+            private_errors: false,
         }
     }
 
@@ -142,6 +146,14 @@ impl Runner {
                 .trim()
                 .to_string(),
             false => stderr,
+        }
+    }
+
+    /// `stderr` as the log keeps it.
+    fn logged(&self, stderr: &str) -> String {
+        match self.private_errors {
+            true => String::new(),
+            false => stderr.to_string(),
         }
     }
 
@@ -223,6 +235,16 @@ impl Runner {
         S: Into<OsString>,
     {
         self.run_inner_async(args, mode, None, ok, false).await
+    }
+
+    /// As [`Runner::run_async`], for a program whose words can hold part of a secret: what it
+    /// writes to stderr is dropped unread, from the log and from a failure alike.
+    pub async fn run_unquoted_async<I, S>(&self, args: I, mode: Mode) -> Result<Vec<u8>, GitError>
+    where
+        I: IntoIterator<Item = S>,
+        S: Into<OsString>,
+    {
+        self.run_inner_async(args, mode, None, &[0], true).await
     }
 
     /// The one place a program is run to its end: an async child, stdin written alongside the
@@ -617,7 +639,7 @@ impl Runner {
         self.log.push(LogEntry {
             display: display.clone(),
             exit_code: status.code(),
-            stderr: stderr.clone(),
+            stderr: self.logged(&stderr),
             duration: started.elapsed(),
             background: false,
             dry_run: false,
@@ -989,7 +1011,7 @@ impl Runner {
         self.log.push(LogEntry {
             display: display.clone(),
             exit_code: status.code(),
-            stderr: stderr.clone(),
+            stderr: self.logged(&stderr),
             duration: started.elapsed(),
             background: false,
             dry_run: false,

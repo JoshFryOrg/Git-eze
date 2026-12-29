@@ -14,6 +14,7 @@ impl Tab {
             setting_row(Item::AiMore, label, hint, c, &theme)
         };
         let mut col = div().flex().flex_col().pl_4();
+        col = col.children(self.render_ai_choice(cx));
         col = col.child(row(
             s::SET_AI_CONVENTIONAL.get(),
             Some(s::SETH_AI_CONVENTIONAL.into()),
@@ -21,32 +22,10 @@ impl Tab {
                 s.ai.conventional_commits = !s.ai.conventional_commits
             }),
         ));
-        let profiles = st.ai.all_profiles();
-        if profiles.len() > 1 {
-            let current = st.ai.default_choice().id;
-            let choices = profiles
-                .iter()
-                .map(|p| -> Choice {
-                    let id = p.id.clone();
-                    (
-                        p.name.clone().into(),
-                        p.id == current,
-                        Rc::new(move |cx: &mut App| {
-                            let id = id.clone();
-                            app_state::update_settings(cx, move |s| s.ai.default_profile = Some(id))
-                        }),
-                    )
-                })
-                .collect();
-            col = col.child(row(
-                s::SET_AI_PROFILE.get(),
-                None,
-                select("set-ai-profile", choices),
-            ));
-        }
         col = col.children(self.render_ai_key(cx));
-        // A hosted service is sent text, never given a folder.
-        let program = crate::ai::hosted::service(st.ai.default_choice().provider).is_none();
+        // Only Claude Code can be given the folder: a service is sent text, and Codex would have
+        // no way to be kept from acting in it.
+        let program = self.ai_provider(cx) == crate::ai::ProviderKind::Claude;
         let repo_folder = st.ai.default_choice().workdir == crate::ai::WorkdirPolicy::Repository;
         let folder_row = row(
             s::SET_AI_REPO_FOLDER.get(),
@@ -170,6 +149,61 @@ impl Tab {
             );
         }
         col.into_any_element()
+    }
+
+    /// "Who answers": the accounts and services set up, and Codex where it is installed.
+    fn render_ai_choice(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use crate::ai::ProviderKind;
+        let ai = &self.settings.ai;
+        let mut profiles = ai.all_profiles();
+        let now = self.ai_provider(cx);
+        let codex = |p: &crate::ai::Profile| p.provider == ProviderKind::Codex;
+        if self.ai_programs(cx).codex && !profiles.iter().any(codex) {
+            profiles.push(crate::ai::Profile::codex());
+        }
+        if profiles.len() < 2 {
+            return None;
+        }
+        let current = match now {
+            ProviderKind::Codex => ProviderKind::Codex.id().to_string(),
+            _ => ai.default_choice().id,
+        };
+        let weak = cx.entity().downgrade();
+        let choices = profiles
+            .into_iter()
+            .map(|p| -> Choice {
+                let (id, kind, weak) = (p.id.clone(), p.provider, weak.clone());
+                let pick = move |cx: &mut App| {
+                    let id = id.clone();
+                    app_state::update_settings(cx, move |s| match kind {
+                        ProviderKind::Codex => s.ai.use_provider(kind),
+                        _ => {
+                            if s.ai.profiles.is_empty() {
+                                s.ai.profiles.push(crate::ai::Profile::default());
+                            }
+                            s.ai.default_profile = Some(id)
+                        }
+                    });
+                    // The line above says who is signed in: now to another.
+                    let _ = weak.update(cx, |t, cx| t.read_ai_status(cx));
+                };
+                (p.name.into(), p.id == current, Rc::new(pick))
+            })
+            .collect();
+        let hint = Some(s::SETH_AI_PROFILE.into());
+        let control = select("set-ai-profile", choices);
+        let theme = cx.theme().clone();
+        let row = setting_row(Item::AiMore, s::SET_AI_PROFILE.get(), hint, control, &theme);
+        Some(row.into_any_element())
+    }
+
+    /// Who answers where a repository has no choice of its own.
+    fn ai_provider(&self, cx: &App) -> crate::ai::ProviderKind {
+        let any = crate::ai::RepoAi::default();
+        match crate::ai::profile_found(&self.settings.ai, &any, self.ai_programs(cx)) {
+            crate::ai::Resolved::Use { profile, .. } => profile.provider,
+            crate::ai::Resolved::Off(_) => self.settings.ai.default_choice().provider,
+        }
     }
 
     /// A small "Details" or "More options" button with a chevron, toggling `f` on the page.

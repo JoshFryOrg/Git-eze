@@ -1,4 +1,4 @@
-//! How git, gh and Claude Code are updated or installed through their own channel: the exact
+//! How git, gh, Claude Code and Codex are updated or installed through their own channel: the exact
 //! command, shown before it runs (on Linux only shown, as it needs `sudo`).
 
 use std::path::{Path, PathBuf};
@@ -33,7 +33,7 @@ fn cmd(program: &str, args: &[&str], runnable: bool) -> UpdateCommand {
     }
 }
 
-/// How git, gh or Claude Code is updated on `os` (None for the app and josh, which the app
+/// How git, gh, Claude Code or Codex is updated on `os` (None for the app and josh, which the app
 /// installs).
 pub fn update_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
     Some(match (tool, os) {
@@ -55,6 +55,7 @@ pub fn update_command(tool: Tool, os: Os) -> Option<UpdateCommand> {
         (Tool::Git, Os::Linux) => cmd("sudo", &["apt", "install", "--only-upgrade", "git"], false),
         (Tool::Gh, Os::Linux) => cmd("sudo", &["apt", "install", "--only-upgrade", "gh"], false),
         (Tool::Claude, _) => cmd("claude", &["update"], true),
+        (Tool::Codex, _) => cmd("codex", &["update"], true),
         _ => return None,
     })
 }
@@ -105,6 +106,8 @@ pub async fn run_update_command(
     } else if c.program == "claude" {
         // `claude.cmd` on some Windows installs: the same lookup AI assistance uses.
         crate::ai::locate::claude(None).unwrap_or_else(|| PathBuf::from("claude"))
+    } else if c.program == "codex" {
+        crate::ai::locate::codex(None).unwrap_or_else(|| PathBuf::from("codex"))
     } else {
         PathBuf::from(&c.program)
     };

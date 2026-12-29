@@ -104,15 +104,7 @@ const LAST: &str = "item_end";
 
 fn adapt(v: &mut Value, in_list: bool) {
     let Some(o) = v.as_object_mut() else { return };
-    let mut limits = Vec::new();
-    for key in ["minimum", "maximum", "minItems", "maxItems", "maxLength"] {
-        if let Some(n) = o.shift_remove(key) {
-            limits.push(format!("{key}: {n}"));
-        }
-    }
-    if !limits.is_empty() {
-        o.insert("description".into(), limits.join(", ").into());
-    }
+    crate::ai::tasks::limits_as_words(o);
     if let Some(items) = o.get_mut("items") {
         adapt(items, true);
     }

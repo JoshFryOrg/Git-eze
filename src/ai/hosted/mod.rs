@@ -45,7 +45,7 @@ pub struct Model {
 /// The service a kind of provider is; `None` for a program on this computer.
 pub fn service(kind: ProviderKind) -> Option<&'static Service> {
     match kind {
-        ProviderKind::Claude => None,
+        ProviderKind::Claude | ProviderKind::Codex => None,
         ProviderKind::Anthropic => Some(&anthropic::SERVICE),
     }
 }
@@ -380,7 +380,7 @@ impl Provider for Hosted {
         on_event: &mut (dyn FnMut(Event) + Send),
         cancel: &Progress,
     ) -> Result<Outcome, AiError> {
-        if req.input.len() > crate::ai::claude::MAX_INPUT {
+        if req.input.len() > crate::ai::program::MAX_INPUT {
             return Err(AiError::new(
                 ErrorKind::InputTooLarge,
                 "Too much to send in one request.",
