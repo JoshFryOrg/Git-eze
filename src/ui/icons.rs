@@ -313,11 +313,11 @@ pub const PRUNE: IconName = IconName::Scissors;
 /// Any other menu action: a menu item with no picture of its own.
 pub const ACTION: IconName = IconName::Dot;
 
-/// The icon of a right-click menu item, from its words (English only for now, like the
-/// catalog): one rule per meaning, the most specific first. Every item goes through
+/// The icon of a right-click menu item, from its words (their English, whatever the
+/// language): one rule per meaning, the most specific first. Every item goes through
 /// `ui::menus::item`, so no item is left without one.
 pub fn for_menu(label: &str) -> IconName {
-    let l = label.to_lowercase();
+    let l = crate::app::i18n::english(label).to_lowercase();
     let has = |w: &str| l.contains(w);
     const RULES: &[(&[&str], IconName)] = &[
         (&["copy"], COPY),

@@ -23,6 +23,9 @@ pub struct Settings {
     /// Turn off author pictures (fetched from GitHub or Gravatar; Gravatar is sent a hash of the
     /// author's email).
     pub no_avatars: bool,
+    /// The language of the app's words, as a code (`en`); unset follows the system's. `en-XA` is a
+    /// made-up one for testing (`app::i18n::PSEUDO`).
+    pub language: Option<String>,
     /// Turn off pictures in pull request and issue descriptions and comments (fetched through
     /// the provider's own program, `gh` or `glab`; D1). Off, they stay links.
     pub no_body_pictures: bool,
@@ -252,6 +255,7 @@ impl Default for Settings {
             az_path: None,
             tea_path: None,
             no_avatars: false,
+            language: None,
             no_body_pictures: false,
             update_later: None,
             theme: ThemeChoice::default(),

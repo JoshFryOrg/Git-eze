@@ -159,12 +159,11 @@ impl Tab {
         } else if bar.results.is_empty() {
             s::NO_MATCHES.to_string()
         } else {
-            format!(
-                "{} {} {}{}",
-                bar.current.map_or(0, |c| c + 1),
-                s::MATCHES_OF,
-                bar.results.len(),
-                if bar.more { "+" } else { "" }
+            crate::msg!(
+                "matches-of-at-least",
+                current = bar.current.map_or(0, |c| c + 1),
+                count = bar.results.len(),
+                more = if bar.more { "+" } else { "" }
             )
         };
         let field = bar.field;

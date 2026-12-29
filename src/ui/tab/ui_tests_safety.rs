@@ -1,7 +1,10 @@
 //! UI tests of what keeps uncommitted work safe: a blocked switch, and Undo of a discard.
 
-use gpui_kit::TestAppContext;
+use std::cell::Cell;
+use std::rc::Rc;
+
 use gpui_kit::test::TestWindowExt;
+use gpui_kit::{TestAppContext, VisualTestContext};
 
 use super::ui_tests::{dialog_open, label, open_repo, small_repo};
 use crate::app::settings::ThemeChoice;
@@ -43,7 +46,7 @@ fn a_blocked_branch_switch_asks_about_the_changes(cx: &mut TestAppContext) {
     assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "topic");
     assert!(git(&dir, &["stash", "list"]).contains("Left on main"));
     tab.read_with(cx, |t, _| {
-        assert_eq!(t.op_notice.as_deref(), Some(s::SWITCH_LEFT));
+        assert_eq!(t.op_notice.as_deref(), Some(s::SWITCH_LEFT.get()));
         assert_eq!(t.op_error, None);
     });
 }
@@ -99,4 +102,32 @@ fn a_running_switch_is_shown_until_it_is_on_screen(cx: &mut TestAppContext) {
     h.settle(cx);
     assert_eq!(solid(cx), 1.);
     tab.read_with(cx, |t, _| assert_eq!(t.switching_to(), None));
+}
+
+/// "Send to Claude?" says what leaves this computer, so a stray Enter as it opens sends nothing.
+#[gpui_kit::test]
+fn enter_as_the_send_question_opens_sends_nothing(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let sent = Rc::new(Cell::new(false));
+    let flag = sent.clone();
+    h.with(cx, |window, cx| {
+        tab.update(cx, |t, cx| {
+            t.ai_preview_dialog(
+                window,
+                cx,
+                "2 files".into(),
+                "all".into(),
+                move |_, _, _| flag.set(true),
+            )
+        })
+    });
+    h.settle(cx);
+    h.frame(cx);
+    assert!(dialog_open(&h, cx));
+    VisualTestContext::from_window(h.handle, cx).simulate_keystrokes("enter");
+    h.settle(cx);
+    assert!(!sent.get(), "Enter sent it");
 }

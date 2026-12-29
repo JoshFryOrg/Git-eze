@@ -43,22 +43,15 @@ pub(super) struct HistoryRead {
 
 /// "Rebasing topic: commit 2 of 3, 'Add line 3'." for the in-progress banner.
 fn rebase_where(at: &crate::git::history::RebaseProgress) -> String {
-    let mut text = match &at.branch {
-        Some(b) => format!("{} {b}: ", s::REBASING_BRANCH),
-        None => format!("{}: ", s::REBASING_BRANCH),
-    };
-    text.push_str(&format!(
-        "{} {} {} {}",
-        s::REBASE_COMMIT,
-        at.step,
-        s::REBASE_OF,
-        at.total
-    ));
-    if let Some(subj) = &at.subject {
-        text.push_str(&format!(", '{subj}'"));
+    let (step, total) = (at.step, at.total);
+    match (&at.branch, &at.subject) {
+        (Some(branch), Some(subject)) => {
+            crate::msg!("rebasing-branch-at-subject", branch, step, total, subject)
+        }
+        (Some(branch), None) => crate::msg!("rebasing-branch-at", branch, step, total),
+        (None, Some(subject)) => crate::msg!("rebasing-at-subject", step, total, subject),
+        (None, None) => crate::msg!("rebasing-at", step, total),
     }
-    text.push('.');
-    text
 }
 
 pub(super) async fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
@@ -194,15 +187,13 @@ impl Tab {
         // The preview names the commits that would be left on no branch (N1b).
         let (words, base) = if mode == ResetMode::Hard {
             (
-                (s::RESET_HARD_TITLE, s::RESET_HARD_OK),
-                format!(
-                    "Reset {branch} to {target}. This throws away {changed} uncommitted file change(s)."
-                ),
+                (s::RESET_HARD_TITLE.get(), s::RESET_HARD_OK.get()),
+                crate::msg!("reset-hard-body", branch, target, changed),
             )
         } else {
             (
-                (s::RESET_TITLE, s::RESET_OK),
-                format!("Reset {branch} to {target}. Your files are not changed."),
+                (s::RESET_TITLE.get(), s::RESET_OK.get()),
+                crate::msg!("reset-body", branch, target),
             )
         };
         let reset_id = id.clone();
@@ -280,7 +271,7 @@ impl Tab {
             window,
             cx,
             crate::git::preview::Risky::CherryPick(id.clone()),
-            (s::CHERRY_PICK_TITLE, s::CHERRY_PICK_OK),
+            (s::CHERRY_PICK_TITLE.get(), s::CHERRY_PICK_OK.get()),
             base,
             move |this, w, cx| this.cherry_pick(id.clone(), w, cx),
         );
@@ -308,12 +299,12 @@ impl Tab {
                     this.prompt(
                         window,
                         cx,
-                        s::EDIT_MESSAGE_TITLE,
+                        s::EDIT_MESSAGE_TITLE.get(),
                         vec![
-                            (s::SUMMARY, summary.clone()),
-                            (s::DESCRIPTION, body.clone()),
+                            (s::SUMMARY.get(), summary.clone()),
+                            (s::DESCRIPTION.get(), body.clone()),
                         ],
-                        s::SAVE,
+                        s::SAVE.get(),
                         |this, v, w, cx| {
                             if v[0].is_empty() {
                                 this.op_error = Some(s::NEED_SUMMARY.into());
@@ -342,9 +333,9 @@ impl Tab {
                     this.confirm(
                         window,
                         cx,
-                        s::EDIT_PUSHED_TITLE,
+                        s::EDIT_PUSHED_TITLE.get(),
                         s::EDIT_PUSHED_DESC.to_string(),
-                        s::EDIT_ANYWAY,
+                        s::EDIT_ANYWAY.get(),
                         ask,
                     );
                 } else {
@@ -393,17 +384,17 @@ impl Tab {
                     }
                     Ok((None, pushed)) => pushed,
                 };
-                let mut desc = format!("{} {what}.", s::DROP_DESC);
+                let mut desc = crate::msg!("drop-desc-what", what);
                 if pushed {
-                    desc = format!("{desc} {}", s::DROP_PUSHED);
+                    desc = crate::msg!("drop-pushed-desc", desc);
                 }
                 let id = id.clone();
                 this.confirm(
                     window,
                     cx,
-                    s::DROP_TITLE,
+                    s::DROP_TITLE.get(),
                     desc,
-                    s::DROP_OK,
+                    s::DROP_OK.get(),
                     move |t, w, cx| {
                         let id = id.clone();
                         t.doing(s::DROPPING, "");
@@ -449,7 +440,7 @@ impl Tab {
                             r.create_patch(&id, &file).await.map_err(|e| error_text(&e))
                         },
                         move |this, _, _| {
-                            this.op_notice = Some(format!("{} {shown}", s::PATCH_SAVED))
+                            this.op_notice = Some(crate::msg!("patch-saved-shown", shown))
                         },
                     );
                 });
@@ -507,14 +498,17 @@ impl Tab {
                     desc.push_str(&format!("\n{}  {counts}", f.path));
                 }
                 if let Some(p) = &preview.problem {
-                    desc.push_str(&format!("\n\n{} {p}", s::APPLY_PATCH_PROBLEM));
+                    desc.push_str(&format!(
+                        "\n\n{}",
+                        crate::msg!("apply-patch-problem-why", why = p)
+                    ));
                 }
                 let as_commits = preview.as_commits;
                 this.confirm_as(
                     window,
                     cx,
                     ButtonVariant::Primary,
-                    (s::APPLY_PATCH_TITLE, s::APPLY),
+                    (s::APPLY_PATCH_TITLE.get(), s::APPLY.get()),
                     desc,
                     move |this, w, cx| {
                         let file = file.clone();
@@ -592,13 +586,13 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let base = format!("Merge {name} into the current branch.");
+        let base = crate::msg!("merge-body", name);
         let rev = name.clone();
         self.confirm_with_preview(
             window,
             cx,
             crate::git::preview::Risky::Merge(rev),
-            (s::MERGE_TITLE, s::MERGE_OK),
+            (s::MERGE_TITLE.get(), s::MERGE_OK.get()),
             base,
             move |this, w, cx| {
                 let name = name.clone();
@@ -639,13 +633,13 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let base = format!("Replay the current branch's own commits on top of {name}.");
+        let base = crate::msg!("rebase-body", name);
         let rev = name.clone();
         self.confirm_with_preview(
             window,
             cx,
             crate::git::preview::Risky::Rebase(rev),
-            (s::REBASE_ASK_TITLE, s::REBASE_OK),
+            (s::REBASE_ASK_TITLE.get(), s::REBASE_OK.get()),
             base,
             move |this, w, cx| {
                 let name = name.clone();
@@ -722,9 +716,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::ABORT_TITLE,
+            s::ABORT_TITLE.get(),
             s::ABORT_BODY.into(),
-            s::ABORT,
+            s::ABORT.get(),
             move |this, window, cx| {
                 this.doing(s::ABORTING, "");
                 this.run_write(
@@ -842,14 +836,14 @@ impl Tab {
             return s::NOTHING_TO_UNDO.into();
         };
         if let Some(d) = state.last_discarded() {
-            return format!("{} {} {}", s::UNDO_TIP, s::UNDO_DISCARD, d.path);
+            return crate::msg!("undo-tip-discard-path", path = d.path);
         }
         match &state.undo {
             Ok(_) if state.undo_pushed => s::UNDO_PUSHED.into(),
-            Ok(p) => format!("{} {}", s::UNDO_TIP, p.undoes),
+            Ok(p) => crate::msg!("undo-tip-undoes", undoes = p.undoes),
             Err(NoUndo::Nothing) => s::NOTHING_TO_UNDO.into(),
             Err(NoUndo::Initial) => s::UNDO_INITIAL.into(),
-            Err(NoUndo::Unknown(what)) => format!("{} {what}", s::UNDO_UNKNOWN),
+            Err(NoUndo::Unknown(what)) => crate::msg!("undo-unknown-what", what),
         }
     }
 
@@ -870,9 +864,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::STASH_TITLE,
-            vec![(s::STASH_MESSAGE, String::new())],
-            s::STASH,
+            s::STASH_TITLE.get(),
+            vec![(s::STASH_MESSAGE.get(), String::new())],
+            s::STASH.get(),
             |this, v, w, cx| this.stash(v[0].clone(), true, w, cx),
         );
     }
@@ -942,15 +936,15 @@ impl Tab {
         if !skip {
             return (f.retry)(self, false, window, cx);
         }
-        let desc = format!("{} {}", s::SKIP_HOOKS_DESC, f.hooks.join(", "));
+        let desc = crate::msg!("skip-hooks-desc-list", list = f.hooks.join(", "));
         let retry = f.retry.clone();
         self.hook_failure = Some(f);
         self.confirm(
             window,
             cx,
-            s::SKIP_HOOKS_TITLE,
+            s::SKIP_HOOKS_TITLE.get(),
             desc,
-            s::SKIP_HOOKS_OK,
+            s::SKIP_HOOKS_OK.get(),
             move |this, w, cx| {
                 this.hook_failure = None;
                 retry(this, true, w, cx)
@@ -993,9 +987,9 @@ pub(super) fn reset_items(menu: PopupMenu, weak: &WeakEntity<Tab>, id: &str) -> 
             let _ = w.update(cx, |t, cx| t.reset_to(id.clone(), mode, window, cx));
         })
     };
-    menu.item(item(s::RESET_SOFT, ResetMode::Soft))
-        .item(item(s::RESET_MIXED, ResetMode::Mixed))
-        .item(item(s::RESET_HARD, ResetMode::Hard))
+    menu.item(item(s::RESET_SOFT.get(), ResetMode::Soft))
+        .item(item(s::RESET_MIXED.get(), ResetMode::Mixed))
+        .item(item(s::RESET_HARD.get(), ResetMode::Hard))
 }
 
 /// The commit menu's Bisect submenu: mark this commit bad or good.
@@ -1003,10 +997,10 @@ pub(super) fn bisect_items(menu: PopupMenu, weak: &WeakEntity<Tab>, id: &str) ->
     let action = |label: &'static str, f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
         super::commit_action(weak, label, id, f)
     };
-    menu.item(action(s::BISECT_MARK_BAD, |t, id, w, cx| {
+    menu.item(action(s::BISECT_MARK_BAD.get(), |t, id, w, cx| {
         t.bisect_pick(id, crate::git::bisect::Mark::Bad, w, cx)
     }))
-    .item(action(s::BISECT_MARK_GOOD, |t, id, w, cx| {
+    .item(action(s::BISECT_MARK_GOOD.get(), |t, id, w, cx| {
         t.bisect_pick(id, crate::git::bisect::Mark::Good, w, cx)
     }))
 }
@@ -1016,7 +1010,7 @@ pub(super) fn patch_items(menu: PopupMenu, weak: &WeakEntity<Tab>, id: &str) -> 
     let w = weak.clone();
     menu.item(super::commit_action(
         weak,
-        s::CREATE_PATCH_MENU,
+        s::CREATE_PATCH_MENU.get(),
         id,
         Tab::save_patch,
     ))

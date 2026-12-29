@@ -295,6 +295,10 @@ impl Tab {
                             .size_full()
                             .overflow_x_scroll()
                             .track_scroll(&self.graph_h)
+                            // The scrollbar's own strip, or it covers the last commit.
+                            .when(self.graph_h.max_offset().x > Pixels::ZERO, |d| {
+                                d.pb(px(layout::SCROLLBAR_STRIP))
+                            })
                             .child(
                                 div()
                                     .w(px(table_w))
@@ -364,7 +368,10 @@ impl Tab {
                         d.children(crate::ui::edges::shades(off > 0.5, off < max - 0.5, &theme))
                     })
                     .horizontal_scrollbar(&self.graph_h)
-                    .vertical_scrollbar(&self.graph_scroll),
+                    .child(crate::ui::layout::above_strip(
+                        self.graph_h.max_offset().x > Pixels::ZERO,
+                        &self.graph_scroll,
+                    )),
             )
             .when_some(footer, |d, f| {
                 d.child(if f == s::NO_COMMITS {
@@ -548,6 +555,7 @@ impl Tab {
                     })
                     .collect();
                 ref_labels::place_worktrees(&mut labels, &placed, &commit.id);
+                ref_labels::tell_apart(&mut labels);
                 labels
             })
             .unwrap_or_default();
@@ -651,10 +659,13 @@ impl Tab {
                         .text_color(theme.muted_foreground),
                 ),
                 GraphColumn::Date => out.child(
-                    clip(("date", ix), time::relative(commit.author_time, now))
-                        .flex_none()
-                        .w(px(prefs.date_width))
-                        .text_color(theme.muted_foreground),
+                    clip(
+                        ("date", ix),
+                        crate::ui::strings::ago(commit.author_time, now),
+                    )
+                    .flex_none()
+                    .w(px(prefs.date_width))
+                    .text_color(theme.muted_foreground),
                 ),
                 GraphColumn::Sha => out.child(
                     div()

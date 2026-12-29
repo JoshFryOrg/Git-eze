@@ -17,6 +17,25 @@ and record here what they saw; the rest is for the maintainer. When a check is d
 - The empty window and a repository at 900 px; the shortcut sheet; the Clone dialog.
 - AI: the commit box's Write with AI against a fake `claude` (preview, progress, draft, Use this message).
 
+## Seen running on 2026-12-28 (0.1.10 debug build, throwaway repositories, dark, 1500 x 900; results read with git)
+
+- Reset: Hard with an edit under way (the dialog names the commits and the edit to be lost; Enter lands on Cancel) and
+  Mixed; Undo brought the commits back after each. Undoing Mixed was refused when a commit had added a file: fixed.
+- Text dragged in the unified, split and wrapped diff, a conflict card and blame, over a boxed character too, dark and
+  light; staging a pick from one split half (`git diff --cached` held that half's lines only).
+- Quit with Ctrl+Q: the app exits and its session file keeps the tab. In the terminal Ctrl+Q goes to the shell.
+- Commit, push refused, pull stopping on a conflict, Keep both, Continue, push (`docs/usability-script.md`).
+- Drop a commit in the middle, one already on a remote (the force-push warning), and its Undo.
+- An interactive rebase: D on a row, Start, the "already on the server" question, Rewrite; undone whole from the toolbar.
+- Free text selection in the unified diff and the commit message; the last line above the sideways scrollbar; the
+  hover list with a worktree folder and a fork's branch of one name; a tab whose folder is missing.
+- Still owed from these: revert, cherry-pick, edit message, patches, the hook banner, conflict stops, the light theme.
+
+## Seen running on 2026-12-29 (0.1.10 debug build with gpui-kit 1.2.0, throwaway repository, 1500 x 900)
+
+- The main window dark and light, a diff, the commit menu, editing a file (the kit now outlines the bracket at the caret
+  and its partner) and the General page of Settings.
+
 ## Owed from 0.1.3 (built 2026-12-17 while the screen was locked; every capture came out black)
 
 Each on a throwaway repo, debug or release build, both themes where colour is touched:

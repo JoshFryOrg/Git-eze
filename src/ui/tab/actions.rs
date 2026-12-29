@@ -150,7 +150,14 @@ impl Tab {
             .on_action(cx.listener(Self::on_open_in_editor))
             .on_action(cx.listener(|this, _: &NextHunk, _, cx| this.step_hunk(true, cx)))
             .on_action(cx.listener(|this, _: &PrevHunk, _, cx| this.step_hunk(false, cx)))
-            .on_action(cx.listener(|this, _: &CopyDiffLines, _, cx| this.copy_diff_lines(cx)))
+            .on_action(cx.listener(|this, _: &CopyDiffLines, w, cx| {
+                // Text selected outside the diff (the commit message) is copied by the kit.
+                if gpui_kit::base::TextSelection::has_selection(w, cx) {
+                    cx.propagate()
+                } else {
+                    this.copy_diff_lines(cx)
+                }
+            }))
             .on_action(cx.listener(|this, _: &ToggleIgnoreWhitespace, _, cx| {
                 this.toggle_ignore_whitespace(cx)
             }))

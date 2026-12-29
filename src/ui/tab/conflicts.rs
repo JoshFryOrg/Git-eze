@@ -21,6 +21,7 @@ use super::*;
 use crate::git::GitError;
 use crate::git::conflict::{self, Choice, Conflict, ConflictKind, Doc, Region, Side, View};
 use crate::git::history::InProgress;
+use crate::git::refs::Ref;
 use crate::git::repo::Repo;
 
 /// A resolving write for one path, shared by the buttons that offer it.
@@ -92,13 +93,13 @@ pub(super) fn side_names(
         Some(InProgress::Rebase) => (
             s::REBASE_OURS.to_string(),
             match label(theirs_label) {
-                Some(l) => format!("{} {l}", s::REBASE_THEIRS),
+                Some(l) => crate::msg!("rebase-theirs-commit", commit = l),
                 None => s::REBASE_THEIRS.to_string(),
             },
         ),
         _ => {
             let ours = match branch {
-                Some(b) => format!("{b} ({})", s::CURRENT_BRANCH),
+                Some(b) => crate::msg!("current-branch-name", branch = b),
                 None => s::CURRENT_BRANCH.to_string(),
             };
             let theirs = match (op, label(theirs_label)) {
@@ -108,6 +109,20 @@ pub(super) fn side_names(
             };
             (ours, theirs)
         }
+    }
+}
+
+/// What git calls the incoming side in the file. A pull writes only the commit's id: that is the
+/// branch the commit came from (the server's first), else the short id.
+pub(super) fn incoming_label(label: &str, refs: &[Ref], abbrev: usize) -> String {
+    let whole_id = label.len() >= 40 && label.bytes().all(|b| b.is_ascii_hexdigit());
+    if !whole_id {
+        return label.to_string();
+    }
+    let of = |kind| refs.iter().find(|r| r.kind == kind && r.target == label);
+    match of(RefKind::Remote).or_else(|| of(RefKind::Branch)) {
+        Some(r) => r.name.clone(),
+        None => crate::git::oid::short(label, abbrev).to_string(),
     }
 }
 
@@ -149,9 +164,8 @@ pub(super) fn preview(bytes: &[u8], max: usize) -> String {
     let mut out = lines[..lines.len().min(max)].join("\n");
     if lines.len() > max {
         out.push_str(&format!(
-            "\n+{} {}",
-            lines.len() - max,
-            s::CONFLICT_MORE_LINES
+            "\n{}",
+            crate::msg!("conflict-more-lines-count", count = lines.len() - max)
         ));
     }
     out
@@ -234,6 +248,8 @@ impl Tab {
                     .as_ref()
                     .and_then(|s| s.status.as_ref())
                     .and_then(|st| st.branch.head.clone());
+                let refs = this.repo.as_ref().map_or(Vec::new(), |s| s.refs.clone());
+                let abbrev = this.abbrev();
                 let Some(ed) = this.conflict.as_mut().filter(|e| e.path == path) else {
                     return;
                 };
@@ -241,19 +257,13 @@ impl Tab {
                     Ok(c) => {
                         let bytes = c.worktree.clone().unwrap_or_default();
                         let doc = Doc::parse(&bytes, c.marker_size);
-                        let first = doc.hunks().next();
-                        let (ours, theirs) = side_names(
-                            op,
-                            branch.as_deref(),
-                            first.map(|h| h.theirs_label.as_str()),
-                        );
+                        let first = (doc.hunks().next())
+                            .map(|h| incoming_label(&h.theirs_label, &refs, abbrev));
+                        let (ours, theirs) = side_names(op, branch.as_deref(), first.as_deref());
                         ed.ours_name = ours;
                         ed.theirs_name = theirs;
-                        (ed.ours_short, ed.theirs_short) = short_names(
-                            op,
-                            branch.as_deref(),
-                            first.map(|h| h.theirs_label.as_str()),
-                        );
+                        (ed.ours_short, ed.theirs_short) =
+                            short_names(op, branch.as_deref(), first.as_deref());
                         ed.editable =
                             c.kind == ConflictKind::Text && conflict::to_display(&bytes).is_some();
                         ed.master = bytes;
@@ -466,7 +476,7 @@ impl Tab {
             window,
             cx,
             gpui_kit::component::button::ButtonVariant::Primary,
-            (s::MARKERS_LEFT_TITLE, s::SAVE_ANYWAY),
+            (s::MARKERS_LEFT_TITLE.get(), s::SAVE_ANYWAY.get()),
             s::MARKERS_LEFT_DESC.to_string(),
             move |this, window, cx| {
                 let Some(path) = this.conflict.as_ref().map(|e| e.path.clone()) else {
@@ -502,9 +512,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::REOPEN_TITLE,
+            s::REOPEN_TITLE.get(),
             desc,
-            s::REOPEN_OK,
+            s::REOPEN_OK.get(),
             move |this, window, cx| {
                 let p = path.clone();
                 let q = path.clone();

@@ -1,83 +1,79 @@
 //! The words of the built-in terminal.
 
-pub const TERM_TITLE: &str = "Terminal";
-pub const CMD_TOGGLE_TERMINAL: &str = "Show or hide the terminal";
-pub const CMD_LEAVE_TERMINAL: &str = "Go from the terminal to the graph";
+use super::Text;
+use crate::msg;
 
-pub const TERM_COPY: &str = "Copy";
-pub const TERM_PASTE: &str = "Paste";
-pub const TERM_SELECT_ALL: &str = "Select all";
+pub const TERM_TITLE: Text = Text::new("term-title");
+pub const CMD_TOGGLE_TERMINAL: Text = Text::new("cmd-toggle-terminal");
+pub const CMD_LEAVE_TERMINAL: Text = Text::new("cmd-leave-terminal");
 
-pub const TERM_CLOSE: &str = "Close the terminal";
-pub const TERM_AGAIN: &str = "Start again";
-pub const TERM_AGAIN_TIP: &str = "Starts a new shell in this repository's folder";
-pub const TERM_HERE: &str = "Start here";
-pub const TERM_HERE_TIP: &str =
-    "This terminal is in another repository's folder. Starts a new one in this repository's";
+pub const TERM_COPY: Text = Text::new("term-copy");
+pub const TERM_PASTE: Text = Text::new("term-paste");
+pub const TERM_SELECT_ALL: Text = Text::new("term-select-all");
 
-pub const TERM_NO_SHELL: &str =
-    "No shell was found on this computer. Choose one in Settings, under Terminal shell.";
+pub const TERM_CLOSE: Text = Text::new("term-close");
+pub const TERM_AGAIN: Text = Text::new("term-again");
+pub const TERM_AGAIN_TIP: Text = Text::new("term-again-tip");
+pub const TERM_HERE: Text = Text::new("term-here");
+pub const TERM_HERE_TIP: Text = Text::new("term-here-tip");
+
+pub const TERM_NO_SHELL: Text = Text::new("term-no-shell");
 
 pub fn term_shell_gone(path: &str) -> String {
-    format!("The shell chosen in Settings is not there: {path}")
+    msg!("term-shell-gone", path)
 }
 
 pub fn term_failed(why: &str) -> String {
-    format!("The terminal did not start: {why}")
+    msg!("term-failed", why)
 }
 
 pub fn term_ended(code: Option<i32>) -> String {
     match code {
-        Some(code) => format!("The shell ended (code {code})"),
-        None => "The shell ended".to_string(),
+        Some(code) => msg!("term-ended-the-shell-ended", code),
+        None => msg!("term-ended-the-shell-ended-x"),
     }
 }
 
 // Closing with something running
 
-pub const TERM_END_TITLE: &str = "Something is still running";
-pub const TERM_END_OK: &str = "Close anyway";
+pub const TERM_END_TITLE: Text = Text::new("term-end-title");
+pub const TERM_END_OK: Text = Text::new("term-end-ok");
 
 pub fn term_end_body(programs: &str) -> String {
-    format!("Still running in the terminal: {programs}. Closing ends it.")
+    msg!("term-end-body", programs)
 }
 
 pub fn term_update_body(programs: &str) -> String {
-    format!("Still running in the terminal: {programs}. Updating ends it.")
+    msg!("term-update-body", programs)
 }
 
 pub fn term_and_more(count: usize) -> String {
-    format!(" and {count} more")
+    msg!("term-and-more", count)
 }
 
 // Pasting and links
 
-pub const TERM_PASTE_TITLE: &str = "Paste and run?";
+pub const TERM_PASTE_TITLE: Text = Text::new("term-paste-title");
 
 pub fn term_paste_body(lines: usize) -> String {
-    if lines == 1 {
-        "The copied text ends its line, so it runs as soon as it is pasted.".to_string()
-    } else {
-        format!("The copied text has {lines} lines. Each one runs as soon as it is pasted.")
-    }
+    msg!("term-paste-body", lines)
 }
 
-pub const TERM_LINK_TITLE: &str = "Open this link?";
-pub const TERM_LINK_OK: &str = "Open";
+pub const TERM_LINK_TITLE: Text = Text::new("term-link-title");
+pub const TERM_LINK_OK: Text = Text::new("term-link-ok");
 
 pub fn term_link_body(address: &str) -> String {
-    format!("The link's text is not its address. It goes to {address}")
+    msg!("term-link-body", address)
 }
 
 // Settings
 
-pub const SET_TERM_SHELL: &str = "Terminal shell";
-pub const SETH_TERM_SHELL: &str = "What the built-in terminal starts";
-pub const SETK_TERM_SHELL: &str =
-    "terminal shell console command line prompt powershell pwsh cmd bash zsh fish git bash";
-pub const TERM_SHELL_CHOOSE: &str = "Choose a program…";
-pub const TERM_SHELL_PROMPT: &str = "Choose a shell";
+pub const SET_TERM_SHELL: Text = Text::new("set-term-shell");
+pub const SETH_TERM_SHELL: Text = Text::new("seth-term-shell");
+pub const SETK_TERM_SHELL: Text = Text::new("setk-term-shell");
+pub const TERM_SHELL_CHOOSE: Text = Text::new("term-shell-choose");
+pub const TERM_SHELL_PROMPT: Text = Text::new("term-shell-prompt");
 
 pub fn term_shell_auto(name: &str) -> String {
-    format!("Automatic ({name})")
+    msg!("term-shell-auto", name)
 }

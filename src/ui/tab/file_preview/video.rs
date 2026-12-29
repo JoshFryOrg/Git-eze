@@ -251,18 +251,18 @@ impl Tab {
                     .items_center()
                     .gap_1()
                     .w(px(MAX_W))
-                    .child(button("v-play", play_icon, play_tip, play_cmd, cx))
+                    .child(button("v-play", play_icon, play_tip.get(), play_cmd, cx))
                     .child(button(
                         "v-back",
                         crate::ui::icons::REWIND,
-                        s::FP_BACK_5,
+                        s::FP_BACK_5.get(),
                         step(-5.),
                         cx,
                     ))
                     .child(button(
                         "v-fwd",
                         crate::ui::icons::FAST_FORWARD,
-                        s::FP_FORWARD_5,
+                        s::FP_FORWARD_5.get(),
                         step(5.),
                         cx,
                     ))
@@ -277,7 +277,7 @@ impl Tab {
                     .child(button(
                         "v-mute",
                         mute_icon,
-                        mute_tip,
+                        mute_tip.get(),
                         Command::Mute(!st.muted),
                         cx,
                     ))

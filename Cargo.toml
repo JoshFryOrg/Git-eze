@@ -1,6 +1,6 @@
 [package]
 name = "git-eze"
-version = "0.1.9"
+version = "0.1.10"
 edition = "2024"
 description = "A desktop Git client that drives your own git and gh CLIs"
 license = "MIT"
@@ -36,6 +36,13 @@ gpui-kit = { version = "1.0", features = ["syntect"] }
 # rulebook/dependencies.md).
 syntect = { version = "5.3", default-features = false, features = ["parsing", "default-syntaxes", "regex-fancy"] }
 two-face = { version = "0.4.99", default-features = false, features = ["syntect-fancy"] }
+# The windows' words in each language, with plurals and word order (decisions/i18n.md D1): Mozilla's Fluent,
+# fluent-bundle 0.16.0, fluent-syntax 0.12.0, unic-langid 0.9.6 (Apache-2.0 OR MIT). sys-locale 0.3.2 (the system's
+# languages) is in the tree through gpui already.
+fluent-bundle = "0.16"
+fluent-syntax = "0.12"
+unic-langid = "0.9"
+sys-locale = "0.3"
 anyhow = "1"
 thiserror = "2"
 serde = { version = "1", features = ["derive"] }
@@ -90,10 +97,10 @@ ttf-parser = "0.25"
 # already here.
 keyring = { version = "4.2", default-features = false, features = ["v1"] }
 
-# MIT OR Apache-2.0 (vetted 2026-12-22 at 0.4.1, the latest, not yanked; tree in rulebook/dependencies.md).
+# MIT OR Apache-2.0 (vetted 2026-12-29 at 0.5.0, the latest, not yanked; tree in rulebook/dependencies.md).
 # Reads which values a CI workflow asks for (`forge::dispatch::yaml`): the event parser only, so the app sets
 # its own limits on size, depth and aliases. No crate builds a document tree or runs a type conversion.
-saphyr-parser = "0.4"
+saphyr-parser = "0.5"
 
 # The control channel's endpoint (CLI plan D3, D6): a named pipe on Windows with a DACL for the
 # current user only, a Unix socket with the peer's uid checked elsewhere. Both crates are already

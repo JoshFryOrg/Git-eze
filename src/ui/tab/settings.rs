@@ -198,11 +198,11 @@ impl Tab {
                 .map(|p| p.display().to_string())
                 .unwrap_or_default()
         };
-        let git = field(path(&st.git_path), s::SET_GIT_HINT, window, cx);
-        let gh = field(path(&st.gh_path), s::SET_GH_HINT, window, cx);
-        let glab = field(path(&st.glab_path), s::SET_GLAB_HINT, window, cx);
-        let az = field(path(&st.az_path), s::SET_AZ_HINT, window, cx);
-        let tea = field(path(&st.tea_path), s::SET_TEA_HINT, window, cx);
+        let git = field(path(&st.git_path), s::SET_GIT_HINT.get(), window, cx);
+        let gh = field(path(&st.gh_path), s::SET_GH_HINT.get(), window, cx);
+        let glab = field(path(&st.glab_path), s::SET_GLAB_HINT.get(), window, cx);
+        let az = field(path(&st.az_path), s::SET_AZ_HINT.get(), window, cx);
+        let tea = field(path(&st.tea_path), s::SET_TEA_HINT.get(), window, cx);
         // Every font the system has, once each, in order; the theme's own first.
         let mut fonts: Vec<String> = window.text_system().all_font_names();
         fonts.sort_by_key(|f| f.to_lowercase());
@@ -230,18 +230,18 @@ impl Tab {
         let mono_font = font_select(&st.mono_font, window, cx);
         let pr_base = field(
             st.default_pr_base.clone().unwrap_or_default(),
-            s::SET_PR_BASE_HINT,
+            s::SET_PR_BASE_HINT.get(),
             window,
             cx,
         );
         let forge_hosts = field(
             crate::forge::format_host_overrides(&st.forge_hosts),
-            s::SET_FORGE_HOSTS_HINT,
+            s::SET_FORGE_HOSTS_HINT.get(),
             window,
             cx,
         );
-        let search = field(String::new(), s::SET_SEARCH, window, cx);
-        let licence_search = field(String::new(), s::LICENCES_SEARCH, window, cx);
+        let search = field(String::new(), s::SET_SEARCH.get(), window, cx);
+        let licence_search = field(String::new(), s::LICENCES_SEARCH.get(), window, cx);
         // Text fields save when the user leaves them or presses Enter; no Save button.
         let mut subs: Vec<Subscription> = [&git, &gh, &glab, &az, &tea, &pr_base, &forge_hosts]
             .into_iter()
@@ -262,7 +262,7 @@ impl Tab {
                     let SelectEvent::Confirm(Some(v)) = ev else {
                         return;
                     };
-                    let v = (v != s::SET_FONT_HINT).then(|| v.clone());
+                    let v = (v.as_str() != s::SET_FONT_HINT.get()).then(|| v.clone());
                     app_state::update_settings(cx, move |s| {
                         if mono {
                             s.mono_font = v;
@@ -422,7 +422,7 @@ impl Tab {
                 .collect();
             content = content.child(heading(group.label()));
             if rows.is_empty() && group == Group::Repository {
-                content = content.child(muted(s::SET_NO_REPO));
+                content = content.child(muted(s::SET_NO_REPO.get()));
             }
             content = content.children(rows);
         } else {
@@ -438,7 +438,7 @@ impl Tab {
                 content = content.child(el);
             }
             if last.is_none() {
-                content = content.child(muted(s::SET_NO_MATCH));
+                content = content.child(muted(s::SET_NO_MATCH.get()));
             }
         }
         // Scrolls when a short window or an open terminal leaves too little room for all of them.
@@ -581,14 +581,14 @@ impl Tab {
                     )
                 };
                 row(
-                    s::SET_PULL,
-                    hint(s::SETH_PULL),
+                    s::SET_PULL.get(),
+                    hint(s::SETH_PULL.get()),
                     select(
                         "set-pull",
                         vec![
-                            pick(s::PULL_FF, PullMode::FfIfPossible),
-                            pick(s::PULL_FF_ONLY, PullMode::FfOnly),
-                            pick(s::PULL_REBASE, PullMode::Rebase),
+                            pick(s::PULL_FF.get(), PullMode::FfIfPossible),
+                            pick(s::PULL_FF_ONLY.get(), PullMode::FfOnly),
+                            pick(s::PULL_REBASE.get(), PullMode::Rebase),
                         ],
                     ),
                 )
@@ -598,7 +598,7 @@ impl Tab {
                     if m == 0 {
                         s::SET_FETCH_NEVER.into()
                     } else {
-                        format!("{} {m} {}", s::SET_FETCH_EVERY, s::SET_FETCH_MINUTES).into()
+                        crate::msg!("set-fetch-every-minutes", minutes = m).into()
                     }
                 };
                 let now = st.fetch_interval_minutes;
@@ -622,20 +622,20 @@ impl Tab {
                     })
                     .collect();
                 row(
-                    s::SET_FETCH,
-                    hint(s::SETH_FETCH),
+                    s::SET_FETCH.get(),
+                    hint(s::SETH_FETCH.get()),
                     select("set-fetch", choices),
                 )
             }
             Item::TerminalShell => row(
-                s::SET_TERM_SHELL,
-                hint(s::SETH_TERM_SHELL),
+                s::SET_TERM_SHELL.get(),
+                hint(s::SETH_TERM_SHELL.get()),
                 terminal::shell_select(&page.shells, st.terminal_shell.as_deref()),
             ),
-            Item::PrBase => row(s::SET_PR_BASE, None, input(&page.pr_base)),
+            Item::PrBase => row(s::SET_PR_BASE.get(), None, input(&page.pr_base)),
             Item::ForgeHosts => row(
-                s::SET_FORGE_HOSTS,
-                hint(s::SETH_FORGE_HOSTS),
+                s::SET_FORGE_HOSTS.get(),
+                hint(s::SETH_FORGE_HOSTS.get()),
                 input(&page.forge_hosts),
             ),
             Item::RepoForges => {
@@ -645,20 +645,20 @@ impl Tab {
                     .map(|st| super::github::remote_forges_text(&st.remote_forges))
                     .unwrap_or_default();
                 row(
-                    s::SET_REPO_FORGES,
+                    s::SET_REPO_FORGES.get(),
                     Some(text.into()),
                     div().into_any_element(),
                 )
             }
             Item::Restore => row(
-                s::SET_RESTORE,
+                s::SET_RESTORE.get(),
                 None,
                 switch("set-restore", st.restore_session, |s| {
                     s.restore_session = !s.restore_session
                 }),
             ),
             Item::Ai => row(
-                s::SET_AI,
+                s::SET_AI.get(),
                 Some(
                     self.ai_status
                         .clone()
@@ -671,7 +671,7 @@ impl Tab {
                 let open = page.ai_more_open || searching;
                 let mut col = div().flex().flex_col().child(self.disclosure(
                     "set-ai-more",
-                    s::SET_MORE,
+                    s::SET_MORE.get(),
                     open,
                     cx,
                     |p| p.ai_more_open = !p.ai_more_open,
@@ -729,7 +729,7 @@ impl Tab {
                         ));
                     }
                 }
-                row(s::SET_REPO_AI, None, select("set-repo-ai", choices))
+                row(s::SET_REPO_AI.get(), None, select("set-repo-ai", choices))
             }
             Item::Theme => {
                 let choices = ThemeChoice::ALL
@@ -751,54 +751,54 @@ impl Tab {
                         )
                     })
                     .collect();
-                row(s::SET_THEME, None, select("set-theme", choices))
+                row(s::SET_THEME.get(), None, select("set-theme", choices))
             }
             Item::Scale => row(
-                s::SET_SCALE,
+                s::SET_SCALE.get(),
                 None,
                 super::tools::scale_controls(st.scale(), "set").into_any_element(),
             ),
-            Item::UiFont => row(s::SET_UI_FONT, None, font_picker(&page.ui_font)),
-            Item::MonoFont => row(s::SET_MONO_FONT, None, font_picker(&page.mono_font)),
+            Item::UiFont => row(s::SET_UI_FONT.get(), None, font_picker(&page.ui_font)),
+            Item::MonoFont => row(s::SET_MONO_FONT.get(), None, font_picker(&page.mono_font)),
             Item::Unusual => row(
-                s::SET_UNUSUAL,
-                hint(s::SETH_UNUSUAL),
+                s::SET_UNUSUAL.get(),
+                hint(s::SETH_UNUSUAL.get()),
                 switch("set-unusual", st.show_unusual_chars, |s| {
                     s.show_unusual_chars = !s.show_unusual_chars
                 }),
             ),
             Item::Avatars => row(
-                s::SET_AVATARS,
-                hint(s::SETH_AVATARS),
+                s::SET_AVATARS.get(),
+                hint(s::SETH_AVATARS.get()),
                 switch("set-avatars", !st.no_avatars, |s| {
                     s.no_avatars = !s.no_avatars
                 }),
             ),
             Item::BodyPictures => row(
-                s::SET_BODY_PICTURES,
-                hint(s::SETH_BODY_PICTURES),
+                s::SET_BODY_PICTURES.get(),
+                hint(s::SETH_BODY_PICTURES.get()),
                 switch("set-body-pictures", !st.no_body_pictures, |s| {
                     s.no_body_pictures = !s.no_body_pictures
                 }),
             ),
             Item::OsNotes => row(
-                s::SET_OS_NOTES,
-                hint(s::SETH_OS_NOTES),
+                s::SET_OS_NOTES.get(),
+                hint(s::SETH_OS_NOTES.get()),
                 switch("set-os-notes", st.os_notifications, |s| {
                     s.os_notifications = !s.os_notifications
                 }),
             ),
             Item::AccountList => div().py_2().child(self.render_accounts_settings(cx)),
             Item::UpdateCheck => row(
-                s::SET_UPDATE_CHECK,
+                s::SET_UPDATE_CHECK.get(),
                 None,
                 switch("set-updates", !st.no_update_check, |s| {
                     s.no_update_check = !s.no_update_check
                 }),
             ),
             Item::AutoCommitGraph => row(
-                s::SET_AUTO_COMMIT_GRAPH,
-                hint(s::SETH_AUTO_CG),
+                s::SET_AUTO_COMMIT_GRAPH.get(),
+                hint(s::SETH_AUTO_CG.get()),
                 switch("set-auto-cg", st.auto_commit_graph, |s| {
                     s.auto_commit_graph = !s.auto_commit_graph
                 }),
@@ -813,21 +813,21 @@ impl Tab {
                     can,
                 );
                 row(
-                    s::SET_BACKUPS,
-                    hint(s::SETH_BACKUPS),
+                    s::SET_BACKUPS.get(),
+                    hint(s::SETH_BACKUPS.get()),
                     control.into_any_element(),
                 )
             }
             Item::PrivateRefs => row(
-                s::SET_PRIVATE_REFS,
-                hint(s::SETH_PRIVATE_REFS),
+                s::SET_PRIVATE_REFS.get(),
+                hint(s::SETH_PRIVATE_REFS.get()),
                 switch("set-private", st.show_private_refs, |s| {
                     s.show_private_refs = !s.show_private_refs
                 }),
             ),
             Item::TerminalsFollow => row(
-                s::SET_TERMINALS_FOLLOW,
-                hint(s::SETH_TERMINALS_FOLLOW),
+                s::SET_TERMINALS_FOLLOW.get(),
+                hint(s::SETH_TERMINALS_FOLLOW.get()),
                 switch("set-terminals-follow", st.terminals_follow_account, |s| {
                     s.terminals_follow_account = !s.terminals_follow_account
                 }),
@@ -841,17 +841,17 @@ impl Tab {
                         .into_any_element()
                 } else {
                     pointer(
-                        small("set-josh-install".into(), s::JOSH_INSTALL, true)
+                        small("set-josh-install".into(), s::JOSH_INSTALL.get(), true)
                             .on_click(cx.listener(|this, _, w, cx| this.install_josh(w, cx))),
                         true,
                     )
                     .into_any_element()
                 };
-                row(s::SET_JOSH, hint(s::SETH_JOSH), control)
+                row(s::SET_JOSH.get(), hint(s::SETH_JOSH.get()), control)
             }
             Item::About => row(
-                s::SET_ABOUT,
-                hint(s::SETH_ABOUT),
+                s::SET_ABOUT.get(),
+                hint(s::SETH_ABOUT.get()),
                 div()
                     .text_color(theme.muted_foreground)
                     .child(env!("CARGO_PKG_VERSION"))
@@ -859,12 +859,12 @@ impl Tab {
             ),
             Item::Licences => {
                 let open = page.licences_open;
-                let toggle = self.disclosure("set-licences", s::SET_SHOW, open, cx, |p| {
+                let toggle = self.disclosure("set-licences", s::SET_SHOW.get(), open, cx, |p| {
                     p.licences_open = !p.licences_open
                 });
                 let mut col = div().flex().flex_col().gap_2().child(row(
-                    s::SET_LICENCES,
-                    hint(s::SETH_LICENCES),
+                    s::SET_LICENCES.get(),
+                    hint(s::SETH_LICENCES.get()),
                     toggle,
                 ));
                 if open {
@@ -875,16 +875,19 @@ impl Tab {
             Item::Programs => {
                 let open = page.programs_open;
                 let custom = st.custom_programs();
-                let toggle =
-                    self.disclosure("set-programs-details", s::SET_DETAILS, open, cx, |p| {
-                        p.programs_open = !p.programs_open
-                    });
+                let toggle = self.disclosure(
+                    "set-programs-details",
+                    s::SET_DETAILS.get(),
+                    open,
+                    cx,
+                    |p| p.programs_open = !p.programs_open,
+                );
                 let mut col = div().flex().flex_col().child(row(
-                    s::SET_PROGRAMS,
+                    s::SET_PROGRAMS.get(),
                     hint(if custom {
-                        s::SETH_PROGRAMS_CUSTOM
+                        s::SETH_PROGRAMS_CUSTOM.get()
                     } else {
-                        s::SETH_PROGRAMS
+                        s::SETH_PROGRAMS.get()
                     }),
                     toggle,
                 ));
@@ -900,11 +903,11 @@ impl Tab {
                             .child(input(i))
                     };
                     col = col
-                        .child(sub(s::SET_GIT, &page.git))
-                        .child(sub(s::SET_GH, &page.gh))
-                        .child(sub(s::SET_GLAB, &page.glab))
-                        .child(sub(s::SET_AZ, &page.az))
-                        .child(sub(s::SET_TEA, &page.tea));
+                        .child(sub(s::SET_GIT.get(), &page.git))
+                        .child(sub(s::SET_GH.get(), &page.gh))
+                        .child(sub(s::SET_GLAB.get(), &page.glab))
+                        .child(sub(s::SET_AZ.get(), &page.az))
+                        .child(sub(s::SET_TEA.get(), &page.tea));
                 }
                 col
             }
@@ -921,10 +924,10 @@ impl Tab {
                     ),
                 };
                 row(
-                    s::ACCT_IDENTITY,
+                    s::ACCT_IDENTITY.get(),
                     Some(ident.into()),
                     pointer(
-                        small("set-ident".into(), s::SET_CHANGE, !self.busy)
+                        small("set-ident".into(), s::SET_CHANGE.get(), !self.busy)
                             .on_click(cx.listener(|this, _, w, cx| this.prompt_identity(w, cx))),
                         !self.busy,
                     )
@@ -945,19 +948,19 @@ impl Tab {
                 };
                 let control = if none {
                     pointer(
-                        small("set-signin".into(), s::SET_SIGN_IN, true)
+                        small("set-signin".into(), s::SET_SIGN_IN.get(), true)
                             .on_click(cx.listener(|this, _, w, cx| this.open_sign_in(None, w, cx))),
                         true,
                     )
                 } else {
                     pointer(
-                        small("set-signin".into(), s::SET_CHANGE, true).on_click(
+                        small("set-signin".into(), s::SET_CHANGE.get(), true).on_click(
                             cx.listener(|this, _, w, cx| this.open_account_switcher(w, cx)),
                         ),
                         true,
                     )
                 };
-                row(s::ACCT_GITHUB, Some(who), control.into_any_element())
+                row(s::ACCT_GITHUB.get(), Some(who), control.into_any_element())
             }
             Item::Lfs => {
                 let state = self.repo.as_ref()?;
@@ -968,18 +971,17 @@ impl Tab {
                 }
                 let can = !(self.busy || l.version.is_none() || state.repo.bare);
                 row(
-                    s::RS_LFS,
+                    s::RS_LFS.get(),
                     Some(
-                        format!(
-                            "{} {}, {}",
-                            l.files.len(),
-                            s::SET_LFS_FILES,
-                            rp.store_bytes.map_or("…".into(), lfs::human_size)
+                        crate::msg!(
+                            "set-lfs-files-size",
+                            count = l.files.len(),
+                            size = rp.store_bytes.map_or("…".into(), lfs::human_size)
                         )
                         .into(),
                     ),
                     pointer(
-                        small("set-lfs-pull".into(), s::SET_DOWNLOAD_LFS, can).on_click(
+                        small("set-lfs-pull".into(), s::SET_DOWNLOAD_LFS.get(), can).on_click(
                             cx.listener(|this, _, w, cx| {
                                 this.run_long(s::LFS_DOWNLOADING, w, cx, move |r, p| async move {
                                     let (r, p) = (&r, &p);
@@ -998,7 +1000,7 @@ impl Tab {
                 let open = page.repo_more_open || searching;
                 let mut col = div().flex().flex_col().pt_2().child(self.disclosure(
                     "set-repo-more",
-                    s::SET_MORE,
+                    s::SET_MORE.get(),
                     open,
                     cx,
                     |p| p.repo_more_open = !p.repo_more_open,

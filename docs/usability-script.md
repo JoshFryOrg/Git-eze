@@ -29,3 +29,16 @@ rules in `rulebook/ui.md`). Then rank them by how many tasks they slowed; the fi
 | Task | What happened (their words) | Screen / shot | Cause (rule) | Fix |
 | --- | --- | --- | --- | --- |
 | | | | | |
+
+## Walked by an agent, 2026-12-28 (0.1.10; not a session with a new person)
+
+Tasks 2, 3 and 5 in the running app, on a throwaway repository with a local server. An agent knows the app, so this finds
+faults, not hesitations: the session above is still to be held. Tasks 1 and 4 need a GitHub repository and were not walked.
+
+| Task | What happened | Cause (rule) | Fix |
+| --- | --- | --- | --- |
+| 5 | A pull that stopped on a conflict showed git's progress lines as a red error, over the bar with Resolve | No machinery on screen | Fixed: only the bar with Resolve shows |
+| 5 | The other side was named by a 40-character id: "Take incoming (6bf5...)" | Plain words | Fixed: named by its branch, "origin/main" |
+| 5 | The finished merge's message kept git's notes ("# Conflicts: ...") | No machinery on screen | Fixed |
+| 5 | The merge listed the changed file twice; any merge listed every parent's changes | A fault | Fixed |
+| 3 | "Pull first, then push again" after a refused push has no Pull button beside it | Ask at the moment of need | To decide: Pull is in the toolbar |

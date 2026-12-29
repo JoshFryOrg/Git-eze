@@ -23,7 +23,7 @@ pub(super) fn why_lines(path: &str, line: u32, r: &WhyRead, abbrev: usize) -> Ve
     match r.history.first() {
         Some(c) => out.push(s::why_last(
             &c.author,
-            &crate::app::time::relative(c.time, crate::app::time::now()),
+            &crate::ui::strings::ago(c.time, crate::app::time::now()),
             &c.subject,
         )),
         None => out.push(s::WHY_UNCOMMITTED.to_string()),

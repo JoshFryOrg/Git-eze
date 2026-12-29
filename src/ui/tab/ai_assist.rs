@@ -63,7 +63,7 @@ pub(super) fn sends_text(sends: &Sends, notice: Option<String>) -> String {
         Sends::Files(p) => super::ai::preview_text(p, notice),
         Sends::Only(what) => {
             let notice = notice.map(|n| n + "\n\n").unwrap_or_default();
-            format!("{notice}{}: {what}", s::AI_WILL_SEND)
+            crate::msg!("ai-will-send-notice-what", notice, what)
         }
     }
 }
@@ -573,9 +573,9 @@ mod tests {
             &Sends::Only("commit subjects"),
             Some(s::AI_NOTICE_ANY.into()),
         );
-        assert!(t.starts_with(s::AI_NOTICE_ANY));
+        assert!(t.starts_with(s::AI_NOTICE_ANY.get()));
         assert!(t.ends_with("commit subjects"));
         let t = sends_text(&Sends::Only("commit subjects"), None);
-        assert!(!t.contains(s::AI_NOTICE_ANY));
+        assert!(!t.contains(s::AI_NOTICE_ANY.get()));
     }
 }

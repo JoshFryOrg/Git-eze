@@ -202,7 +202,7 @@ impl Tab {
             },
             move |this, _, cx| {
                 let url = shown.lock().map(|u| u.clone()).unwrap_or_default();
-                this.op_notice = Some(format!("{} {url}", s::PUB_DONE));
+                this.op_notice = Some(crate::msg!("pub-done-url", url));
                 cx.notify();
             },
             |this, e, _, cx| {
@@ -250,7 +250,7 @@ impl Tab {
                             cx.notify();
                         })),
                 );
-                footer = footer.child(cancel).child(next(s::SI_NEXT, cx));
+                footer = footer.child(cancel).child(next(s::SI_NEXT.get(), cx));
             }
             PubScreen::Details => {
                 let field = |label: &'static str, input: &Entity<InputState>| {
@@ -262,7 +262,7 @@ impl Tab {
                         .child(Input::new(input).cleanable(true))
                 };
                 body = if f.github {
-                    body.child(field(s::PUB_NAME, &f.name)).child(
+                    body.child(field(s::PUB_NAME.get(), &f.name)).child(
                         Checkbox::new("pub-private")
                             .label(s::PUB_PRIVATE)
                             .checked(f.private)
@@ -274,12 +274,12 @@ impl Tab {
                             })),
                     )
                 } else {
-                    body.child(field(s::PUB_URL, &f.url))
+                    body.child(field(s::PUB_URL.get(), &f.url))
                 };
                 let back = button::secondary("pub-back", Size::Regular)
                     .label(s::SI_BACK)
                     .on_click(cx.listener(|this, _, _, cx| this.publish_back(cx)));
-                footer = footer.child(back).child(next(s::PUB_PUBLISH, cx));
+                footer = footer.child(back).child(next(s::PUB_PUBLISH.get(), cx));
             }
         }
         if let Some(e) = &f.error {

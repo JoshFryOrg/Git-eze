@@ -16,10 +16,20 @@ by AI agents (see the README), so the same written rules apply to everyone.
 - Git work runs the user's own `git`, GitHub work the user's own `gh`, through `Runner`, as argument vectors,
   logged. The app never stores a credential.
 - Parse machine formats only (`-z`, `--porcelain=v2`, `--json`), each parser a pure function with fixture tests.
-- No blocking work on the UI thread. All user-visible words in `src/ui/strings.rs`; colours from the theme.
+- No blocking work on the UI thread. All user-visible words in `locales/en/main.ftl`; colours from the theme.
 - Tests never touch a real repository: use `git::repo::testutil`.
 - MIT licensed, our own code only: never copy or translate code under a copyleft licence.
 - Never name another Git client product in code, docs or commits.
+
+## Translating
+
+Git-eze speaks English only so far, and a translation by a native speaker is welcome. No Rust is needed beyond one line:
+
+1. Copy `locales/en/main.ftl` to `locales/<code>/main.ftl` (`de`, `pl`, `pt-BR`) and translate what is after each `=`.
+   The format is [Fluent](https://projectfluent.org/fluent/guide/): keep `{ $name }` as it is, put it where your
+   language wants it, and give a `{ $n -> ... }` choice the plural forms your language has.
+2. Add the language to `LANGUAGES` in `src/app/i18n.rs`.
+3. Set `language = "<code>"` in `settings.toml` and look round the app. A message you leave out shows in English.
 
 ## Checks
 

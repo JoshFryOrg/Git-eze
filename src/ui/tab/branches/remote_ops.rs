@@ -1,5 +1,6 @@
 //! Fetch, pull, push, clone and the background fetch.
 
+use super::super::history::{explain, shows_as_error};
 use super::super::signin_dialog::After;
 use super::super::signin_git::CloneAsk;
 use super::*;
@@ -42,13 +43,18 @@ impl Tab {
             cx,
             move |r, p| async move {
                 let (r, p) = (&r, &p);
-                r.pull(mode, p).await.map_err(|e| {
-                    if branch_ops::is_diverged_error(&e) {
+                // A pull refused because something is already paused is an error; one that stops
+                // for conflicts of its own is not.
+                let paused = matches!(r.in_progress().await, Ok(Some(_)));
+                if let Err(e) = r.pull(mode, p).await {
+                    return Err(if branch_ops::is_diverged_error(&e) {
                         s::PULL_DIVERGED.to_string()
-                    } else {
+                    } else if paused {
                         error_text(&e)
-                    }
-                })?;
+                    } else {
+                        explain(r, e).await
+                    });
+                }
                 // LFS files of the new commits, with their own progress (a no-op when the
                 // checkout's filter already fetched them).
                 if r.uses_lfs() && r.lfs_version().await.is_some() {
@@ -58,7 +64,7 @@ impl Tab {
             },
             |this, _, cx| this.refresh_remote_tags(cx),
             move |this, e, w, cx| {
-                if !this.signin_after_failure(&e, After::Pull(mode), w, cx) {
+                if shows_as_error(&e) && !this.signin_after_failure(&e, After::Pull(mode), w, cx) {
                     this.op_error = Some(e);
                 }
             },
@@ -192,7 +198,7 @@ impl Tab {
                 window,
                 cx,
                 crate::git::preview::Risky::ForcePush,
-                (s::FORCE_PUSH_TITLE, s::FORCE_PUSH),
+                (s::FORCE_PUSH_TITLE.get(), s::FORCE_PUSH.get()),
                 s::FORCE_PUSH_DESC.to_string(),
                 go,
             );

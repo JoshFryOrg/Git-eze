@@ -205,7 +205,7 @@ impl Tab {
                     window,
                     cx,
                     gpui_kit::component::button::ButtonVariant::Primary,
-                    (s::TERM_PASTE_TITLE, s::TERM_PASTE),
+                    (s::TERM_PASTE_TITLE.get(), s::TERM_PASTE.get()),
                     s::term_paste_body(lines),
                     move |_, window, cx| {
                         let _ = view.update(cx, |v, cx| {
@@ -221,7 +221,7 @@ impl Tab {
                     window,
                     cx,
                     gpui_kit::component::button::ButtonVariant::Primary,
-                    (s::TERM_LINK_TITLE, s::TERM_LINK_OK),
+                    (s::TERM_LINK_TITLE.get(), s::TERM_LINK_OK.get()),
                     s::term_link_body(address),
                     move |_, _, cx| cx.open_url(&url),
                 );

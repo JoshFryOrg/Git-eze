@@ -73,7 +73,7 @@ fn a_tab_marks_uncommitted_changes_and_a_paused_merge(cx: &mut TestAppContext) {
     assert!(merge.is_err(), "it conflicts");
     tab.update(cx, |t, cx| t.refresh(cx));
     h.settle(cx);
-    assert_eq!(mark(cx).paused, Some(s::IN_PROGRESS_MERGE));
+    assert_eq!(mark(cx).paused, Some(s::IN_PROGRESS_MERGE.get()));
 }
 
 /// A long branch name beside a pull request badge keeps its first letters at every column width

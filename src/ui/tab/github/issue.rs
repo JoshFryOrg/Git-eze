@@ -83,8 +83,12 @@ impl Tab {
         self.text_dialog(
             window,
             cx,
-            (s::ISSUE_COMMENT_TITLE, s::COMMENT_PLACEHOLDER, s::SEND),
-            Some(s::COMMENT_PLACEHOLDER),
+            (
+                s::ISSUE_COMMENT_TITLE.get(),
+                s::COMMENT_PLACEHOLDER.get(),
+                s::SEND.get(),
+            ),
+            Some(s::COMMENT_PLACEHOLDER.get()),
             move |this, body, w, cx| {
                 this.gh_action(w, cx, s::GH_DONE.into(), move |gh| async move {
                     gh.issue_comment(number, &body).await
@@ -168,11 +172,10 @@ impl Tab {
             .child(
                 clip(
                     "issue-author",
-                    format!(
-                        "{} {}  ·  {}",
-                        s::PR_BY,
-                        d.author.login,
-                        when(&d.created_at)
+                    crate::msg!(
+                        "pr-by-login-when",
+                        login = d.author.login,
+                        when = when(&d.created_at)
                     ),
                 )
                 .flex_shrink(1.)
@@ -395,7 +398,7 @@ impl Tab {
                     .map_err(|e| gh_error(kind, e))
             },
             move |this, url: String, _, cx| {
-                this.op_notice = Some(format!("{} {url}", s::ISSUE_CREATED));
+                this.op_notice = Some(crate::msg!("issue-created-url", url));
                 // The new issue's number is the last part of its address.
                 if let Some(n) = url.rsplit('/').next().and_then(|n| n.parse().ok()) {
                     this.open_issue(n, cx);

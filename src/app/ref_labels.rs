@@ -160,6 +160,25 @@ pub fn place_worktrees(labels: &mut Vec<Label>, worktrees: &[PlacedWorktree], co
     }
 }
 
+/// Names a remote's branch in full (`fork/docker`) where another label on the commit has the same
+/// words, such as a worktree folder `docker`: side by side they read as one branch shown twice
+/// (maintainer, 2026-12-28).
+pub fn tell_apart(labels: &mut [Label]) {
+    let same: Vec<bool> = labels
+        .iter()
+        .map(|l| {
+            l.kind == LabelKind::Branch
+                && l.r#ref.kind == RefKind::Remote
+                && labels.iter().filter(|o| o.text == l.text).count() > 1
+        })
+        .collect();
+    for (l, same) in labels.iter_mut().zip(same) {
+        if same {
+            l.text = l.r#ref.name.clone();
+        }
+    }
+}
+
 /// The remote branch a local one stands beside in `refs`: its upstream, or, when it tracks
 /// nothing, the default remote's branch of the same name on the same commit (maintainer,
 /// 2026-12-22: "main" and "origin/main" on one commit are one branch, tracked or not; Push then
@@ -323,6 +342,31 @@ mod tests {
         );
         assert!(l.places.is_empty());
         assert!(!l.acts(), "no checkout, drag or branch menu on it");
+    }
+
+    #[test]
+    fn a_worktree_and_a_remote_branch_of_one_name_are_told_apart() {
+        let refs = vec![
+            r(RefKind::Branch, "next", Some("origin/next"), 0, true),
+            r(RefKind::Remote, "origin/next", None, 0, false),
+            r(RefKind::Remote, "fork/docker", None, 0, false),
+        ];
+        let remotes = ["fork".to_string(), "origin".to_string()];
+        let mut l = labels_for(&refs, &remotes, Some("origin"), None);
+        let texts = |l: &[Label]| l.iter().map(|l| l.text.clone()).collect::<Vec<_>>();
+        tell_apart(&mut l);
+        assert_eq!(texts(&l), ["next", "docker"], "nothing to tell apart");
+        let folder = PlacedWorktree {
+            name: "docker".into(),
+            path: "/w/docker".into(),
+            branch: Some("next"),
+            changes: 0,
+            here: false,
+        };
+        place_worktrees(&mut l, &[folder], "abc");
+        tell_apart(&mut l);
+        assert_eq!(texts(&l), ["next", "docker", "fork/docker"]);
+        assert_eq!(l[1].kind, LabelKind::Worktree);
     }
 
     #[test]

@@ -39,7 +39,7 @@ impl Tab {
                 r.switch_to(&to, &changes).await.map_err(|e| {
                     // The worktree list was older than git's answer: still say it in plain words.
                     if crate::git::worktree::is_held_error(&e) {
-                        format!("{} {}", s::WT_HELD_TITLE, error_text(&e))
+                        crate::msg!("wt-held-why", why = error_text(&e))
                     } else {
                         error_text(&e)
                     }
@@ -70,12 +70,8 @@ impl Tab {
             To::Branch(n) | To::Remote { local: n, .. } | To::CatchUp { local: n, .. } => n.clone(),
             To::Commit(id) => crate::git::oid::short(id, 7).to_string(),
         };
-        let bring = Changes::Bring(format!(
-            "{} {from} {} {name}",
-            s::STASH_MOVED,
-            s::STASH_MOVED_TO
-        ));
-        let leave = Changes::Leave(format!("{} {from}", s::STASH_LEFT));
+        let bring = Changes::Bring(crate::msg!("stash-moved-from-name", from, name));
+        let leave = Changes::Leave(crate::msg!("stash-left-from", from));
         let go = move |changes: &Changes| {
             let (weak, to, changes) = (weak.clone(), to.clone(), changes.clone());
             move |w: &mut Window, cx: &mut App| {
@@ -223,18 +219,10 @@ impl Tab {
     ) {
         let weak = cx.entity().downgrade();
         let desc = remote_checkout_desc(&local, &remote_branch, ahead, behind);
-        let keep_label = format!(
-            "{} {local} {}",
-            s::REMOTE_CHECKOUT_KEEP_A,
-            s::REMOTE_CHECKOUT_KEEP_B
-        );
+        let keep_label = crate::msg!("remote-checkout-keep-local", local);
         // "Reset main to origin": the remote's name is the ref's first part.
         let remote_name = remote_branch.split('/').next().unwrap_or(&remote_branch);
-        let reset_label = format!(
-            "{} {local} {} {remote_name}",
-            s::REMOTE_CHECKOUT_RESET_A,
-            s::REMOTE_CHECKOUT_RESET_B
-        );
+        let reset_label = crate::msg!("remote-checkout-replace-local", local, remote_name);
         window.open_dialog(cx, move |dialog, _, _| {
             let (wk, wr) = (weak.clone(), weak.clone());
             let (lk, lr, rr) = (local.clone(), local.clone(), remote_branch.clone());
@@ -293,9 +281,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::DETACH_TITLE,
-            format!("{} {} {}", s::DETACH_DESC, s::DETACH_AT, self.describe(&id)),
-            s::DETACH_OK,
+            s::DETACH_TITLE.get(),
+            crate::msg!("detach-desc-id", id = self.describe(&id)),
+            s::DETACH_OK.get(),
             move |this, window, cx| {
                 this.switch(To::Commit(id.clone()), Changes::AsGitDoes, window, cx);
             },
@@ -311,9 +299,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::RENAME_BRANCH_TITLE,
-            vec![(s::BRANCH_NAME, old.clone())],
-            s::RENAME,
+            s::RENAME_BRANCH_TITLE.get(),
+            vec![(s::BRANCH_NAME.get(), old.clone())],
+            s::RENAME.get(),
             move |this, v, window, cx| {
                 let (old, new) = (old.clone(), v[0].clone());
                 this.doing(s::RENAMING_BRANCH, &new);
@@ -414,13 +402,13 @@ impl Tab {
         };
         let Some(first) = first else {
             // Checked out here and on no remote: nothing may be deleted.
-            self.op_error = Some(format!("{} {}", plan.name, s::DEL_CHECKED_OUT));
+            self.op_error = Some(crate::msg!("del-checked-out-name", name = plan.name));
             cx.notify();
             return;
         };
         let chosen = Rc::new(std::cell::Cell::new(first));
         let weak = cx.entity().downgrade();
-        let title = SharedString::from(format!("{} {}", s::DELETE_BRANCH_WHERE, plan.name));
+        let title = SharedString::from(crate::msg!("delete-branch-where-name", name = plan.name));
         let remote_name = plan
             .remote
             .as_ref()
@@ -429,7 +417,7 @@ impl Tab {
         let label = move |w: DeleteWhere| match w {
             DeleteWhere::Local => s::LOCAL.to_string(),
             DeleteWhere::Remote => remote_name.to_string(),
-            DeleteWhere::Both => format!("{} {} {remote_name}", s::LOCAL, s::DEL_BOTH_JOIN),
+            DeleteWhere::Both => crate::msg!("local-remote-name", remote_name),
         };
         let lost_for = move |w: DeleteWhere| match w {
             DeleteWhere::Local => lost[0].clone(),
@@ -461,9 +449,9 @@ impl Tab {
                         this.confirm(
                             window,
                             cx,
-                            s::FORCE_DELETE_TITLE,
+                            s::FORCE_DELETE_TITLE.get(),
                             s::force_delete_desc(lost.len()),
-                            s::FORCE_DELETE,
+                            s::FORCE_DELETE.get(),
                             run,
                         );
                     }
@@ -501,30 +489,28 @@ impl Tab {
             if now.remote() {
                 body = body.child(div().text_sm().child(s::DEL_REMOTE_NOTE));
             }
-            body = if lost.is_empty() {
-                body.child(div().text_sm().child(s::DEL_NOTHING_LOST))
-            } else {
-                const SHOWN: usize = 8;
-                body.child(
-                    div()
-                        .text_sm()
-                        .text_color(theme.danger)
-                        .child(s::del_lost(lost.len())),
-                )
-                .children(lost.iter().take(SHOWN).enumerate().map(|(i, c)| {
-                    crate::ui::labels::clip(("del-lost", i), format!("{}  {}", c.id, c.summary))
-                        .text_xs()
-                        .font_family(theme.mono_font_family.clone())
-                }))
-                .when(lost.len() > SHOWN, |d| {
-                    d.child(
+            body =
+                if lost.is_empty() {
+                    body.child(div().text_sm().child(s::DEL_NOTHING_LOST))
+                } else {
+                    const SHOWN: usize = 8;
+                    body.child(
                         div()
-                            .text_xs()
-                            .text_color(theme.muted_foreground)
-                            .child(format!("{} {}", s::DEL_AND_MORE, lost.len() - SHOWN)),
+                            .text_sm()
+                            .text_color(theme.danger)
+                            .child(s::del_lost(lost.len())),
                     )
-                })
-            };
+                    .children(lost.iter().take(SHOWN).enumerate().map(|(i, c)| {
+                        crate::ui::labels::clip(("del-lost", i), format!("{}  {}", c.id, c.summary))
+                            .text_xs()
+                            .font_family(theme.mono_font_family.clone())
+                    }))
+                    .when(lost.len() > SHOWN, |d| {
+                        d.child(div().text_xs().text_color(theme.muted_foreground).child(
+                            crate::msg!("del-and-more-count", count = lost.len() - SHOWN),
+                        ))
+                    })
+                };
             let (go1, go2) = (go.clone(), go.clone());
             dialog
                 .title(title.clone())
@@ -569,9 +555,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::SET_UPSTREAM_TITLE,
-            vec![(s::UPSTREAM_NAME, guess)],
-            s::SET_UPSTREAM,
+            s::SET_UPSTREAM_TITLE.get(),
+            vec![(s::UPSTREAM_NAME.get(), guess)],
+            s::SET_UPSTREAM.get(),
             move |this, v, window, cx| {
                 let (branch, up) = (branch.clone(), v[0].clone());
                 this.doing(s::LINKING_BRANCH, "");
@@ -599,9 +585,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::DELETE_TAG_TITLE,
-            format!("{} {name}", s::DELETE_TAG_DESC),
-            s::DELETE,
+            s::DELETE_TAG_TITLE.get(),
+            crate::msg!("delete-tag-desc-name", name),
+            s::DELETE.get(),
             move |this, window, cx| {
                 let name = name.clone();
                 this.doing(s::DELETING_TAG, &name);

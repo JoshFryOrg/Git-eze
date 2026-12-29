@@ -20,9 +20,9 @@ const SIG_ROWS: usize = 300;
 
 fn sig_words(sig: Sig) -> &'static str {
     match sig {
-        Sig::Verified => s::SIG_VERIFIED,
-        Sig::Unverified => s::SIG_UNVERIFIED,
-        Sig::Bad => s::SIG_BAD,
+        Sig::Verified => s::SIG_VERIFIED.get(),
+        Sig::Unverified => s::SIG_UNVERIFIED.get(),
+        Sig::Bad => s::SIG_BAD.get(),
         Sig::None => "",
     }
 }
@@ -110,7 +110,7 @@ impl Tab {
         let text = if signer.is_empty() {
             sig_words(sig).to_string()
         } else {
-            format!("{} {} {signer}", sig_words(sig), s::SIG_BY)
+            crate::msg!("sig-by-sig-signer", sig = sig_words(sig), signer)
         };
         Some(
             div()
@@ -283,7 +283,7 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (s::SIGNING_TITLE, s::SIGNING_GO),
+            (s::SIGNING_TITLE.get(), s::SIGNING_GO.get()),
             format!("{} {}\n{where_}\n\n{cmds}", s::SIGNING_CONFIRM, key.label()),
             move |this, w, cx| {
                 let key = key.clone();

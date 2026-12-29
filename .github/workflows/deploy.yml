@@ -82,7 +82,7 @@ jobs:
         if: matrix.task == 'lint'
         run: cargo $CARGO_FLAGS clippy --locked --all-targets -- -D warnings
 
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         if: matrix.task == 'test'
         with:
           tool: cargo-nextest
@@ -111,10 +111,63 @@ jobs:
           path: ${{ runner.os == 'Windows' && format('dist/payload-{0}/*', matrix.target) || 'dist/*' }}
           if-no-files-found: error
 
+  # Signing is off until the repository variables are set (RELEASING.md, "Signing the Windows installer"): with no
+  # SIGNING_ACCOUNT both signing jobs are skipped and the release is unsigned, as before. The programs are signed
+  # before they are packed and the installer after. PDFium is not ours, so it is not signed as ours.
+  sign-programs:
+    needs: [platform]
+    if: vars.SIGNING_ACCOUNT != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-pc-windows-msvc, aarch64-pc-windows-msvc]
+    # The signing action runs on x64 Windows only; it signs the Arm programs from there.
+    runs-on: windows-latest
+    environment: signing
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: payload-${{ matrix.target }}
+          path: payload
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.SIGNING_TENANT_ID }}
+          allow-no-subscriptions: true
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: payload
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+      - name: Every signature is valid
+        run: |
+          foreach ($f in Get-ChildItem payload -Include '*.exe' -Recurse) {
+            $s = Get-AuthenticodeSignature $f
+            "$($f.Name): $($s.Status), $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid' -or -not $s.TimeStamperCertificate) { throw "$($f.Name) is not signed and timestamped" }
+          }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: signed-${{ matrix.target }}
+          path: payload/*
+          if-no-files-found: error
+
   # The Windows installers are packed by wixl 0.106 (msitools, LGPL, free; a build tool, nothing of it ships), from
   # Ubuntu 26.04 LTS, which runs on Linux; msi.sh then checks the built tables (decisions/release-pipeline.md D1).
   windows-msi:
-    needs: [platform]
+    needs: [platform, sign-programs]
+    # A skipped signing job is fine; a failed one stops the release, never ships it unsigned.
+    if: ${{ !cancelled() && needs.platform.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.sign-programs.result) }}
     strategy:
       fail-fast: false
       matrix:
@@ -130,10 +183,66 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: payload-${{ matrix.target }}
+          name: ${{ needs.sign-programs.result == 'success' && 'signed' || 'payload' }}-${{ matrix.target }}
           path: payload
       - name: Pack and check the installer
         run: bash packaging/windows/msi.sh "${{ matrix.target }}" payload dist
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ needs.sign-programs.result == 'success' && 'unsigned' || 'asset' }}-${{ matrix.target }}
+          path: dist/*
+          if-no-files-found: error
+
+  sign-msi:
+    needs: [windows-msi]
+    if: vars.SIGNING_ACCOUNT != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [x86_64-pc-windows-msvc, aarch64-pc-windows-msvc]
+    # The signing action runs on x64 Windows only; it signs the Arm programs from there.
+    runs-on: windows-latest
+    environment: signing
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: unsigned-${{ matrix.target }}
+          path: dist
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e # v3.1.1
+        with:
+          client-id: ${{ vars.SIGNING_CLIENT_ID }}
+          tenant-id: ${{ vars.SIGNING_TENANT_ID }}
+          allow-no-subscriptions: true
+      - uses: azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82 # v2.0.0
+        with:
+          endpoint: ${{ vars.SIGNING_ENDPOINT }}
+          signing-account-name: ${{ vars.SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ vars.SIGNING_PROFILE }}
+          files-folder: dist
+          files-folder-filter: msi
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+          exclude-environment-credential: true
+          exclude-workload-identity-credential: true
+          exclude-managed-identity-credential: true
+      - name: Every signature is valid
+        run: |
+          foreach ($f in Get-ChildItem dist -Include '*.msi' -Recurse) {
+            $s = Get-AuthenticodeSignature $f
+            "$($f.Name): $($s.Status), $($s.SignerCertificate.Subject)"
+            if ($s.Status -ne 'Valid' -or -not $s.TimeStamperCertificate) { throw "$($f.Name) is not signed and timestamped" }
+          }
+      # Signing changed the file, so its checksum is written again, as msi.sh wrote it.
+      - name: Checksum
+        shell: bash
+        working-directory: dist
+        run: |
+          for msi in *.msi; do
+            echo "$(sha256sum "$msi" | cut -d' ' -f1)  $msi" > "$msi.sha256"
+          done
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: asset-${{ matrix.target }}
@@ -141,7 +250,8 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [platform, windows-msi]
+    needs: [platform, windows-msi, sign-msi]
+    if: ${{ !cancelled() && needs.windows-msi.result == 'success' && contains(fromJSON('["success", "skipped"]'), needs.sign-msi.result) }}
     runs-on: ubuntu-latest
     permissions:
       contents: write

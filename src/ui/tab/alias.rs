@@ -21,8 +21,8 @@ impl Tab {
         self.prompt_checked(
             window,
             cx,
-            (s::ALIAS_TITLE, s::ALIAS_SAVE),
-            vec![(s::ALIAS_FIELD, now)],
+            (s::ALIAS_TITLE.get(), s::ALIAS_SAVE.get()),
+            vec![(s::ALIAS_FIELD.get(), now)],
             |_| None,
             move |_, v, _, cx| {
                 app_state::update_settings(cx, |s| {

@@ -17,9 +17,9 @@ pub(in crate::ui::tab) enum PickWhat {
 impl PickWhat {
     fn title(self) -> &'static str {
         match self {
-            PickWhat::Labels => s::PICK_LABELS,
-            PickWhat::Assignees => s::PICK_ASSIGNEES,
-            PickWhat::Reviewers => s::PICK_REVIEWERS,
+            PickWhat::Labels => s::PICK_LABELS.get(),
+            PickWhat::Assignees => s::PICK_ASSIGNEES.get(),
+            PickWhat::Reviewers => s::PICK_REVIEWERS.get(),
         }
     }
 }
@@ -248,9 +248,9 @@ impl Tab {
             self.confirm(
                 window,
                 cx,
-                s::PR_CLOSE_TITLE,
+                s::PR_CLOSE_TITLE.get(),
                 s::PR_CLOSE_BODY.into(),
-                s::PR_CLOSE,
+                s::PR_CLOSE.get(),
                 act,
             );
         }
@@ -268,8 +268,12 @@ impl Tab {
         self.text_dialog_filled(
             window,
             cx,
-            (s::EDIT_COMMENT_TITLE, s::COMMENT_PLACEHOLDER, s::PICK_SAVE),
-            Some(s::COMMENT_NEEDS_TEXT),
+            (
+                s::EDIT_COMMENT_TITLE.get(),
+                s::COMMENT_PLACEHOLDER.get(),
+                s::PICK_SAVE.get(),
+            ),
+            Some(s::COMMENT_NEEDS_TEXT.get()),
             Some(body),
             move |this, text, w, cx| {
                 let id = id.clone();

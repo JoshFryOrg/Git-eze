@@ -250,6 +250,39 @@ impl Repo {
         Ok(self.is_pushed(&head).await? && !self.is_ancestor(&head, action.target()).await?)
     }
 
+    /// Whether every file that `HEAD` and `target` differ in is on disk as `target` has it, as a
+    /// mixed reset leaves them: added files too, which the staging area no longer knows. Other
+    /// edits don't count, as going back to `target` leaves them alone. Read through a staging area
+    /// of its own, never the user's.
+    async fn files_are_at(&self, target: &str) -> Result<bool, GitError> {
+        let names = |out: Vec<u8>| -> std::collections::HashSet<Vec<u8>> {
+            out.split(|b| *b == 0)
+                .filter(|n| !n.is_empty())
+                .map(<[u8]>::to_vec)
+                .collect()
+        };
+        let list = ["diff", "--name-only", "--no-renames", "-z"];
+        let moved = self
+            .git
+            .run_async(
+                list.iter().copied().chain(["HEAD", target, "--"]),
+                Mode::Background,
+            )
+            .await?;
+        let index = super::discarded::OwnIndex::new();
+        let mut runner = self.git.clone();
+        runner
+            .env
+            .push(("GIT_INDEX_FILE".into(), index.path().into()));
+        runner
+            .run_async(["read-tree", target], Mode::Background)
+            .await?;
+        let edited = runner
+            .run_async(list.iter().copied().chain(["--"]), Mode::Background)
+            .await?;
+        Ok(names(moved).is_disjoint(&names(edited)))
+    }
+
     /// Carries out an undo (`label` = [`UNDO_ACTION`]) or redo ([`REDO_ACTION`]).
     pub async fn run_undo(&self, action: &Action, label: &str) -> Result<(), GitError> {
         let mut runner = self.git.clone();
@@ -264,15 +297,7 @@ impl Repo {
             Action::Soft(t) => run(&["reset", "-q", "--soft", t, "--"]).await,
             Action::Keep(t) => run(&["reset", "-q", "--keep", t, "--"]).await,
             Action::Restore(t) => {
-                let same = match self
-                    .git
-                    .run_async(["diff", "--quiet", t, "--"], Mode::Background)
-                    .await
-                {
-                    Ok(_) => true,
-                    Err(GitError::Failed { code: Some(1), .. }) => false,
-                    Err(e) => return Err(e),
-                };
+                let same = self.files_are_at(t).await?;
                 let mode = if same { "--mixed" } else { "--keep" };
                 run(&["reset", "-q", mode, t, "--"]).await
             }
@@ -472,6 +497,21 @@ mod tests {
         undo(&repo);
         assert_eq!(head(&dir), two);
         assert_eq!(git(&dir, &["diff", "HEAD", "--name-only"]).trim(), "");
+
+        // A mixed reset over a commit that added a file, with another edit under way: undone too,
+        // the edit kept (seen refused in the app, 2026-12-28).
+        std::fs::write(dir.join("added"), "new\n").unwrap();
+        repo.stage(&["added".into()]).wait().unwrap();
+        repo.commit("three", CommitOptions::default()).unwrap();
+        let three = head(&dir);
+        std::fs::write(dir.join("f"), "edited\n").unwrap();
+        repo.reset(&two, crate::git::history::ResetMode::Mixed)
+            .wait()
+            .unwrap();
+        undo(&repo);
+        assert_eq!(head(&dir), three);
+        assert_eq!(git(&dir, &["diff", "HEAD", "--name-only"]).trim(), "f");
+        assert_eq!(std::fs::read_to_string(dir.join("f")).unwrap(), "edited\n");
     }
 
     #[test]

@@ -11,13 +11,13 @@ fn can_commit(
     let staged = st.staged().count();
     let conflict = |f: &FileEntry| matches!(f.state, FileState::Conflicted { .. });
     if st.files.iter().any(conflict) {
-        Err(s::COMMIT_CONFLICTS_FIRST)
+        Err(s::COMMIT_CONFLICTS_FIRST.get())
     } else if st.files.is_empty() && !amend {
-        Err(s::COMMIT_NOTHING)
+        Err(s::COMMIT_NOTHING.get())
     } else if staged == 0 && !amend {
-        Err(s::COMMIT_STAGE_FIRST)
+        Err(s::COMMIT_STAGE_FIRST.get())
     } else if !typed {
-        Err(s::COMMIT_MESSAGE_FIRST)
+        Err(s::COMMIT_MESSAGE_FIRST.get())
     } else if amend {
         Ok(s::AMEND_BTN.into())
     } else {
@@ -457,7 +457,9 @@ impl Tab {
         let status = self.repo.as_ref().and_then(|st| st.status.as_ref());
         let staged = status.is_some_and(|st| st.staged().next().is_some());
         let typed = !b.summary.read(cx).value().trim().is_empty();
-        let can = status.map_or(Err(s::COMMIT_NOTHING), |st| can_commit(st, amend, typed));
+        let can = status.map_or(Err(s::COMMIT_NOTHING.get()), |st| {
+            can_commit(st, amend, typed)
+        });
         let ready = !busy && can.is_ok();
         let why_not = can.as_ref().err().copied();
         let can_split = !busy && self.split.is_none() && self.has_changes();
@@ -544,7 +546,7 @@ impl Tab {
                                 "ai-message",
                                 crate::ui::icons::AI,
                                 if staged {
-                                    format!("{}: {}", s::AI_MESSAGE, s::AI_MESSAGE_TIP)
+                                    crate::msg!("ai-message-both")
                                 } else {
                                     s::AI_STAGE_FIRST.to_string()
                                 },

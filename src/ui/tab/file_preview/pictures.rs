@@ -255,7 +255,11 @@ impl Tab {
             Shown {
                 picture: d.pages.get(page),
                 label,
-                missing: if absent { s::FP_NONE } else { s::FP_NOT_DRAWN },
+                missing: if absent {
+                    s::FP_NONE.get()
+                } else {
+                    s::FP_NOT_DRAWN.get()
+                },
             }
         };
         let old = shown(0, pair.old.is_some(), labels.0);
@@ -297,9 +301,13 @@ fn render_modes(view: &FileView, cx: &Context<Tab>) -> Div {
         .flex()
         .items_center()
         .gap_1()
-        .child(button("fp-side", Compare::SideBySide, s::FP_SIDE_BY_SIDE))
-        .child(button("swipe", Compare::Swipe, s::FP_SWIPE))
-        .child(button("onion", Compare::Onion, s::FP_ONION))
+        .child(button(
+            "fp-side",
+            Compare::SideBySide,
+            s::FP_SIDE_BY_SIDE.get(),
+        ))
+        .child(button("swipe", Compare::Swipe, s::FP_SWIPE.get()))
+        .child(button("onion", Compare::Onion, s::FP_ONION.get()))
 }
 
 /// A PDF's drawn pages in small, each naming how it differs; picking one shows it on both sides.

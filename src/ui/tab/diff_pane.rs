@@ -49,10 +49,10 @@ impl Tab {
             PatchSource::Commit { file, .. }
             | PatchSource::Range { file, .. }
             | PatchSource::Between { file, .. } => file.path.clone(),
-            PatchSource::Compare { file, .. } => format!("{} ({})", file.path, s::VS_WORKTREE),
-            PatchSource::Staged { path } => format!("{path} ({})", s::STAGED),
+            PatchSource::Compare { file, .. } => crate::msg!("vs-worktree-path", path = file.path),
+            PatchSource::Staged { path } => crate::msg!("staged-path", path),
             PatchSource::Unstaged { path } | PatchSource::Untracked { path } => {
-                format!("{path} ({})", s::UNSTAGED)
+                crate::msg!("unstaged-path", path)
             }
             PatchSource::Blob { rev, path } => format!("{path} ({})", &rev[..rev.len().min(8)]),
         };
@@ -200,9 +200,9 @@ impl Tab {
                                                             },
                                                         )
                                                     };
-                                                    menu.item(item(s::IGNORE_SPACE_CHANGE, ws.space_change, |w, v| w.space_change = v))
-                                                        .item(item(s::IGNORE_BLANK_LINES, ws.blank_lines, |w, v| w.blank_lines = v))
-                                                        .item(item(s::IGNORE_CR_AT_EOL, ws.cr_at_eol, |w, v| w.cr_at_eol = v))
+                                                    menu.item(item(s::IGNORE_SPACE_CHANGE.get(), ws.space_change, |w, v| w.space_change = v))
+                                                        .item(item(s::IGNORE_BLANK_LINES.get(), ws.blank_lines, |w, v| w.blank_lines = v))
+                                                        .item(item(s::IGNORE_CR_AT_EOL.get(), ws.cr_at_eol, |w, v| w.cr_at_eol = v))
                                                 },
                                             )),
                                             true,

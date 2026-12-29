@@ -20,8 +20,12 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   slow provider reads (offline, a hung remote) used to stop every git read; a slow repo or network must never
   freeze the window. Watch for a dropped future: a call that became async but is not awaited does nothing, and
   clippy only warns on `let _ =` of one (two were found in the conversion, 2026-12-17).
-- **All user-visible words live in `src/ui/strings.rs`.** English only for now; one catalog so translation can be
-  added later. Reason: the i18n bar, adapted to a desktop app.
+- **All user-visible words live in `locales/en/main.ftl`** (Fluent, `decisions/i18n.md` D1), named in `src/ui/strings.rs`:
+  `Text::new("id")` for words with nothing to fill in, `msg!("id", slot = value)` for a sentence. **One message is one
+  whole sentence**: never join two messages, or a message and a value, into a sentence with `format!`, and never choose a
+  plural in Rust (`{ $n -> [one] ... *[other] ... }` does). Reason: word order and plurals differ by language. A test
+  (`app::i18n`) holds the names and slots in the source to the file. Look at a new screen once with `language = "en-XA"`
+  in `settings.toml`: a word without accents was missed, and cut-off text has no room for a longer language.
 - **Dark theme by default; Light, Midnight, Paper and follow-the-system available** (`ThemeChoice`), maintainer's
   direction 2026-12-14, themes added 2026-12-15. The themes are `assets/themes/git-eze.json`, written by
   `assets/themes/generate.py`, which refuses text under 4.5:1 and lane colours under 3:1; fonts and interface scale come from settings
@@ -68,9 +72,18 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   State that belongs to a repository stays on `RepoState`; a write refreshes every tab showing that repository
   (`Tab::refresh_soon`).
 - **The app reopens what was last open** (maintainer, 2026-12-27: it forgot windows and tabs). Windows closed one
-  after another (each within ten seconds of the one before) all come back, as there is no other way to leave the app
-  with several open; one closed earlier stays closed. An empty window never replaces what was open before it, and a
+  after another (each within ten seconds of the one before) all come back; one closed earlier stays closed. Quit keeps
+  every open window. A tab whose folder could not open (a drive not plugged in) stays, and is tried again. An empty window never replaces what was open before it, and a
   folder given at start is added to the session, never put in its place (`app::session::Closed`, `with_folder`).
+- **Text is selected freely** (maintainer, 2026-12-28: "I don't want to just be able to select a line"): in the diff a
+  drag from any character picks to any other, across lines and past the pane's edge; twice takes a word, three times
+  a line. A press on the line numbers, and a plain click, still pick whole lines, and the lines a pick touches are the
+  ones staged. The diff keeps its own pick (`app::text_pick`), as its rows exist only while on screen; short text
+  (commit messages, blame, conflict cards) uses the kit's `SelectableText`.
+- **A sideways scrollbar gets its own strip** (`layout::SCROLLBAR_STRIP`), so it never covers the last row
+  (maintainer, 2026-12-28).
+- **A remote's branch is named in full beside a label of the same words** (`ref_labels::tell_apart`): a worktree
+  folder `docker` and `fork/docker` read as one branch twice (maintainer, 2026-12-28).
 - **Status colours come from `ui::status`** (modified yellow, added green, deleted red, renamed blue, conflicted
   magenta, each with its own icon so colour is never the only sign). Reason: one place, the same everywhere.
 - **Layout sizes live in `ui::layout`** (minimum window, breakpoints, panel and column limits); a view never
@@ -222,9 +235,9 @@ eight rules bind every new screen and every change to an old one. Reasoning and 
   (`decisions/plain-words.md` D1).
 - **A confirmation** says in one or two sentences what changes, the risky part last, and names a commit by its
   message (`Tab::describe`), not its id alone.
-- Enforced by `ui::scan`'s `git_words_come_with_a_plain_one` over `src/ui/strings.rs` and `src/ui/strings/`: a
-  new string with a listed word needs the plain word beside it, a `_TIP` name, or a reasoned `PLAIN_ALLOW` entry;
-  each listed word needs its glossary row. Strings built by `format!` in functions are checked by hand.
+- Enforced by `ui::scan`'s `git_words_come_with_a_plain_one` over `locales/en/main.ftl`: a
+  new message with a listed word needs the plain word beside it, a `-tip` name, or a reasoned `PLAIN_ALLOW` entry;
+  each listed word needs its glossary row.
 
 ## Consistent by default (maintainer, 2026-12-15)
 

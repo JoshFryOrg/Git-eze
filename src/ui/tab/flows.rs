@@ -389,9 +389,9 @@ impl Tab {
                 self.confirm(
                     w,
                     cx,
-                    s::FLOW_REMOVE_TITLE,
+                    s::FLOW_REMOVE_TITLE.get(),
                     plain(&name),
-                    s::FLOW_REMOVE_GO,
+                    s::FLOW_REMOVE_GO.get(),
                     move |this, w, cx| {
                         this.change_own(w, cx, |all| all.retain(|f| f.name != name));
                     },
@@ -454,7 +454,7 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (s::FLOW_SHARE_TITLE, s::FLOW_SHARE_GO),
+            (s::FLOW_SHARE_TITLE.get(), s::FLOW_SHARE_GO.get()),
             body,
             move |this, _, cx| match file::share(&root, &sharing) {
                 Ok(()) => {
@@ -549,7 +549,7 @@ impl Tab {
                             .and_then(|r| file::load_repo(&r)),
                     };
                     let now = read.ok().and_then(|l| l.find(&flow.name).cloned());
-                    let again = (given, Some(s::FLOW_CHANGED));
+                    let again = (given, Some(s::FLOW_CHANGED.get()));
                     this.preview_flow(owner, now.unwrap_or(flow), again, window, cx);
                 }
             },
@@ -614,7 +614,7 @@ fn flow_row(weak: &WeakEntity<Tab>, owner: Owner, ix: usize, flow: &Flow) -> Div
         Owner::Mine => ix,
         Owner::Repository => 1000 + ix,
     };
-    let acts: &'static [(&str, RowAct)] = match owner {
+    let acts: &'static [(s::Text, RowAct)] = match owner {
         Owner::Mine => &[
             (s::FLOW_EDIT, RowAct::Edit),
             (s::FLOW_SHARE, RowAct::Share),

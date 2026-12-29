@@ -22,7 +22,7 @@ pub(super) fn preview_text(action: &Risky, p: &Preview, abbrev: usize) -> String
             .map(|c| format!("  {} {}", oid::short(&c.id, abbrev), c.subject))
             .collect();
         if commits.len() > NAMED {
-            lines.push(format!("  {} {}", commits.len() - NAMED, s::PV_MORE));
+            lines.push(crate::msg!("pv-more-lines", count = commits.len() - NAMED));
         }
         lines.join("\n")
     };
@@ -53,16 +53,18 @@ pub(super) fn preview_text(action: &Risky, p: &Preview, abbrev: usize) -> String
         let more = p.conflicts.len().saturating_sub(NAMED);
         let mut t = match &p.stops_at {
             Some(c) => format!(
-                "{} {} {}\n{head}\n  {}",
-                s::PV_STOPS_AT,
-                oid::short(&c.id, abbrev),
-                c.subject,
+                "{}\n{head}\n  {}",
+                crate::msg!(
+                    "pv-stops-at-commit",
+                    commit = oid::short(&c.id, abbrev),
+                    subject = c.subject
+                ),
                 files.join("\n  ")
             ),
             None => format!("{head}\n  {}", files.join("\n  ")),
         };
         if more > 0 {
-            t.push_str(&format!("\n  {more} {}", s::PV_MORE));
+            t.push_str(&format!("\n{}", crate::msg!("pv-more-lines", count = more)));
         }
         parts.push(t);
     }
@@ -97,7 +99,7 @@ impl Tab {
                         (ButtonVariant::Primary, preview_text(&action, p, abbrev))
                     }
                     Ok(p) => (ButtonVariant::Danger, preview_text(&action, p, abbrev)),
-                    Err(e) => (ButtonVariant::Danger, format!("{} {e}", s::PV_FAILED)),
+                    Err(e) => (ButtonVariant::Danger, crate::msg!("pv-failed-e", e)),
                 };
                 this.confirm_as(window, cx, variant, words, format!("{base}\n\n{text}"), go);
             });
@@ -130,32 +132,32 @@ mod tests {
             ..Default::default()
         };
         let t = preview_text(&Risky::Merge("x".into()), &p, 7);
-        assert!(t.contains(s::PV_LOST) && t.contains("(10)"));
+        assert!(t.contains(s::PV_LOST.get()) && t.contains("(10)"));
         assert!(
-            t.contains(&format!("2 {}", s::PV_MORE)),
+            t.contains(&crate::msg!("pv-more-two")),
             "8 named, 2 counted"
         );
-        assert!(t.contains(s::PV_CONFLICT) && t.contains("a.txt"));
+        assert!(t.contains(s::PV_CONFLICT.get()) && t.contains("a.txt"));
         let rebase = Preview {
             moved: vec![c(1)],
             conflicts: vec!["b".into()],
             ..Default::default()
         };
         let t = preview_text(&Risky::Rebase("x".into()), &rebase, 7);
-        assert!(t.contains(s::PV_REPLAYED) && t.contains(s::PV_MAY_CONFLICT));
-        assert!(!t.contains(s::PV_STOPS_AT));
+        assert!(t.contains(s::PV_REPLAYED.get()) && t.contains(s::PV_MAY_CONFLICT.get()));
+        assert!(!t.contains(s::PV_STOPS_AT.get()));
         let stops = Preview {
             stops_at: Some(c(3)),
             ..rebase.clone()
         };
         let t = preview_text(&Risky::Rebase("x".into()), &stops, 7);
-        assert!(t.contains(s::PV_STOPS_AT) && t.contains("c3"));
+        assert!(t.contains(s::PV_STOPS_AT.get()) && t.contains("c3"));
         let push = Preview {
             lost: vec![c(2)],
             remote_moved: true,
             ..Default::default()
         };
         let t = preview_text(&Risky::ForcePush, &push, 7);
-        assert!(t.starts_with(s::PV_REMOTE_MOVED) && t.contains(s::PV_LOST_REMOTE));
+        assert!(t.starts_with(s::PV_REMOTE_MOVED.get()) && t.contains(s::PV_LOST_REMOTE.get()));
     }
 }

@@ -321,7 +321,9 @@ impl Tab {
                             ed.stamp = *stamp;
                         }
                         Err(SaveError::Changed) => changed = true,
-                        Err(e) => ed.error = Some(format!("{}: {e}", s::EDIT_SAVE_FAILED)),
+                        Err(e) => {
+                            ed.error = Some(crate::msg!("edit-save-failed-e", e = e.to_string()))
+                        }
                     }
                 }
                 cx.notify();
@@ -387,9 +389,9 @@ impl Tab {
                                 this.confirm(
                                     w,
                                     cx,
-                                    s::EDIT_RELOAD_TITLE,
+                                    s::EDIT_RELOAD_TITLE.get(),
                                     s::edit_reload_body(&path),
-                                    s::EDIT_RELOAD,
+                                    s::EDIT_RELOAD.get(),
                                     |this, _, cx| this.reload_editor(true, cx),
                                 );
                             });
@@ -614,7 +616,7 @@ impl Tab {
                     file_edit::resolve(&repo.root, &path).map_err(|r| s::edit_refusal(&r))?;
                 let editor = repo.core_editor().await.ok().flatten();
                 ops::open_in_editor(editor.as_deref(), &file)
-                    .map_err(|e| format!("{}: {e}", s::EDIT_OPEN_FAILED))
+                    .map_err(|e| crate::msg!("edit-open-failed-e", e))
             }
             .await;
             if let Err(e) = result {

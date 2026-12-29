@@ -81,6 +81,8 @@ impl Tab {
                         .on_click(cx.listener(move |this, _, _, cx| {
                             app_state::update_settings(cx, |s| s.forget_recent(&path));
                             this.missing_recent = None;
+                            this.unopened = None;
+                            cx.emit(TabEvent::Changed);
                             this.open_error = None;
                             cx.notify();
                         })),
@@ -120,7 +122,7 @@ impl Tab {
             ),
             GraphColumn::Date => (
                 commits
-                    .map(|m| time::relative(m.author_time, now))
+                    .map(|m| crate::ui::strings::ago(m.author_time, now))
                     .collect(),
                 false,
                 0.,

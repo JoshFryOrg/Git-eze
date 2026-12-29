@@ -64,7 +64,6 @@ impl Tab {
         }
         match state.selected_commit() {
             Some(c) => {
-                let id = c.id.clone();
                 let files: Vec<(String, String, PatchSource)> = match &state.commit_files {
                     Some((cid, files)) if *cid == c.id => files
                         .iter()
@@ -173,7 +172,7 @@ impl Tab {
                                         format!(
                                             "{} · {}",
                                             c.author_email,
-                                            time::relative(c.author_time, time::now())
+                                            crate::ui::strings::ago(c.author_time, time::now())
                                         ),
                                     )
                                     .text_xs()
@@ -192,33 +191,22 @@ impl Tab {
                         .font_family(theme.mono_font_family.clone())
                         .items_center()
                         .child({
-                            // Clicking the id copies it, as the icon beside it does.
+                            // Clicking the id copies it (maintainer, 2026-12-28: no button beside it).
                             let full = c.id.clone();
                             div()
                                 .id("detail-sha")
                                 .cursor_pointer()
                                 .hover(|d| d.text_color(theme.foreground))
-                                .child(format!("{} {}", s::COMMIT, &c.id[..8]))
+                                .child(crate::msg!("commit-commit", commit = &c.id[..8]))
                                 .tooltip(crate::ui::menus::tip(s::COPY_SHA))
                                 .on_click(move |_, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
                                 })
                         })
-                        .child(crate::ui::button::in_row(
-                            crate::ui::button::icon(
-                                "copy-sha",
-                                crate::ui::icons::COPY,
-                                s::COPY_SHA,
-                                false,
-                            )
-                            .on_click(move |_, _, cx| {
-                                cx.write_to_clipboard(ClipboardItem::new_string(id.clone()));
-                            }),
-                        ))
-                        .child(format!(
-                            "{} {}",
-                            s::PARENTS,
-                            c.parents
+                        .child(crate::msg!(
+                            "parents-list",
+                            list = c
+                                .parents
                                 .iter()
                                 .map(|p| p[..8].to_string())
                                 .collect::<Vec<_>>()
@@ -339,7 +327,7 @@ impl Tab {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.muted_foreground)
-                    .child(format!("{} ({})", s::COMMAND_LOG, entries.len())),
+                    .child(crate::msg!("command-log-count", count = entries.len())),
             )
             .child(
                 div()

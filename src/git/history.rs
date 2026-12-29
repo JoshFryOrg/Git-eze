@@ -421,7 +421,8 @@ impl Repo {
     /// `git commit`.
     pub async fn continue_op(&self, op: InProgress) -> Result<(), GitError> {
         let args: Vec<&str> = match op {
-            InProgress::Merge => vec!["commit", "--no-edit"],
+            // With no editor git would keep its own notes ("# Conflicts: ...") in the message.
+            InProgress::Merge => vec!["commit", "--no-edit", "--cleanup=strip"],
             other => vec![other.command(), "--continue"],
         };
         self.no_editor()
@@ -768,6 +769,35 @@ body
         repo.continue_op(InProgress::Revert).wait().unwrap();
         assert_eq!(repo.in_progress().wait().unwrap(), None);
         assert!(subjects(&dir)[0].starts_with("Revert"));
+        let said = git(&dir, &["log", "-1", "--format=%B"]);
+        assert!(!said.contains('#'), "{said}");
+    }
+
+    /// A merge finished after a conflict: git's notes stay out of the message, and its files are
+    /// those it brought into this branch, each once.
+    #[test]
+    fn a_merge_finished_after_a_conflict_is_clean() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        commit(&dir, "f", "base\n", "base");
+        git(&dir, &["switch", "-q", "-c", "side"]);
+        commit(&dir, "f", "side\n", "side edits f");
+        commit(&dir, "theirs", "1\n", "side adds a file");
+        git(&dir, &["switch", "-q", "main"]);
+        commit(&dir, "f", "main\n", "main edits f");
+        commit(&dir, "ours", "1\n", "main adds a file");
+        let repo = user_repo(&dir);
+        assert!(repo.merge("side").wait().is_err());
+        std::fs::write(dir.join("f"), "both\n").unwrap();
+        git(&dir, &["add", "f"]);
+        repo.continue_op(InProgress::Merge).wait().unwrap();
+        let said = git(&dir, &["log", "-1", "--format=%B"]);
+        assert_eq!(said.trim(), "Merge branch 'side'");
+        let files = repo.commit_files("HEAD").wait().unwrap();
+        let names: Vec<_> = files.iter().map(|f| f.path.as_str()).collect();
+        assert_eq!(names, ["f", "theirs"]);
     }
 
     /// The "base" commit's change to f, which the later edits of f conflict with when reverted.

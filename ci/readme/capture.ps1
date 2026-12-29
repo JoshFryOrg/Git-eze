@@ -28,6 +28,8 @@ public static class ReadmeWin {
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   [DllImport("user32.dll")] public static extern bool SetWindowPos(IntPtr h, IntPtr a, int x, int y, int cx, int cy, uint f);
+  [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+  [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr h);
   delegate bool Each(IntPtr h, IntPtr l);
   [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr l);
   [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
@@ -45,6 +47,11 @@ public static class ReadmeWin {
   }
 }
 "@
+
+# Real pixels: on a scaled screen (150%) Windows otherwise lies about sizes and the pictures come out cropped.
+# Sizes and clicks below are for 100%, multiplied by the screen's scale, and each picture is saved at 100%.
+[ReadmeWin]::SetProcessDPIAware() | Out-Null
+$script:scale = 1.0
 
 # Only the copy this script started (the built exe), never a Git-eze the user has open.
 function Get-OurApp { Get-Process git-eze -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq "$exe" } }
@@ -79,14 +86,19 @@ function Save-Picture([string]$name, [int]$tries = 0) {
     Start-Sleep -Milliseconds 500
     return Save-Picture $name ($tries + 1)
   }
-  $bmp.Save((Join-Path $out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
-  $g.Dispose(); $bmp.Dispose()
+  $small = New-Object System.Drawing.Bitmap $Width, $Height
+  $s = [System.Drawing.Graphics]::FromImage($small)
+  $s.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+  $s.DrawImage($bmp, 0, 0, $Width, $Height)
+  $small.Save((Join-Path $out "$name.png"), [System.Drawing.Imaging.ImageFormat]::Png)
+  $s.Dispose(); $small.Dispose(); $g.Dispose(); $bmp.Dispose()
   Write-Host "saved docs/images/$name.png"
 }
 function Lp([int]$x, [int]$y) { [IntPtr](($y -shl 16) -bor ($x -band 0xffff)) }
 # Client coordinates: (0, 0) is the top left of the window's content, below its title bar.
 function Send-Click([int]$x, [int]$y) {
   $h = Get-AppWindow
+  $x = [int]($x * $script:scale); $y = [int]($y * $script:scale)
   [ReadmeWin]::PostMessage($h, 0x200, 0, (Lp $x $y)) | Out-Null; Start-Sleep -Milliseconds 150
   [ReadmeWin]::PostMessage($h, 0x201, 1, (Lp $x $y)) | Out-Null; Start-Sleep -Milliseconds 60
   [ReadmeWin]::PostMessage($h, 0x202, 0, (Lp $x $y)) | Out-Null; Start-Sleep -Milliseconds 700
@@ -105,7 +117,8 @@ function Start-App([string]$theme) {
   $i.UseShellExecute = $false; $i.CreateNoWindow = $true
   [Diagnostics.Process]::Start($i) | Out-Null
   $h = Get-AppWindow
-  [ReadmeWin]::SetWindowPos($h, [IntPtr]::Zero, 40, 40, $Width, $Height, 0x0044) | Out-Null # SHOWWINDOW | NOZORDER
+  $script:scale = [ReadmeWin]::GetDpiForWindow($h) / 96
+  [ReadmeWin]::SetWindowPos($h, [IntPtr]::Zero, 40, 40, [int]($Width * $script:scale), [int]($Height * $script:scale), 0x0044) | Out-Null # SHOWWINDOW | NOZORDER
   Start-Sleep -Seconds 6
 }
 

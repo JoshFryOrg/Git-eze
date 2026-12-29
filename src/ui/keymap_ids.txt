@@ -9,6 +9,7 @@ close-tab
 next-tab
 prev-tab
 new-window
+quit
 move-tab-to-new-window
 refresh
 toggle-log

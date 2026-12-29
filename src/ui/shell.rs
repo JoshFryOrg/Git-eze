@@ -13,7 +13,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::app_state;
-use super::keymap::{CloseTab, MoveTabToNewWindow, NewTab, NewWindow, NextTab, PrevTab};
+use super::keymap::{CloseTab, MoveTabToNewWindow, NewTab, NewWindow, NextTab, PrevTab, Quit};
 use super::labels::clip;
 use super::strings as s;
 use super::tab::{Moved, Tab, TabEvent, TabMark};
@@ -27,6 +27,9 @@ mod drag;
 mod ui_tests_drag;
 pub use drag::Landed;
 pub(crate) use drag::from_screen;
+
+/// What quitting goes on to once a window has nothing left to lose.
+type Then = Box<dyn FnOnce(&mut App)>;
 
 pub struct Shell {
     tabs: Vec<Entity<Tab>>,
@@ -229,6 +232,32 @@ impl Shell {
         self.terminals_free(&ids, window, cx, |_, w, cx| close_window(w, cx))
     }
 
+    /// Does `then` once nothing here would be lost by quitting: unsaved edits and programs running
+    /// in terminals are asked about first, in this window, and Cancel ends it there.
+    pub fn before_quit(&mut self, window: &mut Window, cx: &mut Context<Self>, then: Then) {
+        if let Some(ix) = self.tabs.iter().position(|t| t.read(cx).editor_dirty()) {
+            window.activate_window();
+            self.activate_now(ix, window, cx);
+            self.guarded(ix, true, window, cx, |this, w, cx| {
+                this.before_quit(w, cx, then)
+            });
+            return;
+        }
+        let ids: Vec<_> = self.tabs.iter().map(|t| t.entity_id()).collect();
+        let then = Rc::new(RefCell::new(Some(then)));
+        let answered = then.clone();
+        let go = move |then: &RefCell<Option<Then>>, cx: &mut App| {
+            if let Some(then) = then.borrow_mut().take() {
+                cx.defer(then);
+            }
+        };
+        if self.terminals_free(&ids, window, cx, move |_, _, cx| go(&answered, cx)) {
+            go(&then, cx);
+        } else {
+            window.activate_window();
+        }
+    }
+
     /// The programs running in the terminals of this window's tabs, `except` one (a tab that asks
     /// from inside its own update cannot be read).
     pub fn terminals_running(&self, except: EntityId, cx: &App) -> Vec<String> {
@@ -379,7 +408,7 @@ impl Shell {
         let mut active = 0;
         let mut tabs = Vec::new();
         for (i, t) in self.tabs.iter().enumerate() {
-            if let Some(root) = t.read(cx).root() {
+            if let Some(root) = t.read(cx).session_folder() {
                 if i == self.active {
                     active = tabs.len();
                 }
@@ -637,6 +666,7 @@ impl Render for Shell {
                 this.move_to_new_window(ix, None, w, cx)
             }))
             .on_action(|_: &NewWindow, _, cx| app_state::open_window(WindowSession::default(), cx))
+            .on_action(|_: &Quit, _, cx| cx.defer(app_state::quit))
             // Ctrl+wheel (Cmd on macOS) zooms, caught before any list scrolls.
             .child(
                 canvas(
@@ -767,7 +797,7 @@ fn tab_menu(
     for (h, name) in others {
         let (h, w2) = (*h, w1.clone());
         menu = menu.item(
-            crate::ui::menus::item(format!("{} {name}", s::TAB_MOVE_TO)).on_click(
+            crate::ui::menus::item(crate::msg!("tab-move-to-name", name)).on_click(
                 move |_, w, cx| {
                     let _ = w2.update(cx, |t, cx| t.move_to_window(ix, h, None, w, cx));
                 },

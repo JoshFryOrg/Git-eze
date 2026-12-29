@@ -14,11 +14,11 @@ fn suggested_name(remotes: &[String]) -> &'static str {
 /// Why a remote cannot be added as typed yet.
 fn add_problem(address: &str, name: &str, remotes: &[String]) -> Option<&'static str> {
     if address.is_empty() {
-        Some(s::REMOTE_NEEDS_ADDRESS)
+        Some(s::REMOTE_NEEDS_ADDRESS.get())
     } else if name.is_empty() {
-        Some(s::REMOTE_NEEDS_NAME)
+        Some(s::REMOTE_NEEDS_NAME.get())
     } else if remotes.iter().any(|r| r == name) {
-        Some(s::ERR_REMOTE_EXISTS)
+        Some(s::ERR_REMOTE_EXISTS.get())
     } else {
         None
     }
@@ -37,8 +37,11 @@ impl Tab {
         self.prompt_checked(
             window,
             cx,
-            (s::ADD_REMOTE_TITLE, s::ADD_REMOTE),
-            vec![(s::REMOTE_ADDRESS, String::new()), (s::REMOTE_NAME, name)],
+            (s::ADD_REMOTE_TITLE.get(), s::ADD_REMOTE.get()),
+            vec![
+                (s::REMOTE_ADDRESS.get(), String::new()),
+                (s::REMOTE_NAME.get(), name),
+            ],
             move |v| add_problem(&v[0], &v[1], &remotes),
             |this, v, window, cx| {
                 let (url, name) = (v[0].clone(), v[1].clone());
@@ -76,9 +79,9 @@ impl Tab {
             [first, ..] => self.prompt_checked(
                 window,
                 cx,
-                (s::REMOVE_REMOTE_TITLE, s::REMOVE),
-                vec![(s::REMOTE_NAME, first.clone())],
-                move |v| (!remotes.contains(&v[0])).then_some(s::REMOTE_UNKNOWN),
+                (s::REMOVE_REMOTE_TITLE.get(), s::REMOVE.get()),
+                vec![(s::REMOTE_NAME.get(), first.clone())],
+                move |v| (!remotes.contains(&v[0])).then_some(s::REMOTE_UNKNOWN.get()),
                 |this, v, window, cx| this.remove_remote(v[0].clone(), window, cx),
             ),
         }
@@ -94,13 +97,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::REMOVE_REMOTE_TITLE,
-            format!(
-                "{} {name}. {}",
-                s::REMOVE_REMOTE_DESC,
-                s::REMOVE_REMOTE_KEEPS
-            ),
-            s::REMOVE,
+            s::REMOVE_REMOTE_TITLE.get(),
+            crate::msg!("remove-remote-desc-name", name),
+            s::REMOVE.get(),
             move |this, window, cx| {
                 let name = name.clone();
                 this.doing(s::REMOVING_REMOTE, &name);
@@ -158,9 +157,15 @@ mod tests {
         assert_eq!(suggested_name(&[]), "origin");
         assert_eq!(suggested_name(&one), "upstream");
         assert_eq!(suggested_name(&two), "");
-        assert_eq!(add_problem("", "x", &one), Some(s::REMOTE_NEEDS_ADDRESS));
-        assert_eq!(add_problem("u", "", &one), Some(s::REMOTE_NEEDS_NAME));
-        assert_eq!(add_problem("u", "origin", &one), Some(s::ERR_REMOTE_EXISTS));
+        assert_eq!(
+            add_problem("", "x", &one),
+            Some(s::REMOTE_NEEDS_ADDRESS.get())
+        );
+        assert_eq!(add_problem("u", "", &one), Some(s::REMOTE_NEEDS_NAME.get()));
+        assert_eq!(
+            add_problem("u", "origin", &one),
+            Some(s::ERR_REMOTE_EXISTS.get())
+        );
         assert_eq!(add_problem("u", "fork", &one), None);
     }
 }

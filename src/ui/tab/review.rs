@@ -49,8 +49,12 @@ impl Tab {
         self.text_dialog_filled(
             window,
             cx,
-            (s::REPLY_TITLE, s::COMMENT_PLACEHOLDER, s::SEND),
-            Some(s::COMMENT_NEEDS_TEXT),
+            (
+                s::REPLY_TITLE.get(),
+                s::COMMENT_PLACEHOLDER.get(),
+                s::SEND.get(),
+            ),
+            Some(s::COMMENT_NEEDS_TEXT.get()),
             None,
             move |this, text, w, cx| {
                 let to = to.clone();
@@ -97,16 +101,24 @@ impl Tab {
         };
         let (words, initial) = if suggest {
             (
-                (s::SUGGEST_TITLE, s::SUGGEST_PLACEHOLDER, s::SEND),
+                (
+                    s::SUGGEST_TITLE.get(),
+                    s::SUGGEST_PLACEHOLDER.get(),
+                    s::SEND.get(),
+                ),
                 Some(text),
             )
         } else {
             (
-                (s::LINE_COMMENT_TITLE, s::COMMENT_PLACEHOLDER, s::SEND),
+                (
+                    s::LINE_COMMENT_TITLE.get(),
+                    s::COMMENT_PLACEHOLDER.get(),
+                    s::SEND.get(),
+                ),
                 None,
             )
         };
-        let required = (!suggest).then_some(s::COMMENT_NEEDS_TEXT);
+        let required = (!suggest).then_some(s::COMMENT_NEEDS_TEXT.get());
         self.text_dialog_filled(
             window,
             cx,
@@ -166,7 +178,7 @@ impl Tab {
             .map(|(i, c)| {
                 let place = match c.line {
                     Some(l) => format!("{}:{l}", c.path),
-                    None => format!("{} ({})", c.path, s::OUTDATED),
+                    None => crate::msg!("outdated-path", path = c.path),
                 };
                 let first = match c.suggestion() {
                     Some(_) => s::SUGGESTED_CHANGE.to_string(),
