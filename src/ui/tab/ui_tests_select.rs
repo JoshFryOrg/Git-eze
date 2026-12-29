@@ -150,6 +150,76 @@ fn a_split_half_copies_its_own_side_only(cx: &mut TestAppContext) {
     assert_eq!(lines, [(0, 0), (0, 2), (0, 3)]);
 }
 
+/// The line numbers of a split half stay put while its text slides sideways: a press on them takes
+/// the whole line however far the text has gone, and one beside them still picks text.
+#[gpui_kit::test]
+fn the_numbers_take_a_line_when_a_split_half_is_scrolled(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let new = format!("first line\n{}\nlast line\n", "wide ".repeat(80));
+    let h = open_diff(cx, tmp.path(), OLD, &new);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| t.set_diff_split(true, cx));
+    h.settle(cx);
+    let still = gap(&h, cx, "diff-half-1-2", 0);
+    let slid = Pixels::from(200.0_f32);
+    tab.update(cx, |t, cx| {
+        let handle = t.diff_scroll.0.borrow().base_handle.clone();
+        handle.set_offset(point(-slid, handle.offset().y));
+        cx.notify();
+    });
+    h.frame(cx);
+    let moved = gap(&h, cx, "diff-half-1-2", 0);
+    assert_eq!(moved.x, still.x - slid, "the text slid");
+    let ch = gap(&h, cx, "diff-half-1-2", 1).x - moved.x;
+    let number = point(still.x - ch * 3., still.y);
+    press(&h, cx, number, 1);
+    release(&h, cx, number, 1);
+    tab.read_with(cx, |t, _| {
+        assert_eq!(t.text_pick, None, "no text is picked");
+        assert_eq!(t.line_selection, Some(((0, 2), (0, 2))));
+    });
+    let beside = point(still.x + ch, still.y);
+    press(&h, cx, beside, 1);
+    release(&h, cx, beside, 1);
+    assert!(tab.read_with(cx, |t, _| t.text_pick.is_some()), "text is");
+}
+
+/// Text picked in one layout cannot be shown in the other, so switching lets go of it: nothing
+/// unseen is copied or staged. A line that was only clicked stays selected.
+#[gpui_kit::test]
+fn switching_the_layout_lets_go_of_picked_text(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let h = open_diff(cx, tmp.path(), OLD, NEW);
+    let tab = h.tab(cx, 0);
+    for (split, first, last) in [
+        (false, "diff-text-0-1", "diff-text-0-3"),
+        (true, "diff-half-1-0", "diff-half-1-3"),
+    ] {
+        tab.update(cx, |t, cx| t.set_diff_split(split, cx));
+        h.settle(cx);
+        let (from, to) = (gap(&h, cx, first, 2), gap(&h, cx, last, 4));
+        press(&h, cx, from, 1);
+        drag_to(&h, cx, to);
+        release(&h, cx, to, 1);
+        // The layout it is in already changes nothing.
+        tab.update(cx, |t, cx| t.set_diff_split(split, cx));
+        assert!(!tab.read_with(cx, |t, _| t.selected_lines()).is_empty());
+        tab.update(cx, |t, cx| t.set_diff_split(!split, cx));
+        h.settle(cx);
+        tab.read_with(cx, |t, _| {
+            assert_eq!(t.text_pick, None);
+            assert_eq!(t.selected_lines(), [], "nothing unseen to stage");
+        });
+        // A click, with nothing picked.
+        tab.update(cx, |t, cx| t.set_diff_split(split, cx));
+        h.settle(cx);
+        press(&h, cx, to, 1);
+        release(&h, cx, to, 1);
+        tab.update(cx, |t, cx| t.set_diff_split(!split, cx));
+        assert_eq!(tab.read_with(cx, |t, _| t.selected_lines()), [(0, 3)]);
+    }
+}
+
 /// A box in the diff is a character like any other: at the start of a line, or all there is of it.
 #[gpui_kit::test]
 fn a_pick_in_the_diff_starts_on_a_boxed_character(cx: &mut TestAppContext) {
