@@ -207,6 +207,7 @@ fn tool_word(t: Tool) -> &'static str {
         Tool::Gh => "gh",
         Tool::Josh => "josh",
         Tool::Claude => "claude",
+        Tool::Codex => "codex",
     }
 }
 
@@ -245,11 +246,17 @@ pub async fn update(cmd: &UpdateCmd, cx: &Context) -> Result<Outcome, CliError> 
         UpdateCmd::Check => {
             let data = crate::app::settings::data_dir();
             let acct = updates::account_dir(&gh, &cx.log, data.as_deref()).await;
+            let josh = josh::locate();
+            let claude = crate::ai::locate::claude(settings.ai.claude_path.as_deref());
+            let codex = crate::ai::locate::codex(settings.ai.codex_path.as_deref());
             let r = updates::check(
-                &git,
-                &gh,
-                josh::locate().as_deref(),
-                crate::ai::locate::claude(settings.ai.claude_path.as_deref()).as_deref(),
+                updates::Programs {
+                    git: &git,
+                    gh: &gh,
+                    josh: josh.as_deref(),
+                    claude: claude.as_deref(),
+                    codex: codex.as_deref(),
+                },
                 &cx.log,
                 acct.as_deref(),
             )
@@ -503,7 +510,12 @@ mod tests {
             include_str!("../../updates/fixtures/gh_release.json"),
         );
         let log = CommandLog::default();
-        let r = updates::check(Path::new("git"), &f.program, None, None, &log, None).wait();
+        let r = updates::check(
+            updates::Programs::needed(Path::new("git"), &f.program),
+            &log,
+            None,
+        )
+        .wait();
         let data = report_json(&r);
         assert_eq!(data["gh"], "ready");
         assert_eq!(data["tools"][0]["tool"], "git-eze");

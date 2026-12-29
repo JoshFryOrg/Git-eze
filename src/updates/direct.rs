@@ -149,6 +149,19 @@ impl Direct {
             .map_err(UpdateError::from)
     }
 
+    /// The descriptions of `repo`'s newest releases.
+    pub(super) fn notes(&self, repo: &str) -> Result<Vec<super::notes::Note>, UpdateError> {
+        let url = format!("{}/repos/{repo}/releases?per_page=30", self.api);
+        let mut answer = self.get(url, &self.api_hosts)?;
+        let body = answer
+            .body_mut()
+            .with_config()
+            .limit(MAX_JSON)
+            .read_to_vec()
+            .map_err(http_err)?;
+        super::notes::parse_list(&body)
+    }
+
     /// One file of a release into `dir`; what was written is removed when it fails.
     fn download(&self, repo: &str, tag: &str, asset: &str, dir: &Path) -> Result<(), UpdateError> {
         if ![tag, asset].iter().all(|w| plain_name(w)) {

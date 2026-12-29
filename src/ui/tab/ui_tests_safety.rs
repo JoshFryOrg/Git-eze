@@ -118,8 +118,8 @@ fn enter_as_the_send_question_opens_sends_nothing(cx: &mut TestAppContext) {
             t.ai_preview_dialog(
                 window,
                 cx,
-                "2 files".into(),
-                "all".into(),
+                crate::ai::ProviderKind::Claude,
+                ("2 files".into(), "all".into()),
                 move |_, _, _| flag.set(true),
             )
         })

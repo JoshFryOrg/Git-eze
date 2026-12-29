@@ -49,7 +49,7 @@ pub(super) struct SettingsPage {
     licence_search: Entity<InputState>,
     repo_more_open: bool,
     repo_details_open: bool,
-    ai_more_open: bool,
+    pub(super) ai_more_open: bool,
     ai_diy_open: bool,
     /// The shells on this computer when the page opened, for the terminal.
     shells: Vec<PathBuf>,

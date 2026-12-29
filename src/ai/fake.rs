@@ -1,8 +1,8 @@
-//! A stand-in `claude` for tests (like `FakeGh` and `FakeJosh`): records its arguments, the
+//! A stand-in `claude` (or `codex`) for tests (like `FakeGh` and `FakeJosh`): records its arguments, the
 //! `CLAUDE*` environment and stdin, and answers with a chosen fixture. It never calls a model.
 //!
 //! - `--version` prints a version.
-//! - `auth ...` prints `status.out` and exits with `status.code` (default 0).
+//! - `auth ...` and `login ...` print `status.out` and exits with `status.code` (default 0).
 //! - anything else saves stdin, sleeps `sleep` seconds if set, prints `reply.out` and exits with
 //!   `exit.code` (default 0).
 
@@ -28,12 +28,15 @@ impl FakeClaude {
                    echo 2.1.346 ^(Claude Code^)\r\n\
                    exit /b 0\r\n\
                  )\r\n\
-                 if \"%1\"==\"auth\" (\r\n\
+                 if \"%1\"==\"login\" goto :status\r\n\
+                 if \"%1\"==\"auth\" goto :status\r\n\
+                 goto :call\r\n\
+                 :status\r\n\
                    if exist \"%D%status.out\" type \"%D%status.out\"\r\n\
                    set C=0\r\n\
                    if exist \"%D%status.code\" set /p C=<\"%D%status.code\"\r\n\
                    goto :end_status\r\n\
-                 )\r\n\
+                 :call\r\n\
                  set >\"%D%env.txt\"\r\n\
                  more >\"%D%stdin.txt\"\r\n\
                  if exist \"%D%sleep\" (\r\n\
@@ -59,7 +62,7 @@ impl FakeClaude {
                  d=$(dirname \"$0\")\n\
                  echo \"$*\" >> \"$d/args.txt\"\n\
                  if [ \"$1\" = --version ]; then echo '2.1.346 (Claude Code)'; exit 0; fi\n\
-                 if [ \"$1\" = auth ]; then\n\
+                 if [ \"$1\" = auth ] || [ \"$1\" = login ]; then\n\
                    [ -f \"$d/status.out\" ] && cat \"$d/status.out\"\n\
                    exit $(cat \"$d/status.code\" 2>/dev/null || echo 0)\n\
                  fi\n\

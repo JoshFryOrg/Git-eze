@@ -1,4 +1,4 @@
-//! Updates (phase 13c): Git-eze itself, `git`, `gh` and `josh`. Every network call goes through
+//! Updates (phase 13c): Git-eze itself, `git`, `gh`, `josh` and the AI programs. Every network call goes through
 //! the user's `gh` (`gh release view/download`), except the app's own releases while gh is
 //! missing or signed out ([`direct`]). Every spawn goes through [`Runner`] (logged), and
 //! nothing is installed until the user confirms in the UI (`ui::tab::updates`).
@@ -17,6 +17,7 @@
 pub mod commands;
 pub mod direct;
 pub mod finish;
+pub mod notes;
 pub mod release;
 pub mod version;
 
@@ -38,10 +39,19 @@ pub enum Tool {
     Josh,
     /// Claude Code, the AI program AI assistance runs (`claude update` updates it).
     Claude,
+    /// OpenAI's Codex, the other one (`codex update` updates it).
+    Codex,
 }
 
 impl Tool {
-    pub const ALL: [Tool; 5] = [Tool::App, Tool::Git, Tool::Gh, Tool::Josh, Tool::Claude];
+    pub const ALL: [Tool; 6] = [
+        Tool::App,
+        Tool::Git,
+        Tool::Gh,
+        Tool::Josh,
+        Tool::Claude,
+        Tool::Codex,
+    ];
 }
 
 /// How one program stands.
@@ -261,32 +271,48 @@ pub fn source_repo(tool: Tool, p: Platform) -> Option<&'static str> {
         Tool::Git => (p.os == Os::Windows).then_some(release::GIT_FOR_WINDOWS_REPO),
         // Read through gh; `claude update` still does the update itself.
         Tool::Claude => Some(release::CLAUDE_REPO),
+        Tool::Codex => Some(release::CODEX_REPO),
+    }
+}
+
+/// The programs a check asks for their version, where each was found.
+#[derive(Clone, Copy, Debug)]
+pub struct Programs<'a> {
+    pub git: &'a Path,
+    pub gh: &'a Path,
+    pub josh: Option<&'a Path>,
+    pub claude: Option<&'a Path>,
+    pub codex: Option<&'a Path>,
+}
+
+impl<'a> Programs<'a> {
+    /// Only the two the app needs.
+    #[cfg(test)]
+    pub fn needed(git: &'a Path, gh: &'a Path) -> Self {
+        Self {
+            git,
+            gh,
+            josh: None,
+            claude: None,
+            codex: None,
+        }
     }
 }
 
 /// Checks every program: versions with `--version`, latest releases through gh, the app's own
 /// directly when gh cannot.
-pub async fn check(
-    git: &Path,
-    gh: &Path,
-    josh: Option<&Path>,
-    claude: Option<&Path>,
-    log: &CommandLog,
-    config_dir: Option<&Path>,
-) -> Report {
+pub async fn check(programs: Programs<'_>, log: &CommandLog, config_dir: Option<&Path>) -> Report {
     let direct = direct::Direct::github();
-    check_with(git, gh, josh, claude, log, config_dir, &direct).await
+    check_with(programs, log, config_dir, &direct).await
 }
 
 async fn check_with(
-    git: &Path,
-    gh: &Path,
-    josh: Option<&Path>,
-    claude: Option<&Path>,
+    programs: Programs<'_>,
     log: &CommandLog,
     config_dir: Option<&Path>,
     direct: &direct::Direct,
 ) -> Report {
+    let Programs { git, gh, .. } = programs;
     let p = Platform::current();
     let gh_st = gh_state_in(gh, log, config_dir).await;
     let runner = gh_runner_in(gh, &std::env::temp_dir(), log, config_dir);
@@ -298,18 +324,22 @@ async fn check_with(
     };
     let gh_ref = &gh_st;
     let tools = crate::offload::join_all(Tool::ALL.iter().map(|&tool| async move {
+        let optional = |program: Option<&'_ Path>, parse| {
+            let program = program.map(Path::to_path_buf);
+            async move {
+                match program {
+                    Some(p) => installed_version(&p, log, parse).await,
+                    None => None,
+                }
+            }
+        };
         let installed = match tool {
             Tool::App => Some(env!("CARGO_PKG_VERSION").to_string()),
             Tool::Git => installed_version(git, log, version::parse_git).await,
             Tool::Gh => installed_version(gh, log, version::parse_gh).await,
-            Tool::Josh => match josh {
-                Some(j) => installed_version(j, log, version::parse_josh).await,
-                None => None,
-            },
-            Tool::Claude => match claude {
-                Some(c) => installed_version(c, log, version::parse_claude).await,
-                None => None,
-            },
+            Tool::Josh => optional(programs.josh, version::parse_josh).await,
+            Tool::Claude => optional(programs.claude, version::parse_claude).await,
+            Tool::Codex => optional(programs.codex, version::parse_codex).await,
         };
         let (latest, latest_note) = match (source_repo(tool, p), gh_ref) {
             (None, _) => (None, None),
