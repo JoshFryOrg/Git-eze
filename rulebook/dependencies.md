@@ -36,7 +36,7 @@ Written by agents and can be wrong: the maintainer is the authority.
   `zbus-secret-service-keyring-store` 1.0.1 with `secret-service` 5.2.0), all MIT OR Apache-2.0, none yanked
   (crates.io API). Calling each system's store ourselves would be three sets of code around a secret. The service's own
   Rust kit was not taken: it is a beta, needs a second async runtime and HTTP client, and `ureq` is already here.
-- **`saphyr-parser`** (MIT OR Apache-2.0, vetted 2026-12-22 at 0.4.1, the latest, not yanked) reads the YAML of a CI file,
+- **`saphyr-parser`** (MIT OR Apache-2.0, vetted 2026-12-29 at 0.5.0, the latest, not yanked) reads the YAML of a CI file,
   to know which values a run asks for (`forge::dispatch::yaml`). It adds one crate: `arraydeque` 0.5.1 and `thiserror` 2
   were already here. Only its event parser: the file is someone else's, so the size, depth and alias limits are ours.
   Not taken: `saphyr` and `yaml-rust2` (more crates, and they copy aliases without a limit), `serde_yaml` and its
@@ -62,14 +62,14 @@ Written by agents and can be wrong: the maintainer is the authority.
     `cargo update -p two-face`, run the gate and the app. Drop the patch, the folder and the Dependabot ignore
     when gpui-kit asks for 0.5 or later.
   - **PDFium** (`PDFIUM_TAG` and one SHA-256 per target in `packaging/pdfium.sh`; `decisions/file-preview.md` D2, vetted
-    2026-12-16): bblanchon/pdfium-binaries `chromium/8218` (2026-12-20), its non-V8 builds (no JavaScript engine).
+    2026-12-16): bblanchon/pdfium-binaries `chromium/8230` (2026-12-23), its non-V8 builds (no JavaScript engine).
     Build scripts MIT; PDFium BSD-3-Clause with Apache-2.0 parts. The archive's `LICENSE` is only the build
     scripts': `pdfium.sh` joins it with every file in `licenses/` into the one that ships beside the library. The
     project publishes no checksum files, so the pin holds our own, which matched GitHub's recorded asset digests:
-    `pdfium-linux-x64.tgz` 56a043d7a70a28d990a6dad6a72c84f7587d41c5ed763c830da58e06e3fcbc3b,
-    `pdfium-linux-arm64.tgz` 5acb4dcb2110d5e9fbaea2c8ce2b604418e3ad3a2ca56802a880ae47856d3f4a,
-    `pdfium-win-x64.tgz` b2618ee0062c49b784d42457f8ec9a7fa600f2068f3a3da29abed81966eae6ec,
-    `pdfium-mac-arm64.tgz` 2252fbdd084c6691da6b53629c2c512fcbe04cd20baae1eae3c4fb573e59f18f.
+    `pdfium-linux-x64.tgz` c6574db9540041abed514ec5ab51a764a281b9c36bee764b81397ac39ead63a8,
+    `pdfium-linux-arm64.tgz` 2aa7b6864f8640a3d529ccbb9658c57c43a95eb311e0e6eafcf663dd44ae5842,
+    `pdfium-win-x64.tgz` 87e9e231c61305fb571cd18e2fa19f9d95a2f3604bd2214a82153da9bfaebdfa,
+    `pdfium-mac-arm64.tgz` ff40366e606f1e8fc60a1bc263794f386ec6ce0c891f714d87f2e7c38e324110.
     Move the tag and all four together (`gh release view -R bblanchon/pdfium-binaries --json assets` shows the
     digests; download and `sha256sum` to confirm), and keep `pdfium-render`'s `pdfium_*` API feature at or below it.
   - **wixl and msitools 0.106** (GNOME msitools, LGPL-2.1, free; `deploy.yml`'s `windows-msi` job installs

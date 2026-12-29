@@ -31,6 +31,11 @@ and record here what they saw; the rest is for the maintainer. When a check is d
   hover list with a worktree folder and a fork's branch of one name; a tab whose folder is missing.
 - Still owed from these: revert, cherry-pick, edit message, patches, the hook banner, conflict stops, the light theme.
 
+## Seen running on 2026-12-29 (0.1.10 debug build with gpui-kit 1.2.0, throwaway repository, 1500 x 900)
+
+- The main window dark and light, a diff, the commit menu, editing a file (the kit now outlines the bracket at the caret
+  and its partner) and the General page of Settings.
+
 ## Owed from 0.1.3 (built 2026-12-17 while the screen was locked; every capture came out black)
 
 Each on a throwaway repo, debug or release build, both themes where colour is touched:

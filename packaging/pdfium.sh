@@ -9,13 +9,13 @@ out="${2:?folder}"
 
 # PDFium, a hand pin (rulebook/dependencies.md): bblanchon/pdfium-binaries' non-V8 build for each target, with our
 # own SHA-256 of each archive (the project publishes none). Move PDFIUM_TAG and every checksum together.
-PDFIUM_TAG="chromium/8218"
+PDFIUM_TAG="chromium/8230"
 case "$t" in
-  x86_64-unknown-linux-gnu)  pdfium=linux-x64;   pdfium_sha=56a043d7a70a28d990a6dad6a72c84f7587d41c5ed763c830da58e06e3fcbc3b; lib=lib/libpdfium.so ;;
-  aarch64-unknown-linux-gnu) pdfium=linux-arm64; pdfium_sha=5acb4dcb2110d5e9fbaea2c8ce2b604418e3ad3a2ca56802a880ae47856d3f4a; lib=lib/libpdfium.so ;;
-  x86_64-pc-windows-msvc)    pdfium=win-x64;     pdfium_sha=b2618ee0062c49b784d42457f8ec9a7fa600f2068f3a3da29abed81966eae6ec; lib=bin/pdfium.dll ;;
-  aarch64-pc-windows-msvc)   pdfium=win-arm64;   pdfium_sha=72514821b33ee659bbd7715ccfdd8764130045255a3220bf3081b2181d9a16de; lib=bin/pdfium.dll ;;
-  aarch64-apple-darwin)      pdfium=mac-arm64;   pdfium_sha=2252fbdd084c6691da6b53629c2c512fcbe04cd20baae1eae3c4fb573e59f18f; lib=lib/libpdfium.dylib ;;
+  x86_64-unknown-linux-gnu)  pdfium=linux-x64;   pdfium_sha=c6574db9540041abed514ec5ab51a764a281b9c36bee764b81397ac39ead63a8; lib=lib/libpdfium.so ;;
+  aarch64-unknown-linux-gnu) pdfium=linux-arm64; pdfium_sha=2aa7b6864f8640a3d529ccbb9658c57c43a95eb311e0e6eafcf663dd44ae5842; lib=lib/libpdfium.so ;;
+  x86_64-pc-windows-msvc)    pdfium=win-x64;     pdfium_sha=87e9e231c61305fb571cd18e2fa19f9d95a2f3604bd2214a82153da9bfaebdfa; lib=bin/pdfium.dll ;;
+  aarch64-pc-windows-msvc)   pdfium=win-arm64;   pdfium_sha=30d2aa5c8f29a75bb3cb4c722c41231b4c81eb0712125f1fc36a19d08e6d5fe9; lib=bin/pdfium.dll ;;
+  aarch64-apple-darwin)      pdfium=mac-arm64;   pdfium_sha=ff40366e606f1e8fc60a1bc263794f386ec6ce0c891f714d87f2e7c38e324110; lib=lib/libpdfium.dylib ;;
   *) echo "no PDFium pinned for $t" >&2; exit 1 ;;
 esac
 
