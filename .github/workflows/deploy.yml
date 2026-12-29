@@ -82,7 +82,7 @@ jobs:
         if: matrix.task == 'lint'
         run: cargo $CARGO_FLAGS clippy --locked --all-targets -- -D warnings
 
-      - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         if: matrix.task == 'test'
         with:
           tool: cargo-nextest
