@@ -137,6 +137,15 @@ impl Tab {
             .on_action(cx.listener(|this, _: &GoForward, _, cx| this.go(true, cx)))
             .on_action(cx.listener(|this, _: &FocusGraph, w, cx| this.focus_pane(0, w, cx)))
             .on_action(cx.listener(|this, _: &FocusFiles, w, cx| this.focus_pane(1, w, cx)))
+            .on_action(cx.listener(|this, _: &FilterBranches, w, cx| this.focus_side_filter(w, cx)))
+            .on_action(cx.listener(|this, _: &EditCommitMessage, w, cx| {
+                let commit = this.repo.as_ref().and_then(|s| s.selected_commit());
+                if let Some(id) = commit.map(|c| c.id.clone()) {
+                    this.edit_commit_message(id, w, cx)
+                }
+            }))
+            .on_action(cx.listener(|this, _: &SortFiles, _, cx| this.toggle_file_sort(cx)))
+            .on_action(cx.listener(|this, _: &ForkRepo, w, cx| this.ask_fork(w, cx)))
             .on_action(cx.listener(|this, _: &FocusDiff, w, cx| this.focus_pane(2, w, cx)))
             .on_action(cx.listener(|this, _: &FileNext, w, cx| this.step_file(1, w, cx)))
             .on_action(cx.listener(|this, _: &FilePrev, w, cx| this.step_file(-1, w, cx)))

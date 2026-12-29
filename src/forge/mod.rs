@@ -66,6 +66,7 @@ impl ForgeKind {
             // Line comments and replies through `glab api` discussions (N3a).
             // A pipeline's retry runs its failed and stopped jobs only, so no "run all again".
             ForgeKind::GitLab => Capabilities {
+                fork: false,
                 rerun_all: false,
                 request_changes: false,
                 browser_signin: false,
@@ -81,6 +82,7 @@ impl ForgeKind {
             // A new pull request takes labels in its JSON body and reviewers by `az repos pr
             // reviewer add` after; Azure DevOps pull requests have no assignees.
             ForgeKind::AzureDevOps => Capabilities {
+                fork: false,
                 start_runs: false,
                 new_assignees: false,
                 run_logs: false,
@@ -106,6 +108,7 @@ impl ForgeKind {
             // view read and write through `tea api`, typed text in a JSON file.
             // `tea pulls create` takes `--labels` and `--assignees` but has no reviewers flag.
             ForgeKind::Gitea => Capabilities {
+                fork: false,
                 start_runs: false,
                 new_reviewers: false,
                 run_logs: false,
@@ -274,6 +277,11 @@ pub trait Forge: Send + Sync {
     /// [`pictures::accept`] before use.
     fn picture<'a>(&'a self, _url: &'a str) -> ForgeFuture<'a, Vec<u8>> {
         Box::pin(async { Err(unsupported("pictures")) })
+    }
+    /// Copies the repository to the signed-in account, or finds the copy already there. Refused
+    /// without `fork`.
+    fn fork(&self) -> ForgeFuture<'_, types::Fork> {
+        Box::pin(async { Err(unsupported("forks")) })
     }
     /// Stops a run still going. Refused without `cancel_runs`.
     fn cancel_run(&self, _run_id: u64) -> ForgeFuture<'_, ()> {

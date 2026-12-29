@@ -358,10 +358,28 @@ impl Tab {
             )
     }
 
+    /// Turns every file list round: A to Z, or Z to A. Remembered.
+    pub(in crate::ui::tab) fn toggle_file_sort(&mut self, cx: &mut Context<Self>) {
+        let to = !self.settings.files_descending;
+        self.settings.files_descending = to;
+        app_state::update_settings(cx, |s| s.files_descending = to);
+        cx.notify();
+    }
+
     pub(in crate::ui::tab) fn view_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let weak = cx.entity().downgrade();
         let theme = cx.theme().clone();
-        crate::ui::button::icon_segmented(
+        let descending = self.settings.files_descending;
+        let (icon, tip) = match descending {
+            false => (icons::SORT_A_Z, s::SORT_A_Z),
+            true => (icons::SORT_Z_A, s::SORT_Z_A),
+        };
+        let sort = crate::ui::toolbar::pointer(
+            crate::ui::button::icon("file-sort", icon, tip, false)
+                .on_click(cx.listener(|this, _, _, cx| this.toggle_file_sort(cx))),
+            true,
+        );
+        let views = crate::ui::button::icon_segmented(
             "file-view",
             vec![
                 crate::ui::button::IconSegment {
@@ -382,6 +400,7 @@ impl Tab {
                 });
             },
             theme.border,
-        )
+        );
+        div().flex().items_center().gap_1().child(sort).child(views)
     }
 }

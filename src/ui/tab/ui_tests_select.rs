@@ -321,7 +321,7 @@ fn the_last_line_is_clear_of_the_scrollbar_and_a_drag_scrolls(cx: &mut TestAppCo
     assert!(strip >= 12., "{strip} between the last line and the edge");
 }
 
-/// The commit message is picked like any text, and its links still open.
+/// The commit message is picked like any text, its links still open, and a plain click edits it.
 #[gpui_kit::test]
 fn a_commit_message_is_selectable_and_its_links_open(cx: &mut TestAppContext) {
     let tmp = tempfile::tempdir().unwrap();
@@ -353,6 +353,9 @@ fn a_commit_message_is_selectable_and_its_links_open(cx: &mut TestAppContext) {
     press(&h, cx, from, 1);
     release(&h, cx, from, 1);
     assert_eq!(cx.opened_url().as_deref(), Some("https://example.com/a"));
+    h.settle(cx);
+    let editing = |cx: &mut TestAppContext| tab.read_with(cx, |t, _| t.message_edit().is_some());
+    assert!(!editing(cx), "following a link is not editing");
     press(&h, cx, from, 1);
     drag_to(&h, cx, to);
     release(&h, cx, to, 1);
@@ -360,4 +363,15 @@ fn a_commit_message_is_selectable_and_its_links_open(cx: &mut TestAppContext) {
         gpui_kit::base::TextSelection::selected_text(w, cx)
     });
     assert!(text.ends_with("and words"), "{text:?}");
+    h.settle(cx);
+    assert!(!editing(cx), "picking text is not editing");
+    // A plain click on the words, on the second line, opens the message for editing.
+    let words = point(
+        b.left() + b.size.width * 0.05,
+        b.top() + b.size.height * 0.75,
+    );
+    press(&h, cx, words, 1);
+    release(&h, cx, words, 1);
+    h.settle(cx);
+    assert!(editing(cx));
 }

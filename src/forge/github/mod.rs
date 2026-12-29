@@ -355,6 +355,13 @@ impl crate::forge::Forge for Gh {
         Box::pin(async move { self.read(args::job_log(&self.repo, job_id)).await })
     }
 
+    fn fork(&self) -> crate::forge::ForgeFuture<'_, crate::forge::types::Fork> {
+        Box::pin(async move {
+            let out = self.runner.run_async(args::fork(&self.repo), Mode::User);
+            model::parse_fork(&out.await?)
+        })
+    }
+
     fn owns_picture(&self, url: &str) -> bool {
         crate::forge::pictures::github_owns(url)
     }

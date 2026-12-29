@@ -109,6 +109,12 @@ pub fn issue_parents(repo: &str) -> Vec<String> {
     ])
 }
 
+/// Forks `repo` (`owner/name`) to the signed-in account. The API and not `gh repo fork`, which
+/// renames the user's `origin` and prints words, not data.
+pub fn fork(repo: &str) -> Vec<String> {
+    v(&["api", "--method", "POST", &format!("repos/{repo}/forks")])
+}
+
 pub fn issue_list(repo: &str) -> Vec<String> {
     issue_list_in(repo, "open")
 }

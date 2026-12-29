@@ -31,6 +31,14 @@ and record here what they saw; the rest is for the maintainer. When a check is d
   hover list with a worktree folder and a fork's branch of one name; a tab whose folder is missing.
 - Still owed from these: revert, cherry-pick, edit message, patches, the hook banner, conflict stops, the light theme.
 
+## Seen running on 2026-12-29 (0.1.12 debug build, throwaway repositories, dark and light, 1400 x 860)
+
+- With `main` checked out, `develop`'s menu: Catch develop up to main; `develop` moved, `main` stayed, a backup kept.
+- The menus of a branch that has parted, a tag, a remote and a tab; the left panel's filter.
+- A commit's message clicked and edited in its panel: the newest and an older one (`git log` agreed); a drag picks text.
+- File lists turned Z to A.
+- Still owed: a real fork on GitHub, a tag deleted from a real remote, and a submodule brought along by Pull in the window.
+
 ## Seen running on 2026-12-29 (0.1.11 debug build, throwaway repository, dark and light, 1500 x 900)
 
 - Updates: a line under each program saying what it is for; "What's new" on git (every version since the one installed)

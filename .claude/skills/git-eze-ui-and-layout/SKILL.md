@@ -64,7 +64,9 @@ the command log, the diff entity, the commit box and transient UI state. Renderi
 `on_diff_event`), sharing the struct. Branches, tags and remotes live in `ui::tab::branches`
 (`render_sidebar`, `render_remote_buttons`, `render_banners`, `run_long`, `prompt`, the branch/remote/tag row
 menus, background fetch, clone); adding and removing a remote is `branches::remotes`, which drops what was read from
-the old provider (`forget_provider`) so the next refresh reads it for the remotes there are now. History operations live in `ui::tab::history` (the commit menu's write
+the old provider (`forget_provider`) so the next refresh reads it for the remotes there are now; what menus do to
+branches, tags and remotes without a checkout is `branches::elsewhere`, and the box above the panel is
+`branches::filter` (`side_items` takes it into account; it goes along in `Moved`). History operations live in `ui::tab::history` (the commit menu's write
 items via `commit_history_items`, merge and rebase from a branch menu, apply a patch, compare with the working
 directory, the in-progress banner with Continue / Skip / Abort, Undo / Redo in the toolbar with what they do in
 the tooltip, Stash / Pop and the STASHES and HOOKS sections, and the failed-hook banner with Retry and "Skip hooks
@@ -353,6 +355,16 @@ before calling it done, and add the next one here in the same change that fixes 
 - **The checked-out branch catches up from a click**: when it is behind its remote, or from the menu of any
   branch ahead of it, "fast-forward" moves it straight ahead or not at all (`repo_view::catch_up_target`,
   `Repo::fast_forward`, 2026-12-22).
+- **A menu works on the branch it was opened on, not only the checked-out one** (2026-12-29: "Why can't I fast
+  forward develop?", asked with `main` checked out and `develop` straight behind it). `Tab::other_branch_actions`
+  lists what can be done to another branch now: catch up to its remote copy or to the current branch, switch and
+  merge, push. When an item is hidden because it cannot work, check the same step the other way round.
+- **A commit's message is edited where it is read** (2026-12-29: "easy to amend commits by clicking on their
+  info"): a click on it in the right panel, its pencil, the menu or F2 all call `Tab::edit_commit_message`
+  (`ui::tab::message_edit`), the one editor for the newest commit and older ones. The boxes sit inside the pane
+  whose key context is "Files", so that context is left out while they are open, or "j" and "k" would not type.
+  The click tells a link (`Tab::message_link`) and a drag that picks text from a plain click. When a message
+  cannot be edited the pencil stays, disabled, and says why (`RepoState::reword_block`).
 - **Every compare is a pick** (2026-12-22: "act as if I ctrl+click another row"): a compare item selects both
   rows through `Tab::pick_pair`, loading pages until both are there; never a view of its own.
 - **The arrows follow the file rows on screen** (2026-12-22): `file_rows` records each row as it draws it

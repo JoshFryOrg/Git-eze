@@ -12,6 +12,18 @@ pub mod state {
     pub const MERGED: &str = "MERGED";
 }
 
+/// Somebody's copy of a repository on their provider's server.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct Fork {
+    /// `owner/name`.
+    #[serde(rename = "full_name")]
+    pub repo: String,
+    #[serde(rename = "clone_url")]
+    pub https: String,
+    #[serde(rename = "ssh_url")]
+    pub ssh: String,
+}
+
 /// Review decision and review state words.
 pub mod review {
     pub const APPROVED: &str = "APPROVED";

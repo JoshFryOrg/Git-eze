@@ -76,6 +76,10 @@ pub struct Settings {
     pub welcome_done: bool,
     /// Diffs show the old and new side by side ("Split") instead of one column ("Unified").
     pub diff_split: bool,
+    /// After a pull, update the submodules it moved or brought (`git::submodule::left_behind`).
+    pub update_submodules: bool,
+    /// File lists run from Z to A instead of A to Z.
+    pub files_descending: bool,
     /// Long lines in a diff wrap instead of scrolling sideways.
     pub diff_wrap: bool,
     /// Draw invisible and unusual characters (zero-width, odd spaces, direction controls,
@@ -277,6 +281,8 @@ impl Default for Settings {
             auto_commit_graph: true,
             welcome_done: false,
             diff_split: false,
+            update_submodules: true,
+            files_descending: false,
             diff_wrap: false,
             show_unusual_chars: true,
             os_notifications: false,

@@ -49,6 +49,7 @@ impl Group {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Item {
     Pull,
+    UpdateSubmodules,
     Fetch,
     PrBase,
     Restore,
@@ -180,6 +181,13 @@ pub fn entries() -> Vec<Entry> {
             s::SET_MONO_FONT.get(),
             "",
             s::SETK_FONT.get(),
+        ),
+        e(
+            UpdateSubmodules,
+            General,
+            s::SET_SUBMODULES.get(),
+            s::SETH_SUBMODULES.get(),
+            s::SETK_SUBMODULES.get(),
         ),
         e(
             Unusual,

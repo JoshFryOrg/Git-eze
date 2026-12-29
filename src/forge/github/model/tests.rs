@@ -269,3 +269,14 @@ fn an_issue_in_full() {
     assert_eq!(i.comments[0].body, "Can't reproduce.");
     assert!(i.body.starts_with("Steps:"));
 }
+
+#[test]
+fn a_fork_is_read_from_the_apis_answer() {
+    let out = br#"{"id":1,"full_name":"alice/app","owner":{"login":"alice"},
+        "clone_url":"https://github.com/alice/app.git","ssh_url":"git@github.com:alice/app.git"}"#;
+    let fork = parse_fork(out).unwrap();
+    assert_eq!(fork.repo, "alice/app");
+    assert_eq!(fork.https, "https://github.com/alice/app.git");
+    assert_eq!(fork.ssh, "git@github.com:alice/app.git");
+    assert!(parse_fork(b"{}").is_err());
+}

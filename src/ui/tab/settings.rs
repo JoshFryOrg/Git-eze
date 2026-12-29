@@ -593,6 +593,13 @@ impl Tab {
                     ),
                 )
             }
+            Item::UpdateSubmodules => row(
+                s::SET_SUBMODULES.get(),
+                hint(s::SETH_SUBMODULES.get()),
+                switch("set-submodules", st.update_submodules, |s| {
+                    s.update_submodules = !s.update_submodules
+                }),
+            ),
             Item::Fetch => {
                 let label = |m: u32| -> SharedString {
                     if m == 0 {

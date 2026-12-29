@@ -15,6 +15,8 @@ pub struct Moved {
     stash_mode: bool,
     skip_hooks: bool,
     marked: Vec<String>,
+    side_filter: String,
+    message_edits: Vec<[String; 4]>,
     terminal: Option<terminal::MovedTerminal>,
 }
 
@@ -42,6 +44,8 @@ impl Tab {
             stash_mode: self.commit_box.stash_mode,
             skip_hooks: self.commit_box.skip_hooks,
             marked: std::mem::take(&mut self.marked),
+            message_edits: self.message_edits_typed(cx),
+            side_filter: self.side_filter.input.read(cx).value().to_string(),
             terminal: self.hand_over_terminal(),
         }
     }
@@ -60,6 +64,10 @@ impl Tab {
         self.commit_box
             .description
             .update(cx, |i, cx| i.set_value(moved.description, window, cx));
+        self.receive_message_edits(moved.message_edits, window, cx);
+        self.side_filter
+            .input
+            .update(cx, |i, cx| i.set_value(moved.side_filter, window, cx));
         let Some(mut state) = moved.state else {
             if let Some(folder) = moved.unopened {
                 self.open_with(folder, false, cx);

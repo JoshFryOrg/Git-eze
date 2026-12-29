@@ -198,6 +198,10 @@ pub const WHOLE_FILE: IconName = IconName::FileText;
 pub const FIND: IconName = IconName::Search;
 /// Changed files as one list of paths (the detail pane's Path view).
 pub const FILES_AS_PATHS: IconName = IconName::List;
+/// A file list running from A to Z.
+pub const SORT_A_Z: IconName = IconName::ArrowDownAZ;
+/// A file list running from Z to A.
+pub const SORT_Z_A: IconName = IconName::ArrowDownZA;
 /// Changed files as a folder tree (the detail pane's Tree view).
 pub const FILES_AS_TREE: IconName = IconName::ListTree;
 /// Saved graph views (the graph header's Views menu).
@@ -298,6 +302,8 @@ pub const STASH_APPLY: IconName = IconName::ClipboardPaste;
 pub const IGNORE: IconName = IconName::EyeOff;
 /// Unlock (a worktree, an LFS file).
 pub const UNLOCKED: IconName = IconName::Unlink;
+/// Copy a repository to your own account.
+pub const FORK: IconName = IconName::CopyPlus;
 /// A stack of branches.
 pub const STACK: IconName = IconName::Layers;
 /// A comment.
@@ -361,6 +367,7 @@ pub fn for_menu(label: &str) -> IconName {
         (&["stash"], STASH),
         (&["push"], PUSH),
         (&["pull"], PULL),
+        (&["fork"], FORK),
         (&["fetch"], FETCH),
         (&["check out", "checkout", "switch"], CHECKOUT),
         (&["upstream", "track"], UPSTREAM),

@@ -14,6 +14,13 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   `app::file_edit::read_head`; past the 10 MB cap (D4) only the first megabyte is read until the user presses
   "Preview anyway". Archives are listed, never extracted; decoders are pure functions on capped bytes. Reason:
   repository content is untrusted, and a preview must never write or fetch.
+- **A branch that is not checked out moves only by `git fetch . <ref>:refs/heads/<branch>`** (`git::other_branch`),
+  never `git update-ref` or `branch -f`: git refuses it when the two have parted and when any worktree has the branch
+  open. Pushing one names both ends (`refs/heads/x:refs/heads/x`): a branch made from `origin/main` follows it, and a
+  bare push could land on `main`. Reason: the working tree is untouched, and neither can lose a commit.
+- **A pull updates submodules only where nobody chose otherwise** (`git::submodule::left_behind`; on by default,
+  `update_submodules`): those in step before the pull, and new ones. One already at another commit, or never set up
+  here, is left alone. Reason: `git submodule update` moves what is checked out inside, which may be somebody's work.
 - **Commands are argument vectors, never shell strings.** User text goes in as an argument or a file
   (`git commit -F <tempfile>`); paths come after `--`; revisions end with `--` so a file named like a ref is never
   read as one. Branch names are checked with `git check-ref-format --branch` before use. Reason: no quoting bugs,

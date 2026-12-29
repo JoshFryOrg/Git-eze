@@ -30,11 +30,7 @@ pub(super) fn commit_menu(
             .item(action(s::CHECKOUT_DETACHED.get(), Tab::checkout_commit))
             .item(action(s::CHERRY_PICK_MENU.get(), Tab::cherry_pick).disabled(is_head))
             .item(action(s::REVERT_MENU.get(), Tab::revert_commit))
-            .item(if is_head {
-                action(s::EDIT_MESSAGE_MENU.get(), Tab::edit_message)
-            } else {
-                action(s::EDIT_MESSAGE_MENU.get(), Tab::reword_older)
-            });
+            .item(action(s::EDIT_MESSAGE_MENU.get(), Tab::edit_commit_message));
         let menu = rebase::commit_marked_items(menu, &weak, marked).separator();
         let (w, i) = (weak.clone(), id.clone());
         let menu = crate::ui::menus::sub(menu, s::RESET_MENU.get(), window, cx, move |m, _, _| {
@@ -43,6 +39,10 @@ pub(super) fn commit_menu(
         let (w, i) = (weak.clone(), id.clone());
         let menu =
             crate::ui::menus::sub(menu, s::REBASE_SUBMENU.get(), window, cx, move |m, _, _| {
+                let m = m.item(
+                    commit_action(&w, s::REBASE_CURRENT_ONTO.get(), &i, Tab::rebase_onto)
+                        .disabled(is_head),
+                );
                 rebase::commit_rebase_items(m, &w, &i, is_head, is_root).item(commit_action(
                     &w,
                     s::DROP_MENU.get(),

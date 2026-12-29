@@ -130,7 +130,7 @@ impl Tab {
         });
     }
 
-    fn run_drop(&mut self, a: DropAction, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn run_drop(&mut self, a: DropAction, window: &mut Window, cx: &mut Context<Self>) {
         match a {
             DropAction::CheckoutMerge { branch, from } => {
                 let base = s::drop_checkout_merge(&from, &branch);

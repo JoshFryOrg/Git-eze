@@ -59,6 +59,39 @@ fn is_ahead(commits: &[Commit], from: &str, to: &str) -> bool {
     false
 }
 
+/// Why a commit's message cannot be edited now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RewordBlock {
+    /// Not on the checked-out branch.
+    NotOnBranch,
+    /// It is a merge, or merges come after it: rewriting would flatten them.
+    Merges,
+    /// A merge, rebase or the like is under way.
+    Paused,
+}
+
+/// Whether the message of `id` can be edited on the branch ending at `head`, going by the loaded
+/// commits. The newest always can (it is amended), a merge too. Reads no further than `id`.
+fn reword_block(commits: &[Commit], head: &str, id: &str) -> Option<RewordBlock> {
+    if id == head {
+        return None;
+    }
+    let mut wanted = std::collections::HashSet::from([head]);
+    let mut merges = false;
+    for c in commits {
+        if wanted.remove(c.id.as_str()) {
+            merges |= c.parents.len() > 1;
+            if c.id == id {
+                return merges.then_some(RewordBlock::Merges);
+            }
+            wanted.extend(c.parents.iter().map(String::as_str));
+        } else if c.id == id {
+            break;
+        }
+    }
+    Some(RewordBlock::NotOnBranch)
+}
+
 /// A file whose changes were just discarded, saved by `git::discarded`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Discarded {
@@ -111,6 +144,10 @@ pub struct RepoState {
     pub forge: crate::forge::RemoteForge,
     /// Every remote's forge, by remote name (a provider per remote).
     pub remote_forges: Vec<(String, crate::forge::RemoteForge)>,
+    /// The last answer of [`RepoState::reword_block`], with the HEAD and commit it was for.
+    reword_kept: std::cell::RefCell<Option<(String, String, Option<RewordBlock>)>>,
+    /// Every remote's address, by remote name, as git's config has it.
+    pub remote_urls: Vec<(String, String)>,
     /// The selected commit's full message, once loaded: (commit id, message).
     pub commit_message: Option<(String, String)>,
     /// Commits' signatures as git verified them (N3d), by id: the mark and the signer.
@@ -258,6 +295,8 @@ impl RepoState {
             github_repo: None,
             forge: crate::forge::RemoteForge::default_plain(),
             remote_forges: Vec::new(),
+            remote_urls: Vec::new(),
+            reword_kept: Default::default(),
             commit_message: None,
             sigs: Default::default(),
             commit_files: None,
@@ -566,6 +605,60 @@ impl RepoState {
         .then_some(to)
     }
 
+    /// HEAD's commit, on a branch or not.
+    pub fn head_id(&self) -> Option<&str> {
+        self.status.as_ref()?.branch.oid.as_deref()
+    }
+
+    /// Why commit `id`'s message cannot be edited now, if it cannot. Asked on every frame, so the
+    /// answer is kept until HEAD or the commit asked about changes.
+    pub fn reword_block(&self, id: &str) -> Option<RewordBlock> {
+        if self.in_progress.is_some() {
+            return Some(RewordBlock::Paused);
+        }
+        let Some(head) = self.head_id() else {
+            return Some(RewordBlock::NotOnBranch);
+        };
+        let mut kept = self.reword_kept.borrow_mut();
+        match &*kept {
+            Some((h, i, block)) if h == head && i == id => *block,
+            _ => {
+                let block = reword_block(&self.commits, head, id);
+                *kept = Some((head.to_string(), id.to_string(), block));
+                block
+            }
+        }
+    }
+
+    /// What local branch `r`, which is not checked out, can catch up to: its copy on the remote,
+    /// and the checked-out branch, each when it is straight ahead of `r`. On one commit, the
+    /// checked-out branch alone.
+    pub fn ahead_of_other(&self, r: &Ref) -> Vec<&Ref> {
+        if r.kind != RefKind::Branch || r.is_head {
+            return Vec::new();
+        }
+        let head = self
+            .refs
+            .iter()
+            .find(|x| x.kind == RefKind::Branch && x.is_head)
+            .filter(|h| is_ahead(&self.commits, &h.target, &r.target));
+        let copy = match &r.upstream {
+            Some(up) => Some(up.clone()),
+            None => self.default_remote().map(|d| format!("{d}/{}", r.name)),
+        };
+        let copy = self
+            .refs
+            .iter()
+            .find(|x| x.kind == RefKind::Remote && Some(&x.name) == copy.as_ref())
+            .filter(|c| head.is_none_or(|h| h.target != c.target))
+            // Git counted against the followed branch, however far down the history it is.
+            .filter(|c| match r.upstream {
+                Some(_) => r.behind > 0 && r.ahead == 0,
+                None => is_ahead(&self.commits, &c.target, &r.target),
+            });
+        copy.into_iter().chain(head).collect()
+    }
+
     pub fn selected_commit(&self) -> Option<&Commit> {
         match self.selection {
             Selection::Commit(i) => self.commits.get(i),
@@ -773,13 +866,13 @@ mod tests {
             behind: 0,
             gone: false,
         };
-        let remote = RefKind::Remote;
+        let remote = || RefKind::Remote;
         s.refs = vec![
             r(RefKind::Branch, "main", "a"),
             r(RefKind::Branch, "develop", "d"),
             r(RefKind::Branch, "side", "x"),
             r(RefKind::Branch, "old", "r"),
-            r(remote, "origin/main", "b"),
+            r(remote(), "origin/main", "b"),
             r(RefKind::Tag, "v1", "d"),
         ];
         let to = |i: usize| s.catch_up_target(&s.refs[i]).map(|t| t.name.as_str());
@@ -791,6 +884,54 @@ mod tests {
         assert_eq!(to(5), None, "a tag is not a branch");
         s.refs[4].target = "a".repeat(40);
         assert_eq!(s.catch_up_target(&s.refs[0]), None, "up to date");
+
+        // The others, while `main` is checked out.
+        let to = |s: &RepoState, i: usize| -> Vec<String> {
+            let ahead = s.ahead_of_other(&s.refs[i]);
+            ahead.iter().map(|t| t.name.clone()).collect()
+        };
+        assert_eq!(to(&s, 3), ["main"], "behind the current branch");
+        assert!(to(&s, 0).is_empty(), "the current branch itself");
+        assert!(to(&s, 1).is_empty(), "ahead of it");
+        assert!(to(&s, 2).is_empty(), "parted");
+        s.refs.push(r(remote(), "origin/old", "b"));
+        assert_eq!(
+            to(&s, 3),
+            ["origin/old", "main"],
+            "its copy on the remote too"
+        );
+        s.refs[6].target = "a".repeat(40);
+        assert_eq!(to(&s, 3), ["main"], "one item when both are one commit");
+        // A followed branch goes by git's own count, loaded or not.
+        s.refs[6].target = "f".repeat(40);
+        s.refs[3].upstream = Some("origin/old".into());
+        (s.refs[3].behind, s.refs[3].ahead) = (400, 0);
+        assert_eq!(to(&s, 3), ["origin/old", "main"]);
+        s.refs[3].ahead = 1;
+        assert_eq!(to(&s, 3), ["main"]);
+    }
+
+    #[test]
+    fn a_message_can_be_edited_on_the_branch_and_above_its_merges() {
+        // d, c on main; m merges x into a; y is somebody else's.
+        let list = [
+            commit("y", &["r"]),
+            commit("d", &["c"]),
+            commit("c", &["m"]),
+            commit("m", &["a", "x"]),
+            commit("x", &["r"]),
+            commit("a", &["r"]),
+            commit("r", &[]),
+        ];
+        let id = |c: &str| c.repeat(40);
+        let ask = |head: &str, c: &str| reword_block(&list, &id(head), &id(c));
+        assert_eq!(ask("d", "d"), None);
+        assert_eq!(ask("d", "c"), None);
+        assert_eq!(ask("m", "m"), None, "the newest is amended, merge or not");
+        assert_eq!(ask("d", "m"), Some(RewordBlock::Merges));
+        assert_eq!(ask("d", "a"), Some(RewordBlock::Merges));
+        assert_eq!(ask("d", "y"), Some(RewordBlock::NotOnBranch));
+        assert_eq!(ask("c", "d"), Some(RewordBlock::NotOnBranch));
     }
 
     /// A line of `n` commits, newest first, each the parent of the one before.
