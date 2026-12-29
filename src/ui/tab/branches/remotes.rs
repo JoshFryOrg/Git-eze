@@ -158,6 +158,17 @@ pub(super) fn remote_menu(
                     .on_click(move |_, _, cx| cx.open_url(&page)),
             );
         }
+        let forks = tab.as_ref().is_some_and(|t| {
+            let t = t.read(cx);
+            // The provider read is origin's (else the first remote's).
+            let main = t.repo.as_ref().and_then(|s| s.default_remote());
+            t.can_fork() && main.as_deref() == Some(name.as_str())
+        });
+        if forks {
+            menu = menu.item(act(s::FORK_MENU.to_string(), |t, _, w, cx| {
+                t.ask_fork(w, cx)
+            }));
+        }
         if let Some(url) = url {
             // A password in the address stays out of the clipboard.
             let url = crate::git::runner::hide_passwords(&url);

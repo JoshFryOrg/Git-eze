@@ -289,10 +289,21 @@ impl Repo {
     }
 
     /// Rewrites the last commit's message only: whatever is staged stays staged (`--only`).
+    /// As [`Repo::reword_head`], for a message written against commit `id`: refuses when HEAD has
+    /// moved since, or another commit would get its words.
+    pub async fn reword_if_head(&self, id: &str, message: &str) -> Result<(), GitError> {
+        if self.resolve_commit("HEAD").await? != id {
+            return Err(GitError::Other(
+                "the branch has moved on since you started typing".into(),
+            ));
+        }
+        self.reword_head(message).await
+    }
+
     pub async fn reword_head(&self, message: &str) -> Result<(), GitError> {
         let file = MessageFile::new(message).map_err(|e| GitError::Other(e.to_string()))?;
         let path = file.path.to_string_lossy().into_owned();
-        self.user_run(&["commit", "--amend", "--only", "-F", &path])
+        self.user_run(&["commit", "--amend", "--only", "--allow-empty", "-F", &path])
             .await
     }
 
@@ -628,6 +639,31 @@ body
         assert_eq!(backups.len(), 1);
         assert!(backups[0].refname.ends_with("-merge/main"));
         assert_eq!(backups[0].id, before);
+    }
+
+    #[test]
+    fn a_message_goes_only_to_the_commit_it_was_written_for() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("w");
+        std::fs::create_dir(&dir).unwrap();
+        init(&dir);
+        let repo = user_repo(&dir);
+        let one = commit(&dir, "a", "1", "one");
+        let two = commit(&dir, "b", "2", "two");
+        assert!(repo.reword_if_head(&one, "wrong").wait().is_err());
+        assert_eq!(git(&dir, &["rev-parse", "HEAD"]).trim(), two);
+        // One without file changes can be reworded too.
+        git(&dir, &["commit", "-q", "--allow-empty", "-m", "empty"]);
+        let empty = git(&dir, &["rev-parse", "HEAD"]).trim().to_string();
+        repo.reword_if_head(&empty, "still empty").wait().unwrap();
+        git(&dir, &["reset", "-q", "--hard", &two]);
+        repo.reword_if_head(&two, "second\n\n- a\n- b")
+            .wait()
+            .unwrap();
+        assert_eq!(
+            git(&dir, &["log", "-1", "--format=%B"]).trim_end(),
+            "second\n\n- a\n- b"
+        );
     }
 
     #[test]

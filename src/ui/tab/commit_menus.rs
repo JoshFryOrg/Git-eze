@@ -30,11 +30,7 @@ pub(super) fn commit_menu(
             .item(action(s::CHECKOUT_DETACHED.get(), Tab::checkout_commit))
             .item(action(s::CHERRY_PICK_MENU.get(), Tab::cherry_pick).disabled(is_head))
             .item(action(s::REVERT_MENU.get(), Tab::revert_commit))
-            .item(if is_head {
-                action(s::EDIT_MESSAGE_MENU.get(), Tab::edit_message)
-            } else {
-                action(s::EDIT_MESSAGE_MENU.get(), Tab::reword_older)
-            });
+            .item(action(s::EDIT_MESSAGE_MENU.get(), Tab::edit_commit_message));
         let menu = rebase::commit_marked_items(menu, &weak, marked).separator();
         let (w, i) = (weak.clone(), id.clone());
         let menu = crate::ui::menus::sub(menu, s::RESET_MENU.get(), window, cx, move |m, _, _| {

@@ -257,9 +257,13 @@ pub async fn pull(a: &PullArgs, cx: &Context) -> Result<Outcome, CliError> {
         Some(PullModeArg::Rebase) => PullMode::Rebase,
         None => settings.pull_mode,
     };
+    let settings = &settings;
     let pulled = with_progress(cx, |p| {
         let repo = &repo;
-        async move { repo.pull(mode, &p).await }
+        async move {
+            let keep = settings.update_submodules;
+            repo.pull_with_submodules(mode, keep, &p).await
+        }
     })
     .await;
     if let Err(e) = pulled {

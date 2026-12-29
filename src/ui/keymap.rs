@@ -73,6 +73,10 @@ actions!(
         FocusDiff,
         FilterBranches,
         CloseSideFilter,
+        EditCommitMessage,
+        CancelCommitMessage,
+        SortFiles,
+        ForkRepo,
         FileNext,
         FilePrev,
         OpenFile,
@@ -429,6 +433,22 @@ pub fn commands() -> Vec<Command> {
             ["escape"],
             Some("SideFilter")
         ),
+        cmd!(
+            "edit-commit-message",
+            s::CMD_EDIT_COMMIT_MESSAGE.get(),
+            EditCommitMessage,
+            ["f2"],
+            None
+        ),
+        cmd!(
+            "cancel-commit-message",
+            s::CMD_CANCEL_COMMIT_MESSAGE.get(),
+            CancelCommitMessage,
+            ["escape"],
+            Some("MessageEdit")
+        ),
+        cmd!("sort-files", s::CMD_SORT_FILES.get(), SortFiles, [], None),
+        cmd!("fork-repo", s::FORK_MENU.get(), ForkRepo, [], None),
         cmd!("go-back", s::CMD_BACK.get(), GoBack, ["alt-left"], None),
         cmd!(
             "go-forward",

@@ -109,6 +109,7 @@ pub const DELETING_TAG: Doing = Doing::new(
     Text::new("doing-deleted-tag"),
 );
 pub const ADDING_REMOTE: Doing = Doing::new(Text::new("doing-adding"), Text::new("doing-added"));
+pub const FORKING: Doing = Doing::new(Text::new("doing-forking"), Text::new("doing-forked"));
 pub const CHANGING_REMOTE: Doing =
     Doing::new(Text::new("doing-changing"), Text::new("doing-changed"));
 pub const REMOVING_REMOTE: Doing =

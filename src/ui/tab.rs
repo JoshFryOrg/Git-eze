@@ -180,6 +180,7 @@ mod graph_rows;
 mod layout_view;
 mod lifecycle;
 mod loading;
+mod message_edit;
 mod moving;
 mod picked;
 mod rebase;
@@ -397,6 +398,10 @@ pub struct Tab {
     /// The left panel's virtual list and the items it was last given.
     side_list: ListState,
     side_filter: branches::SideFilter,
+    /// Commits' messages being edited, each with what is typed so far.
+    message_edits: Vec<message_edit::MessageEdit>,
+    /// A link in a commit message was just followed, so the click is not about editing it.
+    message_link: std::rc::Rc<std::cell::Cell<bool>>,
     side_rows: std::rc::Rc<Vec<branches::SideItem>>,
     /// The graph row whose right-click menu is open, drawn marked meanwhile.
     menu_row: Option<usize>,

@@ -135,3 +135,6 @@ Written by agents and can be wrong: the maintainer is the authority. Plan: `plan
   choice, 2026-12-18, to confirm). Bitbucket: off, because its comments need the same paged,
   credential-carrying exchange as the rest of its API and its issue tracker is often turned off per
   repository; it stays in the browser until that is built.
+- **Forking adds a remote and touches none** (`Forge::fork`, GitHub only): the API through `gh api`, never
+  `gh repo fork`, which renames the user's `origin` to `upstream` and prints words instead of data. The app then adds
+  the fork as a remote named after its owner, by ssh when origin goes by ssh.

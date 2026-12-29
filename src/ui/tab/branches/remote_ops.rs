@@ -37,6 +37,7 @@ impl Tab {
             self.settings.pull_mode = mode;
             super::app_state::update_settings(cx, |s| s.pull_mode = mode);
         }
+        let submodules = self.settings.update_submodules;
         self.run_long_full(
             s::PULLING,
             window,
@@ -46,7 +47,7 @@ impl Tab {
                 // A pull refused because something is already paused is an error; one that stops
                 // for conflicts of its own is not.
                 let paused = matches!(r.in_progress().await, Ok(Some(_)));
-                if let Err(e) = r.pull(mode, p).await {
+                if let Err(e) = r.pull_with_submodules(mode, submodules, p).await {
                     return Err(if branch_ops::is_diverged_error(&e) {
                         s::PULL_DIVERGED.to_string()
                     } else if paused {

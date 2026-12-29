@@ -355,9 +355,13 @@ impl Tab {
         &self,
         id: &'static str,
         kind: ListKind,
-        entries: Vec<(String, String, PatchSource)>,
+        mut entries: Vec<(String, String, PatchSource)>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
+        let descending = self.settings.files_descending;
+        if descending {
+            entries.sort_by(|a, b| b.1.cmp(&a.1));
+        }
         let theme = cx.theme().clone();
         let open = self.diff_open.clone();
         let hovered = self.hovered_row;
@@ -415,7 +419,7 @@ impl Tab {
                 .map(|(i, (b, p, src))| row(i, 0, b, p, src, cx))
                 .collect();
         }
-        let rows = file_tree::build(entries.iter().map(|(_, p, _)| p.as_str()));
+        let rows = file_tree::build_in(entries.iter().map(|(_, p, _)| p.as_str()), descending);
         let active = open.as_ref().map(|s| format!("{}/", s.path()));
         // Folders start closed; one the user has not touched opens when it holds the open file.
         let is_open = |p: &str| match self.open_folders.get(&(id, p.to_string())) {

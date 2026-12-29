@@ -23,6 +23,8 @@ pub struct FakeForge {
     pub workflows: Vec<Workflow>,
     /// Why starting a run is refused, when it is.
     pub start_refused: Option<String>,
+    /// What forking gives; refused without one.
+    pub fork: Option<crate::forge::types::Fork>,
     /// Every call, `name args`, in order.
     pub calls: Mutex<Vec<String>>,
 }
@@ -60,6 +62,13 @@ impl Forge for FakeForge {
     }
     fn capabilities(&self) -> Capabilities {
         self.caps.unwrap_or(Capabilities::ALL)
+    }
+    fn fork(&self) -> crate::forge::ForgeFuture<'_, crate::forge::types::Fork> {
+        Box::pin(async move {
+            self.note("fork".into());
+            let fork = self.fork.clone();
+            fork.ok_or_else(|| GitError::Other("not supported".into()))
+        })
     }
     fn owns_picture(&self, url: &str) -> bool {
         self.pictures.iter().any(|(u, _)| u == url)

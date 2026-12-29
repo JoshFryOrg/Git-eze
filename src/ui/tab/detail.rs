@@ -11,7 +11,8 @@ impl Tab {
         let pane = div()
             .id("detail")
             .on_hover(Self::closes_label_stack(cx))
-            .key_context("Files")
+            // Not while a message is typed in it: "j" and "k" are letters there.
+            .when(self.message_edit().is_none(), |d| d.key_context("Files"))
             .track_focus(&self.files_focus)
             .on_mouse_down(
                 MouseButton::Left,
@@ -136,118 +137,108 @@ impl Tab {
                     _ => None,
                 };
                 let (subject, body) = message.unwrap_or((c.subject.clone(), String::new()));
-                pane.child(
-                    // Wraps rather than clips: the whole message is the point of this pane.
-                    div()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .child(self.render_message(&format!("{}s", c.id), &subject, cx)),
-                )
-                .when(!body.is_empty(), |p| {
-                    p.child(div().text_xs().child(self.render_message(
-                        &format!("{}b", c.id),
-                        &body,
-                        cx,
-                    )))
-                })
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .child(avatar_face(
-                            self.avatars.get(&c.author_email),
-                            &c.author_name,
-                            px(36.),
-                            &theme,
+                pane.child(self.render_commit_message(&c.id, &subject, &body, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap_2()
+                            .child(avatar_face(
+                                self.avatars.get(&c.author_email),
+                                &c.author_name,
+                                px(36.),
+                                &theme,
+                            ))
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_col()
+                                    .min_w_0()
+                                    .child(clip("detail-author", c.author_name.clone()))
+                                    .child(
+                                        clip(
+                                            "detail-email",
+                                            format!(
+                                                "{} · {}",
+                                                c.author_email,
+                                                crate::ui::strings::ago(c.author_time, time::now())
+                                            ),
+                                        )
+                                        .text_xs()
+                                        .text_color(theme.muted_foreground),
+                                    ),
+                            ),
+                    )
+                    .children(self.render_co_authors(state, &c.id, &theme))
+                    .children(self.render_signature(&c.id, cx))
+                    .child(
+                        div()
+                            .flex()
+                            .gap_2()
+                            .text_xs()
+                            .text_color(theme.muted_foreground)
+                            .font_family(theme.mono_font_family.clone())
+                            .items_center()
+                            .child({
+                                // Clicking the id copies it (maintainer, 2026-12-28: no button beside it).
+                                let full = c.id.clone();
+                                div()
+                                    .id("detail-sha")
+                                    .cursor_pointer()
+                                    .hover(|d| d.text_color(theme.foreground))
+                                    .child(crate::msg!("commit-commit", commit = &c.id[..8]))
+                                    .tooltip(crate::ui::menus::tip(s::COPY_SHA))
+                                    .on_click(move |_, _, cx| {
+                                        cx.write_to_clipboard(ClipboardItem::new_string(
+                                            full.clone(),
+                                        ));
+                                    })
+                            })
+                            .child(crate::msg!(
+                                "parents-list",
+                                list = c
+                                    .parents
+                                    .iter()
+                                    .map(|p| p[..8].to_string())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            )),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .child(heading(format!(
+                                "{} ({count})",
+                                if all { s::ALL_FILES } else { s::CHANGED_FILES }
+                            )))
+                            .when(!all, |d| d.child(self.view_toggle(cx))),
+                    )
+                    .child({
+                        let weak = cx.entity().downgrade();
+                        // In a row of its own, so the column does not stretch it.
+                        div().flex().child(crate::ui::button::segmented(
+                            "files-scope",
+                            vec![
+                                crate::ui::button::Segment::new(s::FILES_CHANGED_ONLY, !all),
+                                crate::ui::button::Segment::new(s::FILES_ALL, all)
+                                    .tip(s::FILES_ALL_TIP),
+                            ],
+                            move |i, _, cx| {
+                                let _ = weak.update(cx, |this, cx| this.set_all_files(i == 1, cx));
+                            },
+                            theme.border,
                         ))
-                        .child(
-                            div()
-                                .flex()
-                                .flex_col()
-                                .min_w_0()
-                                .child(clip("detail-author", c.author_name.clone()))
-                                .child(
-                                    clip(
-                                        "detail-email",
-                                        format!(
-                                            "{} · {}",
-                                            c.author_email,
-                                            crate::ui::strings::ago(c.author_time, time::now())
-                                        ),
-                                    )
-                                    .text_xs()
-                                    .text_color(theme.muted_foreground),
-                                ),
-                        ),
-                )
-                .children(self.render_co_authors(state, &c.id, &theme))
-                .children(self.render_signature(&c.id, cx))
-                .child(
-                    div()
-                        .flex()
-                        .gap_2()
-                        .text_xs()
-                        .text_color(theme.muted_foreground)
-                        .font_family(theme.mono_font_family.clone())
-                        .items_center()
-                        .child({
-                            // Clicking the id copies it (maintainer, 2026-12-28: no button beside it).
-                            let full = c.id.clone();
-                            div()
-                                .id("detail-sha")
-                                .cursor_pointer()
-                                .hover(|d| d.text_color(theme.foreground))
-                                .child(crate::msg!("commit-commit", commit = &c.id[..8]))
-                                .tooltip(crate::ui::menus::tip(s::COPY_SHA))
-                                .on_click(move |_, _, cx| {
-                                    cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
-                                })
-                        })
-                        .child(crate::msg!(
-                            "parents-list",
-                            list = c
-                                .parents
-                                .iter()
-                                .map(|p| p[..8].to_string())
-                                .collect::<Vec<_>>()
-                                .join(", ")
-                        )),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .child(heading(format!(
-                            "{} ({count})",
-                            if all { s::ALL_FILES } else { s::CHANGED_FILES }
-                        )))
-                        .when(!all, |d| d.child(self.view_toggle(cx))),
-                )
-                .child({
-                    let weak = cx.entity().downgrade();
-                    // In a row of its own, so the column does not stretch it.
-                    div().flex().child(crate::ui::button::segmented(
-                        "files-scope",
-                        vec![
-                            crate::ui::button::Segment::new(s::FILES_CHANGED_ONLY, !all),
-                            crate::ui::button::Segment::new(s::FILES_ALL, all)
-                                .tip(s::FILES_ALL_TIP),
-                        ],
-                        move |i, _, cx| {
-                            let _ = weak.update(cx, |this, cx| this.set_all_files(i == 1, cx));
-                        },
-                        theme.border,
-                    ))
-                })
-                .when_some(all_error, |p, e| {
-                    p.child(div().text_color(theme.danger).child(e))
-                })
-                .when(loading, |p| {
-                    p.child(crate::ui::pattern::loading(s::LOADING, cx))
-                })
-                .children(rows)
-                .into_any_element()
+                    })
+                    .when_some(all_error, |p, e| {
+                        p.child(div().text_color(theme.danger).child(e))
+                    })
+                    .when(loading, |p| {
+                        p.child(crate::ui::pattern::loading(s::LOADING, cx))
+                    })
+                    .children(rows)
+                    .into_any_element()
             }
             None => div()
                 .id("detail")

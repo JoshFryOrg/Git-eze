@@ -57,7 +57,7 @@ pub fn area_of(id: &str) -> Area {
         | "workspaces"
         | "save-workspace" => Area::Tabs,
         "toggle-log" | "toggle-timeline" | "toggle-terminal" | "leave-terminal"
-        | "toggle-theme" | "zoom-in" | "zoom-out" | "zoom-reset" | "focus-graph"
+        | "toggle-theme" | "zoom-in" | "zoom-out" | "zoom-reset" | "focus-graph" | "sort-files"
         | "focus-files" | "focus-diff" | "go-back" | "go-forward" | "toggle-sidebar"
         | "collapse-sections" | "expand-sections" | "show-notices" => Area::View,
         "select-next"
@@ -71,7 +71,9 @@ pub fn area_of(id: &str) -> Area {
         | "switch-view"
         | "save-view"
         | "choose-folders"
-        | "make-faster" => Area::Graph,
+        | "make-faster"
+        | "edit-commit-message"
+        | "cancel-commit-message" => Area::Graph,
         "open-search"
         | "search-next"
         | "search-prev"
@@ -107,7 +109,7 @@ pub fn area_of(id: &str) -> Area {
         | "set-up-signing"
         | "undo"
         | "redo" => Area::Commit,
-        "fetch" | "pull" | "push" | "new-branch" | "add-remote" | "remove-remote"
+        "fetch" | "pull" | "push" | "new-branch" | "fork-repo" | "add-remote" | "remove-remote"
         | "switch-branch" | "stash" | "pop-stash" => Area::Branches,
         "open-resolver" | "continue-operation" | "abort-operation" | "bisect-good"
         | "bisect-bad" | "bisect-skip" | "bisect-run" | "bisect-stop" | "saved-flows" => {

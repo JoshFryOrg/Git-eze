@@ -178,20 +178,28 @@ impl Tab {
                         .into_any_element(),
                 );
                 // Path view: one row each; Tree view: folders first, files below them.
+                let descending = self.settings.files_descending;
                 let order: Vec<(usize, Option<(usize, String)>)> = if self.tree_view {
-                    crate::app::file_tree::build(files.iter().map(|f| f.path.as_str()))
-                        .into_iter()
-                        .map(|r| match r {
-                            crate::app::file_tree::TreeRow::Folder { depth, name, .. } => {
-                                (usize::MAX, Some((depth, name)))
-                            }
-                            crate::app::file_tree::TreeRow::File { depth, index, .. } => {
-                                (index, Some((depth, String::new())))
-                            }
-                        })
-                        .collect()
+                    crate::app::file_tree::build_in(
+                        files.iter().map(|f| f.path.as_str()),
+                        descending,
+                    )
+                    .into_iter()
+                    .map(|r| match r {
+                        crate::app::file_tree::TreeRow::Folder { depth, name, .. } => {
+                            (usize::MAX, Some((depth, name)))
+                        }
+                        crate::app::file_tree::TreeRow::File { depth, index, .. } => {
+                            (index, Some((depth, String::new())))
+                        }
+                    })
+                    .collect()
                 } else {
-                    (0..files.len()).map(|i| (i, None)).collect()
+                    let mut order: Vec<_> = (0..files.len()).map(|i| (i, None)).collect();
+                    if descending {
+                        order.sort_by(|a, b| files[b.0].path.cmp(&files[a.0].path));
+                    }
+                    order
                 };
                 for (row, (i, tree)) in order.into_iter().enumerate() {
                     let depth = tree.as_ref().map_or(0, |(d, _)| *d);

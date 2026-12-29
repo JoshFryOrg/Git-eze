@@ -592,6 +592,19 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.run_rebase_then(base, items, pushed, window, cx, |_, _| {});
+    }
+
+    /// As [`Tab::run_rebase`], with `done` once git has finished.
+    fn run_rebase_then(
+        &mut self,
+        base: Base,
+        items: Vec<TodoItem>,
+        pushed: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        done: impl Fn(&mut Self, &mut Context<Self>) + Clone + 'static,
+    ) {
         if let Err(e) = rebase::build(&items) {
             self.op_error = Some(todo_error_text(e).into());
             cx.notify();
@@ -599,7 +612,7 @@ impl Tab {
         }
         let dirty = self.has_changes();
         let go = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-            let (base, items) = (base.clone(), items.clone());
+            let (base, items, done) = (base.clone(), items.clone(), done.clone());
             this.doing(s::REWRITING, "");
             this.run_write(
                 window,
@@ -614,7 +627,10 @@ impl Tab {
                             .await
                     }
                 },
-                |this, window, cx| this.close_rebase(window, cx),
+                move |this, window, cx| {
+                    this.close_rebase(window, cx);
+                    done(this, cx);
+                },
             );
             // A stop (edit, conflicts) is handled by the banner, so the editor closes either way.
             this.rebase = None;
@@ -663,42 +679,22 @@ impl Tab {
         Base::Commit(cur)
     }
 
-    /// Edits an older commit's message (the latest one uses `reword_head`, which keeps staged
-    /// work out).
-    pub(super) fn reword_older(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Gives an older commit `message` (the newest is amended, which keeps staged work out:
+    /// `Tab::save_message_edit`).
+    pub(super) fn reword_older(
+        &mut self,
+        id: String,
+        message: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let base = self.base_below(&id, 1);
         let b = base.clone();
         self.with_range(b, window, cx, move |this, range, window, cx| {
-            let message = range
-                .commits
-                .iter()
-                .find(|c| c.id == id)
-                .map(|c| c.message.clone())
-                .unwrap_or_default();
-            let (summary, body) = super::staging::split_message(&message);
-            let (base, id, commits, pushed) =
-                (base.clone(), id.clone(), range.commits, range.pushed);
-            this.prompt(
-                window,
-                cx,
-                s::EDIT_MESSAGE_TITLE.get(),
-                vec![(s::SUMMARY.get(), summary), (s::DESCRIPTION.get(), body)],
-                s::SAVE.get(),
-                move |this, v, w, cx| {
-                    if v[0].is_empty() {
-                        this.op_error = Some(s::NEED_SUMMARY.into());
-                        cx.notify();
-                        return;
-                    }
-                    let msg = if v[1].is_empty() {
-                        v[0].clone()
-                    } else {
-                        format!("{}\n\n{}", v[0], v[1])
-                    };
-                    let items = shortcuts::reword(&commits, &id, &msg);
-                    this.run_rebase(base.clone(), items, pushed, w, cx);
-                },
-            );
+            let items = shortcuts::reword(&range.commits, &id, &message);
+            this.run_rebase_then(base, items, range.pushed, window, cx, move |this, cx| {
+                this.close_message_edit(&id, cx)
+            });
         });
     }
 

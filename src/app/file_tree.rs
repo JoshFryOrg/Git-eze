@@ -27,6 +27,11 @@ struct Node {
 }
 
 pub fn build<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<TreeRow> {
+    build_in(paths, false)
+}
+
+/// As [`build`], each level from Z to A when `descending`; folders still come before files.
+pub fn build_in<'a>(paths: impl IntoIterator<Item = &'a str>, descending: bool) -> Vec<TreeRow> {
     let mut root = Node::default();
     for (index, path) in paths.into_iter().enumerate() {
         let mut parts: Vec<&str> = path.split('/').filter(|p| !p.is_empty()).collect();
@@ -38,12 +43,16 @@ pub fn build<'a>(paths: impl IntoIterator<Item = &'a str>) -> Vec<TreeRow> {
         node.files.push((file.to_string(), index));
     }
     let mut rows = Vec::new();
-    emit(&root, 0, "", &mut rows);
+    emit(&root, 0, "", descending, &mut rows);
     rows
 }
 
-fn emit(node: &Node, depth: usize, prefix: &str, rows: &mut Vec<TreeRow>) {
-    for (name, child) in &node.folders {
+fn emit(node: &Node, depth: usize, prefix: &str, descending: bool, rows: &mut Vec<TreeRow>) {
+    let mut folders: Vec<_> = node.folders.iter().collect();
+    if descending {
+        folders.reverse();
+    }
+    for (name, child) in folders {
         let (mut name, mut child) = (name.clone(), child);
         while child.files.is_empty() && child.folders.len() == 1 {
             let (next_name, next) = child.folders.iter().next().expect("one folder");
@@ -56,10 +65,13 @@ fn emit(node: &Node, depth: usize, prefix: &str, rows: &mut Vec<TreeRow>) {
             name,
             path: path.clone(),
         });
-        emit(child, depth + 1, &format!("{path}/"), rows);
+        emit(child, depth + 1, &format!("{path}/"), descending, rows);
     }
     let mut files = node.files.clone();
     files.sort();
+    if descending {
+        files.reverse();
+    }
     for (name, index) in files {
         rows.push(TreeRow::File { depth, name, index });
     }
@@ -183,5 +195,17 @@ mod tests {
     #[test]
     fn empty_list() {
         assert!(build(std::iter::empty::<&str>()).is_empty());
+    }
+
+    #[test]
+    fn z_to_a_turns_every_level_round_with_folders_still_first() {
+        let rows = build_in(["a/x", "a/y", "b/z", "m", "n"], true);
+        let names: Vec<_> = rows
+            .iter()
+            .map(|r| match r {
+                TreeRow::Folder { name, .. } | TreeRow::File { name, .. } => name.as_str(),
+            })
+            .collect();
+        assert_eq!(names, ["b", "z", "a", "y", "x", "n", "m"]);
     }
 }

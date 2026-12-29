@@ -127,6 +127,8 @@ impl Tab {
             collapsed: Default::default(),
             closed_folders: Default::default(),
             side_filter,
+            message_edits: Vec::new(),
+            message_link: Default::default(),
             side_list: ListState::new(0, ListAlignment::Top, px(200.)),
             side_rows: Default::default(),
             menu_row: None,

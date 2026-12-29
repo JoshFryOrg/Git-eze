@@ -69,6 +69,22 @@ pub fn parse_status(out: &[u8]) -> Result<Vec<Submodule>, GitError> {
     Ok(list)
 }
 
+/// The submodules to bring along after a pull, from their states before and after it: those that
+/// were in step and no longer are, and those the pull brought. One already at another commit, or
+/// never set up here, was left so on purpose and stays.
+pub fn left_behind(before: &[Submodule], after: &[Submodule]) -> Vec<String> {
+    let was = |path: &str| before.iter().find(|b| b.path == path).map(|b| b.state);
+    after
+        .iter()
+        .filter(|a| match a.state {
+            SubState::OutOfDate => was(&a.path) == Some(SubState::UpToDate),
+            SubState::NotInitialised => was(&a.path).is_none(),
+            _ => false,
+        })
+        .map(|a| a.path.clone())
+        .collect()
+}
+
 /// The old and new commit of a submodule change in a patch (`-Subproject commit <id>` /
 /// `+Subproject commit <id>`); a side is `None` when the submodule was added or removed.
 pub fn subproject_change(patch: &str) -> Option<(Option<String>, Option<String>)> {
@@ -138,6 +154,27 @@ impl Repo {
     /// The folder of a submodule, to open it as its own repository.
     pub fn submodule_dir(&self, path: &str) -> PathBuf {
         self.root.join(path)
+    }
+
+    /// Pulls, then with `submodules` updates the ones the pull left behind ([`left_behind`]).
+    pub async fn pull_with_submodules(
+        &self,
+        how: super::branch_ops::PullMode,
+        submodules: bool,
+        progress: &super::runner::Progress,
+    ) -> Result<(), GitError> {
+        // Not knowing how they stood is no reason to refuse the pull: they are then left alone.
+        let before = match submodules {
+            true => self.submodules().await.ok(),
+            false => None,
+        };
+        self.pull(how, progress).await?;
+        if let Some(before) = before {
+            for path in left_behind(&before, &self.submodules().await?) {
+                self.update_submodules(Some(&path), progress).await?;
+            }
+        }
+        Ok(())
     }
 
     /// Initialises (when needed) and checks out the recorded commit; `None` for all of them.
@@ -333,5 +370,89 @@ U0000000000000000000000000000000000000000 c\n";
             .wait()
             .unwrap();
         assert_eq!(c.submodules().wait().unwrap()[0].state, SubState::UpToDate);
+    }
+
+    #[test]
+    fn a_pull_brings_along_only_what_was_in_step_or_is_new() {
+        let sub = |path: &str, state| Submodule {
+            path: path.into(),
+            commit: "a".repeat(40),
+            state,
+            dirty: false,
+        };
+        use SubState::*;
+        let before = [
+            sub("in-step", UpToDate),
+            sub("own-work", OutOfDate),
+            sub("never-wanted", NotInitialised),
+            sub("untouched", UpToDate),
+        ];
+        let after = [
+            sub("in-step", OutOfDate),
+            sub("own-work", OutOfDate),
+            sub("never-wanted", NotInitialised),
+            sub("untouched", UpToDate),
+            sub("new", NotInitialised),
+        ];
+        assert_eq!(left_behind(&before, &after), ["in-step", "new"]);
+    }
+
+    #[test]
+    fn a_pull_updates_the_submodule_it_moved_and_the_setting_turns_it_off() {
+        let tmp = tempfile::tempdir().unwrap();
+        let make = |name: &str| {
+            let dir = tmp.path().join(name);
+            std::fs::create_dir(&dir).unwrap();
+            init(&dir);
+            dir
+        };
+        let lib = make("lib");
+        git(&lib, &["commit", "-q", "--allow-empty", "-m", "one"]);
+        let up = make("up");
+        let allow = ["-c", "protocol.file.allow=always"];
+        let sub = |dir: &std::path::Path, args: &[&str]| git(dir, &[&allow[..], args].concat());
+        sub(&up, &["submodule", "add", "-q", "../lib", "lib"]);
+        git(&up, &["commit", "-q", "-m", "add lib"]);
+        sub(
+            tmp.path(),
+            &["clone", "-q", "--recurse-submodules", "up", "mine"],
+        );
+        let mine = tmp.path().join("mine");
+        let mut repo = user_repo(&mine);
+        for (k, v) in [
+            ("GIT_CONFIG_COUNT", "1"),
+            ("GIT_CONFIG_KEY_0", "protocol.file.allow"),
+            ("GIT_CONFIG_VALUE_0", "always"),
+        ] {
+            repo.git.env.push((k.into(), v.into()));
+        }
+        let move_lib = |subject: &str| {
+            let inner = up.join("lib");
+            git(&inner, &["config", "user.name", "T"]);
+            git(&inner, &["config", "user.email", "t@e"]);
+            git(&inner, &["commit", "-q", "--allow-empty", "-m", subject]);
+            git(
+                &inner,
+                &["push", "-q", "origin", "HEAD:refs/heads/moved", "-f"],
+            );
+            git(&up, &["commit", "-q", "-am", subject]);
+        };
+        let state = || repo.submodules().wait().unwrap()[0].state;
+        let pull = |on| {
+            let how = crate::git::branch_ops::PullMode::FfOnly;
+            repo.pull_with_submodules(how, on, &Default::default())
+                .wait()
+                .unwrap()
+        };
+        move_lib("two");
+        pull(true);
+        assert_eq!(state(), SubState::UpToDate);
+        move_lib("three");
+        pull(false);
+        assert_eq!(state(), SubState::OutOfDate);
+        // Left at another commit: the next pull does not touch it.
+        move_lib("four");
+        pull(true);
+        assert_eq!(state(), SubState::OutOfDate);
     }
 }

@@ -141,6 +141,14 @@ impl PullRequest {
     }
 }
 
+/// The answer to a fork: the new copy, or the one that was there already.
+pub fn parse_fork(bytes: &[u8]) -> Result<t::Fork, GitError> {
+    serde_json::from_slice(bytes).map_err(|e| GitError::Parse {
+        what: "gh api forks",
+        detail: e.to_string(),
+    })
+}
+
 pub fn parse_pr_list(bytes: &[u8]) -> Result<Vec<PullRequest>, GitError> {
     parse("gh pr list", bytes)
 }

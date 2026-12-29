@@ -375,3 +375,162 @@ fn tabs_to_the_right_close_and_the_last_closed_reopens(cx: &mut TestAppContext) 
     h.settle(cx);
     assert_eq!(h.tab_count(cx), 3, "nothing more to bring back");
 }
+
+/// The message in the commit's info opens for editing there, every line kept; saving
+/// amends the newest commit and leaves staged work out of it.
+#[gpui_kit::test]
+fn a_message_is_edited_in_place(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["config", "user.name", "T"]);
+    git(&dir, &["config", "user.email", "t@e"]);
+    let body = "- one\n- two";
+    git(
+        &dir,
+        &["commit", "-q", "--allow-empty", "-m", "old", "-m", body],
+    );
+    std::fs::write(dir.join("a.txt"), "staged\n").unwrap();
+    git(&dir, &["add", "a.txt"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| t.select(Selection::Commit(0), cx));
+    h.settle(cx);
+    click(&h, cx, "edit-message");
+    let typed = |cx: &mut TestAppContext| {
+        tab.read_with(cx, |t, cx| {
+            let e = t.message_edit().expect("the boxes are open");
+            let (first, rest) = (e.summary.read(cx).value(), e.description.read(cx).value());
+            (first.to_string(), rest.to_string())
+        })
+    };
+    assert_eq!(typed(cx), ("old".to_string(), body.to_string()));
+    // The keyboard is in the box, and a letter is a letter, not a key of the file list.
+    h.with(cx, |w, cx| {
+        w.press("end", cx);
+        w.input("j", cx)
+    });
+    assert_eq!(typed(cx).0, "oldj");
+    // Looking at another commit keeps what was typed.
+    tab.update(cx, |t, cx| t.select(Selection::Commit(1), cx));
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.message_edit().is_none()));
+    tab.update(cx, |t, cx| t.select(Selection::Commit(0), cx));
+    h.settle(cx);
+    assert_eq!(typed(cx).0, "oldj");
+    click(&h, cx, "message-save");
+    h.settle(cx);
+    tab.read_with(cx, |t, _| assert_eq!(t.op_error, None));
+    let said = git(&dir, &["log", "-1", "--format=%B"]);
+    assert_eq!(said.trim_end(), format!("oldj\n\n{body}"));
+    assert_eq!(git(&dir, &["diff", "--cached", "--name-only"]), "a.txt\n");
+    assert!(tab.read_with(cx, |t, _| t.message_edits.is_empty()));
+}
+
+/// Escape leaves the message as it was; an older commit's opens too, and one that merges stand
+/// above does not.
+#[gpui_kit::test]
+fn an_older_message_opens_and_escape_changes_nothing(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "second"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "third"]);
+    let before = git(&dir, &["rev-parse", "HEAD"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| t.select(Selection::Commit(1), cx));
+    h.settle(cx);
+    h.with(cx, |w, cx| w.press("f2", cx));
+    h.settle(cx);
+    h.with(cx, |w, cx| w.input("x", cx));
+    assert!(tab.read_with(cx, |t, _| t.message_edit().is_some()));
+    h.with(cx, |w, cx| w.press("escape", cx));
+    h.settle(cx);
+    assert!(tab.read_with(cx, |t, _| t.message_edits.is_empty()));
+    assert_eq!(git(&dir, &["rev-parse", "HEAD"]), before);
+
+    git(&dir, &["checkout", "-q", "-b", "side", "HEAD~1"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "side"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    git(&dir, &["merge", "-q", "--no-edit", "side"]);
+    tab.update(cx, |t, cx| t.refresh_soon(cx));
+    h.settle(cx);
+    let second = git(&dir, &["rev-parse", "HEAD~2"]).trim().to_string();
+    h.with(cx, |w, cx| {
+        tab.update(cx, |t, cx| t.edit_commit_message(second, w, cx))
+    });
+    h.settle(cx);
+    tab.read_with(cx, |t, _| {
+        assert!(t.message_edits.is_empty());
+        assert!(t.op_error.is_some(), "it says why");
+    });
+}
+
+/// The sort button turns the changed files round, on screen and for the arrows, and is remembered.
+#[gpui_kit::test]
+fn the_file_list_turns_round(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    for f in ["b.txt", "c.txt"] {
+        std::fs::write(dir.join(f), "x").unwrap();
+    }
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "files"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    tab.update(cx, |t, cx| t.select(Selection::Commit(0), cx));
+    h.settle(cx);
+    let shown = |cx: &mut TestAppContext| -> Vec<String> {
+        tab.read_with(cx, |t, _| {
+            let rows = t.shown_files.borrow();
+            rows.iter().map(|(_, f)| f.path().to_string()).collect()
+        })
+    };
+    assert_eq!(shown(cx), ["b.txt", "c.txt"]);
+    click(&h, cx, "file-sort");
+    assert_eq!(shown(cx), ["c.txt", "b.txt"]);
+    cx.update(|cx| assert!(app_state::settings(cx).files_descending));
+    // Shared by the tests of one process: put back.
+    click(&h, cx, "file-sort");
+    assert_eq!(shown(cx), ["b.txt", "c.txt"]);
+}
+
+/// A fork is asked about first, then added beside origin, which stays.
+#[gpui_kit::test]
+fn a_fork_is_added_beside_origin(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let mine = small_repo(tmp.path(), "mine");
+    let dir = small_repo(tmp.path(), "repo");
+    let origin = "https://github.com/o/app.git";
+    git(&dir, &["remote", "add", "origin", origin]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let mut fake = crate::forge::fake::FakeForge::new(crate::forge::Capabilities::ALL);
+    fake.fork = Some(crate::forge::types::Fork {
+        repo: "alice/app".into(),
+        https: mine.to_str().unwrap().into(),
+        ssh: "git@github.com:alice/app.git".into(),
+    });
+    let fake = std::sync::Arc::new(fake);
+    tab.update(cx, |t, _| t.test_forge = Some(fake.clone()));
+    // Signed in, as far as the app knows.
+    cx.update(|cx| {
+        let root = tab.read(cx).root().unwrap();
+        app_state::update_settings(cx, |s| {
+            s.update_repo(&root, |p| {
+                p.gh_account = Some(crate::app::settings::GhAccount {
+                    login: "alice".into(),
+                    config_dir: None,
+                })
+            })
+        });
+    });
+    h.settle(cx);
+    h.with(cx, |w, cx| tab.update(cx, |t, cx| t.ask_fork(w, cx)));
+    h.settle(cx);
+    assert!(!fake.calls().contains(&"fork".to_string()), "it asks first");
+    click(&h, cx, "ask-ok");
+    h.settle(cx);
+    assert_eq!(git(&dir, &["remote"]), "alice\norigin\n");
+    assert_eq!(git(&dir, &["remote", "get-url", "origin"]).trim(), origin);
+    assert!(git(&dir, &["branch", "-r"]).contains("alice/main"));
+}

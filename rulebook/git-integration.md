@@ -18,6 +18,9 @@ Written by agents and can be wrong: the maintainer is the authority. Reasoning a
   never `git update-ref` or `branch -f`: git refuses it when the two have parted and when any worktree has the branch
   open. Pushing one names both ends (`refs/heads/x:refs/heads/x`): a branch made from `origin/main` follows it, and a
   bare push could land on `main`. Reason: the working tree is untouched, and neither can lose a commit.
+- **A pull updates submodules only where nobody chose otherwise** (`git::submodule::left_behind`; on by default,
+  `update_submodules`): those in step before the pull, and new ones. One already at another commit, or never set up
+  here, is left alone. Reason: `git submodule update` moves what is checked out inside, which may be somebody's work.
 - **Commands are argument vectors, never shell strings.** User text goes in as an argument or a file
   (`git commit -F <tempfile>`); paths come after `--`; revisions end with `--` so a file named like a ref is never
   read as one. Branch names are checked with `git check-ref-format --branch` before use. Reason: no quoting bugs,

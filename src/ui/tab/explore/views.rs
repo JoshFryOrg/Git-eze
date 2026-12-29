@@ -598,6 +598,7 @@ impl Tab {
         let ranges: Vec<std::ops::Range<usize>> = found.iter().map(|(r, _)| r.clone()).collect();
         let styled = StyledText::new(text.to_string());
         let weak = cx.entity().downgrade();
+        let link_hit = self.message_link.clone();
         let targets: Vec<Link> = found.into_iter().map(|(_, l)| l).collect();
         // The text that is seen can be selected and copied; the links are on an unseen copy of it
         // laid over it, as the kit's selectable text takes no clicks.
@@ -616,21 +617,24 @@ impl Tab {
             .child(div().absolute().inset_0().opacity(0.).child(
                 InteractiveText::new(SharedString::from(format!("msg-{id}")), styled).on_click(
                     ranges,
-                    move |ix, _, cx| match &targets[ix] {
-                        Link::Url(u) => cx.open_url(u),
-                        Link::Issue(n) => {
-                            if let Some(g) = &github {
-                                cx.open_url(&links::issue_url(g, *n))
+                    move |ix, _, cx| {
+                        link_hit.set(true);
+                        match &targets[ix] {
+                            Link::Url(u) => cx.open_url(u),
+                            Link::Issue(n) => {
+                                if let Some(g) = &github {
+                                    cx.open_url(&links::issue_url(g, *n))
+                                }
                             }
-                        }
-                        Link::WorkItem(n) => {
-                            if let Some(b) = &boards {
-                                cx.open_url(&b.work_item_url(*n))
+                            Link::WorkItem(n) => {
+                                if let Some(b) = &boards {
+                                    cx.open_url(&b.work_item_url(*n))
+                                }
                             }
-                        }
-                        Link::Commit(c) => {
-                            let c = c.clone();
-                            let _ = weak.update(cx, |t, cx| t.jump_to_rev(c, cx));
+                            Link::Commit(c) => {
+                                let c = c.clone();
+                                let _ = weak.update(cx, |t, cx| t.jump_to_rev(c, cx));
+                            }
                         }
                     },
                 ),

@@ -178,6 +178,66 @@ impl Tab {
         );
     }
 
+    /// Whether the repository's provider can copy it to the user's account.
+    pub(super) fn can_fork(&self) -> bool {
+        let named = |s: &RepoState| !s.forge.repo.is_empty();
+        self.forge_capabilities().fork && self.repo.as_ref().is_some_and(named)
+    }
+
+    /// Asks, then forks the repository on its provider and adds the fork as a remote named after
+    /// its owner. The remotes already here are left alone.
+    pub(in crate::ui::tab) fn ask_fork(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let of = self.repo.as_ref().map(|s| s.forge.repo.clone());
+        let (Some(of), true) = (of, self.can_fork()) else {
+            self.op_notice = Some(s::FORK_NOT_HERE.into());
+            cx.notify();
+            return;
+        };
+        if self.needs_sign_in(cx) {
+            self.open_sign_in(None, window, cx);
+            return;
+        }
+        let desc = crate::msg!("fork-desc", repo = of);
+        self.confirm_as(
+            window,
+            cx,
+            gpui_kit::component::button::ButtonVariant::Primary,
+            (s::FORK_TITLE.get(), s::FORK_OK.get()),
+            desc,
+            move |this, window, cx| this.fork(of.clone(), window, cx),
+        );
+    }
+
+    fn fork(&mut self, of: String, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(gh), Some(st)) = (self.gh(cx), self.repo.as_ref()) else {
+            return;
+        };
+        let urls = st.remote_urls.clone();
+        self.doing(s::FORKING, &of);
+        self.run_write_with(
+            window,
+            cx,
+            move |r| async move {
+                let kind = gh.kind();
+                let fork = gh.fork().await;
+                let fork = fork.map_err(|e| super::super::github::gh_error(kind, e))?;
+                if fork.repo.eq_ignore_ascii_case(&of) {
+                    return Err(s::FORK_OWN.to_string());
+                }
+                let (name, url) = fork_remote(&fork, &urls);
+                if let Some(url) = url {
+                    let added = r.add_remote(&name, &url).await;
+                    added.map_err(|e| error_text(&e))?;
+                }
+                Ok((fork.repo, name))
+            },
+            |this, (repo, remote), window, cx| {
+                this.op_notice = Some(crate::msg!("fork-done", repo, remote));
+                this.fetch_one(remote, window, cx);
+            },
+        );
+    }
+
     /// Remote `name`'s address as git's config has it.
     pub(super) fn remote_url(&self, name: &str) -> Option<String> {
         let urls = &self.repo.as_ref()?.remote_urls;
@@ -195,6 +255,31 @@ impl Tab {
         }
         Some(format!("https://{}/{}", forge.host.as_ref()?, forge.repo))
     }
+}
+
+/// The remote for `fork` among `urls` (each remote's name and address): the one already there, with
+/// no address, or a free name and the address to add, by ssh when origin goes by ssh. Pure.
+fn fork_remote(
+    fork: &crate::forge::types::Fork,
+    urls: &[(String, String)],
+) -> (String, Option<String>) {
+    let same = |a: &str, b: &str| a.trim_end_matches(".git") == b.trim_end_matches(".git");
+    let there = urls
+        .iter()
+        .find(|(_, u)| same(u, &fork.https) || same(u, &fork.ssh));
+    if let Some((name, _)) = there {
+        return (name.clone(), None);
+    }
+    let origin = urls.iter().find(|(n, _)| n == "origin").or(urls.first());
+    let ssh = origin.is_some_and(|(_, u)| u.starts_with("ssh://") || !u.contains("://"));
+    let owner = fork.repo.split('/').next().unwrap_or("fork").to_string();
+    let taken = |n: &str| urls.iter().any(|(u, _)| u == n);
+    let name = std::iter::once(owner.clone())
+        .chain((2..).map(|i| format!("{owner}-{i}")))
+        .find(|n| !taken(n))
+        .expect("a free name");
+    let url = if ssh { &fork.ssh } else { &fork.https };
+    (name, Some(url.clone()))
 }
 
 /// The menu items for [`Tab::other_branch_actions`].
@@ -241,4 +326,38 @@ pub(super) fn remote_tag_items(menu: Menu, weak: &WeakEntity<Tab>, name: &str, c
             let _ = weak.update(cx, |t, cx| t.delete_remote_tag(name.clone(), w, cx));
         }),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fork_remote;
+    use crate::forge::types::Fork;
+
+    #[test]
+    fn a_fork_gets_a_free_name_and_origins_kind_of_address() {
+        let fork = Fork {
+            repo: "alice/app".into(),
+            https: "https://github.com/alice/app.git".into(),
+            ssh: "git@github.com:alice/app.git".into(),
+        };
+        let urls = |list: &[(&str, &str)]| -> Vec<(String, String)> {
+            let own = |(n, u): &(&str, &str)| (n.to_string(), u.to_string());
+            list.iter().map(own).collect()
+        };
+        let https = urls(&[("origin", "https://github.com/o/app")]);
+        let ssh = urls(&[
+            ("alice", "git@example.com:other"),
+            ("origin", "git@github.com:o/app.git"),
+        ]);
+        let there = urls(&[("mine", "https://github.com/alice/app")]);
+        assert_eq!(
+            fork_remote(&fork, &https),
+            ("alice".into(), Some(fork.https.clone()))
+        );
+        assert_eq!(
+            fork_remote(&fork, &ssh),
+            ("alice-2".into(), Some(fork.ssh.clone()))
+        );
+        assert_eq!(fork_remote(&fork, &there), ("mine".into(), None));
+    }
 }
