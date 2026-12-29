@@ -29,6 +29,7 @@ pub mod lfs;
 pub mod log;
 pub mod oid;
 pub mod ops;
+pub mod other_branch;
 pub mod patch;
 pub mod preview;
 pub mod problem;
