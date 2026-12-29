@@ -30,7 +30,7 @@ impl Tab {
                 text.push_str(&format!(" -> {m}"));
             }
             if st.drop_suggested {
-                text.push_str(&format!(" ({})", s::AI_PLAN_DROP));
+                text.push_str(&crate::msg!("ai-plan-drop-suffix"));
             }
             if !st.reason.is_empty() {
                 text.push_str(&format!(". {}", st.reason));
@@ -90,15 +90,9 @@ impl Tab {
             return div().into_any_element();
         };
         let n = ed.items.len();
-        let title = format!(
-            "{}: {} {} {}",
-            s::REBASE_TITLE,
-            n,
-            s::REBASE_ONTO,
-            ed.base_label
-        );
+        let title = crate::msg!("rebase-title-n-base-label", n, base_label = ed.base_label);
         let title = if matches!(ed.base, Base::Root) {
-            format!("{}: {n}", s::REBASE_TITLE)
+            crate::msg!("rebase-title-n", n)
         } else {
             title
         };
@@ -112,7 +106,7 @@ impl Tab {
             .rev()
             .map(|ix| self.rebase_row(ed, ix, &weak, &theme, cx))
             .collect();
-        let warnings: Vec<&'static str> = [
+        let warnings: Vec<s::Text> = [
             ed.pushed.then_some(s::REBASE_PUSHED),
             self.has_changes().then_some(s::REBASE_DIRTY),
         ]
@@ -170,8 +164,8 @@ impl Tab {
             .children(ed.ai.as_ref().map(|a| {
                 div().px_3().pb_1().child(a.render(
                     "rebase-ai",
-                    s::AI_REBASE_PLAN,
-                    s::AI_REBASE_TIP,
+                    s::AI_REBASE_PLAN.get(),
+                    s::AI_REBASE_TIP.get(),
                     weak.clone(),
                     &theme,
                 ))

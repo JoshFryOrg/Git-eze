@@ -198,7 +198,7 @@ impl Tab {
                 window,
                 cx,
                 crate::git::preview::Risky::ForcePush,
-                (s::FORCE_PUSH_TITLE, s::FORCE_PUSH),
+                (s::FORCE_PUSH_TITLE.get(), s::FORCE_PUSH.get()),
                 s::FORCE_PUSH_DESC.to_string(),
                 go,
             );

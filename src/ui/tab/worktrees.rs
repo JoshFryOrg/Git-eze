@@ -161,7 +161,7 @@ impl Tab {
                 self.section_header(
                     "worktrees",
                     crate::ui::icons::WORKTREE,
-                    format!("{} ({})", s::WORKTREES, state.worktrees.len()),
+                    crate::msg!("worktrees-count", count = state.worktrees.len()),
                     cx,
                 )
                 .into_any_element(),
@@ -177,7 +177,7 @@ impl Tab {
                 self.section_header(
                     "submodules",
                     crate::ui::icons::SUBMODULE,
-                    format!("{} ({})", s::SUBMODULES, state.submodules.len()),
+                    crate::msg!("submodules-count", count = state.submodules.len()),
                     cx,
                 )
                 .into_any_element(),
@@ -211,7 +211,7 @@ impl Tab {
         }
         match changes {
             Some(0) => tip.push_str(&format!("\n{}", s::WT_CLEAN)),
-            Some(n) => tip.push_str(&format!("\n{n} {}", s::WT_CHANGES)),
+            Some(n) => tip.push_str(&format!("\n{}", s::ws_changed(n))),
             None => {}
         }
         if let Some(r) = &w.locked {
@@ -489,11 +489,11 @@ impl Tab {
                         .flex()
                         .flex_wrap()
                         .gap_2()
-                        .child(choice("wt-open-here", s::WT_OPEN_HERE, Target::Here))
-                        .child(choice("wt-open-tab", s::WT_NEW_TAB, Target::NewTab))
+                        .child(choice("wt-open-here", s::WT_OPEN_HERE.get(), Target::Here))
+                        .child(choice("wt-open-tab", s::WT_NEW_TAB.get(), Target::NewTab))
                         .child(choice(
                             "wt-open-window",
-                            s::WT_NEW_WINDOW,
+                            s::WT_NEW_WINDOW.get(),
                             Target::NewWindow,
                         )),
                 )
@@ -533,9 +533,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::WT_LOCK_TITLE,
-            vec![(s::WT_LOCK_REASON, String::new())],
-            s::WT_LOCK_OK,
+            s::WT_LOCK_TITLE.get(),
+            vec![(s::WT_LOCK_REASON.get(), String::new())],
+            s::WT_LOCK_OK.get(),
             move |this, v, window, cx| {
                 let (path, reason) = (path.clone(), v[0].clone());
                 this.doing(s::UPDATING_FOLDER, "");
@@ -587,9 +587,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::WT_REMOVE_TITLE,
+            s::WT_REMOVE_TITLE.get(),
             desc,
-            s::WT_REMOVE_OK,
+            s::WT_REMOVE_OK.get(),
             move |this, window, cx| {
                 let path = w.path.clone();
                 this.doing(s::REMOVING_FOLDER, "");
@@ -622,15 +622,15 @@ impl Tab {
                             this.confirm(
                                 window,
                                 cx,
-                                s::WT_FORCE_TITLE,
-                                format!(
-                                    "{} {}",
-                                    path.file_name()
+                                s::WT_FORCE_TITLE.get(),
+                                crate::msg!(
+                                    "wt-force-body-name",
+                                    name = path
+                                        .file_name()
                                         .map(|n| n.to_string_lossy().to_string())
-                                        .unwrap_or_else(|| path.display().to_string()),
-                                    s::WT_FORCE_BODY
+                                        .unwrap_or_else(|| path.display().to_string())
                                 ),
-                                s::WT_FORCE_OK,
+                                s::WT_FORCE_OK.get(),
                                 move |this, window, cx| {
                                     let (path, branch) = (path.clone(), branch.clone());
                                     this.doing(s::REMOVING_FOLDER, "");
@@ -720,18 +720,18 @@ impl Tab {
                 return;
             };
             let _ = this.update_in(cx, |this, window, cx| {
-                let mut fields = vec![(s::WT_CREATE_FOLDER, suggested.clone())];
+                let mut fields = vec![(s::WT_CREATE_FOLDER.get(), suggested.clone())];
                 fields.push(match (&branch, held) {
-                    (Some(_), false) => (s::WT_CREATE_BRANCH, String::new()),
-                    _ => (s::WT_CREATE_NEW_BRANCH, String::new()),
+                    (Some(_), false) => (s::WT_CREATE_BRANCH.get(), String::new()),
+                    _ => (s::WT_CREATE_NEW_BRANCH.get(), String::new()),
                 });
                 let (at, branch, parent) = (at.clone(), branch.clone(), parent.clone());
                 this.prompt(
                     window,
                     cx,
-                    s::WT_CREATE_TITLE,
+                    s::WT_CREATE_TITLE.get(),
                     fields,
-                    s::WT_CREATE_OK,
+                    s::WT_CREATE_OK.get(),
                     move |this, v, window, cx| {
                         let path = parent.join(&v[0]);
                         let start = match (&branch, v[1].is_empty()) {
@@ -932,7 +932,7 @@ fn worktree_menu(
         let full = w.path.clone();
         menu.item(
             act(
-                s::WT_SWITCH,
+                s::WT_SWITCH.get(),
                 Box::new(move |t, win, cx| {
                     t.open_worktree(p1.clone(), super::tools::Target::Here, win, cx)
                 }),
@@ -942,7 +942,7 @@ fn worktree_menu(
         .item({
             let p = w.path.clone();
             act(
-                s::WT_NEW_TAB,
+                s::WT_NEW_TAB.get(),
                 Box::new(move |t, win, cx| {
                     t.open_worktree(p.clone(), super::tools::Target::NewTab, win, cx)
                 }),
@@ -952,7 +952,7 @@ fn worktree_menu(
         .item({
             let p4 = w.path.clone();
             act(
-                s::WT_NEW_WINDOW,
+                s::WT_NEW_WINDOW.get(),
                 Box::new(move |t, win, cx| {
                     t.open_repo_in(p4.clone(), super::tools::Target::NewWindow, win, cx)
                 }),
@@ -976,27 +976,27 @@ fn worktree_menu(
         .separator()
         .item(if w.locked.is_some() {
             act(
-                s::WT_UNLOCK,
+                s::WT_UNLOCK.get(),
                 Box::new(move |t, w, cx| t.unlock_worktree(p2.clone(), w, cx)),
             )
             .disabled(main)
         } else {
             act(
-                s::WT_LOCK,
+                s::WT_LOCK.get(),
                 Box::new(move |t, w, cx| t.lock_worktree(p3.clone(), w, cx)),
             )
             .disabled(main)
         })
         .item(
             act(
-                s::WT_REMOVE,
+                s::WT_REMOVE.get(),
                 Box::new(move |t, w, cx| t.remove_worktree(w5.clone(), w, cx)),
             )
             .disabled(main || current || w.locked.is_some()),
         )
         .item(
             act(
-                s::WT_PRUNE,
+                s::WT_PRUNE.get(),
                 Box::new(move |t, w, cx| t.prune_worktrees(w, cx)),
             )
             .disabled(!gone),

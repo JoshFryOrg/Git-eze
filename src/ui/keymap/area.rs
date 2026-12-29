@@ -23,18 +23,18 @@ pub enum Area {
 impl Area {
     pub fn label(self) -> &'static str {
         match self {
-            Area::General => s::AREA_GENERAL,
-            Area::Tabs => s::AREA_TABS,
-            Area::View => s::AREA_VIEW,
-            Area::Graph => s::AREA_GRAPH,
-            Area::Search => s::AREA_SEARCH,
-            Area::Files => s::AREA_FILES,
-            Area::Diff => s::AREA_DIFF,
-            Area::Commit => s::AREA_COMMIT,
-            Area::Branches => s::AREA_BRANCHES,
-            Area::Operations => s::AREA_OPERATIONS,
-            Area::GitHub => s::AREA_GITHUB,
-            Area::Ai => s::AREA_AI,
+            Area::General => s::AREA_GENERAL.get(),
+            Area::Tabs => s::AREA_TABS.get(),
+            Area::View => s::AREA_VIEW.get(),
+            Area::Graph => s::AREA_GRAPH.get(),
+            Area::Search => s::AREA_SEARCH.get(),
+            Area::Files => s::AREA_FILES.get(),
+            Area::Diff => s::AREA_DIFF.get(),
+            Area::Commit => s::AREA_COMMIT.get(),
+            Area::Branches => s::AREA_BRANCHES.get(),
+            Area::Operations => s::AREA_OPERATIONS.get(),
+            Area::GitHub => s::AREA_GITHUB.get(),
+            Area::Ai => s::AREA_AI.get(),
         }
     }
 }

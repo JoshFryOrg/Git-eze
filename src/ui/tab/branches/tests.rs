@@ -27,7 +27,7 @@ fn git_failures_read_as_plain_sentences() {
     assert_eq!(error_text(&GitError::Cancelled), s::CANCELLED);
     assert_eq!(
         plain_error("fatal: Could not resolve host: x"),
-        Some(s::ERR_OFFLINE)
+        Some(s::ERR_OFFLINE.get())
     );
     assert_eq!(plain_error("something else"), None);
 }

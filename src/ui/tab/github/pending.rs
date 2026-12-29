@@ -86,12 +86,16 @@ impl Tab {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let required =
-            matches!(verdict, Some(ReviewKind::RequestChanges)).then_some(s::CHANGES_NEED_TEXT);
+        let required = matches!(verdict, Some(ReviewKind::RequestChanges))
+            .then_some(s::CHANGES_NEED_TEXT.get());
         self.text_dialog(
             window,
             cx,
-            (s::REVIEW_SUBMIT_TITLE, s::REVIEW_SUMMARY_PH, s::SEND),
+            (
+                s::REVIEW_SUBMIT_TITLE.get(),
+                s::REVIEW_SUMMARY_PH.get(),
+                s::SEND.get(),
+            ),
             required,
             move |this, body, w, cx| this.submit_review(number, verdict, body, w, cx),
         );

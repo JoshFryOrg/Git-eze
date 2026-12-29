@@ -25,10 +25,10 @@ impl PrTab {
 
     fn label(self) -> &'static str {
         match self {
-            PrTab::Conversation => s::PR_TAB_CONVERSATION,
-            PrTab::Commits => s::COMMITS,
-            PrTab::Files => s::FILES_CHANGED,
-            PrTab::Checks => s::CHECKS,
+            PrTab::Conversation => s::PR_TAB_CONVERSATION.get(),
+            PrTab::Commits => s::COMMITS.get(),
+            PrTab::Files => s::FILES_CHANGED.get(),
+            PrTab::Checks => s::CHECKS.get(),
         }
     }
 }
@@ -41,10 +41,10 @@ pub(in crate::ui::tab) fn state_look(
 ) -> (&'static str, &'static str, Hsla) {
     use crate::forge::state;
     match state {
-        state::MERGED => ("⇲", s::STATE_MERGED, theme.primary),
-        state::CLOSED => ("✕", s::STATE_CLOSED, theme.danger),
-        _ if draft => ("○", s::DRAFT, theme.muted_foreground),
-        _ => ("●", s::STATE_OPEN, theme.success),
+        state::MERGED => ("⇲", s::STATE_MERGED.get(), theme.primary),
+        state::CLOSED => ("✕", s::STATE_CLOSED.get(), theme.danger),
+        _ if draft => ("○", s::DRAFT.get(), theme.muted_foreground),
+        _ => ("●", s::STATE_OPEN.get(), theme.success),
     }
 }
 
@@ -137,7 +137,7 @@ pub(in crate::ui::tab) struct CardHead<'a> {
 /// When something was written, as "3 h ago"; empty when unreadable.
 pub(in crate::ui::tab) fn when(rfc3339: &str) -> String {
     crate::app::time::parse_rfc3339(rfc3339)
-        .map(|t| crate::app::time::relative(t, crate::app::time::now()))
+        .map(|t| crate::ui::strings::ago(t, crate::app::time::now()))
         .unwrap_or_default()
 }
 
@@ -346,10 +346,13 @@ impl Tab {
             .min_w_0()
             .child(state_pill("pr-state", &d.state, d.is_draft, &theme))
             .child(
-                clip("pr-author", format!("{} {}", s::PR_BY, d.author.login))
-                    .flex_shrink(1.)
-                    .text_xs()
-                    .text_color(theme.muted_foreground),
+                clip(
+                    "pr-author",
+                    crate::msg!("pr-by-login", login = d.author.login),
+                )
+                .flex_shrink(1.)
+                .text_xs()
+                .text_color(theme.muted_foreground),
             )
             .child(
                 div()
@@ -373,7 +376,7 @@ impl Tab {
                     .flex_none()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(format!("({})", s::PR_FROM_FORK)),
+                    .child(crate::msg!("pr-from-fork-both")),
             );
         }
         // One strip of facts; empty groups are hidden.
@@ -402,7 +405,7 @@ impl Tab {
                 clip_with_tip(
                     ("pr-requested", i),
                     r.who(),
-                    format!("{}  ·  {}", r.who(), s::REVIEW_PENDING),
+                    crate::msg!("review-pending-who", who = r.who()),
                 )
                 .text_xs()
                 .text_color(theme.muted_foreground)
@@ -428,7 +431,7 @@ impl Tab {
             ));
         }
         if !reviewers.is_empty() {
-            facts = facts.child(fact(s::REVIEWERS, reviewers, &theme));
+            facts = facts.child(fact(s::REVIEWERS.get(), reviewers, &theme));
         }
         let mut people: Vec<AnyElement> = d
             .assignees
@@ -455,7 +458,7 @@ impl Tab {
             ));
         }
         if !people.is_empty() {
-            facts = facts.child(fact(s::ASSIGNEES, people, &theme));
+            facts = facts.child(fact(s::ASSIGNEES.get(), people, &theme));
         }
         let mut chips: Vec<AnyElement> = d
             .labels
@@ -476,13 +479,13 @@ impl Tab {
             ));
         }
         if !chips.is_empty() {
-            facts = facts.child(fact(s::LABELS, chips, &theme));
+            facts = facts.child(fact(s::LABELS.get(), chips, &theme));
         }
         if !view.checks.is_empty() {
             let states = view.checks.iter().map(|c| c.check_state());
             let (glyph, colour, words) = check_look(forge_api::rollup(states), &theme);
             facts = facts.child(fact(
-                s::CHECKS,
+                s::CHECKS.get(),
                 vec![
                     div()
                         .id("pr-checks-sum")

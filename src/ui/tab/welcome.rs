@@ -67,11 +67,11 @@ fn hex(c: &str) -> Hsla {
 
 fn theme_label(c: ThemeChoice) -> &'static str {
     match c {
-        ThemeChoice::Dark => s::THEME_DARK,
-        ThemeChoice::Light => s::THEME_LIGHT,
-        ThemeChoice::Midnight => s::THEME_MIDNIGHT,
-        ThemeChoice::Paper => s::THEME_PAPER,
-        ThemeChoice::System => s::THEME_SYSTEM,
+        ThemeChoice::Dark => s::THEME_DARK.get(),
+        ThemeChoice::Light => s::THEME_LIGHT.get(),
+        ThemeChoice::Midnight => s::THEME_MIDNIGHT.get(),
+        ThemeChoice::Paper => s::THEME_PAPER.get(),
+        ThemeChoice::System => s::THEME_SYSTEM.get(),
     }
 }
 
@@ -223,7 +223,7 @@ impl Tab {
                     .ml_1()
                     .text_xs()
                     .text_color(theme.muted_foreground)
-                    .child(format!("{} {} {STEPS}", step + 1, s::WELCOME_OF)),
+                    .child(crate::msg!("welcome-step", step = step + 1, total = STEPS)),
             );
         let footer = div()
             .flex()
@@ -338,7 +338,13 @@ impl Tab {
             .border_color(theme.danger)
             .child(div().text_color(theme.danger).child(s::WELCOME_GIT_MISSING))
             .children(c.map(|c| {
-                self.install_control("welcome-install-git", s::WELCOME_INSTALL_GIT, c, w, cx)
+                self.install_control(
+                    "welcome-install-git",
+                    s::WELCOME_INSTALL_GIT.get(),
+                    c,
+                    w,
+                    cx,
+                )
             }))
             .into_any_element()
     }
@@ -364,7 +370,7 @@ impl Tab {
                     crate::ui::button::secondary(id, crate::ui::button::Size::Regular)
                         .icon(icons::DOWNLOAD)
                         .label(if w.installing {
-                            s::WELCOME_INSTALLING
+                            s::WELCOME_INSTALLING.get()
                         } else {
                             label
                         })
@@ -421,7 +427,7 @@ impl Tab {
                 d.child(
                     div()
                         .text_color(theme.success)
-                        .child(format!("{} {name}.", s::WELCOME_OPENED)),
+                        .child(crate::msg!("welcome-opened-name", name)),
                 )
             })
             .child(self.open_buttons("welcome", cx))
@@ -457,14 +463,14 @@ impl Tab {
                             .items_center()
                             .gap_2()
                             .child(icons::toolbar(icons::SIGNED_IN).text_color(theme.green))
-                            .child(format!("{} @{login}.", s::SI_SIGNED_IN_AS)),
+                            .child(crate::msg!("si-signed-in-as-login", login)),
                     )
                 } else if w.gh_missing {
                     d.child(div().child(s::WELCOME_GH_MISSING))
                         .children(gh.map(|c| {
                             self.install_control(
                                 "welcome-install-gh",
-                                s::WELCOME_INSTALL_GH,
+                                s::WELCOME_INSTALL_GH.get(),
                                 c,
                                 w,
                                 cx,
@@ -722,9 +728,9 @@ fn recent_menu(
         })
     };
     let p = path.to_path_buf();
-    menu.item(open(s::OPEN_HERE, tools::Target::Here))
-        .item(open(s::OPEN_NEW_TAB, tools::Target::NewTab))
-        .item(open(s::OPEN_NEW_WINDOW, tools::Target::NewWindow))
+    menu.item(open(s::OPEN_HERE.get(), tools::Target::Here))
+        .item(open(s::OPEN_NEW_TAB.get(), tools::Target::NewTab))
+        .item(open(s::OPEN_NEW_WINDOW.get(), tools::Target::NewWindow))
         .separator()
         .item(
             PopupMenuItem::new(if pinned { s::UNPIN } else { s::PIN }).on_click({

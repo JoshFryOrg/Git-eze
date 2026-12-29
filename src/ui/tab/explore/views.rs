@@ -13,7 +13,7 @@ impl Tab {
         let with_diff = self.diff_open.is_some();
         let (title, body, extra) = match self.explore.as_ref().expect("explore open") {
             Explore::History { path, .. } => (
-                format!("{} {path}", s::HISTORY_OF),
+                crate::msg!("history-of-path", path),
                 self.render_history_list(cx),
                 None,
             ),
@@ -51,21 +51,20 @@ impl Tab {
                     )
                     .into_any_element();
                 (
-                    format!(
-                        "{} {} {} {at}",
-                        s::BLAME_OF,
-                        match self.explore.as_ref() {
+                    crate::msg!(
+                        "blame-of-path-at",
+                        path = match self.explore.as_ref() {
                             Some(Explore::Blame { path, .. }) => path.clone(),
                             _ => String::new(),
                         },
-                        s::AT
+                        at
                     ),
                     self.render_blame(cx),
                     Some(toggle),
                 )
             }
             Explore::Browse { rev, .. } => (
-                format!("{} {}", s::BROWSE_AT, self.rev_name(rev)),
+                crate::msg!("browse-at-name", name = self.rev_name(rev)),
                 self.render_browse(cx),
                 None,
             ),
@@ -194,7 +193,7 @@ impl Tab {
             .child(
                 clip(
                     SharedString::from(format!("{key}-d")),
-                    time::relative(c.author_time, time::now()),
+                    crate::ui::strings::ago(c.author_time, time::now()),
                 )
                 .flex_shrink(1.)
                 .w(px(96.))
@@ -209,7 +208,7 @@ impl Tab {
         let list = match files {
             None => return crate::ui::pattern::loading(s::LOADING, cx).into_any_element(),
             Some(Err(e)) => return self.message_line(e, cx),
-            Some(Ok(list)) if list.is_empty() => return self.message_line(s::NO_FILES, cx),
+            Some(Ok(list)) if list.is_empty() => return self.message_line(s::NO_FILES.get(), cx),
             Some(Ok(list)) => Rc::new(list.clone()),
         };
         let rev = rev.clone();
@@ -262,7 +261,7 @@ impl Tab {
         let list = match items {
             None => return crate::ui::pattern::loading(s::LOADING, cx).into_any_element(),
             Some(Err(e)) => return self.message_line(e, cx),
-            Some(Ok(list)) if list.is_empty() => return self.message_line(s::NO_HISTORY, cx),
+            Some(Ok(list)) if list.is_empty() => return self.message_line(s::NO_HISTORY.get(), cx),
             Some(Ok(list)) => list.clone(),
         };
         let selected = *selected;
@@ -368,7 +367,7 @@ impl Tab {
                             "{}\n{} · {}{}",
                             c.summary,
                             c.author,
-                            time::relative(c.author_time, time::now()),
+                            crate::ui::strings::ago(c.author_time, time::now()),
                             if c.boundary {
                                 format!("\n{}", s::BOUNDARY_TIP)
                             } else {
@@ -410,7 +409,7 @@ impl Tab {
                                 .child(
                                     clip_with_tip(
                                         ("blame-date", i),
-                                        time::relative(c.author_time, time::now()),
+                                        crate::ui::strings::ago(c.author_time, time::now()),
                                         tip.clone(),
                                     )
                                     .flex_1()

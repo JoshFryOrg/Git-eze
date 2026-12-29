@@ -103,9 +103,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::BISECT_RUN_TITLE,
-            vec![(s::BISECT_RUN_FIELD, String::new())],
-            s::BISECT_RUN,
+            s::BISECT_RUN_TITLE.get(),
+            vec![(s::BISECT_RUN_FIELD.get(), String::new())],
+            s::BISECT_RUN.get(),
             |this, v, w, cx| {
                 let Some(argv) = crate::git::ops::command_words(&v[0]) else {
                     this.op_error = Some(s::BISECT_BAD_COMMAND.to_string());
@@ -129,9 +129,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::BISECT_STOP_TITLE,
+            s::BISECT_STOP_TITLE.get(),
             s::BISECT_STOP_BODY.to_string(),
-            s::BISECT_STOP,
+            s::BISECT_STOP.get(),
             |this, w, cx| {
                 this.doing(s::ENDING_SEARCH, "");
                 this.run_write(
@@ -188,9 +188,9 @@ impl Tab {
             }
             None => {
                 bar = bar
-                    .child(step("bisect-good", s::BISECT_GOOD, Mark::Good, cx))
-                    .child(step("bisect-bad", s::BISECT_BAD, Mark::Bad, cx))
-                    .child(step("bisect-skip", s::BISECT_SKIP, Mark::Skip, cx))
+                    .child(step("bisect-good", s::BISECT_GOOD.get(), Mark::Good, cx))
+                    .child(step("bisect-bad", s::BISECT_BAD.get(), Mark::Bad, cx))
+                    .child(step("bisect-skip", s::BISECT_SKIP.get(), Mark::Skip, cx))
                     .child(
                         button::secondary("bisect-run", Size::Small)
                             .label(s::BISECT_RUN)

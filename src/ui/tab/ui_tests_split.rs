@@ -183,7 +183,7 @@ fn commits_are_joined_left_out_and_need_a_message(cx: &mut TestAppContext) {
     click(&h, cx, "split-create");
     assert!(!dialog_open(&h, cx));
     tab.read_with(cx, |t, _| {
-        assert_eq!(t.op_error.as_deref(), Some(s::SC_WRITE_MESSAGE))
+        assert_eq!(t.op_error.as_deref(), Some(s::SC_WRITE_MESSAGE.get()))
     });
     press(&h, cx, SplitJoin);
     assert_eq!(shown(&h, cx)[0], "Add one: n1.txt n2.txt");

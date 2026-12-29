@@ -269,7 +269,14 @@ impl Tab {
                     then(this, window, cx);
                 } else {
                     let desc = format!("{}\n{}", s::CONFLICT_DESC, marked.join("\n"));
-                    this.confirm(window, cx, s::CONFLICT_TITLE, desc, s::STAGE_ANYWAY, then);
+                    this.confirm(
+                        window,
+                        cx,
+                        s::CONFLICT_TITLE.get(),
+                        desc,
+                        s::STAGE_ANYWAY.get(),
+                        then,
+                    );
                 }
             });
         })
@@ -362,9 +369,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::DISCARD_TITLE,
+            s::DISCARD_TITLE.get(),
             desc,
-            s::DISCARD,
+            s::DISCARD.get(),
             move |this, window, cx| {
                 let e = entry.clone();
                 let path = e.path.clone();
@@ -571,9 +578,9 @@ impl Tab {
             self.confirm(
                 window,
                 cx,
-                s::DISCARD_HUNK_TITLE,
+                s::DISCARD_HUNK_TITLE.get(),
                 s::DISCARD_HUNK.to_string(),
-                s::DISCARD,
+                s::DISCARD.get(),
                 run,
             );
         } else {
@@ -785,15 +792,14 @@ impl Tab {
                 p.child(
                     div()
                         .flex()
-                        .child(heading(format!("{} ({nc})", s::CONFLICTED))),
+                        .child(heading(crate::msg!("conflicted-nc", nc))),
                 )
                 .children(conflicted)
             })
             .when(!resolved.is_empty(), |p| {
-                p.child(div().flex().child(heading(format!(
-                    "{} ({})",
-                    s::RESOLVED_HERE,
-                    resolved.len()
+                p.child(div().flex().child(heading(crate::msg!(
+                    "resolved-here-count",
+                    count = resolved.len()
                 ))))
                 .children(resolved)
             })
@@ -805,7 +811,7 @@ impl Tab {
                     .gap_x_2()
                     .gap_y_1()
                     .pt_2()
-                    .child(heading(format!("{} ({nu})", s::UNSTAGED_FILES)))
+                    .child(heading(crate::msg!("unstaged-files-nu", nu)))
                     .child(crate::ui::toolbar::pointer(
                         crate::ui::button::secondary("stage-all", crate::ui::button::Size::Small)
                             .label(s::STAGE_ALL)
@@ -823,7 +829,7 @@ impl Tab {
                     .gap_x_2()
                     .gap_y_1()
                     .pt_3()
-                    .child(heading(format!("{} ({ns})", s::STAGED_FILES)))
+                    .child(heading(crate::msg!("staged-files-ns", ns)))
                     .child(crate::ui::toolbar::pointer(
                         crate::ui::button::secondary("unstage-all", crate::ui::button::Size::Small)
                             .label(s::UNSTAGE_ALL)
@@ -946,9 +952,13 @@ impl Tab {
 /// then the function or section git names, if any. The diff shows a thin divider, not `@@`.
 pub(super) fn hunk_label(new_start: usize, new_count: usize, section: &str) -> String {
     let lines = match new_count {
-        0 => format!("{} {new_start}", s::HUNK_REMOVED),
-        1 => format!("{} {new_start}", s::HUNK_LINE),
-        n => format!("{} {new_start}\u{2013}{}", s::HUNK_LINES, new_start + n - 1),
+        0 => crate::msg!("hunk-removed-new-start", new_start),
+        1 => crate::msg!("hunk-line-new-start", new_start),
+        n => crate::msg!(
+            "hunk-lines-range",
+            first = new_start,
+            last = new_start + n - 1
+        ),
     };
     match section.trim() {
         "" => lines,
@@ -976,12 +986,12 @@ fn hunk_icon(a: HunkAction) -> gpui_kit::assets::IconName {
 
 fn hunk_button_label(a: HunkAction, lines: bool) -> &'static str {
     match (a, lines) {
-        (HunkAction::Stage, false) => s::STAGE_HUNK,
-        (HunkAction::Unstage, false) => s::UNSTAGE_HUNK,
-        (HunkAction::Discard, false) => s::DISCARD_HUNK_BTN,
-        (HunkAction::Stage, true) => s::STAGE_LINES,
-        (HunkAction::Unstage, true) => s::UNSTAGE_LINES,
-        (HunkAction::Discard, true) => s::DISCARD_LINES,
+        (HunkAction::Stage, false) => s::STAGE_HUNK.get(),
+        (HunkAction::Unstage, false) => s::UNSTAGE_HUNK.get(),
+        (HunkAction::Discard, false) => s::DISCARD_HUNK_BTN.get(),
+        (HunkAction::Stage, true) => s::STAGE_LINES.get(),
+        (HunkAction::Unstage, true) => s::UNSTAGE_LINES.get(),
+        (HunkAction::Discard, true) => s::DISCARD_LINES.get(),
     }
 }
 

@@ -55,8 +55,8 @@ impl Target {
     /// The labels of the two sides.
     fn labels(&self) -> (&'static str, &'static str) {
         match self {
-            Target::Diff(_) => (s::IMAGE_BEFORE, s::IMAGE_AFTER),
-            Target::Conflict(_) => (s::OURS, s::THEIRS),
+            Target::Diff(_) => (s::IMAGE_BEFORE.get(), s::IMAGE_AFTER.get()),
+            Target::Conflict(_) => (s::OURS.get(), s::THEIRS.get()),
         }
     }
 }
@@ -117,7 +117,7 @@ pub(super) fn side_line(side: &Side) -> String {
     let mut parts = vec![s::fp_kind(side.kind), human_size(side.size)];
     match &side.detail {
         Detail::Lfs { size, .. } => {
-            parts.push(format!("{} {}", s::FP_LFS_OBJECT, human_size(*size)))
+            parts.push(crate::msg!("fp-lfs-object-size", size = human_size(*size)))
         }
         Detail::Image { width, height } => parts.push(format!("{width}×{height}")),
         Detail::Archive(Ok(l)) => parts.push(s::fp_files(l.entries.len(), l.cut_short)),
@@ -167,7 +167,7 @@ pub(super) fn needs_whole(side: &Side) -> bool {
 
 fn read_error(e: &ReadError) -> String {
     match e {
-        ReadError::Git(e) => format!("{}: {e}", s::FP_READ_FAILED),
+        ReadError::Git(e) => crate::msg!("fp-read-failed-e", e),
         ReadError::File(r) => s::edit_refusal(r),
     }
 }
@@ -450,11 +450,11 @@ impl Tab {
                     .items_center()
                     .gap_2()
                     .pt_1()
-                    .child(div().text_color(theme.muted_foreground).child(format!(
-                        "{} ({})",
-                        s::FP_TOO_LARGE,
-                        human_size(size)
-                    )))
+                    .child(
+                        div()
+                            .text_color(theme.muted_foreground)
+                            .child(crate::msg!("fp-too-large-size", size = human_size(size))),
+                    )
                     .child(
                         crate::ui::button::secondary(
                             view.target.id("anyway"),
@@ -506,7 +506,7 @@ impl Tab {
                                 crate::ui::button::Size::Small,
                             )
                             .icon(crate::ui::icons::PLAY)
-                            .label(format!("{} ({label})", s::FP_PLAY))
+                            .label(crate::msg!("fp-play-label", label))
                             .tooltip(s::FP_PLAY_TIP)
                             .on_click(
                                 cx.listener(move |this, _, _, cx| this.play_video(&t1, ix, cx)),
@@ -519,7 +519,7 @@ impl Tab {
                             view.target.id(&format!("play-{ix}")),
                             crate::ui::button::Size::Small,
                         )
-                        .label(format!("{} ({label})", s::FP_OPEN_PLAYER))
+                        .label(crate::msg!("fp-open-player-label", label))
                         .tooltip(s::FP_OPEN_PLAYER_TIP)
                         .on_click(
                             cx.listener(move |this, _, _, cx| this.open_in_player(&t2, ix, cx)),

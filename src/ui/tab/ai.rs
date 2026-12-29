@@ -41,13 +41,13 @@ pub(super) fn preview_text(p: &Prepared, notice: Option<String>) -> String {
         .iter()
         .map(|f| {
             if f.summarised {
-                format!("{} ({})", f.path, s::AI_SUMMARY_ONLY)
+                crate::msg!("ai-summary-only-path", path = f.path)
             } else {
                 f.path.clone()
             }
         })
         .collect();
-    out.push_str(&format!("{}: {}", s::AI_WILL_SEND, sent.join(", ")));
+    out.push_str(&crate::msg!("ai-will-send-list", list = sent.join(", ")));
     if !p.skipped.is_empty() {
         let held: Vec<String> = p
             .skipped
@@ -57,7 +57,10 @@ pub(super) fn preview_text(p: &Prepared, notice: Option<String>) -> String {
                 format!("{} ({why})", k.path)
             })
             .collect();
-        out.push_str(&format!("\n{}: {}", s::AI_HELD_BACK, held.join(", ")));
+        out.push_str(&format!(
+            "\n{}",
+            crate::msg!("ai-held-back-list", list = held.join(", "))
+        ));
     }
     out
 }
@@ -111,10 +114,9 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let line = async move {
                 match ai::ready(&settings, None, &log).await {
-                    Ok(r) => format!(
-                        "{} {}",
-                        s::AI_STATUS_SIGNED_IN,
-                        r.sign_in.email.unwrap_or_default()
+                    Ok(r) => crate::msg!(
+                        "ai-status-signed-in-email",
+                        email = r.sign_in.email.unwrap_or_default()
                     ),
                     Err(e) if e.kind == ErrorKind::NotInstalled => s::AI_STATUS_NOT_FOUND.into(),
                     Err(e) if e.kind == ErrorKind::SignedOut => s::AI_STATUS_SIGNED_OUT.into(),
@@ -462,7 +464,10 @@ impl Tab {
                     let (repo, progress) = (&repo, &progress);
                     {
                         let input = conflict_hunks::gather(&path, &c).map_err(|k| {
-                            format!("{} ({})", s::AI_NOTHING_TO_SEND, reason_word(&k.reason))
+                            crate::msg!(
+                                "ai-nothing-to-send-reason",
+                                reason = reason_word(&k.reason)
+                            )
                         })?;
                         let ready = ai::ready(&settings, Some(&repo.root), &log)
                             .await
@@ -504,7 +509,7 @@ impl Tab {
                 window,
                 cx,
                 ButtonVariant::Primary,
-                (s::AI_PREVIEW_TITLE, s::AI_SEND),
+                (s::AI_PREVIEW_TITLE.get(), s::AI_SEND.get()),
                 s::ai_notice(s::AI_CONFLICT_NOTICE, kind),
                 move |this, window, cx| {
                     crate::ui::app_state::update_settings(cx, |st| st.ai.mark_seen(kind));
@@ -567,7 +572,7 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (s::AI_RESOLVE_ALL_TITLE, s::AI_RESOLVE_ALL_OK),
+            (s::AI_RESOLVE_ALL_TITLE.get(), s::AI_RESOLVE_ALL_OK.get()),
             text,
             move |this, window, cx| {
                 let bytes = bytes.clone();
@@ -607,7 +612,7 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (title, s::AI_COPY_CLOSE),
+            (title, s::AI_COPY_CLOSE.get()),
             text,
             move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(copy.clone())),
         );
@@ -618,7 +623,7 @@ impl Tab {
     /// `words` turns the answer into the text shown.
     fn ai_run_and_show<BF>(
         &mut self,
-        (label, title, notice): (&'static str, &'static str, Option<&'static str>),
+        (label, title, notice): (s::Text, &'static str, Option<s::Text>),
         window: &mut Window,
         cx: &mut Context<Self>,
         build: impl FnOnce(crate::git::repo::Repo) -> BF + Send + 'static,
@@ -675,7 +680,7 @@ impl Tab {
                     window,
                     cx,
                     ButtonVariant::Primary,
-                    (s::AI_PREVIEW_TITLE, s::AI_SEND),
+                    (s::AI_PREVIEW_TITLE.get(), s::AI_SEND.get()),
                     s::ai_notice(n, kind),
                     move |this, window, cx| {
                         crate::ui::app_state::update_settings(cx, |st| st.ai.mark_seen(kind));
@@ -706,7 +711,7 @@ impl Tab {
         self.ai_run_and_show(
             (
                 s::AI_EXPLAINING,
-                s::AI_EXPLAIN_TITLE,
+                s::AI_EXPLAIN_TITLE.get(),
                 Some(s::AI_ERROR_NOTICE),
             ),
             window,
@@ -753,7 +758,11 @@ impl Tab {
         let sent: Arc<Mutex<Vec<String>>> = Arc::default();
         let sent2 = sent.clone();
         self.ai_run_and_show(
-            (s::AI_REVIEWING, s::AI_REVIEW_TITLE, Some(s::AI_NOTICE)),
+            (
+                s::AI_REVIEWING,
+                s::AI_REVIEW_TITLE.get(),
+                Some(s::AI_NOTICE),
+            ),
             window,
             cx,
             move |repo| async move {
@@ -815,7 +824,7 @@ impl Tab {
         self.ai_run_and_show(
             (
                 s::AI_EXPLAINING,
-                s::AI_EXPLAIN_COMMIT_TITLE,
+                s::AI_EXPLAIN_COMMIT_TITLE.get(),
                 Some(s::AI_NOTICE),
             ),
             window,
@@ -852,7 +861,7 @@ impl Tab {
         self.ai_run_and_show(
             (
                 s::AI_EXPLAINING,
-                s::AI_RELEASE_TITLE,
+                s::AI_RELEASE_TITLE.get(),
                 Some(s::AI_RELEASE_NOTICE),
             ),
             window,
@@ -893,11 +902,11 @@ type ConflictAnswer = Vec<(Vec<u8>, conflict_hunks::Suggestion)>;
 /// A skip reason in plain words.
 fn reason_word(r: &SkipReason) -> &'static str {
     match r {
-        SkipReason::Secret(_) => s::AI_REASON_SECRET,
-        SkipReason::Ignored => s::AI_REASON_IGNORED,
-        SkipReason::Binary => s::AI_REASON_BINARY,
-        SkipReason::LfsPointer => s::AI_REASON_LFS,
-        SkipReason::TooLarge => s::AI_REASON_TOO_LARGE,
+        SkipReason::Secret(_) => s::AI_REASON_SECRET.get(),
+        SkipReason::Ignored => s::AI_REASON_IGNORED.get(),
+        SkipReason::Binary => s::AI_REASON_BINARY.get(),
+        SkipReason::LfsPointer => s::AI_REASON_LFS.get(),
+        SkipReason::TooLarge => s::AI_REASON_TOO_LARGE.get(),
     }
 }
 
@@ -930,10 +939,10 @@ mod tests {
             text: String::new(),
         };
         let t = preview_text(&p, Some(s::AI_NOTICE.into()));
-        assert!(t.starts_with(s::AI_NOTICE));
+        assert!(t.starts_with(s::AI_NOTICE.get()));
         assert!(t.contains("Sends: a.rs, Cargo.lock (summary only)"));
         assert!(t.contains("Held back: .env (looks like a secret)"));
-        assert!(!preview_text(&p, None).contains(s::AI_NOTICE));
+        assert!(!preview_text(&p, None).contains(s::AI_NOTICE.get()));
     }
 
     /// The commit box's draft streams the fake provider's text deltas, then shows the parsed

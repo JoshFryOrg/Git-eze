@@ -32,9 +32,9 @@ impl FolderOf {
 
 fn folder_words(stage: bool) -> &'static str {
     if stage {
-        s::STAGE_FOLDER
+        s::STAGE_FOLDER.get()
     } else {
-        s::UNSTAGE_FOLDER
+        s::UNSTAGE_FOLDER.get()
     }
 }
 

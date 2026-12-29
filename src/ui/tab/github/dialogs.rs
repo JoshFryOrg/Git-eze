@@ -56,21 +56,21 @@ impl Tab {
                                 .when(allowed.contains(&MergeMethod::Merge), |d| {
                                     d.child(choice(
                                         "m-merge",
-                                        s::MERGE_METHOD_MERGE,
+                                        s::MERGE_METHOD_MERGE.get(),
                                         MergeMethod::Merge,
                                     ))
                                 })
                                 .when(allowed.contains(&MergeMethod::Squash), |d| {
                                     d.child(choice(
                                         "m-squash",
-                                        s::MERGE_METHOD_SQUASH,
+                                        s::MERGE_METHOD_SQUASH.get(),
                                         MergeMethod::Squash,
                                     ))
                                 })
                                 .when(allowed.contains(&MergeMethod::Rebase), |d| {
                                     d.child(choice(
                                         "m-rebase",
-                                        s::MERGE_METHOD_REBASE,
+                                        s::MERGE_METHOD_REBASE.get(),
                                         MergeMethod::Rebase,
                                     ))
                                 }),
@@ -158,10 +158,21 @@ impl Tab {
         cx: &mut Context<Self>,
     ) {
         let (words, required) = match kind {
-            ReviewKind::Approve => ((s::APPROVE_TITLE, s::APPROVE_PLACEHOLDER, s::SEND), None),
+            ReviewKind::Approve => (
+                (
+                    s::APPROVE_TITLE.get(),
+                    s::APPROVE_PLACEHOLDER.get(),
+                    s::SEND.get(),
+                ),
+                None,
+            ),
             ReviewKind::RequestChanges => (
-                (s::REQUEST_CHANGES_TITLE, s::COMMENT_PLACEHOLDER, s::SEND),
-                Some(s::CHANGES_NEED_TEXT),
+                (
+                    s::REQUEST_CHANGES_TITLE.get(),
+                    s::COMMENT_PLACEHOLDER.get(),
+                    s::SEND.get(),
+                ),
+                Some(s::CHANGES_NEED_TEXT.get()),
             ),
         };
         self.text_dialog(window, cx, words, required, move |this, body, w, cx| {
@@ -269,15 +280,15 @@ impl Tab {
         let line = |cx: &mut Context<Self>, window: &mut Window, ph: &'static str, v: String| {
             cx.new(|cx| InputState::new(window, cx).placeholder(ph).default_value(v))
         };
-        let title_in = line(cx, window, s::PR_TITLE, title);
-        let base_in = line(cx, window, s::PR_BASE, base);
-        let reviewers_in = line(cx, window, s::PR_REVIEWERS, String::new());
-        let labels_in = line(cx, window, s::PR_LABELS, String::new());
-        let assignees_in = line(cx, window, s::PR_ASSIGNEES_PH, String::new());
+        let title_in = line(cx, window, s::PR_TITLE.get(), title);
+        let base_in = line(cx, window, s::PR_BASE.get(), base);
+        let reviewers_in = line(cx, window, s::PR_REVIEWERS.get(), String::new());
+        let labels_in = line(cx, window, s::PR_LABELS.get(), String::new());
+        let assignees_in = line(cx, window, s::PR_ASSIGNEES_PH.get(), String::new());
         let caps = self.forge_capabilities();
         let (with_assignees, with_reviewers, with_labels) =
             (caps.new_assignees, caps.new_reviewers, caps.new_labels);
-        let issues_in = line(cx, window, s::PR_ISSUES, String::new());
+        let issues_in = line(cx, window, s::PR_ISSUES.get(), String::new());
         let body_in = cx.new(|cx| {
             let mut t = TextareaState::new(window, cx)
                 .auto_grow(5, 14)
@@ -358,9 +369,15 @@ impl Tab {
                     .child(el)
             };
             let (branch, remote) = (head_label.borrow().clone(), remote.clone());
-            let ai_row = assist
-                .as_ref()
-                .map(|a| a.render("pr-ai", s::AI_MESSAGE, s::AI_PR_TIP, weak.clone(), &theme));
+            let ai_row = assist.as_ref().map(|a| {
+                a.render(
+                    "pr-ai",
+                    s::AI_MESSAGE.get(),
+                    s::AI_PR_TIP.get(),
+                    weak.clone(),
+                    &theme,
+                )
+            });
             let (closing, closing2) = (closing.clone(), closing.clone());
             alert
                 .title(s::START_PR_TITLE)
@@ -374,34 +391,37 @@ impl Tab {
                         .child(clip("pr-head", branch.clone()).font_weight(FontWeight::SEMIBOLD))
                         .children(ai_row)
                         .child(field(
-                            s::PR_TITLE,
+                            s::PR_TITLE.get(),
                             Input::new(&t).cleanable(true).into_any_element(),
                         ))
-                        .child(field(s::PR_BODY, Textarea::new(&b).into_any_element()))
                         .child(field(
-                            s::PR_BASE,
+                            s::PR_BODY.get(),
+                            Textarea::new(&b).into_any_element(),
+                        ))
+                        .child(field(
+                            s::PR_BASE.get(),
                             Input::new(&ba).cleanable(true).into_any_element(),
                         ))
                         .when(with_reviewers, |d| {
                             d.child(field(
-                                s::PR_REVIEWERS,
+                                s::PR_REVIEWERS.get(),
                                 Input::new(&rv).cleanable(true).into_any_element(),
                             ))
                         })
                         .when(with_labels, |d| {
                             d.child(field(
-                                s::PR_LABELS,
+                                s::PR_LABELS.get(),
                                 Input::new(&lb).cleanable(true).into_any_element(),
                             ))
                         })
                         .when(with_assignees, |d| {
                             d.child(field(
-                                s::PR_ASSIGNEES_PH,
+                                s::PR_ASSIGNEES_PH.get(),
                                 Input::new(&asg).cleanable(true).into_any_element(),
                             ))
                         })
                         .child(field(
-                            s::PR_ISSUES,
+                            s::PR_ISSUES.get(),
                             Input::new(&is).cleanable(true).into_any_element(),
                         ))
                         .child(
@@ -505,7 +525,7 @@ impl Tab {
             },
             move |this, _, cx| {
                 let link = shared.lock().map(|l| l.clone()).unwrap_or_default();
-                this.op_notice = Some(format!("{} {link}", s::PR_CREATED));
+                this.op_notice = Some(crate::msg!("pr-created-link", link));
                 this.refresh_github(true, cx);
             },
             |this, e, _, _| this.op_error = Some(e),

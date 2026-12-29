@@ -106,10 +106,10 @@ impl Tab {
         let verdict = match &item.kind {
             forge_api::TimelineKind::Comment => None,
             forge_api::TimelineKind::Review(state) => Some(match state.as_str() {
-                "APPROVED" => (s::REVIEW_APPROVED, theme.success),
-                "CHANGES_REQUESTED" => (s::REVIEW_CHANGES, theme.danger),
-                "DISMISSED" => (s::REVIEW_DISMISSED, theme.muted_foreground),
-                _ => (s::REVIEW_COMMENTED, theme.muted_foreground),
+                "APPROVED" => (s::REVIEW_APPROVED.get(), theme.success),
+                "CHANGES_REQUESTED" => (s::REVIEW_CHANGES.get(), theme.danger),
+                "DISMISSED" => (s::REVIEW_DISMISSED.get(), theme.muted_foreground),
+                _ => (s::REVIEW_COMMENTED.get(), theme.muted_foreground),
             }),
         };
         let body: AnyElement = if item.body.trim().is_empty() {
@@ -183,7 +183,7 @@ impl Tab {
                 .text_xs()
                 .text_color(theme.muted_foreground)
                 .child(if edited && !time.is_empty() {
-                    format!("{time} · {}", s::EDITED)
+                    crate::msg!("edited-time", time)
                 } else if edited {
                     s::EDITED.to_string()
                 } else {

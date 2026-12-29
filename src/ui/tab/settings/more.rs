@@ -15,7 +15,7 @@ impl Tab {
         };
         let mut col = div().flex().flex_col().pl_4();
         col = col.child(row(
-            s::SET_AI_CONVENTIONAL,
+            s::SET_AI_CONVENTIONAL.get(),
             Some(s::SETH_AI_CONVENTIONAL.into()),
             switch("set-ai-cc", st.ai.conventional_commits, |s| {
                 s.ai.conventional_commits = !s.ai.conventional_commits
@@ -39,7 +39,7 @@ impl Tab {
                 })
                 .collect();
             col = col.child(row(
-                s::SET_AI_PROFILE,
+                s::SET_AI_PROFILE.get(),
                 None,
                 select("set-ai-profile", choices),
             ));
@@ -49,7 +49,7 @@ impl Tab {
         let program = crate::ai::hosted::service(st.ai.default_choice().provider).is_none();
         let repo_folder = st.ai.default_choice().workdir == crate::ai::WorkdirPolicy::Repository;
         let folder_row = row(
-            s::SET_AI_REPO_FOLDER,
+            s::SET_AI_REPO_FOLDER.get(),
             Some(s::SETH_AI_REPO_FOLDER.into()),
             switch("set-ai-folder", repo_folder, |s| {
                 let id = s.ai.default_choice().id;
@@ -66,7 +66,7 @@ impl Tab {
         );
         col = col.children(program.then_some(folder_row));
         col = col.child(row(
-            s::SET_AI_ADD,
+            s::SET_AI_ADD.get(),
             Some(s::SETH_AI_ADD.into()),
             div()
                 .flex()
@@ -89,7 +89,7 @@ impl Tab {
         let open = page.ai_diy_open;
         col = col.child(div().pt_1().child(self.disclosure(
             "set-ai-diy",
-            s::SET_AI_DIY,
+            s::SET_AI_DIY.get(),
             open,
             cx,
             |p| p.ai_diy_open = !p.ai_diy_open,
@@ -349,7 +349,7 @@ impl Tab {
             None => {
                 col = col.child(row(
                     Item::RepoMore,
-                    s::ACCT_GIT_SIGNIN,
+                    s::ACCT_GIT_SIGNIN.get(),
                     Some(s::ACCT_GIT_SSH.into()),
                     div().into_any_element(),
                 ))
@@ -361,20 +361,20 @@ impl Tab {
                     .unwrap_or_else(|| s::ACCT_GIT_NONE.into());
                 col = col.child(row(
                     Item::RepoMore,
-                    s::ACCT_GIT_SIGNIN,
+                    s::ACCT_GIT_SIGNIN.get(),
                     Some(who.into()),
                     div()
                         .flex()
                         .gap_2()
                         .child(pointer(
-                            small("set-git-login-in", s::GL_SIGN_IN, !busy).on_click(
+                            small("set-git-login-in", s::GL_SIGN_IN.get(), !busy).on_click(
                                 cx.listener(|this, _, w, cx| this.open_git_sign_in(w, cx)),
                             ),
                             !busy,
                         ))
                         .children(si.username.clone().map(|user| {
                             pointer(
-                                small("set-git-login-forget", s::GL_FORGET, !busy).on_click(
+                                small("set-git-login-forget", s::GL_FORGET.get(), !busy).on_click(
                                     cx.listener(move |this, _, w, cx| {
                                         this.forget_git_login(user.clone(), w, cx)
                                     }),
@@ -383,9 +383,11 @@ impl Tab {
                             )
                         }))
                         .child(pointer(
-                            small("set-git-login", s::SET_CHANGE, !busy).on_click(cx.listener(
-                                move |this, _, w, cx| this.prompt_git_login(url.clone(), w, cx),
-                            )),
+                            small("set-git-login", s::SET_CHANGE.get(), !busy).on_click(
+                                cx.listener(move |this, _, w, cx| {
+                                    this.prompt_git_login(url.clone(), w, cx)
+                                }),
+                            ),
                             !busy,
                         ))
                         .into_any_element(),
@@ -397,16 +399,16 @@ impl Tab {
         if l.used {
             let summary: Option<SharedString> = match &l.locks {
                 None => None,
-                Some(Err(e)) => Some(format!("{} {e}", s::RS_LOCKS_ERROR).into()),
+                Some(Err(e)) => Some(crate::msg!("rs-locks-error-e", e).into()),
                 Some(Ok(m)) if m.is_empty() => Some(s::RS_LOCKS_NONE.into()),
                 Some(Ok(_)) => None,
             };
             col = col.child(row(
                 Item::Lfs,
-                s::RS_LOCKS,
+                s::RS_LOCKS.get(),
                 summary,
                 pointer(
-                    small("set-locks", s::RS_LOCKS_LOAD, true)
+                    small("set-locks", s::RS_LOCKS_LOAD.get(), true)
                         .on_click(cx.listener(|this, _, _, cx| this.read_lfs_locks(cx))),
                     true,
                 )
@@ -419,7 +421,7 @@ impl Tab {
                     let who = if lk.ours {
                         s::LFS_LOCKED_BY_YOU.to_string()
                     } else {
-                        format!("{} {}", s::LFS_LOCKED_BY, lk.owner)
+                        crate::msg!("lfs-locked-by-owner", owner = lk.owner)
                     };
                     col = col.child(
                         div()
@@ -462,9 +464,9 @@ impl Tab {
                             this.confirm(
                                 w,
                                 cx,
-                                s::RS_LFS_PRUNE_TITLE,
+                                s::RS_LFS_PRUNE_TITLE.get(),
                                 s::RS_LFS_PRUNE_BODY.into(),
-                                s::RS_LFS_PRUNE,
+                                s::RS_LFS_PRUNE.get(),
                                 |this, w, cx| {
                                     this.doing(s::CLEANING_LFS, "");
                                     this.run_write(
@@ -510,7 +512,7 @@ impl Tab {
         let open = page.repo_details_open;
         col = col.child(div().pt_2().child(self.disclosure(
             "set-repo-details",
-            s::SET_DETAILS,
+            s::SET_DETAILS.get(),
             open,
             cx,
             |p| p.repo_details_open = !p.repo_details_open,
@@ -528,28 +530,32 @@ impl Tab {
             };
             col = col.child(line(
                 "set-d-folder",
-                s::SET_FOLDER,
+                s::SET_FOLDER.get(),
                 state.repo.root.display().to_string(),
             ));
             col = col.child(line(
                 "set-d-format",
-                s::RS_OBJECT_FORMAT,
+                s::RS_OBJECT_FORMAT.get(),
                 crate::ui::strings::object_format(&state.repo.format),
             ));
             if state.repo.bare {
-                col = col.child(line("set-d-bare", s::RS_BARE, s::BARE_NO_WORK_TREE.into()));
+                col = col.child(line(
+                    "set-d-bare",
+                    s::RS_BARE.get(),
+                    s::BARE_NO_WORK_TREE.into(),
+                ));
             }
             if let Some(p) = &state.josh.program {
                 let v = match &rp.josh_version {
                     Some(v) => format!("{} ({v})", p.display()),
                     None => p.display().to_string(),
                 };
-                col = col.child(line("set-d-josh", s::JOSH_PROGRAM, v));
+                col = col.child(line("set-d-josh", s::JOSH_PROGRAM.get(), v));
             }
             if l.used {
                 col = col.child(line(
                     "set-d-lfs",
-                    s::RS_LFS_VERSION,
+                    s::RS_LFS_VERSION.get(),
                     l.version.clone().unwrap_or_default(),
                 ));
             }

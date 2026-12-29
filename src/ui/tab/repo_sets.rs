@@ -145,9 +145,9 @@ impl Tab {
         self.prompt(
             window,
             cx,
-            s::WS_SAVE,
-            vec![(s::WS_NAME, String::new())],
-            s::WS_SAVE_GO,
+            s::WS_SAVE.get(),
+            vec![(s::WS_NAME.get(), String::new())],
+            s::WS_SAVE_GO.get(),
             move |this, vals, _, cx| {
                 let Some(name) = vals.first().and_then(|n| repo_sets::clean_name(n)) else {
                     this.op_error = Some(s::WS_NAME_NEEDED.into());
@@ -196,9 +196,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::WS_REMOVE_TITLE,
+            s::WS_REMOVE_TITLE.get(),
             format!("{name}\n\n{}", s::WS_REMOVE_BODY),
-            s::WS_REMOVE,
+            s::WS_REMOVE.get(),
             move |_, _, cx| {
                 let n = name.clone();
                 app_state::update_settings(cx, move |st| {
@@ -268,7 +268,7 @@ impl Tab {
             let (wf, n) = (weak.clone(), name.clone());
             let (wp, np) = (weak.clone(), name.clone());
             dialog
-                .title(format!("{}: {name}", s::WS_STATUS))
+                .title(crate::msg!("ws-status-name", name))
                 .w(px(600.))
                 .child(body)
                 .footer(
@@ -392,7 +392,7 @@ impl Tab {
             });
             let body = div().flex().flex_col().gap_2().text_sm().children(rows);
             dialog
-                .title(format!("{}: {name}", s::WS_PULLED_TITLE))
+                .title(crate::msg!("ws-pulled-title-name", name))
                 .w(px(600.))
                 .child(body)
                 .footer(

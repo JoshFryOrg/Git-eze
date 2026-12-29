@@ -172,7 +172,7 @@ impl Tab {
                                         format!(
                                             "{} · {}",
                                             c.author_email,
-                                            time::relative(c.author_time, time::now())
+                                            crate::ui::strings::ago(c.author_time, time::now())
                                         ),
                                     )
                                     .text_xs()
@@ -197,16 +197,16 @@ impl Tab {
                                 .id("detail-sha")
                                 .cursor_pointer()
                                 .hover(|d| d.text_color(theme.foreground))
-                                .child(format!("{} {}", s::COMMIT, &c.id[..8]))
+                                .child(crate::msg!("commit-commit", commit = &c.id[..8]))
                                 .tooltip(crate::ui::menus::tip(s::COPY_SHA))
                                 .on_click(move |_, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(full.clone()));
                                 })
                         })
-                        .child(format!(
-                            "{} {}",
-                            s::PARENTS,
-                            c.parents
+                        .child(crate::msg!(
+                            "parents-list",
+                            list = c
+                                .parents
                                 .iter()
                                 .map(|p| p[..8].to_string())
                                 .collect::<Vec<_>>()
@@ -327,7 +327,7 @@ impl Tab {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(theme.muted_foreground)
-                    .child(format!("{} ({})", s::COMMAND_LOG, entries.len())),
+                    .child(crate::msg!("command-log-count", count = entries.len())),
             )
             .child(
                 div()

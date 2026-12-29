@@ -4,7 +4,7 @@
 //! negative control, a bad snippet it must catch, so a broken scanner cannot pass silently.
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::path::{Path, PathBuf};
 
     /// Files that build the shared components themselves, with the reason.
@@ -120,6 +120,20 @@ mod tests {
             seen.push((name.to_string(), pic));
         }
         out
+    }
+
+    /// Every Rust file, with its path.
+    pub(crate) fn sources() -> Vec<(String, String)> {
+        let mut all = Vec::new();
+        files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
+        (all.into_iter())
+            .map(|p| {
+                (
+                    p.display().to_string(),
+                    std::fs::read_to_string(&p).unwrap(),
+                )
+            })
+            .collect()
     }
 
     fn files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -295,15 +309,16 @@ mod tests {
     /// Strings that may say git's word alone, with the reason.
     const PLAIN_ALLOW: &[(&str, &str)] = &[
         (
-            "STASHES",
+            "stashes",
             "the list of what the Stash button set aside, named as the button (D1)",
         ),
+        ("stashes-count", "the same list, with how many"),
         (
-            "CHECKOUT_PR",
+            "checkout-pr",
             "the pull request view's button, worded with the provider",
         ),
         (
-            "MERGE_METHOD_REBASE",
+            "merge-method-rebase",
             "the provider's own name for its merge method",
         ),
     ];
@@ -329,34 +344,34 @@ mod tests {
         None
     }
 
-    /// Each `pub const NAME: &str = "..."` in a strings file, as (name, text).
-    fn string_consts(text: &str) -> Vec<(String, String)> {
+    /// Each message of a language file, as (name, one of its texts): a plural gives one each.
+    fn messages(text: &str) -> Vec<(String, String)> {
         let mut out = Vec::new();
-        let mut rest = text;
-        while let Some(at) = rest.find("pub const ") {
-            rest = &rest[at + 10..];
-            let Some((name, after)) = rest.split_once(": &str =") else {
-                continue;
+        let mut name = "";
+        for line in text.lines().filter(|l| !l.starts_with('#')) {
+            let words = match line.split_once(" =") {
+                Some((id, rest)) if line.starts_with(|c: char| c.is_ascii_lowercase()) => {
+                    name = id;
+                    rest
+                }
+                _ => line.trim_start().trim_start_matches('*'),
             };
-            let Some(open) = after.find('"') else {
-                continue;
+            // A plural's choice: "[one] 1 file".
+            let words = match words.strip_prefix('[').and_then(|w| w.split_once(']')) {
+                Some((_, w)) => w,
+                None => words,
             };
-            let body = &after[open + 1..];
-            let close = body
-                .char_indices()
-                .find(|&(i, c)| c == '"' && !body[..i].ends_with('\\'))
-                .map_or(body.len(), |(i, _)| i);
-            out.push((name.trim().to_string(), body[..close].to_string()));
+            out.push((name.to_string(), words.trim().to_string()));
         }
         out
     }
 
     fn unexplained(text: &str) -> Vec<String> {
-        string_consts(text)
+        messages(text)
             .into_iter()
             .filter(|(name, _)| {
-                !name.ends_with("_TIP")
-                    && !name.starts_with("SETK_")
+                !name.ends_with("-tip")
+                    && !name.starts_with("setk-")
                     && !PLAIN_ALLOW.iter().any(|(n, _)| n == name)
             })
             .filter_map(|(name, value)| {
@@ -397,32 +412,12 @@ mod tests {
     #[test]
     fn git_words_come_with_a_plain_one() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-        let mut found = Vec::new();
-        for f in [
-            "src/ui/strings.rs",
-            "src/ui/strings/features.rs",
-            "src/ui/strings/net.rs",
-            "src/ui/strings/polish.rs",
-            "src/ui/strings/previews.rs",
-            "src/ui/strings/alias.rs",
-            "src/ui/strings/remotes.rs",
-            "src/ui/strings/reviews.rs",
-            "src/ui/strings/flows.rs",
-            "src/ui/strings/runs.rs",
-            "src/ui/strings/terminal.rs",
-            "src/ui/strings/split.rs",
-        ] {
-            found.extend(unexplained(&std::fs::read_to_string(root.join(f)).unwrap()));
-        }
-        // What the app says it is doing: `Doing::new("Switching to", "Switched to")`.
-        let doing = std::fs::read_to_string(root.join("src/ui/strings/activity.rs")).unwrap();
-        for said in doing.split("Doing::new(\"").skip(1) {
-            let said = said.split(')').next().unwrap_or_default();
-            found.extend(bare_git_word(said).map(|w| format!("{said}: \"{w}\"")));
-        }
+        let english = std::fs::read_to_string(root.join("locales/en/main.ftl")).unwrap();
+        assert!(messages(&english).len() > 1500);
+        let found = unexplained(&english);
         assert!(
             found.is_empty(),
-            "say it in plain words, git's word in brackets beside it, or in a _TIP:\n{}",
+            "say it in plain words, git's word in brackets beside it, or in a -tip:\n{}",
             found.join("\n")
         );
         let glossary = std::fs::read_to_string(root.join("GLOSSARY.md")).unwrap();
@@ -432,9 +427,9 @@ mod tests {
                 "GLOSSARY.md has no plain-words row for {row}"
             );
         }
-        let bad = "pub const X: &str = \"HEAD will be detached\";";
-        assert_eq!(unexplained(bad).len(), 1, "negative control");
-        let good = "pub const X: &str = \"Edit commits (rebase)\";\npub const Y_TIP: &str = \"git stash\";\npub const Z: &str = \"Set aside with Stash\";";
+        let bad = "x = HEAD will be detached\ny =\n    { $n ->\n       *[other] { $n } refs\n    }";
+        assert_eq!(unexplained(bad).len(), 2, "negative control");
+        let good = "x = Edit commits (rebase)\ny-tip = git stash\nz = Set aside with Stash";
         assert!(unexplained(good).is_empty(), "{:?}", unexplained(good));
     }
 }

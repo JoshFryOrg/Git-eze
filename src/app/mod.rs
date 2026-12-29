@@ -14,6 +14,7 @@ pub mod finder;
 pub mod flows;
 pub mod github_state;
 pub mod hub;
+pub mod i18n;
 pub mod licences;
 pub mod links;
 pub mod markdown;

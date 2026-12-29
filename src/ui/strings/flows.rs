@@ -1,115 +1,112 @@
 //! The words of saved flows (`ui::tab::flows`, `ui::tab::flow_editor`).
 
+use super::Text;
+use crate::msg;
+
 use crate::app::flows::file::{Problem, StepProblem};
 use crate::app::flows::plan::Act;
 use crate::app::flows::{Owner, Step};
 
-pub const CMD_FLOWS: &str = "Saved flows…";
-pub const FLOWS_TITLE: &str = "Saved flows";
-pub const FLOWS_MINE: &str = "Yours";
-pub const FLOWS_REPO: &str = "In this repository";
-pub const FLOWS_NONE: &str =
-    "A flow is a list of steps run with one press, such as a release: merge, tag, push.";
-pub const FLOW_NEW: &str = "New flow";
-pub const FLOW_RUN: &str = "Run…";
-pub const FLOW_MORE: &str = "More actions";
-pub const FLOW_EDIT: &str = "Edit…";
-pub const FLOW_SHARE: &str = "Share in this repository…";
-pub const FLOW_COPY: &str = "Copy to yours";
-pub const FLOW_REMOVE: &str = "Remove flow…";
-pub const FLOW_REMOVE_TITLE: &str = "Remove this flow?";
-pub const FLOW_REMOVE_GO: &str = "Remove";
-pub const FLOW_SHARE_TITLE: &str = "Share this flow?";
-pub const FLOW_SHARE_GO: &str = "Share";
-pub const FLOW_RUN_GO: &str = "Run flow";
-pub const FLOW_READING: &str = "Working out the steps…";
-pub const RUNNING_FLOW: &str = "Running flow";
-pub const FLOW_STOPPED: &str = "Flow stopped";
-pub const FLOW_CONFLICTS: &str =
-    "The files that clash are listed on the right. Resolve them, then run the flow again.";
-pub const FLOW_CHANGED: &str = "The flow or the repository changed since you looked, so nothing was run. These are its steps now.";
+pub const CMD_FLOWS: Text = Text::new("cmd-flows");
+pub const FLOWS_TITLE: Text = Text::new("flows-title");
+pub const FLOWS_MINE: Text = Text::new("flows-mine");
+pub const FLOWS_REPO: Text = Text::new("flows-repo");
+pub const FLOWS_NONE: Text = Text::new("flows-none");
+pub const FLOW_NEW: Text = Text::new("flow-new");
+pub const FLOW_RUN: Text = Text::new("flow-run");
+pub const FLOW_MORE: Text = Text::new("flow-more");
+pub const FLOW_EDIT: Text = Text::new("flow-edit");
+pub const FLOW_SHARE: Text = Text::new("flow-share");
+pub const FLOW_COPY: Text = Text::new("flow-copy");
+pub const FLOW_REMOVE: Text = Text::new("flow-remove");
+pub const FLOW_REMOVE_TITLE: Text = Text::new("flow-remove-title");
+pub const FLOW_REMOVE_GO: Text = Text::new("flow-remove-go");
+pub const FLOW_SHARE_TITLE: Text = Text::new("flow-share-title");
+pub const FLOW_SHARE_GO: Text = Text::new("flow-share-go");
+pub const FLOW_RUN_GO: Text = Text::new("flow-run-go");
+pub const FLOW_READING: Text = Text::new("flow-reading");
+pub const RUNNING_FLOW: Text = Text::new("running-flow");
+pub const FLOW_STOPPED: Text = Text::new("flow-stopped");
+pub const FLOW_CONFLICTS: Text = Text::new("flow-conflicts");
+pub const FLOW_CHANGED: Text = Text::new("flow-changed");
 
-pub const FLOW_EDIT_TITLE: &str = "Edit flow";
-pub const FLOW_NAME: &str = "Name";
-pub const FLOW_NAME_HINT: &str = "Release";
-pub const FLOW_ADD_STEP: &str = "Add a step";
-pub const FLOW_UP: &str = "Move up";
-pub const FLOW_DOWN: &str = "Move down";
-pub const FLOW_DROP: &str = "Remove step";
-pub const FLOW_SAVE: &str = "Save";
-pub const FLOW_ASKS: &str = "A word in braces, such as {version}, is asked for when the flow runs.";
-pub const FLOW_BRANCH: &str = "Branch";
-pub const FLOW_TAG: &str = "Tag, such as v{version}";
-pub const FLOW_MESSAGE: &str = "Message (optional)";
-pub const FLOW_WORKFLOW: &str = "Workflow";
-pub const FLOW_ON: &str = "Branch or tag (the current one when empty)";
-pub const FLOW_INPUTS: &str = "Values, one NAME=VALUE on each line (optional)";
-pub const FLOW_PROGRAM: &str = "npm test";
-pub const FLOW_PROGRAM_HINT: &str =
-    "One program and what it is given. Pipes and && do not work here.";
-pub const FLOW_NO_SHELL: &str = "Pipes, && and > do not work here. Add a step for each program.";
-pub const FLOW_BAD_INPUT: &str = "Write each value as NAME=VALUE, one on each line.";
+pub const FLOW_EDIT_TITLE: Text = Text::new("flow-edit-title");
+pub const FLOW_NAME: Text = Text::new("flow-name");
+pub const FLOW_NAME_HINT: Text = Text::new("flow-name-hint");
+pub const FLOW_ADD_STEP: Text = Text::new("flow-add-step");
+pub const FLOW_UP: Text = Text::new("flow-up");
+pub const FLOW_DOWN: Text = Text::new("flow-down");
+pub const FLOW_DROP: Text = Text::new("flow-drop");
+pub const FLOW_SAVE: Text = Text::new("flow-save");
+pub const FLOW_ASKS: Text = Text::new("flow-asks");
+pub const FLOW_BRANCH: Text = Text::new("flow-branch");
+pub const FLOW_TAG: Text = Text::new("flow-tag");
+pub const FLOW_MESSAGE: Text = Text::new("flow-message");
+pub const FLOW_WORKFLOW: Text = Text::new("flow-workflow");
+pub const FLOW_ON: Text = Text::new("flow-on");
+pub const FLOW_INPUTS: Text = Text::new("flow-inputs");
+pub const FLOW_PROGRAM: Text = Text::new("flow-program");
+pub const FLOW_PROGRAM_HINT: Text = Text::new("flow-program-hint");
+pub const FLOW_NO_SHELL: Text = Text::new("flow-no-shell");
+pub const FLOW_BAD_INPUT: Text = Text::new("flow-bad-input");
 
 /// Every kind of step, as "Add a step" lists them.
 pub fn flow_kind(s: &Step) -> &'static str {
     match s {
-        Step::Fetch => "Fetch",
-        Step::Switch { .. } => "Switch branch",
-        Step::Pull => "Pull",
-        Step::Merge { .. } => "Merge into the current branch",
-        Step::Push => "Push",
-        Step::Tag { .. } => "Create tag",
-        Step::PushTag { .. } => "Push tag",
-        Step::StartRun { .. } => "Start a CI run",
-        Step::Command { .. } => "Run a program",
+        Step::Fetch => Text::new("flow-kind-fetch").get(),
+        Step::Switch { .. } => Text::new("flow-kind-switch-branch").get(),
+        Step::Pull => Text::new("flow-kind-pull").get(),
+        Step::Merge { .. } => Text::new("flow-kind-merge-into-the").get(),
+        Step::Push => Text::new("flow-kind-push").get(),
+        Step::Tag { .. } => Text::new("flow-kind-create-tag").get(),
+        Step::PushTag { .. } => Text::new("flow-kind-push-tag").get(),
+        Step::StartRun { .. } => Text::new("flow-kind-start-a-ci").get(),
+        Step::Command { .. } => Text::new("flow-kind-run-a-program").get(),
     }
 }
 
 pub fn flow_steps(n: usize) -> String {
-    match n {
-        1 => "1 step".into(),
-        n => format!("{n} steps"),
-    }
+    msg!("flow-steps", n)
 }
 
 /// One step of the preview, filled in; `on` is the branch checked out then.
 pub fn flow_act(a: &Act, on: &str) -> String {
     match a {
-        Act::Fetch => "Fetch from every server".into(),
-        Act::Switch { branch, .. } => format!("Switch to {branch}"),
-        Act::Pull { from, .. } => format!("Pull {from} into {on}"),
-        Act::Merge { branch, .. } => format!("Merge {branch} into {on}"),
-        Act::Push { to, .. } => format!("Push {on} to {to}"),
-        Act::Tag { name, .. } if on.is_empty() => format!("Create tag {name}"),
-        Act::Tag { name, .. } => format!("Create tag {name} on {on}"),
-        Act::PushTag { name, remote } => format!("Push tag {name} to {remote}"),
+        Act::Fetch => msg!("flow-act-fetch-from-every"),
+        Act::Switch { branch, .. } => msg!("flow-act-switch-to", branch),
+        Act::Pull { from, .. } => msg!("flow-act-pull-into", from, on),
+        Act::Merge { branch, .. } => msg!("flow-act-merge-into", branch, on),
+        Act::Push { to, .. } => msg!("flow-act-push-to", on, to),
+        Act::Tag { name, .. } if on.is_empty() => msg!("flow-act-create-tag", name),
+        Act::Tag { name, .. } => msg!("flow-act-create-tag-on", name, on),
+        Act::PushTag { name, remote } => msg!("flow-act-push-tag-to", name, remote),
         Act::StartRun {
             repository,
             workflow,
             on,
             ..
-        } => format!("Start {workflow} in {repository} on {on}"),
-        Act::Command { .. } => "Run a program".into(),
+        } => msg!("flow-act-start-in-on", workflow, repository, on),
+        Act::Command { .. } => msg!("flow-act-run-a-program"),
     }
 }
 
 pub fn flow_run_title(name: &str) -> String {
-    format!("Run {name}?")
+    msg!("flow-run-title", name)
 }
 
 pub fn flow_finished(name: &str, n: usize) -> String {
-    format!("{name} finished: {}.", flow_steps(n))
+    msg!("flow-finished", name, n)
 }
 
 pub fn flow_saved(name: &str) -> String {
-    format!("Saved {name}.")
+    msg!("flow-saved", name)
 }
 
 /// A flow file that can't be used, and why.
 pub fn flow_file_bad(owner: Owner, why: &str) -> String {
     match owner {
-        Owner::Mine => format!("Your saved flows can't be used: {why}."),
-        Owner::Repository => format!("This repository's flows can't be used: {why}."),
+        Owner::Mine => msg!("flow-file-bad-your-saved-flows", why),
+        Owner::Repository => msg!("flow-file-bad-this-repositorys-flows", why),
     }
 }
 
@@ -122,20 +119,20 @@ pub enum FlowMark<'a> {
 
 pub fn flow_mark(m: &FlowMark) -> String {
     match m {
-        FlowMark::Done => "Done".into(),
-        FlowMark::Failed(why) => format!("Failed: {why}"),
-        FlowMark::NotRun => "Did not run".into(),
+        FlowMark::Done => msg!("flow-mark-done"),
+        FlowMark::Failed(why) => msg!("flow-mark-failed", why),
+        FlowMark::NotRun => msg!("flow-mark-did-not-run"),
     }
 }
 
 pub fn flow_share_body(name: &str, file: &str, left_out: &[String], replaces: bool) -> String {
     let mut t = match replaces {
-        true => format!("{name} in {file} is replaced by yours."),
-        false => format!("{name} is added to {file}."),
+        true => msg!("flow-share-replaces", name, file),
+        false => msg!("flow-share-adds", name, file),
     };
-    t.push_str(" Commit that file to share it.");
     if !left_out.is_empty() {
-        t.push_str("\n\nLeft out, because a repository's flow holds git steps only:");
+        t.push_str("\n\n");
+        t.push_str(&msg!("flow-share-left-out"));
         for l in left_out {
             t.push_str(&format!("\n{l}"));
         }
@@ -144,23 +141,23 @@ pub fn flow_share_body(name: &str, file: &str, left_out: &[String], replaces: bo
 }
 
 pub fn flow_shared(file: &str) -> String {
-    format!("Written to {file}. Commit it to share the flow.")
+    msg!("flow-shared", file)
 }
 
 /// Why the flow being edited can't be saved yet.
 pub fn flow_problem(p: &Problem) -> String {
     match p {
-        Problem::NoName => "Give the flow a name.".into(),
-        Problem::BadFlowName => "Use a shorter name, with no hidden characters.".into(),
-        Problem::NoSteps => "Add a step.".into(),
-        Problem::TooManySteps => "That is more steps than a flow can hold.".into(),
+        Problem::NoName => msg!("flow-problem-give-the-flow"),
+        Problem::BadFlowName => msg!("flow-problem-use-a-shorter"),
+        Problem::NoSteps => msg!("flow-problem-add-a-step"),
+        Problem::TooManySteps => msg!("flow-problem-that-is-more"),
         Problem::Step { step, what } => match what {
-            StepProblem::Missing(_) => format!("Fill in step {step}."),
-            what => format!("Step {step}: {what}."),
+            StepProblem::Missing(_) => msg!("flow-problem-fill-in-step", step),
+            what => msg!("flow-problem-step", step, what = what.to_string()),
         },
     }
 }
 
 pub fn flow_taken(name: &str) -> String {
-    format!("You already have a flow called {name}.")
+    msg!("flow-taken", name)
 }

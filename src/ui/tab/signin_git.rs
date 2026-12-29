@@ -48,7 +48,7 @@ fn refusal(e: &LoginError, token: bool) -> String {
         LoginError::NoSecret if token => s::TOK_EMPTY.into(),
         LoginError::NoSecret => s::GL_NO_SECRET.into(),
         LoginError::BadText => s::GL_BAD_TEXT.into(),
-        LoginError::AddressNames(user) => format!("{} {user}", s::GL_ADDRESS_NAMES),
+        LoginError::AddressNames(user) => crate::msg!("gl-address-names-user", user),
         LoginError::Nobody => s::GL_NOBODY.into(),
         LoginError::NotKept => s::GL_NOT_KEPT.into(),
         LoginError::Refused => s::GL_REFUSED.into(),
@@ -70,7 +70,7 @@ impl GitLogin {
         let field = |hidden: bool, hint: &'static str, window: &mut Window, cx: &mut App| {
             cx.new(|cx| InputState::new(window, cx).masked(hidden).placeholder(hint))
         };
-        let name = field(false, s::GL_NAME_HINT, window, cx);
+        let name = field(false, s::GL_NAME_HINT.get(), window, cx);
         let password = field(true, "", window, cx);
         for input in [&name, &password] {
             cx.subscribe_in(input, window, |this, _, ev: &InputEvent, w, cx| {
@@ -103,8 +103,8 @@ impl SignInFlow {
         let host = self.git.as_ref().and_then(|g| g.remote());
         match (self.kind, host, &self.host) {
             (ForgeKind::GitHub, ..) => s::SI_TITLE.into(),
-            (_, Some((t, _)), _) => format!("{} {}", s::GL_TITLE, t.host),
-            (_, None, Some(h)) => format!("{} {h}", s::GL_TITLE),
+            (_, Some((t, _)), _) => crate::msg!("gl-title-host", host = t.host),
+            (_, None, Some(h)) => crate::msg!("gl-title-host-only", host = h),
             _ => s::TOK_SIGN_IN.into(),
         }
     }
@@ -124,12 +124,12 @@ impl SignInFlow {
 
     /// The ways the first screen offers, a token always first.
     pub(super) fn ways(&self) -> Vec<(Way, &'static str, &'static str)> {
-        let mut ways = vec![(Way::Token, "si-way-token", s::SI_WAY_TOKEN)];
+        let mut ways = vec![(Way::Token, "si-way-token", s::SI_WAY_TOKEN.get())];
         if self.kind.capabilities().browser_signin {
-            ways.push((Way::Browser, "si-way-browser", s::SI_WAY_BROWSER));
+            ways.push((Way::Browser, "si-way-browser", s::SI_WAY_BROWSER.get()));
         }
         if !self.through_cli() || self.git.as_ref().is_some_and(|g| g.offered()) {
-            ways.push((Way::Password, "si-way-password", s::GL_WAY_PASSWORD));
+            ways.push((Way::Password, "si-way-password", s::GL_WAY_PASSWORD.get()));
         }
         ways
     }
@@ -345,7 +345,7 @@ impl Tab {
                 if let Some(then) = then {
                     self.signin_carry_on(then, w, cx);
                 }
-                self.op_notice = Some(format!("{} {}.", s::GL_SAVED, target.host));
+                self.op_notice = Some(crate::msg!("gl-saved-host", host = target.host));
                 if self.repo_page.is_some() {
                     self.read_accounts(cx);
                 }
@@ -419,12 +419,15 @@ impl Tab {
             Some(Some(found)) => found,
         };
         if f.password_refused() {
-            return body.child(format!("{} {}", target.host, s::GL_TOKENS_ONLY));
+            return body.child(crate::msg!("gl-tokens-only-host", host = target.host));
         }
         let quiet = |t: &'static str| div().text_sm().text_color(theme.muted_foreground).child(t);
         let kept = match keeper {
             Keeper::Nobody => {
-                details.push(format!("{} {}", s::GL_NOBODY_DETAIL, helper_command()));
+                details.push(crate::msg!(
+                    "gl-nobody-detail-helper-command",
+                    helper_command = helper_command()
+                ));
                 return body.child(s::GL_NOBODY);
             }
             Keeper::PlainFile => s::GL_KEPT_FILE,
@@ -454,11 +457,14 @@ impl Tab {
         };
         let secret = if token { s::SI_TOKEN } else { s::GL_PASSWORD };
         if !(token && target.token_user().is_some()) {
-            body = body.child(field(s::GL_NAME, Input::new(&git.name)));
+            body = body.child(field(s::GL_NAME.get(), Input::new(&git.name)));
         }
-        body.child(field(secret, Input::new(&git.password).cleanable(true)))
-            .when(!token, |d| d.child(quiet(s::GL_TWO_STEP)))
-            .child(quiet(kept))
+        body.child(field(
+            secret.get(),
+            Input::new(&git.password).cleanable(true),
+        ))
+        .when(!token, |d| d.child(quiet(s::GL_TWO_STEP.get())))
+        .child(quiet(kept.get()))
     }
 
     /// The git login screen's main button: Sign in, or the way back to a token; none when there
@@ -509,9 +515,9 @@ impl Tab {
         self.confirm(
             w,
             cx,
-            s::GL_FORGET_TITLE,
+            s::GL_FORGET_TITLE.get(),
             s::GL_FORGET_BODY.into(),
-            s::GL_FORGET,
+            s::GL_FORGET.get(),
             move |this, w, cx| {
                 let user = user.clone();
                 this.doing(s::FORGETTING_LOGIN, "");

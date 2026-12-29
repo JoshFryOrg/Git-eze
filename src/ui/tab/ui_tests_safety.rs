@@ -43,7 +43,7 @@ fn a_blocked_branch_switch_asks_about_the_changes(cx: &mut TestAppContext) {
     assert_eq!(git(&dir, &["branch", "--show-current"]).trim(), "topic");
     assert!(git(&dir, &["stash", "list"]).contains("Left on main"));
     tab.read_with(cx, |t, _| {
-        assert_eq!(t.op_notice.as_deref(), Some(s::SWITCH_LEFT));
+        assert_eq!(t.op_notice.as_deref(), Some(s::SWITCH_LEFT.get()));
         assert_eq!(t.op_error, None);
     });
 }

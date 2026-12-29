@@ -128,7 +128,7 @@ impl Tab {
         if !a.slow {
             return;
         }
-        self.activity_done = Some(a.words(a.doing.done));
+        self.activity_done = Some(a.words(a.doing.done.get()));
         let id = a.id;
         cx.spawn(async move |this, cx| {
             cx.background_executor()
@@ -200,7 +200,7 @@ impl Tab {
                 Bar::new("activity-line")
                     .loading(done.is_none())
                     .value(done.unwrap_or_default())
-                    .accessibility_label(a.words(a.doing.now))
+                    .accessibility_label(a.words(a.doing.now.get()))
                     .with_size(px(2.)),
             ),
         )
@@ -228,7 +228,7 @@ impl Tab {
         }
         let row = row
             .child(crate::ui::pattern::spinner(cx))
-            .child(words(a.words(a.doing.now)));
+            .child(words(a.words(a.doing.now.get())));
         let Some(p) = self.progress.clone() else {
             return Some(row.into_any_element());
         };

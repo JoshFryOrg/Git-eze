@@ -104,11 +104,11 @@ impl Tab {
             .flex()
             .flex_col()
             .gap_2()
-            .child(div().font_weight(FontWeight::SEMIBOLD).child(format!(
-                "{} {}",
-                cards.len(),
-                s::PICKED_SELECTED
-            )))
+            .child(
+                div()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .child(crate::msg!("picked-selected-commits", count = cards.len())),
+            )
             .child(
                 div()
                     .text_xs()
@@ -133,12 +133,9 @@ impl Tab {
             body = body.child(self.picked_card(i, c, &theme, cx));
         }
         if cards.len() > CARDS_SHOWN {
-            body = body.child(
-                div()
-                    .text_xs()
-                    .text_color(theme.muted_foreground)
-                    .child(format!("{} {}", cards.len() - CARDS_SHOWN, s::PICKED_MORE)),
-            );
+            body = body.child(div().text_xs().text_color(theme.muted_foreground).child(
+                crate::msg!("picked-more-count", count = cards.len() - CARDS_SHOWN),
+            ));
         }
         match &picked.files {
             None => Some(
@@ -173,7 +170,7 @@ impl Tab {
                             .flex()
                             .items_center()
                             .justify_between()
-                            .child(heading(format!("{} ({count})", s::CHANGED_FILES)))
+                            .child(heading(crate::msg!("changed-files-count", count)))
                             .child(self.view_toggle(cx)),
                     )
                     .children(rows)
@@ -233,7 +230,7 @@ impl Tab {
                             .text_xs()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.muted_foreground)
-                            .child(format!("{} ({})", s::CHANGED_FILES, files.len())),
+                            .child(crate::msg!("changed-files-count", count = files.len())),
                     )
                     .child(self.view_toggle(cx)),
             )

@@ -21,11 +21,11 @@ pub(super) struct UpdatesPage {
 
 fn tool_name(t: Tool) -> &'static str {
     match t {
-        Tool::App => s::APP_NAME,
+        Tool::App => s::APP_NAME.get(),
         Tool::Git => "git",
         Tool::Gh => "gh",
         Tool::Josh => "josh",
-        Tool::Claude => s::UPD_CLAUDE,
+        Tool::Claude => s::UPD_CLAUDE.get(),
     }
 }
 
@@ -35,18 +35,18 @@ fn error_message(e: &UpdateError) -> String {
         UpdateError::GhSignedOut => s::UPD_GH_SIGNED_OUT.into(),
         UpdateError::NoRelease => s::UPD_NO_RELEASE.into(),
         UpdateError::NoAsset(_) => {
-            format!(
-                "{} {} ({e})",
-                s::UPD_JOSH_NO_ASSET,
-                release::JOSH_INSTALL_DOCS
+            crate::msg!(
+                "upd-josh-no-asset-why",
+                guide = release::JOSH_INSTALL_DOCS,
+                why = e.to_string()
             )
         }
         UpdateError::Offline => s::UPD_OFFLINE.into(),
         UpdateError::RateLimited(Some(m)) => {
-            format!("{} {m} {}", s::UPD_LIMITED_IN, s::UPD_LIMITED_MINUTES)
+            crate::msg!("upd-limited-minutes-left", minutes = m)
         }
         UpdateError::RateLimited(None) => s::UPD_LIMITED.into(),
-        other => format!("{} {other}", s::UPD_FAILED),
+        other => crate::msg!("upd-failed-other", other = other.to_string()),
     }
 }
 
@@ -165,25 +165,23 @@ impl Tab {
         }
         if Platform::current().os == Os::Linux {
             if let Some(p) = self.updates_page.as_mut() {
-                p.error = Some(format!(
-                    "{} {}",
-                    s::UPD_JOSH_NO_ASSET,
-                    release::JOSH_INSTALL_DOCS
+                p.error = Some(crate::msg!(
+                    "upd-josh-no-asset-guide",
+                    guide = release::JOSH_INSTALL_DOCS
                 ));
             }
             cx.notify();
             return;
         }
-        let body = format!(
-            "{} {}",
-            s::UPD_JOSH_BODY,
-            version.unwrap_or_else(|| s::UPD_LATEST.into())
+        let body = crate::msg!(
+            "upd-josh-body-version",
+            version = version.unwrap_or_else(|| s::UPD_LATEST.into())
         );
         self.confirm_as(
             window,
             cx,
             ButtonVariant::Primary,
-            (s::UPD_JOSH_TITLE, s::UPD_INSTALL),
+            (s::UPD_JOSH_TITLE.get(), s::UPD_INSTALL.get()),
             body,
             |this, w, cx| {
                 let (gh, log) = (this.settings.gh(), this.log.clone());
@@ -194,7 +192,8 @@ impl Tab {
                     move || async move { crate::josh::request_install(&gh, &log).await },
                     |this, path, _, cx| {
                         if let Some(p) = this.updates_page.as_mut() {
-                            p.notice = Some(format!("{} {}", s::UPD_JOSH_DONE, path.display()));
+                            p.notice =
+                                Some(crate::msg!("upd-josh-done-path", path = path.display()));
                         }
                         app_state::check_updates(this.log.clone(), cx);
                         // The open repository finds the new josh on its next read.
@@ -242,7 +241,7 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (s::UPD_SELF_TITLE, s::UPD_SELF_OK),
+            (s::UPD_SELF_TITLE.get(), s::UPD_SELF_OK.get()),
             self.self_update_body(&version, cx),
             move |this, w, cx| {
                 let (gh, log) = (this.settings.gh(), this.log.clone());
@@ -305,8 +304,8 @@ impl Tab {
             window,
             cx,
             ButtonVariant::Primary,
-            (s::UPD_CMD_TITLE, s::UPD_RUN),
-            format!("{} {}", s::UPD_CMD_BODY, c.display()),
+            (s::UPD_CMD_TITLE.get(), s::UPD_RUN.get()),
+            crate::msg!("upd-cmd-body-command", command = c.display()),
             move |this, w, cx| {
                 let (c, git, log) = (c.clone(), this.settings.git(), this.log.clone());
                 let shown = c.display();
@@ -317,7 +316,7 @@ impl Tab {
                     move || async move { updates::run_update_command(&c, &git, &log).await },
                     move |this, (), _, cx| {
                         if let Some(p) = this.updates_page.as_mut() {
-                            p.notice = Some(format!("{} {shown}", s::UPD_CMD_DONE));
+                            p.notice = Some(crate::msg!("upd-cmd-done-shown", shown));
                         }
                         app_state::check_updates(this.log.clone(), cx);
                     },
@@ -354,11 +353,13 @@ impl Tab {
                 .child(
                     crate::ui::icons::inline(crate::ui::icons::WHATS_NEW).text_color(theme.accent),
                 )
-                .child(div().flex_1().min_w_0().truncate().child(format!(
-                    "{} {version} {}",
-                    s::APP_NAME,
-                    s::UPD_BANNER_READY
-                )))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .child(crate::msg!("upd-banner-version", version)),
+                )
                 .child(crate::ui::toolbar::pointer(
                     crate::ui::button::in_row(crate::ui::button::primary(
                         "update-now",
@@ -485,7 +486,7 @@ impl Tab {
                                 {
                                     ""
                                 } else {
-                                    s::UPD_UP_TO_DATE
+                                    s::UPD_UP_TO_DATE.get()
                                 },
                             )
                             .into_any_element(),
@@ -545,7 +546,7 @@ impl Tab {
                         }
                         RowAction::ShowCommand(c) => clip(
                             ("upd-cmd", st.tool as usize),
-                            format!("{} {}", s::UPD_CMD_SHOW, c.display()),
+                            crate::msg!("upd-cmd-show-command", command = c.display()),
                         )
                         .into_any_element(),
                         RowAction::JoshDocs => crate::ui::button::secondary(

@@ -9,15 +9,38 @@ pub fn now() -> i64 {
         .unwrap_or(0)
 }
 
-pub fn relative(then: i64, now: i64) -> String {
+/// How long ago, in the largest whole unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ago {
+    Now,
+    Minutes(i64),
+    Hours(i64),
+    Days(i64),
+    Months(i64),
+    Years(i64),
+}
+
+pub fn ago(then: i64, now: i64) -> Ago {
     let secs = (now - then).max(0);
-    let (n, unit) = match secs {
-        0..60 => return "just now".to_string(),
-        60..3_600 => (secs / 60, "minute"),
-        3_600..86_400 => (secs / 3_600, "hour"),
-        86_400..2_592_000 => (secs / 86_400, "day"),
-        2_592_000..31_536_000 => (secs / 2_592_000, "month"),
-        _ => (secs / 31_536_000, "year"),
+    match secs {
+        0..60 => Ago::Now,
+        60..3_600 => Ago::Minutes(secs / 60),
+        3_600..86_400 => Ago::Hours(secs / 3_600),
+        86_400..2_592_000 => Ago::Days(secs / 86_400),
+        2_592_000..31_536_000 => Ago::Months(secs / 2_592_000),
+        _ => Ago::Years(secs / 31_536_000),
+    }
+}
+
+/// In English, for the command line; the windows say it with `ui::strings::ago`.
+pub fn relative(then: i64, now: i64) -> String {
+    let (n, unit) = match ago(then, now) {
+        Ago::Now => return "just now".to_string(),
+        Ago::Minutes(n) => (n, "minute"),
+        Ago::Hours(n) => (n, "hour"),
+        Ago::Days(n) => (n, "day"),
+        Ago::Months(n) => (n, "month"),
+        Ago::Years(n) => (n, "year"),
     };
     format!("{n} {unit}{} ago", if n == 1 { "" } else { "s" })
 }

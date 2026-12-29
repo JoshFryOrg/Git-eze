@@ -93,13 +93,13 @@ pub(super) fn side_names(
         Some(InProgress::Rebase) => (
             s::REBASE_OURS.to_string(),
             match label(theirs_label) {
-                Some(l) => format!("{} {l}", s::REBASE_THEIRS),
+                Some(l) => crate::msg!("rebase-theirs-commit", commit = l),
                 None => s::REBASE_THEIRS.to_string(),
             },
         ),
         _ => {
             let ours = match branch {
-                Some(b) => format!("{b} ({})", s::CURRENT_BRANCH),
+                Some(b) => crate::msg!("current-branch-name", branch = b),
                 None => s::CURRENT_BRANCH.to_string(),
             };
             let theirs = match (op, label(theirs_label)) {
@@ -164,9 +164,8 @@ pub(super) fn preview(bytes: &[u8], max: usize) -> String {
     let mut out = lines[..lines.len().min(max)].join("\n");
     if lines.len() > max {
         out.push_str(&format!(
-            "\n+{} {}",
-            lines.len() - max,
-            s::CONFLICT_MORE_LINES
+            "\n{}",
+            crate::msg!("conflict-more-lines-count", count = lines.len() - max)
         ));
     }
     out
@@ -477,7 +476,7 @@ impl Tab {
             window,
             cx,
             gpui_kit::component::button::ButtonVariant::Primary,
-            (s::MARKERS_LEFT_TITLE, s::SAVE_ANYWAY),
+            (s::MARKERS_LEFT_TITLE.get(), s::SAVE_ANYWAY.get()),
             s::MARKERS_LEFT_DESC.to_string(),
             move |this, window, cx| {
                 let Some(path) = this.conflict.as_ref().map(|e| e.path.clone()) else {
@@ -513,9 +512,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::REOPEN_TITLE,
+            s::REOPEN_TITLE.get(),
             desc,
-            s::REOPEN_OK,
+            s::REOPEN_OK.get(),
             move |this, window, cx| {
                 let p = path.clone();
                 let q = path.clone();

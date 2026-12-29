@@ -121,7 +121,7 @@ impl Tab {
         if p.query.is_empty() {
             for sug in self.suggestions() {
                 if let Some(c) = commands.iter().find(|c| c.id == sug.command_id()) {
-                    let label = format!("{} {}", s::SUGGESTED, c.label);
+                    let label = crate::msg!("suggested-label", label = c.label);
                     let item = CommandItem::new().label(label).action((c.action)());
                     rows.push((item, Pick::Command));
                 }
@@ -144,15 +144,15 @@ impl Tab {
         }
         let mut sections = vec![
             Section {
-                label: s::FIND_COMMANDS,
+                label: s::FIND_COMMANDS.get(),
                 rows,
             },
             Section {
-                label: s::FIND_BRANCHES,
+                label: s::FIND_BRANCHES.get(),
                 rows: p.found.branches.iter().map(branch_row).collect(),
             },
             Section {
-                label: s::FIND_COMMITS,
+                label: s::FIND_COMMITS.get(),
                 rows: self.commit_rows(&p.found.commits, cx),
             },
         ];
@@ -173,7 +173,10 @@ impl Tab {
             .icon(icons::NEW_BRANCH);
         rows.push((new, Pick::NewBranch));
         let label = s::FIND_BRANCHES;
-        let sections = vec![Section { label, rows }];
+        let sections = vec![Section {
+            label: label.get(),
+            rows,
+        }];
         self.with_sections(command.placeholder(s::FIND_BRANCH), sections, cx)
     }
 

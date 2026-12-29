@@ -42,9 +42,15 @@ impl Tab {
     /// "Put it back", confirmed; HEAD is backed up first when it moves.
     fn put_back(&mut self, p: PutBack, what: String, window: &mut Window, cx: &mut Context<Self>) {
         let desc = match &p {
-            PutBack::Reset(id) => format!("{what}\n\n{} {}", s::TL_DESC_RESET, short(id)),
+            PutBack::Reset(id) => format!(
+                "{what}\n\n{}",
+                crate::msg!("tl-desc-reset-to", commit = short(id))
+            ),
             PutBack::Branch { name, id } => {
-                format!("{what}\n\n{} {name} ({})", s::TL_DESC_BRANCH, short(id))
+                format!(
+                    "{what}\n\n{}",
+                    crate::msg!("tl-desc-branch-at", name, commit = short(id))
+                )
             }
             PutBack::File { .. } => format!("{what}\n\n{}", s::TL_DESC_FILE),
             PutBack::Stash { .. } => format!("{what}\n\n{}", s::TL_DESC_STASH),
@@ -53,7 +59,7 @@ impl Tab {
             window,
             cx,
             gpui_kit::component::button::ButtonVariant::Primary,
-            (s::TL_PUT_BACK_TITLE, s::TL_PUT_BACK),
+            (s::TL_PUT_BACK_TITLE.get(), s::TL_PUT_BACK.get()),
             desc,
             move |this, w, cx| {
                 let p = p.clone();
@@ -76,9 +82,9 @@ impl Tab {
         self.confirm(
             window,
             cx,
-            s::BACKUPS_CLEAR_TITLE,
+            s::BACKUPS_CLEAR_TITLE.get(),
             s::BACKUPS_CLEAR_BODY.into(),
-            s::BACKUPS_CLEAR,
+            s::BACKUPS_CLEAR.get(),
             |this, w, cx| {
                 this.doing(s::CLEARING_BACKUPS, "");
                 this.run_write_with(
@@ -89,7 +95,7 @@ impl Tab {
                         r.clear_backups().await.map_err(|e| error_text(&e))
                     },
                     |this, n, _, cx| {
-                        this.op_notice = Some(format!("{n} {}", s::BACKUPS_CLEARED));
+                        this.op_notice = Some(crate::msg!("backups-cleared-count", count = n));
                         if this.show_timeline {
                             this.load_timeline(cx);
                         }
@@ -184,7 +190,7 @@ impl Tab {
                     .w(px(96.))
                     .flex_none()
                     .text_color(theme.muted_foreground)
-                    .child(crate::app::time::relative(m.time, now)),
+                    .child(crate::ui::strings::ago(m.time, now)),
             )
             .child(
                 div()

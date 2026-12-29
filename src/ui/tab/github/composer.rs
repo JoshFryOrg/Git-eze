@@ -150,22 +150,22 @@ impl Tab {
             .px_1()
             .child(button(
                 "isf-open",
-                s::ISSUE_OPEN,
-                s::ISSUE_OPEN_TIP,
+                s::ISSUE_OPEN.get(),
+                s::ISSUE_OPEN_TIP.get(),
                 IssueFilter::Open,
                 cx,
             ))
             .child(button(
                 "isf-closed",
-                s::ISSUE_CLOSED,
-                s::ISSUE_CLOSED_TIP,
+                s::ISSUE_CLOSED.get(),
+                s::ISSUE_CLOSED_TIP.get(),
                 IssueFilter::Closed,
                 cx,
             ))
             .child(button(
                 "isf-mine",
-                s::ISSUE_MINE,
-                s::ISSUE_MINE_TIP,
+                s::ISSUE_MINE.get(),
+                s::ISSUE_MINE_TIP.get(),
                 IssueFilter::Mine,
                 cx,
             ))
