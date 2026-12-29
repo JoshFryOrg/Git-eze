@@ -38,7 +38,8 @@ and record here what they saw; the rest is for the maintainer. When a check is d
 - Settings, AI assistance, "Who answers": Claude to Codex, and the line above following it.
 - `git-eze-cli ai commit-message` through the real `codex` 0.180.0 pointed at a stand-in model on the same computer: the
   message came back, and a model that tried to use a tool was stopped.
-- Still owed: one real answer from Codex with a signed-in account.
+- Codex answering for real, on a made-up repository with the maintainer's own sign-in (12 short requests): every
+  `git-eze-cli ai` suggestion, and Write with AI in the window (the question naming OpenAI, Send, the suggestion).
 
 ## Seen running on 2026-12-29 (0.1.10 debug build with gpui-kit 1.2.0, throwaway repository, 1500 x 900)
 

@@ -211,7 +211,7 @@ pub enum Cmd {
     /// GitHub accounts gh is signed in to, and which one a repository uses.
     #[command(subcommand)]
     Account(AccountCmd),
-    /// AI assistance through the user's own Claude Code: status and suggestions.
+    /// AI assistance through the user's own Claude Code or Codex: status and suggestions.
     #[command(subcommand)]
     Ai(AiCmd),
     /// The running app's windows.
@@ -246,7 +246,7 @@ pub enum SkillCmd {
 
 #[derive(Subcommand, Debug)]
 pub enum AiCmd {
-    /// Whether AI is on, which profile the repository uses, and who is signed in to Claude.
+    /// Whether AI is on, which profile the repository uses, and whether its AI is signed in.
     Status,
     /// Sets up Claude through Anthropic's API, without Claude Code: the API key is read from
     /// standard input, tried, and kept by the system's password store. Requests are charged to
