@@ -43,6 +43,10 @@ pub(super) fn commit_menu(
         let (w, i) = (weak.clone(), id.clone());
         let menu =
             crate::ui::menus::sub(menu, s::REBASE_SUBMENU.get(), window, cx, move |m, _, _| {
+                let m = m.item(
+                    commit_action(&w, s::REBASE_CURRENT_ONTO.get(), &i, Tab::rebase_onto)
+                        .disabled(is_head),
+                );
                 rebase::commit_rebase_items(m, &w, &i, is_head, is_root).item(commit_action(
                     &w,
                     s::DROP_MENU.get(),

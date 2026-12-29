@@ -137,6 +137,7 @@ impl Tab {
             .on_action(cx.listener(|this, _: &GoForward, _, cx| this.go(true, cx)))
             .on_action(cx.listener(|this, _: &FocusGraph, w, cx| this.focus_pane(0, w, cx)))
             .on_action(cx.listener(|this, _: &FocusFiles, w, cx| this.focus_pane(1, w, cx)))
+            .on_action(cx.listener(|this, _: &FilterBranches, w, cx| this.focus_side_filter(w, cx)))
             .on_action(cx.listener(|this, _: &FocusDiff, w, cx| this.focus_pane(2, w, cx)))
             .on_action(cx.listener(|this, _: &FileNext, w, cx| this.step_file(1, w, cx)))
             .on_action(cx.listener(|this, _: &FilePrev, w, cx| this.step_file(-1, w, cx)))

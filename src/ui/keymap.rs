@@ -55,6 +55,7 @@ actions!(
         CloseSearch,
         NewTab,
         CloseTab,
+        ReopenTab,
         NextTab,
         PrevTab,
         NewWindow,
@@ -70,6 +71,8 @@ actions!(
         FocusGraph,
         FocusFiles,
         FocusDiff,
+        FilterBranches,
+        CloseSideFilter,
         FileNext,
         FilePrev,
         OpenFile,
@@ -241,6 +244,13 @@ pub fn commands() -> Vec<Command> {
             None
         ),
         cmd!(
+            "reopen-tab",
+            s::CMD_REOPEN_TAB.get(),
+            ReopenTab,
+            [concat!(MOD!(), "-shift-t")],
+            None
+        ),
+        cmd!(
             "next-tab",
             s::CMD_NEXT_TAB.get(),
             NextTab,
@@ -404,6 +414,20 @@ pub fn commands() -> Vec<Command> {
             FocusDiff,
             [concat!(MOD!(), "-3")],
             None
+        ),
+        cmd!(
+            "filter-branches",
+            s::CMD_SIDE_FILTER.get(),
+            FilterBranches,
+            [concat!(MOD!(), "-alt-f")],
+            None
+        ),
+        cmd!(
+            "close-branch-filter",
+            s::CMD_CLOSE_SIDE_FILTER.get(),
+            CloseSideFilter,
+            ["escape"],
+            Some("SideFilter")
         ),
         cmd!("go-back", s::CMD_BACK.get(), GoBack, ["alt-left"], None),
         cmd!(

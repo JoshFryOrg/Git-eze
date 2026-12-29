@@ -48,6 +48,7 @@ pub fn area_of(id: &str) -> Area {
         | "set-alias"
         | "new-tab"
         | "close-tab"
+        | "reopen-tab"
         | "next-tab"
         | "prev-tab"
         | "new-window"
@@ -71,8 +72,14 @@ pub fn area_of(id: &str) -> Area {
         | "save-view"
         | "choose-folders"
         | "make-faster" => Area::Graph,
-        "open-search" | "search-next" | "search-prev" | "search-box-next" | "search-box-prev"
-        | "close-search" => Area::Search,
+        "open-search"
+        | "search-next"
+        | "search-prev"
+        | "search-box-next"
+        | "search-box-prev"
+        | "close-search"
+        | "filter-branches"
+        | "close-branch-filter" => Area::Search,
         "file-next" | "file-prev" | "open-file" | "collapse-folders" | "expand-folders"
         | "stage-all" | "unstage-all" | "edit-file" | "save-file" | "back-to-diff"
         | "open-in-editor" => Area::Files,

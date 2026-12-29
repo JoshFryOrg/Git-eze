@@ -118,7 +118,7 @@ impl Tab {
 
     /// Forgets what was read from the old remotes' provider (pull requests, issues, which tags
     /// are on the server): the refresh that follows reads it again for the remotes there are now.
-    fn forget_provider(&mut self) {
+    pub(super) fn forget_provider(&mut self) {
         if let Some(state) = self.repo.as_mut() {
             state.github = Default::default();
             state.remote_tags = None;
@@ -131,17 +131,42 @@ pub(super) fn remote_menu(
     weak: WeakEntity<Tab>,
     name: String,
 ) -> impl Fn(Menu, &mut Window, &mut Context<Menu>) -> Menu + 'static {
-    move |menu, _, _| {
-        let (weak, name) = (weak.clone(), name.clone());
-        menu.item(
-            crate::ui::menus::item(s::REMOVE_REMOTE_MENU).on_click(move |_, window, cx| {
+    move |mut menu, _, cx| {
+        let tab = weak.upgrade();
+        let url = tab.as_ref().and_then(|t| t.read(cx).remote_url(&name));
+        let page = tab.as_ref().and_then(|t| t.read(cx).remote_page(&name));
+        let act = |label: String, f: fn(&mut Tab, String, &mut Window, &mut Context<Tab>)| {
+            let (weak, name) = (weak.clone(), name.clone());
+            crate::ui::menus::item(label).on_click(move |_, window, cx| {
                 let _ = weak.update(cx, |this, cx| {
                     if this.can_act() {
-                        this.remove_remote(name.clone(), window, cx)
+                        f(this, name.clone(), window, cx)
                     }
                 });
-            }),
-        )
+            })
+        };
+        menu = menu
+            .item(act(crate::msg!("fetch-remote-named", name), Tab::fetch_one))
+            .item(act(
+                s::REMOTE_ADDRESS_MENU.to_string(),
+                Tab::ask_remote_address,
+            ))
+            .separator();
+        if let Some(page) = page {
+            menu = menu.item(
+                crate::ui::menus::item(s::OPEN_IN_BROWSER)
+                    .on_click(move |_, _, cx| cx.open_url(&page)),
+            );
+        }
+        if let Some(url) = url {
+            // A password in the address stays out of the clipboard.
+            let url = crate::git::runner::hide_passwords(&url);
+            menu = menu.item(crate::ui::menus::item(s::COPY_REMOTE_ADDRESS).on_click(
+                move |_, _, cx| cx.write_to_clipboard(ClipboardItem::new_string(url.clone())),
+            ));
+        }
+        menu.separator()
+            .item(act(s::REMOVE_REMOTE_MENU.to_string(), Tab::remove_remote))
     }
 }
 

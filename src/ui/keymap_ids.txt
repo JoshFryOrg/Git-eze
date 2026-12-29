@@ -6,6 +6,7 @@ new-repo
 set-alias
 new-tab
 close-tab
+reopen-tab
 next-tab
 prev-tab
 new-window
@@ -31,6 +32,8 @@ zoom-reset
 focus-graph
 focus-files
 focus-diff
+filter-branches
+close-branch-filter
 go-back
 go-forward
 select-next

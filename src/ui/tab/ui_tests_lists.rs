@@ -1,10 +1,12 @@
-//! UI tests of the lists: whole folders staged, the next version offered, and Pull all.
+//! UI tests of the lists: whole folders staged, the next version offered, Pull all, what the
+//! left panel's menus do to branches not checked out, its filter, and the tabs.
 
 use std::path::Path;
 
 use gpui_kit::TestAppContext;
 use gpui_kit::test::TestWindowExt;
 
+use super::branches::{Other, SideItem};
 use super::ui_tests::{dialog_open, open_repo, small_repo};
 use crate::app::repo_view::Selection;
 use crate::app::settings::ThemeChoice;
@@ -174,4 +176,202 @@ fn stage_items_have_their_own_icons_not_the_tag() {
     assert_eq!(icons::for_menu(s::STAGE_FOLDER.get()), icons::STAGE);
     assert_eq!(icons::for_menu(s::UNSTAGE_FOLDER.get()), icons::UNSTAGE);
     assert_eq!(icons::for_menu(s::CREATE_TAG.get()), icons::TAG);
+}
+
+/// The local branch `name` as the open tab lists it.
+fn branch(h: &Harness, cx: &mut TestAppContext, name: &str) -> crate::git::refs::Ref {
+    h.tab(cx, 0).read_with(cx, |t, _| {
+        let refs = &t.repo.as_ref().unwrap().refs;
+        let found = refs.iter().find(|r| r.name == name);
+        found.expect("the branch is listed").clone()
+    })
+}
+
+/// While on `main`, a branch behind it offers to catch up from its own menu, and does; one with
+/// work of its own offers a merge instead, and one open in another worktree neither.
+#[gpui_kit::test]
+fn another_branch_catches_up_from_its_menu(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["branch", "develop"]);
+    git(&dir, &["branch", "held"]);
+    git(&dir, &["worktree", "add", "-q", "../held", "held"]);
+    git(&dir, &["checkout", "-q", "-b", "own"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+    git(&dir, &["checkout", "-q", "main"]);
+    git(&dir, &["commit", "-q", "--allow-empty", "-m", "ahead"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let offered = |cx: &mut TestAppContext, name: &str| {
+        let r = branch(&h, cx, name);
+        tab.read_with(cx, |t, _| t.other_branch_actions(&r))
+    };
+    let catch_up = Other::CatchUp {
+        name: "main".into(),
+        full: "refs/heads/main".into(),
+    };
+    assert_eq!(offered(cx, "develop"), std::slice::from_ref(&catch_up));
+    let merge = Other::MergeCurrent {
+        current: "main".into(),
+    };
+    assert_eq!(offered(cx, "own"), [merge]);
+    assert_eq!(offered(cx, "held"), []);
+    assert_eq!(offered(cx, "main"), []);
+    h.with(cx, |w, cx| {
+        tab.update(cx, |t, cx| t.run_other("develop".into(), catch_up, w, cx))
+    });
+    h.settle(cx);
+    tab.read_with(cx, |t, _| assert_eq!(t.op_error, None));
+    assert_eq!(
+        git(&dir, &["log", "-1", "--format=%s", "develop"]),
+        "ahead\n"
+    );
+    assert_eq!(git(&dir, &["branch", "--show-current"]), "main\n");
+    assert_eq!(offered(cx, "develop"), [], "nothing left to do");
+}
+
+/// A branch not checked out is pushed from its menu, and a tag taken off the server alone.
+#[gpui_kit::test]
+fn another_branch_is_pushed_and_a_tag_leaves_the_server(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let server = tmp.path().join("server.git");
+    git(&dir, &["init", "-q", "--bare", "../server.git"]);
+    git(&dir, &["remote", "add", "origin", "../server.git"]);
+    git(&dir, &["branch", "develop"]);
+    git(&dir, &["tag", "v1"]);
+    git(&dir, &["push", "-q", "origin", "main", "v1"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let r = branch(&h, cx, "develop");
+    tab.read_with(cx, |t, _| {
+        assert_eq!(t.other_branch_actions(&r), [Other::Push])
+    });
+    h.with(cx, |w, cx| {
+        tab.update(cx, |t, cx| {
+            t.run_other("develop".into(), Other::Push, w, cx)
+        })
+    });
+    h.settle(cx);
+    assert!(git(&server, &["branch"]).contains("develop"));
+    let r = branch(&h, cx, "develop");
+    tab.read_with(cx, |t, _| assert_eq!(t.other_branch_actions(&r), []));
+    h.with(cx, |w, cx| {
+        tab.update(cx, |t, cx| t.delete_remote_tag("v1".into(), w, cx))
+    });
+    h.settle(cx);
+    assert_eq!(git(&server, &["tag"]), "v1\n", "it asks first");
+    click(&h, cx, "ask-ok");
+    h.settle(cx);
+    assert_eq!(git(&server, &["tag"]), "");
+    assert_eq!(git(&dir, &["tag"]), "v1\n");
+}
+
+/// The box above the left panel lists only what holds the words typed, in closed folders and
+/// sections too; Escape shows everything again.
+#[gpui_kit::test]
+fn typing_above_the_left_panel_filters_branches_and_tags(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    for b in ["fix/login", "fix/logout", "feat/pay"] {
+        git(&dir, &["branch", b]);
+    }
+    git(&dir, &["tag", "login-v1"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let names = |cx: &mut TestAppContext| -> Vec<String> {
+        tab.read_with(cx, |t, cx| {
+            let refs = &t.repo.as_ref().unwrap().refs;
+            let items = t.side_items(cx).into_iter();
+            items
+                .filter_map(|i| match i {
+                    SideItem::Branch { at, .. } | SideItem::Tag { at, .. } => {
+                        Some(refs[at].name.clone())
+                    }
+                    _ => None,
+                })
+                .collect()
+        })
+    };
+    let all = names(cx);
+    assert_eq!(all.len(), 5);
+    tab.update(cx, |t, _| {
+        t.closed_folders.insert("local:fix".into());
+        t.collapsed.insert("tags".into());
+    });
+    h.with(cx, |w, cx| w.press("secondary-alt-f", cx));
+    h.with(cx, |w, cx| w.input("LOGIN", cx));
+    h.settle(cx);
+    assert_eq!(names(cx), ["fix/login", "login-v1"]);
+    h.with(cx, |w, cx| w.input("zzz", cx));
+    h.settle(cx);
+    let only = tab.read_with(cx, |t, cx| t.side_items(cx));
+    assert_eq!(only, [SideItem::NoMatch]);
+    h.with(cx, |w, cx| w.press("escape", cx));
+    h.settle(cx);
+    assert_eq!(
+        names(cx),
+        ["feat/pay", "main"],
+        "what was closed is closed again"
+    );
+    tab.update(cx, |t, _| {
+        t.closed_folders.clear();
+        t.collapsed.clear();
+    });
+    assert_eq!(names(cx), all);
+}
+
+/// A remote's address changes from its menu, and its branches are read from there.
+#[gpui_kit::test]
+fn a_remotes_address_is_changed(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let server = small_repo(tmp.path(), "server");
+    git(&server, &["branch", "theirs"]);
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["remote", "add", "origin", "../nowhere"]);
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |w, cx| {
+        tab.update(cx, |t, cx| t.ask_remote_address("origin".into(), w, cx))
+    });
+    h.settle(cx);
+    let address = server.to_str().unwrap().to_string();
+    h.with(cx, |w, cx| {
+        w.press("secondary-a", cx);
+        w.input(&address, cx)
+    });
+    click(&h, cx, "ask-ok");
+    h.settle(cx);
+    assert_eq!(git(&dir, &["remote", "get-url", "origin"]).trim(), address);
+    assert!(git(&dir, &["branch", "-r"]).contains("origin/theirs"));
+}
+
+/// Close tabs to the right leaves the others; Reopen closed tab brings back the last one closed.
+#[gpui_kit::test]
+fn tabs_to_the_right_close_and_the_last_closed_reopens(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dirs: Vec<_> = ["a", "b", "c"]
+        .map(|n| small_repo(tmp.path(), n))
+        .into_iter()
+        .collect();
+    let h = crate::ui::test_harness::open(cx, dirs.clone(), ThemeChoice::Dark);
+    h.settle(cx);
+    let roots = |cx: &mut TestAppContext| -> Vec<_> {
+        (0..h.tab_count(cx))
+            .map(|i| h.tab(cx, i).read_with(cx, |t, _| t.root().unwrap()))
+            .collect()
+    };
+    h.with(cx, |w, cx| {
+        h.shell.update(cx, |t, cx| t.close_right(0, w, cx))
+    });
+    h.settle(cx);
+    assert_eq!(roots(cx), dirs[..1]);
+    for back in [2, 1] {
+        h.with(cx, |w, cx| w.press("secondary-shift-t", cx));
+        h.settle(cx);
+        assert_eq!(roots(cx).last(), Some(&dirs[back]));
+    }
+    h.with(cx, |w, cx| w.press("secondary-shift-t", cx));
+    h.settle(cx);
+    assert_eq!(h.tab_count(cx), 3, "nothing more to bring back");
 }

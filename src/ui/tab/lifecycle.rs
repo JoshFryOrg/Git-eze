@@ -24,6 +24,7 @@ impl Tab {
         let focus = cx.focus_handle();
         window.focus(&focus, cx);
         let commit_box = Self::new_commit_box(window, cx);
+        let side_filter = branches::SideFilter::new(window, cx);
         let diff_split = settings.diff_split;
         let diff_wrap = diff_wrap::Wrap::new(settings.diff_wrap);
         let mut this = Self {
@@ -125,6 +126,7 @@ impl Tab {
             pr_filter: Default::default(),
             collapsed: Default::default(),
             closed_folders: Default::default(),
+            side_filter,
             side_list: ListState::new(0, ListAlignment::Top, px(200.)),
             side_rows: Default::default(),
             menu_row: None,
@@ -417,6 +419,7 @@ impl Tab {
                     github,
                     forge,
                     crate::git::repo::remote_forges_in(&config, &forge_hosts),
+                    config.urls,
                 );
                 let remotes = config.names;
                 Ok::<_, GitError>((
@@ -457,7 +460,12 @@ impl Tab {
                                 state.speedup = Speedup::Running;
                                 start_speedup = true;
                             }
-                            (state.github_repo, state.forge, state.remote_forges) = github;
+                            (
+                                state.github_repo,
+                                state.forge,
+                                state.remote_forges,
+                                state.remote_urls,
+                            ) = github;
                             read_accounts = app_state::accounts_unasked(&state.forge, cx);
                             let keep = state.selected_commit().map(|c| c.id.clone());
                             state.status = Some(status);

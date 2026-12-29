@@ -13,7 +13,9 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::app_state;
-use super::keymap::{CloseTab, MoveTabToNewWindow, NewTab, NewWindow, NextTab, PrevTab, Quit};
+use super::keymap::{
+    CloseTab, MoveTabToNewWindow, NewTab, NewWindow, NextTab, PrevTab, Quit, ReopenTab,
+};
 use super::labels::clip;
 use super::strings as s;
 use super::tab::{Moved, Tab, TabEvent, TabMark};
@@ -31,9 +33,14 @@ pub(crate) use drag::from_screen;
 /// What quitting goes on to once a window has nothing left to lose.
 type Then = Box<dyn FnOnce(&mut App)>;
 
+/// How many closed tabs a window can bring back.
+const CLOSED_KEPT: usize = 20;
+
 pub struct Shell {
     tabs: Vec<Entity<Tab>>,
     active: usize,
+    /// The folders of tabs closed in this window, the last one last (Reopen closed tab).
+    closed: Vec<PathBuf>,
     bounds: Option<crate::app::session::Bounds>,
     maximized: bool,
     drag: Option<drag::Drag>,
@@ -56,6 +63,7 @@ impl Shell {
         let mut this = Self {
             tabs: Vec::new(),
             active: 0,
+            closed: Vec::new(),
             bounds: None,
             maximized: false,
             drag: None,
@@ -349,6 +357,7 @@ impl Shell {
         self.guarded(ix, true, window, cx, move |this, w, cx| {
             let close = move |this: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
                 if let Some(ix) = this.index_of(id) {
+                    this.remember_closed(ix, cx);
                     this.close_now(ix, w, cx)
                 }
             };
@@ -356,6 +365,26 @@ impl Shell {
                 close(this, w, cx);
             }
         });
+    }
+
+    /// Keeps the repository of the tab at `ix`, about to close, for Reopen closed tab.
+    fn remember_closed(&mut self, ix: usize, cx: &App) {
+        let folder = self.tabs.get(ix).and_then(|t| t.read(cx).session_folder());
+        if let Some(folder) = folder {
+            self.closed.push(folder);
+            let over = self.closed.len().saturating_sub(CLOSED_KEPT);
+            self.closed.drain(..over);
+        }
+    }
+
+    /// Opens the tab closed last in this window again. A folder deleted since is passed over.
+    fn reopen_closed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        while let Some(folder) = self.closed.pop() {
+            if folder.is_dir() {
+                self.add_tab(Some(folder), window, cx);
+                return;
+            }
+        }
     }
 
     /// Closes a tab; the last tab of a window becomes a welcome tab.
@@ -491,6 +520,7 @@ impl Shell {
             .map(|p| p.display().to_string())
             .unwrap_or_else(|| title.to_string());
         let has_repo = t.read(cx).root().is_some();
+        let nearby = (ix + 1 < self.tabs.len(), !self.closed.is_empty());
         let mark = t.read(cx).tab_mark();
         let mut tip = tip;
         for line in mark
@@ -586,43 +616,46 @@ impl Shell {
                 cx.new(|_| Ghost(title))
             })
             .context_menu(crate::ui::menus::full(move |menu: PopupMenu, _, _| {
-                tab_menu(menu, ix, &w1, &others, has_repo)
+                tab_menu(menu, ix, &w1, &others, has_repo, nearby)
             }))
     }
 
     fn close_others(&mut self, keep: usize, window: &mut Window, cx: &mut Context<Self>) {
-        // Another tab with unsaved edits asks first, one at a time.
         let Some(kept) = self.tabs.get(keep).map(|t| t.entity_id()) else {
             return;
         };
-        if let Some(ix) =
-            (0..self.tabs.len()).find(|&i| i != keep && self.tabs[i].read(cx).editor_dirty())
-        {
+        let others = self.tabs.iter().map(|t| t.entity_id());
+        let others = others.filter(|id| *id != kept).collect();
+        self.close_all(others, window, cx);
+    }
+
+    pub(super) fn close_right(&mut self, of: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let right = self.tabs.iter().skip(of + 1);
+        let right = right.map(|t| t.entity_id()).collect();
+        self.close_all(right, window, cx);
+    }
+
+    /// Closes the tabs `ids`. One with unsaved edits asks first, one at a time, then what runs in
+    /// their terminals is asked about; Cancel leaves every tab open.
+    fn close_all(&mut self, ids: Vec<EntityId>, window: &mut Window, cx: &mut Context<Self>) {
+        let dirty = |t: &Entity<Tab>| ids.contains(&t.entity_id()) && t.read(cx).editor_dirty();
+        if let Some(ix) = self.tabs.iter().position(dirty) {
             self.guarded(ix, true, window, cx, move |this, w, cx| {
-                if let Some(keep) = this.index_of(kept) {
-                    this.close_others(keep, w, cx)
-                }
+                this.close_all(ids, w, cx)
             });
             return;
         }
-        let only = move |this: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
-            if let Some(keep) = this.index_of(kept) {
-                let t = this.tabs[keep].clone();
-                this.tabs = vec![t];
-                this.active = 0;
-                this.focus_active(w, cx);
-                cx.defer(app_state::save_session);
-                cx.notify();
+        let closing = ids.clone();
+        let close = move |this: &mut Self, w: &mut Window, cx: &mut Context<Self>| {
+            for id in &closing {
+                if let Some(ix) = this.index_of(*id) {
+                    this.remember_closed(ix, cx);
+                    this.close_now(ix, w, cx);
+                }
             }
         };
-        let others: Vec<EntityId> = self
-            .tabs
-            .iter()
-            .map(|t| t.entity_id())
-            .filter(|id| *id != kept)
-            .collect();
-        if self.terminals_free(&others, window, cx, only) {
-            only(self, window, cx);
+        if self.terminals_free(&ids, window, cx, close.clone()) {
+            close(self, window, cx);
         }
     }
 }
@@ -659,6 +692,7 @@ impl Render for Shell {
                 let ix = this.active;
                 this.close(ix, w, cx)
             }))
+            .on_action(cx.listener(|this, _: &ReopenTab, w, cx| this.reopen_closed(w, cx)))
             .on_action(cx.listener(|this, _: &NextTab, w, cx| this.step(1, w, cx)))
             .on_action(cx.listener(|this, _: &PrevTab, w, cx| this.step(-1, w, cx)))
             .on_action(cx.listener(|this, _: &MoveTabToNewWindow, w, cx| {
@@ -764,6 +798,8 @@ fn tab_menu(
     w1: &WeakEntity<Shell>,
     others: &[(AnyWindowHandle, String)],
     has_repo: bool,
+    // Whether tabs stand to its right, and whether one closed can come back.
+    (right, closed): (bool, bool),
 ) -> PopupMenu {
     let (a, b, c) = (w1.clone(), w1.clone(), w1.clone());
     let mut menu = menu
@@ -776,7 +812,24 @@ fn tab_menu(
             crate::ui::menus::item(s::TAB_CLOSE_OTHERS).on_click(move |_, w, cx| {
                 let _ = b.update(cx, |t, cx| t.close_others(ix, w, cx));
             }),
-        )
+        );
+    if right {
+        let w1 = w1.clone();
+        menu = menu.item(
+            crate::ui::menus::item(s::TAB_CLOSE_RIGHT).on_click(move |_, w, cx| {
+                let _ = w1.update(cx, |t, cx| t.close_right(ix, w, cx));
+            }),
+        );
+    }
+    if closed {
+        let w1 = w1.clone();
+        menu = menu.item(
+            crate::ui::menus::item(s::CMD_REOPEN_TAB).on_click(move |_, w, cx| {
+                let _ = w1.update(cx, |t, cx| t.reopen_closed(w, cx));
+            }),
+        );
+    }
+    menu = menu
         .separator()
         .item(
             crate::ui::menus::item(s::TAB_MOVE_NEW_WINDOW).on_click(move |_, w, cx| {

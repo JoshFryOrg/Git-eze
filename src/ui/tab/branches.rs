@@ -733,6 +733,7 @@ pub(super) fn ref_menu(
                         item(s::MERGE_INTO_CURRENT.get(), n.clone(), Tab::merge_branch)
                             .disabled(r.is_head),
                     );
+                let m = elsewhere::other_branch_items(m, &weak, &r, cx);
                 let m = if r.is_head {
                     m.item(crate::ui::menus::item(s::REBASE_SUBMENU).disabled(true))
                 } else {
@@ -778,14 +779,16 @@ pub(super) fn ref_menu(
                     .separator()
                     .map(|m| super::stacks::stack_items(m, &weak, &n, in_stack, can_cr))
                     .separator();
-                let (name, link) = (
+                let (name, tip, link) = (
                     n.clone(),
+                    r.target.clone(),
                     github
                         .as_ref()
                         .map(|g| crate::git::history::github_branch_url(g, &n)),
                 );
                 crate::ui::menus::sub(m, s::COPY_SUBMENU.get(), window, cx, move |m, _, _| {
                     m.item(copy(s::COPY_BRANCH_NAME.get(), name.clone()))
+                        .item(copy(s::COPY_SHA.get(), tip.clone()))
                         .item(match &link {
                             Some(l) => copy(s::COPY_BRANCH_LINK.get(), l.clone()),
                             None => crate::ui::menus::item(s::COPY_BRANCH_LINK).disabled(true),
@@ -793,6 +796,12 @@ pub(super) fn ref_menu(
                 })
             }
             RefKind::Remote => {
+                let (name, tip) = (n.clone(), r.target.clone());
+                let link = github.as_ref().and_then(|g| {
+                    // The provider read is origin's: another remote's branch is not there.
+                    let short = n.strip_prefix("origin/")?;
+                    Some(crate::git::history::github_branch_url(g, short))
+                });
                 let m = menu
                     .item(item(
                         s::CHECKOUT_TRACKING.get(),
@@ -810,7 +819,7 @@ pub(super) fn ref_menu(
                         n.clone(),
                         Tab::merge_branch,
                     ));
-                crate::ui::menus::sub(
+                let m = crate::ui::menus::sub(
                     m,
                     s::REBASE_SUBMENU.get(),
                     window,
@@ -824,25 +833,49 @@ pub(super) fn ref_menu(
                     n.clone(),
                     Tab::delete_remote_branch,
                 ))
-                .separator()
-                .item(copy(s::COPY_BRANCH_NAME.get(), n))
+                .item(item(s::WT_CREATE.get(), n, |t, n, w, c| {
+                    t.create_worktree(n, None, w, c)
+                }))
+                .separator();
+                copy_sub(m, s::COPY_BRANCH_NAME.get(), name, tip, link, window, cx)
             }
-            RefKind::Tag => menu
-                .item(item(
-                    s::CHECKOUT_DETACHED.get(),
-                    r.target.clone(),
-                    Tab::checkout_commit,
-                ))
-                .item(item(
-                    s::CREATE_BRANCH_HERE.get(),
-                    r.target.clone(),
-                    Tab::create_branch_at,
-                ))
+            RefKind::Tag => {
+                let link = github
+                    .as_ref()
+                    .map(|g| crate::git::history::github_branch_url(g, &n));
+                let tip = r.target.clone();
+                let m = menu
+                    .item(item(
+                        s::CHECKOUT_DETACHED.get(),
+                        r.target.clone(),
+                        Tab::checkout_commit,
+                    ))
+                    .item(item(
+                        s::CREATE_BRANCH_HERE.get(),
+                        r.target.clone(),
+                        Tab::create_branch_at,
+                    ))
+                    .item(item(
+                        s::MERGE_INTO_CURRENT.get(),
+                        n.clone(),
+                        Tab::merge_branch,
+                    ));
+                let m = crate::ui::menus::sub(
+                    m,
+                    s::REBASE_SUBMENU.get(),
+                    window,
+                    cx,
+                    rebase_sub(n.clone()),
+                )
+                .item(item(s::WT_CREATE.get(), r.target.clone(), |t, id, w, c| {
+                    t.create_worktree(id, None, w, c)
+                }))
                 .separator()
                 .item(item(s::PUSH_TAG.get(), n.clone(), Tab::push_tag))
-                .item(item(s::DELETE_TAG_MENU.get(), n.clone(), Tab::delete_tag))
-                .separator()
-                .item(copy(s::COPY_TAG_NAME.get(), n)),
+                .item(item(s::DELETE_TAG_MENU.get(), n.clone(), Tab::delete_tag));
+                let m = elsewhere::remote_tag_items(m, &weak, &n, cx).separator();
+                copy_sub(m, s::COPY_TAG_NAME.get(), n, tip, link, window, cx)
+            }
             RefKind::Stash => menu
                 .item(item(s::STASH_APPLY.get(), n.clone(), Tab::stash_apply))
                 .item(item(s::STASH_POP.get(), n.clone(), Tab::stash_pop))
@@ -855,6 +888,32 @@ pub(super) fn ref_menu(
         let built = super::start_run::with_start_run(built, &weak, &r, cx);
         super::explore::ref_explore_items(built, &weak, &r, soloing, window, cx)
     }
+}
+
+/// The Copy submenu of a remote branch or a tag: its name, its commit and its page's address.
+fn copy_sub(
+    menu: Menu,
+    name_label: &'static str,
+    name: String,
+    tip: String,
+    link: Option<String>,
+    window: &mut Window,
+    cx: &mut Context<Menu>,
+) -> Menu {
+    crate::ui::menus::sub(menu, s::COPY_SUBMENU.get(), window, cx, move |m, _, _| {
+        let copy = |label: &'static str, text: String| {
+            crate::ui::menus::item(label).on_click(move |_, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()))
+            })
+        };
+        let m = m
+            .item(copy(name_label, name.clone()))
+            .item(copy(s::COPY_SHA.get(), tip.clone()));
+        match &link {
+            Some(l) => m.item(copy(s::COPY_LINK.get(), l.clone())),
+            None => m,
+        }
+    })
 }
 
 /// The diverged-checkout dialog's text, in plain words with the right plurals:
@@ -897,8 +956,8 @@ mod remote_checkout_desc_tests {
 /// which is all the list keeps between frames.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum SideItem {
-    /// The fold button.
-    Top,
+    /// Nothing holds what is typed in the filter box.
+    NoMatch,
     /// A section header: `local`, `remote` or `tags`.
     Header(&'static str),
     /// A name folder (`key` is `section:path`), at `depth` levels in.
@@ -987,8 +1046,14 @@ mod side_list_tests {
 }
 
 mod checkout;
+mod elsewhere;
+mod filter;
 mod remote_ops;
 mod remotes;
 mod sidebar;
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+pub(super) use elsewhere::Other;
+pub(super) use filter::SideFilter;

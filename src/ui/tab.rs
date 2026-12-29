@@ -396,6 +396,7 @@ pub struct Tab {
     closed_folders: std::collections::HashSet<String>,
     /// The left panel's virtual list and the items it was last given.
     side_list: ListState,
+    side_filter: branches::SideFilter,
     side_rows: std::rc::Rc<Vec<branches::SideItem>>,
     /// The graph row whose right-click menu is open, drawn marked meanwhile.
     menu_row: Option<usize>,

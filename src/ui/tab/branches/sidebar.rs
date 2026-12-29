@@ -59,7 +59,8 @@ impl Tab {
         cx: &mut Context<Self>,
     ) -> Stateful<Div> {
         let theme = cx.theme().clone();
-        let open = self.section_open(key);
+        let filtering = !self.side_filter_text(cx).is_empty();
+        let open = filtering || self.section_open(key);
         div()
             .id(SharedString::from(format!("section-{key}")))
             .flex()
@@ -96,7 +97,10 @@ impl Tab {
                 .text_xs()
                 .font_weight(FontWeight::SEMIBOLD)
             })
-            .on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
+            // Every section is open while filtering: a click would only change what shows after.
+            .when(!filtering, |d| {
+                d.on_click(cx.listener(move |this, _, _, cx| this.toggle_section(key, cx)))
+            })
     }
 
     /// The left panel: local branches with ahead/behind, each remote with its branches, tags,
@@ -107,7 +111,8 @@ impl Tab {
         if self.panels.folded {
             return self.render_rail(cx);
         }
-        let items = self.side_items();
+        let items = self.side_items(cx);
+        let top = self.render_side_top(cx).into_any_element();
         sync_list(&self.side_list, &self.side_rows, &items);
         self.side_rows = Rc::new(items);
         div()
@@ -120,60 +125,85 @@ impl Tab {
             .border_r_1()
             .border_color(theme.sidebar_border)
             .bg(theme.sidebar)
+            .flex()
+            .flex_col()
+            .child(top)
+            // The box stays put; only the list under it scrolls.
             .child(
-                list(
-                    self.side_list.clone(),
-                    // Each row fills the panel's width, as it did in a plain column.
-                    cx.processor(|this, ix: usize, _, cx| {
-                        div()
-                            .w_full()
-                            .child(this.render_side_item(ix, cx))
-                            .into_any_element()
-                    }),
-                )
-                .size_full(),
+                div()
+                    .relative()
+                    .flex_1()
+                    .min_h_0()
+                    .child(
+                        list(
+                            self.side_list.clone(),
+                            // Each row fills the panel's width, as it did in a plain column.
+                            cx.processor(|this, ix: usize, _, cx| {
+                                div()
+                                    .w_full()
+                                    .child(this.render_side_item(ix, cx))
+                                    .into_any_element()
+                            }),
+                        )
+                        .size_full(),
+                    )
+                    .vertical_scrollbar(&self.side_list),
             )
-            .vertical_scrollbar(&self.side_list)
             .into_any_element()
     }
 
     /// What the left panel lists, top to bottom: cheap values, so a refresh can tell which rows
     /// moved without building any of them.
-    pub(in crate::ui::tab) fn side_items(&self) -> Vec<SideItem> {
+    pub(in crate::ui::tab) fn side_items(&self, cx: &App) -> Vec<SideItem> {
+        let filter = self.side_filter_text(cx);
+        let filtering = !filter.is_empty();
         let state = self.repo.as_ref().expect("repo open");
         // Stashes and worktrees first, then branches and tags, then the provider's sections
         // and hooks (maintainer, 2026-12-18).
-        let mut out = vec![
-            SideItem::Top,
-            SideItem::Tail(TAIL_STASHES),
-            SideItem::Tail(TAIL_WORKTREES),
-            SideItem::Header("local"),
-        ];
+        let mut out = match filtering {
+            true => Vec::new(),
+            false => vec![SideItem::Tail(TAIL_STASHES), SideItem::Tail(TAIL_WORKTREES)],
+        };
         let of = |kind: RefKind| -> Vec<(usize, &Ref)> {
             state
                 .refs
                 .iter()
                 .enumerate()
-                .filter(|(_, r)| r.kind == kind)
+                .filter(|(_, r)| r.kind == kind && filter::matches(&r.name, &filter))
                 .collect()
         };
-        if self.section_open("local") {
-            let refs = of(RefKind::Branch);
+        // While filtering, a section shows when it has a match, open whatever its fold says.
+        let shows = |key: &str, refs: &[(usize, &Ref)]| match filtering {
+            true => !refs.is_empty(),
+            false => self.section_open(key),
+        };
+        let refs = of(RefKind::Branch);
+        let open = shows("local", &refs);
+        if open || !filtering {
+            out.push(SideItem::Header("local"));
+        }
+        if open {
             let names: Vec<&str> = refs.iter().map(|(_, r)| r.name.as_str()).collect();
-            self.tree_items("local", &names, 0, &mut out, |i, label, depth| {
-                SideItem::Branch {
+            self.tree_items(
+                ("local", filtering),
+                &names,
+                0,
+                &mut out,
+                |i, label, depth| SideItem::Branch {
                     at: refs[i].0,
                     ix: i,
                     label,
                     depth,
-                }
-            });
+                },
+            );
         }
-        out.push(SideItem::Header("remote"));
-        if self.section_open("remote") {
-            let refs = of(RefKind::Remote);
+        let refs = of(RefKind::Remote);
+        let open = shows("remote", &refs);
+        if open || !filtering {
+            out.push(SideItem::Header("remote"));
+        }
+        if open {
             for remote in &state.remotes {
-                out.push(SideItem::RemoteHead(remote.clone()));
                 let mine: Vec<(usize, usize, &str)> = refs
                     .iter()
                     .enumerate()
@@ -183,30 +213,51 @@ impl Tab {
                             .map(|(_, short)| (i, *at, short))
                     })
                     .collect();
+                if filtering && mine.is_empty() {
+                    continue;
+                }
+                out.push(SideItem::RemoteHead(remote.clone()));
                 let names: Vec<&str> = mine.iter().map(|m| m.2).collect();
                 let section = format!("remote/{remote}");
-                self.tree_items(&section, &names, 1, &mut out, |j, label, depth| {
-                    SideItem::Remote {
+                self.tree_items(
+                    (&section, filtering),
+                    &names,
+                    1,
+                    &mut out,
+                    |j, label, depth| SideItem::Remote {
                         at: mine[j].1,
                         ix: mine[j].0,
                         label,
                         depth,
-                    }
-                });
+                    },
+                );
             }
         }
-        out.push(SideItem::Header("tags"));
-        if self.section_open("tags") {
-            let refs = of(RefKind::Tag);
+        let refs = of(RefKind::Tag);
+        let open = shows("tags", &refs);
+        if open || !filtering {
+            out.push(SideItem::Header("tags"));
+        }
+        if open {
             let names: Vec<&str> = refs.iter().map(|(_, r)| r.name.as_str()).collect();
-            self.tree_items("tags", &names, 0, &mut out, |i, label, depth| {
-                SideItem::Tag {
+            self.tree_items(
+                ("tags", filtering),
+                &names,
+                0,
+                &mut out,
+                |i, label, depth| SideItem::Tag {
                     at: refs[i].0,
                     ix: i,
                     label,
                     depth,
-                }
-            });
+                },
+            );
+        }
+        if filtering {
+            if out.is_empty() {
+                out.push(SideItem::NoMatch);
+            }
+            return out;
         }
         out.extend([
             SideItem::Tail(TAIL_ISSUES),
@@ -230,20 +281,16 @@ impl Tab {
         let state = self.repo.as_ref().expect("repo open");
         let referred = |at: usize| state.refs.get(at).cloned();
         match item {
-            SideItem::Top => div()
-                .flex()
-                .justify_end()
-                .pt_1()
-                .child(crate::ui::toolbar::pointer(
-                    crate::ui::button::ghost("fold-sidebar", crate::ui::button::Size::Small)
-                        .icon(crate::ui::icons::FOLD_PANEL)
-                        .tooltip(s::CMD_TOGGLE_SIDEBAR)
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar(cx))),
-                    true,
-                ))
+            SideItem::NoMatch => div()
+                .pt_2()
+                .child(crate::ui::pattern::empty(s::SIDE_FILTER_NONE, cx))
                 .into_any_element(),
             SideItem::Header(key) => {
-                let count = |k| state.refs_of(k).count();
+                let filter = self.side_filter_text(cx);
+                let count = |k| {
+                    let of = state.refs_of(k);
+                    of.filter(|r| filter::matches(&r.name, &filter)).count()
+                };
                 let (icon, title) = match key {
                     "local" => (
                         crate::ui::icons::LOCAL,
@@ -441,10 +488,11 @@ impl Tab {
 
     /// Left panel rows for slash-separated names folded into folders (`app::name_tree`), pushed
     /// onto `out`: folder rows open or close for this session; `leaf` makes the item for each
-    /// name, given its index in `names`, its last part and its depth. `indent` adds levels.
+    /// name, given its index in `names`, its last part and its depth. `indent` adds levels;
+    /// `all_open` shows what is in closed folders too (while filtering).
     pub(in crate::ui::tab) fn tree_items(
         &self,
-        section: &str,
+        (section, all_open): (&str, bool),
         names: &[&str],
         indent: usize,
         out: &mut Vec<SideItem>,
@@ -458,8 +506,9 @@ impl Tab {
             crate::app::name_tree::build(names.iter().copied())
         };
         let key = |path: &str| format!("{section}:{path}");
-        let shown =
-            crate::app::name_tree::visible(&rows, |p| !self.closed_folders.contains(&key(p)));
+        let shown = crate::app::name_tree::visible(&rows, |p| {
+            all_open || !self.closed_folders.contains(&key(p))
+        });
         for i in shown {
             match &rows[i] {
                 crate::app::name_tree::NameRow::Folder {
@@ -490,7 +539,8 @@ impl Tab {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = cx.theme().clone();
-        let open = !self.closed_folders.contains(&k);
+        let filtering = !self.side_filter_text(cx).is_empty();
+        let open = filtering || !self.closed_folders.contains(&k);
         let id = SharedString::from(format!("folder-{k}"));
         div()
             .id(id.clone())
@@ -511,12 +561,14 @@ impl Tab {
             .child(crate::ui::icons::inline(crate::ui::icons::FOLDER))
             .child(crate::ui::labels::clip(SharedString::from(format!("{id}-t")), name).flex_1())
             .child(div().flex_none().text_xs().child(count.to_string()))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                if !this.closed_folders.remove(&k) {
-                    this.closed_folders.insert(k.clone());
-                }
-                cx.notify();
-            }))
+            .when(!filtering, |d| {
+                d.on_click(cx.listener(move |this, _, _, cx| {
+                    if !this.closed_folders.remove(&k) {
+                        this.closed_folders.insert(k.clone());
+                    }
+                    cx.notify();
+                }))
+            })
             .into_any_element()
     }
 

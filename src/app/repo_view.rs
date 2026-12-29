@@ -111,6 +111,8 @@ pub struct RepoState {
     pub forge: crate::forge::RemoteForge,
     /// Every remote's forge, by remote name (a provider per remote).
     pub remote_forges: Vec<(String, crate::forge::RemoteForge)>,
+    /// Every remote's address, by remote name, as git's config has it.
+    pub remote_urls: Vec<(String, String)>,
     /// The selected commit's full message, once loaded: (commit id, message).
     pub commit_message: Option<(String, String)>,
     /// Commits' signatures as git verified them (N3d), by id: the mark and the signer.
@@ -258,6 +260,7 @@ impl RepoState {
             github_repo: None,
             forge: crate::forge::RemoteForge::default_plain(),
             remote_forges: Vec::new(),
+            remote_urls: Vec::new(),
             commit_message: None,
             sigs: Default::default(),
             commit_files: None,
@@ -566,6 +569,35 @@ impl RepoState {
         .then_some(to)
     }
 
+    /// What local branch `r`, which is not checked out, can catch up to: its copy on the remote,
+    /// and the checked-out branch, each when it is straight ahead of `r`. On one commit, the
+    /// checked-out branch alone.
+    pub fn ahead_of_other(&self, r: &Ref) -> Vec<&Ref> {
+        if r.kind != RefKind::Branch || r.is_head {
+            return Vec::new();
+        }
+        let head = self
+            .refs
+            .iter()
+            .find(|x| x.kind == RefKind::Branch && x.is_head)
+            .filter(|h| is_ahead(&self.commits, &h.target, &r.target));
+        let copy = match &r.upstream {
+            Some(up) => Some(up.clone()),
+            None => self.default_remote().map(|d| format!("{d}/{}", r.name)),
+        };
+        let copy = self
+            .refs
+            .iter()
+            .find(|x| x.kind == RefKind::Remote && Some(&x.name) == copy.as_ref())
+            .filter(|c| head.is_none_or(|h| h.target != c.target))
+            // Git counted against the followed branch, however far down the history it is.
+            .filter(|c| match r.upstream {
+                Some(_) => r.behind > 0 && r.ahead == 0,
+                None => is_ahead(&self.commits, &c.target, &r.target),
+            });
+        copy.into_iter().chain(head).collect()
+    }
+
     pub fn selected_commit(&self) -> Option<&Commit> {
         match self.selection {
             Selection::Commit(i) => self.commits.get(i),
@@ -773,13 +805,13 @@ mod tests {
             behind: 0,
             gone: false,
         };
-        let remote = RefKind::Remote;
+        let remote = || RefKind::Remote;
         s.refs = vec![
             r(RefKind::Branch, "main", "a"),
             r(RefKind::Branch, "develop", "d"),
             r(RefKind::Branch, "side", "x"),
             r(RefKind::Branch, "old", "r"),
-            r(remote, "origin/main", "b"),
+            r(remote(), "origin/main", "b"),
             r(RefKind::Tag, "v1", "d"),
         ];
         let to = |i: usize| s.catch_up_target(&s.refs[i]).map(|t| t.name.as_str());
@@ -791,6 +823,31 @@ mod tests {
         assert_eq!(to(5), None, "a tag is not a branch");
         s.refs[4].target = "a".repeat(40);
         assert_eq!(s.catch_up_target(&s.refs[0]), None, "up to date");
+
+        // The others, while `main` is checked out.
+        let to = |s: &RepoState, i: usize| -> Vec<String> {
+            let ahead = s.ahead_of_other(&s.refs[i]);
+            ahead.iter().map(|t| t.name.clone()).collect()
+        };
+        assert_eq!(to(&s, 3), ["main"], "behind the current branch");
+        assert!(to(&s, 0).is_empty(), "the current branch itself");
+        assert!(to(&s, 1).is_empty(), "ahead of it");
+        assert!(to(&s, 2).is_empty(), "parted");
+        s.refs.push(r(remote(), "origin/old", "b"));
+        assert_eq!(
+            to(&s, 3),
+            ["origin/old", "main"],
+            "its copy on the remote too"
+        );
+        s.refs[6].target = "a".repeat(40);
+        assert_eq!(to(&s, 3), ["main"], "one item when both are one commit");
+        // A followed branch goes by git's own count, loaded or not.
+        s.refs[6].target = "f".repeat(40);
+        s.refs[3].upstream = Some("origin/old".into());
+        (s.refs[3].behind, s.refs[3].ahead) = (400, 0);
+        assert_eq!(to(&s, 3), ["origin/old", "main"]);
+        s.refs[3].ahead = 1;
+        assert_eq!(to(&s, 3), ["main"]);
     }
 
     /// A line of `n` commits, newest first, each the parent of the one before.

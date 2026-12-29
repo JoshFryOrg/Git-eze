@@ -19,3 +19,12 @@ pub const CMD_ADD_REMOTE: Text = Text::new("cmd-add-remote");
 
 pub const REMOTE_CHECKOUT_TITLE: Text = Text::new("remote-checkout-title");
 pub const REMOTE_CHECKOUT_RESET_NOTE: Text = Text::new("remote-checkout-reset-note");
+
+pub const REMOTE_ADDRESS_MENU: Text = Text::new("remote-address-menu");
+pub const REMOTE_ADDRESS_TITLE: Text = Text::new("remote-address-title");
+pub const COPY_REMOTE_ADDRESS: Text = Text::new("copy-remote-address");
+
+pub const SIDE_FILTER_PH: Text = Text::new("side-filter-ph");
+pub const SIDE_FILTER_NONE: Text = Text::new("side-filter-none");
+pub const CMD_SIDE_FILTER: Text = Text::new("cmd-side-filter");
+pub const CMD_CLOSE_SIDE_FILTER: Text = Text::new("cmd-close-side-filter");

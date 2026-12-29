@@ -103,6 +103,9 @@ Two levels. **Typed-call tests** run the exact functions a view calls, on temp r
 | The four themes define every token the app reads, gpui-kit reads the file, WCAG AA | `ui::contrast` `all_four_themes_define_every_token_the_app_reads`, `every_theme_meets_wcag_aa` | |
 | Each of the four themes applied, a repo tab and two dialogs laid out and painted without a panic | `ui_tests` `every_screen_draws_in_{git_eze_dark,git_eze_light,midnight,paper}` | the pixels: the test platform paints no image, so colours are seen only in the running app |
 | Left panel: slashed branch and tag names as folders, open and closed | `ui_tests` `slashed_branch_names_draw_as_folders_open_and_closed`, `app::name_tree` tests | how deep folders read |
+| Left panel filter: words in any order, closed folders and sections searched, no match said, Escape restores | `ui_tests_lists` `typing_above_the_left_panel_filters_branches_and_tags` | how it looks |
+| A branch not checked out: catch up, merge offered instead, held elsewhere, push; a tag off the server | `ui_tests_lists` `another_branch_catches_up_from_its_menu`, `another_branch_is_pushed_and_a_tag_leaves_the_server`, `git::other_branch` tests | the menus, seen |
+| Tabs: close to the right, reopen the last closed | `ui_tests_lists` `tabs_to_the_right_close_and_the_last_closed_reopens` | |
 | Folded rail: an icon opens the panel with only its section | `ui_tests` `a_rail_icon_opens_the_panel_with_only_its_section` | |
 | Save view with no name refused | `ui_tests` `a_view_with_an_empty_name_is_not_saved` | the disabled button and its reason, seen |
 | Graph search: click focuses the box; non-matches dimmed; Up/Down step; Escape clears | `ui_tests` `clicking_the_search_box_focuses_it`, `a_search_dims_other_rows_and_arrows_step_between_matches` | how the dimming looks in each theme |
