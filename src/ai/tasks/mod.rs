@@ -46,12 +46,26 @@ pub fn compose(instructions: &str, sections: &[(&str, &str)]) -> String {
     s
 }
 
+/// Takes the number and length limits out of a schema's object and says them in its description:
+/// not every service takes them. Each task's `parse` holds them whatever the answer.
+pub(crate) fn limits_as_words(o: &mut serde_json::Map<String, Value>) {
+    let mut limits = Vec::new();
+    for key in ["minimum", "maximum", "minItems", "maxItems", "maxLength"] {
+        if let Some(n) = o.shift_remove(key) {
+            limits.push(format!("{key}: {n}"));
+        }
+    }
+    if !limits.is_empty() {
+        o.insert("description".into(), limits.join(", ").into());
+    }
+}
+
 /// A required string field.
 pub(crate) fn str_field<'a>(v: &'a Value, key: &str) -> Result<&'a str, AiError> {
     v.get(key).and_then(Value::as_str).ok_or_else(|| {
         AiError::new(
             ErrorKind::NoStructuredOutput,
-            format!("Claude's answer has no \"{key}\"."),
+            format!("The answer has no \"{key}\"."),
         )
     })
 }

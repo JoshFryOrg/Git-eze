@@ -916,7 +916,7 @@ pub const COMMANDS: &[Spec] = &[
     ))),
     spec(
         "ai.status",
-        "Whether AI assistance is on here, the profile, and who is signed in to Claude (never a token)",
+        "Whether AI assistance is on here, the profile, and whether its AI is signed in (never a token)",
         "{enabled, off_reason?, profile, found, program?, version?, signed_in, email?, company?, billing?}",
     ),
     spec(

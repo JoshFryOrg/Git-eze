@@ -569,12 +569,21 @@ async fn status(cx: &Context) -> Result<Outcome, CliError> {
         .as_ref()
         .map(|r| settings.repo(r).ai)
         .unwrap_or_default();
-    let resolved = ai::profile_for(&settings.ai, &prefs);
-    let program = ai::locate::claude(settings.ai.claude_path.as_deref());
+    let found = ai::Found::look(&settings.ai);
+    let resolved = ai::profile_found(&settings.ai, &prefs, found);
+    let who = match &resolved {
+        ai::Resolved::Use { profile, .. } => profile.provider,
+        ai::Resolved::Off(_) => settings.ai.default_choice().provider,
+    };
+    let program = match who {
+        ai::ProviderKind::Codex => ai::locate::codex(settings.ai.codex_path.as_deref()),
+        _ => ai::locate::claude(settings.ai.claude_path.as_deref()),
+    };
     let mut d = json!({
         "enabled": settings.ai.enabled,
         "found": program.is_some(),
         "signed_in": false,
+        "provider": who.id(),
     });
     match &resolved {
         ai::Resolved::Off(r) => {
@@ -603,35 +612,47 @@ async fn status(cx: &Context) -> Result<Outcome, CliError> {
             ai::Resolved::Use { profile, .. } => profile.clone(),
             ai::Resolved::Off(_) => settings.ai.default_choice(),
         };
-        let cli = ai::claude::ClaudeCli {
-            program: p.clone(),
-            profile,
-            app_dir: std::env::temp_dir(),
-            repo_dir: None,
-            cap_cost: false,
-            log: cx.log.clone(),
+        let (version, sign_in) = if who == ai::ProviderKind::Codex {
+            let cli = ai::codex::CodexCli {
+                program: p.clone(),
+                profile,
+                app_dir: std::env::temp_dir(),
+                log: cx.log.clone(),
+            };
+            (cli.version().await, cli.status().await)
+        } else {
+            let cli = ai::claude::ClaudeCli {
+                program: p.clone(),
+                profile,
+                app_dir: std::env::temp_dir(),
+                repo_dir: None,
+                cap_cost: false,
+                log: cx.log.clone(),
+            };
+            (cli.version().await, cli.status().await)
         };
-        if let Ok(v) = cli.version().await {
+        if let Ok(v) = version {
             d["version"] = json!(v);
         }
-        if let Ok(s) = cli.status().await {
+        if let Ok(s) = sign_in {
             d["signed_in"] = json!(s.logged_in);
             if s.logged_in {
                 d["email"] = json!(s.email);
-                d["billing"] = json!(if s.bills_by_key() {
-                    "api-key"
-                } else {
-                    "subscription"
-                });
+                // Codex does not say which kind of account it is.
+                if who != ai::ProviderKind::Codex {
+                    let key = s.bills_by_key();
+                    d["billing"] = json!(if key { "api-key" } else { "subscription" });
+                }
             }
         }
     }
     let human = format!(
-        "AI assistance: {}\nClaude Code: {}\nSigned in: {}",
+        "AI assistance: {}\n{}: {}\nSigned in: {}",
         match &resolved {
             ai::Resolved::Off(_) => "off".to_string(),
             ai::Resolved::Use { profile, .. } => format!("on ({})", profile.name),
         },
+        who.program(),
         d["version"].as_str().unwrap_or(if program.is_some() {
             "found"
         } else {
@@ -646,7 +667,24 @@ async fn status(cx: &Context) -> Result<Outcome, CliError> {
 
 /// An AI failure as a command-line error with a stable code.
 pub(crate) fn ai_error(e: AiError) -> CliError {
+    let codex = e.who == ai::ProviderKind::Codex;
     let (exit, code, hint) = match e.kind {
+        ErrorKind::NotInstalled if codex => (
+            exit::TOOL_MISSING,
+            "codex_missing",
+            Some("install Codex (codex) or set ai.codex_path"),
+        ),
+        ErrorKind::SignedOut if codex => (
+            exit::PRECONDITION,
+            "signed_out",
+            Some("run `codex login` in a terminal"),
+        ),
+        ErrorKind::UsedTool => (exit::REFUSED, "used_tool", None),
+        ErrorKind::Unsupported => (
+            exit::PRECONDITION,
+            "program_unsupported",
+            Some("update it, and Git-eze (`git-eze-cli update check`)"),
+        ),
         ErrorKind::NotInstalled => (
             exit::TOOL_MISSING,
             "claude_missing",

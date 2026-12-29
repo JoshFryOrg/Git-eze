@@ -1,5 +1,5 @@
 //! AI assistance in the window (plan `ai-assist`): the commit box's "Write with AI". Simple by
-//! default: the button shows only when AI is on here and Claude Code is found; the first click
+//! default: the button shows only when AI is on here and an AI program is found; the first click
 //! (and any call that held something back as a secret) shows a short preview of what goes; the
 //! answer fills the commit box for the user to edit. Nothing is committed by it.
 
@@ -15,7 +15,7 @@ use crate::ai::{self, AiError, ErrorKind, Provider};
 /// A parsed message and its reported cost.
 type Answer = (commit_message::Message, Option<f64>);
 
-/// Claude's commit message in the commit box: the text as it streams, then the parsed answer,
+/// The AI's commit message in the commit box: the text as it streams, then the parsed answer,
 /// shown greyed until the user uses it (which fills the box) or discards it.
 pub(super) struct AiDraft {
     pub stream: Arc<Mutex<String>>,
@@ -67,16 +67,24 @@ pub(super) fn preview_text(p: &Prepared, notice: Option<String>) -> String {
 
 /// An AI failure in plain words.
 pub(super) fn error_words(e: &AiError) -> String {
+    let who = e.who.label();
+    let program = e.who.program();
     match e.kind {
-        ErrorKind::NotInstalled => s::AI_NOT_INSTALLED.into(),
-        ErrorKind::SignedOut => s::AI_SIGNED_OUT.into(),
+        ErrorKind::NotInstalled => crate::msg!("ai-not-installed", who = program),
+        ErrorKind::SignedOut => crate::msg!(
+            "ai-signed-out",
+            who = program,
+            command = e.who.sign_in_command()
+        ),
+        ErrorKind::UsedTool => crate::msg!("ai-used-tool", who),
+        ErrorKind::Unsupported => crate::msg!("ai-unsupported", who = program),
         ErrorKind::KeyMissing => s::AK_MISSING.into(),
         ErrorKind::KeyRefused => s::AK_REFUSED.into(),
         ErrorKind::KeyScope => s::AK_SCOPE.into(),
-        ErrorKind::RateLimited => s::AI_RATE_LIMITED.into(),
-        ErrorKind::Billing => s::AI_BILLING.into(),
+        ErrorKind::RateLimited => crate::msg!("ai-rate-limited", who),
+        ErrorKind::Billing => crate::msg!("ai-billing", who),
         ErrorKind::NoStructuredOutput | ErrorKind::Refused => s::AI_NO_ANSWER.into(),
-        ErrorKind::Timeout => s::AI_TIMEOUT.into(),
+        ErrorKind::Timeout => crate::msg!("ai-timeout", who),
         ErrorKind::Cancelled => s::CANCELLED.into(),
         _ => e.detail.clone(),
     }
@@ -96,10 +104,28 @@ impl Tab {
     fn ai_kind(&self, cx: &App) -> ai::ProviderKind {
         let settings = crate::ui::app_state::settings(cx);
         let prefs = self.repo.as_ref().map(|st| settings.repo(&st.repo.root).ai);
-        match ai::profile_for(&settings.ai, &prefs.unwrap_or_default()) {
+        match ai::profile_found(
+            &settings.ai,
+            &prefs.unwrap_or_default(),
+            self.ai_programs(cx),
+        ) {
             ai::Resolved::Use { profile, .. } => profile.provider,
             ai::Resolved::Off(_) => ai::ProviderKind::default(),
         }
+    }
+
+    /// The AI programs on this computer, looked up once per tab and paths in Settings.
+    pub(super) fn ai_programs(&self, cx: &App) -> ai::Found {
+        let set = &crate::ui::app_state::settings(cx).ai;
+        let paths = (set.claude_path.clone(), set.codex_path.clone());
+        if let Some((looked, found)) = &*self.ai_found.borrow()
+            && *looked == paths
+        {
+            return *found;
+        }
+        let found = ai::Found::look(set);
+        self.ai_found.replace(Some((paths, found)));
+        found
     }
 
     /// Reads Settings' AI status line in the background: found, and who is signed in.
@@ -114,12 +140,20 @@ impl Tab {
         cx.spawn(async move |this, cx| {
             let line = async move {
                 match ai::ready(&settings, None, &log).await {
-                    Ok(r) => crate::msg!(
-                        "ai-status-signed-in-email",
-                        email = r.sign_in.email.unwrap_or_default()
+                    Ok(r) => match r.sign_in.email {
+                        Some(email) => crate::msg!("ai-status-signed-in-email", email),
+                        None => {
+                            crate::msg!("ai-status-signed-in", who = r.provider.kind().program())
+                        }
+                    },
+                    Err(e) if e.kind == ErrorKind::NotInstalled => {
+                        crate::msg!("ai-status-not-found", who = e.who.program())
+                    }
+                    Err(e) if e.kind == ErrorKind::SignedOut => crate::msg!(
+                        "ai-status-signed-out",
+                        who = e.who.program(),
+                        command = e.who.sign_in_command()
                     ),
-                    Err(e) if e.kind == ErrorKind::NotInstalled => s::AI_STATUS_NOT_FOUND.into(),
-                    Err(e) if e.kind == ErrorKind::SignedOut => s::AI_STATUS_SIGNED_OUT.into(),
                     Err(_) => s::SETH_AI.into(),
                 }
             }
@@ -137,7 +171,10 @@ impl Tab {
     pub(super) fn ai_add_account(&mut self, cx: &mut Context<Self>) {
         let settings = crate::ui::app_state::settings(cx).clone();
         let Some(program) = ai::locate::claude(settings.ai.claude_path.as_deref()) else {
-            self.op_error = Some(s::AI_NOT_INSTALLED.into());
+            self.op_error = Some(crate::msg!(
+                "ai-not-installed",
+                who = ai::ProviderKind::Claude.program()
+            ));
             cx.notify();
             return;
         };
@@ -218,43 +255,29 @@ impl Tab {
     }
 
     /// Whether "Write with AI" shows: AI on globally and here, and a hosted service set up
-    /// or `claude` found (looked up once per tab and path in Settings; sign-in is checked on the click).
+    /// or its program found (sign-in is checked on the click).
     pub(super) fn ai_available(&self, cx: &App) -> bool {
         let Some(state) = self.repo.as_ref() else {
             return false;
         };
         let settings = crate::ui::app_state::settings(cx);
         let prefs = settings.repo(&state.repo.root).ai;
-        match ai::profile_for(&settings.ai, &prefs) {
-            ai::Resolved::Off(_) => return false,
-            // Set up by the user, so there; a missing key is said on the click.
-            ai::Resolved::Use { profile, .. }
-                if ai::hosted::service(profile.provider).is_some() =>
-            {
-                return true;
-            }
-            ai::Resolved::Use { .. } => {}
+        let found = self.ai_programs(cx);
+        match ai::profile_found(&settings.ai, &prefs, found) {
+            ai::Resolved::Off(_) => false,
+            ai::Resolved::Use { profile, .. } => found.has(profile.provider),
         }
-        let path = &settings.ai.claude_path;
-        if let Some((looked, found)) = &*self.ai_found.borrow()
-            && looked == path
-        {
-            return *found;
-        }
-        let found = ai::locate::claude(path.as_deref()).is_some();
-        self.ai_found.replace(Some((path.clone(), found)));
-        found
     }
 
-    /// "Write with AI": reads the staged changes through the privacy filter and checks Claude
-    /// in the background, then previews (when needed) and sends.
+    /// "Write with AI": reads the staged changes through the privacy filter and checks the
+    /// AI in the background, then previews (when needed) and sends.
     pub(super) fn ai_commit_message(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.busy || self.progress.is_some() {
             return;
         }
         let settings = crate::ui::app_state::settings(cx).clone();
         let log = self.log.clone();
-        // Shown at once ("Writing with AI..."), while the changes are read and Claude is checked.
+        // Shown at once ("Writing with AI..."), while the changes are read and the AI is checked.
         self.ai_draft = Some(AiDraft {
             stream: Arc::default(),
             answer: None,
@@ -304,10 +327,21 @@ impl Tab {
                     let text = preview_text(&input.staged, notice);
                     let full = commit_message::request(&input).input;
                     let ready = Arc::new((ready, input));
-                    this.ai_preview_dialog(window, cx, text, full, move |this, window, cx| {
-                        this.ai_preview_seen(kind, cx);
-                        this.ai_send_commit_message(ready.0.clone(), ready.1.clone(), window, cx);
-                    });
+                    this.ai_preview_dialog(
+                        window,
+                        cx,
+                        kind,
+                        (text, full),
+                        move |this, window, cx| {
+                            this.ai_preview_seen(kind, cx);
+                            this.ai_send_commit_message(
+                                ready.0.clone(),
+                                ready.1.clone(),
+                                window,
+                                cx,
+                            );
+                        },
+                    );
                 } else {
                     this.ai_send_commit_message(ready, input, window, cx);
                 }
@@ -509,7 +543,7 @@ impl Tab {
                 window,
                 cx,
                 ButtonVariant::Primary,
-                (s::AI_PREVIEW_TITLE.get(), s::AI_SEND.get()),
+                (s::ai_preview_title(kind), s::AI_SEND.get()),
                 s::ai_notice(s::AI_CONFLICT_NOTICE, kind),
                 move |this, window, cx| {
                     crate::ui::app_state::update_settings(cx, |st| st.ai.mark_seen(kind));
@@ -680,7 +714,7 @@ impl Tab {
                     window,
                     cx,
                     ButtonVariant::Primary,
-                    (s::AI_PREVIEW_TITLE.get(), s::AI_SEND.get()),
+                    (s::ai_preview_title(kind), s::AI_SEND.get()),
                     s::ai_notice(n, kind),
                     move |this, window, cx| {
                         crate::ui::app_state::update_settings(cx, |st| st.ai.mark_seen(kind));

@@ -1,9 +1,9 @@
 ---
 name: git-eze-ai
-description: Use in Git-eze before changing AI assistance (src/ai/, the AI commands in src/cli/groups/ai.rs, src/ui/tab/ai.rs): adding a task, changing what is sent, the claude CLI flags, sign-in folders, or tests that need a provider.
+description: Use in Git-eze before changing AI assistance (src/ai/, the AI commands in src/cli/groups/ai.rs, src/ui/tab/ai.rs): adding a task, changing what is sent, the claude or codex CLI flags, sign-in folders, or tests that need a provider.
 ---
 
-last-verified: 2026-12-22
+last-verified: 2026-12-29
 
 # AI assistance: the reasoning
 
@@ -12,7 +12,8 @@ Rules live in `rulebook/network-and-privacy.md` ("AI assistance through provider
 
 ## How a call is made
 
-- Two providers: the user's `claude` CLI (`src/ai/claude/`, this section) and a hosted service (below). Flags were checked against `claude --help`
+- Three providers: the user's `claude` CLI (`src/ai/claude/`, this section), their `codex` (below) and a hosted service
+  (below). `ai::program` is what the two programs share (time limit, Cancel, failures to start). Flags were checked against `claude --help`
   2.1.346 and code.claude.com/docs/en/headless; check again before adding one.
 - Every call: `-p --output-format stream-json --verbose --include-partial-messages --json-schema <schema>
   --tools "" --permission-mode dontAsk --no-session-persistence --strict-mcp-config --disable-slash-commands
@@ -22,6 +23,21 @@ Rules live in `rulebook/network-and-privacy.md` ("AI assistance through provider
 - `--max-budget-usd` and the cost line only for API-key sign-ins (`SignIn::bills_by_key`, D6).
 - Accounts are `CLAUDE_CONFIG_DIR` folders under the app data dir (`ai-accounts/claude/<n>`); the app never sets a
   key or token. Sign-in runs `claude` in a terminal (`ai::accounts::add`).
+
+## Codex (`src/ai/codex/`)
+
+- `codex exec --json ... -`, checked against codex-cli 0.180.0. The schema and instructions are files (`<data>/ai/codex/`),
+  since it takes them no other way. OpenAI's strict schemas need every field required, so `model::schema` lets an optional
+  one be null and `model::answer` drops the nulls: a task's `parse` sees what it always did.
+- It prints no partial text, so the commit box shows "Writing a message…" and then the whole message.
+- `-c` is marked deprecated in its help but is the only way to give some settings without writing in the user's folder.
+- **To see what it really sends, without an account**: run a small HTTP server that answers `POST /v1/responses` with a
+  stream of events (`response.created`, `response.output_item.done`, `response.completed`), and add to the app's own
+  arguments `-c model_provider="t"` and `-c model_providers.t={name="t",base_url="http://127.0.0.1:<port>/v1",`
+  `env_key="FAKEKEY",wire_api="responses",request_max_retries=0,stream_max_retries=0}` with a throwaway `CODEX_HOME`. Read
+  `input` in the body: the tools are in an `additional_tools` item, not in `tools`. Answer with a `custom_tool_call` named
+  `exec` to try them. The default model can be offered other tools than a named one: try both.
+- `src/ai/codex/fixtures/` were printed that way by the real program.
 
 ## The hosted service (`src/ai/hosted/`)
 
@@ -101,5 +117,4 @@ message", and Settings' "Signed in to Claude as ...".
 
 The maintainer's answers (D1-D10) are in `decisions/ai-assist.md`; the plan `ai-assist` closed with 0.1.3.
 The synthetic streams (retry, budget, signed-out, no structured output) stay as they are: the maintainer chose
-on 2026-12-17 to keep them with no further recorded call (`fixtures/README.md` says which are recorded). A
-second provider (A9) is designed in `rulebook/network-and-privacy.md` only.
+on 2026-12-17 to keep them with no further recorded call (`fixtures/README.md` says which are recorded).

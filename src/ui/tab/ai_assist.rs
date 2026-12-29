@@ -38,6 +38,8 @@ enum Phase {
     Idle,
     Reading,
     Preview {
+        /// Who it goes to.
+        kind: ai::ProviderKind,
         text: String,
         full: String,
         show_full: bool,
@@ -170,6 +172,7 @@ impl Assist {
                 )
             }
             Phase::Preview {
+                kind,
                 text,
                 full,
                 show_full,
@@ -186,7 +189,7 @@ impl Assist {
                         div()
                             .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
-                            .child(s::AI_PREVIEW_TITLE),
+                            .child(s::ai_preview_title(*kind)),
                     )
                     .child(
                         div()
@@ -305,8 +308,8 @@ impl Tab {
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-        text: String,
-        full: String,
+        kind: ai::ProviderKind,
+        (text, full): (String, String),
         on_send: impl Fn(&mut Self, &mut Window, &mut Context<Self>) + 'static,
     ) {
         let weak = cx.entity().downgrade();
@@ -317,7 +320,7 @@ impl Tab {
             let (weak, on_send, o2) = (weak.clone(), on_send.clone(), open.clone());
             let shown = open.get();
             alert
-                .title(s::AI_PREVIEW_TITLE)
+                .title(s::ai_preview_title(kind))
                 .width(px(560.))
                 .child(
                     div()
@@ -503,6 +506,7 @@ impl Tab {
                         this.assist_send(a2, (req, ready, c), parse, accept, window, cx);
                     });
                     assist.set(Phase::Preview {
+                        kind,
                         text,
                         full,
                         show_full: false,

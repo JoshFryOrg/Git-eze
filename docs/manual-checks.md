@@ -31,6 +31,16 @@ and record here what they saw; the rest is for the maintainer. When a check is d
   hover list with a worktree folder and a fork's branch of one name; a tab whose folder is missing.
 - Still owed from these: revert, cherry-pick, edit message, patches, the hook banner, conflict stops, the light theme.
 
+## Seen running on 2026-12-29 (0.1.11 debug build, throwaway repository, dark and light, 1500 x 900)
+
+- Updates: a line under each program saying what it is for; "What's new" on git (every version since the one installed)
+  and Codex, read through the real `gh`.
+- Settings, AI assistance, "Who answers": Claude to Codex, and the line above following it.
+- `git-eze-cli ai commit-message` through the real `codex` 0.180.0 pointed at a stand-in model on the same computer: the
+  message came back, and a model that tried to use a tool was stopped.
+- Codex answering for real, on a made-up repository with the maintainer's own sign-in (12 short requests): every
+  `git-eze-cli ai` suggestion, and Write with AI in the window (the question naming OpenAI, Send, the suggestion).
+
 ## Seen running on 2026-12-29 (0.1.10 debug build with gpui-kit 1.2.0, throwaway repository, 1500 x 900)
 
 - The main window dark and light, a diff, the commit menu, editing a file (the kit now outlines the bracket at the caret

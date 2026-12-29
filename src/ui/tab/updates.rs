@@ -17,6 +17,8 @@ pub(super) struct UpdatesPage {
     busy: bool,
     notice: Option<String>,
     error: Option<String>,
+    pub(super) notes: Option<super::updates_notes::Notes>,
+    pub(super) notes_asked: u64,
 }
 
 fn tool_name(t: Tool) -> &'static str {
@@ -26,10 +28,11 @@ fn tool_name(t: Tool) -> &'static str {
         Tool::Gh => "gh",
         Tool::Josh => "josh",
         Tool::Claude => s::UPD_CLAUDE.get(),
+        Tool::Codex => s::UPD_CODEX.get(),
     }
 }
 
-fn error_message(e: &UpdateError) -> String {
+pub(super) fn error_message(e: &UpdateError) -> String {
     match e {
         UpdateError::GhMissing => s::UPD_GH_MISSING.into(),
         UpdateError::GhSignedOut => s::UPD_GH_SIGNED_OUT.into(),
@@ -59,7 +62,8 @@ enum RowAction {
     ShowCommand(updates::UpdateCommand),
     JoshDocs,
     /// Claude Code is missing: a link to its install instructions.
-    ClaudeDocs,
+    /// How its maker says to install it.
+    Docs(&'static str),
 }
 
 fn row_action(st: &ToolStatus, gh_ready: bool, p: Platform) -> RowAction {
@@ -81,18 +85,21 @@ fn row_action(st: &ToolStatus, gh_ready: bool, p: Platform) -> RowAction {
                 RowAction::None
             }
         }
-        Tool::Claude if st.installed.is_none() => RowAction::ClaudeDocs,
-        Tool::Git | Tool::Gh | Tool::Claude => match updates::update_command(st.tool, p.os) {
-            // Without a known latest (git off Windows) the command is still offered.
-            Some(c) if waiting || st.latest.is_none() => {
-                if c.runnable {
-                    RowAction::Command(c)
-                } else {
-                    RowAction::ShowCommand(c)
+        Tool::Claude if st.installed.is_none() => RowAction::Docs(release::CLAUDE_INSTALL_DOCS),
+        Tool::Codex if st.installed.is_none() => RowAction::Docs(release::CODEX_INSTALL_DOCS),
+        Tool::Git | Tool::Gh | Tool::Claude | Tool::Codex => {
+            match updates::update_command(st.tool, p.os) {
+                // Without a known latest (git off Windows) the command is still offered.
+                Some(c) if waiting || st.latest.is_none() => {
+                    if c.runnable {
+                        RowAction::Command(c)
+                    } else {
+                        RowAction::ShowCommand(c)
+                    }
                 }
+                _ => RowAction::None,
             }
-            _ => RowAction::None,
-        },
+        }
         _ => RowAction::None,
     }
 }
@@ -519,6 +526,7 @@ impl Tab {
                             let ix = match st.tool {
                                 Tool::Git => 1usize,
                                 Tool::Gh => 2,
+                                Tool::Codex => 7,
                                 _ => 5,
                             };
                             // A waiting update looks like every other one on the page: the
@@ -556,41 +564,56 @@ impl Tab {
                         .label(release::JOSH_INSTALL_DOCS)
                         .on_click(|_, _, cx| cx.open_url(release::JOSH_INSTALL_DOCS))
                         .into_any_element(),
-                        RowAction::ClaudeDocs => crate::ui::button::secondary(
-                            ("upd-act", 6usize),
+                        RowAction::Docs(at) => crate::ui::button::secondary(
+                            ("upd-docs", st.tool as usize),
                             crate::ui::button::Size::Small,
                         )
                         .label(s::UPD_HOW_TO_INSTALL)
-                        .on_click(|_, _, cx| cx.open_url(release::CLAUDE_INSTALL_DOCS))
+                        .on_click(move |_, _, cx| cx.open_url(at))
                         .into_any_element(),
                     };
+                let notes = self.render_notes_button(st, cx);
+                let row = div()
+                    .flex()
+                    .items_center()
+                    .gap_3()
+                    .child(col(
+                        120.,
+                        div()
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .child(id)
+                            .into_any_element(),
+                    ))
+                    .child(col(
+                        180.,
+                        clip(("upd-i", st.tool as usize), installed).into_any_element(),
+                    ))
+                    .child(col(
+                        180.,
+                        clip(("upd-l", st.tool as usize), latest).into_any_element(),
+                    ))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_3()
+                            .child(crate::ui::toolbar::pointer(action, clickable))
+                            .children(notes),
+                    );
                 table = table.child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .py_1()
-                        .child(col(
-                            120.,
-                            div()
-                                .font_weight(FontWeight::SEMIBOLD)
-                                .child(id)
-                                .into_any_element(),
-                        ))
-                        .child(col(
-                            180.,
-                            clip(("upd-i", st.tool as usize), installed).into_any_element(),
-                        ))
-                        .child(col(
-                            180.,
-                            clip(("upd-l", st.tool as usize), latest).into_any_element(),
-                        ))
+                        .py_2()
+                        .child(row)
                         .child(
                             div()
-                                .flex_1()
-                                .min_w_0()
-                                .child(crate::ui::toolbar::pointer(action, clickable)),
-                        ),
+                                .text_xs()
+                                .text_color(theme.muted_foreground)
+                                .child(super::updates_notes::purpose(st.tool)),
+                        )
+                        .children(self.render_notes(st.tool, cx)),
                 );
             }
         }
@@ -750,7 +773,7 @@ mod tests {
         ));
         assert!(matches!(
             row_action(&st(Tool::Claude, None, None), true, WIN),
-            RowAction::ClaudeDocs
+            RowAction::Docs(crate::updates::release::CLAUDE_INSTALL_DOCS)
         ));
         assert!(matches!(
             row_action(
@@ -767,6 +790,22 @@ mod tests {
                 WIN
             ),
             RowAction::Command(_)
+        ));
+        assert!(matches!(
+            row_action(&st(Tool::Codex, None, Some("rust-v0.180.0")), true, WIN),
+            RowAction::Docs(crate::updates::release::CODEX_INSTALL_DOCS)
+        ));
+        assert!(matches!(
+            row_action(&st(Tool::Codex, Some("0.179.0"), Some("rust-v0.180.0")), true, WIN),
+            RowAction::Command(c) if c.display() == "codex update"
+        ));
+        assert!(matches!(
+            row_action(
+                &st(Tool::Codex, Some("0.180.0"), Some("rust-v0.180.0")),
+                true,
+                WIN
+            ),
+            RowAction::None
         ));
         assert!(matches!(
             row_action(&st(Tool::Claude, Some("2.0.14"), None), true, LINUX),

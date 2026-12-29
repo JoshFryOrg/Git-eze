@@ -1,0 +1,4 @@
+{"type":"thread.started","thread_id":"01a2c187-9d05-7651-9d53-7814926e03b2"}
+{"type":"turn.started"}
+{"type":"error","message":"unexpected status 401 Unauthorized: fake 401"}
+{"type":"turn.failed","error":{"message":"unexpected status 401 Unauthorized: fake 401"}}

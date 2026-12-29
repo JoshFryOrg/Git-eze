@@ -248,7 +248,7 @@ impl Tab {
                 let notice = first.then(|| s::ai_notice(s::SC_NOTICE, kind));
                 let text = preview_text(&asked.2.prepared, notice);
                 let full = task::request(&asked.2).input;
-                this.ai_preview_dialog(window, cx, text, full, move |this, window, cx| {
+                this.ai_preview_dialog(window, cx, kind, (text, full), move |this, window, cx| {
                     this.ai_preview_seen(kind, cx);
                     this.ai_ask_for_split(asked.clone(), window, cx);
                 });

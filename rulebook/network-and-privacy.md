@@ -101,6 +101,9 @@ Written by agents and can be wrong: the maintainer is the authority.
   update through their own channel on that system (`git update-git-for-windows`, the OS package manager), shown
   as the exact command first. Checks run at most once a day and are off with the "Check for updates daily" switch in Settings > Advanced (`no_update_check`).
   Archives are unpacked by the system `tar` through `Runner`. Code: `src/updates/`, `ui::tab::updates`.
+- **"What's new"** (maintainer, 2026-12-29) reads the release descriptions a program's maker wrote on GitHub, when the user
+  opens it and never before: through `gh`, or directly for Git-eze's own without it. They are drawn as Markdown with no
+  picture fetched (`updates::notes`, `ui::markdown::view`).
 - **Without a working `gh`, the app's own updates come straight from GitHub** (maintainer, 2026-12-22: "We can offer
   direct calls out. For gh, we should ideally use that as it uses our PAT token flow, but we should be open to how
   people work."). `updates::direct::source` picks gh whenever it is there and signed in. The direct way asks only
@@ -152,6 +155,24 @@ Written by agents and can be wrong: the maintainer is the authority.
     accepts it.
   - **Tests make no AI calls**: a fake provider program (`ai::fake::FakeClaude`), recorded JSON fixtures, and a local
     test server for the hosted service.
+- **Codex** (maintainer, 2026-12-29; `decisions/ai-assist.md` D12; `src/ai/codex/`) is held to the same rules as `claude`:
+  input on stdin, the same filter, preview, limits and Cancel, on a user action only.
+  - **Its tools are kept off by more than one lock**, because it is an agent with a shell: `args::FEATURES_OFF` turns off
+    each thing it can do (`code_mode_host`, `shell_tool` and the rest), the sandbox is read-only with approvals never
+    given, it runs in the app's empty folder with no settings, rules, servers or repository instructions read, and **the
+    run is stopped the moment it reports a tool of any kind**. Reason: a tool that read a file would send it past the
+    privacy filter, and the diff it is given is someone else's text.
+  - **It fails closed**: Codex refuses to start on a switch it does not know, before it asks anything, and the app says
+    this version cannot be used. Never answer that by dropping the switch.
+  - **Checked by reading its request**, not only its docs (codex-cli 0.180.0, 2026-12-29): `codex` pointed at a stand-in
+    model server on the same computer, which then tried to read a file through every tool left. `git-eze-ai` says how;
+    do it again before changing a switch or when Codex changes its tools.
+  - What still goes with a request: the user's own `AGENTS.md` from their Codex folder, which has no switch. The one-time
+    notice says so.
+  - `codex login status` is read by its exit code only: its words can hold part of an API key, so they are
+    dropped before the command log (`Runner::run_unquoted_async`). A call's own stderr is kept out of it too
+    (`Runner::private_errors`): OpenAI names part of a key it refuses. Codex reports no cost and
+    takes no cap, so neither is shown (D6).
 - **AI through a hosted service** (maintainer, 2026-12-22: "We can offer direct calls out."; `decisions/ai-assist.md`
   D11). Code: `src/ai/hosted/`. One service so far, the Anthropic Messages API.
   - **Off until the user sets it up** in Settings (or `git-eze-cli ai key-set`) with a key of their own, and then on a

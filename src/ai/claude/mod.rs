@@ -4,19 +4,13 @@ pub mod args;
 pub mod model;
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
 
 use crate::ai::{
     AiError, ErrorKind, Event, Outcome, Profile, Provider, ProviderKind, Request, SignIn,
-    WorkdirPolicy,
+    WorkdirPolicy, program,
 };
 use crate::git::GitError;
 use crate::git::runner::{CommandLog, Mode, Progress, Runner};
-
-/// Refused before anything runs: the CLI's own stdin cap is 10 MB, and the app's filter keeps a
-/// call far under this (`ai::context::Limits`).
-pub const MAX_INPUT: usize = 4 * 1024 * 1024;
 
 /// One profile's `claude`, ready to run.
 #[derive(Clone)]
@@ -43,12 +37,7 @@ impl ClaudeCli {
 
     /// `claude --version`.
     pub async fn version(&self) -> Result<String, AiError> {
-        let out = self
-            .runner(&self.app_dir)
-            .run_async(["--version"], Mode::Background)
-            .await
-            .map_err(spawn_error)?;
-        Ok(String::from_utf8_lossy(&out).trim().to_string())
+        program::version(&self.runner(&self.app_dir), ProviderKind::Claude).await
     }
 
     /// The folder a call runs in.
@@ -86,7 +75,7 @@ impl Provider for ClaudeCli {
             .runner(&self.app_dir)
             .run_accepting_with_input_async(args::status(), Mode::Background, None, &[0, 1])
             .await
-            .map_err(spawn_error)?;
+            .map_err(|e| program::spawn_error(e, ProviderKind::Claude))?;
         model::parse_status(&out)
     }
 
@@ -96,41 +85,7 @@ impl Provider for ClaudeCli {
         on_event: &mut (dyn FnMut(Event) + Send),
         cancel: &Progress,
     ) -> Result<Outcome, AiError> {
-        if req.input.len() > MAX_INPUT {
-            return Err(AiError::new(
-                ErrorKind::InputTooLarge,
-                "Too much to send in one request.",
-            ));
-        }
-        let dir = self.call_dir();
-        // The wall-clock limit: a timer raced with the run cancels it, and the flag tells Timeout
-        // from Cancel. No thread waits for it.
-        let timed_out = std::sync::Arc::new(AtomicBool::new(false));
-        let limit = Duration::from_secs(u64::from(self.profile.timeout_secs.max(1)));
-        let timer = async {
-            smol::Timer::after(limit).await;
-            timed_out.store(true, Ordering::Relaxed);
-            cancel.cancel();
-            // The run sees the cancel and ends, which decides the race.
-            std::future::pending().await
-        };
-        // The crate's tests run programs to their end inside the first poll (the runner's
-        // test path), so the timer could never fire there: a watcher thread stands in for it.
-        #[cfg(test)]
-        let _watcher = {
-            let (timed_out, cancel) = (timed_out.clone(), cancel.clone());
-            let (done, wait) = std::sync::mpsc::channel::<()>();
-            std::thread::spawn(move || {
-                if wait.recv_timeout(limit) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
-                    timed_out.store(true, Ordering::Relaxed);
-                    cancel.cancel();
-                }
-            });
-            done
-        };
         let mut result = None;
-        let args = self.call_args(req);
-        let runner = self.runner(&dir);
         let mut on_line = |line: &str| match model::parse_line(line) {
             Some(model::Line::Text(t)) => on_event(Event::Text(t)),
             Some(model::Line::Retry { attempt, kind }) => {
@@ -139,32 +94,20 @@ impl Provider for ClaudeCli {
             Some(model::Line::Result(r)) => result = Some(r),
             None => {}
         };
-        let run = runner.run_piped_async(args, req.input.as_bytes(), &mut on_line, cancel);
-        let ran = smol::future::or(run, timer).await;
-        if timed_out.load(Ordering::Relaxed) {
-            return Err(AiError::new(
-                ErrorKind::Timeout,
-                "Claude took too long and was stopped.",
-            ));
-        }
+        let call = program::Call {
+            runner: &self.runner(&self.call_dir()),
+            args: self.call_args(req).into_iter().map(Into::into).collect(),
+            input: &req.input,
+            timeout_secs: self.profile.timeout_secs,
+            who: ProviderKind::Claude,
+        };
+        let ran = call.run(&mut on_line, cancel).await?;
         match (ran, result) {
-            (Err(GitError::Cancelled), _) => Err(AiError::new(ErrorKind::Cancelled, "Cancelled.")),
+            (Err(e @ GitError::Cancelled), _) => Err(program::stopped(e, ProviderKind::Claude)),
             // A failure inside the run is printed as the result, so read it whatever the exit.
             (_, Some(r)) => model::outcome(&r),
-            (Err(e @ GitError::Spawn { .. }), None) => Err(spawn_error(e)),
-            (Err(GitError::Failed { code, stderr, .. }), None) => Err(AiError::new(
-                ErrorKind::Other,
-                format!(
-                    "Claude stopped without an answer ({}){}",
-                    code.map_or("killed".to_string(), |c| format!("exit {c}")),
-                    stderr
-                        .lines()
-                        .last()
-                        .map(|l| format!(": {l}"))
-                        .unwrap_or_default()
-                ),
-            )),
-            (_, None) => Err(AiError::new(
+            (Err(e), None) => Err(program::stopped(e, ProviderKind::Claude)),
+            (Ok(_), None) => Err(AiError::new(
                 ErrorKind::NoStructuredOutput,
                 "Claude did not return a usable answer.",
             )),
@@ -172,17 +115,10 @@ impl Provider for ClaudeCli {
     }
 }
 
-fn spawn_error(e: GitError) -> AiError {
-    match e {
-        GitError::Spawn { .. } => {
-            AiError::new(ErrorKind::NotInstalled, "Claude Code could not be started.")
-        }
-        other => AiError::new(ErrorKind::Other, other.to_string()),
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
     use crate::ai::fake::FakeClaude;
     use crate::ai::{Request, Task};
@@ -323,7 +259,7 @@ mod tests {
     fn input_over_the_cap_is_refused_before_spawning() {
         let fake = FakeClaude::new();
         let c = cli(&fake, Profile::default());
-        let big = "a".repeat(MAX_INPUT + 1);
+        let big = "a".repeat(program::MAX_INPUT + 1);
         let e = c
             .run(&req(&big), &mut |_| {}, &Progress::default())
             .wait()
