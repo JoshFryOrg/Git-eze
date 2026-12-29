@@ -96,6 +96,15 @@ impl Tab {
         cx.notify();
     }
 
+    /// Lets go of picked text and its lines, which the other layout could not show: copying and
+    /// staging would act on them unseen. A line that was only clicked stays selected.
+    pub(super) fn drop_text_pick(&mut self) {
+        if self.text_pick.take().is_some_and(|p| !p.is_empty()) {
+            self.line_selection = None;
+        }
+        self.end_diff_drag();
+    }
+
     /// The pointer moved over a line with the button down: the drag's moving end follows it.
     pub(super) fn drag_text(&mut self, head: TextAt, side: Option<usize>, cx: &mut Context<Self>) {
         if let Some(p) = self.text_pick.filter(|p| p.side == side && p.head != head) {

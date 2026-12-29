@@ -184,6 +184,9 @@ impl Tab {
     }
 
     pub(super) fn set_diff_split(&mut self, split: bool, cx: &mut Context<Self>) {
+        if split != self.diff_split {
+            self.drop_text_pick();
+        }
         self.diff_split = split;
         self.settings.diff_split = split;
         crate::ui::app_state::update_settings(cx, move |st| st.diff_split = split);
@@ -649,12 +652,13 @@ impl Tab {
     }
 
     /// A line's presses and drags: on its text they pick text, on its numbers whole lines.
-    /// `drawn` is where its text is, and `side` its split half.
+    /// `drawn` is where its text is, `slid` how far that has gone sideways under numbers that stay
+    /// put, and `side` its split half.
     fn line_events<E: InteractiveElement>(
         el: E,
         c: &Cell,
         side: Option<usize>,
-        drawn: Pieces,
+        (drawn, slid): (Pieces, Pixels),
         cx: &mut Context<Self>,
     ) -> E {
         let (line, text) = (c.at, SharedString::from(c.text.clone()));
@@ -662,7 +666,7 @@ impl Tab {
         el.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                if drawn.left().is_some_and(|left| e.position.x >= left) {
+                if drawn.left().is_some_and(|x| e.position.x >= x + slid) {
                     let byte = drawn.byte_at(e.position, text.len());
                     this.press_text(TextAt { line, byte }, side, &text, e, cx)
                 } else {
@@ -745,7 +749,7 @@ impl Tab {
                     .debug_selector(|| format!("diff-text-{}-{}", c.at.0, c.at.1))
                     .child(text),
             );
-        Self::line_events(row, c, None, drawn, cx).into_any_element()
+        Self::line_events(row, c, None, (drawn, Pixels::ZERO), cx).into_any_element()
     }
 
     /// An overview strip: every changed line and Find match as a tick at its place in the
@@ -909,7 +913,7 @@ impl Tab {
                         )
                 },
             );
-        Self::line_events(half, c, Some(side), drawn, cx).into_any_element()
+        Self::line_events(half, c, Some(side), (drawn, m.scroll_x), cx).into_any_element()
     }
 
     /// The divider before hunk `h`: "Lines 10–24 · fn name" and its Stage / Unstage / Discard
