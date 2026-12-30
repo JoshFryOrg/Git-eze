@@ -139,11 +139,36 @@ impl RemoteForge {
             repo: String::new(),
         }
     }
+
+    /// The repository's page on its provider's website, where its address says what that is: an
+    /// Azure DevOps ssh address does not hold its page's.
+    pub fn page(&self) -> Option<String> {
+        use ForgeKind::*;
+        if !matches!(self.kind, GitHub | GitLab | Gitea) || self.repo.is_empty() {
+            return None;
+        }
+        Some(format!("https://{}/{}", self.host.as_ref()?, self.repo))
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_page_is_given_only_where_the_address_says_it() {
+        let at = |kind, host: Option<&str>, repo: &str| {
+            let (host, repo) = (host.map(String::from), repo.to_string());
+            RemoteForge { kind, host, repo }.page()
+        };
+        assert_eq!(
+            at(ForgeKind::GitHub, Some("github.com"), "o/r").as_deref(),
+            Some("https://github.com/o/r")
+        );
+        assert_eq!(at(ForgeKind::AzureDevOps, Some("ssh.x"), "o/r"), None);
+        assert_eq!(at(ForgeKind::GitHub, None, "o/r"), None);
+        assert_eq!(RemoteForge::default_plain().page(), None);
+    }
 
     fn none() -> BTreeMap<String, ForgeKind> {
         BTreeMap::new()

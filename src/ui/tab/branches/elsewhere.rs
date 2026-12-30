@@ -246,14 +246,9 @@ impl Tab {
 
     /// Remote `name`'s page on its provider's website, where its address says what that is.
     pub(super) fn remote_page(&self, name: &str) -> Option<String> {
-        use crate::forge::ForgeKind::*;
         let forges = &self.repo.as_ref()?.remote_forges;
         let (_, forge) = forges.iter().find(|(n, _)| n == name)?;
-        // An Azure DevOps ssh address does not hold its page's.
-        if !matches!(forge.kind, GitHub | GitLab | Gitea) || forge.repo.is_empty() {
-            return None;
-        }
-        Some(format!("https://{}/{}", forge.host.as_ref()?, forge.repo))
+        forge.page()
     }
 }
 
