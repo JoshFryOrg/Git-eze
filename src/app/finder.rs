@@ -9,15 +9,24 @@ use crate::git::refs::{Ref, RefKind};
 const ID_MIN: usize = 4;
 
 /// The branches other than the one you are on whose names match `query`, best first (local ones
-/// first with nothing typed), as positions in `refs`.
-pub fn branches(query: &str, refs: &[Ref], limit: usize) -> Vec<usize> {
+/// first with nothing typed, those in `recent` before them in its order, so Enter goes back to the
+/// branch you came from), as positions in `refs`.
+pub fn branches(query: &str, refs: &[Ref], recent: &[String], limit: usize) -> Vec<usize> {
     let of = |kind: RefKind| {
         refs.iter()
             .enumerate()
             .filter(move |(_, r)| r.kind == kind && !r.is_head)
             .map(|(i, _)| i)
     };
-    let all: Vec<usize> = of(RefKind::Branch).chain(of(RefKind::Remote)).collect();
+    let mut local: Vec<usize> = of(RefKind::Branch).collect();
+    // Stable: those never left stay in the order git listed them.
+    local.sort_by_key(|&i| {
+        recent
+            .iter()
+            .position(|b| *b == refs[i].name)
+            .unwrap_or(usize::MAX)
+    });
+    let all: Vec<usize> = local.into_iter().chain(of(RefKind::Remote)).collect();
     let mut hits = palette::rank(query, all.iter().map(|&i| refs[i].name.as_str()));
     hits.truncate(limit);
     hits.into_iter().map(|h| all[h]).collect()
@@ -88,11 +97,23 @@ mod tests {
             branch(RefKind::Tag, "topic-1", false),
             branch(RefKind::Branch, "topic", false),
         ];
-        assert_eq!(branches("", &refs, 9), [3, 0], "local first");
-        assert_eq!(branches("topic", &refs, 9), [3, 0]);
-        assert_eq!(branches("orig", &refs, 9), [0]);
-        assert_eq!(branches("", &refs, 1), [3]);
-        assert!(branches("main", &refs, 9).is_empty());
+        assert_eq!(branches("", &refs, &[], 9), [3, 0], "local first");
+        assert_eq!(branches("topic", &refs, &[], 9), [3, 0]);
+        assert_eq!(branches("orig", &refs, &[], 9), [0]);
+        assert_eq!(branches("", &refs, &[], 1), [3]);
+        assert!(branches("main", &refs, &[], 9).is_empty());
+    }
+
+    #[test]
+    fn the_branch_you_came_from_is_first() {
+        let refs = [
+            branch(RefKind::Branch, "a", false),
+            branch(RefKind::Branch, "b", false),
+            branch(RefKind::Branch, "main", true),
+            branch(RefKind::Branch, "z", false),
+        ];
+        let recent = ["main", "z", "gone", "b"].map(String::from);
+        assert_eq!(branches("", &refs, &recent, 9), [3, 1, 0]);
     }
 
     #[test]

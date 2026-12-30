@@ -205,6 +205,7 @@ impl Tab {
             (None, true) => s::RS_BARE.to_string(),
             (None, false) => s::WT_DETACHED.to_string(),
         };
+        let switching = !current && self.switching_to().is_some_and(|to| to == branch);
         let mut tip = w.path.display().to_string();
         if current {
             tip.push_str(&format!("\n{}", s::WT_CURRENT));
@@ -240,6 +241,7 @@ impl Tab {
             .radius_row()
             .cursor_pointer()
             .hover(|d| d.bg(theme.list_hover))
+            .when(switching, |d| d.child(crate::ui::pattern::spinner(cx)))
             .child(
                 // The tree marks a linked worktree only; the main folder (first in git's list) has
                 // its home mark here too (maintainer, 2026-12-30). The current row is told by its
@@ -423,12 +425,35 @@ impl Tab {
     /// Shows another worktree of the same repository in this window. Per-window views tied to
     /// the old one (history, blame, a diff, the editors) are closed by `open`.
     pub(super) fn switch_to_worktree(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+        self.announce_worktree(&path, cx);
         self.close_diff(cx);
         self.rebase = None;
         self.split = None;
         self.conflict = None;
         self.repo_page = None;
         self.open(path, cx);
+    }
+
+    /// Says a switch to another worktree of this repository has begun, as a branch switch does:
+    /// it lasts until the refresh that shows the new folder. Another repository's folder has its
+    /// own "opening" screen and says nothing here.
+    pub(super) fn announce_worktree(&mut self, path: &Path, cx: &mut Context<Self>) {
+        let Some(state) = self.repo.as_ref() else {
+            return;
+        };
+        if worktree::same_path(path, &state.repo.root) {
+            return;
+        }
+        let Some(w) = state
+            .worktrees
+            .iter()
+            .find(|w| worktree::same_path(&w.path, path))
+        else {
+            return;
+        };
+        let to = w.branch.clone().unwrap_or_else(|| w.name());
+        self.doing(s::SWITCHING, &to);
+        self.activity_begin(None, cx);
     }
 
     /// Opens a worktree here, in a new tab or in a new window; one already open is brought forward.

@@ -2358,6 +2358,7 @@ dependencies = [
  "gpui-kit",
  "ignore",
  "image",
+ "jiff 1.1.1",
  "keyring",
  "libc",
  "libloading 0.9.1",

@@ -618,7 +618,7 @@ impl Tab {
             })
         });
         let is_head = r.is_head;
-        let switching = is_head && self.switching_to().is_some_and(|to| to == r.name);
+        let switching = self.switching_to().is_some_and(|to| to == r.name);
         let text = if is_head && !switching {
             format!("● {label}")
         } else {

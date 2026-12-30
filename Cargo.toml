@@ -102,6 +102,10 @@ keyring = { version = "4.2", default-features = false, features = ["v1"] }
 # its own limits on size, depth and aliases. No crate builds a document tree or runs a type conversion.
 saphyr-parser = "0.5"
 
+# Unlicense OR MIT (vetted 2026-12-30 at 1.1.1, not yanked; already in the tree through gpui-kit). This computer's
+# time zone, for a commit's exact date (`app::time::exact`).
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
+
 # The control channel's endpoint (CLI plan D3, D6): a named pipe on Windows with a DACL for the
 # current user only, a Unix socket with the peer's uid checked elsewhere. Both crates are already
 # in the tree through gpui (MIT OR Apache-2.0; vetted 2026-12-16: windows-sys 0.61.2, libc 0.2.191,

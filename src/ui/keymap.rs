@@ -184,7 +184,7 @@ mod cli;
 mod words;
 pub use area::{Area, area_of, by_area};
 pub use cli::{Cli, cli};
-pub use words::{pretty, shown_keys, tip_with_keys};
+pub use words::{pretty, shown_keys, tip_with_keys, with_keys};
 
 macro_rules! cmd {
     ($id:expr, $label:expr, $action:ident, [$($k:expr),*], $ctx:expr) => {
@@ -733,9 +733,27 @@ pub fn commands() -> Vec<Command> {
             [concat!(MOD!(), "-shift-z"), concat!(MOD!(), "-y")],
             None
         ),
-        cmd!("fetch", s::CMD_FETCH.get(), Fetch, [], None),
-        cmd!("pull", s::CMD_PULL.get(), Pull, [], None),
-        cmd!("push", s::CMD_PUSH.get(), Push, [], None),
+        cmd!(
+            "fetch",
+            s::CMD_FETCH.get(),
+            Fetch,
+            [concat!(MOD!(), "-shift-f")],
+            None
+        ),
+        cmd!(
+            "pull",
+            s::CMD_PULL.get(),
+            Pull,
+            [concat!(MOD!(), "-shift-l")],
+            None
+        ),
+        cmd!(
+            "push",
+            s::CMD_PUSH.get(),
+            Push,
+            [concat!(MOD!(), "-shift-k")],
+            None
+        ),
         cmd!("new-branch", s::CMD_NEW_BRANCH.get(), NewBranch, [], None),
         cmd!("add-remote", s::CMD_ADD_REMOTE.get(), AddRemote, [], None),
         cmd!(

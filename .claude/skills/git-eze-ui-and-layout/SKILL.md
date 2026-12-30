@@ -114,7 +114,8 @@ the work-in-progress row at index 0, right panel, toolbar on top, right-click me
   `self.doing(s::X, about)` just before `run_write*`, `X` being a `Doing` in `strings/activity.rs` (words while
   running and when done, the toolbar button that spins, `Dims`: nothing, the changes panel, or everything). A
   scan test (`every_action_says_what_it_is_doing`) lists a write without one. The activity ends when the refresh
-  has drawn the result, not when git exits. Views only ask: `solidity` (opacity), `spins`, `is_switching`.
+  has drawn the result, not when git exits. What is no write (a worktree switch: `announce_worktree`) begins the activity
+  itself, `opened` marks it written, and a failed or redirected open drops it. Views only ask: `solidity` (opacity), `spins`, `is_switching`.
 - **Long commands**: `Tab::run_long(label, ...)` adds git's last `--progress` line, its percentage and Cancel to
   the header bar's words (`activity_line`) and runs through `run_write`; one at a time. `run_write_with` hands a success value to its callback
   (used for the unmerged-delete second confirm). Errors go to `op_error`, shown in the banner above the panes.

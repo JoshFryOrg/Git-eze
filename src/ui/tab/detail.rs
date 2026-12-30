@@ -156,12 +156,17 @@ impl Tab {
                                     .min_w_0()
                                     .child(clip("detail-author", c.author_name.clone()))
                                     .child(
-                                        clip(
+                                        crate::ui::labels::clip_with_tip(
                                             "detail-email",
                                             format!(
                                                 "{} · {}",
                                                 c.author_email,
                                                 crate::ui::strings::ago(c.author_time, time::now())
+                                            ),
+                                            format!(
+                                                "{}\n{}",
+                                                c.author_email,
+                                                time::exact(c.author_time)
                                             ),
                                         )
                                         .text_xs()

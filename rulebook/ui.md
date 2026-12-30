@@ -44,7 +44,13 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   it can be stopped and a line along its lower edge; what it changes is dimmed and its buttons are off until the
   result is drawn; then it says it is done ("Switched to topic"). Nothing shows for an action over in 150 ms, so
   quick ones don't flicker. No view invents its own spinner, banner or dimming: `Tab::doing` before the write.
-  Reason: a branch switch gave no sign of running until it had finished.
+  Reason: a branch switch gave no sign of running until it had finished. **Every route counts**: switching to a branch
+  open in another worktree opens a folder, not a checkout, and said nothing until 0.1.14 (maintainer, 2026-12-30:
+  "there's no actual animation"); `announce_worktree` now begins the same activity.
+- **Small comforts come with the feature** (maintainer, 2026-12-30): words typed in the commit box are kept per folder
+  (`app::drafts`, `drafts.toml` beside the settings) and come back; an error that names the next step has its button (a
+  refused push has Pull); a time said as "6 days ago" gives the date on hover (`app::time::exact`); the switcher lists the
+  branch you came from first; a folder dropped on the window opens; Fetch, Pull and Push have keys, named in their tooltips.
 - **Nothing overflows its column** (maintainer's request, 2026-12-14): graph columns, left panel rows, file
   lists, detail pane, toolbar labels. Every text cell clips with an ellipsis (`ui::labels::clip`) and shows its
   full value in a tooltip. Recipe in the `git-eze-ui-and-layout` skill.

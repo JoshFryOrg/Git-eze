@@ -5,6 +5,7 @@ pub mod autocomplete;
 pub mod catch_up;
 pub mod commit_help;
 pub mod diff_rows;
+pub mod drafts;
 pub mod drop;
 pub mod file_edit;
 pub mod file_preview;

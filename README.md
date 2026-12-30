@@ -44,7 +44,9 @@ Settings and the recent list live in the OS config folder, author pictures in th
 `GIT_EZE_CONFIG_DIR`, `GIT_EZE_CACHE_DIR` and `GIT_EZE_DATA_DIR` to use other folders (a test run, or trying the app without
 touching your own settings).
 
-Keys: `Ctrl+O` open, `F5` or `Ctrl+R` refresh, `Ctrl+`` ` command log, `↑`/`↓` or `j`/`k` move through the graph.
+Keys: `Ctrl+O` open, `F5` or `Ctrl+R` refresh, `Ctrl+`` ` command log, `↑`/`↓` or `j`/`k` move through the graph,
+`Ctrl+Shift+F` / `L` / `K` fetch, pull and push, `Ctrl+Shift+B` then `Enter` goes back to the branch you came from. Drop a folder on the
+window to open it.
 
 ## Command line
 

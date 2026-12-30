@@ -163,6 +163,40 @@ impl Shell {
         cx.notify();
     }
 
+    /// Opens each dropped folder, a file's own folder for a file: in the front tab when it is
+    /// empty, else in new ones. One already open is brought forward.
+    fn open_dropped(&mut self, paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        let handle = window.window_handle();
+        cx.spawn(async move |this, cx| {
+            // The disk is asked off the UI thread.
+            let folders = cx
+                .background_spawn(async move {
+                    let mut out: Vec<PathBuf> = Vec::new();
+                    for p in paths {
+                        let folder = match p.parent() {
+                            Some(parent) if !p.is_dir() => parent.to_path_buf(),
+                            _ => p,
+                        };
+                        if !out.contains(&folder) {
+                            out.push(folder);
+                        }
+                    }
+                    out
+                })
+                .await;
+            let _ = handle.update(cx, |_, window, cx| {
+                for folder in folders {
+                    let Ok(Some(tab)) = this.read_with(cx, |s, _| s.tabs.get(s.active).cloned())
+                    else {
+                        return;
+                    };
+                    tab.update(cx, |t, cx| t.open_dropped(folder, window, cx));
+                }
+            });
+        })
+        .detach();
+    }
+
     /// Every tab for the control channel: its id, repository folder and title.
     pub fn tab_list(&self, cx: &App) -> Vec<(u64, Option<PathBuf>, String)> {
         self.tabs
@@ -687,6 +721,11 @@ impl Render for Shell {
             .flex_col()
             .bg(cx.theme().background)
             .text_color(cx.theme().foreground)
+            // A folder (or a file in one) dropped from the system's file manager opens here.
+            .drag_over::<ExternalPaths>(|d, _, _, cx| d.border_2().border_color(cx.theme().primary))
+            .on_drop(cx.listener(|this, dropped: &ExternalPaths, w, cx| {
+                this.open_dropped(dropped.paths().to_vec(), w, cx)
+            }))
             .on_action(cx.listener(|this, _: &NewTab, w, cx| this.add_tab(None, w, cx)))
             .on_action(cx.listener(|this, _: &CloseTab, w, cx| {
                 let ix = this.active;

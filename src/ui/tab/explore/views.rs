@@ -191,9 +191,10 @@ impl Tab {
                 .text_color(theme.muted_foreground),
             )
             .child(
-                clip(
+                clip_with_tip(
                     SharedString::from(format!("{key}-d")),
                     crate::ui::strings::ago(c.author_time, time::now()),
+                    time::exact(c.author_time),
                 )
                 .flex_shrink(1.)
                 .w(px(96.))
@@ -367,7 +368,7 @@ impl Tab {
                             "{}\n{} · {}{}",
                             c.summary,
                             c.author,
-                            crate::ui::strings::ago(c.author_time, time::now()),
+                            time::exact(c.author_time),
                             if c.boundary {
                                 format!("\n{}", s::BOUNDARY_TIP)
                             } else {

@@ -54,6 +54,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "parsing a patch and laying out its rows after the awaited read; reading its \
          working-tree side and colouring its rows; reading .gitattributes on refresh; merging a refresh's page into the loaded graph",
     ),
+    (
+        "ui/shell.rs",
+        1,
+        "telling a dropped folder from a dropped file",
+    ),
     ("ui/tab.rs", 1, "checking the folder being opened exists"),
     (
         "ui/tab/github/logs.rs",
