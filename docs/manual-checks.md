@@ -31,6 +31,14 @@ and record here what they saw; the rest is for the maintainer. When a check is d
   hover list with a worktree folder and a fork's branch of one name; a tab whose folder is missing.
 - Still owed from these: revert, cherry-pick, edit message, patches, the hook banner, conflict stops, the light theme.
 
+## Seen running on 2026-12-30 (0.1.13 changes, debug build, throwaway repository, dark and light, 1400 x 860 and 800 x 620)
+
+- The left panel's icons beside its scrollbar, 48 branches long.
+- From a worktree: the main folder's home icon on its branch label and in the Worktrees list; a double-click on the
+  label went back to it.
+- Settings > Accounts: who uses the account, and how this computer signs in (Git Credential Manager and gh).
+- Still owed: Accounts where gh signs in for git, with no account, and on macOS and Linux.
+
 ## Seen running on 2026-12-29 (0.1.12 debug build, throwaway repositories, dark and light, 1400 x 860)
 
 - With `main` checked out, `develop`'s menu: Catch develop up to main; `develop` moved, `main` stayed, a backup kept.
