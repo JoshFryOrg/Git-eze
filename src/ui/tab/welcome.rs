@@ -522,7 +522,9 @@ impl Tab {
                 .flex_col()
                 .gap_1()
                 .w(rems(7.5))
+                .radius_box()
                 .cursor_pointer()
+                .hover(|d| d.bg(theme.list_hover))
                 .on_click(move |_, _, cx| {
                     app_state::update_settings(cx, |s| s.theme = choice);
                 })

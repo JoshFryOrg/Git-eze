@@ -323,3 +323,39 @@ fn a_double_click_on_the_home_label_goes_back_to_the_main_folder(cx: &mut TestAp
         root(cx)
     );
 }
+
+/// Moving down a commit's stacked labels lights the one under the pointer and only that one
+/// (maintainer, 2026-12-30: the first stayed lit, so it was unclear which a double-click opens).
+#[gpui_kit::test]
+fn moving_down_the_stacked_labels_repaints_the_highlight(cx: &mut TestAppContext) {
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    use gpui_kit::{Modifiers, VisualTestContext};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    for name in ["one", "two", "three"] {
+        git(&dir, &["branch", name]);
+    }
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let move_to = |cx: &mut TestAppContext, name: &'static str| {
+        let mut window = VisualTestContext::from_window(h.handle, cx);
+        let at = window.debug_bounds(name).expect(name).center();
+        window.simulate_mouse_move(at, None, Modifiers::default());
+        h.settle(cx);
+    };
+    move_to(cx, "refs-cell-1");
+    move_to(cx, "label-one");
+    assert_eq!(tab.read_with(cx, |t, _| t.hovered_refs), Some(1));
+    // The highlight is drawn by a repaint of the tab, which only a change of hover asks for.
+    let repaints = Rc::new(Cell::new(0));
+    let seen = repaints.clone();
+    let _watch = cx.update(|cx| cx.observe(&tab, move |_, _| seen.set(seen.get() + 1)));
+    for name in ["label-two", "label-three", "label-one"] {
+        repaints.set(0);
+        move_to(cx, name);
+        assert!(repaints.get() > 0, "{name} is not lit");
+        assert_eq!(tab.read_with(cx, |t, _| t.hovered_refs), Some(1));
+    }
+}

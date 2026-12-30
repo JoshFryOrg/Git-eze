@@ -50,6 +50,109 @@ pub(crate) mod tests {
         "0p5", "1p5", "2p5", "3p5", "5", "6", "7", "8", "9", "10", "11", "12", "16", "20", "24",
     ];
 
+    /// The hover styles in `text` on an element with no `.id(..)`, by line. Without one GPUI keeps
+    /// no hover state and repaints for no change of it, so the style stays on whichever element was
+    /// under the pointer at the last repaint (the graph's stacked labels, 2026-12-30).
+    fn hovers_without_an_id(text: &str) -> Vec<usize> {
+        let code: String = text
+            .lines()
+            .map(|l| format!("{}\n", l.split("//").next().unwrap_or("")))
+            .collect();
+        let b = code.as_bytes();
+        // The method chain before `at` with its arguments left out, and where it starts.
+        let chain = |at: usize| {
+            let (mut i, mut depth, mut own) = (at, 0, Vec::new());
+            while i > 0 {
+                match b[i - 1] {
+                    b')' | b']' | b'}' => depth += 1,
+                    b'(' | b'[' | b'{' if depth == 0 => break,
+                    b'(' | b'[' | b'{' => depth -= 1,
+                    b';' | b',' | b'=' | b'|' if depth == 0 => break,
+                    c if depth == 0 && !c.is_ascii_whitespace() => own.push(c),
+                    _ => {}
+                }
+                i -= 1;
+            }
+            own.reverse();
+            (String::from_utf8_lossy(&own).into_owned(), i)
+        };
+        let mut out = Vec::new();
+        for style in [".hover(|", ".group_hover("] {
+            for (found, _) in code.match_indices(style) {
+                let mut at = found;
+                let named = loop {
+                    let (own, start) = chain(at);
+                    if own.contains(".id") {
+                        break true;
+                    }
+                    // `d` inside `.when(.., |d| d.hover(..))` is the element `.when` is called on.
+                    let root = own.split('.').next().unwrap_or("");
+                    let param = root.chars().all(|c| c.is_ascii_lowercase() || c == '_');
+                    let mut open = start;
+                    let mut depth = 0;
+                    let outer = loop {
+                        if open == 0 {
+                            break None;
+                        }
+                        open -= 1;
+                        match b[open] {
+                            b')' | b']' | b'}' => depth += 1,
+                            b'(' | b'[' | b'{' if depth > 0 => depth -= 1,
+                            b'(' => {
+                                let before = &code[..open];
+                                break [".when", ".when_some", ".map"]
+                                    .iter()
+                                    .find(|m| before.ends_with(**m))
+                                    .map(|m| open - m.len());
+                            }
+                            _ => {}
+                        }
+                    };
+                    match outer.filter(|_| param) {
+                        Some(o) => at = o,
+                        None => break false,
+                    }
+                };
+                if !named {
+                    out.push(code[..found].matches('\n').count() + 1);
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn a_hover_style_is_on_an_element_with_an_id() {
+        let ui = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/ui");
+        let mut all = Vec::new();
+        files(&ui, &mut all);
+        let mut bad = Vec::new();
+        for path in all.iter().filter(|p| !p.ends_with("scan.rs")) {
+            for line in hovers_without_an_id(&std::fs::read_to_string(path).unwrap()) {
+                bad.push(format!("{}:{line}", path.display()));
+            }
+        }
+        assert!(bad.is_empty(), "give each an .id(..):\n{}", bad.join("\n"));
+    }
+
+    #[test]
+    fn the_hover_check_catches_a_missing_id() {
+        for ok in [
+            "div().id(x).p_1().hover(|d| d.bg(c))",
+            "div().id(x).when(a, |d| { d.p_1().hover(|d| d.bg(c)) })",
+            "chip(a, b).id(x).hover(|d| d)",
+        ] {
+            assert!(hovers_without_an_id(ok).is_empty(), "{ok}");
+        }
+        for bad in [
+            "div().p_1().hover(|d| d.bg(c))",
+            "div().id(x).child(chip(a, b).p_1().hover(|d| d.bg(c)))",
+            "div().when(a, |d| d.hover(|d| d.bg(c)))",
+        ] {
+            assert_eq!(hovers_without_an_id(bad), [1], "{bad}");
+        }
+    }
+
     /// Every rule broken in `text`, as `file:line: found (use ...)`.
     fn violations(file: &str, text: &str) -> Vec<String> {
         let mut out = Vec::new();

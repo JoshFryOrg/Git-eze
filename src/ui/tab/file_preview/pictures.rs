@@ -369,6 +369,9 @@ fn render_strip(
                         } else {
                             theme.border
                         })
+                        .when(ix != page, |d| {
+                            d.hover(|d| d.border_color(theme.muted_foreground))
+                        })
                         .children(picture)
                         .on_click(cx.listener(pick.clone())),
                 )
