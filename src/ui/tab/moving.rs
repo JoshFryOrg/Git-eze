@@ -79,6 +79,8 @@ impl Tab {
         state.loading_page = false;
         let (repo, path) = (state.repo.clone(), state.repo.root.clone());
         self.repo = Some(state);
+        // The box was filled above: with what was typed, not with what was kept.
+        self.draft_root = Some(path.clone());
         self.opened(path, false, Ok(repo), cx);
         self.marked = moved.marked;
         self.load_picked(cx);

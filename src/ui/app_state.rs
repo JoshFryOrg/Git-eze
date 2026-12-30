@@ -751,6 +751,8 @@ fn open_sessions(cx: &App) -> Vec<WindowSession> {
 pub fn save_session(cx: &mut App) {
     let open = open_sessions(cx);
     cx.global_mut::<AppState>().closed.session(open).save();
+    // The words typed in those tabs go with them.
+    crate::ui::tab::save_drafts(cx);
 }
 
 pub fn session_bounds(b: Bounds<Pixels>) -> session::Bounds {

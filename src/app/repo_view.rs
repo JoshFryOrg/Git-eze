@@ -166,6 +166,8 @@ pub struct RepoState {
     pub bisect: Option<crate::git::bisect::Bisect>,
     /// What Undo would do now, read from HEAD's reflog.
     pub undo: Result<Plan, NoUndo>,
+    /// The branches left most recently, newest first (`reflog::left_branches`).
+    pub left_branches: Vec<String>,
     /// Undo would take away a commit that is already pushed: the app never does that.
     pub undo_pushed: bool,
     /// Files discarded since the repository was opened, newest last, for Undo.
@@ -306,6 +308,7 @@ impl RepoState {
             rebase: None,
             bisect: None,
             undo: Err(NoUndo::Nothing),
+            left_branches: Vec::new(),
             undo_pushed: false,
             discarded: Vec::new(),
             redo: Vec::new(),

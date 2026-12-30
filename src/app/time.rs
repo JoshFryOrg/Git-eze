@@ -32,6 +32,22 @@ pub fn ago(then: i64, now: i64) -> Ago {
     }
 }
 
+/// The date and time on this computer's clock, `2026-12-24 11:15`: the same in every language.
+/// Empty for a time no calendar has.
+pub fn exact(then: i64) -> String {
+    exact_in(then, jiff::tz::TimeZone::system())
+}
+
+fn exact_in(then: i64, zone: jiff::tz::TimeZone) -> String {
+    jiff::Timestamp::from_second(then)
+        .map(|t| {
+            t.to_zoned_datetime(zone)
+                .strftime("%Y-%m-%d %H:%M")
+                .to_string()
+        })
+        .unwrap_or_default()
+}
+
 /// In English, for the command line; the windows say it with `ui::strings::ago`.
 pub fn relative(then: i64, now: i64) -> String {
     let (n, unit) = match ago(then, now) {
@@ -92,6 +108,14 @@ pub fn parse_rfc3339(s: &str) -> Option<i64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn exact_times_follow_the_zone() {
+        let zone = |h| jiff::tz::TimeZone::fixed(jiff::tz::offset(h));
+        assert_eq!(exact_in(1_600_000_000, zone(0)), "2020-09-13 12:26");
+        assert_eq!(exact_in(1_600_000_000, zone(12)), "2020-09-14 00:26");
+        assert_eq!(exact_in(i64::MAX, zone(0)), "");
+    }
 
     #[test]
     fn reads_provider_times() {

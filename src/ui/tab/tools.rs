@@ -733,6 +733,21 @@ impl Tab {
 
     // Opening repositories in tabs and windows
 
+    /// Opens a folder dropped on the window: here when this tab is empty, else in a new tab.
+    pub(crate) fn open_dropped(
+        &mut self,
+        path: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let target = if self.repo.is_none() {
+            Target::Here
+        } else {
+            Target::NewTab
+        };
+        self.open_repo_in(path, target, window, cx);
+    }
+
     /// Opens a repository here, in a new tab or in a new window; when it is already open
     /// anywhere, that tab is brought forward instead.
     pub(super) fn open_repo_in(
@@ -758,7 +773,10 @@ impl Tab {
             Opening::Open(t) => t,
         };
         match target {
-            Target::Here => self.open(path, cx),
+            Target::Here => {
+                self.announce_worktree(&path, cx);
+                self.open(path, cx)
+            }
             Target::NewTab => {
                 let handle = window.window_handle();
                 cx.defer(move |cx| app_state::add_tab_to(handle, Some(path), cx));

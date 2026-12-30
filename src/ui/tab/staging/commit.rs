@@ -47,7 +47,10 @@ impl Tab {
                     _ => {}
                 }
             };
+        // Observed, not subscribed to: words set or cleared by the app send no change event.
         let subs = vec![
+            cx.observe(&summary, |this, _, cx| this.keep_draft(cx)),
+            cx.observe(&description, |this, _, cx| this.keep_draft(cx)),
             cx.subscribe_in(&summary, window, move |this, _, ev: &InputEvent, w, cx| {
                 on_event(this, ev, w, cx)
             }),

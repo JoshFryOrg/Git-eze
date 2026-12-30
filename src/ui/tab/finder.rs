@@ -66,7 +66,7 @@ impl Tab {
             PaletteKind::Commands if !query.trim().is_empty() => BESIDE_COMMANDS,
             _ => return Found::default(),
         };
-        let branches = finder::branches(query, &state.refs, limit)
+        let branches = finder::branches(query, &state.refs, &state.left_branches, limit)
             .into_iter()
             .map(|i| state.refs[i].clone())
             .collect();

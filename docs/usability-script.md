@@ -41,4 +41,4 @@ faults, not hesitations: the session above is still to be held. Tasks 1 and 4 ne
 | 5 | The other side was named by a 40-character id: "Take incoming (6bf5...)" | Plain words | Fixed: named by its branch, "origin/main" |
 | 5 | The finished merge's message kept git's notes ("# Conflicts: ...") | No machinery on screen | Fixed |
 | 5 | The merge listed the changed file twice; any merge listed every parent's changes | A fault | Fixed |
-| 3 | "Pull first, then push again" after a refused push has no Pull button beside it | Ask at the moment of need | To decide: Pull is in the toolbar |
+| 3 | "Pull first, then push again" after a refused push has no Pull button beside it | Ask at the moment of need | Fixed in 0.1.14: the message has a Pull button |

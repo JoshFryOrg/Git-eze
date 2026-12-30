@@ -379,14 +379,12 @@ pub fn label_chip_plain(
         } else {
             theme.foreground
         })
-        .when(label.is_head, |d| {
-            d.font_weight(FontWeight::BOLD).child(if switching {
-                crate::ui::pattern::spinner_in(on_color(c)).into_any_element()
-            } else {
-                crate::ui::icons::inline(crate::ui::icons::CURRENT)
-                    .flex_none()
-                    .into_any_element()
-            })
+        .when(label.is_head, |d| d.font_weight(FontWeight::BOLD))
+        .when(switching, |d| {
+            d.child(crate::ui::pattern::spinner_in(mark_color))
+        })
+        .when(label.is_head && !switching, |d| {
+            d.child(crate::ui::icons::inline(crate::ui::icons::CURRENT).flex_none())
         })
         // The tick, then the text, then every other icon and count at the chip's end
         // (maintainer, 2026-12-18).
