@@ -326,7 +326,7 @@ fn a_pinned_branch_keeps_lane_0() {
     s.pinned_branch = Some("refs/heads/main".into());
     assert_eq!(s.pinned_tip(), Some("b".repeat(40)));
     let tip = s.pinned_tip();
-    s.take_layout(tip.clone(), lay_out(&s.commits, tip));
+    s.take_layout(tip.clone(), lay_out(&s.commits, tip, &[]));
     assert_eq!(
         s.rows.iter().map(|r| r.column).collect::<Vec<_>>(),
         [1, 0, 0]
@@ -335,10 +335,12 @@ fn a_pinned_branch_keeps_lane_0() {
     assert_eq!(s.rows[1].column, 0, "a refresh keeps the pin");
     s.pinned_branch = Some("refs/heads/gone".into());
     assert_eq!(s.pinned_tip(), None);
-    // With no pin, the checked-out branch keeps lane 0.
+    // With no pin, the checked-out branch runs where the history puts it.
     s.pinned_branch = None;
     s.refs[0].is_head = true;
-    assert_eq!(s.pinned_tip(), Some("b".repeat(40)));
+    assert_eq!(s.pinned_tip(), None);
+    s.reset_graph(commits(), 3);
+    assert_eq!(s.rows[1].column, 1);
 }
 
 pub(super) fn branch(name: &str, target: &str, head: bool) -> Ref {

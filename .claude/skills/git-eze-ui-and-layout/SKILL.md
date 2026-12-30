@@ -391,6 +391,9 @@ before calling it done, and add the next one here in the same change that fixes 
   attribute**, which shadows the built-in one and recurses ("recursion limit reached while expanding
   `#[test]`"). Import what the tests use by name instead.
 
+- **`.hover(..)` needs an `.id(..)` on the same element.** Without one GPUI keeps no hover state, so nothing
+  repaints as the pointer moves on: the style stays on whichever element was under it at the last repaint (the
+  stacked labels, 2026-12-30). It compiles and looks right for the first element, so move across several.
 - **A splitter's mouse-down must not `stop_propagation`**: GPUI's own `on_drag` listener on the same element
   needs the press too. A resizable header column keeps its splitter in a fixed-width wrapper beside the title, or
   a long title pushes it out of reach.

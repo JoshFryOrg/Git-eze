@@ -203,9 +203,15 @@ pub struct WipLine {
 /// Length of one dash (and of the gap after it) in the work-in-progress marks.
 const DASH: f32 = 3.;
 
-/// The dashes along the line through `pts`, each as the points it passes, so a dash follows a
-/// turn.
-fn dash_path(pts: &[(f32, f32)]) -> Vec<Vec<(f32, f32)>> {
+/// The dash length nearest [`DASH`] that fits half a row a whole number of times with its gaps, so
+/// a stash's dashes run on evenly from one half row, and one row, to the next.
+fn even_dash(half_row: f32) -> f32 {
+    half_row / (2. * (half_row / (2. * DASH)).round().max(1.))
+}
+
+/// The dashes (each `dash` long, with as long a gap after it) along the line through `pts`, each
+/// as the points it passes, so a dash follows a turn.
+fn dash_path(pts: &[(f32, f32)], dash: f32) -> Vec<Vec<(f32, f32)>> {
     let mut out: Vec<Vec<(f32, f32)>> = Vec::new();
     // How far into the current dash or gap, and which of the two it is.
     let (mut done, mut drawing) = (0., true);
@@ -215,15 +221,15 @@ fn dash_path(pts: &[(f32, f32)]) -> Vec<Vec<(f32, f32)>> {
         let at = |d: f32| (a.0 + (b.0 - a.0) * d / len, a.1 + (b.1 - a.1) * d / len);
         let mut from = 0.;
         while from < len {
-            let to = (from + DASH - done).min(len);
+            let to = (from + dash - done).min(len);
             if drawing {
                 match out.last_mut().filter(|_| done > 0.) {
-                    Some(dash) => dash.push(at(to)),
+                    Some(last) => last.push(at(to)),
                     None => out.push(vec![at(from), at(to)]),
                 }
             }
             done += to - from;
-            if done >= DASH - 0.001 {
+            if done >= dash - 0.001 {
                 (done, drawing) = (0., !drawing);
             }
             from = to;
@@ -315,17 +321,19 @@ pub fn graph_cell(
     let width = (lanes_w + offset).max(col_w);
     let row_h = row_height(theme);
     let commit_color = lane_color(palette, row.color);
-    let top: Vec<((usize, usize), Hsla)> = row
+    let top: Vec<((usize, usize), Hsla, bool)> = row
         .top
         .iter()
         .zip(&row.top_colors)
-        .map(|(e, c)| (*e, lane_color(palette, *c)))
+        .zip(&row.top_dashed)
+        .map(|((e, c), d)| (*e, lane_color(palette, *c), *d))
         .collect();
-    let bottom: Vec<((usize, usize), Hsla)> = row
+    let bottom: Vec<((usize, usize), Hsla, bool)> = row
         .bottom
         .iter()
         .zip(&row.bottom_colors)
-        .map(|(e, c)| (*e, lane_color(palette, *c)))
+        .zip(&row.bottom_dashed)
+        .map(|((e, c), d)| (*e, lane_color(palette, *c), *d))
         .collect();
     let background = theme.background;
     let column = if compact { 0 } else { row.column };
@@ -373,31 +381,32 @@ pub fn graph_cell(
                     // top: where two share a stretch across, the far one keeps its colour all
                     // the way to its lane (maintainer, 2026-12-18: a branching line wore the
                     // near line's colour). Stable, so equal reaches keep their order.
-                    let mut lines: Vec<(bool, (usize, usize), Hsla)> = top
+                    let mut lines: Vec<(bool, (usize, usize), Hsla, bool)> = top
                         .iter()
-                        .filter(|&&((a, b), _)| !(a == b && shifting.contains(&a)))
-                        .map(|&(e, c)| (true, e, c))
-                        .chain(bottom.iter().map(|&(e, c)| (false, e, c)))
+                        .filter(|&&((a, b), ..)| !(a == b && shifting.contains(&a)))
+                        .map(|&(e, c, d)| (true, e, c, d))
+                        .chain(bottom.iter().map(|&(e, c, d)| (false, e, c, d)))
                         .collect();
-                    lines.sort_by_key(|&(_, (a, b), _)| a.max(b));
-                    for (is_top, (a, b), color) in lines {
-                        if is_top {
+                    lines.sort_by_key(|&(_, (a, b), ..)| a.max(b));
+                    for (is_top, (a, b), color, dashed) in lines {
+                        let pts = if is_top {
                             // Into the dot: down the source lane, turn, then across to the dot.
                             // (A shifting lane's top half is drawn by its shift path.)
-                            draw(
-                                &elbow_path((lx(a), top_e), (lx(b), mid_e), true, CORNER),
-                                color,
-                            );
+                            elbow_path((lx(a), top_e), (lx(b), mid_e), true, CORNER)
                         } else if a != column && a != b {
                             // A lane that only passes through and moves over: one path, two
                             // rounded turns.
-                            draw(&shift_path(lx(a), lx(b), mid_e, bottom_e, CORNER), color);
+                            shift_path(lx(a), lx(b), mid_e, bottom_e, CORNER)
                         } else {
                             // Out of the dot: across to the target lane, turn, then down it.
-                            draw(
-                                &elbow_path((lx(a), mid_e), (lx(b), bottom_e), false, CORNER),
-                                color,
-                            );
+                            elbow_path((lx(a), mid_e), (lx(b), bottom_e), false, CORNER)
+                        };
+                        if dashed {
+                            for dash in dash_path(&pts, even_dash(mid_e)) {
+                                draw(&dash, color);
+                            }
+                        } else {
+                            draw(&pts, color);
                         }
                     }
                     // The dotted line from the work-in-progress row down to the checked-out
@@ -405,7 +414,7 @@ pub fn graph_cell(
                     if let Some(w) = wip.filter(|_| !compact) {
                         if w.ends_here && w.column != w.to {
                             let (from, to) = ((lx(w.column), top_e), (lx(w.to), mid_e));
-                            for dash in dash_path(&elbow_path(from, to, true, CORNER)) {
+                            for dash in dash_path(&elbow_path(from, to, true, CORNER), DASH) {
                                 draw(&dash, w.color);
                             }
                         } else {
@@ -484,12 +493,12 @@ mod elbow_tests {
 
 #[cfg(test)]
 mod shift_tests {
-    use super::{DASH, dash_path, elbow, elbow_path, shift_path};
+    use super::{DASH, dash_path, elbow, elbow_path, even_dash, shift_path};
 
     #[test]
     fn dashes_follow_a_turn_and_keep_their_length() {
         let line = elbow_path((18., 0.), (0., 13.), true, 8.);
-        let dashes = dash_path(&line);
+        let dashes = dash_path(&line, DASH);
         assert_eq!(dashes[0][0], (18., 0.));
         assert!(dashes.len() >= 3);
         for d in &dashes {
@@ -498,6 +507,19 @@ mod shift_tests {
                 .map(|w| ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt())
                 .sum();
             assert!(long <= DASH + 0.01, "{long}");
+        }
+    }
+
+    #[test]
+    fn a_stashs_dashes_run_on_evenly_from_one_half_row_to_the_next() {
+        for half in [11., 13., 14.5, 17., 20.] {
+            let dash = even_dash(half);
+            assert!((dash - DASH).abs() < 1., "{dash}");
+            let dashes = dash_path(&[(0., 0.), (0., half)], dash);
+            // The half row starts with a dash and ends with a whole gap.
+            let last = dashes.last().unwrap().last().unwrap().1;
+            assert_eq!(dashes[0][0].1, 0.);
+            assert!((half - last - dash).abs() < 0.01, "{half}: ends at {last}");
         }
     }
 
