@@ -5,7 +5,7 @@
 
 use super::*;
 use crate::forge::github::accounts::Account;
-use crate::forge::github::signin::{self, AccountStatus, SigninState};
+use crate::forge::github::signin::{self, AccountStatus, GitWay, SigninState};
 use crate::ui::icons;
 use crate::ui::zoom::px;
 
@@ -13,6 +13,8 @@ use crate::ui::zoom::px;
 #[derive(Clone, Default)]
 pub(super) struct AccountsInfo {
     pub accounts: Option<Vec<AccountStatus>>,
+    /// How git signs in on this computer.
+    pub git: Option<GitWay>,
     /// The last action's result: a notice or gh's error.
     pub note: Option<Result<String, String>>,
 }
@@ -21,10 +23,15 @@ impl Tab {
     /// Reads gh's accounts off the UI thread, and starts fetching their pictures.
     pub(super) fn read_accounts_info(&mut self, cx: &mut Context<Self>) {
         let (gh, log) = (self.settings.gh(), self.log.clone());
+        let git = self.settings.git();
         cx.spawn(async move |this, cx| {
-            let list = async move {
+            let (list, way) = async move {
                 let data = crate::app::settings::data_dir();
-                signin::statuses(&gh, &log, data.as_deref()).await
+                smol::future::zip(
+                    signin::statuses(&gh, &log, data.as_deref()),
+                    signin::read_git_signin(&git, &log),
+                )
+                .await
             }
             .await;
             let _ = this.update(cx, |this, cx| {
@@ -32,6 +39,7 @@ impl Tab {
                     this.request_owner_picture(a.login.clone(), cx);
                 }
                 this.accounts_info.accounts = Some(list);
+                this.accounts_info.git = Some(way);
                 cx.notify();
             });
         })
@@ -109,6 +117,7 @@ impl Tab {
         } else if list.is_empty() {
             col = col.child(div().child(s::ACCTS_NONE));
         }
+        let default = signin::default_account(&list).cloned();
         for (i, a) in list.into_iter().enumerate() {
             let face = super::avatar_face(
                 self.avatars.get(&avatar::owner_key(&a.login)),
@@ -117,10 +126,12 @@ impl Tab {
                 &theme,
             );
             let repos = self.repos_using(&a.login);
-            let used = if repos.is_empty() {
-                s::ACCTS_UNUSED.to_string()
-            } else {
-                crate::msg!("accts-used-by-list", list = repos.join(", "))
+            let list = repos.join(", ");
+            let used = match (default.as_ref() == Some(&a), repos.is_empty()) {
+                (true, true) => s::ACCTS_DEFAULT.to_string(),
+                (true, false) => crate::msg!("accts-default-and-list", list),
+                (false, true) => s::ACCTS_UNUSED.to_string(),
+                (false, false) => crate::msg!("accts-used-by-list", list),
             };
             let is_here = here
                 .as_deref()
@@ -201,6 +212,60 @@ impl Tab {
             }
             None => {}
         }
+        if let Some(way) = info.git {
+            col = col.child(how_signed_in(way, default.as_ref(), &theme));
+        }
         col.into_any_element()
     }
+}
+
+/// What signs in for git and what for GitHub's pages, side by side: they are two sign-ins, and an
+/// account picked for a repository changes only the second (maintainer, 2026-12-30: "make it clear
+/// within accounts how things are authenticated on the machine").
+fn how_signed_in(
+    way: GitWay,
+    default: Option<&AccountStatus>,
+    theme: &gpui_kit::component::Theme,
+) -> Div {
+    let gh = |none: String| {
+        default.map_or(none, |a| {
+            crate::msg!("accts-through-gh", login = a.login.clone())
+        })
+    };
+    let git = match way {
+        GitWay::CredentialManager => s::ACCTS_GIT_MANAGER.to_string(),
+        GitWay::Gh => gh(s::ACCTS_GIT_NONE.to_string()),
+        GitWay::Keychain => s::ACCTS_GIT_KEYCHAIN.to_string(),
+        GitWay::Other => s::ACCTS_GIT_OTHER.to_string(),
+        GitWay::Nothing => s::ACCTS_GIT_NONE.to_string(),
+    };
+    let row = |id: &'static str, what: &'static str, who: String| {
+        div()
+            .flex()
+            .flex_col()
+            .min_w_0()
+            .child(clip(id, what))
+            .child(
+                clip(SharedString::from(format!("{id}-by")), who)
+                    .text_xs()
+                    .text_color(theme.muted_foreground),
+            )
+    };
+    div()
+        .flex()
+        .flex_col()
+        .gap_2()
+        .child(crate::ui::pattern::heading(s::ACCTS_HOW))
+        .child(row("acct-how-git", s::ACCTS_HOW_GIT.get(), git))
+        .child(row(
+            "acct-how-forge",
+            s::ACCTS_HOW_FORGE.get(),
+            gh(s::ACCTS_FORGE_NONE.to_string()),
+        ))
+        .child(
+            div()
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(s::ACCTS_HOW_KEPT),
+        )
 }

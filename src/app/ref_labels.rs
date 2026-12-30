@@ -54,6 +54,9 @@ pub struct Label {
     /// The checked-out branch of a linked worktree, open here: its label shows the worktree
     /// mark in place of the local one, so you can see you are in a worktree (filled by the view).
     pub in_worktree: bool,
+    /// Checked out in the main folder while a linked worktree is open here: a home mark, and a
+    /// double-click goes back there (filled by the view).
+    pub home: bool,
     /// The ref the label stands for (its menu acts on this one): the local branch when merged.
     pub r#ref: Ref,
 }
@@ -80,6 +83,7 @@ pub fn head_label(commit: &str) -> Label {
         elsewhere: None,
         elsewhere_changes: 0,
         in_worktree: false,
+        home: false,
         r#ref: Ref {
             kind: RefKind::Branch,
             name: "HEAD".into(),
@@ -104,11 +108,15 @@ pub struct PlacedWorktree<'a> {
     pub changes: usize,
     /// The worktree open in this tab.
     pub here: bool,
+    /// The repository's main folder, which is not a worktree to a user.
+    pub main: bool,
 }
 
 /// Adds the worktrees on a commit to its labels (maintainer, 2026-12-18): a worktree named like
 /// its branch marks that branch's label; any other is an entry of its own, by folder name, right
-/// after its branch, so several worktrees on one commit are several entries.
+/// after its branch, so several worktrees on one commit are several entries. The main folder always
+/// marks its branch, whatever it is called (maintainer, 2026-12-30: "the main repo isn't what you
+/// think of as a worktree"); only with no branch checked out is it an entry.
 pub fn place_worktrees(labels: &mut Vec<Label>, worktrees: &[PlacedWorktree], commit: &str) {
     for w in worktrees {
         let at = w.branch.and_then(|b| {
@@ -116,13 +124,14 @@ pub fn place_worktrees(labels: &mut Vec<Label>, worktrees: &[PlacedWorktree], co
                 l.kind == LabelKind::Branch && l.places.contains(&Place::Local) && l.text == b
             })
         });
-        if let Some(i) = at.filter(|_| w.branch == Some(w.name.as_str())) {
+        if let Some(i) = at.filter(|_| w.main || w.branch == Some(w.name.as_str())) {
             let l = &mut labels[i];
             if w.here {
                 l.in_worktree = true;
             } else {
                 l.elsewhere = Some(w.path.clone());
                 l.elsewhere_changes = w.changes;
+                l.home = w.main;
             }
             continue;
         }
@@ -138,6 +147,7 @@ pub fn place_worktrees(labels: &mut Vec<Label>, worktrees: &[PlacedWorktree], co
             elsewhere: (!w.here).then(|| w.path.clone()),
             elsewhere_changes: w.changes,
             in_worktree: true,
+            home: w.main,
             r#ref: Ref {
                 kind: RefKind::Branch,
                 name: w.path.clone(),
@@ -236,6 +246,7 @@ pub fn labels_for(
             elsewhere: None,
             elsewhere_changes: 0,
             in_worktree: false,
+            home: false,
             kind: LabelKind::Branch,
             text: r.name.clone(),
             places,
@@ -261,6 +272,7 @@ pub fn labels_for(
             elsewhere: None,
             elsewhere_changes: 0,
             in_worktree: false,
+            home: false,
             kind: LabelKind::Branch,
             text: short,
             places: vec![Place::Remote(remote)],
@@ -289,6 +301,7 @@ pub fn labels_for(
             elsewhere: None,
             elsewhere_changes: 0,
             in_worktree: false,
+            home: false,
             kind: LabelKind::Tag,
             text: r.name.clone(),
             places,
@@ -306,6 +319,7 @@ pub fn labels_for(
             elsewhere: None,
             elsewhere_changes: 0,
             in_worktree: false,
+            home: false,
             kind: LabelKind::Stash,
             text: r.name.clone(),
             places: vec![Place::Local],
@@ -362,6 +376,7 @@ mod tests {
             branch: Some("next"),
             changes: 0,
             here: false,
+            main: false,
         };
         place_worktrees(&mut l, &[folder], "abc");
         tell_apart(&mut l);
@@ -382,6 +397,7 @@ mod tests {
             branch,
             changes,
             here,
+            main: false,
         };
         place_worktrees(
             &mut l,
@@ -402,6 +418,30 @@ mod tests {
         assert!(l[1].kind == LabelKind::Worktree && l[1].elsewhere.is_none() && !l[1].acts());
         assert_eq!((l[2].elsewhere_changes, l[4].elsewhere_changes), (3, 1));
         assert!(!l[0].in_worktree);
+    }
+
+    #[test]
+    fn the_main_folder_marks_its_branch_and_is_no_worktree() {
+        let refs = vec![r(RefKind::Branch, "topic", None, 0, false)];
+        let main = |branch| PlacedWorktree {
+            name: "repo".into(),
+            path: "/w/repo".into(),
+            branch,
+            changes: 2,
+            here: false,
+            main: true,
+        };
+        let mut l = labels_for(&refs, &[], None, None);
+        place_worktrees(&mut l, &[main(Some("topic"))], "abc");
+        assert_eq!(l.len(), 1, "no entry of its own");
+        assert!(l[0].home && l[0].acts());
+        assert_eq!(l[0].elsewhere.as_deref(), Some("/w/repo"));
+        assert_eq!(l[0].elsewhere_changes, 2);
+        // On no branch there is no label to mark: the folder is named, with the home mark.
+        let mut l = labels_for(&refs, &[], None, None);
+        place_worktrees(&mut l, &[main(None)], "abc");
+        assert_eq!((l[1].text.as_str(), l[1].home), ("repo", true));
+        assert!(!l[0].home);
     }
 
     fn r(kind: RefKind, name: &str, upstream: Option<&str>, ahead: u32, head: bool) -> Ref {

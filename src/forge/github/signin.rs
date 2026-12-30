@@ -97,29 +97,49 @@ pub fn helper_args(key: &str) -> Vec<String> {
 pub const HELPER_KEY: &str = "credential.helper";
 pub const GITHUB_HELPER_KEY: &str = "credential.https://github.com.helper";
 
-/// How git signs in: its helpers, whether github.com goes through gh, and whether Git Credential
-/// Manager is the helper (so it can sign in to other hosts).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct GitSignin {
-    pub helpers: Vec<String>,
-    pub github_helpers: Vec<String>,
+/// What git asks for a github.com sign-in over https, outside any one repository.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitWay {
+    CredentialManager,
+    /// GitHub's own program, with the account active in the user's own gh config.
+    Gh,
+    Keychain,
+    /// A helper the app has no name for. Never shown as written: one can hold a password.
+    Other,
+    Nothing,
 }
 
-impl GitSignin {
-    pub fn from_output(helpers: &[u8], github: &[u8]) -> Self {
-        let lines = |b: &[u8]| {
-            String::from_utf8_lossy(b)
-                .lines()
-                .map(str::trim)
-                .filter(|l| !l.is_empty())
-                .map(str::to_string)
-                .collect()
-        };
-        Self {
-            helpers: lines(helpers),
-            github_helpers: lines(github),
+/// Reads git's answers for [`HELPER_KEY`] and [`GITHUB_HELPER_KEY`]. Git asks its helpers in
+/// order, and an empty one drops those before it (how `gh auth setup-git` takes over).
+pub fn git_way(helpers: &[u8], github: &[u8]) -> GitWay {
+    let (all, own) = (
+        String::from_utf8_lossy(helpers),
+        String::from_utf8_lossy(github),
+    );
+    let mut asked: Vec<&str> = Vec::new();
+    for h in all.lines().chain(own.lines()).map(str::trim) {
+        if h.is_empty() {
+            asked.clear();
+        } else {
+            asked.push(h);
         }
     }
+    match asked.first() {
+        None => GitWay::Nothing,
+        Some(h) if h.ends_with("auth git-credential") => GitWay::Gh,
+        Some(h) if h.starts_with("manager") || h.contains("credential-manager") => {
+            GitWay::CredentialManager
+        }
+        Some(h) if h.contains("osxkeychain") => GitWay::Keychain,
+        Some(_) => GitWay::Other,
+    }
+}
+
+/// The account every repository without one of its own uses: as `accounts::shown_account` picks it.
+pub fn default_account(list: &[AccountStatus]) -> Option<&AccountStatus> {
+    list.iter()
+        .find(|a| a.config_dir.is_none())
+        .or_else(|| list.first())
 }
 
 /// Every github.com account across the user's own gh config and the app's folders, with its
@@ -165,12 +185,12 @@ pub async fn sign_out(
 }
 
 /// How git signs in, from the user's global and system config.
-pub async fn read_git_signin(git: &Path, log: &CommandLog) -> GitSignin {
+pub async fn read_git_signin(git: &Path, log: &CommandLog) -> GitWay {
     let r = Runner::new(git, std::env::temp_dir(), log.clone());
     // `--get-all` exits 1 when the key is not set.
     let get = |key: &str| r.run_accepting_async(helper_args(key), Mode::Background, &[0, 1]);
     let (helpers, github) = smol::future::zip(get(HELPER_KEY), get(GITHUB_HELPER_KEY)).await;
-    GitSignin::from_output(&helpers.unwrap_or_default(), &github.unwrap_or_default())
+    git_way(&helpers.unwrap_or_default(), &github.unwrap_or_default())
 }
 
 fn v(a: &[&str]) -> Vec<String> {
@@ -208,9 +228,30 @@ mod tests {
     }
 
     #[test]
-    fn git_signin_reads_both_helper_lists() {
-        let g = GitSignin::from_output(b"manager\n", b"\n!'C:/gh.exe' auth git-credential\n");
-        assert!(!g.helpers.is_empty() && !g.github_helpers.is_empty());
+    fn the_first_helper_git_asks_is_the_one_named() {
+        let gh = b"\n!'C:/gh.exe' auth git-credential\n";
+        assert_eq!(git_way(b"manager\n", b""), GitWay::CredentialManager);
+        assert_eq!(git_way(b"manager\n", gh), GitWay::Gh, "gh took over");
+        let added = &gh[1..];
+        assert_eq!(git_way(b"manager\n", added), GitWay::CredentialManager);
+        assert_eq!(git_way(b"", added), GitWay::Gh);
+        assert_eq!(git_way(b"osxkeychain\n", b""), GitWay::Keychain);
+        assert_eq!(
+            git_way(b"!f() { echo password=x; }; f\n", b""),
+            GitWay::Other
+        );
+        assert_eq!(git_way(b"", b""), GitWay::Nothing);
+    }
+
+    #[test]
+    fn the_default_account_is_the_active_one_of_the_users_own_config() {
+        let mut list = parse_statuses(MIXED.as_bytes(), Some(Path::new("/app/1"))).unwrap();
+        assert_eq!(default_account(&list).unwrap().login, "me");
+        let mut own = list[1].clone();
+        own.config_dir = None;
+        list.push(own);
+        assert_eq!(default_account(&list).unwrap().login, "old");
+        assert_eq!(default_account(&[]), None);
     }
 
     #[test]

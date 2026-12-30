@@ -234,3 +234,92 @@ fn the_graph_column_can_be_dragged_to_show_every_lane(cx: &mut TestAppContext) {
     h.frame(cx);
     assert_eq!(drawn(cx), (all, GraphMode::Full { margin: 0. }));
 }
+
+/// The left panel's rows end where its scrollbar starts, at any zoom (maintainer, 2026-12-30: the
+/// bar covered the icons at the end of each row).
+#[gpui_kit::test]
+fn the_left_panels_rows_are_clear_of_its_scrollbar(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    let head = git(&dir, &["rev-parse", "HEAD"]);
+    let packed: String = (0..80)
+        .map(|i| format!("{} refs/heads/many/branch-{i:02}\n", head.trim()))
+        .collect();
+    std::fs::write(dir.join(".git/packed-refs"), packed).unwrap();
+    let h = open_repo(cx, &dir, ThemeChoice::Dark);
+    // Zoomed in, the window is narrow enough to fold the panel: open it over the graph.
+    h.tab(cx, 0).update(cx, |t, _| t.sidebar_peek = true);
+    for percent in [100, 200, 50] {
+        cx.update(|cx| crate::ui::app_state::update_settings(cx, |s| s.ui_scale = percent));
+        h.settle(cx);
+        h.frame(cx);
+        let mut window = gpui_kit::VisualTestContext::from_window(h.handle, cx);
+        let panel = window.debug_bounds("sidebar").expect("the panel");
+        let row = window.debug_bounds("side-item-2").expect("a row");
+        let free = f32::from(panel.right() - row.right());
+        assert!(
+            free >= crate::ui::layout::SCROLLBAR_W,
+            "{free} px for the scrollbar at {percent}%"
+        );
+    }
+}
+
+/// From a worktree, the main folder is a home mark on its branch's label, never a worktree of its
+/// own, and a double-click on that label goes back to it (maintainer, 2026-12-30).
+#[gpui_kit::test]
+fn a_double_click_on_the_home_label_goes_back_to_the_main_folder(cx: &mut TestAppContext) {
+    use gpui_kit::{Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent};
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = small_repo(tmp.path(), "repo");
+    git(&dir, &["worktree", "add", "-q", "-b", "side", "../side"]);
+    let side = git(&tmp.path().join("side"), &["rev-parse", "--show-toplevel"]);
+    let h = open_repo(cx, side.trim().as_ref(), ThemeChoice::Dark);
+    let tab = h.tab(cx, 0);
+    let root = |cx: &mut TestAppContext| tab.read_with(cx, |t, _| t.root().unwrap());
+    assert!(crate::git::worktree::same_path(
+        &root(cx),
+        side.trim().as_ref()
+    ));
+    tab.update(cx, |t, cx| {
+        t.hovered_refs = Some(1);
+        cx.notify();
+    });
+    h.settle(cx);
+    h.frame(cx);
+    let mut window = gpui_kit::VisualTestContext::from_window(h.handle, cx);
+    assert!(
+        window.debug_bounds("label-repo").is_none(),
+        "no entry of its own"
+    );
+    let position = window
+        .debug_bounds("label-main")
+        .expect("main's label")
+        .center();
+    let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+    window.simulate_event(MouseMoveEvent {
+        position,
+        pressed_button: None,
+        modifiers,
+    });
+    for click_count in [1, 2] {
+        window.simulate_event(MouseDownEvent {
+            button,
+            position,
+            modifiers,
+            click_count,
+            first_mouse: false,
+        });
+        window.simulate_event(MouseUpEvent {
+            button,
+            position,
+            modifiers,
+            click_count,
+        });
+    }
+    h.settle(cx);
+    assert!(
+        crate::git::worktree::same_path(&root(cx), &dir),
+        "{:?}",
+        root(cx)
+    );
+}

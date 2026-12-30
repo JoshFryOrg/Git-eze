@@ -551,6 +551,7 @@ impl Tab {
                             branch: w.branch.as_deref(),
                             changes: state.worktree_changes.get(&w.path).copied().unwrap_or(0),
                             here,
+                            main: crate::git::worktree::is_main(&state.worktrees, w),
                         })
                     })
                     .collect();

@@ -179,7 +179,18 @@ fn place_icons_in(label: &Label, theme: &Theme, pics: &RemotePics, c: Hsla) -> V
     }
     if label.kind == LabelKind::Worktree {
         out.push(
-            crate::ui::icons::inline(crate::ui::icons::WORKTREE)
+            crate::ui::icons::inline(if label.home {
+                crate::ui::icons::MAIN_FOLDER
+            } else {
+                crate::ui::icons::WORKTREE
+            })
+            .text_color(c)
+            .into_any_element(),
+        );
+    } else if label.home {
+        // Left of the local mark.
+        out.push(
+            crate::ui::icons::inline(crate::ui::icons::MAIN_FOLDER)
                 .text_color(c)
                 .into_any_element(),
         );
@@ -336,8 +347,8 @@ pub fn label_chip_plain(
     };
     let mut marks = place_icons_in(label, theme, pics, mark_color);
     // One tree per label: "held by another worktree" only when it is not already marked as the
-    // worktree open here.
-    if label.elsewhere.is_some() && !label.in_worktree {
+    // worktree open here, and none for the main folder, which has its home mark.
+    if label.elsewhere.is_some() && !label.in_worktree && !label.home {
         marks.push(
             crate::ui::icons::inline(crate::ui::icons::WORKTREE)
                 .flex_none()

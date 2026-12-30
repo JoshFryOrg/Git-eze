@@ -72,6 +72,7 @@ icon_assets!(
         GitMerge,
         GitPullRequest,
         GitPullRequestArrow,
+        House,
         Laptop,
         Layers,
         Link2,

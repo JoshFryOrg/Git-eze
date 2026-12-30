@@ -35,6 +35,11 @@ impl Worktree {
     }
 }
 
+/// Whether `w` is the repository's main folder: git always lists it first.
+pub fn is_main(list: &[Worktree], w: &Worktree) -> bool {
+    list.first().is_some_and(|m| m.path == w.path)
+}
+
 /// Parses `git worktree list --porcelain -z`: attribute lines end in NUL, a record in an extra NUL.
 pub fn parse(out: &[u8]) -> Result<Vec<Worktree>, GitError> {
     let text = String::from_utf8_lossy(out);
