@@ -241,11 +241,11 @@ impl Tab {
             .cursor_pointer()
             .hover(|d| d.bg(theme.list_hover))
             .child(
-                // The tree marks a linked worktree only; the main checkout (first in git's
-                // list) is plain local work. The current row is told by its bold name, not by
-                // colour (maintainer, 2026-12-18).
+                // The tree marks a linked worktree only; the main folder (first in git's list) has
+                // its home mark here too (maintainer, 2026-12-30). The current row is told by its
+                // bold name, not by colour (maintainer, 2026-12-18).
                 crate::ui::icons::inline(if ix == 0 {
-                    crate::ui::icons::LOCAL
+                    crate::ui::icons::MAIN_FOLDER
                 } else {
                     crate::ui::icons::WORKTREE
                 })
