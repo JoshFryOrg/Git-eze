@@ -36,6 +36,7 @@ pub(super) struct HistoryRead {
     rebase: Option<crate::git::history::RebaseProgress>,
     bisect: Option<crate::git::bisect::Bisect>,
     undo: Result<Plan, NoUndo>,
+    left_branches: Vec<String>,
     undo_pushed: bool,
     hooks: Hooks,
     merge_tool: Option<String>,
@@ -56,7 +57,8 @@ fn rebase_where(at: &crate::git::history::RebaseProgress) -> String {
 
 pub(super) async fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
     let paths = repo.state_paths().await?;
-    let undo = reflog::plan(&repo.reflog().await?);
+    let entries = repo.reflog().await?;
+    let undo = reflog::plan(&entries);
     let undo_pushed = match &undo {
         Ok(p) => repo.undo_unpushes(&p.action).await.unwrap_or(false),
         Err(_) => false,
@@ -66,6 +68,7 @@ pub(super) async fn read_state(repo: &Repo) -> Result<HistoryRead, GitError> {
         rebase: paths.rebase,
         bisect: repo.bisect_state_if(paths.bisecting).await.ok().flatten(),
         undo,
+        left_branches: reflog::left_branches(&entries),
         undo_pushed,
         hooks: Repo::hooks_in(paths.hooks_dir),
         merge_tool: repo.merge_tool().await.unwrap_or_default(),
@@ -78,6 +81,7 @@ impl HistoryRead {
         state.rebase = self.rebase;
         state.bisect = self.bisect;
         state.undo = self.undo;
+        state.left_branches = self.left_branches;
         state.undo_pushed = self.undo_pushed;
         state.hooks = self.hooks;
         state.merge_tool = self.merge_tool;

@@ -44,6 +44,14 @@ pub fn shown_keys(c: &Command) -> String {
         .join(" / ")
 }
 
+/// A button's own tooltip followed by the keys of the command it runs.
+pub fn with_keys(tip: &str, id: &str) -> String {
+    match commands().into_iter().find(|c| c.id == id) {
+        Some(c) if !c.keys.is_empty() => format!("{tip} ({})", shown_keys(&c)),
+        _ => tip.to_string(),
+    }
+}
+
 /// A tooltip naming a command and its keys, `Switch repository… (Ctrl+Shift+O)`, for the
 /// visible button that does the same (every panel has a visible way in, 2026-12-16).
 pub fn tip_with_keys(id: &str) -> String {

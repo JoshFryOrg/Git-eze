@@ -40,6 +40,21 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>, GitError> {
     Ok(out)
 }
 
+/// The branches left most recently, newest first, each once. A commit's id can be among them
+/// (HEAD was detached there): the caller keeps the names that are branches.
+pub fn left_branches(entries: &[Entry]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for e in entries {
+        if let Some(moved) = e.subject.strip_prefix("checkout: moving from ")
+            && let Some((from, _)) = moved.split_once(" to ")
+            && !out.iter().any(|b| b == from)
+        {
+            out.push(from.to_string());
+        }
+    }
+    out
+}
+
 /// How HEAD is put back.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {

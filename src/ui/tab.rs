@@ -27,6 +27,7 @@ mod conflicts;
 mod diff_select;
 mod diff_view;
 mod diff_wrap;
+mod drafts;
 mod drop;
 mod editor;
 mod explore;
@@ -55,6 +56,8 @@ mod tools;
 pub(super) mod ui_tests;
 #[cfg(test)]
 mod ui_tests_conflicts;
+#[cfg(test)]
+mod ui_tests_ease;
 #[cfg(test)]
 mod ui_tests_files;
 #[cfg(test)]
@@ -90,6 +93,7 @@ mod updates_notes;
 mod welcome;
 mod why;
 mod worktrees;
+pub(crate) use drafts::save as save_drafts;
 
 use staging::{CommitBox, ListKind};
 
@@ -490,6 +494,9 @@ pub struct Tab {
     last_edited: Option<String>,
     /// The window this tab last drew in, to ask about unsaved edits from where no window is at hand.
     window_handle: Option<AnyWindowHandle>,
+    /// The folder whose words the commit box holds (`drafts`).
+    draft_root: Option<PathBuf>,
+    _draft_task: Option<Task<()>>,
     _subs: Vec<Subscription>,
 }
 
@@ -669,6 +676,7 @@ impl Render for Tab {
         if self.poll_videos(cx) {
             window.request_animation_frame();
         }
+        self.bring_draft(window, cx);
         let theme = cx.theme().clone();
         self.window_handle = Some(window.window_handle());
         let width = crate::ui::zoom::unzoom(window.viewport_size().width);

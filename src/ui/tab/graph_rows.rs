@@ -660,9 +660,10 @@ impl Tab {
                         .text_color(theme.muted_foreground),
                 ),
                 GraphColumn::Date => out.child(
-                    clip(
+                    crate::ui::labels::clip_with_tip(
                         ("date", ix),
                         crate::ui::strings::ago(commit.author_time, now),
+                        time::exact(commit.author_time),
                     )
                     .flex_none()
                     .w(px(prefs.date_width))

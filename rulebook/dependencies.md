@@ -85,6 +85,8 @@ Written by agents and can be wrong: the maintainer is the authority.
   have been a new tree for a few hundred lines we test ourselves (the pipe's DACL test included).
 - **`raw-window-handle` 0.6** (Windows only; MIT OR Apache-2.0 OR Zlib, vetted 2026-12-22 at 0.6.2, not yanked) names the
   type gpui returns for a window's handle, to move the dragged tab's picture; already in the tree through gpui.
+- **`jiff`** (Unlicense OR MIT, vetted 2026-12-30 at 1.1.1, not yanked; already in the tree through gpui-kit) knows this
+  computer's time zone, for a commit's exact date on hover (`app::time::exact`). Nothing in std does.
 - **`ttf-parser`** (MIT OR Apache-2.0, vetted 2026-12-22 at 0.25.1, the latest, not yanked; already in the tree
   through gpui) reads a changed font's names and outlines for file previews. Safe code only, no table copied; what it
   does not bound (glyphs made of glyphs) `app::file_preview::font` does, with a deadline.

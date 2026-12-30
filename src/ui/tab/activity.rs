@@ -115,6 +115,19 @@ impl Tab {
         }
     }
 
+    /// The folder a worktree switch asked for has opened, and the refresh that follows ends the
+    /// activity; or it has not, which ends it now. Anything else that runs is left alone.
+    pub(super) fn switch_opened(&mut self, opened: bool) {
+        if self.switching_to().is_none() {
+            return;
+        }
+        if opened {
+            self.activity_written();
+        } else {
+            self.activity_dropped();
+        }
+    }
+
     /// It failed, or turned into a question: the error or the dialog says the rest.
     pub(super) fn activity_dropped(&mut self) {
         self.activity = None;
@@ -169,7 +182,9 @@ impl Tab {
     }
 
     pub(super) fn is_switching(&self, label: &crate::app::ref_labels::Label) -> bool {
-        label.is_head && self.switching_to().is_some_and(|to| to == label.text)
+        // Not only the head: a branch open in another worktree becomes the head at the end.
+        label.r#ref.kind == RefKind::Branch
+            && self.switching_to().is_some_and(|to| to == label.text)
     }
 
     /// Whether anything is running long enough to show (the window's tab spins too).

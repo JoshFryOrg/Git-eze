@@ -31,6 +31,15 @@ and record here what they saw; the rest is for the maintainer. When a check is d
   hover list with a worktree folder and a fork's branch of one name; a tab whose folder is missing.
 - Still owed from these: revert, cherry-pick, edit message, patches, the hook banner, conflict stops, the light theme.
 
+## Seen running on 2026-12-30 (0.1.14 changes, debug build, throwaway repository of 12,000 files with a second worktree)
+
+- A double-click on a branch open in another worktree: spinners on the branch, its graph label and its worktree at once, then
+  "Switching to forecast" over the moving line with the panels dimmed, then "Switched to forecast" (dark).
+- A commit's exact date on hover, and the Fetch tooltip naming its keys (dark).
+- A message typed, the window closed, the app started again: the message was in the box (light). The branch switcher.
+- Still owed: a folder dropped from the file manager and the Pull button on a refused push (both covered by UI tests, not
+  seen), the new keys pressed on a real keyboard, macOS and Linux, a narrow window.
+
 ## Seen running on 2026-12-30 (0.1.13 changes, debug build, throwaway repository, dark and light, 1400 x 860 and 800 x 620)
 
 - The left panel's icons beside its scrollbar, 48 branches long.

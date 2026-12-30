@@ -1,6 +1,6 @@
 [package]
 name = "git-eze"
-version = "0.1.13"
+version = "0.1.14"
 edition = "2024"
 description = "A desktop Git client that drives your own git and gh CLIs"
 license = "MIT"
@@ -101,6 +101,10 @@ keyring = { version = "4.2", default-features = false, features = ["v1"] }
 # Reads which values a CI workflow asks for (`forge::dispatch::yaml`): the event parser only, so the app sets
 # its own limits on size, depth and aliases. No crate builds a document tree or runs a type conversion.
 saphyr-parser = "0.5"
+
+# Unlicense OR MIT (vetted 2026-12-30 at 1.1.1, not yanked; already in the tree through gpui-kit). This computer's
+# time zone, for a commit's exact date (`app::time::exact`).
+jiff = { version = "1.1", default-features = false, features = ["std", "tz-system", "tzdb-bundle-platform", "tzdb-zoneinfo"] }
 
 # The control channel's endpoint (CLI plan D3, D6): a named pipe on Windows with a DACL for the
 # current user only, a Unix socket with the peer's uid checked elsewhere. Both crates are already

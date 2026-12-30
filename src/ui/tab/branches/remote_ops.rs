@@ -176,6 +176,12 @@ impl Tab {
                     {
                         return;
                     }
+                    if e == s::ERR_BEHIND.get() {
+                        // The server refused it, not a hook: the banner offers Pull.
+                        this.op_error = Some(e);
+                        cx.notify();
+                        return;
+                    }
                     if crate::git::lfs::is_locked_push_error(&e) {
                         // git-lfs's pre-push hook refused: skipping hooks would skip the upload.
                         this.op_error = Some(format!("{}\n\n{e}", s::LFS_PUSH_LOCKED));

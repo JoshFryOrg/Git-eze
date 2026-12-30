@@ -173,6 +173,8 @@ impl Tab {
             whole_file: false,
             diff_rendered: false,
             diff_render: None,
+            draft_root: None,
+            _draft_task: None,
             _subs: Vec::new(),
         };
         // Settings are shared by every window: follow changes made in any of them.
@@ -201,6 +203,7 @@ impl Tab {
             }));
         // Leave the shared repository list when the tab closes.
         this._subs.push(cx.on_release(|this, cx| {
+            drafts::save(cx);
             if let Some(root) = this.root() {
                 app_state::release_repo(&root, this.id, cx);
             }
@@ -241,6 +244,8 @@ impl Tab {
                             tracing::warn!("{} is open but in no window", root.display());
                         }
                     });
+                    // This tab stays as it was.
+                    self.switch_opened(false);
                     cx.emit(TabEvent::Duplicate);
                     return;
                 }
@@ -303,6 +308,10 @@ impl Tab {
                         // WIP row never blank during a worktree switch.
                         state.status_stale = state.status.is_some();
                         state.in_progress = None;
+                        // A read of the old folder still under way is dropped when it ends:
+                        // counted as running, it would keep the new folder from being read.
+                        state.refreshing = false;
+                        state.loading_page = false;
                         state.resolved.clear();
                         state.selection = Selection::WorkingTree;
                         state
@@ -317,6 +326,8 @@ impl Tab {
                 };
                 self.wip_chosen = false;
                 self.repo = Some(state);
+                // A worktree switch is over once the refresh below has drawn it.
+                self.switch_opened(true);
                 self.follow_terminal_account(cx);
                 self.refresh(cx);
                 self.schedule_background_fetch(cx);
@@ -327,6 +338,7 @@ impl Tab {
                 cx.emit(TabEvent::Changed);
             }
             Err(e) => {
+                self.switch_opened(false);
                 // Not there at all (git never ran): offer to forget it if it is a recent one.
                 let gone = matches!(e, GitError::Other(_))
                     && app_state::settings(cx).recent.contains(&path);

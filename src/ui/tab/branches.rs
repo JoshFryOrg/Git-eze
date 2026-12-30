@@ -463,13 +463,14 @@ impl Tab {
             .map(|st| (st.branch.ahead, st.branch.behind));
         let weak = cx.entity().downgrade();
         let weak2 = weak.clone();
+        let with_keys = |tip: s::Text, id| crate::ui::keymap::with_keys(tip.get(), id);
         div()
             .flex()
             .items_center()
             .gap_1()
             .child(
                 self.tool("fetch", crate::ui::icons::FETCH, s::FETCH)
-                    .tooltip(s::FETCH_TIP)
+                    .tooltip(with_keys(s::FETCH_TIP, "fetch"))
                     .disabled(busy)
                     .on_click(cx.listener(|this, _, w, cx| this.fetch(w, cx))),
             )
@@ -480,7 +481,7 @@ impl Tab {
                             .filter(|(_, behind)| *behind > 0)
                             .map(|(_, behind)| format!("↓{behind}")),
                     )
-                    .tooltip(s::PULL_TIP)
+                    .tooltip(with_keys(s::PULL_TIP, "pull"))
                     .menu_tip(s::PULL_OPTIONS)
                     .on_click(cx.listener(move |this, _, w, cx| this.pull(mode, w, cx)))
                     .disabled(busy || bare)
@@ -506,7 +507,7 @@ impl Tab {
             )
             .child(
                 self.tool("push-main", crate::ui::icons::PUSH, s::PUSH)
-                    .tooltip(s::PUSH_TIP)
+                    .tooltip(with_keys(s::PUSH_TIP, "push"))
                     .count(
                         counts
                             .filter(|(ahead, _)| *ahead > 0)
@@ -552,6 +553,7 @@ impl Tab {
                 .clone()
                 .filter(|e| super::history::shows_as_error(e)),
             |d, e| {
+                let behind = e == s::ERR_BEHIND.get();
                 d.child(
                     crate::ui::pattern::banner(crate::ui::pattern::Tone::Danger, cx)
                         .items_start()
@@ -564,7 +566,23 @@ impl Tab {
                                 .overflow_y_scrollbar()
                                 .child(e),
                         )
-                        .when(self.ai_available(cx), |d| {
+                        // A refused push: the step it asks for, where it asks for it.
+                        .when(behind, |d| {
+                            d.child(crate::ui::toolbar::pointer(
+                                crate::ui::button::secondary(
+                                    "error-pull",
+                                    crate::ui::button::Size::Small,
+                                )
+                                .icon(crate::ui::icons::PULL)
+                                .label(s::PULL)
+                                .disabled(self.busy)
+                                .on_click(cx.listener(
+                                    |this, _, w, cx| this.pull(this.settings.pull_mode, w, cx),
+                                )),
+                                !self.busy,
+                            ))
+                        })
+                        .when(self.ai_available(cx) && !behind, |d| {
                             d.child(crate::ui::toolbar::pointer(
                                 crate::ui::button::secondary(
                                     "explain-error",
