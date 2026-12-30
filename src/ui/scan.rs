@@ -231,16 +231,17 @@ pub(crate) mod tests {
         files(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"), &mut all);
         (all.into_iter())
             .map(|p| {
-                (
-                    p.display().to_string(),
-                    std::fs::read_to_string(&p).unwrap(),
-                )
+                let text = std::fs::read_to_string(&p)
+                    .unwrap_or_else(|e| panic!("reading {}: {e}", p.display()));
+                (p.display().to_string(), text)
             })
             .collect()
     }
 
     fn files(dir: &Path, out: &mut Vec<PathBuf>) {
-        for e in std::fs::read_dir(dir).unwrap().flatten() {
+        let entries =
+            std::fs::read_dir(dir).unwrap_or_else(|e| panic!("listing {}: {e}", dir.display()));
+        for e in entries.flatten() {
             let p = e.path();
             if p.is_dir() {
                 files(&p, out);
