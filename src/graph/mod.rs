@@ -30,6 +30,11 @@ pub struct Row {
     pub top_colors: Vec<u8>,
     /// The colour of each line in `bottom`, in the same order.
     pub bottom_colors: Vec<u8>,
+    /// Which lines in `top` are drawn dashed (a stash's, down to the commit it was made on), in
+    /// the same order.
+    pub top_dashed: Vec<bool>,
+    /// The same for `bottom`.
+    pub bottom_dashed: Vec<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -44,6 +49,10 @@ pub struct Layout {
     colors: Vec<u8>,
     /// Where the search for the next new line's colour starts.
     next_color: u8,
+    /// The commits stashes are kept in, whose lines are dashed.
+    stashes: Vec<String>,
+    /// Whether each lane carries a stash's line, alongside `lanes`.
+    dashed: Vec<bool>,
 }
 
 impl Layout {
@@ -57,6 +66,17 @@ impl Layout {
             pin: tip,
             ..Self::default()
         }
+    }
+
+    /// Draws the lines of these commits dashed (each a stash).
+    pub fn with_stashes(mut self, stashes: Vec<String>) -> Self {
+        self.stashes = stashes;
+        self
+    }
+
+    /// The commits whose lines are dashed.
+    pub fn stashes(&self) -> &[String] {
+        &self.stashes
     }
 
     /// The first lane other lines may take: 1 while lane 0 is kept for the pinned chain.
@@ -86,7 +106,13 @@ impl Layout {
             .collect();
 
         let on_pin = self.pin.as_deref() == Some(id);
-        let column = match waiting.first() {
+        // Where a stash's line and a branch's meet, the branch goes straight on and the stash
+        // turns in, whichever is further left.
+        let own = waiting
+            .iter()
+            .find(|&&l| !self.dashed[l])
+            .or(waiting.first());
+        let column = match own {
             _ if on_pin => 0,
             Some(&c) => c,
             None => self.free_lane(),
@@ -103,10 +129,12 @@ impl Layout {
             if self.lanes.is_empty() {
                 self.lanes.push(None);
                 self.colors.push(0);
+                self.dashed.push(false);
             }
         }
         // Lanes passing straight through, and lanes converging on this commit.
         let mut top_colors = Vec::new();
+        let mut top_dashed = Vec::new();
         for (i, lane) in self.lanes.iter().enumerate() {
             match lane {
                 Some(want) if want == id => top.push((i, column)),
@@ -114,6 +142,7 @@ impl Layout {
                 None => continue,
             }
             top_colors.push(self.colors[i]);
+            top_dashed.push(self.dashed[i]);
         }
         for &i in &waiting {
             self.lanes[i] = None;
@@ -125,6 +154,7 @@ impl Layout {
         let through: Vec<usize> = (0..self.lanes.len())
             .filter(|&i| self.lanes[i].is_some())
             .collect();
+        let stash = self.stashes.iter().any(|s| s == id);
         let mut edges: Vec<usize> = Vec::new();
         for (n, parent) in parents.iter().enumerate() {
             let existing = self
@@ -137,14 +167,18 @@ impl Layout {
                 // the right). Joining any earlier would turn the line in at a commit it does not
                 // come from.
                 (0, _) => {
-                    self.set(column, parent, color);
+                    self.set(column, parent, color, stash);
                     column
                 }
-                (_, Some(l)) => l,
+                (_, Some(l)) => {
+                    // A merge's line joining a stash's lane makes it a branch's line from here.
+                    self.dashed[l] = false;
+                    l
+                }
                 (_, None) => {
                     let l = self.free_lane();
                     let c = self.new_color();
-                    self.set(l, parent, c);
+                    self.set(l, parent, c, false);
                     l
                 }
             };
@@ -161,10 +195,12 @@ impl Layout {
                 bottom_colors.push(self.colors[i]);
             }
         }
+        let bottom_dashed = bottom.iter().map(|&(_, b)| self.dashed[b]).collect();
 
         while matches!(self.lanes.last(), Some(None)) {
             self.lanes.pop();
             self.colors.pop();
+            self.dashed.pop();
         }
         let width = top
             .iter()
@@ -182,6 +218,8 @@ impl Layout {
             column,
             top_colors: top.iter().map(|&(a, _)| lane(a)).collect(),
             bottom_colors: bottom.iter().map(|&(_, b)| lane(b)).collect(),
+            top_dashed,
+            bottom_dashed,
             color: lane(column),
             top,
             bottom,
@@ -213,24 +251,28 @@ impl Layout {
         if self.lanes.len() < start {
             self.lanes.resize(start, None);
             self.colors.resize(start, 0);
+            self.dashed.resize(start, false);
         }
         match self.lanes.iter().skip(start).position(Option::is_none) {
             Some(i) => i + start,
             None => {
                 self.lanes.push(None);
                 self.colors.push(0);
+                self.dashed.push(false);
                 self.lanes.len() - 1
             }
         }
     }
 
-    fn set(&mut self, lane: usize, id: &str, color: u8) {
+    fn set(&mut self, lane: usize, id: &str, color: u8, dashed: bool) {
         if lane >= self.lanes.len() {
             self.lanes.resize(lane + 1, None);
             self.colors.resize(lane + 1, 0);
+            self.dashed.resize(lane + 1, false);
         }
         self.lanes[lane] = Some(id.to_string());
         self.colors[lane] = color;
+        self.dashed[lane] = dashed;
     }
 }
 
@@ -280,6 +322,55 @@ mod tests {
         assert_eq!(rows[1].top, vec![(0, 0)]);
         assert_eq!(rows[1].bottom, vec![(1, 1), (0, 0)]);
         assert_eq!(rows[2].top, vec![(0, 0), (1, 0)]);
+    }
+
+    fn lay_stashed(commits: &[(&str, &[&str])], stashes: &[&str]) -> Vec<Row> {
+        let mut l = Layout::new().with_stashes(stashes.iter().map(|s| s.to_string()).collect());
+        commits
+            .iter()
+            .flat_map(|(id, ps)| {
+                let ps: Vec<String> = ps.iter().map(|p| p.to_string()).collect();
+                l.push([(*id, ps.as_slice())])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_stashs_line_is_dashed_down_to_the_commit_it_was_made_on() {
+        // s is a stash made on a; c and b are commits above a, then a goes on to r.
+        let rows = lay_stashed(
+            &[
+                ("s", &["a"]),
+                ("c", &["b"]),
+                ("b", &["a"]),
+                ("a", &["r"]),
+                ("r", &[]),
+            ],
+            &["s"],
+        );
+        assert_eq!(rows[0].bottom_dashed, [true]);
+        assert_eq!(rows[1].top, [(0, 0)]);
+        assert_eq!(rows[1].top_dashed, [true]);
+        assert_eq!(rows[1].bottom, [(1, 1), (0, 0)]);
+        assert_eq!(rows[1].bottom_dashed, [false, true]);
+        // Both lines meet at a: the stash's turns in, dashed, and the branch's goes straight on.
+        assert_eq!(rows[3].top, [(0, 1), (1, 1)]);
+        assert_eq!(rows[3].top_dashed, [true, false]);
+        assert_eq!(rows[3].bottom_dashed, [false]);
+        assert_eq!(rows[4].top_dashed, [false]);
+    }
+
+    #[test]
+    fn a_merge_joining_a_stashs_lane_makes_it_solid() {
+        // m merges a, which the stash s already waits for in lane 0.
+        let rows = lay_stashed(
+            &[("s", &["a"]), ("m", &["b", "a"]), ("a", &["b"]), ("b", &[])],
+            &["s"],
+        );
+        assert_eq!(rows[1].top_dashed, [true]);
+        assert!(rows[1].bottom.contains(&(1, 0)));
+        assert!(rows[1].bottom_dashed.iter().all(|d| !d));
+        assert!(rows[2].top_dashed.iter().all(|d| !d));
     }
 
     #[test]

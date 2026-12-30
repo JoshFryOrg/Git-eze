@@ -119,12 +119,17 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   `layout::BUTTON_ROW_MIN` (2026-12-15).
 - **Graph edges turn with rounded right angles** out of and into the dot, never diagonals (maintainer,
   2026-12-15); geometry is pure in `ui::graph_view`.
+- **A stash's line is dashed** from its dot down to the commit it was made on (`graph::Row::top_dashed`,
+  `bottom_dashed`; maintainer, 2026-12-30). Reason: it is not a branch and should not read as one.
 - **The graph reads like the reference client's** (maintainer, 2026-12-17, after comparing screenshots): commits
   in date order (`git log --date-order`, so the most recently committed branch sits leftmost), every row tinted
   with its lane's colour (`LANE_TINT`, 7%), and the author's picture kept inside each dot, merge dots included.
-- **A branch that only adds commits on top of yours goes straight up from it, in the same lane and colour**
-  (maintainer, 2026-12-23: "Make it go straight up, same colour"); with several, the newest does
-  (`repo_view::lane_top`). Reason: a bend there looked like a split where nothing diverges. A stash stays beside, and
+- **The checked-out branch is not moved to the left** (maintainer, 2026-12-30: "It should follow the normal flow",
+  replacing 2026-12-18's lane 0 for it): only a branch pinned with "Pin to left" keeps the leftmost lane.
+- **A branch that only adds commits on top of another goes straight up from it, in the same lane and colour**
+  (maintainer, 2026-12-23: "Make it go straight up, same colour"); with several above a pinned one, the newest does
+  (`repo_view::lane_top`). Reason: a bend there looked like a split where nothing diverges. A stash never takes a
+  branch's lane where they meet (`graph::Layout::row`), and
   the dotted line of uncommitted changes takes a lane of its own (`RepoState::wip_lane`), so they never look as if
   they sit on those newer commits.
 - **A line turns in only at the commit it comes from** (`graph::Layout::row`): two lanes waiting for the same parent
