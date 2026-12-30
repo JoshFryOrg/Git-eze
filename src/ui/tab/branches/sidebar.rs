@@ -117,17 +117,19 @@ impl Tab {
         self.side_rows = Rc::new(items);
         div()
             .id("sidebar")
+            .debug_selector(|| "sidebar".into())
             .on_hover(Self::closes_label_stack(cx))
             .w(px(self.panels.sidebar))
             .flex_none()
             .h_full()
-            .px_2()
+            // No padding on the right: the list reaches the edge, where its scrollbar is.
+            .pl_2()
             .border_r_1()
             .border_color(theme.sidebar_border)
             .bg(theme.sidebar)
             .flex()
             .flex_col()
-            .child(top)
+            .child(div().flex_none().pr_2().child(top))
             // The box stays put; only the list under it scrolls.
             .child(
                 div()
@@ -141,7 +143,15 @@ impl Tab {
                             cx.processor(|this, ix: usize, _, cx| {
                                 div()
                                     .w_full()
-                                    .child(this.render_side_item(ix, cx))
+                                    // The scrollbar's own strip, kept whether it shows or not so
+                                    // folding a section never shifts the rows. Not zoomed, as
+                                    // the kit's bar is not.
+                                    .pr(gpui_kit::px(crate::ui::layout::SCROLLBAR_W))
+                                    .child(
+                                        div()
+                                            .debug_selector(|| format!("side-item-{ix}"))
+                                            .child(this.render_side_item(ix, cx)),
+                                    )
                                     .into_any_element()
                             }),
                         )
@@ -596,11 +606,17 @@ impl Tab {
         let unpushed = self.repo.as_ref().is_some_and(|st| {
             crate::app::ref_labels::is_unpushed(&r, &st.refs, st.default_remote().as_deref())
         });
-        let elsewhere = self
-            .repo
-            .as_ref()
-            .and_then(|s| s.held_elsewhere(&r.name))
-            .map(|w| crate::msg!("wt-elsewhere-path", path = w.path.display()));
+        let elsewhere = self.repo.as_ref().and_then(|s| {
+            let w = s.held_elsewhere(&r.name)?;
+            let path = w.path.display();
+            Some(if crate::git::worktree::is_main(&s.worktrees, w) {
+                let tip = crate::msg!("wt-main-path", path);
+                (crate::ui::icons::MAIN_FOLDER, tip)
+            } else {
+                let tip = crate::msg!("wt-elsewhere-path", path);
+                (crate::ui::icons::WORKTREE, tip)
+            })
+        });
         let is_head = r.is_head;
         let switching = is_head && self.switching_to().is_some_and(|to| to == r.name);
         let text = if is_head && !switching {
@@ -632,15 +648,12 @@ impl Tab {
                         .tooltip(crate::ui::menus::tip(s::NOT_PUSHED)),
                 )
             })
-            .when_some(elsewhere, |d, tip| {
+            .when_some(elsewhere, |d, (icon, tip)| {
                 d.child(
                     div()
                         .id(("elsewhere", ix))
                         .flex_none()
-                        .child(
-                            crate::ui::icons::inline(crate::ui::icons::WORKTREE)
-                                .text_color(theme.muted_foreground),
-                        )
+                        .child(crate::ui::icons::inline(icon).text_color(theme.muted_foreground))
                         .tooltip(crate::ui::menus::tip(tip.clone())),
                 )
             })

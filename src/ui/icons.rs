@@ -35,6 +35,8 @@ pub fn inline(icon: IconName) -> Icon {
 /// a bell (maintainer's request, 2026-12-15). Sidebar section and rows, the graph's "checked out
 /// in another worktree" mark and worktree tabs (right-click menus carry no icons).
 pub const WORKTREE: IconName = IconName::TreePine;
+/// The repository's main folder, seen from one of its worktrees (maintainer, 2026-12-30).
+pub const MAIN_FOLDER: IconName = IconName::House;
 /// Open a repository from a folder: the toolbar's Open, its overflow menu, the welcome and the
 /// empty window. Nothing else shows an open folder.
 pub const OPEN_REPO: IconName = IconName::FolderOpen;

@@ -291,7 +291,8 @@ phase 10 pushed the same way. How to apply them when building a view:
   the end; solid fills (`labels::chip_fill`, `on_color` for a filled chip) so the text reads; the
   hover stack sits flush under the cell, chips at their own size with no gap, no box around them,
   and the chip under the pointer fills with its lane colour. Worktrees go by folder name: one
-  named like its branch marks that label, any other is its own entry (`ref_labels::place_worktrees`).
+  named like its branch marks that label, any other is its own entry (`ref_labels::place_worktrees`),
+  but the main folder only ever marks its branch, with a home icon (2026-12-30).
   Only the first label of the stack lines up with the graph's own; the rest follow it with no gap
   (2026-12-22). `main` and `origin/main` on one commit are ONE label, tracked or not
   (`ref_labels::remote_copy`), and Push then sets the tracking (2026-12-22).

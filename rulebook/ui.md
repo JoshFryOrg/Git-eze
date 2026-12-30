@@ -81,7 +81,11 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
   ones staged. The diff keeps its own pick (`app::text_pick`), as its rows exist only while on screen; short text
   (commit messages, blame, conflict cards) uses the kit's `SelectableText`.
 - **A sideways scrollbar gets its own strip** (`layout::SCROLLBAR_STRIP`), so it never covers the last row
-  (maintainer, 2026-12-28).
+  (maintainer, 2026-12-28). The left panel's rows end where its scrollbar starts (`layout::SCROLLBAR_W`), or the bar
+  covers the icons at their end (maintainer, 2026-12-30).
+- **The main folder is not a worktree to a user** (maintainer, 2026-12-30): seen from a worktree, the branch it has
+  checked out wears a home icon (`icons::MAIN_FOLDER`) left of the local one, with no label of the folder's name, and a
+  double-click on it goes back there.
 - **A remote's branch is named in full beside a label of the same words** (`ref_labels::tell_apart`): a worktree
   folder `docker` and `fork/docker` read as one branch twice (maintainer, 2026-12-28).
 - **Status colours come from `ui::status`** (modified yellow, added green, deleted red, renamed blue, conflicted

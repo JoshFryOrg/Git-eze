@@ -2055,6 +2055,7 @@ delete-remote-tag-desc = This deletes the tag { $name } on { $remote }, for ever
 remove-remote-desc-name = This repository will no longer be connected to { $name }. Nothing on the server is deleted, and your own branches stay.
 remote-count = Remote ({ $count })
 wt-elsewhere-path = Open in another worktree: { $path }
+wt-main-path = Open in the main folder: { $path }
 clone-into-path = Clones into { $path }
 ai-suggested-both = Suggested (the AI is unsure: check this one)
 ours-name = Current: { $name }

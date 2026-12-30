@@ -20,8 +20,8 @@ use crate::ui::zoom::px;
 
 /// The text shown for a failed git command: git's own stderr when there is one.
 /// Unzoomed width a left panel section header spends besides its title: padding, chevron,
-/// icon, gaps and one small button.
-const SECTION_HEADER_CHROME: f32 = 120.;
+/// icon, gaps, one small button and the scrollbar's strip.
+const SECTION_HEADER_CHROME: f32 = 128.;
 /// How long "Pushed" and the like stay after the refresh that shows the result.
 pub(super) const DONE_SHOWN_MS: u64 = 2500;
 
