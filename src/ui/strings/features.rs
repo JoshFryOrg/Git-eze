@@ -149,6 +149,16 @@ pub const ACCTS_SIGN_OUT: Text = Text::new("accts-sign-out");
 pub const ACCTS_SIGN_OUT_TITLE: Text = Text::new("accts-sign-out-title");
 pub const ACCTS_SIGNED_OUT: Text = Text::new("accts-signed-out");
 pub const ACCTS_UNUSED: Text = Text::new("accts-unused");
+pub const ACCTS_DEFAULT: Text = Text::new("accts-default");
+pub const ACCTS_HOW: Text = Text::new("accts-how");
+pub const ACCTS_HOW_GIT: Text = Text::new("accts-how-git");
+pub const ACCTS_HOW_FORGE: Text = Text::new("accts-how-forge");
+pub const ACCTS_HOW_KEPT: Text = Text::new("accts-how-kept");
+pub const ACCTS_GIT_MANAGER: Text = Text::new("accts-git-manager");
+pub const ACCTS_GIT_KEYCHAIN: Text = Text::new("accts-git-keychain");
+pub const ACCTS_GIT_OTHER: Text = Text::new("accts-git-other");
+pub const ACCTS_GIT_NONE: Text = Text::new("accts-git-none");
+pub const ACCTS_FORGE_NONE: Text = Text::new("accts-forge-none");
 pub const ACCTS_USE_HERE: Text = Text::new("accts-use-here");
 pub const ACCTS_ADD_ACCOUNT: Text = Text::new("accts-add-account");
 // Toolbar: the short label under each icon (the tooltip carries the long name).
