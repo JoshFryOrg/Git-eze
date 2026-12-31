@@ -76,6 +76,9 @@ pub fn filter_issues<'a>(
     }
 }
 
+/// A branch, its commit, and whether it is gone from the server.
+pub type BranchAsStood = (String, String, bool);
+
 #[derive(Debug, Default)]
 pub struct GithubState {
     /// `None` until checked.
@@ -109,7 +112,7 @@ pub struct GithubState {
     /// Branches here whose pull request is merged, to offer tidying up after (`git::tidy`).
     pub merged: Vec<crate::git::tidy::Merged>,
     /// The branches asked about already, as they stood ([`GithubState::to_ask`]).
-    asked: std::collections::HashSet<(String, String, bool)>,
+    asked: std::collections::HashSet<BranchAsStood>,
     /// Notifications found by comparing reads (N3b), newest first.
     pub notices: Vec<crate::app::notify::Notice>,
     backoff: Duration,
@@ -160,23 +163,26 @@ impl GithubState {
     /// The local branches worth asking whether they were merged: pushed once, no pull request
     /// open now, and either checked out or gone from the server. Each is asked about once as it
     /// stands, a few at a time; one people keep (`develop`) never is.
-    pub fn to_ask(&mut self, refs: &[crate::git::refs::Ref]) -> Vec<String> {
+    pub fn to_ask(&mut self, refs: &[crate::git::refs::Ref]) -> Vec<BranchAsStood> {
         use crate::git::refs::RefKind;
         let open = |b: &str| self.prs.iter().any(|p| p.local_branch() == Some(b));
         // One with a pull request open is asked about again once that is closed.
         self.asked.retain(|(b, _, _)| !open(b));
         let default = self.default_branch.as_deref();
-        let new: Vec<_> = refs
-            .iter()
+        refs.iter()
             .filter(|r| r.kind == RefKind::Branch && r.upstream.is_some())
             .filter(|r| (r.is_head || r.gone) && !open(&r.name))
             .filter(|r| !crate::git::tidy::is_long_lived(&r.name, default))
             .map(|r| (r.name.clone(), r.target.clone(), r.gone))
             .filter(|key| !self.asked.contains(key))
             .take(5)
-            .collect();
-        self.asked.extend(new.iter().cloned());
-        new.into_iter().map(|(name, _, _)| name).collect()
+            .collect()
+    }
+
+    /// The provider answered about these: not asked again as they stand. One it could not be
+    /// asked about (offline) stays to be asked.
+    pub fn answered(&mut self, branches: Vec<BranchAsStood>) {
+        self.asked.extend(branches);
     }
 
     pub fn read_ok(&mut self, now: Instant) {
@@ -306,11 +312,18 @@ mod tests {
             default_branch: Some("stable".into()),
             ..Default::default()
         };
-        assert_eq!(g.to_ask(&refs), ["fix", "old"]);
+        let names = |asked: &[BranchAsStood]| -> Vec<String> {
+            asked.iter().map(|(name, _, _)| name.clone()).collect()
+        };
+        let ask = g.to_ask(&refs);
+        assert_eq!(names(&ask), ["fix", "old"]);
+        assert_eq!(g.to_ask(&refs), ask, "no answer yet: asked again");
+        g.answered(ask);
         assert!(g.to_ask(&refs).is_empty());
         refs[0].gone = true;
+        let again = g.to_ask(&refs);
         assert_eq!(
-            g.to_ask(&refs),
+            names(&again),
             ["fix"],
             "deleted on the server: likely merged"
         );

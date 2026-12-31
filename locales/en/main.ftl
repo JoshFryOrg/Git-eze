@@ -1171,6 +1171,7 @@ tidy-do-branch = Delete the branch { $branch } here
 tidy-do-both = Delete the branch { $branch } here and on { $remote }
 tidy-done = Tidied up. { $branch } is gone; its work is in { $base }.
 tidy-done-left = Tidied up, but { $base } was left as it was: it has work of its own or changes in the way.
+tidy-done-copy = The copy of { $branch } on the server was left: it has newer work, or the server refused.
 tidy-stop-changes = { $count ->
     [one] { $branch } has 1 uncommitted file, so nothing was touched.
    *[other] { $branch } has { $count } uncommitted files, so nothing was touched.

@@ -161,7 +161,7 @@ impl Tab {
                 Ok(())
             },
             move |this, _, cx| {
-                let left = told.lock().is_ok_and(|d| d.base_left);
+                let told = told.lock().map(|d| d.clone()).unwrap_or_default();
                 let Merged { branch, base, .. } = plan.merged.clone();
                 if let Some(st) = this.repo.as_mut() {
                     st.github.merged.retain(|m| m.branch != branch);
@@ -169,10 +169,14 @@ impl Tab {
                 if let Some(folder) = &plan.worktree {
                     this.leave_removed(folder.clone(), plan.main.clone(), cx);
                 }
-                this.op_notice = Some(match left {
+                let mut said = match told.base_left {
                     true => crate::msg!("tidy-done-left", base),
-                    false => crate::msg!("tidy-done", branch, base),
-                });
+                    false => crate::msg!("tidy-done", branch = branch.clone(), base),
+                };
+                if told.remote_left {
+                    said = format!("{said} {}", crate::msg!("tidy-done-copy", branch));
+                }
+                this.op_notice = Some(said);
                 cx.notify();
             },
             |this, e, _, cx| {

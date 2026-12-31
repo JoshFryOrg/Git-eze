@@ -84,6 +84,8 @@ struct Lists {
     merged: Vec<notify::Notice>,
     /// Branches here found to be merged.
     done: Vec<crate::git::tidy::Merged>,
+    /// The branches it could say merged or not about.
+    answered: Vec<crate::app::github_state::BranchAsStood>,
     prs: Vec<PullRequest>,
     issues: Vec<forge_api::Issue>,
     default_branch: Option<String>,
@@ -333,8 +335,13 @@ impl Tab {
                         }
                     }
                     let mut done = Vec::new();
-                    for branch in &ask {
-                        if let Ok(Some(p)) = gh.merged_from(branch).await {
+                    let mut answered = Vec::new();
+                    for branch in ask {
+                        let Ok(found) = gh.merged_from(&branch.0).await else {
+                            continue;
+                        };
+                        answered.push(branch);
+                        if let Some(p) = found {
                             done.push(crate::git::tidy::Merged {
                                 number: p.number,
                                 branch: p.head_branch,
@@ -345,6 +352,7 @@ impl Tab {
                     }
                     Ok(Lists {
                         done,
+                        answered,
                         prs,
                         issues,
                         default_branch,
@@ -382,6 +390,7 @@ impl Tab {
                         g.merged
                             .retain(|m| !l.done.iter().any(|d| d.branch == m.branch));
                         g.merged.extend(l.done);
+                        g.answered(l.answered);
                         g.prs = l.prs;
                         g.issues = l.issues;
                         g.head_runs = l.runs;

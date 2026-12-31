@@ -155,3 +155,31 @@ fn branches_people_keep_are_told_apart() {
     assert!(is_long_lived("stable", Some("stable")));
     assert!(!is_long_lived("fix/main-menu", Some("main")));
 }
+
+/// Somebody pushes to the merged branch after the question was put: their work stays.
+#[test]
+fn work_pushed_after_the_question_stays_on_the_server() {
+    let set = merged_set(false, true);
+    let repo = user_repo(&set.here);
+    git(&set.here, &["fetch", "-q"]);
+    let plan = repo.tidy_plan(&set.merged).wait().unwrap().unwrap();
+    assert!(plan.remote.is_some());
+    let other = set.tmp.path().join("other");
+    git(&other, &["switch", "-q", "fix"]);
+    git(&other, &["commit", "-q", "--allow-empty", "-m", "theirs"]);
+    git(&other, &["push", "-q", "origin", "fix"]);
+    let done = repo.tidy(&plan, &Progress::default()).wait().unwrap();
+    assert!(done.remote_left);
+    assert_eq!(branches(&set.here), "refs/heads/main\n");
+    let server = set.tmp.path().join("server.git");
+    let last = |b: &str| git(&server, &["log", "-1", "--format=%s", b]);
+    assert_eq!(last("fix"), "theirs\n");
+
+    // Even when it lands after the last look: the server is told which commit was meant.
+    git(&other, &["commit", "-q", "--allow-empty", "-m", "later"]);
+    git(&other, &["push", "-q", "origin", "fix"]);
+    let copy = ("origin".to_string(), "fix".to_string());
+    let deleted = repo.delete_copy(&copy, &Progress::default()).wait();
+    assert!(deleted.is_err());
+    assert_eq!(last("fix"), "later\n");
+}

@@ -4,7 +4,6 @@
 
 use std::path::{Path, PathBuf};
 
-use super::branch_ops::DeleteWhere;
 use super::refs::{RefKind, split_remote};
 use super::repo::Repo;
 use super::runner::Progress;
@@ -74,6 +73,8 @@ pub enum Stop {
 pub struct Tidied {
     /// The base could not simply move ahead, and was left where it was.
     pub base_left: bool,
+    /// Its copy on the server stayed: somebody pushed to it, or the server refused.
+    pub remote_left: bool,
 }
 
 impl Repo {
@@ -150,20 +151,22 @@ impl Repo {
         }))
     }
 
-    /// Carries `plan` out, looking again first: work may have been done since it was made. The
-    /// branch goes last, after its backup ref, so a failure on the way leaves it.
+    /// Carries `plan` out, reading the server and looking again first: work may have been done here
+    /// or pushed there since it was made. The branch goes last, after its backup ref, so a failure
+    /// on the way leaves it.
     pub async fn tidy(&self, plan: &Plan, progress: &Progress) -> Result<Tidied, GitError> {
-        let now = self.tidy_plan(&plan.merged).await?;
-        let same = |p: &Plan| p.worktree == plan.worktree && p.switch == plan.switch;
-        if !now.as_ref().is_ok_and(same) {
-            return Err(GitError::Other(
-                "something changed in the branch since you were asked, so nothing was touched"
-                    .into(),
-            ));
-        }
         let main = self.in_folder(&plan.main);
-        let (branch, base) = (&plan.merged.branch, &plan.merged.base);
         main.fetch_all(Mode::User, progress).await?;
+        let now = match main.tidy_plan(&plan.merged).await? {
+            Ok(now) if now.worktree == plan.worktree && now.switch == plan.switch => now,
+            _ => {
+                return Err(GitError::Other(
+                    "something changed in the branch since you were asked, so nothing was touched"
+                        .into(),
+                ));
+            }
+        };
+        let (branch, base) = (&plan.merged.branch, &plan.merged.base);
         if plan.switch {
             main.git
                 .run_async(["switch", "--end-of-options", base], Mode::User)
@@ -173,18 +176,58 @@ impl Repo {
         if let Some(path) = &plan.worktree {
             main.remove_worktree(path, false).await?;
         }
-        let mut delete = main.delete_plan(branch, None).await?;
-        // The fetch may have found it gone from the server already.
-        let there = plan.remote.is_some() && delete.remote.is_some();
-        delete.remote = plan.remote.clone().filter(|_| there);
-        let which = match there {
-            true => DeleteWhere::Both,
-            false => DeleteWhere::Local,
-        };
+        // Read before the branch goes: afterwards nothing says where it synced.
+        let copy = now.remote.filter(|_| plan.remote.is_some());
         // `-D`: a squashed or rebased merge never looks merged to git; `tidy_plan` checked.
-        main.delete_branch_in(&delete, which, true, progress)
-            .await?;
-        Ok(Tidied { base_left })
+        main.delete_branch(branch, true).await?;
+        // Asked about and there a moment ago, but kept if anything has changed: the rest is done.
+        let remote_left = match copy {
+            Some(copy) => main.delete_copy(&copy, progress).await.is_err(),
+            None => plan.remote.is_some() && main.has_copy(plan).await?,
+        };
+        Ok(Tidied {
+            base_left,
+            remote_left,
+        })
+    }
+
+    /// Whether the branch `plan` said would go is still on the server, as last fetched.
+    async fn has_copy(&self, plan: &Plan) -> Result<bool, GitError> {
+        let Some((remote, name)) = &plan.remote else {
+            return Ok(false);
+        };
+        let full = format!("{remote}/{name}");
+        let refs = self.refs().await?;
+        Ok(refs
+            .iter()
+            .any(|r| r.kind == RefKind::Remote && r.name == full))
+    }
+
+    /// Deletes a branch on its server, only while it is still at the commit read here: the server
+    /// refuses when somebody pushed to it since.
+    async fn delete_copy(
+        &self,
+        (remote, name): &(String, String),
+        progress: &Progress,
+    ) -> Result<(), GitError> {
+        let known = format!("refs/remotes/{remote}/{name}");
+        let read = ["rev-parse", "--verify", &known];
+        let tip = self.git.run_async(read, Mode::Background).await?;
+        let tip = String::from_utf8_lossy(&tip).trim().to_string();
+        let kept = format!("remotes/{remote}/{name}");
+        self.backup("delete-remote-branch", &known, &kept).await?;
+        let args = [
+            "push".to_string(),
+            "--progress".into(),
+            format!("--force-with-lease=refs/heads/{name}:{tip}"),
+            "--end-of-options".into(),
+            remote.clone(),
+            format!(":refs/heads/{name}"),
+        ];
+        self.git
+            .run_streaming_async(args, Mode::User, progress)
+            .await
+            .map(|_| ())
     }
 
     /// Moves `base` ahead to its copy on the server wherever it is checked out, if at all. Says
