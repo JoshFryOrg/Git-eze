@@ -380,14 +380,15 @@ impl Shell {
     pub fn close_repo(
         &mut self,
         root: &std::path::Path,
+        moving: Option<gpui_kit::EntityId>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let key = crate::app::hub::key(root);
         while let Some(ix) = self.tabs.iter().position(|t| {
-            t.read(cx)
-                .root()
-                .is_some_and(|r| crate::app::hub::key(&r) == key)
+            let shows = |r: PathBuf| crate::app::hub::key(&r) == key;
+            let tab = t.read(cx);
+            tab.root().is_some_and(shows) && !tab.editor_dirty() && Some(t.entity_id()) != moving
         }) {
             self.close_now(ix, window, cx);
         }

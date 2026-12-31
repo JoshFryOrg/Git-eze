@@ -212,3 +212,25 @@ fn a_risky_file_can_be_ignored_or_committed_anyway(cx: &mut TestAppContext) {
     press(&h, cx, "risky-anyway");
     assert!(files().contains("dump.bak"));
 }
+
+/// The worktree open in two tabs (a session can hold that): the one asked moves to the main
+/// folder, the other closes rather than staying on a folder that is gone.
+#[gpui_kit::test]
+fn a_second_tab_on_the_removed_worktree_closes(cx: &mut TestAppContext) {
+    let tmp = tempfile::tempdir().unwrap();
+    let (dir, side, merged) = merged_worktree(tmp.path());
+    let h = test_harness::open(cx, vec![side.clone(), side.clone()], ThemeChoice::Dark);
+    assert_eq!(h.tab_count(cx), 2);
+    let tab = h.tab(cx, 0);
+    h.with(cx, |w, cx| {
+        tab.update(cx, |t, cx| t.ask_tidy(merged, w, cx))
+    });
+    h.settle(cx);
+    press(&h, cx, "ask-ok");
+    h.settle(cx);
+    assert!(!side.exists());
+    assert_eq!(h.tab_count(cx), 1);
+    assert_eq!(h.tab(cx, 0), tab);
+    let root = tab.read_with(cx, |t, _| t.root().unwrap());
+    assert!(same_path(&root, &dir), "{root:?}");
+}

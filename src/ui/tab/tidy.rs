@@ -214,12 +214,10 @@ impl Tab {
         if moves && !self.editor_dirty() {
             self.switch_to_worktree(main, cx);
         }
+        // While it opens the main folder this tab still counts as showing the one removed.
+        let moving = moves.then_some(self.id);
         cx.defer(move |cx| {
-            // A tab on its way to the main folder still counts as showing this one, for as long
-            // as opening takes: closing "its" tabs would close that.
-            if !moves && !app_state::unsaved_edits(&folder, None, cx) {
-                app_state::close_repo_tabs(&folder, cx);
-            }
+            app_state::close_repo_tabs(&folder, moving, cx);
             app_state::update_settings(cx, |s| s.forget_repo(&folder));
         });
     }
