@@ -287,13 +287,14 @@ mod tests {
     use crate::git::Wait as _;
     use crate::git::repo::testutil::{git, init, user_repo};
 
-    const TOKEN: &str = "ghp_abcdefghijklmnopqrstuvwxyz0123456789";
+    // Made up, and in pieces so that no scanner takes this file for a leak.
+    const TOKEN: &str = concat!("ghp", "_abcdefghijklmnopqrstuvwxyz0123456789");
 
     #[test]
     fn each_kind_is_found_and_its_innocent_twin_is_not() {
         let tmp = tempfile::tempdir().unwrap();
         init(tmp.path());
-        let key = "-----BEGIN PRIVATE KEY-----\nx\n";
+        let key = concat!("-----BEGIN PRIVATE", " KEY-----\nx\n");
         let files = [
             ("app/.env", "A=1", Some(Risk::Settings)),
             (".env.example", "A=1", None),
