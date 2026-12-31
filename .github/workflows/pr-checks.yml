@@ -78,8 +78,8 @@ jobs:
       # nextest does not run doc tests.
       - run: cargo $CARGO_FLAGS test --doc
         if: steps.changed.outputs.code == 'true'
-      # Every crate built in is listed under Settings, About and has a permissive licence. Versions are
-      # refreshed on the release branch, not here, so Dependabot's bumps can pass (maintainer, 2026-12-18).
+      # Every crate built in has a permissive licence. The list under Settings, About is made by the release
+      # build, so a dependency bump never has to refresh it (maintainer, 2026-12-31).
       - name: Third-party licences are allowed
         if: steps.changed.outputs.code == 'true'
         run: python3 ci/licences.py --check
