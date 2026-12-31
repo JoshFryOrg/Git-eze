@@ -129,7 +129,7 @@ Written by agents and can be wrong: the maintainer is the authority. Patterns an
 - **A branch that only adds commits on top of another goes straight up from it, in the same lane and colour**
   (maintainer, 2026-12-23: "Make it go straight up, same colour"); with several above a pinned one, the newest does
   (`repo_view::lane_top`). Reason: a bend there looked like a split where nothing diverges. A stash never takes a
-  branch's lane where they meet (`graph::Layout::row`), and
+  branch's lane, not even above its newest commit (`graph::Layout::stash_lane`), and
   the dotted line of uncommitted changes takes a lane of its own (`RepoState::wip_lane`), so they never look as if
   they sit on those newer commits.
 - **A line turns in only at the commit it comes from** (`graph::Layout::row`): two lanes waiting for the same parent

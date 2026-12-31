@@ -106,17 +106,7 @@ impl Layout {
             .collect();
 
         let on_pin = self.pin.as_deref() == Some(id);
-        // Where a stash's line and a branch's meet, the branch goes straight on and the stash
-        // turns in, whichever is further left.
-        let own = waiting
-            .iter()
-            .find(|&&l| !self.dashed[l])
-            .or(waiting.first());
-        let column = match own {
-            _ if on_pin => 0,
-            Some(&c) => c,
-            None => self.free_lane(),
-        };
+        let column = self.column_for(id, parents, &waiting);
         let color = if on_pin {
             0
         } else if waiting.contains(&column) {
@@ -264,6 +254,47 @@ impl Layout {
         }
     }
 
+    /// The lane commit `id` is drawn in, given the lanes `waiting` for it.
+    fn column_for(&mut self, id: &str, parents: &[String], waiting: &[usize]) -> usize {
+        if self.pin.as_deref() == Some(id) {
+            return 0;
+        }
+        // Where a stash's line and a branch's meet, the branch goes straight on and the stash
+        // turns in, whichever is further left.
+        let own = waiting
+            .iter()
+            .find(|&&l| !self.dashed[l])
+            .or(waiting.first());
+        match own {
+            // Only stashes wait for this commit: it takes the lane left free beside them.
+            Some(&c) if self.dashed[c] => self.free_before(c).unwrap_or(c),
+            Some(&c) => c,
+            None if self.stashes.iter().any(|s| s == id) => self.stash_lane(parents),
+            None => self.free_lane(),
+        }
+    }
+
+    /// The leftmost lane before `lane` that nothing runs in.
+    fn free_before(&self, lane: usize) -> Option<usize> {
+        (self.first_free()..lane).find(|&i| self.lanes[i].is_none())
+    }
+
+    /// The lane for a stash made on `parents`' first. While no branch's line runs down to that
+    /// commit yet, the leftmost free lane is left for it, so the stash sits beside the branch and
+    /// never on top of it like one of its commits.
+    fn stash_lane(&mut self, parents: &[String]) -> usize {
+        let left = self.free_lane();
+        let base = parents.first();
+        let base_has_a_lane = (base.is_some() && self.pin.as_ref() == base)
+            || (self.lanes.iter().zip(&self.dashed)).any(|(l, d)| l.as_ref() == base && !d);
+        if base_has_a_lane {
+            return left;
+        }
+        (left + 1..self.lanes.len())
+            .find(|&i| self.lanes[i].is_none())
+            .unwrap_or(self.lanes.len().max(left + 1))
+    }
+
     fn set(&mut self, lane: usize, id: &str, color: u8, dashed: bool) {
         if lane >= self.lanes.len() {
             self.lanes.resize(lane + 1, None);
@@ -348,27 +379,46 @@ mod tests {
             ],
             &["s"],
         );
+        assert_eq!(rows[0].column, 1, "the left lane is left for the branch");
         assert_eq!(rows[0].bottom_dashed, [true]);
-        assert_eq!(rows[1].top, [(0, 0)]);
+        assert_eq!(rows[1].column, 0);
+        assert_eq!(rows[1].top, [(1, 1)]);
         assert_eq!(rows[1].top_dashed, [true]);
-        assert_eq!(rows[1].bottom, [(1, 1), (0, 0)]);
+        assert_eq!(rows[1].bottom, [(0, 0), (1, 1)]);
         assert_eq!(rows[1].bottom_dashed, [false, true]);
         // Both lines meet at a: the stash's turns in, dashed, and the branch's goes straight on.
-        assert_eq!(rows[3].top, [(0, 1), (1, 1)]);
-        assert_eq!(rows[3].top_dashed, [true, false]);
+        assert_eq!(rows[3].top, [(0, 0), (1, 0)]);
+        assert_eq!(rows[3].top_dashed, [false, true]);
         assert_eq!(rows[3].bottom_dashed, [false]);
         assert_eq!(rows[4].top_dashed, [false]);
     }
 
+    /// Drawn in the branch's own lane, a stash made on its newest commit looked like a commit on
+    /// top of it and pushed the uncommitted changes aside.
+    #[test]
+    fn stashes_on_a_branchs_newest_commit_sit_beside_it() {
+        let rows = lay_stashed(
+            &[("s2", &["a"]), ("s1", &["a"]), ("a", &["r"]), ("r", &[])],
+            &["s1", "s2"],
+        );
+        let columns: Vec<usize> = rows.iter().map(|r| r.column).collect();
+        assert_eq!(columns, [1, 2, 0, 0]);
+        assert_eq!(rows[2].top, [(1, 0), (2, 0)]);
+        assert_eq!(rows[2].top_dashed, [true, true]);
+        assert_eq!(rows[2].bottom, [(0, 0)]);
+        assert_eq!(rows[2].bottom_dashed, [false]);
+        assert_eq!(rows[3].width, 1);
+    }
+
     #[test]
     fn a_merge_joining_a_stashs_lane_makes_it_solid() {
-        // m merges a, which the stash s already waits for in lane 0.
+        // m merges a, which the stash s already waits for in lane 1.
         let rows = lay_stashed(
             &[("s", &["a"]), ("m", &["b", "a"]), ("a", &["b"]), ("b", &[])],
             &["s"],
         );
         assert_eq!(rows[1].top_dashed, [true]);
-        assert!(rows[1].bottom.contains(&(1, 0)));
+        assert!(rows[1].bottom.contains(&(0, 1)));
         assert!(rows[1].bottom_dashed.iter().all(|d| !d));
         assert!(rows[2].top_dashed.iter().all(|d| !d));
     }
